@@ -7,8 +7,9 @@
  * save does: it sends the project back to the moderators' queue (core `editRequest` → `request_resubmit`, 0486), so the
  * button is the property form's word for the same act. Any other edit — open, waiting for review, closed — saves in place
  * and says «حفظ التعديلات». Once the save is in, it says what became of the project in the app's words (eb0329de6's
- * `editSavedLine`, `kEditResubmittedLine`): «أُعيد إرسال طلبك للمراجعة» for the refused project's edit, in the toast and on the
- * send button's ✓. requestRejectedEdit.test.ts holds every word to the Dart.
+ * `editSavedLine`, `kEditResubmittedLine`; «مشاريعي»'s `_edit` says it too, 89b2bd629): «أُعيد إرسال طلبك للمراجعة» for the
+ * refused project's edit and «تم تعديل الطلب» for any other, in a toast, and the first on the send button's ✓.
+ * requestRejectedEdit.test.ts holds every word to the Dart.
  */
 import { SENT_FACE } from "@/lib/models/sendWords";
 import type { AskedServiceStatus } from "@/lib/models/askedService";
@@ -39,6 +40,13 @@ export const rejectionText = (note: string): string => {
  *  back to the moderators' queue (0486) — and the line the send button's ✓ says. Chosen from the project's state when the form
  *  opened (`editSavedLine(before)`), so a read of the page that lands first does not change it. */
 export const EDIT_RESUBMITTED = "أُعيد إرسال طلبك للمراجعة";
+
+/** `editSavedLine`'s other word (full_asked_service_page.dart): the toast once any other edit is saved in place. */
+export const EDIT_SAVED = "تم تعديل الطلب";
+
+/** `editSavedLine(before)`: what the toast says once an edit is saved, from the project's state as the form opened. */
+export const editSavedLine = (existing: { status: AskedServiceStatus } | undefined | null): string =>
+  resubmits(existing) ? EDIT_RESUBMITTED : EDIT_SAVED;
 
 /** The ✓ the send button turns into once the save is in: the site's own short face for a new project («تم الإرسال») and for an
  *  edit that saved in place («تم الحفظ»), and the app's line for the refused project's edit, which went back for review. */

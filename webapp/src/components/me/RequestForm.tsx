@@ -20,7 +20,7 @@ import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
 import { hiddenFollowUp, validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
-import { EDIT_RESUBMITTED, REJECTED_EDIT, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
+import { REJECTED_EDIT, editSavedLine, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
 import { EASE, FAST, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
 import {
   cutDetails,
@@ -454,7 +454,7 @@ export function RequestForm({
     }
     // Asked before the save, as the app's page asks before its form opens: the save is what sends a refused project back, and a
     // read of the page that lands first (the project now waiting for review) must not change the word.
-    const sendsBack = resubmits(existing);
+    const saidAfter = editSavedLine(existing);
     setBusy(true);
 
     try {
@@ -519,11 +519,12 @@ export function RequestForm({
         return;
       }
       clearRequestDraft(phone);
-      // A new project says what became of it, in the site's toast as the app's showDoneToast after uploadAskedService; so does a
-      // REFUSED project's edit, which went back to the moderators (the app's page: `editSavedLine`, eb0329de6). Any other edit
-      // saves in place and says nothing but the button's ✓, as before.
+      // A new project says what became of it, in the site's toast as the app's showDoneToast after uploadAskedService; so does an
+      // EDIT, in the words the app's project page and «مشاريعي» say once the form has saved (`editSavedLine`, eb0329de6 and
+      // 89b2bd629): «أُعيد إرسال طلبك للمراجعة» for a refused project, which went back to the moderators, «تم تعديل الطلب» for any
+      // other. Nothing is said when the save did not land (the refusal's line above).
       if (!existing) toast(SENT_TOAST.request);
-      else if (sendsBack) toast(EDIT_RESUBMITTED);
+      else toast(saidAfter);
       router.push(engine.landing);
       setIsSent(true);
       router.refresh();

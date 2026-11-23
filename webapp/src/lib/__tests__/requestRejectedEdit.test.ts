@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PROJECT_TYPES, sectionsFor } from "@/lib/generated/projectSchema";
 import { askedServiceFromJson } from "@/lib/models/askedService";
-import { EDIT_RESUBMITTED, REJECTED_EDIT, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
+import { EDIT_RESUBMITTED, EDIT_SAVED, REJECTED_EDIT, editSavedLine, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
 import { TYPE_STEP } from "@/lib/models/requestTypeStep";
 
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
@@ -58,18 +58,28 @@ describe("what the page says once the edit is saved (full_asked_service_page.dar
 
   it("«أُعيد إرسال طلبك للمراجعة» for a refused project's edit, the app's const word for word; every other edit keeps «تم تعديل الطلب»", () => {
     expect(EDIT_RESUBMITTED).toBe("أُعيد إرسال طلبك للمراجعة");
+    expect(EDIT_SAVED).toBe("تم تعديل الطلب");
+    expect(editSavedLine({ status: "rejected" } as never)).toBe(EDIT_RESUBMITTED);
+    for (const status of ["open", "pending", "closed", "inProgress", "completed"]) expect(editSavedLine({ status } as never), status).toBe(EDIT_SAVED);
     expect(PAGE).toContain(`const String kEditResubmittedLine = '${EDIT_RESUBMITTED}';`);
     expect(PAGE).toContain("String editSavedLine(AskedServiceStatus before) =>\n    before == AskedServiceStatus.rejected ? kEditResubmittedLine : 'تم تعديل الطلب';");
     // Chosen before the form opens, so a read of the page that lands first does not change it; shown when the save is in.
     expect(PAGE).toMatch(/final String said = editSavedLine\(widget\.askedService\.status\);\n\s+final bool saved = await showAskServiceSheet\(/);
     expect(PAGE).toContain("showDoneToast(said, context);");
+    // «مشاريعي»'s «تعديل» says it too (89b2bd629): the project's state as the form opens, shown only once the form has saved.
+    const list = readFileSync(join(LIB, "ui/pages/my_requests_page.dart"), "utf8");
+    expect(list).toContain("final String said = editSavedLine(whole.status);");
+    expect(list).toContain("final bool? saved = await Navigator.of(context).push<bool>(");
+    expect(list).toContain("if (saved == true && mounted) showDoneToast(said, context);");
   });
 
-  it("the form says it in the toast after a refused project's save — chosen before the save is sent, once the save is in — and in no other edit", () => {
+  it("the form says it in a toast after an edit's save — chosen before the save is sent, said once the save is in, never when it was refused (the one edit page is «مشاريعي»'s and the project page's)", () => {
     const form = readFileSync(join(__dirname, "..", "..", "components/me/RequestForm.tsx"), "utf8");
-    expect(form).toMatch(/const sendsBack = resubmits\(existing\);\n\s+setBusy\(true\);/);
-    expect(form).toMatch(/if \(!existing\) toast\(SENT_TOAST\.request\);\n\s+else if \(sendsBack\) toast\(EDIT_RESUBMITTED\);\n\s+router\.push\(engine\.landing\);/);
+    expect(form).toMatch(/const saidAfter = editSavedLine\(existing\);\n\s+setBusy\(true\);/);
+    expect(form).toMatch(/if \(!existing\) toast\(SENT_TOAST\.request\);\n\s+else toast\(saidAfter\);\n\s+router\.push\(engine\.landing\);/);
     expect(form.match(/toast\(/g)).toHaveLength(2);
+    // The toast follows the refusal's `return`: the save landed before it is said.
+    expect(form.indexOf("else toast(saidAfter);")).toBeGreaterThan(form.indexOf("if (!done.ok) {"));
     expect(form).toContain("doneLabel={requestDoneFace(existing)}");
   });
 

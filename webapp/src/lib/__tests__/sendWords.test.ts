@@ -112,8 +112,8 @@ describe("the goods form (listing_form_page.dart)", () => {
 describe("«انشر مشروعك» (request_form_page.dart)", () => {
   const form = site("components/me/RequestForm.tsx");
 
-  it("says the toast after a new project lands, before the page moves on — after an edit only a refused project's, which went back to the moderators (requestRejectedEdit.test.ts)", () => {
-    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else if \(sendsBack\) toast\(EDIT_RESUBMITTED\);\n\s*router\.push\(engine\.landing\);/);
+  it("says the toast after a new project lands, before the page moves on — after an edit the app's own line, «أُعيد إرسال طلبك للمراجعة» for a refused project and «تم تعديل الطلب» for any other (requestRejectedEdit.test.ts)", () => {
+    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else toast\(saidAfter\);\n\s*router\.push\(engine\.landing\);/);
     expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
   });
 
