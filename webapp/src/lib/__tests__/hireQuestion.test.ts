@@ -4,6 +4,8 @@
 // «قبول» files the hire. Both are V's Dialog. OffersList runs as a function, its state held by stand-ins for React's
 // hooks, so a press is the handler the browser calls; the Dialog is read off the tree by its props, as React would draw it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 
 const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0 }));
 const engine = vi.hoisted(() => ({ asked: [] as string[] }));
@@ -67,7 +69,7 @@ const dialog = () => all(draw(), (el) => el.type === Dialog)[0];
 /** The Dialog as it stands: open or not, its title, its description, its answers' words. */
 const asked = () => {
   const d = dialog();
-  // The hire's question is its words in a box that scrolls inside the dialog (df21c3a70): read as its words.
+  // The hire's question is its words, as the Dialog is given them: the Dialog's description scrolls (df21c3a70).
   const body = d.props.description == null ? null : typeof d.props.description === "string" ? d.props.description : text(d.props.description);
   return { open: d.props.open, title: d.props.title, body, answers: all(d.props.actions, (el) => el.props.type === "button").map(text) };
 };
@@ -95,10 +97,11 @@ describe("«قبول» asks first, in the app's two questions", () => {
     expect(asked()).toMatchObject({ open: true, title: "قبول المقاول", answers: ["قبول", "إلغاء"] });
     expect(asked().body).toContain("سيتم قبول عرض مؤسسة السباكة بمبلغ 200,000 ريال");
     // Taller than the room it has (the largest text in a small window), it scrolls inside the dialog, the answers under it
-    // (df21c3a70): a box whose height is the viewport less the dialog's rem-sized frame, reachable by the keyboard.
-    const box = dialog().props.description as { props: Record<string, unknown> };
-    expect([box.props["data-hire-question"], box.props.tabIndex]).toEqual([true, 0]);
-    expect(String(box.props.className).split(" ")).toEqual(expect.arrayContaining(["block", "overflow-y-auto", "max-h-[max(2.5rem,calc(100dvh-17.5rem))]"]));
+    // (df21c3a70): not a box of the list's own with a height worked out from the dialog's frame, but the Dialog's description,
+    // which scrolls inside a panel the height of the screen (dialogScrolls.test.ts) — so the question is the words alone.
+    expect(typeof dialog().props.description).toBe("string");
+    expect(dialog().props.description).toBe(asked().body);
+    expect(readFileSync(join(__dirname, "../../components/me/OffersList.tsx"), "utf8")).not.toContain("data-hire-question");
     expect(engine.asked).toEqual([]);
     const yes = all(dialog().props.actions, (el) => el.props.type === "button").find((b) => text(b) === "قبول")!;
     (yes.props.onClick as () => void)();
