@@ -16,14 +16,14 @@ import {
   typeLabel,
 } from "@/lib/models/property";
 import {
-  licenceBadgesOf, otherLicenceBadges, pageWidgets, PROPERTY_HIDDEN_NOTICE, type PropertyDetailView,
+  licenceBadgesOf, otherLicenceBadges, pageWidgets, PROPERTY_HIDDEN_NOTICE,
 } from "@/lib/models/propertyDetail";
 import { liveOf } from "@/lib/models/propertyLive";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { perMeterBy, propertyFacts, viewsWords } from "@/lib/models/propertyFacts";
 import { decodeSegment, jsonLdScript, safeImageUrl, safeMapsUrl } from "@/lib/safe";
 import { insideKingdom, mapsConfigured } from "@/lib/maps";
-import { savedLocationOf } from "@/lib/models/savedLocation";
+import { pinMapsUrl, savedLocationOf } from "@/lib/models/savedLocation";
 import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { ogImages } from "@/lib/og";
 import { PropertyCard } from "@/components/PropertyCard";
@@ -82,16 +82,6 @@ export async function generateMetadata({ params }: Params): Promise<Metadata> {
   };
 }
 
-/** The maps link: what the advertiser published, else the pin when there is one. */
-function mapsHrefOf(p: PropertyDetailView): string {
-  const published = safeMapsUrl(p.locationUrl);
-  if (published) return published;
-  if (p.lat !== null && p.lng !== null) {
-    return `https://www.google.com/maps/search/?api=1&query=${p.lat}%2C${p.lng}`;
-  }
-  return "";
-}
-
 export default async function PropertyPage({ params }: Params) {
   const segment = (await params).id;
   const result = await load(segment);
@@ -112,7 +102,9 @@ export default async function PropertyPage({ params }: Params) {
   // property_facts.dart's `propertyFacts`). A licence's number is no viewer's: the view holds none (`licenceSpecsOf`), the badge
   // stands in the licence strip.
   const facts = propertyFacts(p);
-  const maps = mapsHrefOf(p);
+  // The maps link: what the advertiser published, else the one built from the pin (`pinMapsUrl`, the one builder; the app's
+  // `propertyMapsUrl` is the same rule).
+  const maps = safeMapsUrl(p.locationUrl) || (p.lat !== null && p.lng !== null ? pinMapsUrl(p.lat, p.lng) : "");
   // The pin, shown: drawn when there is a token and the pin is inside the Kingdom, as the app's `SavedLocationMap` does. A
   // «مطلوب» advert draws its pin too, as the district it looks in and titled «الموقع المطلوب» (property_page.dart's `_mapPreview`).
   const pinShown = mapsConfigured() && insideKingdom(p.lat, p.lng);
