@@ -291,9 +291,24 @@ describe("the page's clock (MilestonesPageView)", () => {
     vi.setSystemTime(new Date("2026-12-01T11:30:00Z"));
     await engine.read();
     expect(now()).toBe("2026-12-01T11:30:00.000Z");
-    // The app's: `_today` and «منذ …» take the clock in the build itself.
+    // The app's: `_today` and «منذ …» take the clock in the build itself; `_today` is Riyadh's day (fc7315bbe's riyadhDate).
     const app = dart("ui/pages/project_milestones_page.dart");
-    expect(app).toContain("final DateTime now = (widget.clock ?? DateTime.now)();");
+    expect(app).toContain("DateTime get _today => riyadhDate((widget.clock ?? DateTime.now)());");
     expect(app).toContain("arabicRelativeTime(m.createdAt, now: (widget.clock ?? DateTime.now)())");
+  });
+
+  it("its day is Riyadh's, never the runtime's: 21:00 UTC is already the next day there, for the sheet and for every chip", async () => {
+    const { milestonesPage } = await import("@/lib/models/projectMilestones");
+    const page = milestonesPage({ requestId: "r", role: "customer", hire: "hired", otherGone: false, closing: null, canReview: false,
+      hiredOn: "2026-11-20", milestones: [] })!;
+    const { MilestonesPageView } = await import("@/components/milestones/MilestonesPageView");
+    const { MilestoneSheet } = await import("@/components/milestones/MilestoneSheet");
+    const dayAt = (iso: string) => {
+      fresh();
+      const tree = MilestonesPageView({ chatId: "c-1", initial: page, otherName: "مؤسسة فوز", agreedPrice: null, now: iso });
+      return elements(tree).find((e) => e.type === MilestoneSheet)!.props.today;
+    };
+    expect(dayAt("2026-12-01T20:59:00.000Z")).toBe("2026-12-01");
+    expect(dayAt("2026-12-01T21:00:00.000Z")).toBe("2026-12-02");
   });
 });

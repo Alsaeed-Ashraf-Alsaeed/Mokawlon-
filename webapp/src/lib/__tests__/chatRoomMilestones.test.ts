@@ -17,7 +17,7 @@ import { NO_STEPS, RoomSteps, STEP_SAID_MS, freshSaid, roomMessage, type StepsVi
 import { RateBoxBody, RateInChat } from "@/components/chat/RateInChat";
 import { closingPlan } from "@/components/chat/roomClosure";
 import { MilestoneAskCard } from "@/components/milestones/MilestoneChatCard";
-import { confirmCloseWords, milestonesPage, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
+import { confirmCloseWords, milestonesPage, riyadhDay, type MessageAsk, type MilestonesPage } from "@/lib/models/projectMilestones";
 
 const APP = join(__dirname, "..", "..", "..", "..", "mobile-app/lib");
 const dart = (p: string) => readFileSync(join(APP, p), "utf8");
@@ -49,8 +49,10 @@ describe("the app's words, word for word", () => {
       expect(ABOUT).toContain(`'${w}'`);
     }
     expect(ABOUT).toContain("'$state · السعر المتفق عليه ${formatRiyals(price)}'");
-    for (const w of ["أُغلق المشروع", "أُلغي المشروع", "بانتظار الموافقة: ${now.title}", "القادمة: ${now.title}",
-      "متأخرة: ${now.title}", "الجارية: ${now.title}", "اكتملت كل المراحل", "لا مراحل بعد"]) expect(ABOUT).toContain(`'${w}'`);
+    for (const w of ["أُغلق المشروع", "أُلغي المشروع", "بانتظار الموافقة: ${current.title}", "القادمة: ${current.title}",
+      "متأخرة: ${current.title}", "الجارية: ${current.title}", "اكتملت كل المراحل", "لا مراحل بعد"]) expect(ABOUT).toContain(`'${w}'`);
+    // The line's day is Riyadh's (fc7315bbe, the offer plan §14.10), as the site's `today` is (riyadhDay).
+    expect(ABOUT).toContain("final DateTime day = riyadhDate(now);");
     expect(dart("data/models/my_offer.dart")).toContain(`OfferFilter.accepted => '${HIRE_UNDER_WAY}'`);
     expect(dart("data/models/my_offer.dart")).toContain(`OfferFilter.done => '${HIRE_DONE}'`);
     expect(ROOM).toContain(`const String gone = '${ADVERT_GONE}';`);
@@ -136,6 +138,11 @@ describe("the top card", () => {
     expect(line("active", "2026-12-10", "2026-12-14")).toBe("متأخرة: التبليط");
     expect(line("active", "2026-12-10", "2026-12-14", "done")).toBe("أُغلق المشروع");
     expect(line("active", "2026-12-10", "2026-12-14", "cancelled")).toBe("أُلغي المشروع");
+    // At Riyadh's midnight, whatever zone the runtime is in: 21:30 UTC on the 15th is the 16th there (the app's riyadhDate).
+    const at = (iso: string) => chatMilestonesLine(about({ hire: "hired", quote: "approved", milestones: now("active", "2026-12-16", "2026-12-20") }),
+      riyadhDay(new Date(iso)));
+    expect(at("2026-12-15T20:59:00Z")).toBe("القادمة: التبليط");
+    expect(at("2026-12-15T21:00:00Z")).toBe("الجارية: التبليط");
     const waits = (hire: string) => bandView(about({ hire, quote: "approved", milestones: { current: null, allDone: true, waitsForMe: true } }),
       { chatId: "c-1", otherId: "acc-b", today }).second;
     expect(waits("hired")).toEqual({ row: "milestones", title: "المراحل", line: "اكتملت كل المراحل", waiting: true, href: "/me/chats/c-1/milestones" });
