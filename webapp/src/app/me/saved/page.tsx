@@ -23,7 +23,9 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { cardFromProperty } from "@/lib/models/propertyCard";
 import { ContractorCard } from "@/components/ContractorCard";
 import { cardFromUser } from "@/lib/models/contractorCard";
-import { MeShell, Empty } from "@/components/me/MeShell";
+import { MeShell } from "@/components/me/MeShell";
+import { EmptyState } from "@/components/layout/EmptyState";
+import { NO_SAVED_CONTRACTORS, NO_SAVED_CONTRACTORS_HINT, SAVED_TAB, SAVED_TITLE } from "@/lib/models/savedList";
 import { GuestSavedHandover } from "@/components/me/GuestSavedHandover";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { blockedAccounts, savedIds } from "../../../../../backend/core/src/social.ts";
@@ -168,13 +170,20 @@ export default async function SavedPage() {
     saved.requests.length === 0;
 
   return (
-    <MeShell title="المحفوظات" wasCustomer={found.customer}>
+    <MeShell title={SAVED_TITLE} wasCustomer={found.customer}>
       {/* What this browser saved as a guest joins the account first, once (the app's store at sign-in). */}
       {signInFrom(process.env) === "api" && <GuestSavedHandover />}
       {nothing ? (
-        <Empty
-          text="لم تحفظ أي شيء بعد"
-          cta={
+        // Nothing saved in any list: the app's first tab is the contractors', so its empty state is what an empty list says.
+        <EmptyState
+          icon={
+            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+              <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.6l.8.8.8-.8A4.7 4.7 0 0 1 19.4 13z" />
+            </svg>
+          }
+          title={NO_SAVED_CONTRACTORS}
+          hint={NO_SAVED_CONTRACTORS_HINT}
+          action={
             <Link href="/contractors" className="btn btn-primary">
               تصفح المقاولين
             </Link>
@@ -184,10 +193,10 @@ export default async function SavedPage() {
         <>
           {saved.contractors.length > 0 && (
             <section>
-              <h2 className="text-h3 font-bold">المقاولون</h2>
+              <h2 className="text-h3 font-bold">{SAVED_TAB.contractors}</h2>
               <Row count={saved.contractors.length} wide>
                 {saved.contractors.map((card, i) => (
-                  <ContractorCard key={card.href} worker={card} index={i} />
+                  <ContractorCard key={card.href} worker={card} index={i} dropWhenUnsaved />
                 ))}
               </Row>
             </section>
@@ -195,7 +204,7 @@ export default async function SavedPage() {
 
           {saved.properties.length > 0 && (
             <section className="mt-12">
-              <h2 className="text-h3 font-bold">العقارات</h2>
+              <h2 className="text-h3 font-bold">{SAVED_TAB.properties}</h2>
               <Row count={saved.properties.length}>
                 {saved.properties.map((card, i) => (
                   <PropertyCard key={card.href} property={card} index={i} />
@@ -206,7 +215,7 @@ export default async function SavedPage() {
 
           {saved.listings.length > 0 && (
             <section className="mt-12">
-              <h2 className="text-h3 font-bold">إعلانات السوق</h2>
+              <h2 className="text-h3 font-bold">{SAVED_TAB.listings}</h2>
               <Row count={saved.listings.length}>
                 {saved.listings.map((card, i) => (
                   <ListingCard key={card.href} listing={card} index={i} />

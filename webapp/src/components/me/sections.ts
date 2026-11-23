@@ -15,6 +15,8 @@
  * component keeps this module free of JSX so a server page can import it
  * without pulling anything into the client bundle.
  */
+import { SAVED_TILE_VALUE, SAVED_TITLE } from "@/lib/models/savedList";
+
 export interface MeSection {
   href: string;
   title: string;
@@ -36,7 +38,7 @@ export const MY_OFFERS_HINT = "هنا تتابع كل عروضك على المش
  * customer's ask, then «مشاريعي», the projects they published (530ec5f5: «add a listile with the projects the user
  * published»; since 852fedb4 the only way to them, the bar's «طلباتي» gone); then the ads, the properties and the ONE
  * goods row (the owner, 14 Nov 2026), the saved and the idea books. Each row's `body` is the app's hint under the same
- * row, word for word; the rows the app has no twin of (المحادثات, المحفوظات and the account's) keep the site's own. The
+ * row, word for word; the rows the app has no twin of (المحادثات and the account's) keep the site's own. The
  * customer's ask is not here (`ASK_SECTION`): it is an action, not a place, so the rail does not list it — nor «أضف
  * إعلانًا ممولًا» (`ADVERTISE_SECTION`). The rail lists every place, both roles' included; the hub draws a role's rows for
  * that role alone (`hubSections`).
@@ -49,7 +51,8 @@ export const ME_SECTIONS: MeSection[] = [
   // One name for this page everywhere: the nav said «إعلاناتي في السوق», the page heading said «عروضي في السوق», and the
   // app's tile said just «عروضي» — which collided with the quotes tile beside it.
   { href: "/me/goods", title: "عروضي في السوق", body: "عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا", icon: "box", group: "listings" },
-  { href: "/me/saved", title: "المحفوظات", body: "المقاولون والمشاريع التي حفظتها", icon: "heart", group: "listings" },
+  // The app's «المفضلة» row, word for word (profile_page.dart, kSavedTileValue): the page the heart on a contractor says it saves to.
+  { href: "/me/saved", title: SAVED_TITLE, body: SAVED_TILE_VALUE, icon: "heart", group: "listings" },
   { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "صور أعمال المقاولين التي حفظتها لتعود إليها", icon: "image", group: "listings" },
 
   { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك", icon: "user", group: "account" },

@@ -151,7 +151,7 @@ describe("the new backend: the visitor's own ids, then one public read per list"
 
   it("nothing saved draws the empty state and asks the public reader nothing", async () => {
     const tree = await page();
-    expect(named(tree, "Empty")).toHaveLength(1);
+    expect(named(tree, "EmptyState")).toHaveLength(1);
     expect(server.pub).toEqual([]);
   });
 
@@ -352,7 +352,7 @@ describe("a customer's «المحفوظات» has no saved projects", () => {
     server.ids = { request: [R(1)] };
     hold(requestRow(1));
     const tree = await page();
-    expect(named(tree, "Empty")).toHaveLength(1);
+    expect(named(tree, "EmptyState")).toHaveLength(1);
     expect(sections(tree)).toEqual([]);
   });
 
@@ -378,5 +378,62 @@ describe("a customer's «المحفوظات» has no saved projects", () => {
     server.tx.length = 0;
     await page();
     expect(server.tx.filter((q) => q.text.includes("FROM accounts a"))).toHaveLength(1);
+  });
+});
+
+// «المفضلة»: the page the heart on a contractor saves to, in the app's own words (saved_page.dart, saved_contractors_page.dart,
+// profile_page.dart), and its rows leaving as their hearts are taken off (`SavedContractorsPage._onSavedChanged`).
+describe("«المفضلة»: the app's title, tabs and empty state, and a contractor's row leaves with its heart", () => {
+  const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib", p), "utf8");
+  const saved = dart("ui/pages/saved_page.dart");
+  const contractors = dart("ui/pages/saved_contractors_page.dart");
+
+  it("the words are the Dart's, one by one", async () => {
+    const w = await import("@/lib/models/savedList");
+    expect(saved).toMatch(/title: Text\(\s+'المفضلة',/);
+    expect(dart("ui/pages/profile_page.dart")).toContain("title: 'المفضلة',\n          value: kSavedTileValue,");
+    expect(saved).toContain(`const String kSavedTileValue = '${w.SAVED_TILE_VALUE}';`);
+    expect(saved).toContain(`const String kSavedContractorsTab = '${w.SAVED_TAB.contractors}';`);
+    expect(saved).toContain(`const String kSavedPropertiesTab = '${w.SAVED_TAB.properties}';`);
+    expect(saved).toContain(`const String kSavedListingsTab = '${w.SAVED_TAB.listings}';`);
+    expect(contractors).toContain(`Text('${w.NO_SAVED_CONTRACTORS}',`);
+    expect(contractors).toContain(`'${w.NO_SAVED_CONTRACTORS_HINT}',`);
+    expect([w.SAVED_TITLE, w.NO_SAVED_CONTRACTORS]).toEqual(["المفضلة", "لا يوجد مقاولون في المفضلة"]);
+  });
+
+  it("the page and the rail's row carry them: the title, the sections' headings, the row's line", async () => {
+    const w = await import("@/lib/models/savedList");
+    server.ids = { contractor: [C(1)], property: [P(1)], listing: [L(1)] };
+    hold(contractorRow(1), propertyRow(1), listingRow(1));
+    const tree = await page();
+    expect((named(tree, "MeShell")[0].props as { title: string }).title).toBe(w.SAVED_TITLE);
+    expect(tree.filter((e) => e.type === "h2").map((e) => (e.props as { children: string }).children))
+      .toEqual([w.SAVED_TAB.contractors, w.SAVED_TAB.properties, w.SAVED_TAB.listings]);
+    const { ME_SECTIONS } = await import("@/components/me/sections");
+    const row = ME_SECTIONS.find((r) => r.href === "/me/saved");
+    expect([row?.title, row?.body]).toEqual([w.SAVED_TITLE, w.SAVED_TILE_VALUE]);
+    // The old name is nowhere on the page or the rail.
+    expect(JSON.stringify([row, (named(tree, "MeShell")[0].props as { title: string }).title])).not.toContain("المحفوظات");
+  });
+
+  it("an empty list says the app's contractors' words, with the site's way on to the directory", async () => {
+    const w = await import("@/lib/models/savedList");
+    const tree = await page();
+    const empty = named(tree, "EmptyState")[0].props as { title: string; hint: string; action: ReactElement<{ href: string }> };
+    expect([empty.title, empty.hint]).toEqual([w.NO_SAVED_CONTRACTORS, w.NO_SAVED_CONTRACTORS_HINT]);
+    expect(empty.action.props.href).toBe("/contractors");
+  });
+
+  it("a contractor's card on this page leaves with its heart (`dropWhenUnsaved`), and no other list's does", async () => {
+    server.ids = { contractor: [C(1), C(2)], property: [P(1)] };
+    hold(contractorRow(1), contractorRow(2), propertyRow(1));
+    const tree = await page();
+    const cards = named(tree, "ContractorCard").map((e) => (e.props as { dropWhenUnsaved?: boolean }).dropWhenUnsaved);
+    expect(cards).toEqual([true, true]);
+    expect(named(tree, "PropertyCard").map((e) => "dropWhenUnsaved" in (e.props as object))).toEqual([false]);
+    // The app drops the row without re-reading anything: the page's own copy of the list says it (no request of its own per row).
+    expect(readFileSync(join(__dirname, "..", "..", "components/contractors/DropWhenUnsaved.tsx"), "utf8"))
+      .toContain("if (dropped(ids, id)) return null;");
+    expect(contractors).toContain("_contractors = _contractors\n          .where((UserModel c) => SavedContractors.instance.contains(SavedContractors.idOf(c)))");
   });
 });
