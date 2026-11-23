@@ -71,6 +71,11 @@ describe("the app's rule", () => {
     expect(dart).toContain("return me.phone.isNotEmpty && request.customerPhone.isNotEmpty && me.phone == request.customerPhone;");
     expect(dart).toContain("A board's row never does (the API withholds the");
   });
+
+  it("the app's card SELECTs the account, so one drawn before the account loaded re-checks when it arrives; the site's follows its one read the same way (boardOwn.test.ts: the card subscribes to the store, the store tells it when the read lands), and its contractor cards draw no heart to re-check", () => {
+    expect(dart).toContain("return context.select<UsersCubit, UserModel?>((UsersCubit cubit) => cubit.currentUserModel);");
+    expect(dart).not.toContain("context.read<UsersCubit>().currentUserModel");
+  });
 });
 
 describe("the board's doors say, from the one read of the visitor's own projects, whether the card is theirs", () => {

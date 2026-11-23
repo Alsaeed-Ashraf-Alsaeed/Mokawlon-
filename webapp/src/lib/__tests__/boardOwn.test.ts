@@ -448,6 +448,17 @@ describe("ONE read for the whole board", () => {
     stop.forEach((s) => s());
   });
 
+  it("tells every card the moment the read lands, so a card drawn before it loses its bookmark then, not at the next rebuild of its list (the app's viewer_is.dart SELECTs the account: c680d72b9, point C)", async () => {
+    d9.answer = { ok: true, status: 200, data: { items: [{ id: ID, status: "open", cancelledAt: null }] } };
+    const told: Array<ReturnType<typeof ownProjects.snapshot>> = [];
+    const stop = [1, 2].map(() => ownProjects.subscribe(() => told.push(ownProjects.snapshot())));
+    expect(ownProjects.snapshot(), "drawn before the read: nothing is claimed").toBeNull();
+    await settle();
+    expect(told.length, "each card is told").toBe(2);
+    expect(told.every((own) => own?.get(ID)?.status === "open"), "with the read's answer").toBe(true);
+    stop.forEach((s) => s());
+  });
+
   const CARD: RequestCardView = {
     href: "/requests/villa", title: "ترميم فيلا", placeLine: "الرياض", details: "ترميم واجهة الفيلا كاملة", price: null,
     cover: null, trades: [], postedAt: null, status: "open", isUrgent: false, applicationsCount: 0, views: 0, photoCount: 0,
