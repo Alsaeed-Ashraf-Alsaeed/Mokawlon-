@@ -79,6 +79,11 @@ class PinMap extends StatefulWidget {
   /// «مطلوب» advert, whose pin says where the author is LOOKING, not a plot.
   final double pinZoom;
 
+  /// Test hook: the place the camera was told to follow, seen where the map itself cannot be (a platform view has no
+  /// camera to read in a widget test). Called with the place it flies to, before the flight.
+  @visibleForTesting
+  static void Function(PlaceCentre centre)? debugFollowed;
+
   /// The place picked above. The camera follows it whenever the author has not
   /// already placed a pin — see [_followPlace].
   final String city;
@@ -147,11 +152,16 @@ class _PinMapState extends State<PinMap> {
     // on the map itself also lands here, harmlessly re-centring on the pin.
     if (old.lat != widget.lat || old.lng != widget.lng) {
       _syncPin(recentre: true);
+      // The pin was taken away (the author answered «إزالة الدبوس» after changing the place, or removed it): the camera
+      // is still over where it stood, and `_followPlace` was refused while the pin was there. It follows the CURRENT
+      // place now (pathwalk, 23 Nov 2026: with الملقا chosen after العليا the camera stayed over العليا مول).
+      if (MapsConfig.insideKingdom(old.lat, old.lng) && !_hasPin && !widget.readOnly) unawaited(_followPlace());
     }
     if (old.city != widget.city || old.district != widget.district) {
       _followPlace();
     }
   }
+
 
   /// Flies to the place picked above: the DISTRICT's own spot when the geocoder names it ([PlaceGeo.centreFor], one
   /// request per district, cached), else the city's frame (pathwalk F25: it used to be the city's centre at a
@@ -162,13 +172,16 @@ class _PinMapState extends State<PinMap> {
   /// would throw their work away. So this only ever moves a camera that has
   /// nothing better to show.
   Future<void> _followPlace() async {
-    if (_map == null || _hasPin) return;
+    if (_hasPin) return;
     final String city = widget.city, district = widget.district;
     final PlaceCentre? centre = await PlaceGeo.centreFor(city, district);
     // The author may have picked another place, placed a pin or left while the lookup ran.
-    final MapboxMap? map = _map;
-    if (!mounted || map == null || _hasPin || widget.city != city || widget.district != district) return;
+    if (!mounted || _hasPin || widget.city != city || widget.district != district) return;
     if (centre == null) return;
+    PinMap.debugFollowed?.call(centre);
+    // A map still being made has nobody to fly; its style-loaded handler follows the place when it is ready.
+    final MapboxMap? map = _map;
+    if (map == null) return;
     await map.flyTo(
       CameraOptions(
         center: Point(coordinates: Position(centre.lng, centre.lat)),

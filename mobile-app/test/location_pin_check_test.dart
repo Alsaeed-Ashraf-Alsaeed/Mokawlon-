@@ -243,6 +243,42 @@ void main() {
       expect(find.textContaining('حي الملقا في الرياض'), findsOneWidget);
     });
 
+    testWidgets('«إزالة الدبوس» after a place change: the camera FOLLOWS THE CURRENT PLACE (it stayed over the old district, pathwalk 23 Nov)', (WidgetTester tester) async {
+      PlaceGeo.client = () => _geocoder(<String, List<double>>{'العليا': <double>[46.6845, 24.6931], 'الملقا': <double>[46.5975, 24.7990]});
+      final List<PlaceCentre> followed = <PlaceCentre>[];
+      PinMap.debugFollowed = followed.add;
+      addTearDown(() => PinMap.debugFollowed = null);
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا', lat: 24.6931, lng: 46.6845);
+      final GlobalKey<_HostState> host = await _pump(tester, v, showPlaceField: true);
+      // The draft: الرياض / العليا with a pin in العليا. The district changes to الملقا.
+      v.district = 'الملقا';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.text('الدبوس بعيد عن المكان الجديد'), findsOneWidget);
+      expect(followed, isEmpty, reason: 'the pin was still there: it wins over the place');
+      await tester.tap(find.byKey(const ValueKey<String>('pinRemoveAfterPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isFalse);
+      expect(followed, isNotEmpty, reason: 'the pin is gone and the camera stayed where it was');
+      expect(followed.last.lat, closeTo(24.7990, 1e-6), reason: 'it follows الملقا, the CURRENT district, not العليا');
+      expect(followed.last.lng, closeTo(46.5975, 1e-6));
+    });
+
+    testWidgets('and «إزالة» on the pin row (no place change) does the same: the camera goes to the place', (WidgetTester tester) async {
+      PlaceGeo.client = () => _geocoder(<String, List<double>>{'العليا': <double>[46.6845, 24.6931]});
+      await PlaceGeo.districtCentre('الرياض', 'العليا');
+      final List<PlaceCentre> followed = <PlaceCentre>[];
+      PinMap.debugFollowed = followed.add;
+      addTearDown(() => PinMap.debugFollowed = null);
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا', lat: 24.70, lng: 46.69);
+      await _pump(tester, v, showPlaceField: true);
+      expect(followed, isEmpty);
+      await tester.tap(find.widgetWithText(TextButton, 'إزالة'));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isFalse);
+      expect(followed.single.lat, closeTo(24.6931, 1e-6));
+    });
+
     testWidgets('A PIN MOVED WHILE THE NEW DISTRICT IS LOOKED UP is not judged by the old question (review of e8029e847)', (WidgetTester tester) async {
       final Completer<void> slow = Completer<void>();
       PlaceGeo.client = () => MockClient((http.Request r) async {
