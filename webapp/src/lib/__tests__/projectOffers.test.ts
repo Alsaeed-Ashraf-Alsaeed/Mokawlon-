@@ -61,7 +61,7 @@ describe("«ترتيب»", () => {
     expect(ids(list)).toEqual(["q1", "q2", "q3", "q4", "q5", "q6"]);
   });
 
-  it("a withdrawn offer last of all, under the refused and the turned-out ones, in every order (0506)", () => {
+  it("a withdrawn offer last of all, under the refused and the turned-out ones, in every order (0510)", () => {
     const rows = [
       offer(9, { status: "withdrawn", price: 1000 }),
       offer(8, { status: "rejected", price: 2000 }),

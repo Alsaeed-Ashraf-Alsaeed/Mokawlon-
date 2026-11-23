@@ -18,7 +18,7 @@ import { PathStep } from "./PathStep";
  * or withdrawn by its contractor (closed for good). Above the steps, once the price was talked over, the price that stands
  * now («السعر الحالي»), the offer's first price struck beside it once it moved, and where the talk stands. No round counter.
  *
- * The mirror of `mobile-app/lib/ui/widgets/quotes/negotiation_thread.dart` at fec51fb3e, sentence for sentence through
+ * The mirror of `mobile-app/lib/ui/widgets/quotes/negotiation_thread.dart` at df402eb95, sentence for sentence through
  * `@/lib/models/priceTalk` and `@/lib/models/offerPath` (the steps and their outcome). The price talk exists because the
  * haggling was happening in the chat, where it is a scroll of sentences neither side can point at afterwards; the number
  * that ends up agreed is the number both sides have to have seen agreed.

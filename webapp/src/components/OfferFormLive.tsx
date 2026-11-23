@@ -31,8 +31,9 @@
  * It sits in the page's glass bar (components/project/ContractorBar.tsx), which writes the budget, or the lock line, beside
  * it. What its read found it tells the bar (`tellStanding`), so the bar knows whether a quote is filed without reading it
  * again, and never draws the quote's standing itself. On a project that no longer takes offers (`takesOffers` false) it
- * still reads: a quote filed is said whatever the project's state, its page is where it is edited or offered again; with
- * none it draws nothing, and the bar says the project is closed.
+ * still reads: a quote filed is said whatever the project's state, and its page is where it is edited while it stands (one the
+ * customer refused, its contractor withdrew or another hire turned out is closed for good, and is neither edited nor offered
+ * again); with none it draws nothing, and the bar says the project is closed.
  *
  * Read cost: one D12 when the page opens, and one more each time the tab comes back into view; the write is D13 and its
  * read-back, on the press, and the press is also where the account the draft is kept under is read (`draftAccountOf`: one GET /me

@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // «مسار العرض»'s visit step names the day on RIYADH'S clock, to the customer and to the contractor alike: the site half of the
-// app's 79cc060c6 (offrw; test group «the visit's step says Riyadh's day, on either side», negotiation_thread_test.dart). The
+// app's df402eb95 (offrw; test group «the visit's step says Riyadh's day, on either side», offer_path_closed_test.dart). The
 // instant 22:30 UTC on the 23rd is 01:30 on the 24th in Riyadh, so a step drawn from the UTC (or the browser's) date would say
 // the 23rd. Held under browsers on several zones, since a local reading of the instant differs between them; and against the
 // Dart, which now calls `riyadhClock` for it.

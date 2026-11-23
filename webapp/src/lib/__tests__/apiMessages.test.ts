@@ -56,7 +56,7 @@ describe("the sentences are the app's", () => {
       "not_a_contractor", "not_a_customer", "not_cancellable", "not_open", "not_pending", "not_renewable", "not_undecided", "not_what_was_signed", "not_your_turn",
       "nothing_proposed", "nothing_to_accept", "nothing_to_decline", "nothing_uploaded", "own_project", "own_proposal", "photo_gone",
       "photo_has_upload", "quote_not_live", "request_cancelled", "request_hired", "rounds_full", "self", "too_many_documents", "unknown_city", "unknown_photo",
-      // 0485's closed offer, and 0489's price talk (the app's 7ae3a4f6), and 0506's two closed offers: refused, withdrawn.
+      // 0485's closed offer, and 0489's price talk (the app's 7ae3a4f6), and 0510's two closed offers: refused, withdrawn.
       "not_picked", "same_price", "already_agreed", "stages_mismatch", "quote_refused", "quote_withdrawn",
     ]));
     for (const [code, sentence] of Object.entries(dartTable("kApiFieldMessages"))) expect({ code, sentence }).toEqual({ code, sentence: SIGN_IN_FIELDS[code] });
@@ -112,7 +112,7 @@ describe("apiMessage chooses as the app's does", () => {
   it("a bare code is read as a code, then as a conflict's reason; the twelve both tables hold say one sentence", () => {
     expect(apiMessage("note_required")).toBe("اكتب رسالة مع السعر");
     expect(apiMessage("not_picked")).toBe("اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض");
-    // 0506: the API's 409 `quote_refused` / `quote_withdrawn` (a closed offer is neither edited nor sent again), the app's sentences.
+    // 0510: the API's 409 `quote_refused` / `quote_withdrawn` (a closed offer is neither edited nor sent again), the app's sentences.
     expect(apiMessage("quote_refused")).toBe("رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع");
     expect(apiMessage({ code: "conflict", reason: "quote_withdrawn" })).toBe("سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى");
     expect(apiMessage("same_price")).toBe("هذا هو السعر الحالي، اكتب سعرًا مختلفًا");

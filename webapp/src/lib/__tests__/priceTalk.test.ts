@@ -25,7 +25,7 @@ describe("the words are the app's", () => {
     // Since ff3b3cf67 the days' words are quote_terms.dart's, and the offer's sentence says its period (plan §4).
     expect(dart("ui/widgets/quotes/quote_terms.dart")).toContain("String quoteDaysLabel(int n) => arabicCounted(n, const <String>['يوم واحد', 'يومان', 'أيام', 'يومًا']);");
     expect(thread).toContain("    if (q.hasPeriod)\n      ' · ${quotePeriodLabel(q.startsOn, q.endsOn, today: today ?? riyadhToday())}'\n    else if (terms != null && terms.days > 0)\n      ' · ${quoteDaysLabel(terms.days)}',");
-    // At fec51fb3e the move is a PathStep (the contractor's path's step), whose title is the sentence.
+    // At df402eb95 the move is a PathStep (the contractor's path's step), whose title is the sentence.
     expect(thread).toContain("title: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: riyadhToday(now)),");
     expect(thread).toContain("title: talkRoundSentence(q.rounds, i, viewerIsCustomer: viewerIsCustomer),");
     expect(dart("data/models/service_application_model.dart")).toContain("if (filedPrice > 0) return (price: filedPrice, days: filedDurationDays);");

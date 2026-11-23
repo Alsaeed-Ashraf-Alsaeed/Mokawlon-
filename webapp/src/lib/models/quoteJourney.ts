@@ -48,7 +48,7 @@ export const NOT_PICKED_LOCK_LINE = "أُغلق هذا العرض بعد اخت�
 /** A quote the customer refused on its own is closed for good, and so is one its contractor withdrew: neither is edited, and
  *  no other quote is sent on that project (the owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor can't
  *  edit it anymore and send other offers», and of a withdrawal: «they will not be able to apply again for this»; the server's
- *  `quote_refused` and `quote_withdrawn`, 0506). The last step of «مسار عرضك» on a refused quote, and the lock under it
+ *  `quote_refused` and `quote_withdrawn`, 0510). The last step of «مسار عرضك» on a refused quote, and the lock under it
  *  (the app's kRefusedClosedLine, kRefusedLockLine). */
 export const REFUSED_CLOSED_LINE = "أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع";
 export const REFUSED_LOCK_LINE = "رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع";
@@ -217,7 +217,7 @@ export function quoteJourneySteps(
     // Turned out by a hire of another offer, or refused on its own (the owner, 17 Nov 2026: «refused or better status
     // (not picked)»). Turned out, it is closed for good, whatever the project's state (0485); refused on its own, it is closed
     // for good too, and no other offer is sent on the project (the owner, 23 Nov 2026: «if the offer is refused the contractor
-    // can't edit it anymore and send other offers»; 0506), whatever the project's state.
+    // can't edit it anymore and send other offers»; 0510), whatever the project's state.
     case "rejected": {
       const out = notPicked(q);
       steps.push({
@@ -231,7 +231,7 @@ export function quoteJourneySteps(
       break;
     }
     // Withdrawn, it is closed for good on the project as well (the owner, 23 Nov 2026: «they will not be able to apply
-    // again for this»; 0506). The customer still sees it, last among the offers, marked withdrawn.
+    // again for this»; 0510). The customer still sees it, last among the offers, marked withdrawn.
     case "withdrawn":
       steps.push({ title: "سحبت العرض", sub: WITHDRAWN_CLOSED_LINE, icon: "undo", tone: "blueGrey", now: true, slot: null });
       break;

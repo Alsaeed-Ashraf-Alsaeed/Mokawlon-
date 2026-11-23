@@ -97,7 +97,7 @@ describe("«سحب العرض» in the app's words and on the app's quotes", () 
     for (const file of ["ui/pages/my_offers_page.dart", "ui/widgets/applications_section.dart"]) {
       // Read as one line: dartfmt breaks the red button's text where the two files' line lengths differ.
       const page = dart(file).replace(/\s+/g, " ");
-      // The dialog's sentence is one constant both pages draw (0506: it now says a withdrawn offer cannot be sent again).
+      // The dialog's sentence is one constant both pages draw (0510: it now says a withdrawn offer cannot be sent again).
       for (const said of ["title: Text('سحب العرض', style: AppTheme.title),", "content: Text( kWithdrawConfirmLine,", "'إلغاء'",
         "child: Text('سحب العرض', style: TextStyle(color: Colors.red.shade700)),", "'تم سحب عرضك'", "'تعذر سحب العرض، حاول مرة أخرى'"]) {
         expect(page, `${file}: ${said}`).toContain(said);
@@ -238,7 +238,7 @@ describe("«سحب العرض» in the bar of «عرضي على هذا المش�
     b.tap();
     await b.confirm();
     expect([b.labels("withdrawn"), b.said("withdrawn")]).toEqual([[], ["تم سحب عرضك"]]);
-    // The page then draws no bar for a withdrawn quote (0506), so the app's toast says it too, once.
+    // The page then draws no bar for a withdrawn quote (0510), so the app's toast says it too, once.
     expect((await toastsNow()).snapshot().filter((t) => t.message === "تم سحب عرضك")).toHaveLength(1);
     const line = all(b.draw("withdrawn"), tag("p"))[0];
     expect(line.props.role).toBe("status");

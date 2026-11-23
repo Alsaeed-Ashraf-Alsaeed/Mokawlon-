@@ -114,7 +114,7 @@ export interface Reader {
 }
 
 /** The lock under the contractor's own quote where none may be filed or edited, or null where one may (the app's
- *  myQuoteLockLine): a quote closed for good first — not picked (0485), refused, withdrawn (0506) — whatever the project says,
+ *  myQuoteLockLine): a quote closed for good first — not picked (0485), refused, withdrawn (0510) — whatever the project says,
  *  then a project off the market. Not asked of a hired quote: its page draws no lock. */
 export function myQuoteLockLine(quote: MyQuote | null, status: ShownStatus): string | null {
   if (quote !== null && notPicked(quote)) return NOT_PICKED_LOCK_LINE;
@@ -138,7 +138,7 @@ export interface BarDoors {
 export function barDoors(reader: Reader, quote: MyQuote | null, status: ShownStatus): BarDoors | null {
   if (!reader.contractor || reader.own) return null;
   const open = status === "open";
-  // Never on a quote closed for good — not picked (0485), refused or withdrawn (0506) — even on a project read open.
+  // Never on a quote closed for good — not picked (0485), refused or withdrawn (0510) — even on a project read open.
   const apply = myQuoteLockLine(quote, status) === null && quote?.status !== "approved";
   const withdraw = quote !== null && canWithdraw(quote) && open;
   return apply || withdraw ? { apply, filed: quote !== null, withdraw } : null;

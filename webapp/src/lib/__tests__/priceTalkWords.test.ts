@@ -155,7 +155,7 @@ describe("negotiation_thread.dart: the box", () => {
   it("its own words, tones and icons, and its order: the price, the struck first price, the state, the answers, the steps", () => {
     const src = dart(THREAD);
     for (const piece of [
-      // At fec51fb3e (0506) the path is drawn for every offer: no talk, no price header and no state line, but the path stays.
+      // At df402eb95 (0510) the path is drawn for every offer: no talk, no price header and no state line, but the path stays.
       "final bool talked = q.hasNegotiation;",
       "final bool moved = talked && first != null && first.price > 0 && q.hasPrice && first.price != q.price;",
       "final String? state = talked ? talkStateLine(q, viewerIsCustomer: viewerIsCustomer) : null;",

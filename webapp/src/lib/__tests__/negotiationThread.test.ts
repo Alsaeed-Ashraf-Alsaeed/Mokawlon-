@@ -1,5 +1,5 @@
 // منصة مقاولون — «مسار العرض» on an offer's card, drawn as the server sends the page (the app's negotiation_thread.dart at
-// fec51fb3e): the path on EVERY offer, talked over or not — the offer sent, each move of the price talk oldest first as a
+// df402eb95): the path on EVERY offer, talked over or not — the offer sent, each move of the price talk oldest first as a
 // sentence with its time and its message in a bubble, the site visit while one is in play with its card in its step, and the
 // last step: the decision, or what became of the offer (accepted, refused and closed for good, another chosen, withdrawn and
 // closed for good) — to each side in its own words; above the steps, once the price was talked over, the price that stands,
@@ -152,19 +152,19 @@ describe("«مسار العرض» to the customer, «مسار عرضك» to the 
   });
 });
 
-describe("what became of the offer is the path's last step, to each side (0485, 0506)", () => {
+describe("what became of the offer is the path's last step, to each side (0485, 0510)", () => {
   const CASES: { status: string; lost: boolean; customer: [string, string]; contractor: [string, string]; now: boolean; tone: string }[] = [
     { status: "pending", lost: false, now: false, tone: "bg-[#EFEFEF] text-[#757575]",
       customer: ["قرارك", "اقبل العرض أو ارفضه"], contractor: ["قرار العميل", "يقبل العرض أو يختار غيره"] },
     { status: "approved", lost: false, now: true, tone: "bg-[#2E7D32] text-white",
       customer: ["قبلت هذا العرض", "تواصل مع المقاول في المحادثة لبدء التنفيذ"], contractor: ["العميل قبل عرضك", "تواصل مع العميل في المحادثة لبدء التنفيذ"] },
-    // Refused on its own: closed for good — the contractor edits none and sends no other (0506).
+    // Refused on its own: closed for good — the contractor edits none and sends no other (0510).
     { status: "rejected", lost: false, now: true, tone: "bg-[#C62828] text-white",
       customer: ["رفضت هذا العرض", "أُغلق العرض، فلا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك"],
       contractor: ["رفض العميل عرضك", "أُغلق هذا العرض، فلا يمكنك تعديله أو إرسال عرض آخر على هذا المشروع"] },
     { status: "rejected", lost: true, now: true, tone: "bg-[#616161] text-white",
       customer: ["اخترت عرضًا آخر", "أُغلق هذا العرض بعد قبولك عرضًا آخر"], contractor: ["اختار العميل عرضًا آخر", "شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله"] },
-    // Withdrawn: closed for good — it cannot be accepted, and its contractor cannot apply again (0506).
+    // Withdrawn: closed for good — it cannot be accepted, and its contractor cannot apply again (0510).
     { status: "withdrawn", lost: false, now: true, tone: "bg-[#546E7A] text-white",
       customer: ["المقاول سحب عرضه", "لم يعد بإمكانك قبول هذا العرض، ولا يمكن للمقاول التقديم على مشروعك مرة أخرى"],
       contractor: ["سحبت العرض", "لم يعد العميل يستطيع قبول هذا العرض، ولا يمكنك التقديم على هذا المشروع مرة أخرى"] },
@@ -320,7 +320,7 @@ describe("the first price, struck once the talk moved it", () => {
   });
 });
 
-describe("the words are the app's (negotiation_thread.dart at fec51fb3e)", () => {
+describe("the words are the app's (negotiation_thread.dart at df402eb95)", () => {
   it("the outcome step's words, the customer's three closing lines, the path's titles and its keys", () => {
     const d = dart("ui/widgets/quotes/negotiation_thread.dart");
     for (const w of [

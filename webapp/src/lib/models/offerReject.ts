@@ -16,7 +16,7 @@ export const OFFER_REJECT_COPY = {
 
 /** The question's body, naming the contractor whose offer it is (the app's rejectConfirmLine): what refusing does to the
  *  offer and to its contractor — the offer is closed for good, neither edited nor sent again, and the contractor is not invited
- *  to the project again (0510, 0506 while it was claimed; the owner, 23 Nov 2026, first-hand: «you have to tell the user this in
+ *  to the project again (0510; the owner, 23 Nov 2026, first-hand: «you have to tell the user this in
  *  alert when they press refuse», «the user cna't reinvite») — and that the project stays open. */
 export const confirmReject = (name: string): string =>
   `سيتم رفض عرض ${name} وإبلاغه بذلك، ويُغلق العرض: لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك، ولا يمكنك دعوته إليه مرة أخرى. `

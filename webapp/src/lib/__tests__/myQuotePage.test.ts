@@ -166,7 +166,7 @@ describe("the bar's two doors, by the quote's state", () => {
     const table: Row[] = [
       ["no quote, open", null, "open", { apply: true, filed: false, withdraw: false }],
       ["pending, open", quote(), "open", { apply: true, filed: true, withdraw: true }],
-      // 0506 (the owner, 23 Nov 2026): refused on its own, or withdrawn, a quote is closed for good — no edit, no other quote, no
+      // 0510 (the owner, 23 Nov 2026): refused on its own, or withdrawn, a quote is closed for good — no edit, no other quote, no
       // withdrawal — on an open project as on any other.
       ["refused on its own, open: closed for good", quote({ status: "rejected" }), "open", null],
       ["withdrawn, open: closed for good", quote({ status: "withdrawn" }), "open", null],
@@ -403,7 +403,7 @@ describe("the order of the cards (the owner, 16-17 Nov 2026; design C)", () => {
     const first = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), null, CONTRACTOR), now: NOW }));
     expect(first).toContain("&quot;filed&quot;:false");
     expect(first).not.toContain("WithdrawMyOffer");
-    // Withdrawn a moment ago: closed for good (0506), so the bar has no door left and is not drawn — neither «تعديل عرضك» nor «سحب العرض»;
+    // Withdrawn a moment ago: closed for good (0510), so the bar has no door left and is not drawn — neither «تعديل عرضك» nor «سحب العرض»;
     // «تم سحب عرضك» is the toast the withdrawal raised, which outlives the bar.
     const after = renderToStaticMarkup(createElement(MyQuoteView, { view: myQuotePageOf(project(), quote({ status: "withdrawn" }), CONTRACTOR), now: NOW }));
     expect(after).not.toContain('data-bar=""');

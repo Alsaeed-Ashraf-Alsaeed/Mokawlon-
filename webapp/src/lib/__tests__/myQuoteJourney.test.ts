@@ -76,7 +76,7 @@ describe("the words are the app's", () => {
       "'${quoteDateWord(at)} — ${mine ? 'بانتظار رد العميل' : 'بانتظار تأكيدك'}'", "_ => 'اقترح موعدًا لترى الموقع قبل التنفيذ'",
       "title: 'قرار العميل',", "sub: 'يقبل العرض أو يختار غيره',", "title: 'العميل قبل عرضك',",
       "sub: 'تواصل مع العميل في المحادثة لبدء التنفيذ',", "title: notPicked ? 'اختار العميل عرضًا آخر' : 'رفض العميل عرضك',",
-      // At fec51fb3e (0506): refused on its own, or withdrawn, the offer is closed for good, whatever the project's state.
+      // At df402eb95 (0510): refused on its own, or withdrawn, the offer is closed for good, whatever the project's state.
       "sub: notPicked ? kNotPickedClosedLine : kRefusedClosedLine,",
       "steps.add((title: 'سحبت العرض', sub: kWithdrawnClosedLine,",
       "_section('مسار عرضك'", "_section('العرض كما أرسلته'", "_section('المراحل'", "_section('رسالتك'",
@@ -109,7 +109,7 @@ describe("the words are the app's", () => {
     const section = dart("ui/widgets/applications_section.dart");
     expect(section).toContain(`const String kNotPickedClosedLine = '${NOT_PICKED_CLOSED_LINE}';`);
     expect(section).toContain(`const String kNotPickedLockLine = '${NOT_PICKED_LOCK_LINE}';`);
-    // 0506's two more closed offers: refused on its own, withdrawn — each with its path's line and its lock.
+    // 0510's two more closed offers: refused on its own, withdrawn — each with its path's line and its lock.
     expect(section).toContain(`const String kRefusedClosedLine = '${REFUSED_CLOSED_LINE}';`);
     expect(section).toContain(`const String kRefusedLockLine = '${REFUSED_LOCK_LINE}';`);
     expect(section).toContain(`const String kWithdrawnClosedLine = '${WITHDRAWN_CLOSED_LINE}';`);
@@ -173,7 +173,7 @@ describe("the path, in order", () => {
     const won = steps(quote({ status: "approved" }), { outcome: true });
     expect(won.at(-1)).toMatchObject({ title: "العميل قبل عرضك", sub: "تواصل مع العميل في المحادثة لبدء التنفيذ", now: true, slot: "outcome" });
     expect(steps(quote({ status: "approved" })).at(-1)?.slot).toBeNull();
-    // Refused on its own, or withdrawn: closed for good (0506; the owner, 23 Nov 2026), on an open project and on a closed one.
+    // Refused on its own, or withdrawn: closed for good (0510; the owner, 23 Nov 2026), on an open project and on a closed one.
     for (const open of [true, false]) {
       expect(steps(quote({ status: "rejected" }), {}, project(5, open)).at(-1)).toMatchObject({
         title: "رفض العميل عرضك", sub: REFUSED_CLOSED_LINE, tone: "red", icon: "cancel", now: true });

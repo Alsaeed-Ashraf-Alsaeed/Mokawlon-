@@ -53,7 +53,7 @@ export function WithdrawMyOffer({
       const sent = await withdrawMyQuote(requestId);
       if (sent.ok) {
         setSaid({ ok: true, text: WITHDRAW_COPY.done });
-        // On the quote's page the bar has no door left once the quote reads withdrawn (it is closed for good, 0506) and goes
+        // On the quote's page the bar has no door left once the quote reads withdrawn (it is closed for good, 0510) and goes
         // with its line: the app's toast says it where nothing is unmounted.
         if (look === "bar") toast(WITHDRAW_COPY.done);
         router.refresh();

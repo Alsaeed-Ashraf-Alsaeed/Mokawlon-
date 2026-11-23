@@ -101,7 +101,7 @@ describe("the rules are the app's", () => {
     expect(PAGE).toContain("if (mine != null) {");
     expect(PAGE).toContain("} else if (apply != null) {");
     expect(PAGE).toContain("widget.askedService.isCompleted ? 'اكتمل هذا المشروع ولم يعد يستقبل عروضًا' : 'لم يعد هذا الطلب يستقبل عروضًا'");
-    // At fec51fb3e (0506): never on a quote closed for good — not picked, refused, withdrawn — even on a project read open.
+    // At df402eb95 (0510): never on a quote closed for good — not picked, refused, withdrawn — even on a project read open.
     expect(SECTION).toContain("apply: myQuoteLockLine(mine, widget.askedService) == null && !(mine?.isApproved ?? false) ? _openApplySheet : null,");
   });
 });

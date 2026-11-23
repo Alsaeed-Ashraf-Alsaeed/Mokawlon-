@@ -3,10 +3,10 @@
 // المؤلف: السيد بدير
 //
 // «مسار العرض» on an offer's card, to either side: the steps the offer went through, then what became of it. The app's
-// negotiation_thread.dart at fec51fb3e (the owner, 23 Nov 2026, first-hand: «The stepper looks bad in the user side make it
+// negotiation_thread.dart at df402eb95 (the owner, 23 Nov 2026, first-hand: «The stepper looks bad in the user side make it
 // like the contractor side»): the offer sent, each move of the price talk OLDEST FIRST with its message, the site visit while
 // one is in play, and the last step — the customer's decision while it waits, or the offer's outcome: accepted, refused and
-// closed for good, turned out by the hire of another, or withdrawn by its contractor and closed for good (0485, 0506).
+// closed for good, turned out by the hire of another, or withdrawn by its contractor and closed for good (0485, 0510).
 // The contractor's own page draws the same outcomes through quoteJourney.ts, in the contractor's words. Pure: no React.
 import {
   awaitingRoundFrom,
@@ -18,7 +18,7 @@ import { talkAgo, talkOfferSentence, talkRoundSentence } from "./priceTalk";
 import { NOT_PICKED_CLOSED_LINE, REFUSED_CLOSED_LINE, WITHDRAWN_CLOSED_LINE, quoteDateWord, type StepIcon, type StepTone } from "./quoteJourney";
 import { riyadhToday } from "./quoteTerms";
 
-/** The customer's words under the last step of an offer closed for good (0485, 0506): the app's kCustomerRefusedLine,
+/** The customer's words under the last step of an offer closed for good (0485, 0510): the app's kCustomerRefusedLine,
  *  kCustomerNotPickedLine, kCustomerWithdrawnLine. */
 export const CUSTOMER_REFUSED_LINE = "أُغلق العرض، فلا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك";
 export const CUSTOMER_NOT_PICKED_LINE = "أُغلق هذا العرض بعد قبولك عرضًا آخر";

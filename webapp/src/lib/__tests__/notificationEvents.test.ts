@@ -271,7 +271,7 @@ describe("copy parity with mobile-app/lib/data/notifications/notification_events
     });
   }
 
-  it("a refusal says the offer is closed for good, sentence for sentence (0506): the words test above only asks that the site's words be the app's, so an omission passes it", () => {
+  it("a refusal says the offer is closed for good, sentence for sentence (0510): the words test above only asks that the site's words be the app's, so an omission passes it", () => {
     const body = `اعتذر ${NAME} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`;
     expect(built.applicationRejected.body).toBe(body);
     expect(dartSource("applicationRejected")).toContain(

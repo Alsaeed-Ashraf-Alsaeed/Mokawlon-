@@ -179,7 +179,7 @@ export const applicationApproved = (a: {
 });
 
 /** The customer rejected an application. → the contractor who filed it. The offer is closed for good: its contractor edits
- *  none and sends no other on that project (0506; the owner, 23 Nov 2026, first-hand), and the notice says so. */
+ *  none and sends no other on that project (0510; the owner, 23 Nov 2026, first-hand), and the notice says so. */
 export const applicationRejected = (a: {
   customerName: string;
   customerPhone: string;

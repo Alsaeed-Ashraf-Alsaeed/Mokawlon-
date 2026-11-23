@@ -128,7 +128,7 @@ describe("«رفض» on one offer, as the app's", () => {
   it("held to the app's _reject: the title, the body, the buttons, the toasts", () => {
     const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/applications_section.dart"), "utf8");
     expect(app).toContain("title: Text('رفض العرض',");
-    // The question says the offer closes (0506, 0510) and that the contractor is not invited again (the app's 4a6279ca9). The sentence
+    // The question says the offer closes (0510) and that the contractor is not invited again (the app's 4a6279ca9). The sentence
     // is rejectConfirmLine, which the dialog draws by name.
     expect(app.replace(/\s+/g, " ")).toContain(
       "String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $contractorName وإبلاغه بذلك، ويُغلق العرض: ' "
