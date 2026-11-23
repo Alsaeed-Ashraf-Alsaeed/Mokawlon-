@@ -18,6 +18,7 @@ import '../../shared.dart';
 import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
 import '../widgets/asked_service_status.dart';
+import '../widgets/applications_section.dart' show cancelProjectFromCard, kCancelProjectButton;
 import '../widgets/reads_again_when_shown.dart';
 import '../../data/posted_since.dart';
 
@@ -321,8 +322,11 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
   Widget _row(AskedService askedService) {
     final String? me = _myPhone;
     final bool isMine = me != null && askedService.customerPhone == me;
-    // Its customer's alone: a moderator's takedown is the queue's (D21).
-    final bool canDelete = isMine;
+    // Its customer's alone: a moderator's takedown is the queue's (D21). While the work is under way the server refuses a
+    // delete (`request_hired`, «ألغِ المشروع أولًا»), so the card offers «إلغاء المشروع» in its place, as «مشاريعي»'s menu
+    // does (the owner, 22 Nov 2026, «3-fix it»); once cancelled, «حذف» is back.
+    final bool underWay = isMine && askedService.isInProgress;
+    final bool canDelete = isMine && !underWay;
     // E-a: not once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
     final bool mayEdit = isMine && ownerMayEdit(askedService);
 
@@ -344,7 +348,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
             );
           },
         ),
-        if (mayEdit || canDelete)
+        if (mayEdit || canDelete || underWay)
           Padding(
             padding: EdgeInsets.only(top: 6.h),
             child: Row(
@@ -356,7 +360,14 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
                     color: Colors.red.shade700,
                     onTap: () => _confirmDelete(askedService),
                   ),
-                if (canDelete && mayEdit) SizedBox(width: 8.w),
+                if (underWay)
+                  _cardAction(
+                    label: kCancelProjectButton,
+                    icon: Icons.cancel_outlined,
+                    color: Colors.red.shade700,
+                    onTap: () => _cancel(askedService),
+                  ),
+                if ((canDelete || underWay) && mayEdit) SizedBox(width: 8.w),
                 if (mayEdit)
                   _cardAction(
                     label: 'تعديل',
@@ -471,6 +482,13 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     final bool ok = await usersCubit.deleteAskedService(askedService);
     if (!mounted) return;
     if (!ok) showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر حذف المشروع، حاول مرة أخرى'), context);
+  }
+
+  /// «إلغاء المشروع» under my own card while the work is under way ([cancelProjectFromCard]): the project page's two steps and
+  /// door. Once it lands the card shows the project «ملغي», with «حذف» under it again.
+  Future<void> _cancel(AskedService askedService) async {
+    final bool ok = await cancelProjectFromCard(context, askedService);
+    if (ok && mounted) setState(() {});
   }
 
   Future<void> _editDetails(AskedService askedService) async {

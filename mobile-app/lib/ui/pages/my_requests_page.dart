@@ -2,7 +2,6 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:real_state/data/api/api_messages.dart';
-import 'package:real_state/data/api/customer_quotes.dart' show QuotesOnPage;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -18,8 +17,7 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
-import 'package:real_state/ui/widgets/applications_section.dart'
-    show confirmCancelProject, kCancelProjectButton, kCancelProjectDone, kCancelProjectFailed;
+import 'package:real_state/ui/widgets/applications_section.dart' show cancelProjectFromCard, kCancelProjectButton;
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
@@ -815,34 +813,11 @@ class _RequestCardState extends State<_RequestCard> {
     }
   }
 
-  /// «إلغاء المشروع» from the card: the project page's own two steps ([confirmCancelProject]) and its door
-  /// ([UsersCubit.cancelAskedServiceFromCubit]), which ends the hire, closes the project for good and tells the contractor
-  /// (0390). The first step names the contractor whose offer was accepted, which the row does not carry: the project's offers
-  /// are read once for it, on this tap (D11's first page names the hire wherever it sits); a read that fails names
-  /// «المقاول», as the warning does for a quote that names nobody. Once it lands every list shows the project «ملغي».
-  Future<void> _cancel() async {
-    setState(() => _busy = true);
-    String contractor = '';
-    try {
-      final QuotesOnPage page = await usersCubit.loadAskedServiceApplications(askedService);
-      contractor = page.approved?.contractorName ?? '';
-    } catch (_) {
-      // Named «المقاول»: the cancel is still the owner's to make.
-    }
-    if (!mounted) return;
-    setState(() => _busy = false);
-    final bool confirmed = await confirmCancelProject(context, contractorName: contractor);
-    if (!confirmed || !mounted) return;
-    setState(() => _busy = true);
-    final bool ok = await usersCubit.cancelAskedServiceFromCubit(askedService);
-    if (!mounted) return;
-    setState(() => _busy = false);
-    if (ok) {
-      showDoneToast(kCancelProjectDone, context);
-    } else {
-      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: kCancelProjectFailed), context);
-    }
-  }
+  /// «إلغاء المشروع» from the card ([cancelProjectFromCard]): the project page's two steps and door; the spinner stands where the
+  /// menu was while the offers are read and while the cancel is sent.
+  Future<void> _cancel() => cancelProjectFromCard(context, askedService, busy: (bool on) {
+        if (mounted) setState(() => _busy = on);
+      });
 
   /// The whole composer, not a one-field dialog.
   ///

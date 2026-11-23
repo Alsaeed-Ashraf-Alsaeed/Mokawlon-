@@ -166,6 +166,39 @@ Future<bool> _cancelStep(
 /// The cancel's own words for a refusal no table names: the site's CANCEL_FAILED.
 const String kCancelProjectFailed = 'تعذر إلغاء المشروع، حاول مرة أخرى';
 
+/// «إلغاء المشروع» from a list's card, where a project under way offers it in place of a «حذف» the server refuses
+/// (`request_hired`; the owner, 22 Nov 2026, «3-fix it»): «مشاريعي»'s menu and the button under the board's own card. The
+/// project page's two steps ([confirmCancelProject]) and its door ([UsersCubit.cancelAskedServiceFromCubit]), which ends the
+/// hire, closes the project for good and tells the contractor (0390), said in a toast. The first step names the contractor
+/// whose offer was accepted, which a card's row does not carry: the project's offers are read once for it, on the tap (D11's
+/// first page names the hire wherever it sits); a read that fails names «المقاول». [busy] is told when a read or the write
+/// starts (true) and ends (false). True when the cancel landed: every list then shows the project «ملغي».
+Future<bool> cancelProjectFromCard(BuildContext context, AskedService project, {ValueChanged<bool>? busy}) async {
+  final UsersCubit cubit = context.read<UsersCubit>();
+  busy?.call(true);
+  String contractor = '';
+  try {
+    final QuotesOnPage page = await cubit.loadAskedServiceApplications(project);
+    contractor = page.approved?.contractorName ?? '';
+  } catch (_) {
+    // Named «المقاول»: the cancel is still the owner's to make.
+  }
+  busy?.call(false);
+  if (!context.mounted) return false;
+  final bool confirmed = await confirmCancelProject(context, contractorName: contractor);
+  if (!confirmed || !context.mounted) return false;
+  busy?.call(true);
+  final bool ok = await cubit.cancelAskedServiceFromCubit(project);
+  busy?.call(false);
+  if (!context.mounted) return ok;
+  if (ok) {
+    showDoneToast(kCancelProjectDone, context);
+  } else {
+    showAlertToast(writeFailureText(cubit.lastRequestFailure, otherwise: kCancelProjectFailed), context);
+  }
+  return ok;
+}
+
 /// The profile a quote from the API opens (H5-1b-3): a card by the contractor's ACCOUNT — the
 /// quote carries no phone — which the profile page resolves itself (C2), as it does a card from the
 /// API's directory. A quote with a phone opens by it instead, the whole document read first.
