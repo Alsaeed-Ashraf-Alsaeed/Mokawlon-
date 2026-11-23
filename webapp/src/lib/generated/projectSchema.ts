@@ -116,6 +116,12 @@ export const PROJECT_SCOPE_GROUP: Record<ProjectScope, ProjectScopeGroup> = {
   "supervision": "professional"
 };
 
+/** The contracts whose own words say who supplies the materials: «توريد المواد» is not asked under them. Mirrors `kScopesNamingTheSupplier`. */
+export const SCOPES_NAMING_THE_SUPPLIER: ProjectScope[] = [
+  "supplyAndInstall",
+  "labourOnly"
+];
+
 export const PROJECT_COMMON_FIELDS: SpecField[] = [
   {
     "key": "propertyKind",
@@ -494,7 +500,8 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
           "فندق أو شقق مخدومة",
           "قاعة أو مطعم أو منشأة ترفيهية"
         ],
-        "hint": "المبنى بتفصيل أكثر من نوع العقار — مثال: عمارة شقق سكنية"
+        "required": true,
+        "hint": "المبنى الذي يشمله العمل واستخدامه — مثال: عمارة شقق سكنية"
       },
       {
         "key": "landArea",
@@ -535,7 +542,7 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
         "kind": "integer",
         "min": 0,
         "max": 60,
-        "hint": "كم سقفًا خرسانيًا سيُصب، مع سقف الملحق"
+        "hint": "سقف لكل دور، مع سقف الملحق — مثال: أرضي وأول وملحق = 3"
       },
       {
         "key": "roofType",
@@ -562,10 +569,7 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "labourOnly"
     ],
     "shared": [
-      "propertyKind",
-      "propertyStatus",
       "builtArea",
-      "floors",
       "hasDrawings",
       "decisionMaker",
       "accessRoad",
@@ -622,7 +626,8 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
           "فندق أو شقق مخدومة",
           "قاعة أو مطعم أو منشأة ترفيهية"
         ],
-        "hint": "المبنى بتفصيل أكثر من نوع العقار — مثال: عمارة شقق سكنية"
+        "required": true,
+        "hint": "المبنى الذي يشمله العمل واستخدامه — مثال: عمارة شقق سكنية"
       },
       {
         "key": "landArea",
@@ -696,8 +701,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "labourOnly"
     ],
     "shared": [
-      "propertyKind",
-      "propertyStatus",
       "builtArea",
       "floors",
       "hasDrawings",
@@ -714,7 +717,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "hardDeadline",
       "siteVisitWelcome",
       "materialsBy",
-      "materialGrade",
       "permitStatus",
       "debrisRemoval",
       "warrantyExpected",
@@ -884,7 +886,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     ],
     "shared": [
       "propertyKind",
-      "propertyStatus",
       "builtArea",
       "hasDrawings",
       "decisionMaker",
@@ -1512,7 +1513,7 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       },
       {
         "key": "currentState",
-        "label": "الحالة الحالية",
+        "label": "وضع التشطيب الحالي",
         "kind": "choice",
         "options": [
           "عظم",
@@ -1533,7 +1534,33 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "supplyAndInstall",
       "labourOnly"
     ],
-    "shared": null,
+    "shared": [
+      "propertyKind",
+      "propertyStatus",
+      "builtArea",
+      "floors",
+      "hasDrawings",
+      "decisionMaker",
+      "accessRoad",
+      "truckAccess",
+      "parking",
+      "floorLevel",
+      "hasElevator",
+      "utilitiesOnSite",
+      "siteStorage",
+      "workingHours",
+      "accessNotes",
+      "startWindow",
+      "durationExpectation",
+      "hardDeadline",
+      "siteVisitWelcome",
+      "materialsBy",
+      "permitStatus",
+      "debrisRemoval",
+      "warrantyExpected",
+      "paymentPreference",
+      "contractorRequirements"
+    ],
     "offered": true,
     "keywords": [
       "تشطيب",
@@ -2292,7 +2319,7 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       },
       {
         "key": "showerType",
-        "label": "نوع الحمام",
+        "label": "طريقة الاستحمام",
         "kind": "choice",
         "options": [
           "دش",
@@ -2505,7 +2532,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "shared": [
       "propertyKind",
       "propertyStatus",
-      "builtArea",
       "floors",
       "hasDrawings",
       "decisionMaker",
@@ -2613,7 +2639,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "shared": [
       "propertyKind",
       "propertyStatus",
-      "builtArea",
       "hasDrawings",
       "decisionMaker",
       "accessRoad",
@@ -4523,7 +4548,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
     "shared": [
       "propertyKind",
       "propertyStatus",
-      "builtArea",
       "parking",
       "floorLevel",
       "hasElevator",
@@ -5386,8 +5410,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "propertyStatus",
       "builtArea",
       "floors",
-      "floorLevel",
-      "hasElevator",
       "utilitiesOnSite",
       "workingHours",
       "accessNotes",
@@ -5929,7 +5951,8 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
           "فندق أو شقق مخدومة",
           "قاعة أو مطعم أو منشأة ترفيهية"
         ],
-        "hint": "المبنى بتفصيل أكثر من نوع العقار — مثال: عمارة شقق سكنية"
+        "required": true,
+        "hint": "المبنى الذي يشمله العمل واستخدامه — مثال: عمارة شقق سكنية"
       },
       {
         "key": "landArea",
@@ -5952,12 +5975,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
         ],
         "required": true,
         "hint": "أين وصل مشروعك الآن"
-      },
-      {
-        "key": "buildingType",
-        "label": "نوع المبنى المطلوب تصميمه",
-        "kind": "text",
-        "hint": "مثال: فيلا دورين وملحق، أو عمارة 4 أدوار"
       }
     ],
     "trades": [
@@ -5972,7 +5989,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "supervision"
     ],
     "shared": [
-      "propertyKind",
       "propertyStatus",
       "builtArea",
       "floors",
@@ -6036,7 +6052,8 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
           "فندق أو شقق مخدومة",
           "قاعة أو مطعم أو منشأة ترفيهية"
         ],
-        "hint": "المبنى بتفصيل أكثر من نوع العقار — مثال: عمارة شقق سكنية"
+        "required": true,
+        "hint": "المبنى الذي يشمله العمل واستخدامه — مثال: عمارة شقق سكنية"
       },
       {
         "key": "supervisionStage",
@@ -6093,7 +6110,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "supervision"
     ],
     "shared": [
-      "propertyKind",
       "propertyStatus",
       "builtArea",
       "floors",
@@ -6335,7 +6351,8 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
           "فندق أو شقق مخدومة",
           "قاعة أو مطعم أو منشأة ترفيهية"
         ],
-        "hint": "المبنى بتفصيل أكثر من نوع العقار — مثال: عمارة شقق سكنية"
+        "required": true,
+        "hint": "المبنى الذي يشمله العمل واستخدامه — مثال: عمارة شقق سكنية"
       },
       {
         "key": "landArea",
@@ -6378,7 +6395,6 @@ export const PROJECT_TYPES: Record<string, ProjectTypeSpec> = {
       "designOnly"
     ],
     "shared": [
-      "propertyKind",
       "propertyStatus",
       "accessRoad",
       "truckAccess",
@@ -7339,8 +7355,13 @@ export function sectionsFor(
     { title: "التوقيت", hint: "متى تريد أن يبدأ العمل، وهل يرحَّب بزيارة قبل التسعير",
       fields: sharedFieldsOf(spec, TIMELINE_FIELDS) },
     { title: "التعاقد", hint: "ما الذي يشمله السعر وكيف يُدفع — يجعل العروض قابلة للمقارنة",
-      fields: sharedFieldsOf(spec, contractFieldsFor(scope)) },
+      fields: sharedFieldsOf(spec, contractFieldsFor(scope)).filter((f) => !answeredByTheScope(f, scope)) },
   ];
+}
+
+/** Whether `scope` already answers `field`. Mirrors `_answeredByTheScope`. */
+function answeredByTheScope(field: SpecField, scope: ProjectScope): boolean {
+  return field.key === "materialsBy" && SCOPES_NAMING_THE_SUPPLIER.includes(scope);
 }
 
 /**

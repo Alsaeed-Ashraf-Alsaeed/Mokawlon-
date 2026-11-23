@@ -156,7 +156,12 @@ describe("the catalogue holds together", () => {
     const keys = (t: string, s: ProjectScope) =>
       fieldsFor(PROJECT_TYPES[t], s).map((f) => f.key);
 
-    expect(keys("structure", "supplyAndInstall")).toContain("materialsBy");
+    // «توريد المواد» is the scope's own answer here (SCOPES_NAMING_THE_SUPPLIER, the app's kScopesNamingTheSupplier); the
+    // rest of the block is asked (project_schema_test.dart, 22 Nov 2026).
+    expect(keys("structure", "supplyAndInstall")).toEqual(
+      expect.arrayContaining(["materialGrade", "permitStatus", "paymentPreference"]),
+    );
+    expect(keys("structure", "supplyAndInstall")).not.toContain("materialsBy");
     expect(keys("structure", "supplyAndInstall")).not.toContain("deliverables");
     expect(keys("designSupervision", "designOnly")).toContain("deliverables");
     expect(keys("designSupervision", "designOnly")).not.toContain("materialsBy");

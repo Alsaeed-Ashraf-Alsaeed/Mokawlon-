@@ -171,9 +171,15 @@ describe("validateProjectSpecsSection", () => {
     expect(validateProjectSpecsSection(bathroom, scope, empty, 2, sections)).toBe(
       "أدخل موعد البدء",
     );
-    expect(validateProjectSpecsSection(bathroom, scope, empty, 3, sections)).toBe(
-      "أدخل توريد المواد",
-    );
+    // The contract step's one required question, «توريد المواد», is the scope's own answer under «توريد وتنفيذ»
+    // (kScopesNamingTheSupplier), so it asks nothing that blocks; a maintenance contract, which names no supplier, still
+    // does (a technical system's).
+    expect(validateProjectSpecsSection(bathroom, scope, empty, 3, sections)).toBeNull();
+    const cctv = PROJECT_TYPES.cctv;
+    expect(
+      validateProjectSpecsSection(cctv, "maintenanceContract", empty, 3, sectionsFor(cctv, "maintenanceContract")),
+    ).toBe("أدخل توريد المواد");
+    expect(validateProjectSpecsSection(cctv, "labourOnly", empty, 3, sectionsFor(cctv, "labourOnly"))).toBeNull();
     expect(validateProjectSpecsSection(bathroom, scope, empty, 9, sections)).toBeNull();
   });
 });
