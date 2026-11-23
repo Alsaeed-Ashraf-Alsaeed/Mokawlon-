@@ -3622,3 +3622,20 @@ whose card grew (the customer's card now draws its whole path) left a button pas
 `tester.ensureVisible` on it threw «Bad state: No element»: a finder for a child the list has not built is empty, not
 off-screen. `tester.scrollUntilVisible(finder, delta, scrollable: …)` first, then `ensureVisible`
 (mobile-app/test/accepted_offer_test.dart, «ON A SMALL PHONE WITH LARGE TEXT»).
+
+## 2026-11-23 — A lock cycle rules out one placement of a lock, not the lock: read a row unlocked only after trying the other doors' order, and check the claim about "every closing door" door by door (offrw, 0510 request_invite)
+
+0510 first read the contractor's quote WITHOUT a lock, in the invitation door, because a FOR SHARE on it would cycle with
+application_decide (project FOR UPDATE, then the quote) once the invitation's insert waited on the project through its key.
+That ruled out only one placement: the quote locked BEFORE the project. The comment then said every door that closes a
+quote locks its project first, so the race left was an instant. Both were wrong: a withdrawal (0307) locks the quote alone,
+never the project, so an invitation read the quote pending, the withdrawal committed, and the invitation went through
+anyway; and a refusal's window was its whole transaction, since the invitation waited at its insert and then invited. The
+fix is the other doors' own order, project then quote: the project FOR KEY SHARE (the lock the insert takes anyway, taken
+first), read again under it, then the quote FOR SHARE. Found by the batch's review, which listed each closer's locks.
+
+The rule: before reading a row unlocked to dodge a cycle, write down the lock order of every door that writes it, by
+reading each door (here: decide, the withdrawal, the price talk, the hire trigger, an account that leaves), and take the
+lock in that order; a claim about "the doors that close it" names them. A race test MAKES the overlap and PROVES it (the
+second door seen queued in `pg_locks`, not granted, and on which table) before the first commits, for each closer and for
+the other order too (backend/db/test/0510_*.test.mjs, «I (the race)»).

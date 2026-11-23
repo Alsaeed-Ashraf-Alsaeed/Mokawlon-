@@ -18,11 +18,14 @@
 //   I  the owner, the same day: «the user cna't reinvite». request_invite refuses a contractor whose quote on the project is
 //      refused (`invitation_quote_refused`) or withdrawn (`invitation_quote_withdrawn`), invited before or not, writing,
 //      metering and telling nothing; the project's state is asked first; a live quote, or none, is invited as ever, and so is a
-//      quote the customer reconsidered back to pending. The door stays the app's alone.
+//      quote the customer reconsidered back to pending. The door stays the app's alone. THE RACE: a refusal, a withdrawal or a
+//      hire still uncommitted when the invitation comes is waited for (at the project, or at the quote), and then answers the
+//      invitation; the other order waits for the invitation; neither deadlocks.
 //   R  the door is still the app's alone; the trigger's function is nobody's; the trigger is armed on a closed quote's update;
 //      no real constraint carries the three new names.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 
@@ -330,6 +333,98 @@ describe('0510 a refused or withdrawn offer stays closed', () => {
     await decide(customer, q, 'pending');
     assert.equal((await row(q))[0], 'pending', 'the fixture: reconsidered');
     assert.equal(await invite(customer, req, k), true, 'a reconsidered quote\'s contractor is invited');
+  });
+
+  // I (the race): the project, then the quote, each locked before it is read. Each overlap is MADE and PROVEN: the second door is
+  // seen queued on a row lock (pg_locks, not granted) before the first commits, so a pass is the order of the locks and not timing.
+  // Read unlocked (the first version), a refusal or a withdrawal still uncommitted when the invitation read the quote let the
+  // invitation through; a cycle would end one side in 40P01 (deadlock_timeout), which every `settle` below would show.
+  const settle = (promise, ms = 10000) => Promise.race([
+    promise.then((r) => ({ ok: true, v: r?.rows?.[0]?.v ?? null }), (e) => ({ code: e.code, constraint: e.constraint ?? null })),
+    sleep(ms, undefined, { ref: false }).then(() => ({ pending: true }))]);
+  const waitBlocked = async (pid) => {
+    for (let i = 0; i < 200; i++) {
+      if ((await db.query('SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted', [pid])).rowCount > 0) return true;
+      await sleep(50);
+    }
+    return false;
+  };
+  /** Which table's row `pid` is queued for: a waiter takes the row's tuple lock, then waits on the holder's transaction. */
+  const queuedOn = async (pid) => (await db.query(
+    `SELECT relation::regclass::text AS t FROM pg_locks WHERE pid = $1 AND locktype = 'tuple' AND granted ORDER BY 1`, [pid])).rows.map((r) => r.t);
+  /** A transaction of `who`'s, signed in on the app's door, started and not finished. */
+  const opened = async (who) => {
+    const c = new pg.Client({ connectionString: APP_URL });
+    await c.connect();
+    await c.query('BEGIN');
+    await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who]);
+    return { c, pid: (await c.query('SELECT pg_backend_pid() AS p')).rows[0].p };
+  };
+  const closeAll = async (...xs) => { for (const x of xs) { await x.c.query('ROLLBACK').catch(() => {}); await x.c.end().catch(() => {}); } };
+  const INVITE = 'SELECT request_invite($1, $2) AS v';
+
+  test('I (the race): a refusal, a withdrawal, a hire, a close or a delete still uncommitted when the invitation comes: it waits for it, then answers as it would after', async () => {
+    const decide = (status) => (c, x) => c.query('SELECT application_decide($1, $2::application_status)', [x.q, status]);
+    const cases = [
+      { name: 'the refusal', closer: 'customer', close: decide('rejected'), on: 'requests', end: INV_REFUSED },
+      { name: 'the withdrawal', closer: 'contractor', close: (c, x) => c.query('SELECT application_withdraw($1)', [x.q]),
+        on: 'applications', end: INV_WITHDRAWN },
+      { name: 'a hire of another', closer: 'customer', on: 'requests', end: { code: '23514', constraint: 'invitation_request_open' },
+        close: (c, x) => c.query('SELECT application_decide($1, \'approved\'::application_status)', [x.qr]) },
+      { name: 'the customer closing it', closer: 'customer', on: 'requests', end: { code: '23514', constraint: 'invitation_request_open' },
+        close: (c, x) => c.query('SELECT request_set_open($1, false)', [x.req]) },
+      // Core's D7, as it deletes: the applicants told, then the project withdrawn (deleted_at), in one transaction.
+      { name: 'the customer deleting it', closer: 'customer', on: 'requests', end: { code: '23503', constraint: 'invitation_request_yours' },
+        close: async (c, x) => { await c.query('SELECT request_withdraw_tells_applicants($1)', [x.req]); await c.query('SELECT request_withdraw($1)', [x.req]); } },
+    ];
+    for (const k of cases) {
+      const customer = await mk(NAME, false), contractor = await shown('مقاول'), rival = await shown('مقاول آخر');
+      const req = await project(customer);
+      const q = await quote(contractor, req), qr = await quote(rival, req);
+      const closer = await opened(k.closer === 'customer' ? customer : contractor), inviter = await opened(customer);
+      let end;
+      try {
+        await k.close(closer.c, { q, qr, req });                             // done, not committed: it holds its locks
+        const inviting = settle(inviter.c.query(INVITE, [req, contractor]));
+        assert.equal(await waitBlocked(inviter.pid), true, `${k.name}: the invitation did not wait for it: the window is open`);
+        assert.deepEqual(await queuedOn(inviter.pid), [k.on], `${k.name}: the invitation waited somewhere else`);
+        await closer.c.query('COMMIT');
+        end = await inviting;
+        await inviter.c.query('ROLLBACK');
+      } finally { await closeAll(closer, inviter); }
+      assert.deepEqual(end, k.end, `${k.name}: once it committed, the invitation is refused by name`);
+      assert.deepEqual(await refusal(() => invite(customer, req, contractor)), k.end, `${k.name}: the answer an invitation gets after`);
+      assert.equal(await invitedAt(req, contractor), null, `${k.name}: no invitation written`);
+      assert.equal((await inbox(contractor)).filter((x) => x.title === 'دعوة لتقديم عرض').length, 0, `${k.name}: nobody invited`);
+    }
+  });
+
+  test('I (the race, the other order): the invitation first, then the refusal or the withdrawal: each waits for it, nothing deadlocks, and the next invitation is refused', async () => {
+    for (const k of [
+      { name: 'the refusal', closer: 'customer', close: 'SELECT application_decide($1, \'rejected\'::application_status)', on: 'requests',
+        status: 'rejected', next: INV_REFUSED },
+      { name: 'the withdrawal', closer: 'contractor', close: 'SELECT application_withdraw($1)', on: 'applications', status: 'withdrawn',
+        next: INV_WITHDRAWN },
+    ]) {
+      const customer = await mk(NAME, false), contractor = await shown('مقاول');
+      const req = await project(customer);
+      const q = await quote(contractor, req);
+      const inviter = await opened(customer), closer = await opened(k.closer === 'customer' ? customer : contractor);
+      let end;
+      try {
+        assert.equal((await inviter.c.query(INVITE, [req, contractor])).rows[0].v, true, `${k.name}: invited, not committed`);
+        const closing = settle(closer.c.query(k.close, [q]));
+        assert.equal(await waitBlocked(closer.pid), true, `${k.name}: it did not wait for the invitation`);
+        assert.deepEqual(await queuedOn(closer.pid), [k.on], `${k.name}: it waited somewhere else`);
+        await inviter.c.query('COMMIT');
+        end = await closing;
+        await closer.c.query('COMMIT');
+      } finally { await closeAll(inviter, closer); }
+      assert.equal(end.ok, true, `${k.name}: it went through after the invitation: ${JSON.stringify(end)}`);
+      assert.equal((await row(q))[0], k.status, `${k.name}: the quote is closed`);
+      assert.notEqual(await invitedAt(req, contractor), null, `${k.name}: the invitation that came first stands`);
+      assert.deepEqual(await refusal(() => invite(customer, req, contractor)), k.next, `${k.name}: and the next one is refused`);
+    }
   });
 
   test('I: request_invite is still the app\'s alone, a definer with its search path', async () => {

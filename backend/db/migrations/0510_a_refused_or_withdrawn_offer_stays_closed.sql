@@ -35,7 +35,8 @@
 -- unchanged: the customer's decision to reconsider, not the contractor's to send again. A withdrawn quote nobody moves.
 -- NOTICES: a refused re-file, and a refused invitation (6), change nothing and tell nobody. The withdrawal's own notice to the customer (0307) is unchanged.
 -- COST: none on a read. The answers read columns of the row the door already locked; the trigger (3) compares a row already in
--- hand, and fires only on a closed quote's update; request_invite (6) reads one quote by the (request, contractor) key.
+-- hand, and fires only on a closed quote's update; request_invite (6) locks the project's row
+-- and one quote's (by the (request, contractor) key) for the rest of its short transaction, as its insert already held the first.
 
 CREATE OR REPLACE FUNCTION application_requote(p_application uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -331,10 +332,15 @@ REVOKE ALL ON FUNCTION application_decide(uuid, application_status) FROM PUBLIC,
 GRANT EXECUTE ON FUNCTION application_decide(uuid, application_status) TO mokawlon_app;
 
 -- 6. request_invite: 0454's, with the closed quote's refusal asked after the pair's lock and before "invited already" and the
---    meter: nothing is written, spent or told. The quote is read WITHOUT a lock, as 0454 reads the rest: the doors that close a
---    quote lock its project FOR UPDATE (application_decide, then the quote), which this door's insert waits on through its key,
---    so a FOR SHARE on the quote here would make a lock cycle. What that leaves: a quote closed in the instant between this read
---    and this commit is invited once, and its contractor still cannot quote on it (1); the next invitation is refused.
+--    meter: nothing is written, spent or told. THE PROJECT, THEN THE QUOTE, each locked before it is read: the project FOR KEY
+--    SHARE (the lock this door's insert takes through its key anyway, taken earlier), then the quote FOR SHARE. A refusal
+--    (application_decide) locks the project FOR UPDATE and then the quote, so it either finishes first, and this door waits at
+--    the project and then reads the quote refused, or it waits for this door; a withdrawal (0307) locks the quote alone, so this
+--    door waits at the quote and reads it withdrawn. Every door that locks both takes the project first (decide, the price talk,
+--    the hire); a withdrawal touches a pending quote only, so no hire trigger runs under it; an account that leaves locks its own
+--    quotes and then its own projects, never the project its contractor is invited to. Read unlocked, as 0454 read it, a quote
+--    refused or withdrawn while this door ran was invited anyway. The project's state is asked again under its lock: a hire that
+--    landed while this door waited is `invitation_request_open`, as it is when it landed before.
 CREATE OR REPLACE FUNCTION public.request_invite(p_request uuid, p_contractor uuid)
  RETURNS boolean
  LANGUAGE plpgsql
@@ -360,10 +366,18 @@ BEGIN
     RAISE EXCEPTION 'no such contractor' USING ERRCODE = '23503', CONSTRAINT = 'invitation_contractor_shown';
   END IF;
   PERFORM pg_advisory_xact_lock(hashtextextended('request_invite ' || p_request::text || ' ' || p_contractor::text, 0));
+  -- 0510 (6): the project as it stands once locked (above: the project, then the quote).
+  SELECT * INTO r FROM requests WHERE id = p_request FOR KEY SHARE;
+  IF r.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'no such project of yours' USING ERRCODE = '23503', CONSTRAINT = 'invitation_request_yours';
+  END IF;
+  IF r.status IS DISTINCT FROM 'open' OR r.owner_visible IS NOT TRUE THEN
+    RAISE EXCEPTION 'only an open project takes an invitation' USING ERRCODE = '23514', CONSTRAINT = 'invitation_request_open';
+  END IF;
   -- 0510 (6): THE CONTRACTOR'S QUOTE ON THIS PROJECT IS CLOSED, so they are not invited to it again (the owner, 23 Nov 2026:
   -- «the user cna't reinvite»). No quote: q_status is NULL, and NULL IN (...) is not true.
   SELECT a.status INTO q_status
-    FROM applications a WHERE a.request_id = p_request AND a.contractor_id = p_contractor;
+    FROM applications a WHERE a.request_id = p_request AND a.contractor_id = p_contractor FOR SHARE;
   IF q_status IN ('rejected', 'withdrawn') THEN
     IF q_status = 'withdrawn' THEN
       RAISE EXCEPTION 'this contractor withdrew their quote on this project, and is not invited to it again'
