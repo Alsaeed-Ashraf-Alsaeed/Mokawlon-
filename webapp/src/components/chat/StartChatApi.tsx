@@ -29,6 +29,7 @@ import { AppLink as Link } from "@/components/nav/AppLink";
 import { sayAlert } from "@/components/properties/sayToast";
 import { MorphButton } from "@/components/ui/MorphButton";
 import type { MorphState } from "@/components/ui/logic";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 import { openChat } from "@/lib/api/chat";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { openedTo, type ChatWith } from "@/lib/models/chatOpen";
@@ -98,6 +99,8 @@ export function StartChatApi({
 
   async function open() {
     if (state !== "idle") return;
+    // Contact: Nafath first (requireNafath; the app's c4013f8db, 0498).
+    if (!(await requireNafath())) return;
     setState("busy");
     const out = openedTo(await openChat(to, projectSummary), to);
     if ("go" in out) {
