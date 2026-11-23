@@ -17,6 +17,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { motion } from "motion/react";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 import { loadQuoteEngine } from "@/components/offers/quoteChoice";
 import type { QuoteProject } from "@/components/offers/quoteEngine";
 import type { QuoteDraft } from "@/lib/api/quotes";
@@ -91,7 +92,9 @@ export function EditMyOffer({ requestId, filed, budgetMin = 0, budgetMax = 0, st
     }
   }
 
-  function press() {
+  async function press() {
+    // A quote filed again contacts the customer: Nafath first (requireNafath; 0498), before the sheet.
+    if (!(await requireNafath())) return;
     setOpening((n) => n + 1);
     setTold(false);
     setOpen(true);

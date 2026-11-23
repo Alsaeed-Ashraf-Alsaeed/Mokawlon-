@@ -26,6 +26,9 @@ vi.mock("next/navigation", async (original) => ({ ...(await original<object>()),
 const engine = vi.hoisted(() => ({ opened: null as unknown, filed: null as unknown, open: vi.fn(), file: vi.fn() }));
 vi.mock("@/components/offers/quoteChoice", () => ({ loadQuoteEngine: async () => engine }));
 vi.mock("@/lib/prefs", () => ({ readBidDefaults: () => ({ message: "رسالتي الافتراضية للعملاء", validDays: 7, materials: "excluded" }) }));
+// Nafath before the sheet (requireNafath, c4013f8db): the gate's answer, a promise the test may hold.
+const nafath = vi.hoisted(() => ({ next: Promise.resolve(true) as Promise<boolean> }));
+vi.mock("@/components/me/nafath/requireNafath", () => ({ requireNafath: () => nafath.next }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
@@ -51,6 +54,7 @@ const QUOTE = (extra: Record<string, unknown> = {}) => ({
 
 beforeEach(() => {
   hooks.states = []; hooks.effects.clear(); router.refresh.mockClear();
+  nafath.next = Promise.resolve(true);
   engine.opened = { me: "", existing: null }; engine.filed = { ok: true, isNew: true, quote: QUOTE() };
   engine.open.mockReset().mockImplementation(async () => engine.opened);
   engine.file.mockReset().mockImplementation(async () => engine.filed);
@@ -197,11 +201,27 @@ describe("«تعديل عرضك» on «عرضي على هذا المشروع» (
     hooks.states = [];
     expect(text(all((await edit(false))(), (e) => String(e.props.className ?? "").includes("btn-primary"))[0].props.children)).toBe("تقديم عرض سعر");
   });
+  it("Nafath first (c4013f8db): closed unverified, «تعديل عرضك» opens no sheet and reads nothing", async () => {
+    nafath.next = Promise.resolve(false);
+    const draw = await edit(true);
+    (all(draw(), (e) => String(e.props.className ?? "").includes("btn-primary"))[0].props.onClick as () => void)();
+    await settle(); await settle();
+    expect(theSheet(draw()).props).toMatchObject({ open: false, opening: 0 });
+    expect(engine.open).not.toHaveBeenCalled();
+  });
+
   it("pressed: the quote read by the project's id, the sheet opened on it, D13 filed with no validity and the stored VAT, the page read again", async () => {
     engine.opened = { me: "", existing: QUOTE({ costLabour: 9000 }) };
     const draw = await edit(true);
     expect(theSheet(draw()).props).toMatchObject({ open: false });
+    let pass!: (yes: boolean) => void;
+    nafath.next = new Promise<boolean>((r) => { pass = r; });
     (all(draw(), (e) => String(e.props.className ?? "").includes("btn-primary"))[0].props.onClick as () => void)();
+    // Nafath first: nothing opens, and nothing is read, before the gate answers.
+    expect(theSheet(draw()).props).toMatchObject({ open: false, opening: 0 });
+    expect(engine.open).not.toHaveBeenCalled();
+    pass(true);
+    await nafath.next;
     expect(theSheet(draw()).props).toMatchObject({ open: true, editing: true, initial: null, opening: 1 });
     await settle(); await settle();
     expect(engine.open.mock.calls[0][0]).toEqual({ customerPhone: "", id: P, customerName: "", projectSummary: "", projectLocation: "" });
