@@ -19,6 +19,7 @@
 import { useCallback, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 import { inviteToBid, myOpenProjects, type OpenProject } from "@/lib/api/invitations";
 import {
   INVITE_COPY, inviteResult, markInvited, projectBudget, projectsLanded, wasInvited, type FlagStore, type InviteSheet,
@@ -92,7 +93,9 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
 
   return (
     <div className={className}>
-      <button ref={opener} type="button" onClick={open} className="btn btn-quiet w-full">
+      {/* An invitation contacts the contractor: Nafath first (requireNafath; 0498), before the picker, so nobody picks a
+          project to be refused at the end. */}
+      <button ref={opener} type="button" onClick={async () => { if (await requireNafath()) await open(); }} className="btn btn-quiet w-full">
         {INVITE_COPY.open}
       </button>
       {said && sheet === null && <p role="status" className="mt-2 text-center text-sm text-ink-muted">{said}</p>}
