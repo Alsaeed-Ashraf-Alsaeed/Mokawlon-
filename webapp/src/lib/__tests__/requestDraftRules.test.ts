@@ -197,7 +197,9 @@ describe("the form draws, lists and reveals them", () => {
     for (const frame of ["type", "scope", "city", "pin", "budget", "trades", "details", "sitePhotos"]) {
       expect(FORM).toContain(`<Framed said={said("${frame}")} frameRef={frameRef("${frame}")}>`);
     }
-    expect(FORM).toContain("<Framed key={`${typeKey}|${scope}|${f.key}`} said={said(`spec:${f.key}`)} frameRef={frameRef(`spec:${f.key}`)}>");
+    // Each question keyed on the type, the scope and itself (a new type's question is a new control), its frame inside
+    // the follow-up's entrance (572830dd: a follow-up slides in under its «نعم»).
+    expect(FORM).toContain("<FollowUp key={`${typeKey}|${scope}|${f.key}`} on={!!f.whenTrue}>\n      <Framed said={said(`spec:${f.key}`)} frameRef={frameRef(`spec:${f.key}`)}>");
     for (let k = 0; k < 6; k++) expect(FORM).toContain(`red={redSteps.has(${k})}`);
   });
 

@@ -18,7 +18,7 @@ import { PlaceCascade } from "@/components/properties/PlaceCascade";
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
-import { validateProjectSpecs } from "@/lib/models/projectBrief";
+import { hiddenFollowUp, validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
 import { EASE, FAST, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
 import {
@@ -46,18 +46,19 @@ import { copyUnsent, fetchPhotoForCopy, type CopyGallery, type HeldPhoto } from 
 import { INSPIRATION_LABEL, inspirationHint, type RequestStart } from "@/lib/models/requestStart";
 import type { RequestFields, RequestKept, RequestOwner } from "./requestEngine";
 import {
-  PROJECT_FAMILIES,
-  PROJECT_FAMILY_LABEL,
   PROJECT_SCOPE_HINT,
   PROJECT_SCOPE_LABEL,
   PROJECT_TYPES,
   projectScopeFrom,
   sectionsFor,
-  typesInFamily,
   type ProjectFamily,
   type ProjectScope,
+  type SpecSection,
 } from "@/lib/generated/projectSchema";
 import { TAP_BAND } from "@/components/tapBand";
+import { searchProjectTypes } from "@/lib/models/projectTypeSearch";
+import { TYPE_STEP, typeCardHint, typesShown } from "@/lib/models/requestTypeStep";
+import { ChoiceCards, FamilyTiles, StepLabel, TypeSearch } from "./RequestTypePicker";
 
 const MAX_TRADES = 5;
 
@@ -168,6 +169,8 @@ export function RequestForm({
   /** The galleries whose copy failed at the last publish (the app's _uncopied), cleared at each publish. */
   const [uncopied, setUncopied] = useState<ReadonlySet<CopyGallery>>(() => new Set());
   const [showAllTrades, setShowAllTrades] = useState(false);
+  /** «ابحث عن الخدمة» on step 1 (the app's _typeSearch): while it holds a word, the found services replace the tiles. */
+  const [typeQuery, setTypeQuery] = useState("");
   const [draftRestored, setDraftRestored] = useState(false);
   /** Set once, so a restore cannot fight the customer's own typing. */
   const restored = useRef(false);
@@ -202,6 +205,7 @@ export function RequestForm({
     setTried(false);
     setServerProblems([]);
     setFamily("build");
+    setTypeQuery("");
     setTypeKey("");
     setScope("");
     setSpecs({});
@@ -384,6 +388,19 @@ export function RequestForm({
     setServices((current) => tradesOnTypeChange({ current, from, to: next, max: MAX_TRADES }));
   }
 
+  /** A service found by the search (the app's `_typeCard(withFamily: true)`): its family becomes the one shown and the
+   *  search empties, so the customer lands on the tiles with the service picked among its own. */
+  function pickFound(key: string) {
+    const found = typeOf(key);
+    if (!found) return;
+    setFamily(found.family);
+    setTypeQuery("");
+    pickType(key);
+  }
+
+  const searching = typeQuery.trim() !== "";
+  const found = useMemo(() => (searching ? searchProjectTypes(typeQuery) : []), [searching, typeQuery]);
+
   function toggleTrade(label: string) {
     setServices((current) =>
       current.includes(label)
@@ -513,14 +530,18 @@ export function RequestForm({
   const input =
     "w-full rounded-xl border border-line bg-surface px-3.5 py-3 text-sm outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent";
 
+  /** A section's questions, each with its hint under its label (572830dd); a follow-up (`whenTrue`) only once the
+   *  question it follows is answered «نعم», sliding in under it (the app's `_sectionFields`). */
   const specSection = (index: number) =>
-    sections[index]?.fields.map((f) => (
-      <Framed key={`${typeKey}|${scope}|${f.key}`} said={said(`spec:${f.key}`)} frameRef={frameRef(`spec:${f.key}`)}>
+    sections[index]?.fields.filter((f) => !hiddenFollowUp(f, specs)).map((f) => (
+      <FollowUp key={`${typeKey}|${scope}|${f.key}`} on={!!f.whenTrue}>
+      <Framed said={said(`spec:${f.key}`)} frameRef={frameRef(`spec:${f.key}`)}>
         <SpecInput
           field={f}
           value={specs[f.key]}
           disabled={busy}
           allowOther
+          hint={f.hint}
           onChange={(v) =>
             setSpecs((current) => {
               const next = { ...current };
@@ -531,6 +552,7 @@ export function RequestForm({
           }
         />
       </Framed>
+      </FollowUp>
     ));
 
   return (
@@ -566,82 +588,46 @@ export function RequestForm({
       <section>
         <StepHeading n={stepNo()} red={redSteps.has(0)}>نوع المشروع</StepHeading>
 
+        <StepLabel className="mt-4" label={TYPE_STEP.question} hint={TYPE_STEP.questionHint} />
+        <TypeSearch className="mt-3" value={typeQuery} onChange={setTypeQuery} disabled={busy} />
+        {!searching && (
+          <>
+            <FamilyTiles className="mt-4" family={family} onPick={setFamily} disabled={busy} />
+            <StepLabel className="mt-6" label={TYPE_STEP.service} hint={TYPE_STEP.serviceHint} />
+          </>
+        )}
         <Framed said={said("type")} frameRef={frameRef("type")}>
-        <Field label="القسم" required>
-          <select
-            className={input}
-            value={family}
-            disabled={busy}
-            onChange={(e) => setFamily(e.target.value as ProjectFamily)}
-          >
-            {PROJECT_FAMILIES.map((f) => (
-              <option key={f} value={f}>
-                {PROJECT_FAMILY_LABEL[f]}
-              </option>
-            ))}
-          </select>
-        </Field>
-
-        <div className="mt-4">
-          <Field label="التخصص" required>
-            <select
-              className={input}
-              value={typeKey}
+          <div className="mt-3">
+            <ChoiceCards
+              label={TYPE_STEP.service}
+              listKey={searching ? `q:${typeQuery.trim()}` : family}
+              items={(searching ? found : typesShown(family, typeKey)).map((t) => ({
+                key: t.key,
+                label: t.label,
+                hint: typeCardHint(t, searching),
+              }))}
+              picked={typeKey}
               disabled={busy}
-              onChange={(e) => pickType(e.target.value)}
-            >
-              <option value="">—</option>
-              {typesInFamily(family).map((t) => (
-                <option key={t.key} value={t.key}>
-                  {t.label}
-                </option>
-              ))}
-            </select>
-          </Field>
-        </div>
+              onPick={searching ? pickFound : pickType}
+              empty={searching ? TYPE_STEP.searchEmpty : undefined}
+            />
+          </div>
         </Framed>
 
         {spec && (
           <Framed said={said("scope")} frameRef={frameRef("scope")}>
-          <fieldset className="mt-6">
-            <legend className="mb-1 text-sm font-bold text-ink-muted">
-              نطاق التعاقد <span className="text-danger">*</span>
-            </legend>
-            <p className="mb-3 text-sm text-ink-faint">
-              ما الذي تريد من المقاول أن يشمله السعر؟ هذا ما يجعل عرضين قابلين
-              للمقارنة.
-            </p>
-            <ul className="space-y-2">
-              {spec.scopes.map((s) => (
-                <li key={s}>
-                  <label
-                    className={`flex cursor-pointer items-start gap-3 rounded-xl border px-4 py-3 transition-colors duration-fast ${
-                      scope === s
-                        ? "border-accent bg-tint"
-                        : "border-line hover:border-accent/50"
-                    }`}
-                  >
-                    <input
-                      type="radio"
-                      name="scope"
-                      className="mt-1"
-                      checked={scope === s}
-                      disabled={busy}
-                      onChange={() => setScope(s)}
-                    />
-                    <span>
-                      <span className="block text-sm font-bold text-ink">
-                        {PROJECT_SCOPE_LABEL[s]}
-                      </span>
-                      <span className="block text-sm text-ink-faint">
-                        {PROJECT_SCOPE_HINT[s]}
-                      </span>
-                    </span>
-                  </label>
-                </li>
-              ))}
-            </ul>
-          </fieldset>
+            <StepLabel className="mt-6" label={TYPE_STEP.scope} hint={TYPE_STEP.scopeHint} />
+            <div className="mt-3">
+              <ChoiceCards
+                label={TYPE_STEP.scope}
+                listKey={spec.key}
+                columns={false}
+                items={spec.scopes.map((s) => ({ key: s, label: PROJECT_SCOPE_LABEL[s], hint: PROJECT_SCOPE_HINT[s] }))}
+                picked={scope}
+                disabled={busy}
+                onPick={(s) => setScope(s as ProjectScope)}
+              />
+            </div>
           </Framed>
         )}
       </section>
@@ -650,6 +636,7 @@ export function RequestForm({
       {spec && scope && (
         <section>
           <StepHeading n={stepNo()} red={redSteps.has(1)}>{sections[0].title}</StepHeading>
+          <SectionHint section={sections[0]} />
           <div className="mt-4 space-y-4">{specSection(0)}</div>
         </section>
       )}
@@ -704,9 +691,7 @@ export function RequestForm({
           </div>
           </Framed>
 
-          <p className="mt-6 text-sm text-ink-faint">
-            ما تراه صور المخططات لا يُظهر ممراً ضيقاً ولا دوراً بلا مصعد.
-          </p>
+          <StepLabel className="mt-6" label={TYPE_STEP.access} hint={TYPE_STEP.accessHint} />
           <div className="mt-3 space-y-4">{specSection(1)}</div>
         </section>
       )}
@@ -715,6 +700,7 @@ export function RequestForm({
       {spec && scope && (
         <section>
           <StepHeading n={stepNo()} red={redSteps.has(3)}>{sections[2].title}</StepHeading>
+          <SectionHint section={sections[2]} />
           <div className="mt-4 space-y-4">{specSection(2)}</div>
         </section>
       )}
@@ -723,6 +709,7 @@ export function RequestForm({
       {spec && scope && (
         <section>
           <StepHeading n={stepNo()} red={redSteps.has(4)}>التعاقد والميزانية</StepHeading>
+          <SectionHint section={sections[3]} />
           <div className="mt-4 space-y-4">{specSection(3)}</div>
 
           <Framed said={said("budget")} frameRef={frameRef("budget")}>
@@ -939,6 +926,27 @@ function StepHeading({ n, red = false, children }: { n: string; red?: boolean; c
       </span>
       {children}
     </h2>
+  );
+}
+
+/** The line under a generated step's heading: what it asks and why (the app's `_sectionHint`, 572830dd). */
+function SectionHint({ section }: { section: SpecSection }) {
+  return <p className="mt-2 text-sm leading-relaxed text-ink-faint">{section.hint}</p>;
+}
+
+/** A follow-up question (`whenTrue`) comes in under the one it follows as that is answered «نعم»: faded and lifted in,
+ *  transform and opacity only, at once when the visitor asks for reduced motion. Any other question is drawn as is. */
+function FollowUp({ on, children }: { on: boolean; children: React.ReactNode }) {
+  const reduced = useReducedMotion();
+  if (!on) return <>{children}</>;
+  return (
+    <motion.div
+      initial={reduced ? false : { opacity: 0, y: -8 }}
+      animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
+    >
+      {children}
+    </motion.div>
   );
 }
 
