@@ -55,7 +55,8 @@ export const ownProjects = (() => {
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
-    if (!inflight && own === null && !settled && !holdOver && !stopHold) {
+    // The clock starts with the first read only: not while one is out, and not for any read after one has finished.
+    if (!inflight && !settled) {
       stopHold = startOwnHold(() => {
         stopHold = null;
         holdOver = true;
