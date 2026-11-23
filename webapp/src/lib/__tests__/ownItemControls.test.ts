@@ -145,9 +145,10 @@ describe("the app's rule", () => {
     // The report menu waits with the heart on the three adverts' pages.
     for (const [name, page] of [["property", property], ["listing", listing], ["sponsored", sponsored]] as const) {
       expect(page, name).toMatch(/if \(!ownHeld && !_own\)\s+ModerationMenu\(/);
-      // «مراسلة» is NOT pinned to a held bar: it draws at once and goes on «yours» (the app lane's later commit). The bar is still
-      // the page's `_contactBar()`, below a review bar when one is handed in.
-      expect(page, name).toMatch(/bottomNavigationBar: widget\.reviewBar \?\? \([^;]*\? null : _contactBar\(\)\),/);
+      // «مراسلة» is NOT behind the hold: it draws at once and goes on «yours» (the app's own_hold.dart says so). The bar is the
+      // page's `_contactBar()`, below a review bar when one is handed in, and only the row's own owner (`_own`) takes it away: the
+      // whole line, so putting `ownHeld ||` back in front of `_own` turns this red (Opus review 2, L5, mutant DH3).
+      expect(page, name).toContain("bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),");
       expect(page, name).toMatch(/if \(!ownHeld && !_own\)\s+ModeratorTakedownButton\(/);
       // Nobody signed in has nothing of his own to wait for: the hold never starts for him.
       expect(page, name).toContain("if (cubit.phone.isNotEmpty) startOwnHold();");
@@ -167,6 +168,8 @@ describe("the app's rule", () => {
     expect(hold).toContain("const Duration kOwnHoldFor = Duration(seconds: 3);");
     expect(OWN_HOLD_MS).toBe(3000);
     expect(hold).toContain("mixin OwnHold<T extends StatefulWidget> on State<T> {");
+    // The doc that says «مراسلة» is not held (a doc anchor beside the code line pinned on each page's bar).
+    expect(hold).toContain("/// «مراسلة» is NOT held (the owner, via the coordinator, 23 Nov 2026)");
     expect(hold).toContain("_ownHoldTimer = Timer(kOwnHoldFor, () {");
     expect(hold).toContain("if (mounted && _ownHeld) setState(() => _ownHeld = false);");
     // The answer cancels the timer; a late answer sets the page's own flag (`_mineOnServer`), which no timer undoes.
