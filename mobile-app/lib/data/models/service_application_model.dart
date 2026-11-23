@@ -733,7 +733,8 @@ class ServiceApplication {
       visitProposedByMe ?? (visitProposedBy.isNotEmpty && visitProposedBy == myPhone);
 
   /// The proposed or agreed moment, or `null` when there is no visit or the
-  /// stored value will not parse.
+  /// stored value will not parse. An INSTANT (the API's is UTC): drawn on
+  /// Riyadh's clock by `formatVisitMoment`, never by reading its fields.
   DateTime? get visitDateTime =>
       visitAt.isEmpty ? null : DateTime.tryParse(visitAt);
 

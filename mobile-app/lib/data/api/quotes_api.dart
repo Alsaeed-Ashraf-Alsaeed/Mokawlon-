@@ -233,8 +233,9 @@ List<Map<String, dynamic>> stagesToApi(List<ProposedStage> stages) => <Map<Strin
         },
     ];
 
-/// A visit as D17 takes it: the move, and the moment only when it is a proposal — as UTC, since the
-/// page hands a local moment with no zone. Confirming or declining answers the proposal's moment.
+/// A visit as D17 takes it: the move, and the moment only when it is a proposal — as UTC. The page
+/// hands the instant its Riyadh picks name (`pickSiteVisit`), already UTC; a moment with no zone is
+/// read as the phone's own. Confirming or declining answers the proposal's moment.
 Map<String, dynamic> visitToApi(SiteVisitStatus status, String visitAt) => <String, dynamic>{
       'status': status.name,
       if (status == SiteVisitStatus.proposed) 'visitAt': DateTime.parse(visitAt).toUtc().toIso8601String(),

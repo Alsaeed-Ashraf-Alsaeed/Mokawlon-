@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/service_application_model.dart';
+import '../../../data/riyadh_time.dart' show riyadhClock, riyadhDate, riyadhMoment;
 import '../../../styles/app_theme.dart';
 
 const List<String> _arabicMonths = <String>[
@@ -17,38 +18,49 @@ const List<String> _arabicWeekdays = <String>[
   'الاثنين', 'الثلاثاء', 'الأربعاء', 'الخميس', 'الجمعة', 'السبت', 'الأحد',
 ];
 
-/// "الأحد 25 مايو، 4:30 م".
+/// "الأحد 25 مايو، 4:30 م", on RIYADH's clock: [at] is an instant (the API's visit is UTC), and the visit is a time at the
+/// site, in the Kingdom, whatever zone the phone is set to. Its fields read directly drew the UTC hour, three hours early
+/// (the path walk of 22 Nov 2026: «10:00 ص» picked, «7:00 ص» on both phones after a reload). The offer's card, the
+/// contractor's «ما الجديد» line and the sentence sent with the visit all draw it through here.
 ///
 /// Hand-rolled rather than `intl`: this project does not depend on it, and the
 /// one string it would be pulled in for is this one.
 String formatVisitMoment(DateTime at) {
-  final String weekday = _arabicWeekdays[(at.weekday - 1) % 7];
-  final String month = _arabicMonths[at.month - 1];
-  final int hour12 = at.hour % 12 == 0 ? 12 : at.hour % 12;
-  final String minute = at.minute.toString().padLeft(2, '0');
-  final String period = at.hour < 12 ? 'ص' : 'م';
-  return '$weekday ${at.day} $month، $hour12:$minute $period';
+  final DateTime w = riyadhClock(at);
+  final String weekday = _arabicWeekdays[(w.weekday - 1) % 7];
+  final String month = _arabicMonths[w.month - 1];
+  final int hour12 = w.hour % 12 == 0 ? 12 : w.hour % 12;
+  final String minute = w.minute.toString().padLeft(2, '0');
+  final String period = w.hour < 12 ? 'ص' : 'م';
+  return '$weekday ${w.day} $month، $hour12:$minute $period';
 }
 
-/// Asks for a day and then a time for the visit.
+/// Asks for a day and then a time for the visit, both on RIYADH's clock, and answers the instant they name (UTC), or null.
 ///
-/// Bounded to the next four months and never to a past day: a visit is an
-/// appointment, and one proposed for last Tuesday is a data-entry slip the
-/// other side then has to untangle.
+/// Bounded to the next four months and never to a past day — Riyadh's day: a visit is an appointment, and one proposed for
+/// last Tuesday is a data-entry slip the other side then has to untangle. The picks were a phone-local moment before, so a
+/// phone on another zone sent a visit hours off what was picked (an iPhone on UTC+1: two hours). [initial], the visit on the
+/// table, opens the pickers on its own Riyadh day and hour while it is still ahead; else tomorrow at ten. [now] is the
+/// phone's clock by default.
 Future<DateTime?> pickSiteVisit(
   BuildContext context, {
   DateTime? initial,
+  @visibleForTesting DateTime? now,
 }) async {
-  final DateTime now = DateTime.now();
-  final DateTime base = (initial != null && initial.isAfter(now))
-      ? initial
-      : DateTime(now.year, now.month, now.day + 1, 10);
+  final DateTime moment = now ?? DateTime.now();
+  final DateTime today = riyadhDate(moment);
+  final DateTime last = DateTime(today.year, today.month, today.day + 120);
+  final DateTime? ahead = initial != null && initial.isAfter(moment) ? riyadhClock(initial) : null;
+  DateTime day0 = ahead != null ? DateTime(ahead.year, ahead.month, ahead.day) : DateTime(today.year, today.month, today.day + 1);
+  if (day0.isAfter(last)) day0 = last;
+  final int hour0 = ahead?.hour ?? 10;
 
   final DateTime? day = await showDatePicker(
     context: context,
-    initialDate: base,
-    firstDate: DateTime(now.year, now.month, now.day),
-    lastDate: now.add(const Duration(days: 120)),
+    initialDate: day0,
+    firstDate: today,
+    lastDate: last,
+    currentDate: today,
     helpText: 'اختر يوم المعاينة',
     cancelText: 'إلغاء',
     confirmText: 'التالي',
@@ -57,14 +69,14 @@ Future<DateTime?> pickSiteVisit(
 
   final TimeOfDay? time = await showTimePicker(
     context: context,
-    initialTime: TimeOfDay(hour: base.hour, minute: 0),
+    initialTime: TimeOfDay(hour: hour0, minute: 0),
     helpText: 'اختر وقت المعاينة',
     cancelText: 'إلغاء',
     confirmText: 'تأكيد',
   );
   if (time == null) return null;
 
-  return DateTime(day.year, day.month, day.day, time.hour, time.minute);
+  return riyadhMoment(day.year, day.month, day.day, time.hour, time.minute);
 }
 
 /// "معاينة الموقع" — the one step between a quote and a deal.

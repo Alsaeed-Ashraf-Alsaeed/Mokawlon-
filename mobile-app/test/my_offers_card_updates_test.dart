@@ -170,12 +170,13 @@ void main() {
   });
 
   testWidgets('THE VISIT: the customer asked (yours to answer, amber), you asked (the customer\'s), confirmed, and the customer declined yours', (WidgetTester tester) async {
-    // Local moments, so the words are a fact of the fixture: 6 December 2026 is a Sunday.
+    // As D19 sends them, instants in UTC, drawn on Riyadh's clock whatever zone the machine is on (the path walk, 22 Nov 2026:
+    // the UTC hour was drawn): 13:00Z is 4:00 م and 06:30Z is 9:30 ص in Riyadh, on 6 December 2026, a Sunday.
     await _open(tester, <PageRow>[
-      _offer('01', visitAt: '2026-12-06T16:00:00.000', visitStatus: 'proposed', proposedByMe: false),
-      _offer('02', visitAt: '2026-12-06T09:30:00.000', visitStatus: 'proposed', proposedByMe: true),
-      _offer('03', visitAt: '2026-12-06T16:00:00.000', visitStatus: 'confirmed', proposedByMe: true),
-      _offer('04', visitAt: '2026-12-06T16:00:00.000', visitStatus: 'declined', proposedByMe: true),
+      _offer('01', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'proposed', proposedByMe: false),
+      _offer('02', visitAt: '2026-12-06T06:30:00.000Z', visitStatus: 'proposed', proposedByMe: true),
+      _offer('03', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'confirmed', proposedByMe: true),
+      _offer('04', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'declined', proposedByMe: true),
     ]);
     expect(_words(tester, _update('01', 'visit')), <String>['العميل طلب معاينة للموقع', 'الأحد 6 ديسمبر، 4:00 م', 'بانتظار ردك']);
     expect(_border(tester, '01'), (_amber, 1.4));
@@ -193,9 +194,9 @@ void main() {
 
   testWidgets('both at once: the two lines, what is owed first; a decided offer draws no price talk and owes no visit answer; a quiet offer draws nothing', (WidgetTester tester) async {
     await _open(tester, <PageRow>[
-      _offer('01', negotiation: 'countered', visitAt: '2026-12-06T16:00:00.000', visitStatus: 'confirmed', proposedByMe: true,
+      _offer('01', negotiation: 'countered', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'confirmed', proposedByMe: true,
           thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 45000)]),
-      _offer('02', status: 'rejected', negotiation: 'countered', visitAt: '2026-12-06T16:00:00.000', visitStatus: 'proposed',
+      _offer('02', status: 'rejected', negotiation: 'countered', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'proposed',
           thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 45000)]),
       _offer('03'),
     ]);
@@ -213,7 +214,7 @@ void main() {
     await _open(
       tester,
       <PageRow>[
-        _offer('01', negotiation: 'countered', price: 1250000, visitAt: '2026-12-06T16:00:00.000', visitStatus: 'proposed',
+        _offer('01', negotiation: 'countered', price: 1250000, visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'proposed',
             thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 1180000, days: 120)]),
       ],
       size: const Size(360, 740),

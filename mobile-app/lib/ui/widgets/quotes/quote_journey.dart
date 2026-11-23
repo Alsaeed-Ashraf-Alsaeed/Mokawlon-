@@ -6,6 +6,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
+import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../applications_section.dart' show kNotPickedClosedLine, myQuoteStatus;
@@ -103,7 +104,10 @@ List<QuoteStep> quoteJourneySteps(
   }
 
   if (visit != null) {
-    final DateTime? at = q.visitDateTime;
+    // The visit's day on Riyadh's clock, as its card says it ([formatVisitMoment]): an instant between 21:00 and midnight UTC
+    // is the next day there.
+    final DateTime? instant = q.visitDateTime;
+    final DateTime? at = instant == null ? null : riyadhClock(instant);
     final bool mine = q.visitIsMine(myPhone);
     final bool waitsOnMe = q.visitStatus == SiteVisitStatus.proposed && !mine;
     steps.add((
