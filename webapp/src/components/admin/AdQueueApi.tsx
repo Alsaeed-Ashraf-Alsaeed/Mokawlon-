@@ -16,6 +16,7 @@ import { NOTE_MAX } from "@/lib/models/adminDecision";
 import { AD_QUEUE_COPY as COPY, adDecisionAnswered, adDecisionBody, type AdRowApi } from "@/lib/models/adQueueApi";
 import { safeImageUrl } from "@/lib/safe";
 import { withLeft } from "./LeftRow";
+import { useQueueReadsAgain } from "./useQueueReadsAgain";
 
 export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
   const router = useRouter();
@@ -34,6 +35,8 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
+  // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
+  useQueueReadsAgain(held, readAgain);
   // Per row, as the other queues' halves: a message above a tall list is off-screen.
   const [error, setError] = useState<{ id: string; message: string; at?: number; done?: boolean } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});

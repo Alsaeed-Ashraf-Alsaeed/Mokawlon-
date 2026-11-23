@@ -13,7 +13,7 @@ import { describe, expect, it, vi } from "vitest";
 import { createElement as h } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, replace() {}, refresh() {}, prefetch() {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, replace() {}, refresh() {}, prefetch() {} }), usePathname: () => "/admin/properties" }));
 vi.mock("next/image", async () => {
   const react = await import("react");
   return { default: ({ src, alt }: { src: string; alt: string }) => react.createElement("img", { src, alt }) };

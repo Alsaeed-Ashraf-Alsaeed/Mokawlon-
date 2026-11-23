@@ -19,6 +19,7 @@ import {
   reportsHref, withoutDecided, type ReportRowApi, type ReportTab,
 } from "@/lib/models/reportQueueApi";
 import { withLeft } from "./LeftRow";
+import { useQueueReadsAgain } from "./useQueueReadsAgain";
 
 export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportRowApi[]; tab: ReportTab; next: string | null; paged: boolean }) {
   const router = useRouter();
@@ -37,6 +38,8 @@ export function ReportQueueApi({ initial, tab, next, paged }: { initial: ReportR
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
+  // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
+  useQueueReadsAgain(held, readAgain);
   // Per row: a message above a tall list is off-screen. A row that left has no card to carry its sentence, so that one
   // sits above the list (`id` empty).
   const [said, setSaid] = useState<{ id: string; message: string; done: boolean; at?: number } | null>(null);

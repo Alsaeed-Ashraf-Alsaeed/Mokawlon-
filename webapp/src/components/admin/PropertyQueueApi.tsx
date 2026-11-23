@@ -23,6 +23,7 @@ import {
 } from "@/lib/models/propertyQueueApi";
 import { safeImageUrl } from "@/lib/safe";
 import { withLeft } from "./LeftRow";
+import { useQueueReadsAgain } from "./useQueueReadsAgain";
 
 export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   const router = useRouter();
@@ -41,6 +42,8 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
+  // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
+  useQueueReadsAgain(held, readAgain);
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [runDays, setRunDays] = useState<Record<string, number>>({});
   // Per row: a message above a tall list is off-screen.

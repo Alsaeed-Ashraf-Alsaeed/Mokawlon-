@@ -20,6 +20,7 @@ import {
 import { decisionAnswered } from "@/lib/models/adminDecision";
 import type { ModeratorCase } from "../../../../backend/core/src/complaints-admin.ts";
 import { withLeft } from "./LeftRow";
+import { useQueueReadsAgain } from "./useQueueReadsAgain";
 
 export function ComplaintQueueApi({
   initial, view, next, paged,
@@ -40,6 +41,8 @@ export function ComplaintQueueApi({
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
+  // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
+  useQueueReadsAgain(held, readAgain);
   // Per case: the buttons sit at the foot of a tall card, and a message above the list is off-screen.
   const [error, setError] = useState<{ caseNumber: string; message: string; at?: number } | null>(null);
   const [notes, setNotes] = useState<Record<string, string>>({});

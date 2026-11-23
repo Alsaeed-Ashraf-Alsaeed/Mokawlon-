@@ -15,7 +15,7 @@ import {
 
 const core = vi.hoisted(() => ({ asked: [] as unknown[], visitor: true, badCursor: false }));
 vi.mock("server-only", () => ({}));
-vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }) }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => {} }), usePathname: () => "/admin/reports" }));
 vi.mock("@/lib/auth/account", () => ({
   asVisitor: async (read: (tx: unknown) => Promise<unknown>) => (core.visitor ? { value: await read({}) } : null),
 }));

@@ -20,6 +20,9 @@ vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),
   useRouter: () => ({ refresh: () => { hooks.refreshed++; } }),
 }));
+// The queue halves hear «shown again» (useQueueReadsAgain); a half drawn as a function has no renderer for its effects, and the
+// hook is pinned by moderationQueuesReadAgain.test.ts and readsAgainWhenShown.test.ts.
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown: () => {} }));
 
 type El = { type: unknown; props: Record<string, unknown> };
 function all(node: unknown, type: unknown, out: El[] = []): El[] {

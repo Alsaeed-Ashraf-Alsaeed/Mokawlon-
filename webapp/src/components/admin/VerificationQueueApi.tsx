@@ -17,6 +17,7 @@ import {
   verificationDecisionAnswered, verificationDecisionBody, type VerificationRowApi,
 } from "@/lib/models/verificationQueueApi";
 import { withLeft } from "./LeftRow";
+import { useQueueReadsAgain } from "./useQueueReadsAgain";
 
 export function VerificationQueueApi({ initial, next, paged }: { initial: VerificationRowApi[]; next: string | null; paged: boolean }) {
   const router = useRouter();
@@ -35,6 +36,8 @@ export function VerificationQueueApi({ initial, next, paged }: { initial: Verifi
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
   const held = busy !== null || reading;
+  // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
+  useQueueReadsAgain(held, readAgain);
   const [notes, setNotes] = useState<Record<string, string>>({});
   // Per row: a message above a tall list is off-screen.
   const [error, setError] = useState<{ id: string; message: string; at?: number; done?: boolean } | null>(null);
