@@ -88,6 +88,25 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   edit_hired: "لا يمكن تعديل المشروع بعد قبول أحد العروض",
   // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.
   duplicate_stage: "تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى",
+  // 0501 (the offer sheet, the owner, 20-21 Nov 2026; the app's 945127ae0): D13's terms, each by its own name — the same
+  // words the sheet says before it sends (quoteSheetModel.ts quoteSheetProblem).
+  line_unnamed: "اكتب اسمًا لكل بند",
+  line_amount: "اكتب مبلغ كل بند بالأرقام",
+  too_many_lines: "عدد البنود أكثر من المسموح",
+  lines_required: "أضف بندًا واحدًا على الأقل بسعره",
+  lines_mismatch: "مجموع البنود لا يساوي السعر، راجع البنود ثم أرسل مرة أخرى",
+  total_required: "اكتب السعر الإجمالي، أو اختر سعر بالبنود",
+  period_incomplete: "اختر تاريخ البدء وتاريخ الانتهاء معًا",
+  period_backwards: "تاريخ الانتهاء قبل تاريخ البدء",
+  period_too_long: "المدة أطول من الحد المسموح",
+  start_in_past: "تاريخ البدء مضى، اختر تاريخًا جديدًا",
+  start_too_far: "تاريخ البدء بعيد، اختر تاريخًا خلال سنة",
+  warranty_too_long: "الضمان أطول من 120 حرفًا",
+  stages_undated: "اختر تاريخ انتهاء كل مرحلة",
+  period_required: "حدد السعر والمدة لتبقى المراحل، أو احذفها",
+  stage_unpriced: "اكتب سعرًا لكل مرحلة",
+  stage_outside_period: "تاريخ انتهاء إحدى المراحل خارج مدة التنفيذ",
+  stage_same_end: "لكل مرحلة تاريخ انتهاء مختلف",
   too_many_stages: "يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى",
   // A price talk's own (0489; the owner, 18 Nov 2026: «they have to attach a message with it»): D15's 422s. A new price
   // comes with a message and a number, and every message is at most 280 characters (code points), refused rather than cut.
@@ -115,7 +134,8 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   licence_expired: "انتهت صلاحية رخصة الإعلان",
   run_ended: "انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد",
   ad_run_ended: "انتهت مدة عرض هذا الإعلان، أعد نشره ليُعرض من جديد",
-  nafath_required: "يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية",
+  // N2 (c4013f8db, the owner, 20 Nov 2026): every publish and every contact waits for Nafath, and the refusal says so.
+  nafath_required: "وثّق هويتك عبر النفاذ الوطني أولًا — لا يمكن النشر أو التواصل مع أحد قبل التوثيق",
   not_hired: "التقييم متاح فقط لمن تعامل مع المقاول عبر المنصة",
   // A hire not yet done or cancelled (owner, 9 Nov: both sides rate once the project is done or
   // cancelled; 0389's 409).
@@ -197,6 +217,8 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   same_price: "هذا هو السعر الحالي، اكتب سعرًا مختلفًا",
   already_agreed: "تم الاتفاق على السعر، ولا يمكن تغييره",
   stages_mismatch: "مبالغ المراحل لا تساوي السعر، عدّلها أولًا",
+  // 0501: while a price round waits for its answer, the price and every amount are the talk's (D13's 409).
+  round_open: "بانتظار الرد على السعر المقترح: لا يمكن تغيير السعر أو المبالغ الآن",
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",
@@ -301,6 +323,8 @@ export function apiMessage(e: ApiError | string): string {
   if (e.code === "conflict" && e.reason !== undefined && Object.hasOwn(SIGN_IN_CONFLICTS, e.reason)) {
     return SIGN_IN_CONFLICTS[e.reason];
   }
+  // The Nafath refusal (0498), which every route gives by this reason: «غير مسموح» alone would not say what to do.
+  if (e.code === "forbidden" && e.reason === "nafath_required") return SIGN_IN_MESSAGES.nafath_required;
   if (e.code === "cooldown" && typeof e.retryAfterSeconds === "number") {
     return `برجاء الانتظار ${secondsLeft(e.retryAfterSeconds)} قبل طلب كود جديد`;
   }
