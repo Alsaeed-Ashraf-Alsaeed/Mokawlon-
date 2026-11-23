@@ -37,6 +37,7 @@ import {
 import { parseStamp } from "@/lib/models/askedService";
 import { SPRING } from "@/lib/motion";
 import { PUBLISH_FAILED, UPLOAD_FAILED, type AdFields, type AdOwner } from "./adFormEngine";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
  * Publishing a sponsored announcement.
@@ -173,6 +174,9 @@ export function AdForm({
       say(cityError);
       return;
     }
+    // Nafath before the write (requireNafath; 0498): a new ad and an edit alike (an edit sends it back to review), the sheet
+    // over the form, which goes on once verified.
+    if (!(await requireNafath())) return;
 
     setBusy(true);
     setError(null);
