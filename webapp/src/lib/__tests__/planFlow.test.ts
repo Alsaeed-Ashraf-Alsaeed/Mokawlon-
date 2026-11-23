@@ -1386,11 +1386,14 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4, body: "ممتاز", criteria: { requirementsClarity: 3, agreementCommitment: 1 } } },
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 3 } },
     ]);
-    // G1: the server's 409 `already_reviewed` is the side's rating being ALREADY on record (the profile's box, another tab): said once as
-    // «سبق أن قيّمت هذا المشروع», with no thanks (nothing was taken by this send); `already` tells the board to mark the side rated, so the
-    // prompt stops (ratingCameTo, held in planRatingCriteria.test.ts).
+    // G1 (the app's a34a521c3): the server's 409 `already_reviewed` is the side's rating being ALREADY on record (the profile's box, another
+    // tab, another phone): said once as kPlanRatingAlready («سبق أن قيّمت هذا المشروع»), with no thanks (the words just sent were not kept);
+    // `already` tells the board to mark the side rated, so the prompt stops (ratingCameTo, held in planRatingCriteria.test.ts).
     calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [409, { error: { code: "already_reviewed" } }] });
-    expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: false, message: "سبق أن قيّمت هذا المشروع", again: false, already: true });
+    const { PLAN_RATING_ALREADY } = await import("@/lib/models/projectPlan");
+    expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: false, message: PLAN_RATING_ALREADY, again: false, already: true });
+    expect(PLAN_RATING_ALREADY).toBe("سبق أن قيّمت هذا المشروع");
+    expect(apiMessage({ code: "already_reviewed" })).toBe(PLAN_RATING_ALREADY);
     // A refusal by name closes the box and the page says it (the app's RatingRefusedException: a 403, a 409 other than already_reviewed, any
     // other 4xx); no answer, the server's own fault and a meter are worth another try, which the box says itself (its StateError).
     for (const [answer, words, again] of [
@@ -1420,6 +1423,13 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(dart).toContain("await _client.postJson('/requests/${Uri.encodeComponent(requestId)}/reviews', <String, dynamic>{\n        'rate': review.rate,");
     expect(dart).toContain("if (review.criteria.isNotEmpty)\n          'criteria': <String, dynamic>{for (final MapEntry<ReviewCriterion, double> e in review.criteria.entries) e.key.name: e.value},");
     expect(dart).toContain("if (e.code == 'already_reviewed') throw const AlreadyReviewedException();");
+    // The store's three answers to the plan's page (a34a521c3): on record, refused for good, and the 409 as its own, `already`, which is
+    // refused with kPlanRatingAlready and still on record (`onRecord`), so the side is marked and the page does not thank.
+    const store = repo("mobile-app/lib/data/api/plan_store.dart");
+    expect(store).toContain("const RatingSend.already(String say)\n      : taken = false,\n        already = true,\n        refused = say,\n        retry = null;");
+    expect(store).toContain("const RatingSend.refused(String say)\n      : taken = false,\n        already = false,\n        refused = say,\n        retry = null;");
+    expect(store).toContain("const RatingSend.retry(String say)\n      : taken = false,\n        already = false,\n        refused = null,\n        retry = say;");
+    expect(store).toContain("bool get onRecord => taken || already;");
     expect(dart).toContain("if (!sendMayBeTriedAgain(e)) throw RatingRefusedException(planRefusal(e));\n      throw StateError(planRefusal(e));");
     expect(repo("mobile-app/lib/data/api/api_client.dart"))
       .toContain("bool sendMayBeTriedAgain(Object error) =>\n    error is! ApiException || error.isNetwork || error.status >= 500 || error.code == 'rate_limited';");

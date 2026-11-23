@@ -5,6 +5,7 @@
 // planRefusal reads it.
 import { PLAN_REFUSALS, PLAN_STAGE_AMOUNT_TOO_LARGE, PLAN_TOO_MANY_STAGES, planMessage } from "@/lib/api/planMessages";
 import { acceptPlan, answerPlanClose, askPlanClose, closePlan, moveStage, rateOtherParty, savePlan, setStagePhotos, stagesBody, withdrawPlanClose } from "@/lib/api/plans";
+import { PLAN_RATING_ALREADY } from "@/lib/models/projectPlan";
 import { MAX_PLAN_STAGES, MAX_STAGE_AMOUNT, type PlanEngine } from "./planEngine";
 
 /** api_client.dart's `sendMayBeTriedAgain`: no answer at all (status 0), the server's own fault, or a meter is worth another try from the
@@ -81,13 +82,14 @@ export const apiPlanEngine: PlanEngine = {
 
   // F4, as the app's completion card files it (ApiPlanStore.rate, then the cubit; the stars, the words and the rated side's four
   // scores, whatever the app's one box composed): `already_reviewed` means the say is on record — written through the profile's
-  // composer, or from a page left open — which is no success of THIS send (G1): the box closes and the page says «سبق أن قيّمت هذا
-  // المشروع» once, with no thanks, while the side is marked rated so the prompt stops (`already`, and the board's `ratingCameTo`).
+  // composer, or from a page left open — which is no success of THIS send (G1, the app's `RatingSend.already(kPlanRatingAlready)`):
+  // the box closes and the page says «سبق أن قيّمت هذا المشروع» once, with no thanks, while the side is marked rated so the prompt
+  // stops (`already`, and the board's `ratingCameTo`).
   // Anything else in the plan's words, as planRefusal falls through.
   async rate(project, stars, body = "", criteria = {}) {
     const sent = await rateOtherParty(project.id, stars, body, criteria);
     if (sent.ok) return { ok: true };
-    if (sent.error.code === "already_reviewed") return { ok: false, message: planMessage(sent.error), again: false, already: true };
+    if (sent.error.code === "already_reviewed") return { ok: false, message: PLAN_RATING_ALREADY, again: false, already: true };
     // A refusal by name (403, a 409 other than already_reviewed, any other 4xx) closes the box and the page says it (the app's
     // RatingRefusedException); the rest stays in the box, which says it and keeps everything written (its StateError).
     return { ok: false, message: planMessage(sent.error), again: ratingMayBeTriedAgain(sent) };

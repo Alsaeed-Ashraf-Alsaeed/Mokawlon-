@@ -54,7 +54,7 @@ import { RateBoxBody } from "@/components/chat/RateInChat";
 import { ReviewFormLive } from "@/components/ReviewFormLive";
 import { CustomerRatingBox } from "@/components/RateCustomerCard";
 import { RATE_SEND_FAILED, rateStart, type RateOn } from "@/lib/models/chatAbout";
-import { PLAN_RATING_FAILED, type ProjectPlan, type RatingSent } from "@/lib/models/projectPlan";
+import { PLAN_RATING_ALREADY, PLAN_RATING_FAILED, ratingCameTo, type ProjectPlan, type RatingSent } from "@/lib/models/projectPlan";
 import { RATE_CONTRACTOR_TITLE, RATE_CUSTOMER_TITLE } from "@/lib/models/reviewCompose";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -241,6 +241,22 @@ describe("what a send comes to: the box says a retry, the page says the rest, ea
       expect(card.told, say).toEqual([`not: ${say}`]);
       // Nothing was taken: the card is as it was, and its button is back.
       expect(card.button().props, say).toMatchObject({ disabled: false });
+    }
+  });
+
+  it("the server's 409 «already reviewed» (G1, the app's RatingSend.already): the box closes, the page says «سبق أن قيّمت هذا المشروع» once and does NOT thank, and the side is marked rated", async () => {
+    for (const role of ["customer", "contractor"] as const) {
+      const card = mountCard({ role });
+      open(card);
+      // What the board hands the card for the engine's 409: a refusal for good, and the board marks the side rated.
+      const came = ratingCameTo({ ok: false, message: PLAN_RATING_ALREADY, again: false, already: true });
+      expect(came.rated, role).toBe(true);
+      card.answer.next.push(came.sent);
+      if (role === "customer") await (card.box().props.file as (s: number, b: string, c: Record<string, number>) => Promise<unknown>)(5, "كلمات جديدة", {});
+      else { (card.box().props.onRate as Send)(5, "كلمات جديدة", {}); await settle(); }
+      expect(card.box().props.view, role).toMatchObject({ box: null, boxSaid: null });
+      expect(card.told, role).toEqual([`not: ${PLAN_RATING_ALREADY}`]);
+      expect(card.told, role).not.toContain("thanks");
     }
   });
 

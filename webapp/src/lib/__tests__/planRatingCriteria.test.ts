@@ -109,6 +109,21 @@ describe("what the board files: the rated side's four, and a score out of range 
     expect(cubit).toContain(`if (error is StateError) return error.message;\n    return '${PLAN_RATING_FAILED}';`);
     expect(cubit).toContain("return RatingSend.retry(_describeError(e));");
     expect(cubit).toContain("return RatingSend.refused(e.say);");
+    // G1 (the app's a34a521c3): the server's 409 is the side's say on record but NOT these words: the side is marked rated as before (so the
+    // prompt stops) and the answer is `already`, refused with kPlanRatingAlready — not `taken`, which the page thanks. The marking comes
+    // before the answer is returned, and the bool doors mean «on record».
+    expect(cubit).toContain("bool already = false;");
+    expect(cubit).toContain("} on AlreadyReviewedException {");
+    expect(cubit).toMatch(/\} on AlreadyReviewedException \{[^}]*\n\s+already = true;\n\s+\}/);
+    expect(cubit).toContain("final RatingSend done = already ? const RatingSend.already(kPlanRatingAlready) : const RatingSend.taken();");
+    expect(cubit).toContain("if (isClosed) return done;");
+    expect(cubit.indexOf("plan.ratedByCustomer = true;")).toBeLessThan(cubit.indexOf("      return done;"));
+    expect(cubit.indexOf("plan.ratedByContractor = true;")).toBeLessThan(cubit.indexOf("      return done;"));
+    expect(cubit.match(/\)\.onRecord;/g)).toHaveLength(3);
+    // The marked plan is what the cubit emits before it answers: the card turns to its thanks line (the page reads `shouldRequestRating`).
+    const marked = cubit.slice(cubit.indexOf("      if (asCustomer) {\n        plan.ratedByCustomer = true;"), cubit.indexOf("      return done;"));
+    expect(marked).toContain("plan.ratedByContractor = true;");
+    expect(marked).toContain("emit(ProjectPlanReady(plan: plan));");
   });
 });
 
