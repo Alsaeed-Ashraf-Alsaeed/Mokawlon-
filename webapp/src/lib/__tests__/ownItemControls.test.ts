@@ -33,7 +33,7 @@ vi.mock("next/navigation", async (orig) => ({
 }));
 
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
-import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import { ModeratorRead, ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { SaveToggle } from "@/components/SaveToggle";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { StartChatApi } from "@/components/chat/StartChatApi";
@@ -44,11 +44,12 @@ const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (f: string) => readFileSync(join(ROOT, "mobile-app/lib", f), "utf8");
 
 type El = ReactElement<Record<string, unknown>>;
-interface Found { what: string; owned: unknown; waits: unknown; inside: boolean }
+interface Found { what: string; owned: unknown; waits: unknown; inside: boolean; reads: boolean }
 
-/** Every heart, bookmark, takedown, report menu and «مراسلة» in the unrendered tree, with the nearest HiddenFromOwner it is drawn inside. */
-function controls(n: unknown, hidden: El | null = null, out: Found[] = []): Found[] {
-  if (Array.isArray(n)) { for (const c of n) controls(c, hidden, out); return out; }
+/** Every heart, bookmark, takedown, report menu and «مراسلة» in the unrendered tree, with the nearest HiddenFromOwner it is drawn inside,
+ *  and whether a `ModeratorRead` stands above it: the component itself, by identity, so a local stand-in of the same name is none. */
+function controls(n: unknown, hidden: El | null = null, out: Found[] = [], reader = false): Found[] {
+  if (Array.isArray(n)) { for (const c of n) controls(c, hidden, out, reader); return out; }
   if (!isValidElement(n)) return out;
   const el = n as El;
   const what =
@@ -57,9 +58,10 @@ function controls(n: unknown, hidden: El | null = null, out: Found[] = []): Foun
         : el.type === StartChatApi ? "chat"
           : el.type === ReportOrBlock ? "report"
             : null;
-  if (what) out.push({ what, owned: hidden?.props.owned ?? null, waits: hidden?.props.waits ?? false, inside: hidden !== null });
+  if (what) out.push({ what, owned: hidden?.props.owned ?? null, waits: hidden?.props.waits ?? false, inside: hidden !== null, reads: reader });
   const inside = el.type === HiddenFromOwner ? el : hidden;
-  for (const v of Object.values(el.props)) if (Array.isArray(v) || isValidElement(v)) controls(v, inside, out);
+  const reading = reader || el.type === ModeratorRead;
+  for (const v of Object.values(el.props)) if (Array.isArray(v) || isValidElement(v)) controls(v, inside, out, reading);
   return out;
 }
 
@@ -114,21 +116,21 @@ const PAGES = {
  * two that are not: «مراسلة» is a buyer's main action (drawn at once, hidden on «yours»), and the app's project `ModerationMenu`
  * stays `!_isOwner && !_mineOnServer`.
  */
-const SELF_AIMED: Record<keyof typeof PAGES, { what: string; owned: Record<string, string>; waits: boolean }[]> = {
+const SELF_AIMED: Record<keyof typeof PAGES, { what: string; owned: Record<string, string>; waits: boolean; reads?: boolean }[]> = {
   property: [
-    { what: "save", owned: { propertyId: ID }, waits: true }, { what: "takedown", owned: { propertyId: ID }, waits: true },
+    { what: "save", owned: { propertyId: ID }, waits: true }, { what: "takedown", owned: { propertyId: ID }, waits: true, reads: true },
     { what: "report", owned: { propertyId: ID }, waits: true }, { what: "chat", owned: { propertyId: ID }, waits: false },
   ],
   listing: [
-    { what: "save", owned: { listingId: ID }, waits: true }, { what: "takedown", owned: { listingId: ID }, waits: true },
+    { what: "save", owned: { listingId: ID }, waits: true }, { what: "takedown", owned: { listingId: ID }, waits: true, reads: true },
     { what: "report", owned: { listingId: ID }, waits: true }, { what: "chat", owned: { listingId: ID }, waits: false },
   ],
   ad: [
-    { what: "takedown", owned: { adId: ID }, waits: true }, { what: "report", owned: { adId: ID }, waits: true },
+    { what: "takedown", owned: { adId: ID }, waits: true, reads: true }, { what: "report", owned: { adId: ID }, waits: true },
     { what: "chat", owned: { adId: ID }, waits: false },
   ],
   request: [
-    { what: "save", owned: { requestId: ID }, waits: true }, { what: "takedown", owned: { requestId: ID }, waits: true },
+    { what: "save", owned: { requestId: ID }, waits: true }, { what: "takedown", owned: { requestId: ID }, waits: true, reads: true },
     { what: "report", owned: { requestId: ID }, waits: false },
   ],
 };
@@ -196,7 +198,9 @@ describe("each page, walked: what makes no sense on one's own item waits for the
       // CONTROL: the walk found what the page draws, each of them, and nothing else.
       expect(found.map((c) => c.what).sort(), name).toEqual(SELF_AIMED[name].map((c) => c.what).sort());
       for (const want of SELF_AIMED[name]) {
-        expect(found.find((c) => c.what === want.what), `${name}: ${want.what}`).toEqual({ ...want, inside: true });
+        // `reads`: the takedown stands under the page's ModeratorRead (B1 asked beside the owner-only read, the Opus review of hG L3 and
+        // of batch P, L2), the component itself; nothing else on the page does.
+        expect(found.find((c) => c.what === want.what), `${name}: ${want.what}`).toEqual({ ...want, reads: want.reads ?? false, inside: true });
       }
     });
   }
