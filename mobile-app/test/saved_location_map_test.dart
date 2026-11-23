@@ -12,6 +12,7 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' show CameraViewportState, MapWidget;
 import 'package:real_state/data/api/places_api.dart' show PlaceNames;
 import 'package:real_state/data/api/properties_api.dart' show propertyJsonFromApi;
 import 'package:real_state/data/models/property_model.dart';
@@ -99,6 +100,9 @@ void main() {
       expect(find.text('الموقع المطلوب'), findsOneWidget, reason: 'the map\'s own heading');
       expect(find.text('موقع العقار'), findsNothing);
       expect(tester.widget<PinMap>(find.byType(PinMap)).pinZoom, 13);
+      // The camera the map OPENS on is what the zoom is for: read off the MapWidget it built.
+      final CameraViewportState opening = tester.widget<MapWidget>(find.byType(MapWidget)).viewport! as CameraViewportState;
+      expect(opening.zoom, 13, reason: 'the wanted advert\'s map opened as a close-up');
     });
 
     testWidgets('no pin, or one outside the Kingdom: nothing', (WidgetTester tester) async {

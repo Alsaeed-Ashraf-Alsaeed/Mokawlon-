@@ -382,6 +382,15 @@ void main() {
       expect(v.district, '');
     });
 
+    testWidgets('A STALE DISTRICT on a form with no district field (a draft\'s) neither polices a tap nor reaches the map', (WidgetTester tester) async {
+      PlaceGeo.client = () => _geocoder(<String, List<double>>{'النرجس': <double>[46.627, 24.921]});
+      await PlaceGeo.districtCentre('الرياض', 'النرجس');
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'النرجس');
+      await _pump(tester, v); // showPlaceField: false
+      expect(tester.widget<PinMap>(find.byType(PinMap)).district, '');
+      expect(await _tapNoQuestion(tester, 24.65, 46.72, reason: 'a district the form never asked for policed the tap'), isTrue);
+    });
+
     testWidgets('with no city picked, the result\'s city fills it (the vocabulary\'s spelling)', (WidgetTester tester) async {
       final PropertyLocation v = PropertyLocation();
       await search(tester, v, <Map<String, dynamic>>[result('حي النرجس', 46.627, 24.921)], showPlaceField: true, then: () async {
