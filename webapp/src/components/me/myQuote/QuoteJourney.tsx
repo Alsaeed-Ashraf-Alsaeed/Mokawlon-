@@ -33,7 +33,7 @@ import { JourneySegment } from "./JourneyRail";
 import { SectionGlyph, StepGlyph, type SectionIcon } from "./icons";
 
 /** The app's colours for a step: the brand, the customer's amber, an agreement's green, a visit's blue, a refusal. */
-const TONE: Record<StepTone, { ink: string; dot: string; soft: string; ring: string }> = {
+export const TONE: Record<StepTone, { ink: string; dot: string; soft: string; ring: string }> = {
   accent: { ink: "text-accent", dot: "bg-accent", soft: "bg-accent-soft text-accent", ring: "bg-accent/35" },
   amber: { ink: "text-[#B26A00]", dot: "bg-[#B26A00]", soft: "bg-[#FBF0E0] text-[#B26A00]", ring: "bg-[#B26A00]/35" },
   green: { ink: "text-[#2E7D32]", dot: "bg-[#2E7D32]", soft: "bg-[#E6F2E7] text-[#2E7D32]", ring: "bg-[#2E7D32]/35" },

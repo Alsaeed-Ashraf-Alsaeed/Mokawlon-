@@ -44,6 +44,8 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   }
   if (pick(el)) out.push(el);
   all(el.props.children, pick, out);
+  // The visit's card sits in the offer path's visit step, a prop of the thread (the app's NegotiationThread.visit, 23 Nov 2026).
+  if (el.props.visit) all(el.props.visit, pick, out);
   return out;
 }
 const text = (node: unknown): string =>

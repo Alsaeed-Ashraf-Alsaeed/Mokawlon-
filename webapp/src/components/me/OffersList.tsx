@@ -641,11 +641,20 @@ export function OfferCard({
 
         {o.message && <p className="mt-3 whitespace-pre-line leading-relaxed text-ink">{o.message}</p>}
 
-        {visitInPlay && (
-          <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
-        )}
-
-        <NegotiationThread offer={o} viewerIsCustomer answers={talk === "answer" ? moves : undefined} />
+        {/* «مسار العرض» on every offer (the app's NegotiationThread, 23 Nov 2026): the offer sent, the price talk with the
+            customer's answers in the step that waits, the visit in play with its card in its step, and what became of the
+            offer last — refused or withdrawn, closed for good. */}
+        <NegotiationThread
+          offer={o}
+          viewerIsCustomer
+          myPhone={customerPhone}
+          answers={talk === "answer" ? moves : undefined}
+          visit={
+            visitInPlay ? (
+              <SiteVisitCard offer={o} myPhone={customerPhone} customerPhone={customerPhone} serviceDate={serviceDate} />
+            ) : undefined
+          }
+        />
 
         {o.status === "approved" && hasPrice(o) && (
           <p className="mt-3 rounded-xl bg-tint px-3 py-2 text-xs text-ink">{OFFER_CARD.commission(o.price * 0.01)}</p>

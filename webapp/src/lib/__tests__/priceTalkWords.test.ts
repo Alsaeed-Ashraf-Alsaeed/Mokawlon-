@@ -152,26 +152,31 @@ describe("the round's write: what the app sends, and only for whom", () => {
 });
 
 describe("negotiation_thread.dart: the box", () => {
-  it("its own words, tones and icons, and its order: the price, the struck first price, the state, the answers, the moves", () => {
+  it("its own words, tones and icons, and its order: the price, the struck first price, the state, the answers, the steps", () => {
     const src = dart(THREAD);
     for (const piece of [
-      "if (!q.hasNegotiation) return const SizedBox.shrink();",
-      "final bool moved = first != null && first.price > 0 && q.hasPrice && first.price != q.price;",
+      // At fec51fb3e (0506) the path is drawn for every offer: no talk, no price header and no state line, but the path stays.
+      "final bool talked = q.hasNegotiation;",
+      "final bool moved = talked && first != null && first.price > 0 && q.hasPrice && first.price != q.price;",
+      "final String? state = talked ? talkStateLine(q, viewerIsCustomer: viewerIsCustomer) : null;",
       "'السعر الحالي: ${formatRiyals(q.price)}',",
       "decoration: TextDecoration.lineThrough,",
-      "static const Color _amber = Color(0xFFB26A00);",
-      "static const Color _green = Color(0xFF2E7D32);",
-      "static const Color _red = Color(0xFFB3261E);",
+      "const Color _amber = Color(0xFFB26A00);",
+      "const Color _green = Color(0xFF2E7D32);",
+      "const Color _red = Color(0xFFC62828);",
       ": state == 'بانتظار ردك'",
-      "icon: Icons.send_outlined,",
-      "RoundKind.counter => Icons.swap_horiz,",
-      "RoundKind.accepted => Icons.check_circle_outline,",
-      "RoundKind.declined => Icons.cancel_outlined,",
-      "note: q.rounds[i].note.trim(),",
-      "'«${m.note}»',",
-      "at: q.date,",
+      "icon: Icons.send,",
+      "RoundKind.counter => (Icons.forum, mine ? AppTheme.accent : _amber),",
+      "RoundKind.accepted => (Icons.handshake_outlined, _green),",
+      "RoundKind.declined => (Icons.do_not_disturb_on_outlined, Colors.blueGrey.shade600),",
+      "note: r.note.trim(),",
+      "sub: talkAgo(q.date, now: now),",
+      "sub: talkAgo(r.at, now: now),",
+      "if (answers != null && !answersInStep) ...<Widget>[SizedBox(height: 8.h), answers!],",
     ]) expect(src, piece).toContain(piece);
-    const order = ["'talkCurrent'", "'talkFirstPrice'", "'talkState'", "answers!]", "_move(i, moves[i])"].map((k) => src.indexOf(k));
+    // The step's own bubble: a quoted message, edged in the step's colour (path_step.dart).
+    expect(dart("ui/widgets/quotes/path_step.dart")).toContain("child: Text('«$note»',");
+    const order = ["'talkCurrent'", "'talkFirstPrice'", "'talkState'", "answers!]", "...steps,"].map((k) => src.indexOf(k));
     expect(order.every((at) => at > 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     // No round counter on the card any more.
