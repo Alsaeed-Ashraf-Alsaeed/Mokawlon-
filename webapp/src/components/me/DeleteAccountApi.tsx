@@ -19,6 +19,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { deleteMyAccount, requestDeleteCode } from "@/lib/api/me";
 import { CODE_LENGTH, DELETE_COPY, codeAsked, deletionAnswered, isDeleteCode } from "@/lib/models/accountDeletion";
+import { forgetOnSignOut } from "@/lib/auth/forgetOnSignOut";
 import { SIGNED_IN_MARK, markMayHaveChanged } from "@/lib/auth/signedInMark";
 import { keepDigits } from "@/lib/digits";
 
@@ -75,6 +76,8 @@ export function DeleteAccountApi() {
       setBusy(false);
       return;
     }
+    // The account is gone from this browser too: its offer drafts with it (the app's resetToGuest → QuoteDrafts.forgetAll).
+    await forgetOnSignOut();
     // Belt and braces, as «خروج»'s: the API cleared the mark with the other cookies.
     document.cookie = `${SIGNED_IN_MARK}=; Max-Age=0; path=/`;
     markMayHaveChanged();

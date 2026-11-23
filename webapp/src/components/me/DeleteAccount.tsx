@@ -27,6 +27,7 @@ import { useRouter } from "next/navigation";
 import { getFunctions, httpsCallable } from "firebase/functions";
 import { firebaseApp } from "@/lib/firebase/client";
 import { signOut } from "@/lib/auth/session";
+import { forgetOnSignOut } from "@/lib/auth/forgetOnSignOut";
 
 /** Matches `TRIGGER_REGION` in `backend/functions/index.js`. */
 const REGION = "us-central1";
@@ -74,6 +75,8 @@ export function DeleteAccount() {
       // until this runs. Leaving them would put the browser in a signed-in
       // state for a uid no document answers to.
       await signOut();
+      // Its offer drafts too: nothing of this account stays in the browser (the app's resetToGuest → QuoteDrafts.forgetAll).
+      await forgetOnSignOut();
       router.replace("/");
       router.refresh();
     } catch {

@@ -8,6 +8,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useState, useSyncExternalStore } from "react";
 import { dotFromCookie, nafathCookieValue } from "@/lib/nafath";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { forgetOnSignOut } from "@/lib/auth/forgetOnSignOut";
 import { SIGNED_IN_MARK, holdsSignIn } from "@/lib/auth/signedInMark";
 
 /**
@@ -161,6 +162,8 @@ export function AccountMenu() {
         // Belt and braces: the server clears it, this covers a failed request.
         document.cookie = `${UID_COOKIE}=; Max-Age=0; path=/`;
       }
+      // Signed out of this browser: the offer drafts kept in it go (the app's resetToGuest → QuoteDrafts.forgetAll).
+      await forgetOnSignOut();
       router.replace("/");
       router.refresh();
     } finally {

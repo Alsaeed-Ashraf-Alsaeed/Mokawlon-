@@ -30,6 +30,7 @@
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
+import { forgetOnSignOut } from "@/lib/auth/forgetOnSignOut";
 import { holdsSignIn, onSignInEnded } from "@/lib/auth/signedInMark";
 
 export function SignInEnded() {
@@ -49,6 +50,8 @@ export function SignInEnded() {
     return onSignInEnded((code) => {
       if (!held.current) return;
       held.current = false;
+      // The API ended it: the local half of the sign-out is the same as a press on «خروج» (the app's resetToGuest).
+      void forgetOnSignOut();
       const endedOn = visit.current;
       // The sentences load only when there is one to say: they come with the whole of the sign-in table, and every page
       // carries this component.
