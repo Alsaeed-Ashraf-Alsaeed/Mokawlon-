@@ -191,8 +191,13 @@ export function OwnDoors({
   // a refusal of the second after the first had gone through). Held until the question is asked again (`askCancel`), not only
   // while the send is out, so an answer that lands before the dialog has gone is not answered a second time either.
   const cancelSent = useRef(false);
+  // The same for the withdrawal's «نعم» (askFirst's dialog leaves with its button): answered once per question, held until «حذف»
+  // asks it again.
+  const withdrawn = useRef(false);
 
   const withdraw = async () => {
+    if (withdrawn.current) return;
+    withdrawn.current = true;
     setDeleting(true);
     const { apiRequestEngine } = await import("@/components/me/apiRequestEngine");
     const done = await apiRequestEngine.withdraw({ phone: "", id: projectId });
@@ -287,7 +292,10 @@ export function OwnDoors({
         <button
           type="button"
           data-own-door="delete"
-          onClick={() => setAsking(true)}
+          onClick={() => {
+            withdrawn.current = false;
+            setAsking(true);
+          }}
           disabled={deleting}
           aria-busy={deleting || undefined}
           className={`${pill} border-danger/40 text-danger hover:border-danger/70 hover:bg-danger/[0.06]`}

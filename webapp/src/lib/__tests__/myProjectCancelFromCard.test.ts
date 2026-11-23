@@ -32,7 +32,14 @@ vi.mock("react", async (original) => {
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => { hooks.refreshed++; } }) }));
 vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => false }));
 vi.mock("@/components/nav/AppLink", () => ({ AppLink: () => null }));
-vi.mock("@/components/me/requestChoice", () => ({ loadRequestEngine: async () => ({}) }));
+// The build's engine, for the close and the delete (the cancel's door is the API's own, stood in for by `fetch` below).
+const engine = vi.hoisted(() => ({ calls: [] as string[], answer: { ok: true } as { ok: boolean; message?: string } }));
+vi.mock("@/components/me/requestChoice", () => ({
+  loadRequestEngine: async () => ({
+    setOpen: async (p: { id: string }, open: boolean) => { engine.calls.push(`setOpen ${p.id} ${open}`); return engine.answer; },
+    withdraw: async (p: { id: string }) => { engine.calls.push(`withdraw ${p.id}`); return engine.answer; },
+  }),
+}));
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -56,6 +63,8 @@ function api(routes: Record<string, Answer>) {
 
 beforeEach(() => {
   Object.assign(hooks, { cells: [], at: 0, refreshed: 0 });
+  engine.calls = [];
+  engine.answer = { ok: true };
 });
 afterEach(() => vi.unstubAllGlobals());
 
@@ -266,6 +275,63 @@ describe("the two steps, from the card", () => {
     expect(actions).toContain("const done = await sendCancel(date);");
     expect(actions).toContain("const name = await hiredContractor(date);");
   });
+});
+
+// «إغلاق المشروع؟» and «حذف المشروع» are asked in the same sheet, and their yes is the same stale button for the sheet's exit: a double
+// tap sends the write twice (the second of a delete is refused, and its failure line would replace «تم حذف المشروع»). Each is
+// answered once per question, as the cancel is (fix FX7, from the review of push #6, S1: «the older delete and close sheets»).
+describe("«إغلاق المشروع؟» and «حذف المشروع»: the yes of each is answered once", () => {
+  const ASKS = [
+    { name: "close", row: "إغلاق المشروع", yes: "نعم", write: `setOpen ${P} false`, said: "تم إغلاق الطلب" },
+    { name: "delete", row: "حذف", yes: "حذف نهائي", write: `withdraw ${P}`, said: "تم حذف المشروع" },
+  ];
+  const ask = async (row: string) => {
+    const c = await card("open");
+    c.menu();
+    c.press(elements(c.draw()).find((e) => e.props.role === "menuitem" && texts(e).join("") === row)!);
+    return c;
+  };
+
+  for (const a of ASKS) {
+    it(`${a.name}: a double tap on «${a.yes}» sends the write ONCE`, async () => {
+      const c = await ask(a.row);
+      const yes = c.button(a.yes)!;
+      c.press(yes);
+      c.press(yes);
+      await flush();
+      expect(engine.calls).toEqual([a.write]);
+      expect(hooks.refreshed).toBe(1);
+      expect(c.said()).toContain(a.said);
+    });
+
+    it(`${a.name}: a tap on «${a.yes}» after the write has landed, the sheet still leaving, sends nothing more`, async () => {
+      const c = await ask(a.row);
+      const yes = c.button(a.yes)!;
+      c.press(yes);
+      await flush();
+      expect(c.said()).toContain(a.said);
+      c.press(yes);
+      await flush();
+      expect(engine.calls).toEqual([a.write]);
+      expect(hooks.refreshed).toBe(1);
+      expect(c.said()).toContain(a.said);
+    });
+
+    it(`${a.name}: the latch belongs to ONE question: after a refusal, asked again, it is sent again`, async () => {
+      engine.answer = { ok: false, message: "رفض الخادم" };
+      const c = await ask(a.row);
+      c.press(c.button(a.yes)!);
+      await flush();
+      expect(c.said()).toContain("رفض الخادم");
+      engine.answer = { ok: true };
+      c.menu();
+      c.press(elements(c.draw()).find((e) => e.props.role === "menuitem" && texts(e).join("") === a.row)!);
+      c.press(c.button(a.yes)!);
+      await flush();
+      expect(engine.calls).toEqual([a.write, a.write]);
+      expect(c.said()).toContain(a.said);
+    });
+  }
 });
 
 describe("hiredContractor: GET …/applications?limit=1, the accepted quote's name, never a throw", () => {

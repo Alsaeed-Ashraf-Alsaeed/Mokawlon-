@@ -68,6 +68,9 @@ export function MyRequestActions({
   // refusal of the second would overwrite «تم إلغاء المشروع»). Held until the question is asked again (`askCancel`), not only
   // while the send is out, so an answer that lands before the sheet has gone is not answered a second time either.
   const cancelSent = useRef(false);
+  // The same for «إغلاق المشروع؟» and «حذف المشروع», whose «نعم» is that stale button too: answered once per question, held until
+  // the menu asks it again (`choose`).
+  const asked = useRef(false);
   const project = { phone, id: date };
   const closed = status === "closed";
   const locked = status === "inProgress" || status === "completed" || cancelled;
@@ -99,6 +102,10 @@ export function MyRequestActions({
   }, [said]);
 
   async function setOpen(open: boolean) {
+    if (!open) {
+      if (asked.current) return;
+      asked.current = true;
+    }
     setAsking(null);
     // A reopen publishes the project again: Nafath first (requireNafath; 0498). A close is never asked.
     if (open && !(await requireNafath())) return;
@@ -119,6 +126,8 @@ export function MyRequestActions({
   }
 
   async function remove() {
+    if (asked.current) return;
+    asked.current = true;
     setAsking(null);
     setBusy(true);
     try {
@@ -171,6 +180,8 @@ export function MyRequestActions({
 
   function choose(what: "toggle" | "delete" | "cancel") {
     setMenu(false);
+    // A question asked afresh has not been answered yet (`asked`).
+    asked.current = false;
     if (what === "cancel") {
       void askCancel();
       return;

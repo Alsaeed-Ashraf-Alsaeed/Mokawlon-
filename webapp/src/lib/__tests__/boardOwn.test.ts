@@ -41,6 +41,8 @@ vi.mock("react", async (original) => ({
 const engine = vi.hoisted(() => ({
   asked: [] as string[],
   withdraw: { ok: true } as unknown,
+  /** The withdrawal waits for this before it answers: a test holds it to keep the write in flight. */
+  gate: Promise.resolve() as Promise<void>,
   edit: { ok: true } as unknown,
   /** The contractor the project's offers name as hired ('' when that read fails or nobody is hired). */
   hired: "شركة البناء الحديث",
@@ -62,6 +64,7 @@ vi.mock("@/components/me/apiRequestEngine", () => ({
   apiRequestEngine: {
     withdraw: async (p: { id: string }) => {
       engine.asked.push(`withdraw ${p.id}`);
+      await engine.gate;
       return engine.withdraw;
     },
   },
@@ -148,6 +151,7 @@ beforeEach(() => {
   hooks.slots.clear();
   engine.asked = [];
   engine.withdraw = { ok: true };
+  engine.gate = Promise.resolve();
   engine.edit = { ok: true };
   engine.hired = "شركة البناء الحديث";
   engine.cancel = { ok: true, status: 200, data: { status: "closed" } };
@@ -339,6 +343,54 @@ describe("the doors under the card", () => {
     expect(said.toasts).toEqual([["alert", BOARD_DELETE_FAILED]]);
     expect(said.refreshed).toBe(0);
     expect(ownProjects.isGone(ID)).toBe(false);
+  });
+
+  // The question's dialog closes on its yes and keeps that button while it leaves, so a double tap reaches the same answer twice:
+  // the second withdrawal is refused after the first went through, and its alert would follow the card's going. Once per
+  // question (fix FX7, from the review of push #6, S1: «the older delete … sheets»).
+  const askDelete = () => {
+    (door(drawn(), "delete").props.onClick as () => void)();
+    return answer(dialogs(drawn()).find((d) => d.props.open === true) as El, BOARD_DELETE_ASK.yes).props.onClick as () => void;
+  };
+
+  it("a double tap on «نعم» of the withdrawal's question withdraws it ONCE, and the card leaves once", async () => {
+    // The second tap comes while the first withdrawal is out: held at the engine until the tap has been made.
+    let answered: () => void = () => {};
+    engine.gate = new Promise<void>((resolve) => { answered = resolve; });
+    const yes = askDelete();
+    yes();
+    await settle();
+    expect(engine.asked).toEqual([`withdraw ${ID}`]);
+    yes();
+    await settle();
+    answered();
+    await settle();
+    expect(engine.asked).toEqual([`withdraw ${ID}`]);
+    expect(said.toasts).toEqual([["left", ID]]);
+    expect(said.refreshed).toBe(1);
+  });
+
+  it("a tap on that «نعم» after the withdrawal has landed, the dialog still leaving, sends nothing more", async () => {
+    const yes = askDelete();
+    yes();
+    await settle();
+    yes();
+    await settle();
+    expect(engine.asked).toEqual([`withdraw ${ID}`]);
+    expect(said.toasts).toEqual([["left", ID]]);
+    expect(said.refreshed).toBe(1);
+  });
+
+  it("the latch belongs to ONE question: after a refusal, «حذف» asked again withdraws again", async () => {
+    engine.withdraw = { ok: false, message: BOARD_DELETE_FAILED };
+    askDelete()();
+    await settle();
+    expect(said.toasts).toEqual([["alert", BOARD_DELETE_FAILED]]);
+    engine.withdraw = { ok: true };
+    askDelete()();
+    await settle();
+    expect(engine.asked).toEqual([`withdraw ${ID}`, `withdraw ${ID}`]);
+    expect(said.toasts).toEqual([["alert", BOARD_DELETE_FAILED], ["left", ID]]);
   });
 
   it("«تعديل» opens the box on the card's description; «نشر» waits for ten characters and sends the trimmed text", async () => {
