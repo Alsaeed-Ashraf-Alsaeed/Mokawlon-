@@ -55,7 +55,7 @@ import { hireWhilePriceWaits, priceTalkMove } from "@/lib/models/priceTalk";
 import { openChat } from "@/lib/api/chat";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { offerChatWith, openedTo } from "@/lib/models/chatOpen";
-import { safeImageUrl } from "@/lib/safe";
+import { personPhoto } from "@/lib/personPicture";
 import { OFFER_REJECT_COPY, confirmReject } from "@/lib/models/offerReject";
 import { EASE, MEDIUM, SLOW, seconds } from "@/lib/motion";
 import { hasPrice, offerKey, type Application } from "@/lib/models/application";
@@ -575,7 +575,7 @@ export function OfferCard({
       <div className="p-5 sm:p-6">
         <header className="flex items-center gap-3">
           <Image
-            src={safeImageUrl(o.contractorImageUrl)}
+            src={personPhoto(o.contractorImageUrl, "contractor")}
             alt=""
             width={48}
             height={48}
