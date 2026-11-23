@@ -38,6 +38,7 @@ import {
 } from "@/lib/models/listing";
 import { loadListingEngine } from "./listingChoice";
 import type { ListingFields } from "./listingEngine";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
  * Publishing one thing into سوق المواد والمعدات.
@@ -248,6 +249,9 @@ export function ListingForm({
       window.scrollTo({ top: 0, behavior: "smooth" });
       return;
     }
+    // Nafath before the write (requireNafath; 0498): a new good and an edit alike (an edit sends it back to review), the
+    // sheet over the form, which goes on once verified.
+    if (!(await requireNafath())) return;
     setBusy(true);
     setError("");
 
