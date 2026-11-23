@@ -47,6 +47,21 @@ export const REVIEW_COPY = {
   notSworn: "برجاء الموافقة على الإقرار",
 } as const;
 
+/** review_widgets.dart's `kRateCustomerTitle` and `kRateContractorTitle`: the button of each side's box wherever a project's rating
+ *  opens (the hired quote's card, the chat's rating card, the finished payment plan's card; the owner, 23 Nov 2026: «projetc rating
+ *  anywhere should be the same with the four criteria»). «قيّم المقاول» is the customer's, who scores the contractor's four;
+ *  «قيّم العميل» the contractor's, who scores the customer's. */
+export const RATE_CUSTOMER_TITLE = "قيّم العميل";
+export const RATE_CONTRACTOR_TITLE = "قيّم المقاول";
+
+/** The contractor's box («قيّم العميل») in the app's words: `kRateCustomerHint` over the words' field, and `kRateCustomerNote` — what
+ *  a sent rating is — above the confirmation. */
+export const RATING_HINT_FOR_CONTRACTOR = "كيف كان التواصل والالتزام بالدفعات؟";
+export const RATING_FINAL = "يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.";
+
+/** `kRateSendFailed`: a rating that did not land and said nothing more, said inside the box that stays open. */
+export const RATE_SEND_FAILED = "تعذر إضافة التقييم، حاول مرة أخرى";
+
 /** `labelForScore`: what a whole-star score is called, so the number means something as it is chosen. */
 export function scoreLabel(score: number): string {
   if (score >= 5) return "ممتاز";

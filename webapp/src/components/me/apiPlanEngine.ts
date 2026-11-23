@@ -74,11 +74,12 @@ export const apiPlanEngine: PlanEngine = {
     return sent.ok ? { ok: true } : { ok: false, message: planMessage(sent.error) };
   },
 
-  // F4, as the app's completion card files it (ApiPlanStore.rate, then the cubit): `already_reviewed` means the say is on
+  // F4, as the app's completion card files it (ApiPlanStore.rate, then the cubit; the stars, the words and the rated side's four
+  // scores, whatever the app's one box composed): `already_reviewed` means the say is on
   // record — written through the profile's composer, or from a page left open — so it is a success, and the page reads
   // again to say thank you. Anything else in the plan's words, as planRefusal falls through.
-  async rate(project, stars, body = "") {
-    const sent = await rateOtherParty(project.id, stars, body);
+  async rate(project, stars, body = "", criteria = {}) {
+    const sent = await rateOtherParty(project.id, stars, body, criteria);
     if (sent.ok || sent.error.code === "already_reviewed") return { ok: true };
     return { ok: false, message: planMessage(sent.error) };
   },

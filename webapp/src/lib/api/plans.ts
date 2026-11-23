@@ -3,6 +3,7 @@
 // engine's (planMessages.ts).
 import { apiPost, apiRequest, type ApiResult } from "./client";
 import { MAX_RATING_BODY, MAX_REFUSE_REASON } from "@/lib/models/projectPlan";
+import type { ReviewCriteria } from "@/lib/models/reviewCompose";
 
 const plan = (project: string) => `/requests/${encodeURIComponent(project)}/plan`;
 /** The first `n` characters of `s` by code point, as the API counts a text's length. */
@@ -75,10 +76,22 @@ export function moveStage(project: string, stageId: string, next: string, note: 
 }
 
 /** POST /requests/:id/reviews (F4): the caller rates the OTHER party of their hire on this project, unnamed — the door
- *  reads who from the caller's own side, and tells them itself (0271). The stars, and what the reader wrote when they
- *  wrote anything (F4's `body`, 400 at most). 409 `already_reviewed` once one is on record; F1's refusals otherwise
- *  (`not_hired`, `validation_failed`). */
-export function rateOtherParty(project: string, rate: number, body = "", fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
+ *  reads who from the caller's own side, and tells them itself (0271). The stars; what the reader wrote when they wrote
+ *  anything (F4's `body`, 400 at most); and the detailed scores when any was given (F4's `criteria`, each by name — the app's
+ *  ApiPlanStore.rate: the rated side's four alone, which the caller has kept, `ratingCriteriaFor`). 409 `already_reviewed`
+ *  once one is on record; F1's refusals otherwise (`not_hired`, `validation_failed`). */
+export function rateOtherParty(
+  project: string,
+  rate: number,
+  body = "",
+  criteria: ReviewCriteria = {},
+  fetcher?: typeof fetch,
+): Promise<ApiResult<{ id: string }>> {
   const text = upTo(body.trim(), MAX_RATING_BODY);
-  return apiPost<{ id: string }>(`/requests/${encodeURIComponent(project)}/reviews`, text ? { rate, body: text } : { rate }, fetcher);
+  const scored = Object.keys(criteria).length > 0;
+  return apiPost<{ id: string }>(
+    `/requests/${encodeURIComponent(project)}/reviews`,
+    { rate, ...(text ? { body: text } : {}), ...(scored ? { criteria } : {}) },
+    fetcher,
+  );
 }

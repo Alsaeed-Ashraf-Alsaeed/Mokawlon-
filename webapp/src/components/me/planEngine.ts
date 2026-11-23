@@ -3,6 +3,7 @@
 // photographs on one. Firebase's engine makes the board's own writes; the new backend's asks the API. Chosen by
 // planChoice.ts.
 import type { ProjectPlan, ProjectStage, StageStatus } from "@/lib/models/projectPlan";
+import type { ReviewCriteria } from "@/lib/models/reviewCompose";
 
 /** The project the plan is on: Firebase addresses it by the customer's number and its date, the new backend by its id. */
 export interface PlanProject {
@@ -53,10 +54,11 @@ export interface PlanEngine {
   /** E7: the contractor answers the customer's ask — `agree` deletes the schedule, a refusal leaves it as it is; the
    *  customer is told either way. The new backend's alone. */
   answerClose(project: PlanProject, agree: boolean, reason?: string): Promise<PlanStep>;
-  /** F4: on a finished schedule, the reader rates the other party, one to five stars and what they wrote, if anything;
-   *  the door tells them. A rating already on record (written through the profile's composer, or from a page left open)
-   *  is a success: the say is on record. The new backend's alone. */
-  rate(project: PlanProject, stars: number, body?: string): Promise<PlanStep>;
+  /** F4: on a finished schedule, the reader rates the other party, one to five stars, what they wrote, if anything, and
+   *  the detailed scores of the rated side's box (the caller keeps only that side's four: `ratingCriteriaFor`); the door
+   *  tells them. A rating already on record (written through the profile's composer, or from a page left open) is a
+   *  success: the say is on record. The new backend's alone. */
+  rate(project: PlanProject, stars: number, body?: string, criteria?: ReviewCriteria): Promise<PlanStep>;
 }
 
 /** The plan's cap on milestones (ProjectPlan.maxStages, E2's maxItems) and on one milestone's amount (ProjectStage's). */

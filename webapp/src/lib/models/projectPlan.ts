@@ -13,6 +13,7 @@
  * — so the shape is bounded and the honesty comes from visibility.
  */
 import { asNum, asString } from "./parse";
+import { CONTRACTOR_CRITERIA, CUSTOMER_CRITERIA, type ReviewCriteria } from "./reviewCompose";
 
 export type StageStatus = "pending" | "inProgress" | "submitted" | "approved" | "paid";
 
@@ -245,6 +246,42 @@ export const isPlanComplete = (plan: Pick<ProjectPlan, "completedAt" | "stages">
  */
 export const owesRating = (role: PlanRole, plan: Pick<ProjectPlan, "completedAt" | "stages" | "canReview">): boolean =>
   (role === "customer" || role === "contractor") && isPlanComplete(plan) && plan.canReview === true;
+
+/**
+ * The detailed scores a rating from this side carries to F4 (the app cubit's `_submitRating`, fixH 1/2; 0505): the RATED side's own
+ * four — a customer scores the contractor's (جودة التنفيذ، الالتزام بالمواعيد، نظافة الموقع، مطابقة السعر للعرض), a contractor the
+ * customer's (وضوح المتطلبات، الالتزام بالدفعات، سرعة التجاوب، الالتزام بالاتفاق) — so a score of the other side's is dropped here
+ * rather than sent to be refused (the server's 400 `validation_failed`). Null when a kept score is outside one to five, or is no
+ * number: a UI bug, refused as an out-of-range star is, and nothing is sent. None scored is `{}`, and the stars alone are a rating.
+ */
+export function ratingCriteriaFor(role: PlanRole, scores: ReviewCriteria): ReviewCriteria | null {
+  if (role !== "customer" && role !== "contractor") return null;
+  const ofSide: readonly string[] = (role === "customer" ? CONTRACTOR_CRITERIA : CUSTOMER_CRITERIA).map((c) => c.key);
+  const kept: ReviewCriteria = {};
+  for (const [key, score] of Object.entries(scores)) {
+    if (ofSide.includes(key) && score !== undefined) kept[key as keyof ReviewCriteria] = score;
+  }
+  return Object.values(kept).every((v) => Number.isFinite(v) && v >= 1 && v <= 5) ? kept : null;
+}
+
+/**
+ * What the board may file when «أرسل التقييم» is pressed in the finished plan's box (the app cubit's `_submitRating`), or null when
+ * it files nothing: the reader's own role re-checked against the plan (a party, on a finished job E1 still lets them review, and not
+ * already thanked here), the stars a whole number from one to five, and the detailed scores of the rated side's box
+ * (`ratingCriteriaFor`). The board never files a rating in the other party's name or on a job still open, whatever the page
+ * handed it.
+ */
+export function criteriaToFile(
+  role: PlanRole,
+  plan: Pick<ProjectPlan, "completedAt" | "stages" | "canReview">,
+  rated: boolean,
+  stars: number,
+  scores: ReviewCriteria,
+): ReviewCriteria | null {
+  if (rated || !owesRating(role, plan)) return null;
+  if (!Number.isInteger(stars) || stars < 1 || stars > 5) return null;
+  return ratingCriteriaFor(role, scores);
+}
 
 const DEFAULT_TITLES = [
   "تجهيز الموقع والحفر",
