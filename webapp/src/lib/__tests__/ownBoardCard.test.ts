@@ -16,7 +16,8 @@ import { join } from "node:path";
 // The browser's half stood in: the sign-in mark and the visitor's own projects are what the test says, a state holds its first
 // value, and the context is the one the card is drawn inside.
 const seen = vi.hoisted(() => ({
-  marked: true, own: new Map<string, unknown>(), context: false, ownSnapshot: null as unknown,
+  marked: true, own: new Map<string, unknown>(), context: false as boolean | "waiting", ownSnapshot: null as unknown,
+  waiting: false, waitingSnapshot: null as unknown,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
@@ -24,11 +25,12 @@ vi.mock("react", async (original) => ({
   useRef: (initial: unknown) => ({ current: initial }),
   useContext: () => seen.context,
   // The mark is what the test says, the visitor's own projects are what the test says when the doors ask the store for them
-  // (a guest's card asks nothing: its snapshot is `nobody`).
-  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => {
+  // (a guest's card asks nothing: its snapshots are `nobody` and `never`), and so is whether the store is still waiting.
+  useSyncExternalStore: (subscribe: { name?: string }, snapshot: () => unknown) => {
+    if (subscribe.name === "subscribeToMark") return seen.marked;
     if (snapshot === seen.ownSnapshot) return seen.own;
-    const value = snapshot();
-    return typeof value === "boolean" ? seen.marked : value;
+    if (snapshot === seen.waitingSnapshot) return seen.waiting;
+    return snapshot();
   },
 }));
 vi.mock("@/lib/auth/builtSignIn", () => ({ builtSignIn: "api" }));
@@ -61,7 +63,9 @@ beforeEach(() => {
   seen.marked = true;
   seen.own = new Map();
   seen.context = false;
+  seen.waiting = false;
   seen.ownSnapshot = ownProjects.snapshot;
+  seen.waitingSnapshot = ownProjects.waiting;
   vi.stubGlobal("document", { cookie: "mk_in=1" });
 });
 
@@ -91,11 +95,26 @@ describe("the board's doors say, from the one read of the visitor's own projects
     expect(providers(item("p2"))).toEqual([false]);
   });
 
-  it("before the read has answered, and for a guest, nothing is claimed: the bookmark stays", () => {
+  it("a read that has answered, or failed, or been waited on for the hold, claims nothing of a card it does not name: the bookmark stays (the app's own_hold.dart: the answer, or three seconds, ends the wait)", () => {
     expect(providers(item("p1"))).toEqual([false]);
     seen.marked = false;
     seen.own = new Map([["p1", { status: "open" }]]);
     // A guest's card subscribes to nothing (`asks` is false), so whatever the store held is not read.
+    expect(providers(item("p1"))).toEqual([false]);
+  });
+
+  it("while the read has neither answered nor run out of hold, the card is drawn inside «waiting»: no bookmark yet, so none flashes on one's own card (hG review L2)", () => {
+    seen.own = null as never;
+    seen.waiting = true;
+    expect(providers(item("p1"))).toEqual(["waiting"]);
+    // The answer is the last word: «mine» over «waiting», «not mine» once the wait is over.
+    seen.own = new Map([["p1", { status: "open" }]]);
+    expect(providers(item("p1"))).toEqual([true]);
+    seen.waiting = false;
+    expect(providers(item("p2"))).toEqual([false]);
+    // A guest asks nothing and waits for nothing, whatever the store says.
+    seen.marked = false;
+    seen.waiting = true;
     expect(providers(item("p1"))).toEqual([false]);
   });
 });
@@ -111,5 +130,12 @@ describe("the card's bookmark", () => {
   it("is not drawn on one's own project", () => {
     seen.context = true;
     expect(CardSaveButton({ projectId: "p1" })).toBeNull();
+  });
+
+  it("is not drawn while the board is still asking whose the card is, and is drawn when it is not the visitor's", () => {
+    seen.context = "waiting";
+    expect(CardSaveButton({ projectId: "p1" })).toBeNull();
+    seen.context = false;
+    expect(isValidElement(CardSaveButton({ projectId: "p1" }))).toBe(true);
   });
 });

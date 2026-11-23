@@ -21,6 +21,7 @@ import {
   ownProjectsFrom, type OwnProject,
 } from "@/lib/models/boardOwn";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { startOwnHold } from "@/lib/models/ownAdvert";
 import { OwnCardContext } from "./ownCard";
 
 /**
@@ -46,9 +47,21 @@ export const ownProjects = (() => {
   let own: Own = null;
   let inflight: Promise<void> | null = null;
   let unwatch: (() => void) | null = null;
+  // The first read has finished (answered or not), or has been waited for as long as a page waits (`OWN_HOLD_MS`, the app's
+  // `kOwnHoldFor`). Until one of them the cards do not draw what makes no sense on one's own project.
+  let settled = false;
+  let holdOver = false;
+  let stopHold: (() => void) | null = null;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
+    if (!inflight && own === null && !settled && !holdOver && !stopHold) {
+      stopHold = startOwnHold(() => {
+        stopHold = null;
+        holdOver = true;
+        emit();
+      });
+    }
     inflight ??= myRequestsOnBoard()
       .then((r) => {
         own = ownProjectsFrom(r);
@@ -56,6 +69,9 @@ export const ownProjects = (() => {
       .catch(() => {})
       .finally(() => {
         inflight = null;
+        settled = true;
+        stopHold?.();
+        stopHold = null;
         emit();
       });
     return inflight;
@@ -73,6 +89,9 @@ export const ownProjects = (() => {
       };
     },
     snapshot: (): Own => own,
+    /** Whether the board is still waiting to learn which cards are the visitor's: no answer yet, and not for longer than a
+     *  page holds a control back. A read that failed is an answer («not his»), as is the silence once the hold is over. */
+    waiting: (): boolean => own === null && !settled && !holdOver,
     /** Read again now: a refusal said the project moved on (`edit_hired`). */
     reload: (): Promise<void> => load(),
     /** The visitor's own withdrawal, kept at once so the card leaves before the board is read again. */
@@ -89,6 +108,10 @@ export const ownProjects = (() => {
     reset() {
       own = null;
       inflight = null;
+      settled = false;
+      holdOver = false;
+      stopHold?.();
+      stopHold = null;
       gone.clear();
       unwatch?.();
       unwatch = null;
@@ -120,6 +143,8 @@ export function BoardCardItem({
   const asks = builtSignIn === "api" && marked && projectId !== "";
   // A guest's card, and a card no project's id names, subscribes to nothing: no read, no watch.
   const own = useSyncExternalStore(asks ? ownProjects.subscribe : unheard, asks ? ownProjects.snapshot : nobody, nobody);
+  // Not drawn yet: the one read has not answered and the hold has not run out. One subscription, one timer, however many cards.
+  const waiting = useSyncExternalStore(asks ? ownProjects.subscribe : unheard, asks ? ownProjects.waiting : never, never);
   const reduced = !!useReducedMotion();
   const [leaving, setLeaving] = useState(false);
   // Withdrawn here before: drawn no more, whatever an older page still says.
@@ -138,7 +163,7 @@ export function BoardCardItem({
         data-own-card={mine ? "" : undefined}
         className="row-span-2 grid grid-rows-subgrid"
       >
-        <OwnCardContext.Provider value={mine !== undefined}>{children}</OwnCardContext.Provider>
+        <OwnCardContext.Provider value={mine !== undefined ? true : waiting ? "waiting" : false}>{children}</OwnCardContext.Provider>
         <div data-doors-row="" className="pb-6">
           <AnimatePresence initial={false}>
             {mine && !leaving && (
@@ -160,6 +185,7 @@ export function BoardCardItem({
 
 const unheard = () => () => {};
 const nobody = (): Own => null;
+const never = (): boolean => false;
 
 /** The row under the card (`_cardAction` each): «حذف» in red, then «تعديل» in the brand's green while it may be edited
  *  (exported for its test). */

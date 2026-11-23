@@ -172,8 +172,9 @@ describe("a guest's bookmark on the card, in a build for the new backend", () =>
       expect(readGuestSaved(store)).toEqual([]);
       expect(saved.put).toBe(0);
       const src = readFileSync(join(__dirname, "..", "..", "components/requests/CardSaveButton.tsx"), "utf8");
-      // Nothing on a Firebase build, nor on one's own project where the board knows it is (ownCard.ts; the app's `viewerOwnsRequest`).
-      expect(src).toContain("if (builtSignIn !== \"api\" || own) return null;");
+      // Nothing on a Firebase build, nor on one's own project where the board knows it is (ownCard.ts; the app's `viewerOwnsRequest`),
+      // nor while the board has asked and not been answered (`own` is then «waiting»).
+      expect(src).toContain("if (builtSignIn !== \"api\" || own !== false) return null;");
       expect(src).toContain("<Live projectId={projectId} store={guestProjects} send={null} />");
     } finally {
       vi.unstubAllGlobals();

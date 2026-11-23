@@ -32,11 +32,16 @@ describe("OwnCardContext, rendered for real", () => {
     expect(renderToStaticMarkup(createElement(OwnCardContext.Provider, { value: false }, createElement(Reader)))).toBe('<i data-own="false"></i>');
   });
 
+  it("the board says «waiting» while it has asked and not been answered", () => {
+    expect(renderToStaticMarkup(createElement(OwnCardContext.Provider, { value: "waiting" }, createElement(Reader)))).toBe('<i data-own="waiting"></i>');
+  });
+
   it("CardSaveButton reads that context (and nothing else) to leave the bookmark out of one's own project", () => {
     const button = readFileSync(join(SRC, "components/requests/CardSaveButton.tsx"), "utf8");
     expect(button).toContain("const own = useContext(OwnCardContext);");
-    expect(button).toContain('if (builtSignIn !== "api" || own) return null;');
+    // Drawn only for «not own»: «own» and «waiting» (the board has asked and not been answered) draw nothing.
+    expect(button).toContain('if (builtSignIn !== "api" || own !== false) return null;');
     const card = readFileSync(join(SRC, "components/requests/ownCard.ts"), "utf8");
-    expect(card).toContain("export const OwnCardContext = createContext(false);");
+    expect(card).toContain("export const OwnCardContext = createContext<OwnCardState>(false);");
   });
 });

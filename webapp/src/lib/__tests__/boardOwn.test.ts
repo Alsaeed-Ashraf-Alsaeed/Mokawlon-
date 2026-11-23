@@ -85,11 +85,16 @@ vi.mock("next/navigation", async (original) => ({
 vi.mock("@/components/ui/Dialog", () => ({ Dialog: () => null }));
 vi.mock("@/lib/auth/builtSignIn", () => ({ get builtSignIn() { return stores.api ? "api" : "firebase"; } }));
 vi.mock("motion/react", async (original) => ({ ...(await original<object>()), useReducedMotion: () => false }));
-const d9 = vi.hoisted(() => ({ answer: { ok: true, status: 200, data: { items: [] } } as unknown }));
+const d9 = vi.hoisted(() => ({
+  answer: { ok: true, status: 200, data: { items: [] } } as unknown,
+  /** The read waits for this before it answers: a test holds it to keep the read out. */
+  gate: Promise.resolve() as Promise<void>,
+}));
 vi.mock("@/lib/api/requests", async (original) => ({
   ...(await original<object>()),
   myRequestsOnBoard: async () => {
     said.reads++;
+    await d9.gate;
     return d9.answer;
   },
 }));
@@ -158,6 +163,8 @@ beforeEach(() => {
   said.toasts = [];
   said.refreshed = 0;
   said.reads = 0;
+  d9.gate = Promise.resolve();
+  d9.answer = { ok: true, status: 200, data: { items: [] } };
   ownProjects.reset();
 });
 afterEach(() => {
@@ -457,6 +464,104 @@ describe("ONE read for the whole board", () => {
     expect(told.length, "each card is told").toBe(2);
     expect(told.every((own) => own?.get(ID)?.status === "open"), "with the read's answer").toBe(true);
     stop.forEach((s) => s());
+  });
+
+  // The board waits for the one read as a page waits for its owner-only read (the app's own_hold.dart: the answer, or three seconds,
+  // ends the wait), so a card of the visitor's own is not drawn with a bookmark for the moment before the doors rise (the Opus
+  // review of hG, L2). The read is held by `d9.gate`, and the clock is the fake one.
+  describe("the board WAITS for it, as a page waits for its owner-only read", () => {
+    afterEach(() => {
+      vi.useRealTimers();
+    });
+    const OWN = { ok: true, status: 200, data: { items: [{ id: ID, status: "open", cancelledAt: null }] } };
+    const hold = () => {
+      let release: () => void = () => {};
+      d9.gate = new Promise<void>((r) => { release = r; });
+      return release;
+    };
+
+    it("from the first card's question until the answer, and the answer ends it, and stops the clock", async () => {
+      vi.useFakeTimers();
+      const release = hold();
+      d9.answer = OWN;
+      expect(ownProjects.waiting(), "before any card asks").toBe(true);
+      const told: boolean[] = [];
+      const stop = ownProjects.subscribe(() => told.push(ownProjects.waiting()));
+      expect(ownProjects.waiting(), "asked, not answered").toBe(true);
+      expect(vi.getTimerCount(), "one clock for the board").toBe(1);
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(told).toEqual([false]);
+      expect(ownProjects.waiting()).toBe(false);
+      expect(ownProjects.snapshot()?.get(ID)?.status).toBe("open");
+      expect(vi.getTimerCount(), "the answer took the clock with it").toBe(0);
+      stop();
+    });
+
+    it("however many cards ask, there is one clock and one read", async () => {
+      vi.useFakeTimers();
+      const release = hold();
+      const stop = [1, 2, 3, 4, 5].map(() => ownProjects.subscribe(() => {}));
+      expect(vi.getTimerCount()).toBe(1);
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(said.reads).toBe(1);
+      stop.forEach((s) => s());
+    });
+
+    it("a read that fails is an answer: the board stops waiting and draws the bookmark, as for a stranger's (the app's «a failed read is not his»)", async () => {
+      vi.useFakeTimers();
+      const release = hold();
+      d9.answer = { ok: false, status: 401, error: { code: "unauthenticated" } };
+      const told: boolean[] = [];
+      const stop = ownProjects.subscribe(() => told.push(ownProjects.waiting()));
+      expect(ownProjects.waiting()).toBe(true);
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ownProjects.snapshot(), "nothing is claimed").toBeNull();
+      expect(told).toEqual([false]);
+      expect(ownProjects.waiting()).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      stop();
+    });
+
+    it("a read that never comes back is waited on for three seconds and no longer; a late answer is still the last word", async () => {
+      vi.useFakeTimers();
+      const release = hold();
+      d9.answer = OWN;
+      const told: Array<[boolean, boolean]> = [];
+      const stop = ownProjects.subscribe(() => told.push([ownProjects.waiting(), ownProjects.snapshot()?.has(ID) ?? false]));
+      await vi.advanceTimersByTimeAsync(2999);
+      expect(ownProjects.waiting(), "2.999 s").toBe(true);
+      expect(told).toEqual([]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ownProjects.waiting(), "3 s").toBe(false);
+      expect(told, "every card is told when the wait is over").toEqual([[false, false]]);
+      // The answer comes at last: the card is the visitor's after all, and says so.
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      expect(told.at(-1)).toEqual([false, true]);
+      expect(ownProjects.snapshot()?.get(ID)?.status).toBe("open");
+      stop();
+    });
+
+    it("a board read again when the page is shown again does not wait again, and a forgotten copy starts over", async () => {
+      vi.useFakeTimers();
+      d9.answer = OWN;
+      const stop = ownProjects.subscribe(() => {});
+      await vi.advanceTimersByTimeAsync(1);
+      expect(ownProjects.waiting()).toBe(false);
+      const release = hold();
+      void ownProjects.reload();
+      expect(ownProjects.waiting(), "a second read, no wait").toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      release();
+      await vi.advanceTimersByTimeAsync(1);
+      stop();
+      ownProjects.reset();
+      expect(ownProjects.waiting(), "nothing is known again").toBe(true);
+      expect(vi.getTimerCount()).toBe(0);
+    });
   });
 
   const CARD: RequestCardView = {

@@ -142,9 +142,10 @@ async function sendSaved(projectId: string, on: boolean): Promise<boolean> {
 
 export function CardSaveButton({ projectId }: { projectId: string }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  // None on one's own project, where the board knows it is (`OwnCardContext`): the app's `viewerOwnsRequest`.
+  // None on one's own project, where the board knows it is (`OwnCardContext`): the app's `viewerOwnsRequest`; nor yet, while the
+  // board is still asking (the app's pages hold such a control the same way, `OwnHold`).
   const own = useContext(OwnCardContext);
-  if (builtSignIn !== "api" || own) return null;
+  if (builtSignIn !== "api" || own !== false) return null;
   return marked ? <Live projectId={projectId} store={savedProjects} send={sendSaved} /> : <Live projectId={projectId} store={guestProjects} send={null} />;
 }
 
