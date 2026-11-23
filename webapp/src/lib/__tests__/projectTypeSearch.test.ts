@@ -113,6 +113,17 @@ describe("a service is found by the words a customer types (project_services_tes
     expect(keys("مكافحة حشرات")).not.toContain("cleaningPest");
   });
 
+  it("HOW a word appears outranks WHERE: a whole word in a hint before the start of a word in a label", () => {
+    // «أرض» is a whole word only in site work's hint («… وتسوية أرض قبل البناء»: how 0, where 2), and in flooring only the
+    // start of «أرضيات», in its label and its keywords (how 1, where 0): 0*3+2 = 2 beats 1*3+0 = 3. Read off the
+    // catalogue by hand, not derived from the search.
+    expect(PROJECT_TYPES.sitework.hint).toContain("تسوية أرض قبل");
+    expect(PROJECT_TYPES.sitework.label + PROJECT_TYPES.sitework.keywords.join(" ")).not.toContain("أرض");
+    expect(PROJECT_TYPES.flooring.label).toContain("أرضيات");
+    expect(keys("أرض")).toContain("flooring");
+    expect(keys("أرض").indexOf("sitework")).toBeLessThan(keys("أرض").indexOf("flooring"));
+  });
+
   it("a better match comes first wherever it sits in the catalogue", () => {
     const order = Object.keys(PROJECT_TYPES);
     // «عمال» is labour hire's whole word and only inside «أعمال» in site work, which the catalogue lists first.
