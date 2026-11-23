@@ -195,7 +195,7 @@ export const NOTICE_READ = "إشعار مقروء";
  *   and the inbox says «لم يعد هذا العنصر متاحا», as the app's tap does.
  */
 export type ProjectFound =
-  | { mine: { status: string } }
+  | { mine: { status: string; takenDown?: boolean } }
   | { board: { status: string }; hasQuote: boolean }
   | { none: true };
 
@@ -209,7 +209,9 @@ export function asksForQuote(type: string | null, status: string): boolean {
 export function projectNoticeHref(id: string, type: string | null, found: ProjectFound): string | null {
   const at = encodeURIComponent(id);
   if ("mine" in found) {
-    const offers = type === "applicationUpdate" || (type === "serviceRequested" && found.mine.status === "open");
+    // A project a report's takedown hid is read to its owner (D10, 0511) and is READ-ONLY: its page, never its offers (the app's
+    // `mine != null && !mine.takenDown && opensProjectOffers(type, mine)`).
+    const offers = !found.mine.takenDown && (type === "applicationUpdate" || (type === "serviceRequested" && found.mine.status === "open"));
     return offers ? `/me/requests/${at}/offers` : `/me/requests/${at}`;
   }
   if ("board" in found) {
@@ -281,7 +283,12 @@ export function apiNotificationHref(
   // its offers); a shown one may be theirs or the board's, and a contractor's quote may be on it, which the app reads on tap, so
   // the row opens the door that reads it then (projectNoticeHref). One not shown to anyone keeps the queue-or-nothing below.
   if (n.targetType === "request" && at.standing !== "unseen") {
-    if (at.standing === "own") return projectNoticeHref(n.targetId, n.type ?? null, { mine: { status: "" } });
+    if (at.standing === "own") {
+      const own = projectNoticeHref(n.targetId, n.type ?? null, { mine: { status: "" } });
+      // A project a report's takedown hid is "own and not shown" too (its row is deleted), and its offers notice opens its read-only page,
+      // never its offers: which only a read can tell, so the way to the offers reads on tap, as every other project notice does.
+      return own?.endsWith("/offers") ? projectNoticeDoor(n.targetId, n.type ?? null, n.id ?? null) : own;
+    }
     return projectNoticeDoor(n.targetId, n.type ?? null, n.id ?? null);
   }
   // NOTIFICATION TAPS (owner, 6 Nov; phone's resolveNotificationTarget): a target not shown to everyone opens the

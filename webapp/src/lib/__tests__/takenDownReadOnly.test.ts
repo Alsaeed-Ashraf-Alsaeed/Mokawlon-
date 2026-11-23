@@ -7,8 +7,9 @@
 // reader of the owner's project draws it with no offers, no delete, no close, no reopen and no cancel — none of those doors drawn, and the
 // engine sends none of them). Each door that reads the owner's one project and acts on it is held to that rule here: the project's page,
 // «إجراءات» on «مشاريعي»'s card, the page's top bar, the board's own doors, the engine's close, reopen and delete, and the cancel. The rule's
-// Dart is `ownerMayEdit` and `_RequestCard` (my_requests_page.dart), already pinned in editOnceHired.test.ts; the page's own Dart is the offers
-// lane's to send, so nothing here pins a Dart line the site lane has not read.
+// Dart is `ownerMayEdit` and `_RequestCard` (my_requests_page.dart), pinned in editOnceHired.test.ts, and, since the offers lane's 8f135a300 (the
+// review's L3), the page's own: full_asked_service_page.dart draws the takedown line and no hire card, offers door or «حذف»; the notice's tap
+// (notifications_page.dart) and the chat's offer row (chat_room_page.dart) are pinned in notificationRouting.test.ts and chatTopCardTaps.test.ts.
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
@@ -37,6 +38,7 @@ vi.mock("@/lib/api/uploads", () => ({ uploadPhoto: async () => ({ ok: false, sta
 import MyRequestPage from "@/app/me/requests/[date]/page";
 import { ProjectOwnerActions } from "@/components/project/ProjectOwnerActions";
 import { HeroWords, PublisherBlock, DescriptionCard } from "@/components/project/ProjectSections";
+import { TakenDownPill } from "@/components/project/TakenDownPill";
 import { MyRequestActions } from "@/components/me/MyRequestActions";
 import { CompleteProject } from "@/components/me/CompleteProject";
 import { CancelProject, sendCancel } from "@/components/me/CancelProject";
@@ -84,19 +86,68 @@ const of = (els: El[], type: unknown) => els.filter((e) => e.type === type);
 afterEach(() => { vi.unstubAllGlobals(); stood.replaced = null; });
 
 describe("the project's page, for a project a takedown hid", () => {
-  it("draws it with ONE action, «عدّل وأعد الإرسال» at the top, and no «حذف», no offers door, no publisher block, no public page, and the takedown's own mark", async () => {
+  it("draws it with ONE action, «عدّل وأعد الإرسال» at the top, its takedown line, and no «حذف», no offers door, no hire card, no public page — and the publisher block and the status as the app keeps them", async () => {
     for (const status of ["open", "closed", "rejected", "pending"]) {
       stood.found = project({ status, takenDown: true });
       const els = await draw();
       expect(of(els, ProjectOwnerActions).map((e) => e.props), status).toEqual([{ phone: "", projectId: P, editHref: EDIT, deletable: false, takenDown: true }]);
       expect(els.filter((e) => e.type === AppLink && e.props["data-offers-door"] !== undefined), `${status}: offers door`).toEqual([]);
-      expect(of(els, PublisherBlock), `${status}: publisher`).toEqual([]);
       expect(els.filter((e) => e.type === AppLink && String(e.props.href).startsWith("/requests/")), `${status}: public page`).toEqual([]);
+      // The takedown line, once, in the app's words (`kTakenDownLabel`); the app draws it where the hire's card would stand and leaves the poster
+      // block and the hero as they are (full_asked_service_page.dart: `s.takenDown` guards only the section, the offers door and «حذف»).
+      expect(of(els, TakenDownPill), `${status}: the line`).toHaveLength(1);
+      expect(of(els, PublisherBlock), `${status}: publisher`).toHaveLength(1);
       const [words] = of(els, HeroWords).map((e) => e.props);
-      expect(textOf(words.status), status).toBe(TAKEN_DOWN_LABEL);
+      expect(textOf(words.status), status).not.toBe(TAKEN_DOWN_LABEL);
       // The project's own words stay, read-only.
       expect(of(els, DescriptionCard)).toHaveLength(1);
     }
+    // The pill itself: the app's label, once, with the struck eye.
+    const pill = renderToStaticMarkup(createElement(TakenDownPill));
+    expect(pill).toContain(`>${TAKEN_DOWN_LABEL}</p>`);
+    expect(pill).toContain("data-taken-down");
+    expect(TAKEN_DOWN_LABEL).toBe("أُخفي بعد مراجعة بلاغ");
+  });
+
+  it("is the app's page: the line where the hire's card stood, the card, the offers door and «حذف» guarded by `takenDown`, the poster block not", () => {
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/full_asked_service_page.dart"), "utf8");
+    const label = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/taken_down.dart"), "utf8");
+    expect(label).toContain(`const String kTakenDownLabel = '${TAKEN_DOWN_LABEL}';`);
+    expect(app).toContain("if (_isOwner && s.takenDown) const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Align(alignment: AlignmentDirectional.centerStart, child: TakenDownPill())),");
+    expect(app).toContain("if (_isOwner && !s.takenDown) section,");
+    expect(app).toContain("if (_isOwner && !s.status.awaitingReview && !s.takenDown)");
+    expect(app).toContain("if (_isOwner && !widget.askedService.isInProgress && !widget.askedService.takenDown)");
+    expect(app).toContain("FadeSlideIn(child: _posterBlock()),");
+    expect(app).not.toMatch(/takenDown\)?\s*FadeSlideIn\(child: _posterBlock/);
+    // The site's page, line for line the same guards.
+    const page = readFileSync(join(__dirname, "..", "..", "app/me/requests/[date]/page.tsx"), "utf8");
+    expect(page).toContain("{takenDown && <TakenDownPill />}");
+    expect(page.indexOf("{takenDown && <TakenDownPill />}")).toBeLessThan(page.indexOf("<PublisherBlock"));
+    expect(page).toContain("{!awaitingReview && !takenDown && (");
+    expect(page).toContain("deletable={!underWay && !takenDown} takenDown={takenDown}");
+    expect(page).toContain("{onNewBackend && !takenDown && (request.status");
+    expect(page).not.toContain("{!takenDown && (\n        <PublisherBlock");
+  });
+
+  it("a read again marks a project taken down while its page is open: the site's page reads again when shown (`ReadsAgainWhenShown`), and the app's cubit says what moved", () => {
+    const cubit = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/logic/users_cubit/user_cubit.dart"), "utf8");
+    expect(cubit).toContain("final bool takenDownMoved = now.takenDown != askedService.takenDown;");
+    expect(cubit).toContain("if (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt) return takenDownMoved;");
+    const page = readFileSync(join(__dirname, "..", "..", "app/me/requests/[date]/page.tsx"), "utf8");
+    expect(page).toContain("<ReadsAgainWhenShown />");
+  });
+
+  it("the offers page keeps its floor in the app (the takedown line, no section) and has none to need on the site: its read is `myRequestById`, which answers not found for a takedown", () => {
+    const offers = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages/project_offers_page.dart"), "utf8");
+    expect(offers).toContain("if (widget.askedService.takenDown)");
+    expect(offers).toContain("key: ValueKey<String>('projectOffersTakenDown'),");
+    for (const f of ["app/me/requests/[date]/offers/page.tsx", "app/me/requests/[date]/accepted/page.tsx"]) {
+      const src = readFileSync(join(__dirname, "..", "..", f), "utf8");
+      expect(src, f).toContain("readMyProject(");
+      expect(src, f).not.toContain("myRequestOrTakedownById");
+    }
+    const plan = readFileSync(join(__dirname, "..", "..", "app/me/requests/[date]/plan/page.tsx"), "utf8");
+    expect(plan).not.toContain("myRequestOrTakedownById");
   });
 
   it("a taken-down project that was HIRED has no action at all (E-a: D4 asks `edit_hired` first) and no hire card, no cancel, no completion", async () => {
@@ -115,6 +166,7 @@ describe("the project's page, for a project a takedown hid", () => {
     stood.found = { ...project({ status: "inProgress" }), approved: { contractorName: "مؤسسة السباكة", contractorId: "c-1", customerName: "", contractorPhone: "" } };
     const els = await draw();
     expect(of(els, PublisherBlock)).toHaveLength(1);
+    expect(of(els, TakenDownPill)).toEqual([]);
     expect(of(els, CompleteProject)).toHaveLength(1);
     expect(els.filter((e) => e.type === AppLink && e.props["data-offers-door"] !== undefined)).toHaveLength(1);
     expect(of(els, ProjectOwnerActions).map((e) => e.props.takenDown)).toEqual([false]);

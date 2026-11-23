@@ -219,8 +219,10 @@ export const milestonesWaiting = (a: RoomAbout): boolean => a.request?.milestone
 /** What a row that cannot open now says (the app's snack bar). */
 export const ADVERT_GONE = "لم يعد هذا العنصر متاحا";
 
-/** One read a row's tap makes (an API path), and the page it opens when that read answers. */
-export interface RowOpen { read: string; href: string }
+/** One read a row's tap makes (an API path), and the page it opens when that read answers. `unlessTakenDown`: the read is the customer's own
+ *  project (D10), which since 0511 answers a project a report's takedown hid to its owner with `takenDown: true`; that answer opens nothing
+ *  (the app's `resolveChatOffer`: `if (mine == null || mine.takenDown) return null;` — a taken-down project has no offers to open). */
+export interface RowOpen { read: string; href: string; unlessTakenDown?: boolean }
 
 /** The page the first row opens, as a notice opens the advert (resolveNotificationTarget): a project the caller published, their
  *  own page; another's, the board's; a property, a good, a sponsored ad, its page. In any state, a gone one's too: the tap reads
@@ -270,7 +272,7 @@ export function offerReads(a: RoomAbout, otherId: string): RowOpen[] {
   const href = offerHref(a, otherId);
   if (href === null) return [];
   const id = encodeURIComponent(a.advertId);
-  return [{ read: a.mine ? `/me/requests/${id}` : `/requests/${id}`, href }];
+  return [a.mine ? { read: `/me/requests/${id}`, href, unlessTakenDown: true } : { read: `/requests/${id}`, href }];
 }
 
 /** The top card as drawn: the first row, and under it the milestones row or the offer row, or nothing. Every row opens something,

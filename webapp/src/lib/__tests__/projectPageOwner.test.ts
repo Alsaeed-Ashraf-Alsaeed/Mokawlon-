@@ -182,12 +182,17 @@ describe("the hire's card is at the top, and no «حذف» while the project is 
   it("the app's: the section for the owner under «مشروعك» and before the poster block; for everyone else where it was; no «حذف» in progress", () => {
     const page = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
     const own = page.indexOf("if (_isOwner || _mineOnServer) const OwnContentBanner.project(),");
-    const section = page.indexOf("if (_isOwner) section,");
+    // 0511 (the review's L3): a project a report's takedown hid is READ-ONLY — its takedown line stands where the hire's card would, and the
+    // card and the «حذف» are not drawn for it (takenDownReadOnly.test.ts draws the site's).
+    const pill = page.indexOf("if (_isOwner && s.takenDown) const Padding(");
+    const section = page.indexOf("if (_isOwner && !s.takenDown) section,");
     const poster = page.indexOf("FadeSlideIn(child: _posterBlock()),");
     expect(own).toBeGreaterThan(0);
-    expect(section).toBeGreaterThan(own);
+    expect(pill).toBeGreaterThan(own);
+    expect(section).toBeGreaterThan(pill);
     expect(poster).toBeGreaterThan(section);
+    expect(page).toContain("TakenDownPill())),");
     expect(page).toContain("if (!_isOwner) section,");
-    expect(page).toContain("if (_isOwner && !widget.askedService.isInProgress)");
+    expect(page).toContain("if (_isOwner && !widget.askedService.isInProgress && !widget.askedService.takenDown)");
   });
 });

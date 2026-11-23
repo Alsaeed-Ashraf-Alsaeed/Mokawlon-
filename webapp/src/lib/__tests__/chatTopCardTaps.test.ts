@@ -104,15 +104,17 @@ describe("what the first row reads, and opens, as the app's _openAdvert asks res
 describe("what the offer row reads, as the app's resolveChatOffer does", () => {
   it("the customer their own project (D10), the contractor the board's (D2); the page is the row's own", () => {
     const customer = of("request", { mine: true, quote: "pending" });
-    expect(offerReads(customer, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: offerHref(customer, OTHER) }]);
+    // The customer's read is D10, which answers a project a report's takedown hid to its owner (0511): that answer opens nothing.
+    expect(offerReads(customer, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: offerHref(customer, OTHER), unlessTakenDown: true }]);
     expect(offerHref(customer, OTHER)).toBe(`/me/requests/${ID}/offers?contractor=${OTHER}`);
     const hired = of("request", { mine: true, quote: "approved", hire: "hired" });
-    expect(offerReads(hired, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: `/me/requests/${ID}/accepted` }]);
+    expect(offerReads(hired, OTHER)).toEqual([{ read: `/me/requests/${ID}`, href: `/me/requests/${ID}/accepted`, unlessTakenDown: true }]);
     const contractor = of("request", { quote: "pending" });
     expect(offerReads(contractor, OTHER)).toEqual([{ read: `/requests/${ID}`, href: `/me/offers/${ID}` }]);
     expect(offerReads(of("request"), OTHER)).toEqual([]);
     const app = ROOM.slice(ROOM.indexOf("Future<Widget?> resolveChatOffer("));
-    expect(app).toContain("if (about.mine) {\n    final AskedService? mine = await users.mineDetailById(thread.advertId);\n    if (mine == null) return null;");
+    // 0511 (the review's L3): a project a report's takedown hid is read by D10 to its owner, and has no offers to open: the row draws nothing.
+    expect(app).toContain("if (about.mine) {\n    final AskedService? mine = await users.mineDetailById(thread.advertId);\n    if (mine == null || mine.takenDown) return null;");
     expect(app).toContain("final AskedService? project = await users.loadBoardProject(thread.advertId);\n  return project == null ? null : MyQuotePage(askedService: project);");
   });
 });
@@ -120,14 +122,17 @@ describe("what the offer row reads, as the app's resolveChatOffer does", () => {
 describe("the reads asked (firstThatOpens)", () => {
   const asked: { url: string; cache?: RequestCache }[] = [];
   const answers = new Map<string, number>();
+  /** The body a 200 carries, by path: the row's own id unless named. */
+  const bodies = new Map<string, unknown>();
   beforeEach(() => {
     asked.length = 0;
     answers.clear();
+    bodies.clear();
     vi.stubGlobal("document", { cookie: "mk_in=1" });
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       asked.push({ url, cache: init?.cache });
       const status = answers.get(url) ?? 404;
-      return new Response(JSON.stringify(status === 200 ? { id: ID } : { error: { code: "not_found" } }), { status, headers: { "Content-Type": "application/json" } });
+      return new Response(JSON.stringify(status === 200 ? (bodies.get(url) ?? { id: ID }) : { error: { code: "not_found" } }), { status, headers: { "Content-Type": "application/json" } });
     });
   });
   afterEach(() => vi.unstubAllGlobals());
@@ -148,6 +153,26 @@ describe("the reads asked (firstThatOpens)", () => {
     vi.stubGlobal("fetch", async () => { throw new TypeError("offline"); });
     expect(await firstThatOpens([open])).toBeNull();
     expect(await firstThatOpens([])).toBeNull();
+  });
+
+  it("the offer row's read of the customer's own project (D10) opens nothing when it answers `takenDown` (0511, the review's L3): a live answer still opens the page", async () => {
+    const customer = of("request", { mine: true, quote: "pending" });
+    const [row] = offerReads(customer, OTHER);
+    const D10 = `/api/v1/me/requests/${ID}`;
+    answers.set(D10, 200);
+    expect(await firstThatOpens([row])).toBe(row.href);
+    bodies.set(D10, { id: ID, takenDown: false });
+    expect(await firstThatOpens([row])).toBe(row.href);
+    bodies.set(D10, { id: ID, takenDown: true });
+    expect(await firstThatOpens([row])).toBeNull();
+    // Only that row: the FIRST row (the project's own page) opens the read-only page for a takedown, as the app's `_openAdvert` does, and a
+    // read with no such flag is answered as it always was.
+    const [about] = aboutReads(customer, false);
+    expect(about.unlessTakenDown).toBeUndefined();
+    expect(await firstThatOpens([about])).toBe(`/me/requests/${ID}`);
+    expect(await firstThatOpens([{ read: row.read, href: row.href }])).toBe(row.href);
+    // The tap then says what every row that opens nothing says.
+    expect(ADVERT_GONE).toBe("لم يعد هذا العنصر متاحا");
   });
 
   it("the visitor's own read goes signed or not at all; the public read goes either way", async () => {

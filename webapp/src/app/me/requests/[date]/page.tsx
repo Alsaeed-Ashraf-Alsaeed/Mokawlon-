@@ -19,7 +19,7 @@ import {
   PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, publicHeading, scopeLabelOf, startOf,
 } from "@/lib/models/projectPage";
 import { MY_PROJECTS_TITLE, ownerMayEdit, workUnderWay } from "@/lib/models/myProject";
-import { TAKEN_DOWN_LABEL } from "@/lib/models/takenDown";
+import { TakenDownPill } from "@/components/project/TakenDownPill";
 import { briefOf } from "@/lib/models/requestDetail";
 import { projectLabelOf } from "@/lib/models/chatOpen";
 import { projectEndedOf, reviewOnCard } from "@/lib/models/hireClose";
@@ -84,9 +84,10 @@ export default async function MyRequestPage({ params }: Params) {
   }
   if (found === "none" || found === "again") notFound();
   const { phone, request, approved, mine } = found;
-  // A project a report's takedown hid and that still stands (0384): READ-ONLY, with «عدّل وأعد الإرسال» alone (0511). It has no offers
-  // door, no publisher block, no hire's card, no cancel, no «حذف», and no public page: the page reads it (`myRequestOrTakedownById`) so
-  // its owner can open it from a notice, and its content is drawn as it was.
+  // A project a report's takedown hid and that still stands (0384): READ-ONLY, with «عدّل وأعد الإرسال» alone (0511, the review's L3; the app's
+  // full_asked_service_page.dart: `s.takenDown` guards). It draws its takedown line in place of the hire's card, and has no offers door, no
+  // hire's card, no cancel, no «حذف» and no public page; the page reads it (`myRequestOrTakedownById`) so its owner can open it from a
+  // notice, and its content, its publisher block and its status are drawn as they were.
   const takenDown = request.takenDown === true;
   const ended = projectEndedOf(request);
   const hired = projectHasHire({ status: request.status, cancelled: request.cancelled ?? false });
@@ -97,9 +98,7 @@ export default async function MyRequestPage({ params }: Params) {
   const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false, takenDown);
   // The work is under way: no «حذف» at the top (the server refuses it, `request_hired`), «إلغاء المشروع» on the hire's card.
   const underWay = workUnderWay(request.status);
-  const status = takenDown
-    ? TAKEN_DOWN_LABEL
-    : STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
+  const status = STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
 
   const brief = mine ? briefOf(mine.projectTypeKey, mine.contractScope, mine.specs) : null;
   // The app's `projectCardTitle`: the project type's own name, else the trades, else «طلب مشروع».
@@ -156,6 +155,10 @@ export default async function MyRequestPage({ params }: Params) {
         {/* «تم إلغاء هذا المشروع» for the project's parties (owner, 10 Nov), then «مشروعك», to its publisher. */}
         {request.cancelled && <PageBand tone="cancelled">{PROJECT_PAGE.cancelledBanner}</PageBand>}
         <PageBand tone="own">{PROJECT_PAGE.ownBanner}</PageBand>
+
+        {/* The takedown line, where the hire's card would be (`if (_isOwner && s.takenDown) … TakenDownPill()`): the one thing the page says of a
+            project a report hid, with «عدّل وأعد الإرسال» at the top. */}
+        {takenDown && <TakenDownPill />}
 
         {/* The hire's card, right under the status and «مشروعك», above the publisher and every specification (the app's
             `if (_isOwner) section`, f6239dfca; the owner, 22 Nov 2026, «4-fix it»: it was the page's last block, six screens down).
@@ -214,7 +217,6 @@ export default async function MyRequestPage({ params }: Params) {
           ))}
         </div>
 
-        {!takenDown && (
         <PublisherBlock
           // The app's `heading` on the owner's own row, which names no customer: the job itself.
           heading={publicHeading(request.services)}
@@ -226,7 +228,6 @@ export default async function MyRequestPage({ params }: Params) {
           // Their public profile through the project, as the app's block opens it on a row the API answered.
           href={onNewBackend ? projectOwnerHref(serviceDate) : null}
         />
-        )}
 
         {/* The door to the offers, where «تم العثور على مقاول» was; «العرض المقبول» once somebody is hired. */}
         {!awaitingReview && !takenDown && (

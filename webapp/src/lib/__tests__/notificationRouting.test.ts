@@ -55,10 +55,12 @@ describe("the places and items the app opens since 14 Nov", () => {
 });
 
 describe("a project's notice, as the app's request branch reads it on tap", () => {
-  it("the reader's own and not shown opens at once: its offers for an offer's news, the project otherwise", () => {
-    expect(apiNotificationHref(row("request", ID, "applicationUpdate"), { standing: "own" })).toBe(`/me/requests/${ID}/offers`);
+  it("the reader's own and not shown opens the project at once; the way to its offers reads on tap, since a project a report's takedown hid is \"own and not shown\" too (0511)", () => {
     expect(apiNotificationHref(row("request", ID, "serviceRequested"), { standing: "own" })).toBe(`/me/requests/${ID}`);
     expect(apiNotificationHref(row("request", ID, "requestUpdate"), { standing: "own" })).toBe(`/me/requests/${ID}`);
+    // An offer's news would open its offers: only a read can tell a taken-down project (whose page is read-only and has none) from a live one,
+    // so it opens the door that reads on tap, with the notice's kind and id (the app reads D10 on every tap).
+    expect(apiNotificationHref(row("request", ID, "applicationUpdate"), { standing: "own" })).toBe(projectNoticeDoor(ID, "applicationUpdate", N));
   });
 
   it("a shown one opens the door that reads it on tap, with the notice's kind and id; one shown to nobody keeps its queue", () => {
@@ -77,6 +79,13 @@ describe("a project's notice, as the app's request branch reads it on tap", () =
     ["serviceRequested", { mine: { status: "inProgress" } }, `/me/requests/${ID}`],
     ["requestUpdate", { mine: { status: "open" } }, `/me/requests/${ID}`],
     [null, { mine: { status: "open" } }, `/me/requests/${ID}`],
+    // A project a report's takedown hid (D10 reads it to its owner, 0511): its READ-ONLY page, never its offers, whatever the news.
+    ["applicationUpdate", { mine: { status: "open", takenDown: true } }, `/me/requests/${ID}`],
+    ["serviceRequested", { mine: { status: "open", takenDown: true } }, `/me/requests/${ID}`],
+    ["moderation", { mine: { status: "open", takenDown: true } }, `/me/requests/${ID}`],
+    ["system", { mine: { status: "inProgress", takenDown: true } }, `/me/requests/${ID}`],
+    // … and `takenDown: false` is a live project's: its offers as before.
+    ["applicationUpdate", { mine: { status: "open", takenDown: false } }, `/me/requests/${ID}/offers`],
     // A board project (opensMyQuote): the quote's own news always opens «عرضي على هذا المشروع» …
     ["applicationUpdate", { board: { status: "open" }, hasQuote: false }, `/me/offers/${ID}`],
     // … work under way, or a finished project's news, only where there is a quote …
@@ -115,11 +124,22 @@ describe("a project's notice, as the app's request branch reads it on tap", () =
     expect(dart("data/models/asked_service_model.dart")).toContain("bool get isPublished => this == AskedServiceStatus.open;");
   });
 
+  it("is the app's: a notice about a project's offers opens its page, never its offers, once D10 says it is taken down", () => {
+    expect(PAGE).toContain("// A project a report's takedown hid is read to its owner (0511), read-only: its page, never its offers (it has none to act on).");
+    expect(PAGE).toContain("if (mine != null && !mine.takenDown && opensProjectOffers(type, mine)) return ProjectOffersPage(askedService: mine);");
+    expect(PAGE).toContain("return FullAskedServcePoge(askedService: request);");
+    const door = readFileSync(join(__dirname, "..", "..", "app/me/notifications/project/[id]/page.tsx"), "utf8");
+    expect(door).toContain("if (mine) return { mine: { status: mine.status, takenDown: mine.takenDown } };");
+    const models = readFileSync(join(__dirname, "..", "..", "lib/models/notification.ts"), "utf8");
+    expect(models).toContain('const offers = !found.mine.takenDown && (type === "applicationUpdate" ||');
+  });
+
   it("the door reads the reader's own first, the board only for a contractor, and the quote only when the kind asks it", () => {
     const door = readFileSync(join(__dirname, "..", "..", "app/me/notifications/project/[id]/page.tsx"), "utf8");
     const at = (s: string) => door.indexOf(s);
-    expect(at("await myRequestById(tx, id)")).toBeGreaterThan(-1);
-    expect(at("await myRequestById(tx, id)")).toBeLessThan(at('if (me.role !== "contractor") return { none: true } as const;'));
+    // Through D10's route (core's myRequestOrTakedownById: the project, and one a report's takedown hid that still stands).
+    expect(at("await myRequestOrTakedownById(tx, id)")).toBeGreaterThan(-1);
+    expect(at("await myRequestOrTakedownById(tx, id)")).toBeLessThan(at('if (me.role !== "contractor") return { none: true } as const;'));
     expect(at('if (me.role !== "contractor") return { none: true } as const;')).toBeLessThan(at("await requestById(tx, id)"));
     expect(door).toContain("asksForQuote(type, board.status) ? (await myQuote(tx, id)) !== null : false");
     expect(door).toContain("redirect(notice ? `/me/notifications?gone=${encodeURIComponent(notice)}` : \"/me/notifications?gone=1\");");

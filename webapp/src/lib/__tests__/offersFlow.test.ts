@@ -411,7 +411,8 @@ describe("the project's page, run with its server reads stood in", () => {
     expect(await door("pending")).toEqual([]);
     expect(await door("rejected")).toEqual([]);
     const app = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
-    expect(app).toContain("if (_isOwner && !s.status.awaitingReview)");
+    // 0511 (the review's L3): none on a project a report's takedown hid either — it has no offers to act on (takenDownReadOnly.test.ts draws it).
+    expect(app).toContain("if (_isOwner && !s.status.awaitingReview && !s.takenDown)");
     expect(app).toContain("hired ? kAcceptedOfferButton : kAllOffersButton,");
     expect(repo("mobile-app/lib/ui/pages/accepted_offer_page.dart")).toContain(
       "bool projectHasHire(AskedService project) => project.isInProgress || project.isCompleted || project.isCancelled;");

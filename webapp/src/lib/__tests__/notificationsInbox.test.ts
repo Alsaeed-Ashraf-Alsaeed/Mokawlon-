@@ -179,8 +179,9 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     server.own = [ID(91), ID(94)];
     const [list] = listOf(await page());
     expect((list.props.initial as Array<{ href: string | null }>).map((v) => v.href))
-      // The reader's own project, not shown: a notice about its offers opens «العروض على هذا المشروع» (the owner, 17 Nov).
-      .toEqual([`/me/requests/${ID(91)}/offers`, `/ads/${ID(94)}`, `/me/notifications/project/${ID(95)}?type=applicationUpdate&n=${ID(4)}`]);
+      // The reader's own project, not shown: a notice about its offers opens «العروض على هذا المشروع» (the owner, 17 Nov) — through the door that
+      // reads on tap, since a project a report's takedown hid is "own and not shown" too and opens its read-only page instead (0511).
+      .toEqual([`/me/notifications/project/${ID(91)}?type=applicationUpdate&n=${ID(6)}`, `/ads/${ID(94)}`, `/me/notifications/project/${ID(95)}?type=applicationUpdate&n=${ID(4)}`]);
     expect(server.asked).toEqual(["asVisitor"]);
     expect(server.tx.filter((q) => q.text.includes(" AS shown"))).toHaveLength(1);
   });
@@ -235,7 +236,7 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
     server.rows = [coreRow(48, ["request", ID(91)]), coreRow(47, ["sponsoredAd", ID(94)])];
     server.own = [ID(91)];
     const got = (await more(ID(49))) as { rows: Array<{ id: string; href: string | null }>; next: string | null };
-    expect(got.rows.map((v) => [v.id, v.href])).toEqual([[ID(48), `/me/requests/${ID(91)}/offers`], [ID(47), `/ads/${ID(94)}`]]);
+    expect(got.rows.map((v) => [v.id, v.href])).toEqual([[ID(48), `/me/notifications/project/${ID(91)}?type=applicationUpdate&n=${ID(48)}`], [ID(47), `/ads/${ID(94)}`]]);
     expect(got.next).toBeNull();
     expect(server.asked).toEqual(["asVisitor"]);
     expect(server.tx.filter((q) => q.text.includes("FROM notifications")).map((q) => q.values)).toEqual([[ID(49), 21]]);

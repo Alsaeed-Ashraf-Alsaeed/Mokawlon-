@@ -12,11 +12,15 @@ import type { RowOpen } from "@/lib/models/chatAbout";
 
 const fresh = ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: "no-store" })) as typeof fetch;
 
-/** The page the first answering read opens; null when none answers (gone, not readable by the visitor, or no answer at all). */
+/** Whether a read's answer is a project a report's takedown hid (D10's `takenDown`, 0511). */
+const takenDown = (data: unknown): boolean => typeof data === "object" && data !== null && (data as { takenDown?: unknown }).takenDown === true;
+
+/** The page the first answering read opens; null when none answers (gone, not readable by the visitor, or no answer at all) — and none
+ *  for the offer row's read of a project that is taken down, which answers but has no offers to open (`unlessTakenDown`). */
 export async function firstThatOpens(reads: readonly RowOpen[], fetcher: typeof fetch = fresh): Promise<string | null> {
   for (const r of reads) {
     const out = await apiRequest("GET", r.read, undefined, fetcher, { signedOnly: r.read.startsWith("/me/") });
-    if (out.ok) return r.href;
+    if (out.ok && !(r.unlessTakenDown && takenDown(out.data))) return r.href;
   }
   return null;
 }

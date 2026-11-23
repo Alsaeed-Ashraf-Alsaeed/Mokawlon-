@@ -8,7 +8,7 @@ import { decodeSegment } from "@/lib/safe";
 import { asksForQuote, projectNoticeDoor, projectNoticeHref, type ProjectFound } from "@/lib/models/notification";
 import { UUID_PATTERN } from "../../../../../../../backend/core/src/ids.ts";
 import { readMe } from "../../../../../../../backend/core/src/me.ts";
-import { myRequestById } from "../../../../../../../backend/core/src/request-write.ts";
+import { myRequestOrTakedownById } from "../../../../../../../backend/core/src/request-write.ts";
 import { requestById } from "../../../../../../../backend/core/src/request-detail.ts";
 import { myQuote } from "../../../../../../../backend/core/src/application-write.ts";
 import { NOTIFICATION_TYPES } from "../../../../../../../backend/core/src/notifications.ts";
@@ -25,7 +25,8 @@ const one = (v: string | string[] | undefined): string | null => (typeof v === "
 
 /**
  * What a project's notice is about, read on tap as the app reads it (resolveNotificationTarget's request branch): the
- * reader's own project first (D10, core's myRequestById), then, for whoever is shown the board (the app's
+ * reader's own project first (D10, core's myRequestOrTakedownById: it reads a project a report's takedown hid to its owner, whose notice
+ * opens its read-only page and never its offers), then, for whoever is shown the board (the app's
  * seesProjectsBoard: not a customer), the board's (D2, requestById), and only when the notice's kind asks it, the reader's
  * quote on it (D12, myQuote). One transaction as the visitor, one to three reads, only on tap. Null for nobody signed in.
  */
@@ -34,8 +35,8 @@ async function findProject(id: string, type: string | null): Promise<ProjectFoun
     const me = await readMe(tx);
     if (!me) return null;
     if (!AN_ID.test(id)) return { none: true } as const;
-    const mine = await myRequestById(tx, id);
-    if (mine) return { mine: { status: mine.status } };
+    const mine = await myRequestOrTakedownById(tx, id);
+    if (mine) return { mine: { status: mine.status, takenDown: mine.takenDown } };
     if (me.role !== "contractor") return { none: true } as const;
     const board = await requestById(tx, id);
     if (!board) return { none: true } as const;
