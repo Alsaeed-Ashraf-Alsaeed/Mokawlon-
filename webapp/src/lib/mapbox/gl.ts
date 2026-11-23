@@ -42,8 +42,10 @@ export function loadMapboxGL(): Promise<MapboxGL> {
       }
       return gl;
     }).catch((error: unknown) => {
-      // A download that failed once (a dropped chunk on a mobile network) is not the answer for the rest of the page: the next
-      // caller asks again, instead of being handed the same rejection for ever.
+      // A download that failed once is not kept: the next caller asks again, instead of being handed the same rejection for
+      // ever. Whether that asks the NETWORK again is the bundler's: Turbopack's chunk loader hands a failed chunk's retry the
+      // same rejected promise and makes no new request, so a caller that must not be left hanging (SavedLocationMap) treats one
+      // failure as final for the page and does not rely on this.
       loading = null;
       throw error;
     });

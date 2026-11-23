@@ -326,7 +326,7 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
     const opened = draw();
     expect(sheet(opened).props!.open).toBe(true);
     const map = find(sheet(opened), (el) => typeof el.type === "function" && el.type.name === "ReadOnlyPinMap")!;
-    (map.props!.onFailed as (deviceCannotDraw: boolean) => void)(true);
+    (map.props!.onFailed as () => void)();
     const after = draw();
     expect(sheet(after).props!.open).toBe(false);
     expect(text(after)).not.toContain("عرض الخريطة");
@@ -337,7 +337,7 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
     const { draw, picture, sheet, fresh } = await mount();
     (picture(draw()).props!.onClick as (e: ReturnType<typeof click>) => void)(click());
     const map = find(sheet(draw()), (el) => typeof el.type === "function" && el.type.name === "ReadOnlyPinMap")!;
-    (map.props!.onFailed as (deviceCannotDraw: boolean) => void)(true);
+    (map.props!.onFailed as () => void)();
     const probes = calls.getContext.length;
     fresh(); // another instance of the same page, the same module
     const e = click();
@@ -348,35 +348,38 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
   });
 });
 
-describe("R2 (review round 2): a map that could not be FETCHED is not a device that cannot DRAW", () => {
+describe("R2 (review rounds 2 and 3): a map that will not come ends there for the page, and the picture is the maps link", () => {
   const press = (picture: El) => {
     const e = click();
     (picture.props!.onClick as (e: ReturnType<typeof click>) => void)(e);
     return e;
   };
 
-  it("a download that fails once (a dropped chunk): the sheet closes, the chip stays, and the NEXT press asks again and draws the map", async () => {
-    glm.load.mockRejectedValueOnce(new Error("ChunkLoadError")).mockResolvedValue(fakeGl());
+  it("a DOWNLOAD that fails (a dropped chunk): the sheet closes, the chip goes, and the next press follows the link: there is no retry to open and shut the sheet for ever", async () => {
+    // Turbopack's chunk loader hands the retry of a failed chunk the same rejected promise and makes no new request, so the
+    // loader here rejects EVERY time, as the shipped build's does after one failure (review round 3, R2-T).
+    glm.load.mockRejectedValue(new Error("ChunkLoadError"));
     const { draw, picture, sheet, drawMap, unmountMap } = await mount();
-    press(picture(draw()));
+    const first = press(picture(draw()));
+    expect(first.preventDefault, "the first press opens the sheet").toHaveBeenCalledTimes(1);
     drawMap(draw());
     await tick();
-    const shut = draw();
-    expect(sheet(shut).props!.open, "the sheet stays open on a blank box").toBe(false);
-    expect(text(shut), "one dropped chunk took the chip off for the whole page").toContain("عرض الخريطة");
-    expect(made).toHaveLength(0);
-    // The next press: the sheet opens afresh (its child is mounted anew), the load is asked for again, and the map is built.
+    const after = draw();
+    expect(sheet(after).props!.open, "the sheet stays open on a blank box").toBe(false);
+    expect(text(after), "the chip keeps inviting a press that cannot be answered").not.toContain("عرض الخريطة");
+    expect(picture(after).props!.href, "the picture is the maps link").toBe("https://maps.example/x");
+    // Every later press is the browser's own, to the link: the sheet does not open, and nothing asks the loader again.
     unmountMap();
-    const e = press(picture(shut));
-    expect(e.preventDefault, "the second press was the link's").toHaveBeenCalledTimes(1);
-    drawMap(draw());
-    await tick();
-    expect(glm.load).toHaveBeenCalledTimes(2);
-    expect(made, "the map was built on the retry").toHaveLength(1);
-    expect(sheet(draw()).props!.open).toBe(true);
+    for (let n = 0; n < 3; n++) {
+      const e = press(picture(draw()));
+      expect(e.preventDefault, `press ${n + 2} was taken from the link`).not.toHaveBeenCalled();
+      expect(sheet(draw()).props!.open).toBe(false);
+    }
+    expect(glm.load, "a press asked for the download again").toHaveBeenCalledTimes(1);
+    expect(made).toHaveLength(0);
   });
 
-  it("a map that THROWS when built (no WebGL after all) is the device that cannot draw: the sheet closes, the chip goes, the link stays, and the next picture on the page is the link at once", async () => {
+  it("a map that THROWS when built (no WebGL after all) is the same: the sheet closes, the chip goes, the link stays, and the next picture on the page is the link at once", async () => {
     glm.load.mockResolvedValue(fakeGl(true));
     const { draw, picture, sheet, drawMap, fresh } = await mount();
     press(picture(draw()));
@@ -393,11 +396,24 @@ describe("R2 (review round 2): a map that could not be FETCHED is not a device t
     expect(glm.load, "the map was fetched again for a device that cannot draw").toHaveBeenCalledTimes(1);
   });
 
-  it("the source says which is which: `onFailed(true)` from the constructor's catch only, `onFailed(false)` from the load's", () => {
+  it("another picture on the same page after a failed download is the link at once too (the answer is the page's)", async () => {
+    glm.load.mockRejectedValue(new Error("ChunkLoadError"));
+    const { draw, picture, sheet, drawMap, fresh } = await mount();
+    press(picture(draw()));
+    drawMap(draw());
+    await tick();
+    fresh();
+    const e = press(picture(draw()));
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(sheet(draw()).props!.open).toBe(false);
+    expect(glm.load).toHaveBeenCalledTimes(1);
+  });
+
+  it("the source: both failure paths end the map, through the one handler that says «cannot draw» and shuts the sheet", () => {
     const src = code(SOURCE);
-    expect(src).toMatch(/\} catch \{\s*failed\.current\(true\);\s*return;\s*\}/);
-    expect(src).toMatch(/\.catch\(\(\) => \{\s*if \(!cancelled\) failed\.current\(false\);\s*\}\);/);
+    expect(src).toMatch(/\} catch \{\s*failed\.current\(\);\s*return;\s*\}/);
+    expect(src).toMatch(/\.catch\(\(\) => \{\s*if \(!cancelled\) failed\.current\(\);\s*\}\);/);
     expect(src.match(/failed\.current\(/g)).toHaveLength(2);
-    expect(src).toMatch(/if \(deviceCannotDraw\) \{\s*drawable = false;\s*setCannotDraw\(true\);\s*\}\s*setOpen\(false\);/);
+    expect(src).toMatch(/onFailed=\{\(\) => \{\s*drawable = false;\s*setCannotDraw\(true\);\s*setOpen\(false\);\s*\}\}/);
   });
 });

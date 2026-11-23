@@ -6,6 +6,14 @@
  * dropped chunk on a mobile network was the answer for every later caller on the page and a retry could never succeed. A
  * failed load is now forgotten: the next caller asks again. Nothing here fetches anything: `mapbox-gl` and its stylesheet
  * are stand-ins, the first of which throws once, as a failed dynamic import does.
+ *
+ * WHAT THIS COVERS IS `gl.ts` ALONE. It does not show that the shipped site can retry a download: `vi.doMock` re-imports the
+ * module, and the real runtime does not. The site builds with Turbopack (`next build`, Next 16.3.4), and its chunk loader
+ * (`node_modules/next/dist/bundle-analyzer/_next/static/chunks/turbopack-0_jd6_0ca14du.js`, sliced and run verbatim by the
+ * Opus review of round 3, R2-T) never fetches a failed chunk again: the second `import()` is handed the SAME rejected promise
+ * and no new `<script>` is made. So `SavedLocationMap` does not retry: one failed download ends the map for the page and the
+ * picture becomes the maps link (savedLocationMapPress.test.ts, with a loader that rejects every time). The reset kept here is
+ * harmless, and right under a bundler that does fetch again.
  */
 import { describe, expect, it, vi } from "vitest";
 

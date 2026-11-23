@@ -165,15 +165,15 @@ export function SavedLocationMap({
           lat={la}
           lng={lo}
           zoom={mapOpensAt(zoom)}
-          onFailed={(deviceCannotDraw) => {
-            // Nothing in the app says «failed» for a map: it is drawn or the device is one that cannot. So the sheet closes. A
-            // device that cannot draw (the map's constructor threw: no WebGL after all) is remembered for the page, and the
-            // picture is the maps link, as it is there. A download that failed (a dropped chunk on a mobile network) says nothing
-            // about the device: the sheet closes, the chip stays, and the next press asks again.
-            if (deviceCannotDraw) {
-              drawable = false;
-              setCannotDraw(true);
-            }
+          onFailed={() => {
+            // Nothing in the app says «failed» for a map: it is drawn or the device is one that cannot. So a map that will not
+            // come ends here for the page: the sheet closes, the chip goes and the picture is the maps link, as on a phone that
+            // cannot render maps. That holds for a download that failed as much as for a constructor that threw (no WebGL after
+            // all): the site builds with Turbopack, whose chunk loader never fetches a failed chunk again (the retry is handed
+            // the same rejected promise and no new script is made), so a «try again on the next press» would only open and shut
+            // the sheet for ever with the maps link out of reach.
+            drawable = false;
+            setCannotDraw(true);
             setOpen(false);
           }}
         />
@@ -196,8 +196,8 @@ function ReadOnlyPinMap({
   lat: number;
   lng: number;
   zoom: number;
-  /** `true`: the device cannot draw (the map would not construct); `false`: the map could not be fetched. */
-  onFailed: (deviceCannotDraw: boolean) => void;
+  /** The map would not come: it could not be fetched, or would not construct. */
+  onFailed: () => void;
 }) {
   const frame = useRef<HTMLDivElement>(null);
   const [ready, setReady] = useState(false);
@@ -229,7 +229,7 @@ function ReadOnlyPinMap({
             logoPosition: BOARD_CORNERS.logo,
           });
         } catch {
-          failed.current(true);
+          failed.current();
           return;
         }
         map.touchZoomRotate.disableRotation();
@@ -247,7 +247,7 @@ function ReadOnlyPinMap({
         }
       })
       .catch(() => {
-        if (!cancelled) failed.current(false);
+        if (!cancelled) failed.current();
       });
     return () => {
       cancelled = true;
