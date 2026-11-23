@@ -8,7 +8,10 @@
  * المشروع», «حذف» in red and «إلغاء») — V's Dialog, never the browser's own box. The delete is the build's request
  * engine's (`requestChoice.ts`: Firebase's rule, or the new backend's D7, which refuses a hired project until it is
  * cancelled and says so); done, the customer is back on «مشاريعي», as the app pops the page. «تعديل» only with an address
- * to open (`editHref`): none once an offer is accepted (E-a, the page asks `ownerMayEdit`), and «حذف» alone stays.
+ * to open (`editHref`): none once an offer is accepted (E-a, the page asks `ownerMayEdit`), and «حذف» alone stays — except while
+ * the work is under way, when `deletable` is false and «حذف» goes too: the server refuses a hired project's delete
+ * (`request_hired`, «ألغِ المشروع أولًا»), and the hire's card offers «إلغاء المشروع» (the app's `_isOwner &&
+ * !widget.askedService.isInProgress`, f6239dfca; the owner, 22 Nov 2026, «4-fix it»).
  */
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -22,7 +25,13 @@ import { Dialog } from "@/components/ui/Dialog";
 const PILL =
   "inline-flex min-h-11 items-center gap-1.5 rounded-full bg-white/85 px-4 text-sm font-bold shadow-soft backdrop-blur-md transition-transform duration-fast hover:-translate-y-0.5 active:scale-95 disabled:opacity-60";
 
-export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: string; projectId: string; editHref: string | null }) {
+export function ProjectOwnerActions({ phone, projectId, editHref, deletable = true }: {
+  phone: string;
+  projectId: string;
+  editHref: string | null;
+  /** «حذف» is drawn: not while the work is under way. */
+  deletable?: boolean;
+}) {
   const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,14 +56,19 @@ export function ProjectOwnerActions({ phone, projectId, editHref }: { phone: str
     }
   }
 
+  // Neither door: nothing to draw.
+  if (editHref === null && !deletable) return null;
+
   return (
     <div className="flex flex-col items-end gap-2">
       <div className="flex items-center gap-2">
         {editHref !== null && <Link href={editHref} className={`${PILL} text-ink`}>{PROJECT_PAGE.edit}</Link>}
-        <button type="button" disabled={busy} onClick={() => setAsking(true)} className={`${PILL} text-red-700`}>
-          {busy && <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden />}
-          {PROJECT_PAGE.delete}
-        </button>
+        {deletable && (
+          <button type="button" disabled={busy} onClick={() => setAsking(true)} className={`${PILL} text-red-700`}>
+            {busy && <span className="size-4 animate-spin rounded-full border-2 border-current/30 border-t-current" aria-hidden />}
+            {PROJECT_PAGE.delete}
+          </button>
+        )}
       </div>
       <Dialog
         open={asking}

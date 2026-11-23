@@ -9,6 +9,10 @@ import { join } from "node:path";
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => "api" }));
 const stood = vi.hoisted(() => ({ found: null as unknown }));
 vi.mock("@/lib/data/myProjectOffers", () => ({ readMyProject: async () => stood.found }));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({ refresh: () => {}, push: () => {} }),
+}));
 
 import MyRequestPage from "@/app/me/requests/[date]/page";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
@@ -17,6 +21,8 @@ import {
   AddSitePhotos, DescriptionCard, HeroWords, PageBand, PublisherBlock, ReferenceStrip, SpecsCard,
 } from "@/components/project/ProjectSections";
 import { AppLink } from "@/components/nav/AppLink";
+import { CompleteProject } from "@/components/me/CompleteProject";
+import { CancelProject } from "@/components/me/CancelProject";
 
 const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5f";
 const SITE = "https://firebasestorage.googleapis.com/v0/b/x/o/site.webp";
@@ -112,7 +118,75 @@ describe("the customer's project page, design F", () => {
 
   it("«تعديل» and «حذف» at the top, by the project's id; «مشروعك» to its publisher", async () => {
     const els = await draw();
-    expect(of(els, ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: `/me/requests/${P}/edit` }]);
+    expect(of(els, ProjectOwnerActions).map((e) => e.props)).toEqual([{ phone: "", projectId: P, editHref: `/me/requests/${P}/edit`, deletable: true }]);
     expect(of(els, PageBand).map((e) => e.props.children)).toEqual(["مشروعك"]);
+  });
+});
+
+// The hire's card and the top bar's «حذف» (f6239dfca; the owner, 22 Nov 2026, «4-fix it»): the card — «إنجاز المشروع» /
+// «تم إنجاز المشروع» and «إلغاء المشروع», the rating once the hire ended — is right under the status band and «مشروعك», above the
+// publisher and every specification, where it was the page's last block; and no «حذف» at the top while the work is under way.
+describe("the hire's card is at the top, and no «حذف» while the project is in progress", () => {
+  const HIRED = { contractorName: "مؤسسة السباكة", contractorId: "c-1", customerName: "", contractorPhone: "" };
+  const hired = (status: string) => ({ ...project({ status, count: 3 }), approved: HIRED });
+  const index = (els: El[], type: unknown) => els.findIndex((e) => e.type === type);
+
+  it("in progress, completed or cancelled with a hire: the card comes after «مشروعك» and before the publisher, the description and the specs", async () => {
+    for (const status of ["inProgress", "completed"]) {
+      stood.found = hired(status);
+      const els = await draw();
+      const card = index(els, CompleteProject);
+      expect(card, status).toBeGreaterThan(index(els, PageBand));
+      for (const after of [PublisherBlock, DescriptionCard, SpecsCard, ReferenceStrip]) {
+        expect(card, `${status} before ${after.name}`).toBeLessThan(index(els, after));
+      }
+      // In progress the cancel is the card's own, named for the contractor; an ended hire offers no exit.
+      expect(of(els, CancelProject).map((e) => e.props), status).toEqual(status === "inProgress" ? [{ projectId: P, contractorName: "مؤسسة السباكة" }] : []);
+    }
+    // With no accepted quote there is no card, and the cancel stands alone: at the top too.
+    stood.found = project({ status: "inProgress" });
+    const alone = await draw();
+    expect(of(alone, CompleteProject)).toEqual([]);
+    expect(index(alone, CancelProject)).toBeGreaterThan(index(alone, PageBand));
+    expect(index(alone, CancelProject)).toBeLessThan(index(alone, PublisherBlock));
+  });
+
+  it("a project nobody is hired on draws no card and no gap: the card's holder is empty and hidden", async () => {
+    stood.found = project({ status: "open" });
+    const els = await draw();
+    expect([CompleteProject, CancelProject].map((t) => of(els, t).length)).toEqual([0, 0]);
+    const holder = els.find((e) => String(e.props.className ?? "").includes("empty:hidden"));
+    expect(holder?.props.className).toContain("[&>*]:mt-0!");
+    expect([holder?.props.children].flat().filter(Boolean)).toEqual([]);
+  });
+
+  it("the top bar's «حذف» is drawn in every state but in progress; the bar itself draws nothing when it has neither door", async () => {
+    for (const [over, deletable] of [
+      [{ status: "inProgress" }, false], [{ status: "open" }, true], [{ status: "pending" }, true], [{ status: "rejected" }, true],
+      [{ status: "closed" }, true], [{ status: "completed" }, true], [{ status: "closed", cancelled: true }, true],
+    ] as const) {
+      stood.found = project(over);
+      expect(of(await draw(), ProjectOwnerActions).map((e) => e.props.deletable), JSON.stringify(over)).toEqual([deletable]);
+    }
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const bar = (editHref: string | null, deletable: boolean) =>
+      renderToStaticMarkup(createElement(ProjectOwnerActions, { phone: "", projectId: P, editHref, deletable }));
+    expect(bar(null, false)).toBe("");
+    expect(bar(null, true)).toContain("حذف");
+    expect(bar("/e", false)).toContain("تعديل");
+    expect(bar("/e", false)).not.toContain("حذف");
+  });
+
+  it("the app's: the section for the owner under «مشروعك» and before the poster block; for everyone else where it was; no «حذف» in progress", () => {
+    const page = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
+    const own = page.indexOf("if (_isOwner || _mineOnServer) const OwnContentBanner.project(),");
+    const section = page.indexOf("if (_isOwner) section,");
+    const poster = page.indexOf("FadeSlideIn(child: _posterBlock()),");
+    expect(own).toBeGreaterThan(0);
+    expect(section).toBeGreaterThan(own);
+    expect(poster).toBeGreaterThan(section);
+    expect(page).toContain("if (!_isOwner) section,");
+    expect(page).toContain("if (_isOwner && !widget.askedService.isInProgress)");
   });
 });

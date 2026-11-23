@@ -258,7 +258,12 @@ describe("what it draws", () => {
     const page = read("app/requests/[slug]/page.tsx");
     expect(page).not.toContain("RateCustomerCard");
     // The app's project page hands the section `drawsMyQuote: false`: the card under the contractor's quote is not drawn there.
-    expect(repo("mobile-app/lib/ui/pages/full_asked_service_page.dart")).toContain("                    drawsMyQuote: false,");
+    // The page builds the section ONCE (f6239dfca: `final Widget section = ApplicationsSection(…)`), and places it at the top for
+    // the customer and where it always was for everyone else, so the one argument holds for both.
+    const projectPage = repo("mobile-app/lib/ui/pages/full_asked_service_page.dart");
+    expect(projectPage).toContain("    final Widget section = ApplicationsSection(\n");
+    expect(projectPage).toContain("      drawsMyQuote: false,\n      readsAgain: _sectionReads,");
+    expect(projectPage.match(/ApplicationsSection\(/g)).toHaveLength(1);
     // The app asks on the same rule: an approved quote, on a project done, or closed under it (_visitsOver).
     const section = repo("mobile-app/lib/ui/widgets/applications_section.dart");
     expect(section).toContain("bool get _partyReviewDue => _mine != null && _mine!.isApproved && _visitsOver(_mine!);");

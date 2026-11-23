@@ -18,7 +18,7 @@ import { OFFERS_PAGE, projectHasHire } from "@/lib/models/projectOffers";
 import {
   PROJECT_PAGE, heroPhotos, offersMeta, placeLine, priceSentence, publicHeading, scopeLabelOf, startOf,
 } from "@/lib/models/projectPage";
-import { MY_PROJECTS_TITLE, ownerMayEdit } from "@/lib/models/myProject";
+import { MY_PROJECTS_TITLE, ownerMayEdit, workUnderWay } from "@/lib/models/myProject";
 import { briefOf } from "@/lib/models/requestDetail";
 import { projectLabelOf } from "@/lib/models/chatOpen";
 import { projectEndedOf, reviewOnCard } from "@/lib/models/hireClose";
@@ -32,9 +32,12 @@ export const dynamic = "force-dynamic";
  * One of my projects (the app's FullAskedServicePage, the owner's view), in design F (the owner, 16 Nov 2026,
  * first-hand: «F», of six rendered designs): the project's photos at the top, crossfading, with its status, its place and
  * its price written on them; «مشروعك»; the publisher right under them; the door to the offers; «وصف المشروع», then
- * «مواصفات المشروع»; the reference photos; «أضف صور الموقع» while the project has no site photo; then the hire's own
- * cards, its completion and its cancel. «تعديل» and «حذف» at the top, as the app's round buttons are. Neither «تعديل»
- * nor «أضف صور الموقع» once an offer is accepted (E-a, `ownerMayEdit`): D4 refuses the edit then (`edit_hired`).
+ * «مواصفات المشروع»; the reference photos; «أضف صور الموقع» while the project has no site photo. The hire's own cards, its
+ * completion and its cancel, sit right under the status and «مشروعك», above the publisher and every specification (the owner,
+ * 22 Nov 2026, «4-fix it»; the app's f6239dfca: they were the page's last block). «تعديل» and «حذف» at the top, as the app's
+ * round buttons are. Neither «تعديل» nor «أضف صور الموقع» once an offer is accepted (E-a, `ownerMayEdit`): D4 refuses the
+ * edit then (`edit_hired`); and no «حذف» while the work is under way (`workUnderWay`): the server refuses a hired project's
+ * delete (`request_hired`), and the hire's card offers «إلغاء المشروع».
  *
  * Its offers are on a page of their own (the owner, 17 Nov 2026, first-hand: «make a new page for the offers … instead of
  * them being in the bottom of the project details page»): «عرض كل العروض على هذا المشروع» opens `/me/requests/[date]/offers`,
@@ -81,6 +84,8 @@ export default async function MyRequestPage({ params }: Params) {
   // E-a (the owner, 19 Nov 2026): no edit once an offer is accepted — in progress, completed, cancelled. Both doors to the
   // edit ask it, as the app's `ownerMayEdit` does: «تعديل» at the top and «أضف صور الموقع».
   const mayEdit = ownerMayEdit(request.status, request.cancelled ?? false);
+  // The work is under way: no «حذف» at the top (the server refuses it, `request_hired`), «إلغاء المشروع» on the hire's card.
+  const underWay = workUnderWay(request.status);
   const status = STATUS_LABEL[request.cancelled ? "cancelled" : request.status] ?? (request.isOpen ? "مفتوح" : "مغلق");
 
   const brief = mine ? briefOf(mine.projectTypeKey, mine.contractScope, mine.specs) : null;
@@ -128,14 +133,73 @@ export default async function MyRequestPage({ params }: Params) {
               onPhoto={top.photos.length > 0}
             />
           </ProjectGallery>
+          {/* No «حذف» while the work is under way (the server refuses a hired project's delete; the hire's card below offers
+              «إلغاء المشروع»): a project in progress has no «تعديل» either, so its bar draws nothing. */}
           <div className="absolute end-3 top-3 sm:end-4 sm:top-4">
-            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={mayEdit ? `${base}/edit` : null} />
+            <ProjectOwnerActions phone={phone} projectId={serviceDate} editHref={mayEdit ? `${base}/edit` : null} deletable={!underWay} />
           </div>
         </div>
 
         {/* «تم إلغاء هذا المشروع» for the project's parties (owner, 10 Nov), then «مشروعك», to its publisher. */}
         {request.cancelled && <PageBand tone="cancelled">{PROJECT_PAGE.cancelledBanner}</PageBand>}
         <PageBand tone="own">{PROJECT_PAGE.ownBanner}</PageBand>
+
+        {/* The hire's card, right under the status and «مشروعك», above the publisher and every specification (the app's
+            `if (_isOwner) section`, f6239dfca; the owner, 22 Nov 2026, «4-fix it»: it was the page's last block, six screens down).
+            Its own top margin is the column's gap here, and a page with no card draws no gap (`empty:hidden`). */}
+        <div className="empty:hidden [&>*]:mt-0!">
+          {/* The exit from `inProgress`, which the site did not have. Accepting an
+              offer writes `inProgress`, and until then nothing in `webapp/src`
+              ever wrote `completed` — so a project hired through the browser stayed
+              «قيد التنفيذ» permanently and never reached the contractor's completed
+              work. Shown only in that state, and only to the customer whose subtree
+              this is. Firebase's card, as it was; the new backend's is the app's below. */}
+          {!onNewBackend && request.status === "inProgress" && (
+            <CompleteProject
+              customerPhone={phone}
+              // Off the winning offer, where it is already denormalised —
+              // `RequestRow` is a deliberately narrow projection and does not
+              // carry it, and widening that projection to fill in a notification
+              // body would cost every row on «طلباتي» the extra bytes.
+              customerName={approved?.customerName ?? ""}
+              serviceDate={serviceDate}
+              serviceDetails={request.serviceDetails}
+              contractorPhone={approved?.contractorPhone ?? ""}
+            />
+          )}
+          {/* «إنجاز المشروع» (A-a; the app's 231f6dbcf `_completionCard`, drawn for the hire): where the hire's close stands, from its
+              chat's page, read with the project. «تم إنجاز المشروع» asks the contractor to close; the project is finished alone
+              only once they can no longer answer. The contractor's account is handed on only while the hire has no chat, for J2
+              to open it (the app's `_chatParty`). «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16), the customer's other exit
+              from `inProgress` and the way to a delete (a hired project's is refused until it is cancelled), stays beside each
+              state, inside the card as the app's is. The new backend's doors alone. Its first warning names the hired
+              contractor, as the app's `confirmCancelProject(contractorName: approved.contractorName)` does — from the accepted
+              quote this page already reads («المقاول» for one that names nobody); with no accepted quote there is no card, as
+              the app draws none, and the cancel stands alone. Once the hire has ended (done, or cancelled) the card stays, as the
+              app's does, saying how and with whom, with «قيّم المقاول» while the review may be written; no step, no cancel. */}
+          {onNewBackend && (request.status === "inProgress" || (ended && approved)) && (approved ? (
+            <CompleteProject
+              customerPhone={phone}
+              customerName={approved.customerName ?? ""}
+              serviceDate={serviceDate}
+              serviceDetails={request.serviceDetails}
+              contractorPhone={approved.contractorPhone ?? ""}
+              hire={{
+                contractorName: approved.contractorName,
+                contractorId: ended || found.hire?.chatId ? null : approved.contractorId || null,
+                chatId: found.hire?.chatId ?? null,
+                page: found.hire?.page ?? null,
+                projectSummary: projectLabelOf(request.serviceDetails),
+                ended,
+                review: reviewOnCard(found.review, approved.contractorId ?? ""),
+              }}
+            >
+              {!ended && <CancelProject projectId={serviceDate} contractorName={approved.contractorName} />}
+            </CompleteProject>
+          ) : (
+            <CancelProject projectId={serviceDate} contractorName="" />
+          ))}
+        </div>
 
         <PublisherBlock
           // The app's `heading` on the owner's own row, which names no customer: the job itself.
@@ -165,58 +229,6 @@ export default async function MyRequestPage({ params }: Params) {
         <ReferenceStrip photos={(mine?.inspirationPhotos ?? []).map((p) => p.url)} />
         {mine && mine.sitePhotos.length === 0 && mayEdit && <AddSitePhotos href={`${base}/edit`} />}
       </div>
-
-      {/* The exit from `inProgress`, which the site did not have. Accepting an
-          offer writes `inProgress`, and until then nothing in `webapp/src`
-          ever wrote `completed` — so a project hired through the browser stayed
-          «قيد التنفيذ» permanently and never reached the contractor's completed
-          work. Shown only in that state, and only to the customer whose subtree
-          this is. Firebase's card, as it was; the new backend's is the app's below. */}
-      {!onNewBackend && request.status === "inProgress" && (
-        <CompleteProject
-          customerPhone={phone}
-          // Off the winning offer, where it is already denormalised —
-          // `RequestRow` is a deliberately narrow projection and does not
-          // carry it, and widening that projection to fill in a notification
-          // body would cost every row on «طلباتي» the extra bytes.
-          customerName={approved?.customerName ?? ""}
-          serviceDate={serviceDate}
-          serviceDetails={request.serviceDetails}
-          contractorPhone={approved?.contractorPhone ?? ""}
-        />
-      )}
-      {/* «إنجاز المشروع» (A-a; the app's 231f6dbcf `_completionCard`, drawn for the hire): where the hire's close stands, from its
-          chat's page, read with the project. «تم إنجاز المشروع» asks the contractor to close; the project is finished alone
-          only once they can no longer answer. The contractor's account is handed on only while the hire has no chat, for J2
-          to open it (the app's `_chatParty`). «إلغاء المشروع» (0390; owner, 9 Nov, items 14 and 16), the customer's other exit
-          from `inProgress` and the way to a delete (a hired project's is refused until it is cancelled), stays beside each
-          state, inside the card as the app's is. The new backend's doors alone. Its first warning names the hired
-          contractor, as the app's `confirmCancelProject(contractorName: approved.contractorName)` does — from the accepted
-          quote this page already reads («المقاول» for one that names nobody); with no accepted quote there is no card, as
-          the app draws none, and the cancel stands alone. Once the hire has ended (done, or cancelled) the card stays, as the
-          app's does, saying how and with whom, with «قيّم المقاول» while the review may be written; no step, no cancel. */}
-      {onNewBackend && (request.status === "inProgress" || (ended && approved)) && (approved ? (
-        <CompleteProject
-          customerPhone={phone}
-          customerName={approved.customerName ?? ""}
-          serviceDate={serviceDate}
-          serviceDetails={request.serviceDetails}
-          contractorPhone={approved.contractorPhone ?? ""}
-          hire={{
-            contractorName: approved.contractorName,
-            contractorId: ended || found.hire?.chatId ? null : approved.contractorId || null,
-            chatId: found.hire?.chatId ?? null,
-            page: found.hire?.page ?? null,
-            projectSummary: projectLabelOf(request.serviceDetails),
-            ended,
-            review: reviewOnCard(found.review, approved.contractorId ?? ""),
-          }}
-        >
-          {!ended && <CancelProject projectId={serviceDate} contractorName={approved.contractorName} />}
-        </CompleteProject>
-      ) : (
-        <CancelProject projectId={serviceDate} contractorName="" />
-      ))}
     </MeShell>
   );
 }
