@@ -6,7 +6,7 @@
  * owner, 16 Nov 2026, first-hand: «the location should be available only after the offer accepted and the location
  * should be displayed by a mapbox card with the details and location address below it»; 17 Nov: «the map card put it in
  * the bottom of that page»). The app's project_site_map_card.dart: why it shows, the map where a pin inside the Kingdom
- * can be drawn (pressed, the maps link), then the city, the district, the customer's notes on getting there, and
+ * can be drawn (a picture of it that opens the map, read-only, in Arabic, when pressed: `SavedLocationMap`), then the city, the district, the customer's notes on getting there, and
  * «افتح في الخرائط». Who sees it is the server's answer (D2's siteLocation) and the page's (`siteCardOf`), never this
  * card's.
  */
@@ -14,7 +14,7 @@ import type { CSSProperties } from "react";
 import { mapsConfigured } from "@/lib/maps";
 import type { SiteCardView } from "./myQuotePage";
 import { SectionGlyph } from "./icons";
-import { SiteMap } from "./SiteMap";
+import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 
 export const SITE_CARD = {
   title: "موقع المشروع",
@@ -45,10 +45,17 @@ export function SiteCard({ site, index }: { site: SiteCardView; index: number })
         </div>
       </header>
 
+      {/* The picture of the pin, and a press that opens the map, read-only, in Arabic, titled «موقع المشروع»: the one widget the
+          advert's page draws too (project_site_map_card.dart's `SavedLocationMap(subject: 'المشروع')`). Light on the first
+          paint: one lazy picture, Mapbox GL only once it is pressed. */}
       {site.pin && mapsConfigured() && (
-        <div className="mt-4">
-          <SiteMap lat={site.pin.lat} lng={site.pin.lng} mapsUrl={site.mapsUrl} />
-        </div>
+        <SavedLocationMap
+          lat={site.pin.lat}
+          lng={site.pin.lng}
+          mapsUrl={site.mapsUrl}
+          subject="المشروع"
+          className="mt-4"
+        />
       )}
 
       <dl className="mt-4 space-y-2">

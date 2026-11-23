@@ -7,7 +7,7 @@
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { createElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { readFileSync } from "node:fs";
+import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 // ---- the server's reads, stood in: each core call recorded, in order -----------------------------------------------
@@ -64,7 +64,7 @@ vi.mock("@/components/me/WithdrawMyOffer", async () => ({ WithdrawMyOffer: h.sta
 vi.mock("@/components/RateCustomerCard", async () => ({ RateCustomerCard: h.stand(await import("react"), "RateCustomerCard") }));
 vi.mock("@/components/me/myQuote/MyQuoteVisit", async () => ({ MyQuoteVisit: h.stand(await import("react"), "MyQuoteVisit") }));
 vi.mock("@/components/offers/PriceTalkActions", async () => ({ PriceTalkActions: h.stand(await import("react"), "PriceTalkActions") }));
-vi.mock("@/components/me/myQuote/SiteMap", async () => ({ SiteMap: h.stand(await import("react"), "SiteMap") }));
+vi.mock("@/components/map/SavedLocationMap", async () => ({ SavedLocationMap: h.stand(await import("react"), "SavedLocationMap") }));
 vi.mock("@/lib/maps", async (original) => ({ ...(await original<object>()), mapsConfigured: () => true }));
 
 import { readMyQuotePage, quoteFromCore } from "@/components/me/myQuote/readMyQuotePage";
@@ -317,20 +317,24 @@ describe("«موقع المشروع»: only to the contractor whose offer was ac
     for (const w of ["موقع المشروع", "يظهر لك لأن العميل قبل عرضك", "المدينة", "الحي", "ملاحظات الوصول", "افتح في الخرائط"]) expect(ours, w).toContain(`"${w}"`);
   });
 
-  it("drawn last, the map lazy behind it: never on the first paint, only once in view and idle, not on Save-Data", () => {
+  it("drawn last, the map behind a picture: never on the first paint, Mapbox GL only once the picture is pressed, as the app's card", () => {
     const view = myQuotePageOf(project({ status: "inProgress", siteLocation: PIN }), quote({ status: "approved" }), CONTRACTOR);
     expect(view.cards.at(-1)).toBe("site");
     const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
     expect(html.indexOf('data-card="site"')).toBeGreaterThan(html.indexOf('data-section="quote-path"'));
-    expect(html).toContain('data-mock="SiteMap"');
-    const map = site("components/me/myQuote/SiteMap.tsx");
-    expect(map).toContain("new IntersectionObserver(");
-    expect(map).toContain("requestIdleCallback");
-    expect(map).toContain("savesData()");
-    expect(map).toContain("void loadMapboxGL().then(");
-    // Mapbox GL itself only through the loader's dynamic import: a value import here would put it in the page's bundle.
-    expect(map).toContain('import type { Map as GLMap } from "mapbox-gl";');
-    expect(map).not.toMatch(/^import (?!type )[^;\n]*from "mapbox-gl";/m);
+    // The app's card draws the one widget the advert's page draws, `SavedLocationMap(subject: 'المشروع')` (23 Nov 2026,
+    // pathwalk F28 / batch E): the picture of the pin, a press opens the map in Arabic, titled «موقع المشروع».
+    const card = dart("ui/widgets/request/project_site_map_card.dart");
+    expect(card).toContain("SavedLocationMap(");
+    expect(card).toContain("subject: 'المشروع',");
+    expect(html).toContain('data-mock="SavedLocationMap"');
+    const props = JSON.parse(/data-mock="SavedLocationMap" data-props="([^"]*)"/.exec(html)![1].replaceAll("&quot;", '"'));
+    expect(props).toMatchObject({ lat: 24.7136, lng: 46.6753, subject: "المشروع", mapsUrl: expect.stringContaining("google.com/maps") });
+    // The live map the card used to build when scrolled into view is gone: nothing here fetches Mapbox GL.
+    const ours = site("components/me/myQuote/SiteCard.tsx");
+    expect(ours).not.toContain("SiteMap");
+    expect(ours).not.toMatch(/mapbox-gl|loadMapboxGL|IntersectionObserver/);
+    expect(readdirSync(join(ROOT, "webapp/src/components/me/myQuote"))).not.toContain("SiteMap.tsx");
   });
 });
 
