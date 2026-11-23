@@ -14,6 +14,7 @@ import {
 } from "@/lib/models/myProject";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { loadRequestEngine } from "./requestChoice";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
  * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «تعديل» in sight («تعديل وإعادة الإرسال» while an
@@ -78,6 +79,8 @@ export function MyRequestActions({
 
   async function setOpen(open: boolean) {
     setAsking(null);
+    // A reopen publishes the project again: Nafath first (requireNafath; 0498). A close is never asked.
+    if (open && !(await requireNafath())) return;
     setBusy(true);
     try {
       const done = await (await loadRequestEngine()).setOpen(project, open);
