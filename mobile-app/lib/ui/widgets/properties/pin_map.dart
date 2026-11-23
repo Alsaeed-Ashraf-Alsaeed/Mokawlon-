@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
@@ -13,7 +14,9 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
 
 import '../../../data/places.dart';
 import '../../../data/properties/maps_config.dart';
+import '../../../data/properties/place_geo.dart';
 import '../../../styles/app_theme.dart';
+import 'map_labels.dart';
 
 /// How much room the map gets inside the form.
 ///
@@ -51,12 +54,25 @@ class PinMap extends StatefulWidget {
     this.height,
     this.fullScreen = false,
     this.mapKey = 'property-pin-map',
+    this.subject = 'العقار',
+    this.readOnly = false,
   });
 
   final double? lat;
   final double? lng;
   final bool enabled;
-  final void Function(double lat, double lng) onPinned;
+
+  /// Asked when the author taps the map; true when the pin was taken. A form may refuse a pin (one far from the place
+  /// picked above it, which it asks the author about first), and then the map must not draw it either.
+  final FutureOr<bool> Function(double lat, double lng) onPinned;
+
+  /// What the pin marks, in the words of the form that owns the map: «العقار» on the property form, «المشروع» on the
+  /// project's (pathwalk F06: the project form's map said «لتحديد موقع العقار»).
+  final String subject;
+
+  /// A map that only shows its pin: it pans and zooms, a tap places nothing and no hint asks for one. The viewer's
+  /// page and the project page open it from their picture of the pin.
+  final bool readOnly;
 
   /// The place picked above. The camera follows it whenever the author has not
   /// already placed a pin — see [_followPlace].
@@ -132,16 +148,21 @@ class _PinMapState extends State<PinMap> {
     }
   }
 
-  /// Flies to the place picked above.
+  /// Flies to the place picked above: the DISTRICT's own spot when the geocoder names it ([PlaceGeo.centreFor], one
+  /// request per district, cached), else the city's frame (pathwalk F25: it used to be the city's centre at a
+  /// district's zoom, which is the middle of the city, not the district).
   ///
   /// The pin wins: it is the more precise of the two answers, and flying away
   /// from one the author has already placed because a picker above changed
   /// would throw their work away. So this only ever moves a camera that has
   /// nothing better to show.
   Future<void> _followPlace() async {
+    if (_map == null || _hasPin) return;
+    final String city = widget.city, district = widget.district;
+    final PlaceCentre? centre = await PlaceGeo.centreFor(city, district);
+    // The author may have picked another place, placed a pin or left while the lookup ran.
     final MapboxMap? map = _map;
-    if (map == null || _hasPin) return;
-    final PlaceCentre? centre = _placeCentre;
+    if (!mounted || map == null || _hasPin || widget.city != city || widget.district != district) return;
     if (centre == null) return;
     await map.flyTo(
       CameraOptions(
@@ -176,24 +197,30 @@ class _PinMapState extends State<PinMap> {
         pitchEnabled: false,
       ),
     );
-    map.addInteraction(
-      TapInteraction.onMap((MapContentGestureContext ctx) {
-        if (!widget.enabled) return;
-        final double lat = ctx.point.coordinates.lat.toDouble();
-        final double lng = ctx.point.coordinates.lng.toDouble();
-        // Outside the Kingdom the API refuses the write (property-routes.ts), so
-        // refusing the pin here is the same rule said early enough to be useful.
-        if (!MapsConfig.insideKingdom(lat, lng)) return;
-        widget.onPinned(lat, lng);
-      }),
-    );
+    if (!widget.readOnly) {
+      map.addInteraction(
+        TapInteraction.onMap((MapContentGestureContext ctx) async {
+          if (!widget.enabled) return;
+          final double lat = ctx.point.coordinates.lat.toDouble();
+          final double lng = ctx.point.coordinates.lng.toDouble();
+          // Outside the Kingdom the API refuses the write (property-routes.ts), so
+          // refusing the pin here is the same rule said early enough to be useful.
+          if (!MapsConfig.insideKingdom(lat, lng)) return;
+          await widget.onPinned(lat, lng);
+        }),
+      );
+    }
   }
 
   Future<void> _onStyleLoaded(StyleLoadedEventData _) async {
     final MapboxMap? map = _map;
     if (map == null) return;
+    // Place names in Arabic (pathwalk F06).
+    await localizeMapLabels(map);
     _pins ??= await map.annotations.createPointAnnotationManager();
     await _syncPin(recentre: false);
+    // A place picked while the map was still being made had nobody to fly it there.
+    if (!_hasPin && !widget.readOnly) unawaited(_followPlace());
   }
 
   /// Draws, moves or removes the single marker, and optionally follows it.
@@ -339,6 +366,7 @@ class _PinMapState extends State<PinMap> {
           viewport: _opening,
         ),
         if (!widget.fullScreen) _sizeControls(),
+        if (!widget.readOnly)
         Positioned(
           bottom: 8.h,
           right: 8.w,
@@ -353,7 +381,7 @@ class _PinMapState extends State<PinMap> {
               child: Text(
                 _hasPin
                     ? 'اضغط في مكان آخر لنقل الدبوس'
-                    : 'اضغط على الخريطة لتحديد موقع العقار',
+                    : 'اضغط على الخريطة لتحديد موقع ${widget.subject}',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.5.r, color: AppTheme.textPrimary),
               ),
@@ -482,7 +510,9 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
         elevation: 0.5,
         foregroundColor: AppTheme.textPrimary,
         title: Text(
-          where.trim().isEmpty ? 'موقع العقار' : 'موقع العقار في $where',
+          where.trim().isEmpty
+              ? 'موقع ${widget.source.subject}'
+              : 'موقع ${widget.source.subject} في $where',
           style: TextStyle(fontSize: 16.r, fontWeight: FontWeight.bold),
         ),
         actions: <Widget>[
@@ -507,14 +537,18 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
         enabled: widget.source.enabled,
         fullScreen: true,
         mapKey: '${widget.source.mapKey}-full',
-        onPinned: (double lat, double lng) {
-          // Kept here too, so this map redraws its own marker; the form's copy
-          // is updated through the same callback in the same breath.
-          setState(() {
-            _lat = lat;
-            _lng = lng;
-          });
-          widget.source.onPinned(lat, lng);
+        subject: widget.source.subject,
+        onPinned: (double lat, double lng) async {
+          // The form decides first (it may ask the author about a pin far from the place picked). Kept here too once it
+          // took it, so this map redraws its own marker; one the form refused is not drawn.
+          final bool taken = await widget.source.onPinned(lat, lng);
+          if (taken && mounted) {
+            setState(() {
+              _lat = lat;
+              _lng = lng;
+            });
+          }
+          return taken;
         },
       ),
     );

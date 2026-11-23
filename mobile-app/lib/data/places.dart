@@ -948,17 +948,18 @@ class PlaceCentres {
     return byPlace[region];
   }
 
-  /// The camera for a city narrowed to one of its districts.
+  /// The camera for a city narrowed to one of its districts, when nothing better is known: the CITY's frame, at no
+  /// less than a city's zoom.
   ///
-  /// There is no per-district coordinate table and there should not be: 1,300
-  /// districts of hand-entered centres would rot, and being one district out
-  /// is worse than being one city in. Instead the city's own centre is used at
-  /// district zoom — close enough that the author's next gesture is a small
-  /// pan rather than a search.
+  /// It used to be the city's centre at a district's zoom (13.2), which looked like «here is the district» and was the
+  /// middle of the city: pathwalk F25 (23 Nov 2026), «after choosing «الرياض / حي الملقا» the map opens over
+  /// Al-Wurud/Olaya». There is still no per-district table here and there should not be (1,300 hand-entered centres
+  /// would rot): a district's own spot is asked of the geocoder, once, by `PlaceGeo.centreFor`, which falls back to
+  /// this.
   static PlaceCentre? forCityDistrict(String? city, String? district) {
     final PlaceCentre? centre = of(city);
     if (centre == null) return null;
     if ((district ?? '').trim().isEmpty) return centre;
-    return PlaceCentre(centre.lat, centre.lng, 13.2);
+    return PlaceCentre(centre.lat, centre.lng, centre.zoom < 10.8 ? 10.8 : centre.zoom);
   }
 }

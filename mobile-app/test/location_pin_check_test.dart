@@ -1,0 +1,258 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Pathwalk F25 / F06 (23 Nov 2026), the owner: «this is very important it has to work perfectly the whole map thing».
+// The location picker: a pin far from the place picked above it is asked about, never saved silently («a tap there pins
+// the ad in the wrong district with no warning»); the search finds Arabic (its address was encoded twice, so the geocoder
+// was asked for the literal «%D8…»), leans on the picked place, and fills the district a result IS; the project form's
+// map speaks of the project.
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/places.dart';
+import 'package:real_state/data/properties/maps_config.dart';
+import 'package:real_state/data/properties/place_geo.dart';
+import 'package:real_state/ui/widgets/properties/location_picker.dart';
+import 'package:real_state/ui/widgets/properties/pin_map.dart';
+
+class _Host extends StatefulWidget {
+  const _Host({super.key, required this.value, this.subject = 'العقار'});
+  final PropertyLocation value;
+  final String subject;
+  @override
+  State<_Host> createState() => _HostState();
+}
+
+class _HostState extends State<_Host> {
+  void rebuild() => setState(() {});
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SingleChildScrollView(
+          child: PropertyLocationPicker(
+            value: widget.value,
+            showPlaceField: false,
+            subject: widget.subject,
+            pinRequired: true,
+            onChanged: (PropertyLocation _) {},
+          ),
+        ),
+      );
+}
+
+Future<GlobalKey<_HostState>> _pump(WidgetTester tester, PropertyLocation value, {String subject = 'العقار'}) async {
+  MapsConfig.debugCanRenderMaps = true;
+  addTearDown(() => MapsConfig.debugCanRenderMaps = null);
+  tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  final GlobalKey<_HostState> key = GlobalKey<_HostState>();
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      locale: const Locale('ar'),
+      home: Directionality(textDirection: TextDirection.rtl, child: _Host(key: key, value: value, subject: subject)),
+    ),
+  ));
+  await tester.pump();
+  return key;
+}
+
+Future<bool> Function(double, double) _tap(WidgetTester tester) {
+  final PinMap map = tester.widget<PinMap>(find.byType(PinMap));
+  return (double lat, double lng) async => await map.onPinned(lat, lng);
+}
+
+void main() {
+  tearDown(() {
+    PlaceGeo.forget();
+    PlaceGeo.client = http.Client.new;
+  });
+
+  group('a tap on the map', () {
+    testWidgets('IN the picked city: taken, nobody asked', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await _pump(tester, v);
+      expect(await _tap(tester)(24.75, 46.70), isTrue);
+      expect(v.lat, 24.75);
+      expect(v.lng, 46.70);
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('FAR from the picked city: asked first; «اختيار نقطة أخرى» leaves the pin unset and says so', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await _pump(tester, v);
+      final Future<bool> asked = _tap(tester)(21.4858, 39.1925); // Jeddah
+      await tester.pumpAndSettle();
+      expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget);
+      expect(find.textContaining('الرياض'), findsWidgets);
+      expect(find.textContaining('فغيّر المدينة'), findsOneWidget);
+      expect(v.hasPin, isFalse, reason: 'the pin was saved while the author was still being asked');
+      await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+      await tester.pumpAndSettle();
+      expect(await asked, isFalse);
+      expect(v.hasPin, isFalse);
+    });
+
+    testWidgets('FAR, and the author says «تثبيت هنا»: taken', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await _pump(tester, v);
+      final Future<bool> asked = _tap(tester)(21.4858, 39.1925);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('pinFarKeep')));
+      await tester.pumpAndSettle();
+      expect(await asked, isTrue);
+      expect(v.lat, 21.4858);
+      expect(v.lng, 39.1925);
+    });
+
+    testWidgets('a pin far from the DISTRICT (the middle of the city, not الملقا) names the district and the distance', (WidgetTester tester) async {
+      PlaceGeo.client = () => MockClient((http.Request r) async => http.Response(
+            jsonEncode(<String, dynamic>{
+              'features': <Map<String, dynamic>>[
+                <String, dynamic>{'text': 'الملقا', 'center': <double>[46.5975, 24.7990]},
+              ],
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+          ));
+      await PlaceGeo.districtCentre('الرياض', 'الملقا');
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'الملقا');
+      await _pump(tester, v);
+      final Future<bool> asked = _tap(tester)(24.7136, 46.6753);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('حي الملقا في الرياض'), findsOneWidget);
+      expect(find.textContaining('فغيّر الحي'), findsOneWidget);
+      expect(find.textContaining('كم'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+      await tester.pumpAndSettle();
+      expect(await asked, isFalse);
+      // And a pin in the district goes through.
+      expect(await _tap(tester)(24.8075, 46.6355), isTrue);
+    });
+
+    testWidgets('a project\'s map says «المشروع», not «العقار» (F06)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await _pump(tester, v, subject: 'المشروع');
+      final Future<bool> asked = _tap(tester)(21.4858, 39.1925);
+      await tester.pumpAndSettle();
+      expect(find.textContaining('إن كان المشروع هناك فعلًا'), findsOneWidget);
+      expect(find.textContaining('العقار'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+      await tester.pumpAndSettle();
+      await asked;
+      expect(tester.widget<PinMap>(find.byType(PinMap)).subject, 'المشروع');
+    });
+  });
+
+  group('the place changes under a pin', () {
+    testWidgets('a pin that no longer fits is asked about; «إزالة الدبوس» clears it, «إبقاء الدبوس» keeps it', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', lat: 24.75, lng: 46.70);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      v.city = 'جدة';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.text('الدبوس بعيد عن المكان الجديد'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinKeepAfterPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isTrue);
+      v.city = 'الرياض';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing, reason: 'the pin fits Riyadh');
+      v.city = 'الدمام';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey<String>('pinRemoveAfterPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isFalse);
+    });
+
+    testWidgets('a pin that still fits is left alone', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', lat: 24.75, lng: 46.70);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      v.district = 'العليا';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(v.hasPin, isTrue);
+    });
+  });
+
+  group('the search', () {
+    test('its address is encoded ONCE (the geocoder was asked for «%D8%A7…» before: an Arabic search found nothing)', () {
+      final Uri uri = PlaceGeo.geocodeUri('النرجس، الرياض', <String, String>{'language': 'ar'});
+      expect(uri.path, isNot(contains('%25')));
+      expect(Uri.decodeComponent(uri.path), '/geocoding/v5/mapbox.places/النرجس، الرياض.json');
+      expect(uri.host, 'api.mapbox.com');
+      expect(uri.queryParameters['language'], 'ar');
+    });
+
+    test('a slash in the typed text stays in the text, not in the address', () {
+      final Uri uri = PlaceGeo.geocodeUri('شارع 12/3', <String, String>{});
+      expect(uri.pathSegments.length, 4, reason: '/geocoding/v5/mapbox.places/<one segment>.json');
+    });
+
+    test('the picked city is added to what was typed, unless it is already there; Arabic digits become Latin', () {
+      expect(PlaceSearch.queryFor('النرجس', 'الرياض'), 'النرجس، الرياض');
+      expect(PlaceSearch.queryFor('النرجس، الرياض', 'الرياض'), 'النرجس، الرياض');
+      expect(PlaceSearch.queryFor('شارع ١٢', ''), 'شارع 12');
+    });
+
+    test('it leans on the picked place: the district\'s spot, else the city, never Riyadh for another city', () {
+      expect(PlaceSearch.nearOf('جدة', '')!.lat, PlaceCentres.of('جدة')!.lat);
+      expect(PlaceSearch.nearOf('', ''), isNull);
+    });
+
+    test('a result that IS a district fills it, in the list\'s own spelling; «حي » and ة/ه fold', () {
+      final List<String> own = PlaceSearch.districtsOf(<String, dynamic>{
+        'place_type': <String>['locality'],
+        'text': 'حي النرجس',
+      });
+      expect(own, <String>['حي النرجس']);
+      expect(PlaceSearch.districtIn('الرياض', own), 'النرجس');
+      final List<String> viaContext = PlaceSearch.districtsOf(<String, dynamic>{
+        'place_type': <String>['address'],
+        'text': 'شارع الأمير',
+        'context': <Map<String, String>>[
+          <String, String>{'id': 'neighborhood.1', 'text': 'الملقا'},
+          <String, String>{'id': 'place.2', 'text': 'الرياض'},
+        ],
+      });
+      expect(viaContext, <String>['الملقا']);
+      expect(PlaceSearch.districtIn('الرياض', viaContext), 'الملقا');
+      expect(PlaceSearch.districtIn('جدة', viaContext), '', reason: 'not a district of that city: nothing is stored');
+      expect(PlaceSearch.districtIn('الرياض', <String>['حي لا وجود له']), '');
+    });
+
+    test('the geocoder\'s city is matched to the vocabulary\'s spelling (the tatweel ones included)', () {
+      expect(PlaceSearch.cityIn('الرياض'), 'الرياض');
+      expect(PlaceSearch.cityIn('مكة المكرمة'), 'مكـة المكرمة');
+      expect(PlaceSearch.cityIn('مدينة لا وجود لها'), '');
+    });
+  });
+
+  group('WIRED (code only; a line commented out must not satisfy a check that it is there)', () {
+    String code(String path) => File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+
+    test('the map follows the district through the geocoder, and the project form says «المشروع»', () {
+      expect(code('lib/ui/widgets/properties/pin_map.dart'), contains('PlaceGeo.centreFor('));
+      expect(code('lib/ui/widgets/properties/pin_map.dart'), contains('widget.subject'));
+      expect(code('lib/ui/pages/request_form_page.dart'), contains("subject: 'المشروع'"));
+      expect(code('lib/ui/widgets/properties/location_picker.dart'), contains('PlaceGeo.geocodeUri('));
+      expect(code('lib/ui/widgets/properties/location_picker.dart'), isNot(contains('Uri.https(')));
+    });
+
+    test('the project step names its section once: «الوصول للموقع» is the first QUESTION under it, not the heading', () {
+      final String form = code('lib/ui/pages/request_form_page.dart');
+      expect(form, isNot(contains("_label('الوصول للموقع'")));
+      expect(form, contains("_label('ظروف موقع العمل'"));
+    });
+  });
+}

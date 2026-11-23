@@ -1,0 +1,286 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import 'dart:convert';
+import 'dart:math' as math;
+
+import 'package:http/http.dart' as http;
+
+import '../../data.dart' show AllCities;
+import '../arabic_text.dart';
+import '../places.dart';
+import 'maps_config.dart';
+
+/// What a pin dropped on the map says about the place the author already picked above it.
+enum PinVerdict {
+  /// Close enough to the picked district (or city, when the district's own spot is not known) to be believed.
+  fits,
+
+  /// Farther from the picked district's centre than a district reaches.
+  farFromDistrict,
+
+  /// Farther from the picked city than a city reaches (no district spot to compare with).
+  farFromCity,
+}
+
+/// Where a district is, and whether a pin belongs to the place it was filed under (pathwalk F25, 23 Nov 2026: «after
+/// choosing «الرياض / حي الملقا» the map opens over the city centre, and a tap there pins the ad in the wrong district
+/// with no warning»; the owner: «this is very important it has to work perfectly the whole map thing»).
+///
+/// ## Why a lookup and not a table
+///
+/// [PlaceCentres] knows the cities and says in its own doc that a table of 1,300 district centres would rot, and it
+/// would: nobody here can check them. Mapbox's geocoder already names most of the Riyadh, Jeddah and Dammam
+/// neighbourhoods, in Arabic, with a point. So the district's spot is asked of it ONCE per district per run (one
+/// request, cached — a miss is cached too), the same service and token the address search already uses.
+///
+/// ## What is NOT done, and why
+///
+/// The district does not follow the pin. That needs "which district is this point in", and the geocoder cannot say:
+/// its neighbourhoods are single points, not outlines — reverse-geocoding the middle of الملقا returns nothing, and a
+/// point in الورود comes back as المرقب (measured 23 Nov 2026). A district written from that would file ads under
+/// the wrong one, which is worse than the warning. So a pin that is far from the picked place is TOLD to the author
+/// and asked about ([verdict]); the author decides, because the author is the only one who knows.
+class PlaceGeo {
+  PlaceGeo._();
+
+  /// How far from a district's spot a pin may be and still be taken as in it. A Riyadh district is two to five
+  /// kilometres across and the geocoder's point is not always its middle (الملقا's is about four kilometres from
+  /// it), so this is generous on purpose: the question is only asked about a pin that is plainly elsewhere.
+  static const double districtRadiusKm = 7;
+
+  /// How far from a city's centre a pin may be and still be taken as in that city.
+  ///
+  /// By the frame [PlaceCentres] gives the place (a wider frame is a wider place): a region-sized one 250 km, the
+  /// capital-sized ones 60, the rest 35. A coarse rule, for a coarse question: «is this the right city at all».
+  static double cityRadiusKm(PlaceCentre centre) {
+    if (centre.zoom <= 9.0) return 250;
+    if (centre.zoom <= 10.8) return 60;
+    return 35;
+  }
+
+  /// The geocoder's forward-search address for [query].
+  ///
+  /// The text goes in the PATH, encoded ONCE, here. It used to be `Uri.https(host, '/…/${Uri.encodeComponent(q)}.json')`,
+  /// and `Uri.https` encodes its path again, so every `%` became `%25` and the geocoder was asked for the literal text
+  /// «%D8%A7%D9%84…»: an Arabic search found NOTHING, for as long as the box has existed (found 23 Nov 2026 by calling
+  /// the geocoder both ways: the once-encoded name answers, the twice-encoded one is `features: []`). `Uri.parse` keeps
+  /// the path as written, and `replace` adds the query without touching it.
+  static Uri geocodeUri(String query, Map<String, String> params) =>
+      Uri.parse('https://api.mapbox.com/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json')
+          .replace(queryParameters: params);
+
+  /// The client the lookup uses; a test puts a fake one here.
+  static http.Client Function() client = http.Client.new;
+
+  static final Map<String, PlaceCentre?> _cache = <String, PlaceCentre?>{};
+
+  /// Forgets every answer; for tests.
+  static void forget() => _cache.clear();
+
+  static String _key(String city, String district) => '${city.trim()}|${district.trim()}';
+
+  /// The district's spot if it has been looked up already and was found; never makes a request.
+  static PlaceCentre? cached(String? city, String? district) => _cache[_key(city ?? '', district ?? '')];
+
+  /// Great-circle distance in kilometres.
+  static double distanceKm(double lat1, double lng1, double lat2, double lng2) {
+    const double earthKm = 6371.0088;
+    double rad(double d) => d * math.pi / 180;
+    final double dLat = rad(lat2 - lat1);
+    final double dLng = rad(lng2 - lng1);
+    final double a = math.pow(math.sin(dLat / 2), 2) +
+        math.cos(rad(lat1)) * math.cos(rad(lat2)) * math.pow(math.sin(dLng / 2), 2);
+    return 2 * earthKm * math.asin(math.min(1, math.sqrt(a)));
+  }
+
+  /// Where the camera should open for the picked place: the district's own spot when the geocoder found it, else the
+  /// city's frame — never the city's centre at a district's zoom, which said «here is the district» and was not.
+  static Future<PlaceCentre?> centreFor(String city, String district) async {
+    final PlaceCentre? cityCentre = PlaceCentres.of(city);
+    if (district.trim().isEmpty) return cityCentre;
+    final PlaceCentre? found = await districtCentre(city, district);
+    return found ?? PlaceCentres.forCityDistrict(city, district);
+  }
+
+  /// The spot of [district] of [city]; null when it is not known (no centre for the city, the geocoder does not name
+  /// it, it answered a district of another place, or the request failed). Cached either way.
+  static Future<PlaceCentre?> districtCentre(String city, String district) async {
+    final String c = city.trim(), d = district.trim();
+    if (c.isEmpty || d.isEmpty || !MapsConfig.configured) return null;
+    final String key = _key(c, d);
+    if (_cache.containsKey(key)) return _cache[key];
+    final PlaceCentre? cityCentre = PlaceCentres.of(c);
+    if (cityCentre == null) return null;
+    PlaceCentre? found;
+    bool answered = false;
+    final http.Client http_ = client();
+    try {
+      final double radius = cityRadiusKm(cityCentre);
+      final double dLat = radius / 111.0;
+      final double dLng = radius / (111.0 * math.cos(cityCentre.lat * math.pi / 180));
+      final Uri uri = geocodeUri(
+        'حي $d، $c',
+        <String, String>{
+          'access_token': MapsConfig.token,
+          'country': 'sa',
+          'language': 'ar',
+          'limit': '5',
+          'types': 'neighborhood,locality,district',
+          // The box round the city, so a district of the same name in another city cannot answer.
+          'bbox': '${cityCentre.lng - dLng},${cityCentre.lat - dLat},${cityCentre.lng + dLng},${cityCentre.lat + dLat}',
+          'proximity': '${cityCentre.lng},${cityCentre.lat}',
+        },
+      );
+      final http.Response response = await http_.get(uri).timeout(const Duration(seconds: 6));
+      answered = response.statusCode == 200;
+      if (answered) found = _pick(jsonDecode(response.body), d, cityCentre, radius);
+    } catch (_) {
+      // No answer is no spot: the camera shows the city, as it did before the lookup existed.
+    } finally {
+      http_.close();
+    }
+    // A failed request is not cached (the next try may answer); a "not named" answer is.
+    if (answered) _cache[key] = found;
+    return found;
+  }
+
+  /// The first feature that is named [district] and lies inside [radius] of the city's centre.
+  static PlaceCentre? _pick(dynamic body, String district, PlaceCentre cityCentre, double radius) {
+    if (body is! Map || body['features'] is! List) return null;
+    final String wanted = nameKey(district);
+    for (final dynamic f in body['features'] as List) {
+      if (f is! Map) continue;
+      if (nameKey((f['text'] as String?) ?? '') != wanted) continue;
+      final dynamic at = f['center'];
+      if (at is! List || at.length < 2 || at[0] is! num || at[1] is! num) continue;
+      final double lng = (at[0] as num).toDouble(), lat = (at[1] as num).toDouble();
+      if (!MapsConfig.insideKingdom(lat, lng)) continue;
+      if (distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > radius * 0.6) continue;
+      return PlaceCentre(lat, lng, 13.4);
+    }
+    return null;
+  }
+
+  /// A place's name as the geocoder and the vocabulary may each have spelled it: folded the way search folds Arabic
+  /// (ة/ه, أ/إ/ا, ى/ي, no marks) and without the «حي » the geocoder sometimes puts in front.
+  static String nameKey(String name) {
+    final String folded = normalizeArabic(name).replaceAll(RegExp(r'\s+'), ' ').trim();
+    return folded.startsWith('حي ') ? folded.substring(3).trim() : folded;
+  }
+
+  /// Whether a pin at [lat],[lng] sits with the place picked above it. Nothing to compare with (no city, a city the
+  /// app has no centre for) is `fits`: the author is never questioned over what the app cannot check.
+  static PinVerdict verdict({
+    required String city,
+    required String district,
+    required double lat,
+    required double lng,
+    PlaceCentre? districtSpot,
+  }) {
+    if (district.trim().isNotEmpty && districtSpot != null) {
+      return distanceKm(districtSpot.lat, districtSpot.lng, lat, lng) > districtRadiusKm
+          ? PinVerdict.farFromDistrict
+          : PinVerdict.fits;
+    }
+    final PlaceCentre? cityCentre = PlaceCentres.of(city);
+    if (cityCentre == null) return PinVerdict.fits;
+    return distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > cityRadiusKm(cityCentre)
+        ? PinVerdict.farFromCity
+        : PinVerdict.fits;
+  }
+
+  /// [verdict] for the place as the form holds it now, asking the geocoder for the district's spot when it is not yet
+  /// known (one request, then cached).
+  static Future<PinVerdict> verdictFor({
+    required String city,
+    required String district,
+    required double lat,
+    required double lng,
+  }) async {
+    final PlaceCentre? spot = district.trim().isEmpty ? null : await districtCentre(city, district);
+    return verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
+  }
+}
+
+/// The words of the address search: what is asked, where it leans, and what a result says about its place.
+class PlaceSearch {
+  PlaceSearch._();
+
+  /// What the geocoder is asked: the author's words, with the picked city added when they did not name it. «النرجس»
+  /// alone is the name of a district in more than one city; «النرجس، الرياض» is one place (measured 23 Nov 2026).
+  /// Latin digits, because a street number typed on an Arabic keyboard is not one the geocoder reads.
+  static String queryFor(String typed, String city) {
+    final String q = toLatinDigits(typed.trim());
+    final String c = city.trim();
+    if (c.isEmpty || PlaceGeo.nameKey(q).contains(PlaceGeo.nameKey(c))) return q;
+    return '$q، $c';
+  }
+
+  /// Where the search leans: the picked district's spot when it is known, else the picked city's frame, else Riyadh.
+  /// It was always Riyadh, so «الملز» typed by someone in جدة found the Riyadh one (pathwalk F25/c).
+  static PlaceCentre? nearOf(String city, String district) =>
+      PlaceGeo.cached(city, district) ?? PlaceCentres.forCityDistrict(city, district);
+
+  /// The text of the first `context` entry whose id starts with [kind], or ''.
+  static String contextText(Map<dynamic, dynamic> feature, String kind) {
+    final dynamic context = feature['context'];
+    if (context is! List) return '';
+    for (final dynamic entry in context) {
+      if (entry is Map && (entry['id'] as String? ?? '').startsWith(kind)) {
+        return (entry['text'] as String? ?? '').trim();
+      }
+    }
+    return '';
+  }
+
+  /// The neighbourhoods Mapbox attached to a result, best first.
+  ///
+  /// A result that IS a neighbourhood (or a locality: Saudi districts are localities in its data) names itself in
+  /// `text` — a search for «النرجس» answers with the district and no `context` neighbourhood at all, which is why the
+  /// field used to stay empty after searching a district by name. Then the ones from `context`, the hierarchy of places
+  /// the feature sits in. Absent for most rural results, which is why the field they prefill stays editable.
+  static List<String> districtsOf(Map<dynamic, dynamic> feature) {
+    final List<String> out = <String>[];
+    final dynamic types = feature['place_type'];
+    if (types is List && (types.contains('neighborhood') || types.contains('locality'))) {
+      final String own = (feature['text'] as String? ?? '').trim();
+      if (own.isNotEmpty) out.add(own);
+    }
+    final dynamic context = feature['context'];
+    if (context is List) {
+      for (final dynamic entry in context) {
+        if (entry is! Map) continue;
+        final String id = (entry['id'] as String? ?? '');
+        if (id.startsWith('neighborhood') || id.startsWith('locality')) {
+          final String text = (entry['text'] as String? ?? '').trim();
+          if (text.isNotEmpty) out.add(text);
+        }
+      }
+    }
+    return out;
+  }
+
+  /// The vocabulary's own spelling of the first of [names] that is a district of [city], or ''. «حي النرجس» and
+  /// «النرجس» and a ة/ه spelling are one district; what is stored is the list's spelling, never the geocoder's.
+  static String districtIn(String city, List<String> names) {
+    for (final String name in names) {
+      final String want = PlaceGeo.nameKey(name);
+      for (final String district in Districts.of(city)) {
+        if (PlaceGeo.nameKey(district) == want) return district;
+      }
+    }
+    return '';
+  }
+
+  /// The vocabulary's own spelling of [name] as a city or region, or ''.
+  static String cityIn(String name) {
+    final String want = PlaceGeo.nameKey(name);
+    if (want.isEmpty) return '';
+    for (final String place in AllCities.places) {
+      if (PlaceGeo.nameKey(place) == want) return place;
+    }
+    return '';
+  }
+
+}

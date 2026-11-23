@@ -11,6 +11,7 @@ import 'package:http/http.dart' as http;
 import '../../../data/models/asked_service_model.dart' show AskedService;
 import '../../../data/places.dart';
 import '../../../data/properties/maps_config.dart';
+import '../../../data/properties/place_geo.dart';
 import '../../../styles/app_theme.dart';
 import '../place_picker.dart';
 import 'pin_map.dart';
@@ -48,7 +49,8 @@ class _PlaceSuggestion {
     required this.description,
     required this.lat,
     required this.lng,
-    required this.district,
+    this.districts = const <String>[],
+    this.city = '',
   });
 
   /// What the row shows: Mapbox's `place_name`, already in Arabic.
@@ -56,9 +58,14 @@ class _PlaceSuggestion {
   final double lat;
   final double lng;
 
-  /// The neighbourhood, when the geocoder named one — used to prefill the
-  /// district field, and empty when it did not.
-  final String district;
+  /// The neighbourhoods the geocoder attached, in the order it gave them: the result itself when it IS a neighbourhood
+  /// (a search for «الملقا» answers with the district), then the ones it sits in. Used to prefill the district field
+  /// when one of them is a district of the picked city, and empty when it named none.
+  final List<String> districts;
+
+  /// The city the geocoder says it is in («الرياض»), as it wrote it; '' when it named none. Only ever used to fill an
+  /// empty city, never to overwrite one the author picked.
+  final String city;
 }
 
 /// The location step of the property form.
@@ -82,6 +89,7 @@ class PropertyLocationPicker extends StatefulWidget {
     this.enabled = true,
     this.pinRequired = false,
     this.showPlaceField = true,
+    this.subject = 'العقار',
   });
 
   final PropertyLocation value;
@@ -96,6 +104,10 @@ class PropertyLocationPicker extends StatefulWidget {
   /// never had one): the pin is the location. A link already stored on [value] is carried through
   /// an edit untouched, not shown and not wiped, and [propertyMapsUrl] still opens it.
   final bool showPlaceField;
+
+  /// What the pin marks, in the words of the form that owns the picker: «العقار» on the property form, «المشروع» on
+  /// the project's (pathwalk F06: the project form's map hint said «لتحديد موقع العقار»).
+  final String subject;
   final ValueChanged<PropertyLocation> onChanged;
   final bool enabled;
 
@@ -115,6 +127,35 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   Timer? _debounce;
   List<_PlaceSuggestion> _suggestions = <_PlaceSuggestion>[];
   bool _searching = false;
+
+  /// Which search is the latest: a slow answer to an earlier keystroke must not replace a newer one's.
+  int _searchSeq = 0;
+
+  /// The place the pin was last judged against, so a change of it — from this picker's own field, or from the form's
+  /// (the project form picks its city outside this widget) — asks about a pin that no longer fits ([_recheckPin]).
+  late String _placeSeen;
+
+  String _placeKey() => '${widget.value.city}|${widget.value.district}';
+
+  @override
+  void initState() {
+    super.initState();
+    // Read now, not on first use: a `late` initialiser is lazy, and by then the place may already have changed.
+    _placeSeen = _placeKey();
+  }
+
+  @override
+  void didUpdateWidget(PropertyLocationPicker old) {
+    super.didUpdateWidget(old);
+    final String now = _placeKey();
+    if (now != _placeSeen) {
+      _placeSeen = now;
+      // After this frame: a dialog cannot be opened while the tree is being built.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_recheckPin());
+      });
+    }
+  }
 
   @override
   void dispose() {
@@ -143,21 +184,22 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
 
   Future<void> _fetchSuggestions(String query) async {
     if (!MapsConfig.configured) return;
+    final int seq = ++_searchSeq;
     setState(() => _searching = true);
     try {
-      final Uri uri = Uri.https(
-        'api.mapbox.com',
-        '/geocoding/v5/mapbox.places/${Uri.encodeComponent(query)}.json',
+      final PlaceCentre? near = PlaceSearch.nearOf(widget.value.city, widget.value.district);
+      final Uri uri = PlaceGeo.geocodeUri(
+        PlaceSearch.queryFor(query, widget.value.city),
         <String, String>{
           'access_token': MapsConfig.token,
           // Saudi Arabia only, answered in Arabic. `proximity` biases the
-          // ranking towards the city the author already chose, so "الملز"
-          // finds the Riyadh one rather than a lookalike four regions away.
+          // ranking towards the place the author already chose, so "الملز"
+          // finds the one in their city rather than a lookalike four regions away.
           'country': 'sa',
-          'language': 'ar',
+          'language': MapsConfig.language,
           'limit': '5',
           'types': 'address,neighborhood,locality,place,poi',
-          'proximity': '${MapsConfig.defaultLng},${MapsConfig.defaultLat}',
+          'proximity': '${near?.lng ?? MapsConfig.defaultLng},${near?.lat ?? MapsConfig.defaultLat}',
         },
       );
       final http.Response response =
@@ -180,41 +222,23 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             description: name,
             lat: lat!.toDouble(),
             lng: lng!.toDouble(),
-            district: _districtOf(feature),
+            districts: PlaceSearch.districtsOf(feature),
+            city: PlaceSearch.contextText(feature, 'place'),
           ));
         }
       }
-      if (mounted) setState(() => _suggestions = next);
+      if (mounted && seq == _searchSeq) setState(() => _suggestions = next);
     } catch (_) {
       // A failed search is an empty list, never an error banner — the step
       // works without search at all.
-      if (mounted) setState(() => _suggestions = <_PlaceSuggestion>[]);
+      if (mounted && seq == _searchSeq) setState(() => _suggestions = <_PlaceSuggestion>[]);
     } finally {
-      if (mounted) setState(() => _searching = false);
+      if (mounted && seq == _searchSeq) setState(() => _searching = false);
     }
-  }
-
-  /// The neighbourhood Mapbox attached to a result, or ''.
-  ///
-  /// Read from `context`, which is the hierarchy of places the feature sits
-  /// in — the entry whose id starts with `neighborhood` is the district a
-  /// Saudi address would name. Absent for most rural results, which is why the
-  /// field it prefills stays editable.
-  static String _districtOf(Map<dynamic, dynamic> feature) {
-    final dynamic context = feature['context'];
-    if (context is! List) return '';
-    for (final dynamic entry in context) {
-      if (entry is! Map) continue;
-      final String id = (entry['id'] as String? ?? '');
-      if (id.startsWith('neighborhood')) {
-        return (entry['text'] as String? ?? '').trim();
-      }
-    }
-    return '';
   }
 
   /// Applies a chosen suggestion: the pin, and the حي when the geocoder named
-  /// one the vocabulary actually lists.
+  /// one the vocabulary actually lists, and the city when the author had not picked one.
   ///
   /// The name used to be written through verbatim, which is how a `placeTags`
   /// entry no filter can produce got there — Mapbox's idea of a neighbourhood
@@ -222,17 +246,131 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// match is dropped rather than stored: the author still has [PlaceField],
   /// and a listing filed under a spelling no picker offers is a listing the
   /// district filter can never return.
-  void _pickSuggestion(_PlaceSuggestion suggestion) {
+  ///
+  /// A result far from the place already picked is asked about, like a tap on the map ([_acceptPin]); declined, the
+  /// list stays so another result can be taken.
+  Future<void> _pickSuggestion(_PlaceSuggestion suggestion) async {
     FocusScope.of(context).unfocus();
+    final PropertyLocation v = widget.value;
+    final bool fillsCity = widget.showPlaceField && v.city.trim().isEmpty;
+    final String city = fillsCity ? PlaceSearch.cityIn(suggestion.city) : v.city;
+    if (!await _acceptPin(suggestion.lat, suggestion.lng, city: city, district: fillsCity ? '' : v.district)) return;
+    if (!mounted) return;
     setState(() {
       _suggestions = <_PlaceSuggestion>[];
       _search.text = suggestion.description;
-      widget.value.lat = suggestion.lat;
-      widget.value.lng = suggestion.lng;
-      if (widget.value.district.trim().isEmpty &&
-          Districts.isDistrictOf(widget.value.city, suggestion.district)) {
-        widget.value.district = suggestion.district.trim();
-      }
+      if (fillsCity && city.isNotEmpty) v.city = city;
+      if (v.district.trim().isEmpty) v.district = PlaceSearch.districtIn(v.city, suggestion.districts);
+      v.lat = suggestion.lat;
+      v.lng = suggestion.lng;
+    });
+    _emit();
+  }
+
+  // ------------------------------------------------------- a pin and its place
+
+  /// Whether a pin at [lat],[lng] is taken, asking the author first when it is far from the place picked above it
+  /// (pathwalk F25, 23 Nov 2026: «a tap there pins the ad in the wrong district with no warning»).
+  ///
+  /// Told and asked, and the district does NOT follow the pin: that needs «which district is this point in», and the
+  /// geocoder cannot say (its neighbourhoods are points, not outlines; see [PlaceGeo]). A district written from a
+  /// guess would file the ad under the wrong one, which is worse than the question. Only the district's spot already
+  /// looked up is used, so a tap never waits on the network.
+  Future<bool> _acceptPin(double lat, double lng, {String? city, String? district}) async {
+    final String c = city ?? widget.value.city, d = district ?? widget.value.district;
+    final PinVerdict verdict = PlaceGeo.verdict(
+      city: c,
+      district: d,
+      lat: lat,
+      lng: lng,
+      districtSpot: PlaceGeo.cached(c, d),
+    );
+    if (verdict == PinVerdict.fits) return _takePin(lat, lng);
+    final bool keep = await _askFar(verdict, lat, lng, c, d);
+    return keep && _takePin(lat, lng);
+  }
+
+  bool _takePin(double lat, double lng) {
+    if (!mounted) return false;
+    setState(() {
+      widget.value.lat = lat;
+      widget.value.lng = lng;
+    });
+    _emit();
+    return true;
+  }
+
+  /// «تثبيت هنا» -> true, «اختيار نقطة أخرى» (or a tap outside) -> false.
+  Future<bool> _askFar(PinVerdict verdict, double lat, double lng, String city, String district) async {
+    final PlaceCentre? spot = PlaceGeo.cached(city, district) ?? PlaceCentres.of(city);
+    final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+    final String away = spot == null ? '' : ' بنحو ${_km(PlaceGeo.distanceKm(spot.lat, spot.lng, lat, lng))}';
+    final bool? keep = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('الموقع بعيد عن المكان المختار'),
+        content: Text(
+          'الدبوس الذي حدّدته يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '
+          'إن كان ${widget.subject} هناك فعلًا فغيّر ${ofDistrict ? 'الحي' : 'المدينة'} أولًا، وإلا فاختر نقطة أقرب.',
+        ),
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('pinFarElsewhere'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('اختيار نقطة أخرى'),
+          ),
+          TextButton(
+            key: const ValueKey<String>('pinFarKeep'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('تثبيت هنا'),
+          ),
+        ],
+      ),
+    );
+    return keep ?? false;
+  }
+
+  static String _km(double km) => km < 10 ? '${km.toStringAsFixed(1).replaceFirst('.0', '')} كم' : '${km.round()} كم';
+
+  /// The place picked above changed while a pin stood: when the pin is now far from the new place, the author is asked
+  /// whether to keep it, because the pin that fitted «الملقا» does not fit «الورود». The geocoder's spot for the new
+  /// district is waited for (one request, cached).
+  Future<void> _recheckPin() async {
+    final PropertyLocation v = widget.value;
+    if (!v.hasPin) return;
+    final String city = v.city, district = v.district;
+    final double lat = v.lat!, lng = v.lng!;
+    final PlaceCentre? spot = district.trim().isEmpty ? null : await PlaceGeo.districtCentre(city, district);
+    if (!mounted || v.city != city || v.district != district || !v.hasPin) return;
+    final PinVerdict verdict = PlaceGeo.verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
+    if (verdict == PinVerdict.fits) return;
+    final PlaceCentre ref = (spot ?? PlaceCentres.of(city))!;
+    final String away = ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
+    final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+    final bool? remove = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => AlertDialog(
+        title: const Text('الدبوس بعيد عن المكان الجديد'),
+        content: Text('الدبوس الحالي يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '
+            'هل تريد إزالته وتحديد الموقع من جديد؟'),
+        actions: <Widget>[
+          TextButton(
+            key: const ValueKey<String>('pinKeepAfterPlaceChange'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إبقاء الدبوس'),
+          ),
+          TextButton(
+            key: const ValueKey<String>('pinRemoveAfterPlaceChange'),
+            onPressed: () => Navigator.of(ctx).pop(true),
+            child: const Text('إزالة الدبوس'),
+          ),
+        ],
+      ),
+    );
+    if (remove != true || !mounted || v.city != city || v.district != district) return;
+    setState(() {
+      v.lat = null;
+      v.lng = null;
     });
     _emit();
   }
@@ -288,13 +426,8 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             city: widget.value.city,
             district: widget.value.district,
             enabled: widget.enabled,
-            onPinned: (double lat, double lng) {
-              setState(() {
-                widget.value.lat = lat;
-                widget.value.lng = lng;
-              });
-              _emit();
-            },
+            subject: widget.subject,
+            onPinned: _acceptPin,
           ),
           if (widget.value.hasPin) ...<Widget>[
             SizedBox(height: 8.h),

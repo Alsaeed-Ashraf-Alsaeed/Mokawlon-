@@ -1621,6 +1621,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
         value: _location..city = _city,
         enabled: !_busy,
         showPlaceField: false,
+        // «المشروع», not «العقار» (pathwalk F06): the map's hint and its full-screen title name what the pin marks.
+        subject: 'المشروع',
         onChanged: (PropertyLocation next) => setState(() {
           _locationUrl.text = next.locationUrl;
           _error = null;
@@ -1628,7 +1630,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
       )),
       SizedBox(height: 20.h),
       if (spec != null && scope != null) ...<Widget>[
-        _label('الوصول للموقع',
+        // Not «الوصول للموقع»: that is the first question under it (`accessRoad`), and the step said it twice (pathwalk F06).
+        _label('ظروف موقع العمل',
             'ما تراه صور المخططات لا يُظهر ممراً ضيقاً ولا دوراً بلا مصعد'),
         SizedBox(height: 12.h),
         ..._sectionFields(sectionsFor(spec, scope)[1]),
