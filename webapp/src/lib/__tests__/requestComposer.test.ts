@@ -501,7 +501,9 @@ describe("the project form's pin, as the app's form takes it", () => {
       hint: "اختياري — المسافة نصف التسعير",
       placed: "تم تحديد الموقع على الخريطة",
       empty: "اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه",
+      subject: "المشروع",
     });
+    expect(APP("lib/ui/pages/request_form_page.dart")).toContain("subject: 'المشروع',");
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("_label('موقع المشروع على الخريطة', 'اختياري — المسافة نصف التسعير'),");
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("showPlaceField: false,");
     const picker = APP("lib/ui/widgets/properties/location_picker.dart");
@@ -554,6 +556,7 @@ describe("the project form's pin, as the app's form takes it", () => {
     expect(picker).toContain("lng={lng}");
     expect(picker).toContain("city={city}");
     expect(picker).toContain("hint={{ placed: PIN.placed, empty: PIN.empty }}");
+    expect(picker).toContain("subject={PIN.subject}");
     expect(picker).not.toContain("required");
     // The city is the step's own field, as the app's picker's place field is hidden: a pick never sets it.
     expect(picker).toMatch(/onChange=\{\(picked\) => \{\s*setLat\(picked\.lat\);\s*setLng\(picked\.lng\);\s*\}\}/);

@@ -11,4 +11,7 @@ export const REQUEST_PIN_COPY = {
   hint: "اختياري — المسافة نصف التسعير",
   placed: "تم تحديد الموقع على الخريطة",
   empty: "اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه",
+  /** What the pin marks, said in the map's full-screen title and its hint: «المشروع», where the property form's is
+   *  «العقار» (the app's `PropertyLocationPicker(subject: 'المشروع')`, pathwalk F06). */
+  subject: "المشروع",
 } as const;

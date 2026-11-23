@@ -27,8 +27,9 @@ export const TYPE_STEP = {
   /** `_label('نطاق التعاقد', …)`. */
   scope: "نطاق التعاقد",
   scopeHint: "ما الذي تريد من المقاول أن يشمله السعر؟ هذا ما يجعل عرضين قابلين للمقارنة",
-  /** Step 3's `_label('الوصول للموقع', …)` over the site block's questions. */
-  access: "الوصول للموقع",
+  /** Step 3's `_label('ظروف موقع العمل', …)` over the site block's questions. It was «الوصول للموقع», which is also the
+   *  first question under it (`accessRoad`), so the step said it twice (pathwalk F06, 23 Nov 2026). */
+  access: "ظروف موقع العمل",
   accessHint: "ما تراه صور المخططات لا يُظهر ممراً ضيقاً ولا دوراً بلا مصعد",
 } as const;
 

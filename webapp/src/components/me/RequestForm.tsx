@@ -691,6 +691,9 @@ export function RequestForm({
                 lat={lat}
                 lng={lng}
                 city={city}
+                // «المشروع», not «العقار»: the map's full-screen title and the hint in it name what the pin marks
+                // (the app's request_form_page.dart `subject: 'المشروع'`, pathwalk F06).
+                subject={PIN.subject}
                 disabled={busy}
                 hint={{ placed: PIN.placed, empty: PIN.empty }}
                 onClear={() => {
