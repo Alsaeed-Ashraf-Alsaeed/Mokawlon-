@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/customer_quotes.dart' show QuotesOnPage;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -17,6 +18,8 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
+import 'package:real_state/ui/widgets/applications_section.dart'
+    show confirmCancelProject, kCancelProjectButton, kCancelProjectDone, kCancelProjectFailed;
 import 'package:real_state/ui/widgets/empty_state.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
@@ -733,10 +736,14 @@ class _RequestCardState extends State<_RequestCard> {
   }
 
   /// The end of the card's bottom row, as «عقاراتي»'s: «تعديل» in sight, the rest under «إجراءات» — closing or
-  /// reopening ([ownerMayToggleOpen] says when) and «حذف». «تعديل» only while [ownerMayEdit] (E-a): not once an offer is
-  /// accepted.
+  /// reopening ([ownerMayToggleOpen] says when) and «حذف»; while the work is under way, «إلغاء المشروع» in its place (the
+  /// owner, 22 Nov 2026, «3-fix it»: the menu offered only «حذف», which the server refuses for a hired project, `request_hired`,
+  /// «ألغِ المشروع أولًا»). «تعديل» only while [ownerMayEdit] (E-a): not once an offer is accepted. It says «وإعادة الإرسال» on
+  /// a refused project alone, the one an edit sends back to the moderators (0486); a project still waiting for review stays
+  /// where it is in their queue, edited (the owner, 22 Nov 2026, «8-fix it»).
   Widget _actions() {
     final bool toggles = ownerMayToggleOpen(askedService);
+    final bool underWay = askedService.isInProgress;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
@@ -751,7 +758,7 @@ class _RequestCardState extends State<_RequestCard> {
               ),
               icon: Icon(Icons.edit_outlined, size: 15.r),
               label: Text(
-                askedService.status.awaitingReview ? 'تعديل وإعادة الإرسال' : 'تعديل',
+                askedService.status == AskedServiceStatus.rejected ? 'تعديل وإعادة الإرسال' : 'تعديل',
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
@@ -777,10 +784,16 @@ class _RequestCardState extends State<_RequestCard> {
                   child: Text(askedService.isOpen ? 'إغلاق المشروع' : 'إعادة فتح المشروع',
                       style: TextStyle(fontSize: 12.5.r)),
                 ),
-              PopupMenuItem<String>(
-                value: 'delete',
-                child: Text('حذف', style: TextStyle(fontSize: 12.5.r, color: const Color(0xFFB3261E))),
-              ),
+              if (underWay)
+                PopupMenuItem<String>(
+                  value: 'cancel',
+                  child: Text(kCancelProjectButton, style: TextStyle(fontSize: 12.5.r, color: const Color(0xFFB3261E))),
+                )
+              else
+                PopupMenuItem<String>(
+                  value: 'delete',
+                  child: Text('حذف', style: TextStyle(fontSize: 12.5.r, color: const Color(0xFFB3261E))),
+                ),
             ],
           ),
       ],
@@ -796,6 +809,38 @@ class _RequestCardState extends State<_RequestCard> {
       case 'delete':
         await _delete();
         return;
+      case 'cancel':
+        await _cancel();
+        return;
+    }
+  }
+
+  /// «إلغاء المشروع» from the card: the project page's own two steps ([confirmCancelProject]) and its door
+  /// ([UsersCubit.cancelAskedServiceFromCubit]), which ends the hire, closes the project for good and tells the contractor
+  /// (0390). The first step names the contractor whose offer was accepted, which the row does not carry: the project's offers
+  /// are read once for it, on this tap (D11's first page names the hire wherever it sits); a read that fails names
+  /// «المقاول», as the warning does for a quote that names nobody. Once it lands every list shows the project «ملغي».
+  Future<void> _cancel() async {
+    setState(() => _busy = true);
+    String contractor = '';
+    try {
+      final QuotesOnPage page = await usersCubit.loadAskedServiceApplications(askedService);
+      contractor = page.approved?.contractorName ?? '';
+    } catch (_) {
+      // Named «المقاول»: the cancel is still the owner's to make.
+    }
+    if (!mounted) return;
+    setState(() => _busy = false);
+    final bool confirmed = await confirmCancelProject(context, contractorName: contractor);
+    if (!confirmed || !mounted) return;
+    setState(() => _busy = true);
+    final bool ok = await usersCubit.cancelAskedServiceFromCubit(askedService);
+    if (!mounted) return;
+    setState(() => _busy = false);
+    if (ok) {
+      showDoneToast(kCancelProjectDone, context);
+    } else {
+      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: kCancelProjectFailed), context);
     }
   }
 

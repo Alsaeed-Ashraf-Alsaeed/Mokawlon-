@@ -11,13 +11,19 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/requests_writes.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/my_project_card.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
@@ -44,14 +50,51 @@ final Map<String, Map<String, dynamic>> _all = <String, Map<String, dynamic>>{
   'cancelled': <String, dynamic>{'status': 'closed', 'isOpen': false, 'cancelledAt': '2026-11-10T10:00:00Z'},
 };
 
+/// D11's first page for the hired project: the hire named wherever it sits ([QuotesOnPage.approved]); [fails], a read refused.
+class _Quotes implements CustomerQuotes {
+  bool fails = false;
+  final List<String> asked = <String>[];
+  @override
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
+    asked.add(project.apiId);
+    if (fails) throw const ApiException(503, 'unavailable');
+    final ServiceApplication hire = ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q-1', 'contractorId': 'c-1', 'contractorName': 'خالد', 'contractorPhone': '', 'status': 'approved',
+      'message': 'عرض', 'price': 40000, 'date': '2026-11-10T10:00:00.000Z',
+    });
+    return QuotesOnPage(const <ServiceApplication>[], approved: hire);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The cancel's door (0390), counted; [refuse] is what it answers instead.
+class _Writes implements RequestsWrites {
+  ApiException? refuse;
+  final List<String> cancelled = <String>[];
+  @override
+  Future<void> cancel(AskedService request) async {
+    if (refuse != null) throw refuse!;
+    cancelled.add(request.apiId);
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
 List<AskedService> _rows(Iterable<String> ids) =>
     ids.map((String id) => AskedService.fromJson(_json(id, _all[id]!))).toList();
 
 class _Cubit extends UsersCubit {
   _Cubit(this.rows) {
     currentUserModel = UserModel.fromJson(<String, dynamic>{'apiId': 'u1', 'name': 'مستخدم', 'phone': _me, 'wasCustomer': true});
+    customerQuotes = quotes;
+    requestsWrites = writes;
   }
   final List<AskedService> rows;
+  final _Quotes quotes = _Quotes();
+  final _Writes writes = _Writes();
   final List<({String id, bool open})> toggles = <({String id, bool open})>[];
 
   @override
@@ -170,14 +213,16 @@ void main() {
     expect(find.textContaining('بانتظار قرارك'), findsOneWidget, reason: 'closed and hired projects have offers too, and wait on nobody');
   });
 
-  testWidgets('«تعديل» says «وإعادة الإرسال» where an edit goes back for review, and is not drawn once an offer is accepted '
-      '(E-a); «إجراءات» offers closing, reopening and «حذف» exactly where each can succeed', (WidgetTester tester) async {
+  testWidgets('«تعديل» says «وإعادة الإرسال» on a refused project alone, the one an edit sends back for review (0486; the owner, '
+      '22 Nov 2026, «8-fix it»), and is not drawn once an offer is accepted (E-a); «إجراءات» offers closing, reopening and «حذف» '
+      'exactly where each can succeed, and «إلغاء المشروع» instead of «حذف» while the work is under way («3-fix it»)',
+      (WidgetTester tester) async {
     await _pump(tester, <String>['offers', 'pending', 'rejected', 'hired', 'completed', 'closed', 'cancelled']);
-    for (final String id in <String>['pending', 'rejected']) {
-      expect(_in(id, find.text('تعديل وإعادة الإرسال')), findsOneWidget, reason: id);
-    }
-    // E-a (owner 19 Nov): «تعديل» only while no offer is accepted — open, and closed by hand (no hire).
-    for (final String id in <String>['offers', 'closed']) {
+    expect(_in('rejected', find.text('تعديل وإعادة الإرسال')), findsOneWidget);
+    // A project still waiting for review stays where it is in the queue, edited: «تعديل», as an open one says.
+    expect(_in('pending', find.text('تعديل وإعادة الإرسال')), findsNothing);
+    // E-a (owner 19 Nov): «تعديل» only while no offer is accepted — open, closed by hand (no hire), and waiting for review.
+    for (final String id in <String>['offers', 'closed', 'pending']) {
       expect(_in(id, find.text('تعديل')), findsOneWidget, reason: id);
     }
     // E-a (owner 19 Nov): none once an offer is accepted — in progress, completed or cancelled; D4 refuses it `edit_hired`.
@@ -191,7 +236,8 @@ void main() {
       'closed': <String>['إعادة فتح المشروع', 'حذف'],
       'pending': <String>['حذف'],
       'rejected': <String>['حذف'],
-      'hired': <String>['حذف'],
+      'hired': <String>[kCancelProjectButton],
+      'completed': <String>['حذف'],
       'cancelled': <String>['حذف'],
     };
     for (final MapEntry<String, List<String>> e in want.entries) {
@@ -201,6 +247,73 @@ void main() {
       await tester.tapAt(const Offset(5, 5));
       await tester.pumpAndSettle();
     }
+  });
+
+  testWidgets('«إلغاء المشروع» FROM THE MENU of a project under way (the owner, 22 Nov 2026, «3-fix it»): the project page\'s two '
+      'steps, the first naming the contractor whose offer was accepted; «تراجع» at either writes nothing; yes to both cancels that '
+      'project once, says so, and the card shows it «ملغي» with «حذف» in the menu', (WidgetTester tester) async {
+    final _Cubit cubit = await _pump(tester, <String>['offers', 'hired']);
+    Future<void> tap(String text) async {
+      await tester.tap(find.text(text));
+      await tester.pumpAndSettle();
+    }
+
+    await _menu(tester, 'hired');
+    await tap(kCancelProjectButton);
+    expect(cubit.quotes.asked, <String>['hired'], reason: 'the hire\'s name, read once on the tap');
+    expect(find.text(kCancelProjectTitle), findsOneWidget);
+    expect(find.text(cancelProjectWarning('خالد')), findsOneWidget, reason: 'the hired contractor by name');
+    await tap(kCancelProjectBack);
+    expect(cubit.writes.cancelled, isEmpty, reason: '«تراجع» at the first step: nothing written');
+
+    await _menu(tester, 'hired');
+    await tap(kCancelProjectButton);
+    await tap(kCancelProjectContinue);
+    expect(find.text(kCancelProjectFinalTitle), findsOneWidget);
+    await tap(kCancelProjectBack);
+    expect(cubit.writes.cancelled, isEmpty, reason: '«تراجع» at the second step: nothing written');
+
+    await _menu(tester, 'hired');
+    await tap(kCancelProjectButton);
+    await tap(kCancelProjectContinue);
+    await tester.tap(find.text(kCancelProjectConfirm));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(cubit.writes.cancelled, <String>['hired'], reason: 'that project, once');
+    expect(find.text(kCancelProjectDone), findsOneWidget, reason: 'said in the toast');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(_in('hired', find.text('ملغي')), findsOneWidget, reason: 'the card shows where the project now stands');
+    expect(await _menu(tester, 'hired'), <String>['حذف'], reason: 'a cancelled project may be deleted');
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
+    expect(cubit.writes.cancelled, <String>['hired'], reason: 'CONTROL: the open project was never touched');
+  });
+
+  testWidgets('«إلغاء المشروع» FROM THE MENU when the offers cannot be read names «المقاول» and still cancels; a refusal says '
+      'its own words and the card stays under way', (WidgetTester tester) async {
+    final _Cubit cubit = await _pump(tester, <String>['hired']);
+    cubit.quotes.fails = true;
+    cubit.writes.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_cancellable'});
+    await _menu(tester, 'hired');
+    await tester.tap(find.text(kCancelProjectButton));
+    await tester.pumpAndSettle();
+    expect(find.text(cancelProjectWarning('')), findsOneWidget, reason: 'named «المقاول»');
+    await tester.tap(find.text(kCancelProjectContinue));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(kCancelProjectConfirm));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(cubit.writes.cancelled, isEmpty);
+    expect(find.text(kCancelProjectDone), findsNothing, reason: 'nothing said done that was refused');
+    expect(find.text('لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن'), findsOneWidget, reason: 'the refusal in its own words');
+    expect(find.byKey(const ValueKey<String>('myProjectBusy')), findsNothing, reason: 'the spinner gave the menu back');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(_in('hired', find.text('ملغي')), findsNothing, reason: 'still under way');
+    expect(await _menu(tester, 'hired'), <String>[kCancelProjectButton]);
+    await tester.tapAt(const Offset(5, 5));
+    await tester.pumpAndSettle();
   });
 
   testWidgets('CLOSING from the menu asks «إغلاق المشروع؟» first (the owner, 17 Nov 2026), saying what a close does: «لا» '
