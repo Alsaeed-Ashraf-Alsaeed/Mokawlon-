@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { Map as GLMap, Marker as GLMarker } from "mapbox-gl";
 import { DEFAULT_CENTER, MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
+import { DEFAULT_CENTRE } from "@/lib/cities";
 import { PICKER_CORNERS } from "@/components/map/mapLayout";
 import {
   newSessionToken,
@@ -15,6 +16,7 @@ import {
 } from "@/lib/mapbox/searchBox";
 import {
   centreFor,
+  cityIn,
   farQuestion,
   fullScreenTitle,
   movedQuestion,
@@ -89,6 +91,7 @@ export function LocationPicker({
   required = false,
   hint,
   onClear,
+  fillsPlace = false,
   onChange,
 }: {
   lat: number | null;
@@ -111,6 +114,10 @@ export function LocationPicker({
    *  the pin off again, not only move it, and it is what «إزالة الدبوس» does when the place picked changes under a pin
    *  that no longer fits. Both forms pass it; none, no button, and that question is not asked. */
   onClear?: () => void;
+  /** The form fills its city (and district) from a chosen search result when none is picked, as the app's property form
+   *  does (`showPlaceField`): a result's pin is then judged against the city it is about to fill, as `_pickSuggestion`
+   *  does. The project form has no place field to fill, and passes none. */
+  fillsPlace?: boolean;
   onChange: (picked: PickedLocation) => void;
 }) {
   const container = useRef<HTMLDivElement>(null);
@@ -131,9 +138,9 @@ export function LocationPicker({
   // What the map's listeners and the questions read, held the same way and for the same reason: a question asked
   // seconds after the click must be about the place and the pin as they are THEN, not as they were when the map was
   // built. Declared before every other effect, so each of them sees this render's values.
-  const now = useRef({ lat, lng, city, district, disabled, onClear });
+  const now = useRef({ lat, lng, city, district, disabled, onClear, fillsPlace });
   useEffect(() => {
-    now.current = { lat, lng, city, district, disabled, onClear };
+    now.current = { lat, lng, city, district, disabled, onClear, fillsPlace };
   });
   const mounted = useRef(true);
   useEffect(() => {
@@ -195,8 +202,14 @@ export function LocationPicker({
    * (location_picker.dart's `_acceptPin`; pathwalk F25, 23 Nov 2026: «a tap there pins the ad in the wrong district
    * with no warning»). Only the district's spot already looked up is used, so a tap never waits on the network.
    */
-  async function acceptPin(la: number, lo: number): Promise<boolean> {
-    const q = farQuestion({ city: now.current.city, district: now.current.district, lat: la, lng: lo, subject });
+  async function acceptPin(la: number, lo: number, place?: { city: string; district: string }): Promise<boolean> {
+    const q = farQuestion({
+      city: place ? place.city : now.current.city,
+      district: place ? place.district : now.current.district,
+      lat: la,
+      lng: lo,
+      subject,
+    });
     return q === null ? true : ask(q);
   }
 
@@ -211,14 +224,20 @@ export function LocationPicker({
   }
 
   /** The one door a pin comes in by — a tap, a dragged marker, «موقعي الحالي», a chosen search result (which also
-   *  carries what Mapbox knew of the place, for the form to prefill from). */
-  async function placePin(la: number, lo: number, named?: Pick<PickedLocation, "place" | "neighborhood">): Promise<boolean> {
+   *  carries what Mapbox knew of the place, for the form to prefill from, and `place`, the place the pin is judged against when
+   *  that is not the one standing: the city the result is about to fill). */
+  async function placePin(
+    la: number,
+    lo: number,
+    named?: Pick<PickedLocation, "place" | "neighborhood">,
+    place?: { city: string; district: string },
+  ): Promise<boolean> {
     // Outside the Kingdom the API refuses the write, so refusing the pin here is the same rule said early enough to be useful.
     if (!insideKingdom(la, lo)) {
       putMarkerBack();
       return false;
     }
-    const taken = await acceptPin(la, lo);
+    const taken = await acceptPin(la, lo, place);
     if (!mounted.current) return false;
     if (!taken) {
       putMarkerBack();
@@ -428,9 +447,10 @@ export function LocationPicker({
       try {
         // It leans on the picked place and names the picked city (placeGeo.ts's `nearOf` and `queryFor`): «الملز» typed
         // by someone in جدة found the Riyadh one, and «النرجس» alone is a district of more than one city (pathwalk F25/c).
+        // With no place picked it leans on Riyadh, as the app's does (`MapsConfig.defaultLat` and `defaultLng`).
         const { city: c, district: d } = now.current;
-        const near = nearOf(c, d);
-        setRows(await suggestPlaces(queryFor(q, c), session.current, ctl.signal, near ? [near[1], near[0]] : null));
+        const lean = nearOf(c, d) ?? DEFAULT_CENTRE;
+        setRows(await suggestPlaces(queryFor(q, c), session.current, ctl.signal, [lean[1], lean[0]]));
       } catch {
         // An aborted or failed search is an empty list — the step works
         // without search at all.
@@ -453,7 +473,11 @@ export function LocationPicker({
     // One retrieve closes the billing session; the next search opens a new one.
     session.current = newSessionToken();
     if (!place || !mounted.current) return;
-    if (!(await placePin(place.lat, place.lng, { place: place.place, neighborhood: place.neighborhood }))) return;
+    // With no city picked, on the form that fills it, the pin is judged against the city it is about to fill (`_pickSuggestion`:
+    // `city: fillsCity ? cityIn(suggestion.city) : v.city`, and no district: the district is filled after).
+    const fills = now.current.fillsPlace && now.current.city.trim() === "";
+    const judged = fills ? { city: cityIn(place.place), district: "" } : undefined;
+    if (!(await placePin(place.lat, place.lng, { place: place.place, neighborhood: place.neighborhood }, judged))) return;
     setRows([]);
     chosen.current = s.name;
     setQuery(s.name);

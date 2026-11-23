@@ -430,9 +430,9 @@ export function queryFor(typed: string, city: string): string {
 }
 
 /**
- * Where the search leans: the picked district's spot when it is known, else the picked city's frame, else nowhere (the
- * search then leans on nothing). It was always Riyadh in the app, so «الملز» typed by someone in جدة found the Riyadh one
- * (pathwalk F25/c).
+ * Where the search leans: the picked district's spot when it is known, else the picked city's frame, else nowhere: the
+ * caller then leans on Riyadh, as the app's search does (`near?.lng ?? MapsConfig.defaultLng`; `PlaceSearch.nearOf` is null
+ * there too). It was Riyadh for everyone in the app, so «الملز» typed by someone in جدة found the Riyadh one (pathwalk F25/c).
  */
 export function nearOf(city: string, district: string): Centre | null {
   return cachedDistrictSpot(city, district) ?? placeCentreFor(city, district);

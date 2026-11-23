@@ -704,12 +704,23 @@ describe("WIRED: the picker takes every pin through the question (code only: a l
     expect(picker).toContain("const q = farQuestion({");
     expect(picker).toMatch(/m\.on\("click", \(e\) => \{\s*if \(now\.current\.disabled\) return;\s*void placeRef\.current\(e\.lngLat\.lat, e\.lngLat\.lng\);/);
     expect(picker).toMatch(/mk\.on\("dragend", \(\) => \{\s*const p = mk\.getLngLat\(\);\s*void placeRef\.current\(p\.lat, p\.lng\);/);
-    expect(picker).toContain("placePin(place.lat, place.lng, { place: place.place, neighborhood: place.neighborhood })");
+    // A DECLINED result is not taken and the list stays so another can be (the app's `_pickSuggestion`): the line that returns
+    // on a refusal, held whole (a mutant that dropped the `if (!(…)) return;` closed the list and flew the camera there).
+    expect(picker).toContain(
+      "if (!(await placePin(place.lat, place.lng, { place: place.place, neighborhood: place.neighborhood }, judged))) return;",
+    );
     expect(picker).toContain("void placePin(la, lo).then((taken) => {");
     // Nothing else calls the form's onChange with a pin before the question has been answered.
     expect(picker.match(/onChangeRef\.current\(/g)).toHaveLength(1);
     // A refused pin is neither saved nor drawn: the answer is the question's own, and a «no» puts the marker back.
-    expect(picker).toContain("const taken = await acceptPin(la, lo);");
+    expect(picker).toContain("const taken = await acceptPin(la, lo, place);");
+    // The place a pin is judged against is the one standing, or, for a result that fills an empty city, the city it fills.
+    expect(picker).toContain("city: place ? place.city : now.current.city,");
+    expect(picker).toContain("district: place ? place.district : now.current.district,");
+    expect(picker).toContain("const fills = now.current.fillsPlace && now.current.city.trim() === \"\";");
+    expect(picker).toContain("const judged = fills ? { city: cityIn(place.place), district: \"\" } : undefined;");
+    expect(code("components/properties/PropertyForm.tsx")).toMatch(/\n\s*fillsPlace\n\s*onChange=/);
+    expect(code("components/me/RequestForm.tsx")).not.toContain("fillsPlace");
     expect(picker).toContain("return q === null ? true : ask(q);");
     expect(picker).toMatch(/if \(!taken\) \{\s*putMarkerBack\(\);\s*return false;\s*\}\s*const m = map\.current;/);
   });
@@ -717,7 +728,10 @@ describe("WIRED: the picker takes every pin through the question (code only: a l
   it("the camera follows the district through the geocoder, the search leans on the place, and the project form's subject is passed", () => {
     expect(picker).toContain("void centreFor(city, district).then((centre) => {");
     expect(picker).not.toContain("placeCentreFor");
-    expect(picker).toContain("suggestPlaces(queryFor(q, c), session.current, ctl.signal, near ? [near[1], near[0]] : null)");
+    // With no place picked the search leans on Riyadh (the app's `near?.lng ?? MapsConfig.defaultLng`), never on nothing.
+    expect(picker).toContain("const lean = nearOf(c, d) ?? DEFAULT_CENTRE;");
+    expect(picker).toContain("suggestPlaces(queryFor(q, c), session.current, ctl.signal, [lean[1], lean[0]])");
+    expect(PICKER).toContain("'proximity': '${near?.lng ?? MapsConfig.defaultLng},${near?.lat ?? MapsConfig.defaultLat}',");
     expect(picker).toContain("language: MAP_LANGUAGE,");
     expect(picker).toContain("const fullTitle = fullScreenTitle(subject, city, district);");
     // The dialog comes with the first question: a picker that has asked nothing renders no portal (boardTargets.test.ts renders it).

@@ -777,6 +777,9 @@ export function PropertyForm({
             setLat(null);
             setLng(null);
           }}
+          // This form fills its city and district from a chosen result (below), as the app's property form does
+          // (`showPlaceField`): so a result's pin is judged against the city it is about to fill.
+          fillsPlace
           onChange={(picked) => {
             setLat(picked.lat);
             setLng(picked.lng);
