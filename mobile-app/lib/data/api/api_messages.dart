@@ -82,6 +82,15 @@ const Map<String, String> kApiMessages = <String, String>{
   // The app hides «تعديل» then (ownerMayEdit); only a form opened before the hire and sent after it
   // reaches this.
   'edit_hired': 'لا يمكن تعديل المشروع بعد قبول أحد العروض',
+  // 0511 (the owner, 23 Nov 2026: «a user can't edit a project unless a moderator took it down»): D4 refuses an edit of any
+  // project a moderator has not refused or taken down — open, closed by hand, waiting for its first review. A conflict
+  // reason, so it is in kApiConflictMessages too, word for word (the pages read it by reason through writeFailureText). The
+  // app hides «تعديل» then (ownerMayEdit); only a form opened before the project was approved, an old build, or a stale
+  // page reaches this, and the page reads the project again.
+  'edit_locked': 'لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره',
+  // The replacement budget (0511 request_replace): four an hour and twelve a day per customer — a 429 by its own name. The page
+  // waits, and never reads again on a 429.
+  'replace_limit': 'أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل',
   // A staged bid's milestones (H5-1a, 0303): one milestone twice, or more than twelve.
   'duplicate_stage': 'تكررت إحدى مراحل العرض — راجع المراحل ثم أرسل مرة أخرى',
   'too_many_stages': 'يمكن تقسيم العرض إلى 12 مرحلة كحد أقصى',
@@ -262,6 +271,8 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'not_cancellable': 'لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن',
   'request_hired': 'لا يمكن حذف مشروع قيد التنفيذ. ألغِ المشروع أولًا، ثم احذفه.',
   'request_cancelled': 'أُلغي هذا المشروع، ولا يمكن إعادة فتحه. يمكنك نشر مشروع جديد.',
+  // 0511: D4's refusal of an edit nobody may make, a conflict reason, word for word as kApiMessages.
+  'edit_locked': 'لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره',
   // A message into a conversation that closed when its advert closed (0448, J5 `409 conflict {reason: 'advert_closed'}`; the
   // owner's approved chats plan, 13 Nov 2026): only the two who agreed on the advert keep writing. The room says it in its own
   // words, by the advert's kind, and keeps what was typed; this is the line for anywhere else the refusal is said. The site's

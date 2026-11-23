@@ -71,6 +71,9 @@ class _Server {
   String? next;
   /// The list refuses any cursor (400 bad_cursor), as one minted before its shape changed is.
   bool refuseCursor = false;
+  /// A project its customer REPLACED (0511): its read answers 404 naming [replacedBy] (or none, when that is null).
+  String? replacedOld;
+  String? replacedBy;
   RequestsOwnerApi api({Object? sitePhotos}) {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: MemoryTokenStore(_live()),
@@ -87,6 +90,11 @@ class _Server {
             _row(id: 'p1', sitePhotos: sitePhotos), _row(id: 'o1', status: 'open'), _row(id: 'r1', status: 'rejected', reviewNote: 'التفاصيل غير كافية'),
             _row(id: 'c1', status: 'completed'),
           ]}), 200, headers: _json);
+        }
+        if (replacedOld != null && p.endsWith('/me/requests/$replacedOld')) {
+          return http.Response(jsonEncode(<String, dynamic>{
+            'error': <String, dynamic>{'code': 'not_found', if (replacedBy != null) 'replacedBy': replacedBy},
+          }), 404, headers: _json);
         }
         if (p.endsWith('/me/requests/$_id')) return http.Response(jsonEncode(_detail()), 200, headers: _json);
         return http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'not_found', 'field': 'id'}}), 404, headers: _json);
@@ -146,6 +154,25 @@ void main() {
         <Object?>[591, 24.7136, 46.6753, 'https://maps.app.goo.gl/x1', 'bathroom', 'supplyAndInstall', <String, dynamic>{'bathroomCount': 2, 'replumb': true}]);
     expect(PickedPhoto.paired(whole.images, whole.siteUploadIds).map((PickedPhoto p) => p.uploadId), <String?>[_u1, _u2]);
     expect(await _Server().api().fetchMineDetail(phone: _customer, id: '01a0c1d2-0000-7000-8000-0000000000ff'), isNull);
+  });
+
+  test('APP-NT-OLD-ID (0511, LOW-7): a project its customer REPLACED answers 404 naming its replacement, and the owner\'s read opens that one '
+      'instead — once; a plain 404 stays null, and a replacement that names itself is not followed', () async {
+    const String old = '01a0c1d2-0000-7000-8000-00000000aa77';
+    final _Server s = _Server()
+      ..replacedOld = old
+      ..replacedBy = _id;
+    final AskedService? opened = await s.api().fetchMineDetail(phone: _customer, id: old);
+    expect(opened?.apiId, _id, reason: 'the old address did not open the replacement');
+    expect(s.requests.where((http.Request r) => r.url.path.contains('/me/requests/')).map((http.Request r) => r.url.path.split('/').last),
+        <String>[old, _id], reason: 'one read of the old address, one of the new');
+    final _Server plain = _Server()..replacedOld = old;
+    expect(await plain.api().fetchMineDetail(phone: _customer, id: old), isNull, reason: 'a 404 that names nobody is not found');
+    final _Server loop = _Server()
+      ..replacedOld = old
+      ..replacedBy = old;
+    expect(await loop.api().fetchMineDetail(phone: _customer, id: old), isNull);
+    expect(loop.requests.where((http.Request r) => r.url.path.contains('/me/requests/')), hasLength(1), reason: 'followed itself');
   });
 
   test('«ملغي» (0390): D9 and D10 say a project its customer cancelled by its cancelledAt — closed, its chip «ملغي»; one merely '

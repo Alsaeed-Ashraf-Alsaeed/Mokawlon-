@@ -115,12 +115,18 @@ class AskedServiceStatusBadge extends StatelessWidget {
 bool ownerMayToggleOpen(AskedService s) =>
     !(s.isInProgress || s.isCompleted || s.isCancelled || s.status.awaitingReview);
 
-/// Whether the owner may edit [s] (E-a; the owner, 19 Nov 2026, first-hand: «E-a»): not once an offer is accepted. In
-/// progress, completed and cancelled are past it — the contractor was hired on the project as it then stood, and D4
-/// refuses the edit as `edit_hired`. Open, closed by hand, and waiting for review or refused (an edit sends a refused one
-/// back, 0486) are edited as before. Every door to the edit form asks this: «تعديل» on the project page's top bar and
-/// its «أضف صورًا» card, «تعديل» on «مشاريعي»'s card, and «تعديل» under the board's card.
-bool ownerMayEdit(AskedService s) => !(s.isInProgress || s.isCompleted || s.isCancelled);
+/// The edit's one name (0511): on the project page's top bar, on «مشاريعي»'s card and under a taken-down one.
+const String kEditAndResendLabel = 'عدّل وأعد الإرسال';
+
+/// Whether the owner may edit [s]: only a project a moderator REFUSED or TOOK DOWN, and never one that is hired (0511; the owner,
+/// 23 Nov 2026, first-hand: «a user can't edit a project unless a moderator took it down»). The edit makes a NEW project and deletes
+/// the old one (`request_replace`), so the project page's top bar, «مشاريعي»'s card and the board's own card draw «تعديل» as
+/// «عدّل وأعد الإرسال» here and nowhere else: not when it is open, closed by hand, or waiting for its first review (nothing is edited
+/// after it is sent), and not once an offer is accepted (E-a, the owner, 19 Nov 2026: in progress, completed, cancelled; D4 answers
+/// `edit_hired` first). A refusal's `rejected` covers a first-review refusal and the takedown of an open project; [takenDown] is a
+/// report's takedown that still stands (0384), read-only before and replaceable now (M14).
+bool ownerMayEdit(AskedService s) =>
+    (s.status == AskedServiceStatus.rejected || s.takenDown) && !(s.isInProgress || s.isCompleted || s.isCancelled);
 
 /// Closes [s] (after «إغلاق المشروع؟») or reopens it, and says how it went in a toast. True when the write
 /// landed; false when the owner said «لا» or the write failed. [onWriting] runs once the owner has said «نعم», just

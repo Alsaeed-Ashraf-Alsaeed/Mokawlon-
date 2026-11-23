@@ -37,6 +37,7 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
+import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
@@ -288,7 +289,8 @@ void main() {
     expect(pushes.count, 0);
   });
 
-  testWidgets('«طلباتي»: the hidden project says why on its card, offers no edit, delete or close, and opens nothing; the ordinary one keeps them (the control)', (WidgetTester tester) async {
+  testWidgets('«طلباتي»: the hidden project says why on its card, offers no delete or close, and opens nothing — and ONE action under it, «عدّل وأعد '
+      'الإرسال» (0511, M14: a report\'s takedown is replaced like a refusal); the ordinary one keeps its menu and has no edit (the control)', (WidgetTester tester) async {
     final UsersCubit users = UsersCubit()
       ..currentUserModel = _user()
       ..requestsOwner = _RequestOwner(<Map<String, dynamic>>[
@@ -306,10 +308,12 @@ void main() {
     expect(find.descendant(of: hidden, matching: find.text(_hidden)), findsOneWidget);
     expect(find.text('مفتوح'), findsOneWidget, reason: 'the ordinary project\'s pill alone');
     expect(find.descendant(of: shown, matching: find.text('مفتوح')), findsOneWidget);
-    for (final String key in <String>['myProjectEdit', 'myProjectMenu']) {
-      expect(find.byKey(ValueKey<String>(key)), findsOneWidget, reason: '$key: the ordinary project\'s alone');
-      expect(find.descendant(of: shown, matching: find.byKey(ValueKey<String>(key))), findsOneWidget, reason: key);
-    }
+    expect(find.byKey(const ValueKey<String>('myProjectMenu')), findsOneWidget, reason: 'the ordinary project\'s menu alone: no delete or close on the hidden one');
+    expect(find.descendant(of: shown, matching: find.byKey(const ValueKey<String>('myProjectMenu'))), findsOneWidget);
+    // The one edit there is: under the hidden card (the card itself takes no pointer), by its one name; none on the open one.
+    expect(find.byKey(const ValueKey<String>('myProjectEdit')), findsOneWidget);
+    expect(find.descendant(of: shown, matching: find.byKey(const ValueKey<String>('myProjectEdit'))), findsNothing);
+    expect(find.text(kEditAndResendLabel), findsOneWidget);
     expect(find.byType(SaveRequestButton), findsNothing, reason: 'nobody saves their own project');
     await tester.tap(hidden, warnIfMissed: false);
     for (int i = 0; i < 6; i++) {

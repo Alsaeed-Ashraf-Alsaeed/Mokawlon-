@@ -53,13 +53,12 @@ import 'package:real_state/ui/widgets/project_card.dart'
 /// The project page's ground: the cards sit white on it (design F).
 const Color kProjectPageGround = Color(0xFFF6F7F6);
 
-/// What the project page says once its owner's edit is saved: «أُعيد إرسال طلبك للمراجعة» for a project a moderator refused
-/// (the save sends it back to the moderators' queue, 0486; the owner, 22 Nov 2026, item 7, whose form half is a27b4b633), and
-/// «تم تعديل الطلب» for every other edit. [before] is the project's state when the form opened.
-String editSavedLine(AskedServiceStatus before) =>
-    before == AskedServiceStatus.rejected ? kEditResubmittedLine : 'تم تعديل الطلب';
+/// What the page says once its owner's edit is saved: «أُعيد إرسال طلبك للمراجعة», always (0511: the only edit is a refused or
+/// taken-down project's, which makes a NEW project and sends it to the moderators; the owner, 22 Nov 2026, item 7, whose form half
+/// is a27b4b633). [before] is the project's state when the form opened, kept for the callers that name it.
+String editSavedLine(AskedServiceStatus before) => kEditResubmittedLine;
 
-/// The toast after a refused project's edit is saved: it went back for review.
+/// The toast after a refused or taken-down project's edit is saved: its replacement went to the moderators as new.
 const String kEditResubmittedLine = 'أُعيد إرسال طلبك للمراجعة';
 
 /// One published service request.
@@ -324,7 +323,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                     icon: Icons.lightbulb_outline,
                     hint: 'أعمال منفذة اختارها العميل كمرجع لما يريده',
                   ),
-                  _addPhotosPrompt(),
                   // Not to the publisher (the owner, 16 Nov 2026, first-hand: «remove the card with open in maps … and
                   // remove the ready for deciding»): their offers hang off the card above. A contractor keeps the
                   // readiness («2-yes»).
@@ -376,10 +374,11 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
             // job gets kept for tomorrow's quoting session.
             if (!ownHeld && !(_isOwner || _mineOnServer)) SaveRequestButton(askedService: widget.askedService, size: 21.r),
-            // E-a: no edit once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
+            // 0511: «عدّل وأعد الإرسال» on a project a moderator refused or took down, and nowhere else; D4 refuses any other
+            // `edit_locked`. Not once an offer is accepted either (E-a: `edit_hired`).
             if (_isOwner && ownerMayEdit(widget.askedService))
               IconButton(
-                tooltip: 'تعديل',
+                tooltip: 'عدّل وأعد الإرسال',
                 onPressed: _openEditSheet,
                 icon: Icon(Icons.edit, size: 20.r, color: AppTheme.textPrimary),
               ),
@@ -847,84 +846,6 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
     );
   }
 
-  /// Shown to the owner of a request that carries no photos.
-  ///
-  /// This is where the feature closes its own loop. A customer has no way to
-  /// know why their offers keep arriving as "السعر بعد المعاينة" — from their
-  /// side the app simply produced offers with no prices on them — and the
-  /// answer is on this screen, one tap away. It is a suggestion on a card, not
-  /// a blocking requirement: a request without photos is still a valid request,
-  /// and a customer who is not at the site cannot act on it right now.
-  ///
-  /// Never shown to a contractor, and never on a request that already has
-  /// photos. Nor once an offer is accepted (E-a, [ownerMayEdit]): adding a
-  /// photograph is an edit, which D4 refuses then.
-  Widget _addPhotosPrompt() {
-    if (!_isOwner || widget.askedService.hasImages || !ownerMayEdit(widget.askedService)) {
-      return const SizedBox.shrink();
-    }
-
-    return Container(
-      margin: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 0),
-      padding: EdgeInsets.all(14.r),
-      decoration: BoxDecoration(
-        color: AppTheme.tint.withValues(alpha: 0.45),
-        borderRadius: BorderRadius.circular(16.r),
-        border: Border.all(color: AppTheme.accent.withValues(alpha: 0.35)),
-      ),
-      child: Row(
-        children: [
-          TextButton(
-            onPressed: _openEditSheet,
-            style: TextButton.styleFrom(
-              backgroundColor: Colors.white,
-              foregroundColor: AppTheme.accent,
-              padding: EdgeInsets.symmetric(horizontal: 14.w),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(10.r),
-              ),
-            ),
-            child: Text(
-              'أضف صورًا',
-              style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold),
-            ),
-          ),
-          SizedBox(width: 10.w),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.end,
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Text(
-                  'أضف صور الموقع',
-                  textAlign: TextAlign.right,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    fontSize: 13.r,
-                    fontWeight: FontWeight.bold,
-                    color: MyStyles.c2,
-                  ),
-                ),
-                SizedBox(height: 3.h),
-                Text(
-                  'المقاول الذي يرى الموقع يعطيك سعرًا، والذي لا يراه يكتب '
-                  '«السعر بعد المعاينة».',
-                  textAlign: TextAlign.right,
-                  textDirection: TextDirection.rtl,
-                  style: TextStyle(
-                    fontSize: 11.r,
-                    color: Colors.black87,
-                    height: 1.5,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
   /// The catalogue's answers, grouped exactly as the form asked them.
   ///
   /// Rendered from the schema, never by iterating the stored map: a key written
@@ -1052,7 +973,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
 
   // ------------------------------------------------------------------- owner
 
-  /// Reopens the request in the form that published it.
+  /// Reopens a project a moderator refused or took down in the form that published it (0511): the save makes a NEW project and
+  /// deletes this one, and the page opens the new project.
   ///
   /// This used to be a bottom sheet that could rewrite two fields — the
   /// description and the site photos — and its own doc comment explained why it
@@ -1075,10 +997,22 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
       existing: widget.askedService,
     );
     if (!saved || !mounted) return;
-    // The form has already written and the cubit has already replaced the
-    // shared model; this is only to repaint the page under it.
-    setState(() {});
+    // The old project is deleted and its replacement is a new row with a new address (0511): the page opens THAT one, in this
+    // page's place, so the back button leads to the list and not to a project that answers «not found».
+    final AskedService? made = usersCubit.lastReplacement;
     showDoneToast(said, context);
+    if (made == null) {
+      Navigator.of(context).maybePop();
+      return;
+    }
+    await Navigator.of(context).pushReplacement(
+      MaterialPageRoute<void>(
+        builder: (BuildContext ctx) => BlocProvider<UsersCubit>.value(
+          value: usersCubit,
+          child: FullAskedServcePoge(askedService: made),
+        ),
+      ),
+    );
   }
 
   Future<void> _confirmDelete() async {

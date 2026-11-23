@@ -9,7 +9,9 @@ import 'package:real_state/ui/pages/request_form_page.dart' show offersBeforeEdi
 
 void main() {
   test('one, two, three to ten, eleven and up', () {
-    const String rest = 'على هذا الطلب، وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';
+    // 0511: the save of a refused project makes a NEW one and deletes this one, so the offers end (the old line promised a quiet edit).
+    const String rest = 'على هذا الطلب. إعادة الإرسال تُنشئ مشروعًا جديدًا للمراجعة وتحذف هذا المشروع، فتنتهي العروض عليه ويُبلَّغ أصحابها، '
+        'ولهم أن يقدّموا عروضهم على المشروع الجديد بعد نشره. هل تريد المتابعة؟';
     expect(offersBeforeEditLine(1), 'وصلك عرض $rest');
     expect(offersBeforeEditLine(2), 'وصلك عرضان $rest');
     expect(offersBeforeEditLine(5), 'وصلك 5 عروض $rest');

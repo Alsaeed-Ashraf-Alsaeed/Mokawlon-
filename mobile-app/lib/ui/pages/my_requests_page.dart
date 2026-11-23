@@ -376,6 +376,10 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
                             askedService: requests[idx],
                             usersCubit: _usersCubit,
                             isMine: requests[idx].customerPhone == myPhone,
+                            onStale: readAgain,
+                            say: (String text) {
+                              if (mounted) showDoneToast(text, context);
+                            },
                           ),
                         );
                       },
@@ -650,11 +654,19 @@ class _RequestCard extends StatefulWidget {
     required this.askedService,
     required this.usersCubit,
     required this.isMine,
+    required this.onStale,
+    required this.say,
   });
 
   final AskedService askedService;
   final UsersCubit usersCubit;
   final bool isMine;
+
+  /// The list reads again: the project under this card is not what the card drew (0511: replaced, put back, hired).
+  final Future<void> Function() onStale;
+
+  /// A word said once the card is gone (a replaced project's card leaves the list): the PAGE's toast, which outlives it.
+  final void Function(String text) say;
 
   @override
   State<_RequestCard> createState() => _RequestCardState();
@@ -681,12 +693,25 @@ class _RequestCardState extends State<_RequestCard> {
 
   @override
   Widget build(BuildContext context) {
-    // TAKEDOWN READ-ONLY: the card as drawn, its pill saying why; no review notice, no actions, and no tap.
+    // TAKEDOWN READ-ONLY: the card as drawn, its pill saying why; no review notice, no menu, and no tap — and ONE action under
+    // it (0511, M14): «عدّل وأعد الإرسال», which makes a new project from it, as for a refused one. A hired one has none.
     if (askedService.takenDown) {
-      return ReadOnlyRow(
+      final Widget card = ReadOnlyRow(
         child: widget.isMine
             ? MyProjectCard(askedService: askedService, onTap: () {}, takenDown: true)
             : ProjectCard(askedService: askedService, onTap: () {}),
+      );
+      if (!widget.isMine || !ownerMayEdit(askedService)) return card;
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          card,
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: _editButton(),
+          ),
+        ],
       );
     }
     if (!widget.isMine) return ProjectCard(askedService: askedService, onTap: _open);
@@ -733,36 +758,36 @@ class _RequestCardState extends State<_RequestCard> {
     return const <Widget>[];
   }
 
+  /// «عدّل وأعد الإرسال» (0511): the one edit, drawn only where [ownerMayEdit] says a moderator refused or took the project down
+  /// and it is not hired. The save makes a NEW pending project and deletes this one.
+  Widget _editButton() => TextButton.icon(
+        key: const ValueKey<String>('myProjectEdit'),
+        onPressed: _busy ? null : _edit,
+        style: TextButton.styleFrom(
+          foregroundColor: AppTheme.accent,
+          padding: EdgeInsets.symmetric(horizontal: 10.w),
+        ),
+        icon: Icon(Icons.edit_outlined, size: 15.r),
+        label: Text(
+          kEditAndResendLabel,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
+        ),
+      );
+
   /// The end of the card's bottom row, as «عقاراتي»'s: «تعديل» in sight, the rest under «إجراءات» — closing or
   /// reopening ([ownerMayToggleOpen] says when) and «حذف»; while the work is under way, «إلغاء المشروع» in its place (the
   /// owner, 22 Nov 2026, «3-fix it»: the menu offered only «حذف», which the server refuses for a hired project, `request_hired`,
-  /// «ألغِ المشروع أولًا»). «تعديل» only while [ownerMayEdit] (E-a): not once an offer is accepted. It says «وإعادة الإرسال» on
-  /// a refused project alone, the one an edit sends back to the moderators (0486); a project still waiting for review stays
-  /// where it is in their queue, edited (the owner, 22 Nov 2026, «8-fix it»).
+  /// «ألغِ المشروع أولًا»). «عدّل وأعد الإرسال» only while [ownerMayEdit]: a project a moderator refused or took down, not
+  /// hired (0511; the owner, 23 Nov 2026). Nobody edits a project waiting for its first review, or one on a board.
   Widget _actions() {
     final bool toggles = ownerMayToggleOpen(askedService);
     final bool underWay = askedService.isInProgress;
     return Row(
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
-        if (ownerMayEdit(askedService))
-          Flexible(
-            child: TextButton.icon(
-              key: const ValueKey<String>('myProjectEdit'),
-              onPressed: _busy ? null : _edit,
-              style: TextButton.styleFrom(
-                foregroundColor: AppTheme.accent,
-                padding: EdgeInsets.symmetric(horizontal: 10.w),
-              ),
-              icon: Icon(Icons.edit_outlined, size: 15.r),
-              label: Text(
-                askedService.status == AskedServiceStatus.rejected ? 'تعديل وإعادة الإرسال' : 'تعديل',
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
-              ),
-            ),
-          ),
+        if (ownerMayEdit(askedService)) Flexible(child: _editButton()),
         if (_busy)
           Padding(
             key: const ValueKey<String>('myProjectBusy'),
@@ -844,10 +869,17 @@ class _RequestCardState extends State<_RequestCard> {
       showAlertToast('تعذّر فتح المشروع، حاول مرة أخرى', context);
       return;
     }
-    // Said once the form has saved, as the project page says it ([editSavedLine]): «أُعيد إرسال طلبك للمراجعة» for a refused
-    // project, which the save sends back to the moderators (0486), else «تم تعديل الطلب» (the owner, 23 Nov 2026, through the
-    // coordinator: «yes», after item 7). Chosen from the project as the form opens: the page's read again after the form
-    // closes can show it already waiting for review.
+    // THE CARD IS STALE, not the owner wrong (0511): the project was put back on the board by a moderator, or replaced already
+    // (its read then answers its replacement), or hired since the card was drawn. Nobody edits it: say why, and read the list again.
+    if (whole.apiId != askedService.apiId || !ownerMayEdit(whole)) {
+      final bool hired = whole.isInProgress || whole.isCompleted || whole.isCancelled;
+      showAlertToast(writeFailureText(hired ? 'edit_hired' : 'edit_locked', otherwise: 'تعذر تعديل الطلب، حاول مرة أخرى'), context);
+      await widget.onStale();
+      return;
+    }
+    // Said once the form has saved, as the project page says it ([editSavedLine]): «أُعيد إرسال طلبك للمراجعة» (0511: the save
+    // made a NEW project and sent it to the moderators). The old card leaves the list when the cubit swaps in the new one, so
+    // this card's own context is gone by then: the toast is the page's ([_RequestCard.say]), which outlives it.
     final String said = editSavedLine(whole.status);
     final bool? saved = await Navigator.of(context).push<bool>(
       MaterialPageRoute<bool>(
@@ -861,7 +893,7 @@ class _RequestCardState extends State<_RequestCard> {
         ),
       ),
     );
-    if (saved == true && mounted) showDoneToast(said, context);
+    if (saved == true) widget.say(said);
   }
 
   Future<void> _delete() async {

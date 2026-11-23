@@ -41,6 +41,8 @@ const List<String> _wireCodes = <String>[
   'close_by_both',
   // E-a (owner 19 Nov): D4's refusal of an edit once the project is hired.
   'edit_hired',
+  // 0511 (owner 23 Nov): D4's refusal of an edit nobody may make (a conflict reason, in both tables), and the replacement's 429.
+  'edit_locked', 'replace_limit',
   'unsupported_type', 'upload_too_large', 'store_unavailable',
   // H4i (0302): an edit keeping a migrated photograph. Conflict reasons, and in BOTH tables.
   'photo_gone', 'photo_has_upload',
@@ -226,6 +228,18 @@ void main() {
     for (final String reason in <String>['not_cancellable', 'request_hired', 'request_cancelled']) {
       expect(kApiMessages[reason], kApiConflictMessages[reason], reason: reason);
     }
+  });
+
+  test("0511: D4's two new refusals say what the owner decided, in both tables for the 409 and in the main table for the 429 "
+      "(the draft sentences, word for word with the site's)", () {
+    const String locked = 'لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره';
+    expect(kApiMessages['edit_locked'], locked);
+    expect(kApiConflictMessages['edit_locked'], locked, reason: 'a conflict reason: apiMessage reads kApiConflictMessages for a 409');
+    expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'edit_locked'})), locked);
+    expect(writeFailureText('edit_locked', otherwise: 'تعذر تعديل الطلب، حاول مرة أخرى'), locked);
+    expect(kApiMessages['replace_limit'], 'أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل');
+    expect(apiMessage(const ApiException(429, 'replace_limit')), 'أعدت إرسال المشروع مرات كثيرة. حاول مرة أخرى بعد قليل');
+    expect(kApiMessages['edit_locked'], isNot(kApiMessages['edit_hired']), reason: 'two refusals, two sentences: a hired project keeps its own');
   });
 
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {

@@ -16,9 +16,11 @@ abstract class RequestsWrites {
   /// which the cubit keeps as `AskedService.apiId`.
   Future<String> publish(AskedService request);
 
-  /// The customer's own edit. It KEEPS its status (D4 — contractors have
-  /// applied, and pulling it off the board would strand them).
-  Future<void> updateContent(AskedService request);
+  /// «عدّل وأعد الإرسال» (D4, 0511): the customer's edit of a project a moderator refused or took down makes a NEW pending
+  /// project and deletes the old one, in one transaction. Answers the NEW project's API address (its uuid): the old one is
+  /// gone, and every page that held it opens the new one. Any other project is refused `edit_locked` — nobody edits one
+  /// that is on a board or waiting for review.
+  Future<String> updateContent(AskedService request);
 
   /// Closes an open project or reopens a closed one (D5, H4h-3) — nothing
   /// else: the API refuses any other state as `not_toggleable`.
@@ -77,14 +79,19 @@ class RequestsWritesApi implements RequestsWrites {
   }
 
   @override
-  Future<void> updateContent(AskedService request) async {
+  Future<String> updateContent(AskedService request) async {
     // A project with no API address would PATCH `/requests/` — a route that
     // does not exist — and read as a server fault. Said as what it is: the
     // API does not know the project.
     if (request.apiId.isEmpty) throw const ApiException(0, 'not_found');
     final Map<String, dynamic> body =
         requestDraftToApi(request, await _places.catalogue(), await _trades.catalogue(), edit: true);
-    await _client.sendJson('PATCH', '/requests/${Uri.encodeComponent(request.apiId)}', body, auth: true);
+    final Map<String, dynamic> json =
+        await _client.sendJson('PATCH', '/requests/${Uri.encodeComponent(request.apiId)}', body, auth: true);
+    // The answer is `{ id, status: 'pending' }` of the NEW project (0511), the same id again for a repeat of the call.
+    final Object? id = json['id'];
+    if (id is! String || id.isEmpty) throw const ApiException(0, 'invalid');
+    return id;
   }
 
   /// D5: `POST /requests/:id/status`, open or closed.

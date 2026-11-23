@@ -39,6 +39,9 @@ const List<String> kProjectRejectReasons = <String>[
   'محتوى مخالف أو غير مرتبط بأعمال المقاولات',
 ];
 
+/// The moderators' card of a project that replaces a refused one (0511, M9; the site's queue says it word for word).
+const String kResentAfterRefusalLine = 'أُعيد إرساله بعد رفض سابق';
+
 /// «مراجعة المشاريع»: the projects waiting, oldest first (D20), each published
 /// or refused with a reason the customer reads (D21), whose door tells the
 /// customer — and, the first time, the contractors it fits — in the same
@@ -364,11 +367,16 @@ class _RequestQueueApiPageState extends State<RequestQueueApiPage> with ReadsAga
                 child: AppChip(label: 'عاجل', icon: Icons.bolt, color: Color(0xFFC62828), background: Color(0x14C62828)),
               ),
             ),
-          if (project.reviewNote.trim().isNotEmpty)
+          if (project.previousRefusal != null || project.reviewNote.trim().isNotEmpty)
             Padding(
               padding: EdgeInsets.only(top: 6.h),
               child: Text(
-                'سبب الرفض السابق: ${project.reviewNote}',
+                // A replacement says it answers a refusal (0511); a project refused in place keeps its own note's line.
+                project.previousRefusal != null
+                    ? (project.previousRefusal!.trim().isEmpty
+                        ? kResentAfterRefusalLine
+                        : '$kResentAfterRefusalLine: ${project.previousRefusal!.trim()}')
+                    : 'سبب الرفض السابق: ${project.reviewNote}',
                 textAlign: TextAlign.right,
                 style: TextStyle(fontSize: 11.r, color: const Color(0xFF7A1F1A)),
               ),

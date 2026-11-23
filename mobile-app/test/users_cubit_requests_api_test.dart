@@ -48,10 +48,13 @@ class _ApiWrites implements RequestsWrites {
     published.add(request);
     return _id;
   }
+  /// The NEW project's address D4 answers (0511).
+  String replacedBy = 'new-id';
   @override
-  Future<void> updateContent(AskedService request) async {
+  Future<String> updateContent(AskedService request) async {
     if (refuse != null) throw refuse!;
     updated.add(request);
+    return replacedBy;
   }
   /// The lifecycle actions (H4h-3), as `apiId|what`.
   final List<String> actions = <String>[];
@@ -230,29 +233,44 @@ void main() {
     expect(c.lastRequestFailure, 'plan_unpaid');
   });
 
-  test('THE SECOND EDIT DOOR (rev, H4g B1): on the API the feed\'s «تعديل التفاصيل» saves the WHOLE project through the seam — details changed, uploads kept', () async {
-    final _ApiWrites api = _ApiWrites();
-    final AskedService whole = _one(apiId: _id, date: 'D2', siteUploadIds: const <String?>[_u1]);
-    final UsersCubit c = _cubit(writes: api, owner: _Owner(detail: whole));
-    c.myAskedServices.add(_one(apiId: _id, date: 'D2'));
-    expect(await c.editAskedSeriveDetails('D2', 'تجديد ثلاث دورات مياه مع تغيير السباكة والسيراميك'), isTrue);
-    final AskedService saved = api.updated.single;
-    expect(<Object?>[saved.apiId, saved.serviceDetails, saved.siteUploadIds],
-        <Object?>[_id, 'تجديد ثلاث دورات مياه مع تغيير السباكة والسيراميك', <String?>[_u1]]);
-    expect(c.myAskedServices.single.serviceDetails, 'تجديد ثلاث دورات مياه مع تغيير السباكة والسيراميك');
+  test('«عدّل وأعد الإرسال» (0511): the form\'s save goes through the seam and answers the NEW project\'s address — the old entry leaves both '
+      'lists, the new project (read whole by that address, pending) takes its place, and the cubit hands it to the page that saved', () async {
+    const String fresh = '01a0c1d2-0000-7000-8000-00000000bb01';
+    final _ApiWrites api = _ApiWrites()..replacedBy = fresh;
+    final AskedService made = _one(apiId: fresh, date: '2026-11-23T12:00:00.000Z');
+    final UsersCubit c = _cubit(writes: api, owner: _Owner(detail: made));
+    final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+    c.myAskedServices.add(old);
+    c.askedServices.add(_one(apiId: _id, date: 'D2', status: 'rejected'));
+    expect(await c.updateAskedServiceFromCubit(old, _Ctx()), isTrue);
+    expect(api.updated, <AskedService>[old], reason: 'sent once, as the form built it');
+    expect(<String>[for (final AskedService r in c.myAskedServices) r.apiId], <String>[fresh], reason: 'the old project left, the new took its place');
+    expect(c.askedServices, isEmpty, reason: 'the old board entry left; a waiting project is on no board');
+    expect(c.lastReplacement?.apiId, fresh);
+    expect(c.lastRequestFailure, isNull);
+  });
 
-    // A feed row with no API address: refused, and nothing sent.
-    final _ApiWrites none = _ApiWrites();
-    final UsersCubit c2 = _cubit(writes: none, owner: _Owner(detail: whole));
-    c2.askedServices.add(_one(date: 'D3'));
-    expect(await c2.editAskedSeriveDetails('D3', 'تفاصيل جديدة كافية للتعديل'), isFalse);
-    expect(<Object?>[c2.lastRequestFailure, none.updated], <Object?>['not_found', <AskedService>[]]);
+  test('a refused replacement moves nothing: the old project stays in the lists, the page is told by reason (a 409 `edit_locked`, a 429 `replace_limit`)', () async {
+    for (final String reason in <String>['edit_locked', 'edit_hired']) {
+      final _ApiWrites api = _ApiWrites(refuse: ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+      final UsersCubit c = _cubit(writes: api, owner: _Owner());
+      final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+      c.myAskedServices.add(old);
+      expect(await c.updateAskedServiceFromCubit(old, _Ctx()), isFalse, reason: reason);
+      expect(<Object?>[c.lastRequestFailure, c.myAskedServices.single.apiId, c.lastReplacement], <Object?>[reason, _id, null], reason: reason);
+    }
+    final UsersCubit limited = _cubit(writes: _ApiWrites(refuse: const ApiException(429, 'replace_limit')), owner: _Owner());
+    final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+    limited.myAskedServices.add(old);
+    expect(await limited.updateAskedServiceFromCubit(old, _Ctx()), isFalse);
+    expect(<Object?>[limited.lastRequestFailure, limited.lastRequestError?.status], <Object?>['replace_limit', 429]);
   });
 
   test('WHOSE FAILURE (R22-P45-3): the API\'s own `unavailable` is named as the API\'s', () async {
     final UsersCubit down = _cubit(writes: _ApiWrites(refuse: const ApiException(503, 'unavailable')), owner: _Owner(detail: _one(apiId: _id, date: 'D2')));
-    down.myAskedServices.add(_one(apiId: _id, date: 'D2'));
-    expect(await down.editAskedSeriveDetails('D2', 'تفاصيل جديدة كافية للتعديل'), isFalse);
+    final AskedService old = _one(apiId: _id, date: 'D2', status: 'rejected');
+    down.myAskedServices.add(old);
+    expect(await down.updateAskedServiceFromCubit(old, _Ctx()), isFalse);
     expect(down.lastRequestFailure, 'unavailable');
   });
 

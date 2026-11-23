@@ -25,6 +25,7 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
+import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/my_project_card.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 
@@ -166,14 +167,16 @@ void main() {
   });
   tearDown(() => isGuestUser = wasGuest);
 
-  testWidgets('INSIDE ITS CARD: the status, «تعديل» and «إجراءات» of each project are within its own card and clear of the '
-      'next one; no «حفظ», and no description', (WidgetTester tester) async {
-    await _pump(tester, <String>['offers', 'none', 'pending']);
+  testWidgets('INSIDE ITS CARD: the status, «عدّل وأعد الإرسال» (a refused project\'s alone, 0511) and «إجراءات» of each project are within its '
+      'own card and clear of the next one; no «حفظ», and no description', (WidgetTester tester) async {
+    await _pump(tester, <String>['offers', 'none', 'rejected']);
     expect(find.byType(MyProjectCard), findsNWidgets(3));
-    final List<String> ids = <String>['offers', 'none', 'pending'];
+    final List<String> ids = <String>['offers', 'none', 'rejected'];
     for (int i = 0; i < ids.length; i++) {
       final Rect card = tester.getRect(_card(ids[i]));
-      for (final String key in <String>['myProjectStatus', 'myProjectEdit', 'myProjectMenu', 'myProjectOffers', 'myProjectViews']) {
+      expect(_in(ids[i], find.byKey(const ValueKey<String>('myProjectEdit'))), ids[i] == 'rejected' ? findsOneWidget : findsNothing,
+          reason: '${ids[i]}: only a refused project is edited');
+      for (final String key in <String>['myProjectStatus', if (ids[i] == 'rejected') 'myProjectEdit', 'myProjectMenu', 'myProjectOffers', 'myProjectViews']) {
         final Finder one = _in(ids[i], find.byKey(ValueKey<String>(key)));
         expect(one, findsOneWidget, reason: '${ids[i]}: $key');
         final Rect r = tester.getRect(one);
@@ -213,20 +216,16 @@ void main() {
     expect(find.textContaining('بانتظار قرارك'), findsOneWidget, reason: 'closed and hired projects have offers too, and wait on nobody');
   });
 
-  testWidgets('«تعديل» says «وإعادة الإرسال» on a refused project alone, the one an edit sends back for review (0486; the owner, '
-      '22 Nov 2026, «8-fix it»), and is not drawn once an offer is accepted (E-a); «إجراءات» offers closing, reopening and «حذف» '
-      'exactly where each can succeed, and «إلغاء المشروع» instead of «حذف» while the work is under way («3-fix it»)',
+  testWidgets('«عدّل وأعد الإرسال» is drawn on a refused project alone (0511; the owner, 23 Nov 2026: «a user can\'t edit a project unless a moderator '
+      'took it down»): not on an open one, one closed by hand or one waiting for review, and not once an offer is accepted (E-a); «إجراءات» '
+      'offers closing, reopening and «حذف» exactly where each can succeed, and «إلغاء المشروع» instead of «حذف» while the work is under way '
+      '(«3-fix it»)',
       (WidgetTester tester) async {
     await _pump(tester, <String>['offers', 'pending', 'rejected', 'hired', 'completed', 'closed', 'cancelled']);
-    expect(_in('rejected', find.text('تعديل وإعادة الإرسال')), findsOneWidget);
-    // A project still waiting for review stays where it is in the queue, edited: «تعديل», as an open one says.
-    expect(_in('pending', find.text('تعديل وإعادة الإرسال')), findsNothing);
-    // E-a (owner 19 Nov): «تعديل» only while no offer is accepted — open, closed by hand (no hire), and waiting for review.
-    for (final String id in <String>['offers', 'closed', 'pending']) {
-      expect(_in(id, find.text('تعديل')), findsOneWidget, reason: id);
-    }
-    // E-a (owner 19 Nov): none once an offer is accepted — in progress, completed or cancelled; D4 refuses it `edit_hired`.
-    for (final String id in <String>['hired', 'completed', 'cancelled']) {
+    expect(_in('rejected', find.text(kEditAndResendLabel)), findsOneWidget);
+    expect(find.text('تعديل'), findsNothing, reason: 'the old name of the edit is gone');
+    // Nobody edits a project that is open, closed by hand, or waiting for its first review; none once an offer is accepted.
+    for (final String id in <String>['offers', 'closed', 'pending', 'hired', 'completed', 'cancelled']) {
       expect(_in(id, find.byKey(const ValueKey<String>('myProjectEdit'))), findsNothing, reason: id);
       expect(_in(id, find.byKey(const ValueKey<String>('myProjectMenu'))), findsOneWidget,
           reason: '$id: CONTROL, the card\'s row is drawn');
@@ -316,39 +315,28 @@ void main() {
     await tester.pumpAndSettle();
   });
 
-  testWidgets('A SAVED EDIT\'S WORD from «مشاريعي», as the project page says it: «أُعيد إرسال طلبك للمراجعة» after a refused '
-      'project\'s edit (it goes back to the moderators, 0486), «تم تعديل الطلب» after any other; nothing when the form closes '
+  testWidgets('A SAVED EDIT\'S WORD from «مشاريعي», as the project page says it: «أُعيد إرسال طلبك للمراجعة» (0511: the save made a NEW project, '
+      'and its card replaces this one, so the word is said on the navigator, not on the card that is gone); nothing when the form closes '
       'unsaved', (WidgetTester tester) async {
-    final _Cubit cubit = await _pump(tester, <String>['offers', 'pending', 'rejected']);
-    for (final (String id, String said, String not) in <(String, String, String)>[
-      ('rejected', kEditResubmittedLine, 'تم تعديل الطلب'),
-      ('pending', 'تم تعديل الطلب', kEditResubmittedLine),
-      ('offers', 'تم تعديل الطلب', kEditResubmittedLine),
-    ]) {
-      await tester.ensureVisible(_in(id, find.byKey(const ValueKey<String>('myProjectEdit'))));
-      await tester.pumpAndSettle();
-      await tester.tap(_in(id, find.byKey(const ValueKey<String>('myProjectEdit'))));
-      for (int i = 0; i < 6; i++) {
-        await tester.pump(const Duration(milliseconds: 100));
-      }
-      final NavigatorState nav = tester.state<NavigatorState>(find.byType(Navigator).first);
-      expect(nav.canPop(), isTrue, reason: '$id: CONTROL, the form opened');
-      // The page's read again may land first, the refused project now waiting for review: the word is the one the form
-      // was opened on.
-      if (id == 'rejected') {
-        cubit.rows.firstWhere((AskedService r) => r.apiId == id).status = AskedServiceStatus.pending;
-      }
-      // The form saved: it closes answering true, as RequestFormPage does once its write lands.
-      nav.pop(true);
-      await tester.pump();
-      await tester.pump(const Duration(milliseconds: 300));
-      expect(find.text(said), findsOneWidget, reason: id);
-      expect(find.text(not), findsNothing, reason: id);
-      await tester.pump(const Duration(seconds: 5));
-      await tester.pumpAndSettle();
+    await _pump(tester, <String>['offers', 'rejected']);
+    await tester.ensureVisible(_in('rejected', find.byKey(const ValueKey<String>('myProjectEdit'))));
+    await tester.pumpAndSettle();
+    await tester.tap(_in('rejected', find.byKey(const ValueKey<String>('myProjectEdit'))));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
     }
+    final NavigatorState nav = tester.state<NavigatorState>(find.byType(Navigator).first);
+    expect(nav.canPop(), isTrue, reason: 'CONTROL, the form opened');
+    // The form saved: it closes answering true, as RequestFormPage does once its write lands.
+    nav.pop(true);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text(kEditResubmittedLine), findsOneWidget);
+    expect(find.text('تم تعديل الطلب'), findsNothing, reason: 'there is no other edit');
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
     // Closed with nothing saved: nothing said.
-    await tester.tap(_in('offers', find.byKey(const ValueKey<String>('myProjectEdit'))));
+    await tester.tap(_in('rejected', find.byKey(const ValueKey<String>('myProjectEdit'))));
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }

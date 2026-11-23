@@ -2251,7 +2251,8 @@ class UsersCubit extends Cubit<UserStates> {
   Future<bool> refreshMyProjectState(AskedService askedService) async {
     if (askedService.apiId.isEmpty) return false;
     final AskedService? now = await mineDetailById(askedService.apiId);
-    if (now == null) return false;
+    // Not its replacement (0511): a project replaced elsewhere answers with the NEW project's read, whose state is not this one's.
+    if (now == null || now.apiId != askedService.apiId) return false;
     // A-a: the chat the close is asked in, taken from every read that names one, the state moved or not (a chat opened since is
     // how the project page learns a close waits there). A read that names none takes nothing away: a hire's chat never moves.
     if (now.hireChatId.isNotEmpty) askedService.hireChatId = now.hireChatId;
@@ -2676,77 +2677,6 @@ class UsersCubit extends Cubit<UserStates> {
     _emitMyAskedServices();
   }
 
-  /// Returns `true` only when the server accepted the edit.
-  ///
-  /// Callers used to fire this and pop the dialog immediately, so the card
-  /// showed the new text whether or not the write landed. There was also no
-  /// try/catch anywhere on the chain, and the `firstWhere` below threw
-  /// `StateError` whenever the edited request was not in the loaded page — an
-  /// unhandled async error nobody ever saw.
-  ///
-  /// [images] follows the same nullable contract as the store call it wraps:
-  /// `null` leaves the stored photos untouched, a list — including an empty one
-  /// — replaces them.
-  Future<bool> editAskedSeriveDetails(
-    askedServiceDate,
-    newDeatils, {
-    List<String>? images,
-  }) async {
-    final UserModel? me = currentUserModel;
-    if (me == null) return false;
-    lastRequestFailure = null;
-    try {
-      // THE API HAS ONE EDIT DOOR, and this dialog is its second front (rev,
-      // H4g B1). D4 replaces the whole project, so the details cannot go
-      // alone: read the project whole — its uploads and the fields no form
-      // shows — change the details and nothing else, and save it through the
-      // same seam the edit form uses. The door tells the applicants (0299).
-      //
-      // The photographs change through the form, which carries their uploads;
-      // an address list cannot become uploads here.
-      if (images != null) throw const ApiException(0, 'photo_not_uploaded');
-      AskedService? loaded;
-      for (final AskedService s in <AskedService>[...myAskedServices, ...askedServices]) {
-        if (s.date == askedServiceDate && s.customerPhone == me.phone) {
-          loaded = s;
-          break;
-        }
-      }
-      final AskedService? whole = loaded == null || loaded.apiId.isEmpty
-          ? null
-          : await _mine.fetchMineDetail(phone: me.phone, id: loaded.apiId);
-      if (whole == null) throw const ApiException(0, 'not_found');
-      whole.serviceDetails = newDeatils;
-      await _requests.updateContent(whole);
-      for (final AskedService s in <AskedService>[
-        ...askedServices,
-        ...myAskedServices,
-      ]) {
-        // Both fields, as every sibling loop in this file compares:
-        // `askedServices` is the global feed, and a date alone is not a key
-        // across customers.
-        if (s.date == askedServiceDate && s.customerPhone == me.phone) {
-          s.serviceDetails = newDeatils;
-          // Reassigned through the same cap the constructor applies, so an
-          // edit cannot put a longer list in front of the UI than a create
-          // could.
-          if (images != null) {
-            s.images = <String>[...images.take(kMaxRequestImages)];
-          }
-        }
-      }
-      _safeEmit(CustomersAskedServices(askedServices, _completedFor(_currentAskedServicesKey),
-          filter: askedServicesFilter));
-      _emitMyAskedServices();
-
-      return true;
-    } catch (e, s) {
-      _logError('editAskedSeriveDetails', e, s);
-      lastRequestFailure = _failureToken(e);
-      return false;
-    }
-  }
-
   /// Files one round of a negotiation, from either side.
   ///
   /// The whole design rests on one rule: **a round never changes `status`.**
@@ -2861,19 +2791,22 @@ class UsersCubit extends Cubit<UserStates> {
     return round;
   }
 
-  /// Saves an edited request in full, brief and all.
+  /// The NEW project the last [updateAskedServiceFromCubit] made, as the server holds it (pending, its own address and date), for the
+  /// page that saved to open; null before any save, and after one whose new project could not be read (the list then drops the
+  /// old project and the next read of «مشاريعي» brings the new one).
+  AskedService? lastReplacement;
+
+  /// «عدّل وأعد الإرسال» (D4, 0511; the owner, 23 Nov 2026): saves an edited project a moderator refused or took down — which MAKES A
+  /// NEW PROJECT and deletes the old one, in one transaction. Nobody edits any other project; the door answers `edit_locked`.
   ///
-  /// [editAskedSeriveDetails] stays for the two callers that only ever move the
-  /// paragraph and the photos; this is the whole-document path the six-step
-  /// form uses, and the reason a customer who chose the wrong city no longer
-  /// has to delete the request and lose its offers.
+  /// The old entry leaves the lists and the new project takes its place (keyed by its own address; the old address answers
+  /// «not found» from now on), so «مشاريعي» shows one card, the new one, waiting for review, and the page that saved opens it
+  /// through [lastReplacement]. The in-memory copies change only after the write lands, as every sibling here does: a card that
+  /// shows the new project whether or not the write succeeded is a card that lies about what the server holds.
   ///
-  /// The in-memory copies are replaced only after the write lands, exactly as
-  /// every sibling in this file does it: a card that shows the new text whether
-  /// or not the write succeeded is a card that lies about what the server holds.
-  ///
-  /// Applicants are told, because they priced against what this just changed:
-  /// by the door (0299).
+  /// Every moderator is told of the new project, and the old project's contractors are told it was deleted, by the door — in
+  /// the one transaction. A stale form meets `edit_locked` or `edit_hired`; the page reads the project again on every 409,
+  /// never on the 429 (`replace_limit`).
   Future<bool> updateAskedServiceFromCubit(
     AskedService edited,
     BuildContext context,
@@ -2883,17 +2816,23 @@ class UsersCubit extends Cubit<UserStates> {
     if (edited.customerPhone != me.phone) return false;
     lastRequestFailure = null;
     lastRequestError = null;
+    lastReplacement = null;
     try {
-      // Through the seam (H4g-2): D4.
-      await _requests.updateContent(edited);
+      // Through the seam (H4g-2): D4, which answers the NEW project's address.
+      final String newId = await _requests.updateContent(edited);
+      // The new project as the server holds it: its own date, its status, its address. Not read = not swapped in; the old one leaves
+      // either way, because it is deleted.
+      final AskedService? made = await mineDetailById(newId);
+      lastReplacement = made;
 
-      for (final List<AskedService> list in <List<AskedService>>[
-        askedServices,
-        myAskedServices,
-      ]) {
+      for (final List<AskedService> list in <List<AskedService>>[askedServices, myAskedServices]) {
         // By the project's address, as every sibling loop here compares (O-4).
-        final int at = list.indexWhere((AskedService s) => s.isSameRequest(edited));
-        if (at >= 0) list[at] = edited;
+        list.removeWhere((AskedService s) => s.isSameRequest(edited));
+      }
+      if (made != null) {
+        myAskedServices.removeWhere((AskedService s) => s.isSameRequest(made));
+        myAskedServices.add(made);
+        myAskedServices.sort((AskedService b, AskedService a) => postedInstant(a.date).compareTo(postedInstant(b.date)));
       }
       _safeEmit(CustomersAskedServices(
           askedServices, _completedFor(_currentAskedServicesKey),

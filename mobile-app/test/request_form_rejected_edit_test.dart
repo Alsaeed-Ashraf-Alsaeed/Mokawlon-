@@ -35,7 +35,7 @@ class _Editor extends UsersCubit {
   }
 }
 
-AskedService _project(AskedServiceStatus status, {String note = ''}) => AskedService(
+AskedService _project(AskedServiceStatus status, {String note = '', bool takenDown = false}) => AskedService(
       customerName: 'سلطان',
       customerImageUrl: '',
       customerPhone: _phone,
@@ -43,6 +43,7 @@ AskedService _project(AskedServiceStatus status, {String note = ''}) => AskedSer
       date: DateTime.now().toString(),
       location: 'الرياض',
       status: status,
+      takenDown: takenDown,
       reviewNote: note,
       services: kProjectTypes['bathroom']!.trades.take(1).toList(),
       projectType: 'bathroom',
@@ -138,7 +139,7 @@ void main() {
   });
 
   for (final AskedServiceStatus status in <AskedServiceStatus>[AskedServiceStatus.open, AskedServiceStatus.pending]) {
-    testWidgets('an edit of a ${status.name} project saves in place: no reason, and «حفظ التعديلات»', (WidgetTester tester) async {
+    testWidgets('(0511: the app opens no form for a ${status.name} project, and the server refuses its save `edit_locked`) a form opened on one still draws no reason and says «حفظ التعديلات»', (WidgetTester tester) async {
       // A note left on a project the moderators later approved is not a refusal any more.
       final _Editor users = await open(tester, _project(status, note: _reason));
       expect(find.byKey(banner), findsNothing);
@@ -151,6 +152,57 @@ void main() {
       expect(users.saved, hasLength(1));
     });
   }
+
+  testWidgets('APP-REQ-SEND-ONCE-NOTE (0511; the owner, 23 Nov 2026: «a user can\'t edit a project unless a moderator took it down»): the LAST step '
+      'says «بعد الإرسال لا يُعدَّل المشروع إلا إذا رفضه المشرف» before the send, and no earlier step does; a refused project\'s says what its save does '
+      'too: a NEW project, and this one deleted', (WidgetTester tester) async {
+    const ValueKey<String> note = ValueKey<String>('request-send-once-note');
+    await open(tester, _project(AskedServiceStatus.rejected, note: _reason));
+    expect(find.byKey(note), findsNothing, reason: 'the first step');
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(note), findsNothing, reason: 'the second step');
+    for (int step = 2; step < 5; step++) {
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(note), findsNothing, reason: 'step ${step + 1}');
+    }
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget);
+    expect(find.byKey(note), findsOneWidget);
+    expect(tester.widget<Text>(find.byKey(note)).data, '${RequestFormRejectedEdit.makesNew} $kSendOnceNote');
+    expect(kSendOnceNote, 'بعد الإرسال لا يُعدَّل المشروع إلا إذا رفضه المشرف');
+  });
+
+  testWidgets('A PROJECT A REPORT TOOK DOWN (0511, M14) opens the same form: it says why in place of a moderator\'s reason, and its save is «إعادة الإرسال '
+      'للمراجعة»', (WidgetTester tester) async {
+    final _Editor users = await open(tester, _project(AskedServiceStatus.open, takenDown: true));
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.takenDown)), findsOneWidget);
+    expect(find.text(RequestFormRejectedEdit.noReason), findsNothing, reason: 'no moderator wrote a reason: the takedown says what it is');
+    await toLastStep(tester);
+    expect(find.text(RequestFormRejectedEdit.resubmit), findsOneWidget);
+    expect(find.text('حفظ التعديلات'), findsNothing);
+    await tester.tap(find.text(RequestFormRejectedEdit.resubmit));
+    await tester.pumpAndSettle();
+    expect(users.saved, hasLength(1));
+  });
+
+  testWidgets('THE PHOTOGRAPHS\' HINT MOVED INTO THE FORM (0511, M15): the step that asks for the site\'s photographs says «أضف صور الموقع الآن», and why — '
+      'the contractor who sees the site gives a price, the one who does not writes «السعر بعد المعاينة» — in the words of the card that used to sit on a '
+      'posted project', (WidgetTester tester) async {
+    await open(tester, _project(AskedServiceStatus.rejected, note: _reason));
+    // The photographs are the last step's («الوصف والصور»): no earlier step carries the hint.
+    for (int step = 1; step < 6; step++) {
+      expect(find.textContaining('أضف صور الموقع الآن'), findsNothing, reason: 'step $step');
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+    }
+    expect(find.textContaining('الخطوة 6 من 6'), findsOneWidget);
+    expect(find.textContaining('أضف صور الموقع الآن'), findsOneWidget, reason: 'the last step carries the photographs\' hint');
+    expect(find.textContaining('المقاول الذي يرى الموقع يعطيك سعرًا'), findsOneWidget);
+    expect(find.textContaining('السعر بعد المعاينة'), findsOneWidget);
+  });
 
   testWidgets('a new project still says «أنشر طلبك», and shows no reason', (WidgetTester tester) async {
     userPhone = _phone;

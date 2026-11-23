@@ -205,8 +205,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
 
   bool get _isEditing => widget.existing != null;
 
-  /// An edit of a project the moderators refused: its save sends it back to them ([RequestFormRejectedEdit]).
-  bool get _resubmits => widget.existing?.status == AskedServiceStatus.rejected;
+  /// An edit of a project the moderators refused or took down (the only edit there is, 0511): its save makes a NEW project and
+  /// sends it to them ([RequestFormRejectedEdit]).
+  bool get _resubmits => widget.existing?.status == AskedServiceStatus.rejected || (widget.existing?.takenDown ?? false);
 
   ProjectTypeSpec? get _typeSpec =>
       _typeKey == null ? null : kProjectTypes[_typeKey];
@@ -1165,7 +1166,21 @@ class _RequestFormPageState extends State<RequestFormPage> {
         color: AppTheme.card,
         border: Border(top: BorderSide(color: AppTheme.border)),
       ),
-      child: Row(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          // 0511: said before the send, so nobody is surprised that a sent project is not edited (M15).
+          if (last) ...<Widget>[
+            Text(
+              _resubmits ? '${RequestFormRejectedEdit.makesNew} $kSendOnceNote' : kSendOnceNote,
+              key: const ValueKey<String>('request-send-once-note'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
+            ),
+            SizedBox(height: 8.h),
+          ],
+          Row(
         children: <Widget>[
           if (_step > 0) ...<Widget>[
             Expanded(
@@ -1195,6 +1210,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
               onTap: last ? _submit : _next,
             ),
           ),
+        ],
+      ),
         ],
       ),
     );
@@ -1404,7 +1421,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final List<ProjectTypeSpec> found = searching ? searchProjectTypes(_typeSearch.text) : const <ProjectTypeSpec>[];
     return _stepBody(<Widget>[
       if (_resubmits) ...<Widget>[
-        _rejectionReason(widget.existing!.reviewNote.trim()),
+        _rejectionReason(widget.existing!.takenDown ? RequestFormRejectedEdit.takenDown : widget.existing!.reviewNote.trim()),
         SizedBox(height: 16.h),
       ],
       _label('ما نوع المشروع؟',
@@ -1738,8 +1755,10 @@ class _RequestFormPageState extends State<RequestFormPage> {
         onTap: () => adjustCursor(_details, setState),
       )),
       SizedBox(height: 20.h),
+      // The hint of the card that used to sit on a posted project (0511): nobody edits a project after sending it, so the photographs
+      // are asked for NOW, and said why — a contractor who sees the site prices it; one who does not writes «السعر بعد المعاينة».
       _label('صور الموقع',
-          'اختياري وحتى $kMaxRequestImages — صورة واحدة توفّر زيارة معاينة'),
+          'اختياري وحتى $kMaxRequestImages — أضف صور الموقع الآن: المقاول الذي يرى الموقع يعطيك سعرًا، والذي لا يراه يكتب «السعر بعد المعاينة»'),
       SizedBox(height: 8.h),
       _framed('sitePhotos', SitePhotoPicker(
         upload: widget.cubit.uploadPublicPhoto,
@@ -1784,18 +1803,19 @@ class _RequestFormPageState extends State<RequestFormPage> {
 /// The edit's warning when offers have arrived, the count in its Arabic form: «وصلك عرض»,
 /// «وصلك عرضان», «وصلك 5 عروض», «وصلك 25 عرضًا» (it said «وصلك 25 عروض»: walk of batch B1).
 String offersBeforeEditLine(int offers) =>
-    'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب، '
-    'وسُعّرت على تفاصيله الحالية. تعديلها قد يجعل تلك الأسعار غير دقيقة. هل تريد المتابعة؟';
+    'وصلك ${arabicCounted(offers, const <String>['عرض', 'عرضان', 'عروض', 'عرضًا'])} على هذا الطلب. '
+    'إعادة الإرسال تُنشئ مشروعًا جديدًا للمراجعة وتحذف هذا المشروع، فتنتهي العروض عليه ويُبلَّغ أصحابها، '
+    'ولهم أن يقدّموا عروضهم على المشروع الجديد بعد نشره. هل تريد المتابعة؟';
 
 /// What the form says when its save is tapped while a photo is still uploading ([SitePhotoPicker.onUploadingChanged]).
 abstract final class RequestFormPageWait {
   static const String text = 'انتظر حتى يكتمل رفع الصور ثم انشر طلبك';
 }
 
-/// The edit of a project a moderator REFUSED (pathwalk F14, 22 Nov 2026; the owner: «fix it»): the form says why at its
-/// top, and its last button says what the save does. Saving that edit sends the project back to the moderators' queue
-/// (`request_resubmit`, 0486; core `editRequest`), so the button is the property form's word for the same act. Any
-/// other edit (open, waiting for review, closed) saves in place and says «حفظ التعديلات».
+/// The edit of a project a moderator REFUSED or TOOK DOWN (pathwalk F14, 22 Nov 2026; the owner: «fix it»; 0511): the form says
+/// why at its top, and its last button says what the save does. Saving that edit makes a NEW project for the moderators' queue
+/// and deletes the old one (`request_replace`; core `editRequest`), so the button is the property form's word for the same act.
+/// There is no other edit: a project that is open, closed by hand or waiting for review is not edited (`edit_locked`).
 abstract final class RequestFormRejectedEdit {
   /// The heading over the moderator's reason, as the moderators' queue and the project plan name it.
   static const String title = 'سبب الرفض';
@@ -1807,6 +1827,16 @@ abstract final class RequestFormRejectedEdit {
   /// carry one).
   static const String noReason = 'رُفض هذا المشروع دون ذكر سبب.';
 
+  /// In place of the reason when a report's takedown hid the project: no moderator wrote one (M14).
+  static const String takenDown = 'أُخفي هذا المشروع بعد مراجعة بلاغ.';
+
   /// The last step's button on this edit.
   static const String resubmit = 'إعادة الإرسال للمراجعة';
+
+  /// What the save does (0511): the old project is deleted and a NEW one goes to the moderators; its offers end.
+  static const String makesNew = 'يُرسل المشروع كمشروع جديد للمراجعة، ويُحذف هذا المشروع.';
 }
+
+/// Said on the last step of the post form, before the send (0511; the owner, 23 Nov 2026, «a user can't edit a project unless a
+/// moderator took it down»; the site's post form says it word for word): nobody edits a project once it is sent.
+const String kSendOnceNote = 'بعد الإرسال لا يُعدَّل المشروع إلا إذا رفضه المشرف';

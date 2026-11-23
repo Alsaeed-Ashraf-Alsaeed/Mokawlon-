@@ -2,15 +2,14 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// E-a (the owner, 19 Nov 2026, first-hand: «E-a»; phone/PLAN-audit-decisions.md §4): a project is not edited once an offer
-// is accepted. In progress, completed and cancelled are past it: D4 refuses the edit `edit_hired`, and every door to the edit
-// form asks [ownerMayEdit] — the project page's «تعديل» and «أضف صورًا» (cancel_project_screens_test.dart), «مشاريعي»'s
-// «تعديل» (my_project_card_test.dart), and «تعديل» under the board's card (here). A form opened before the hire and sent
-// after it is told why, and the board reads again, so the card stops offering it. Each rule with the fixture where the
-// wrong answer exists: a project closed by hand (no hire) beside a cancelled one, and a project of mine under the board's
-// card that is still drawn as mine («إلغاء المشروع») while it offers no «تعديل». A project of mine in progress offers
-// «إلغاء المشروع» under the board's card in place of a «حذف» the server refuses (`request_hired`; the owner, 22 Nov 2026,
-// «3-fix it»), the project page's two steps; once cancelled, «حذف» is back.
+// E-a (the owner, 19 Nov 2026, first-hand: «E-a»; phone/PLAN-audit-decisions.md §4) and 0511 (the owner, 23 Nov 2026, first-hand: «a user
+// can't edit a project unless a moderator took it down»): nobody edits a project but one a moderator refused or took down, and a hired
+// one never — D4 refuses it `edit_hired`, and every door to the edit form asks [ownerMayEdit]: the project page's top bar
+// (cancel_project_screens_test.dart), «مشاريعي»'s card (my_project_card_test.dart), and the board's card (here: none). The board shows
+// open and closed projects, which nobody edits, so its own card offers «حذف» or «إلغاء المشروع» and no «تعديل», and the one-field
+// details dialog that used to sit under it is gone. A project of mine in progress offers «إلغاء المشروع» under the board's card in
+// place of a «حذف» the server refuses (`request_hired`; the owner, 22 Nov 2026, «3-fix it»), the project page's two steps; once
+// cancelled, «حذف» is back.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -84,9 +83,10 @@ class _Writes implements RequestsWrites {
   final List<String> sent = <String>[];
   final List<String> cancelled = <String>[];
   @override
-  Future<void> updateContent(AskedService request) async {
+  Future<String> updateContent(AskedService request) async {
     sent.add(request.apiId);
     if (refuse != null) throw refuse!;
+    return 'new-${request.apiId}';
   }
 
   @override
@@ -113,33 +113,37 @@ class _Quotes implements CustomerQuotes {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-AskedService _project(String status, {String cancelledAt = ''}) => AskedService.fromJson(<String, dynamic>{
+AskedService _project(String status, {String cancelledAt = '', bool takenDown = false}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _open, 'customerPhone': _me, 'date': '2026-11-19T08:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'], 'cancelledAt': cancelledAt,
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'], 'cancelledAt': cancelledAt, 'takenDown': takenDown,
     });
 
 void main() {
-  test('ownerMayEdit: open, closed by hand, waiting and refused may be edited; in progress, completed and cancelled may not',
-      () {
-    expect(ownerMayEdit(_project('open')), isTrue);
-    expect(ownerMayEdit(_project('closed')), isTrue, reason: 'closed by hand: no offer was accepted');
-    expect(ownerMayEdit(_project('pending')), isTrue);
-    expect(ownerMayEdit(_project('rejected')), isTrue, reason: 'an edit sends a refused project back for review (0486)');
+  test('ownerMayEdit (0511): ONLY a project a moderator refused or took down, and never one that is hired — open, closed by hand and waiting '
+      'for its first review are not edited', () {
+    expect(ownerMayEdit(_project('rejected')), isTrue, reason: 'refused (a first-review refusal, or an open project taken down)');
+    expect(ownerMayEdit(_project('open', takenDown: true)), isTrue, reason: 'hidden after a report, still standing (M14)');
+    expect(ownerMayEdit(_project('closed', takenDown: true)), isTrue);
+    expect(ownerMayEdit(_project('open')), isFalse);
+    expect(ownerMayEdit(_project('closed')), isFalse, reason: 'closed by hand: nobody edits it');
+    expect(ownerMayEdit(_project('pending')), isFalse, reason: 'waiting for its first review: locked too (owner question 16)');
+    // Hired is past it even where it was refused or taken down: D4 asks `edit_hired` first.
     expect(ownerMayEdit(_project('inProgress')), isFalse);
-    expect(ownerMayEdit(_project('completed')), isFalse);
+    expect(ownerMayEdit(_project('inProgress', takenDown: true)), isFalse);
+    expect(ownerMayEdit(_project('completed', takenDown: true)), isFalse);
     expect(ownerMayEdit(_project('closed', cancelledAt: '2026-11-09T10:00:00.000Z')), isFalse,
         reason: 'cancelled (0390): `closed` with cancelledAt');
+    expect(ownerMayEdit(_project('closed', cancelledAt: '2026-11-09T10:00:00.000Z', takenDown: true)), isFalse);
   });
 
-  test('THE REFUSAL\'S SENTENCE, word for word, through the table every page words a refusal with', () {
+  test('THE REFUSALS\' SENTENCES, word for word, through the table every page words a refusal with: a hired project keeps its own', () {
     expect(kApiMessages['edit_hired'], _sentence);
     expect(writeFailureText('edit_hired', otherwise: 'تعذر تعديل الطلب، حاول مرة أخرى'), _sentence);
+    expect(writeFailureText('edit_locked', otherwise: 'x'), 'لا يمكن تعديل المشروع. يمكنك تعديله بعد أن يرفضه المشرف أو يوقف نشره');
   });
 
-  testWidgets('THE BOARD\'S CARD: «تعديل» under my open project and none under my project in progress (still mine: «إلغاء '
-      'المشروع»); '
-      'an edit refused `edit_hired` says why and reads the board again, and the card stops offering it',
-      (WidgetTester tester) async {
+  testWidgets('THE BOARD\'S CARD (0511): no «تعديل» under my open project and none under my project in progress (still mine: «حذف» and '
+      '«إلغاء المشروع»); the one-field details dialog is gone', (WidgetTester tester) async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     final bool wasGuest = isGuestUser;
     isGuestUser = false;
@@ -173,30 +177,9 @@ void main() {
     expect(cubit.askedServices, hasLength(2), reason: 'both projects on the board, or this proves nothing');
     expect(find.text('حذف'), findsOneWidget, reason: 'CONTROL: the open one is drawn as mine');
     expect(find.text(kCancelProjectButton), findsOneWidget, reason: 'CONTROL: the one in progress is drawn as mine');
-    expect(find.text('تعديل'), findsOneWidget, reason: 'only the open project offers «تعديل»');
-
-    // An offer is accepted on the open one elsewhere (another phone); this card was drawn before it.
-    writes.refuse = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'edit_hired'});
-    board.rows = <Map<String, dynamic>>[
-      _row(_open, 'inProgress', '2026-11-19T08:00:00.000Z'),
-      _row(_hired, 'inProgress', '2026-11-18T08:00:00.000Z'),
-    ];
-    board.asked.clear();
-    await tester.tap(find.text('تعديل'));
-    await tester.pumpAndSettle();
-    await tester.enterText(find.byType(TextField), 'ترميم واجهة المحل التجاري مع الإنارة الخارجية');
-    await tester.pump();
-    await tester.tap(find.text('نشر'));
-    for (int i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 50));
-    }
-    expect(writes.sent, <String>[_open], reason: 'the edit was sent once, for that project');
-    expect(find.text(_sentence), findsOneWidget, reason: 'the refusal is said in its own words');
-    expect(board.asked, contains('top'), reason: 'the board was not read again after edit_hired');
-    expect(find.text('تعديل'), findsNothing, reason: 'the card still offers «تعديل» on a project now in progress');
-    expect(find.text(kCancelProjectButton), findsNWidgets(2), reason: 'both in progress now');
-    expect(find.text('حذف'), findsNothing);
-    await tester.pump(const Duration(seconds: 5));
+    expect(find.text('تعديل'), findsNothing, reason: 'nobody edits an open project');
+    expect(find.text(kEditAndResendLabel), findsNothing, reason: 'a project on the board is not refused or taken down');
+    expect(writes.sent, isEmpty);
   });
 
   testWidgets('THE BOARD\'S CARD of my project in progress offers «إلغاء المشروع», never «حذف» (the server refuses it, '

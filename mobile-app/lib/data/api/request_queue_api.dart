@@ -66,6 +66,8 @@ class RequestQueueApi {
         requestJsonFromBoard(<String, dynamic>{...a, 'trades': a['tradeIds'], 'publishedAt': a['postedAt']}, names, trades)
           ..['status'] = a['status'] is String ? a['status'] as String : 'pending'
           ..['reviewNote'] = a['reviewNote'] is String ? a['reviewNote'] as String : ''
+          // 0511 (M9): the refusal this project answers, through `replaces`; absent for every other project.
+          ..['previousRefusal'] = a['previous'] is Map ? '${(a['previous'] as Map)['reviewNote'] ?? ''}' : null
           ..['customerName'] = a['customerName'] is String ? a['customerName'] as String : ''
           // The customer's picture (S-C3b, 0432) for the card's own header avatar, which draws the board's stock picture
           // without one: a projects row shows its person once, there, and the name line under the card keeps the tap.

@@ -225,9 +225,9 @@ class _Cubit extends UsersCubit {
   String get phone => currentUserModel?.phone ?? '';
 }
 
-AskedService _project(String status, {String cancelledAt = ''}) => AskedService.fromJson(<String, dynamic>{
+AskedService _project(String status, {String cancelledAt = '', bool takenDown = false}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': status, 'isOpen': false, 'services': <String>['سباكة'], 'cancelledAt': cancelledAt,
+      'status': status, 'isOpen': false, 'services': <String>['سباكة'], 'cancelledAt': cancelledAt, 'takenDown': takenDown,
     });
 
 ServiceApplication _hired() => ServiceApplication.fromJson(<String, dynamic>{
@@ -522,9 +522,9 @@ void main() {
     expect(find.text('ملغي'), findsNothing);
   });
 
-  testWidgets('E-a (owner 19 Nov 2026): NOT ONCE HIRED — the project page offers its owner «تعديل» and «أضف صورًا» only while '
-      'no offer is accepted: open, closed by hand, waiting and refused draw both; in progress, completed and cancelled '
-      'draw neither; «حذف» is drawn on every one but the project under way, which the server refuses to delete (the owner, '
+  testWidgets('APP-EDIT-GATE (0511; E-a, owner 19 Nov 2026): the project page offers its owner «عدّل وأعد الإرسال» ONLY on a project a '
+      'moderator refused or took down, and never one that is hired; it draws no «أضف صورًا» card at all (nobody edits a posted project: the '
+      'hint is in the post form); «حذف» is drawn on every one but the project under way, which the server refuses to delete (the owner, '
       '22 Nov 2026, «4-fix it»)', (WidgetTester tester) async {
     Future<void> open(AskedService project) async {
       tester.view.physicalSize = const Size(400, 2400);
@@ -547,20 +547,24 @@ void main() {
     }
 
     final Map<String, (AskedService, bool)> states = <String, (AskedService, bool)>{
-      'open': (_project('open'), true),
-      'closed by hand': (_project('closed'), true),
-      'waiting for review': (_project('pending'), true),
+      'open': (_project('open'), false),
+      'closed by hand': (_project('closed'), false),
+      'waiting for review': (_project('pending'), false),
       'refused': (_project('rejected'), true),
       'in progress': (_project('inProgress'), false),
       'completed': (_project('completed'), false),
       'cancelled': (_project('closed', cancelledAt: _stamp), false),
+      // A report's takedown that still stands (M14): replaceable like a refusal, unless it is hired.
+      'taken down': (_project('open', takenDown: true), true),
+      'taken down and in progress': (_project('inProgress', takenDown: true), false),
     };
     for (final MapEntry<String, (AskedService, bool)> e in states.entries) {
       final (AskedService project, bool mayEdit) = e.value;
       await open(project);
-      expect(find.byTooltip('تعديل'), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the top bar\'s «تعديل»');
-      expect(find.text('أضف صورًا'), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the «أضف صورًا» card');
-      expect(find.byTooltip('حذف'), e.key == 'in progress' ? findsNothing : findsOneWidget,
+      expect(find.byTooltip(kEditAndResendLabel), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the top bar\'s edit');
+      expect(find.byTooltip('تعديل'), findsNothing, reason: '${e.key}: the old name of the edit is gone');
+      expect(find.text('أضف صورًا'), findsNothing, reason: '${e.key}: the «أضف صورًا» card is gone, its hint is in the post form');
+      expect(find.byTooltip('حذف'), e.key.endsWith('in progress') ? findsNothing : findsOneWidget,
           reason: '${e.key}: the top bar\'s «حذف»');
       expect(find.byTooltip('رجوع'), findsOneWidget, reason: '${e.key}: CONTROL, the top bar is drawn');
     }
@@ -610,20 +614,13 @@ void main() {
     expect(find.text(kCancelProjectButton), findsNothing);
   });
 
-  testWidgets('A SAVED EDIT\'S WORD on the project page: «أُعيد إرسال طلبك للمراجعة» after a refused project\'s edit (it goes '
-      'back to the moderators, 0486; the owner, 22 Nov 2026, item 7), «تم تعديل الطلب» after any other', (WidgetTester tester) async {
+  testWidgets('A SAVED EDIT\'S WORD on the project page: «أُعيد إرسال طلبك للمراجعة», always (0511: the only edit is a refused or taken-down '
+      'project\'s, which makes a NEW project for the moderators; the owner, 22 Nov 2026, item 7)', (WidgetTester tester) async {
     expect(<String>[for (final AskedServiceStatus s in AskedServiceStatus.values) '${s.name} ${editSavedLine(s)}'], <String>[
-      'pending تم تعديل الطلب',
-      'open تم تعديل الطلب',
-      'inProgress تم تعديل الطلب',
-      'completed تم تعديل الطلب',
-      'closed تم تعديل الطلب',
-      'rejected أُعيد إرسال طلبك للمراجعة',
+      for (final AskedServiceStatus s in AskedServiceStatus.values) '${s.name} أُعيد إرسال طلبك للمراجعة',
     ]);
     for (final (String status, String said, String not) in <(String, String, String)>[
       ('rejected', 'أُعيد إرسال طلبك للمراجعة', 'تم تعديل الطلب'),
-      ('pending', 'تم تعديل الطلب', 'أُعيد إرسال طلبك للمراجعة'),
-      ('open', 'تم تعديل الطلب', 'أُعيد إرسال طلبك للمراجعة'),
     ]) {
       final AskedService project = _project(status);
       tester.view.physicalSize = const Size(400, 2400);
@@ -643,7 +640,7 @@ void main() {
         ),
       ));
       await _settle(tester);
-      await tester.tap(find.byTooltip('تعديل'));
+      await tester.tap(find.byTooltip(kEditAndResendLabel));
       await _settle(tester);
       // The form saved: it closes answering true, as RequestFormPage does once its write lands.
       final NavigatorState nav = tester.state<NavigatorState>(find.byType(Navigator).first);

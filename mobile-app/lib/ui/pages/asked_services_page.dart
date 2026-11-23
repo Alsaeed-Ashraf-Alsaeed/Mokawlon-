@@ -17,7 +17,6 @@ import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
-import '../widgets/asked_service_status.dart';
 import '../widgets/applications_section.dart' show cancelProjectFromCard, kCancelProjectButton;
 import '../widgets/reads_again_when_shown.dart';
 import '../../data/posted_since.dart';
@@ -69,7 +68,6 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
 
   List<AskedService> askedServies = [];
   ScrollController scrollController = ScrollController();
-  TextEditingController editServiveController = TextEditingController();
 
   /// True from the moment a page is requested until it resolves.
   ///
@@ -221,7 +219,6 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
   void dispose() {
     scrollController.removeListener(_onScroll);
     scrollController.dispose();
-    editServiveController.dispose();
     super.dispose();
   }
 
@@ -327,8 +324,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     // does (the owner, 22 Nov 2026, «3-fix it»); once cancelled, «حذف» is back.
     final bool underWay = isMine && askedService.isInProgress;
     final bool canDelete = isMine && !underWay;
-    // E-a: not once an offer is accepted (in progress, completed, cancelled); D4 refuses it `edit_hired`.
-    final bool mayEdit = isMine && ownerMayEdit(askedService);
+    // NO «تعديل» HERE (0511; the owner, 23 Nov 2026: «a user can't edit a project unless a moderator took it down»): the board
+    // shows open and closed projects, which nobody edits. A project a moderator refused or took down is on no board; its
+    // «عدّل وأعد الإرسال» is on «مشاريعي»'s card and the project's own page. The one-field dialog that used to sit here is gone.
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -348,7 +346,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
             );
           },
         ),
-        if (mayEdit || canDelete || underWay)
+        if (canDelete || underWay)
           Padding(
             padding: EdgeInsets.only(top: 6.h),
             child: Row(
@@ -366,14 +364,6 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
                     icon: Icons.cancel_outlined,
                     color: Colors.red.shade700,
                     onTap: () => _cancel(askedService),
-                  ),
-                if ((canDelete || underWay) && mayEdit) SizedBox(width: 8.w),
-                if (mayEdit)
-                  _cardAction(
-                    label: 'تعديل',
-                    icon: Icons.edit_outlined,
-                    color: AppTheme.accent,
-                    onTap: () => _editDetails(askedService),
                   ),
                 const Spacer(),
               ],
@@ -491,29 +481,6 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     if (ok && mounted) setState(() {});
   }
 
-  Future<void> _editDetails(AskedService askedService) async {
-    editServiveController.text = askedService.serviceDetails;
-
-    final String? updated = await showDialog<String>(
-      context: context,
-      builder: (ctx) => _EditDetailsDialog(controller: editServiveController),
-    );
-
-    if (updated == null || !mounted) return;
-
-    final bool ok =
-        await usersCubit.editAskedSeriveDetails(askedService.date, updated);
-    if (!mounted) return;
-    if (ok) {
-      showDoneToast('تم تعديل الطلب', context);
-    } else {
-      showAlertToast(writeFailureText(usersCubit.lastRequestFailure, otherwise: 'تعذر تعديل الطلب، حاول مرة أخرى'), context);
-      // E-a: an offer was accepted after this card was drawn. The board is read again, so the card stops offering
-      // «تعديل» (a hired project leaves the board); a dialog is not a page, so closing it read nothing.
-      if (usersCubit.lastRequestFailure == 'edit_hired') await readAgain();
-    }
-  }
-
   /// الكل / المفتوحة / المغلقة selector.
   ///
   /// The filter pipeline (enum, Firestore query, cubit cursor reset) already
@@ -559,89 +526,6 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
           );
         }).toList(),
       ),
-    );
-  }
-}
-
-/// Edit sheet for a project's description.
-///
-/// Stateful so the "نشر" button can be disabled while the field is empty: the
-/// old dialog posted whatever was in the box, so clearing it and pressing نشر
-/// wrote an empty description over a live request.
-class _EditDetailsDialog extends StatefulWidget {
-  const _EditDetailsDialog({required this.controller});
-
-  final TextEditingController controller;
-
-  @override
-  State<_EditDetailsDialog> createState() => _EditDetailsDialogState();
-}
-
-class _EditDetailsDialogState extends State<_EditDetailsDialog> {
-  /// Long enough to be a description, short enough not to be a wall. Matches
-  /// the publish form's own cap.
-  static const int _maxLength = 1000;
-
-  @override
-  Widget build(BuildContext context) {
-    final String text = widget.controller.text.trim();
-    final bool valid = text.length >= 10 && text.length <= _maxLength;
-
-    return AlertDialog(
-      backgroundColor: AppTheme.card,
-      shape: RoundedRectangleBorder(borderRadius: AppTheme.radius),
-      title: Text(
-        'تعديل تفاصيل المشروع',
-        textAlign: TextAlign.center,
-        textDirection: TextDirection.rtl,
-        style: TextStyle(
-          fontSize: 15.r,
-          fontWeight: FontWeight.bold,
-          color: AppTheme.textPrimary,
-        ),
-      ),
-      content: SingleChildScrollView(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              controller: widget.controller,
-              onChanged: (_) => setState(() {}),
-              minLines: 5,
-              maxLines: 9,
-              maxLength: _maxLength,
-              textDirection: TextDirection.rtl,
-              textAlign: TextAlign.right,
-              style: TextStyle(fontSize: 14.r, color: AppTheme.textPrimary),
-              decoration: InputDecoration(
-                counterText: '${text.length}/$_maxLength',
-                border: OutlineInputBorder(
-                  borderRadius: BorderRadius.circular(12.r),
-                ),
-                errorText: text.isEmpty
-                    ? 'التفاصيل مطلوبة'
-                    : text.length < 10
-                        ? 'التفاصيل قصيرة جداً'
-                        : null,
-              ),
-            ),
-          ],
-        ),
-      ),
-      actionsAlignment: MainAxisAlignment.center,
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text('إلغاء',
-              style: TextStyle(fontSize: 14.r, color: AppTheme.textSecondary)),
-        ),
-        ElevatedButton(
-          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
-          onPressed: valid ? () => Navigator.of(context).pop(text) : null,
-          child: Text('نشر',
-              style: TextStyle(fontSize: 14.r, color: Colors.white)),
-        ),
-      ],
     );
   }
 }

@@ -115,6 +115,25 @@ void main() {
         reason: 'a gallery with more addresses than uploads has a photograph nothing uploaded');
   });
 
+  test('«عدّل وأعد الإرسال» (0511): the save answers the NEW project\'s address, not the one it sent; an answer with none is refused, not guessed', () async {
+    const String fresh = '01a0c1d2-0000-7000-8000-00000000aa99';
+    final _Server s = _Server((http.Request req) =>
+        http.Response(jsonEncode(<String, dynamic>{'id': fresh, 'status': 'pending'}), 200, headers: _json));
+    expect(await s.api().updateContent(_draft(apiId: _id)), fresh);
+    expect(s.writes.single.url.path, '/api/v1/requests/$_id', reason: 'the edit is sent to the OLD address');
+    final _Server none = _Server((http.Request req) => http.Response(jsonEncode(<String, dynamic>{'status': 'pending'}), 200, headers: _json));
+    await expectLater(none.api().updateContent(_draft(apiId: _id)), throwsA(isA<ApiException>()));
+    // The two refusals the door gives, by name: nobody edits a locked project, and a fifth replacement in an hour waits.
+    final _Server locked = _Server((http.Request req) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'conflict', 'reason': 'edit_locked'}}), 409, headers: _json));
+    await expectLater(locked.api().updateContent(_draft(apiId: _id)),
+        throwsA(isA<ApiException>().having((ApiException e) => e.reason, 'reason', 'edit_locked')));
+    final _Server limited = _Server((http.Request req) => http.Response(
+        jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'replace_limit'}}), 429, headers: _json));
+    await expectLater(limited.api().updateContent(_draft(apiId: _id)),
+        throwsA(isA<ApiException>().having((ApiException e) => e.code, 'code', 'replace_limit')));
+  });
+
   test('publish: POST /requests as the signed-in customer, the id back; an edit is PATCH /requests/:id, and one with no API address is refused as not_found; a refusal reaches the caller by its code, reason and field', () async {
     final _Server s = _Server((http.Request req) => req.method == 'POST'
         ? http.Response(jsonEncode(<String, dynamic>{'id': _id, 'slug': 'x-abc123', 'status': 'pending'}), 200, headers: _json)
@@ -123,7 +142,7 @@ void main() {
     final http.Request post = s.writes.first;
     expect(<Object?>[post.method, post.url.path, post.headers['authorization']], <Object?>['POST', '/api/v1/requests', 'Bearer acc']);
     expect((jsonDecode(post.body) as Map<String, dynamic>)['tradeIds'], <int>[3, 9]);
-    await s.api().updateContent(_draft(apiId: _id));
+    expect(await s.api().updateContent(_draft(apiId: _id)), _id, reason: 'D4 answers the project\'s address (the NEW one, 0511)');
     expect(<Object?>[s.writes.last.method, s.writes.last.url.path], <Object?>['PATCH', '/api/v1/requests/$_id']);
     final int before = s.writes.length;
     await expectLater(s.api().updateContent(_draft()), _code('not_found'));

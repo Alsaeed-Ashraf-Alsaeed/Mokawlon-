@@ -167,6 +167,11 @@ class AskedService {
   /// about a version that no longer exists.
   String reviewNote;
 
+  /// 0511 (M9): on a MODERATOR's queue card of a project that REPLACES a refused or taken-down one, what that refusal said ('' when it
+  /// carried no reason) — read through the link, since the old project is deleted and in no tab; null for every other project.
+  /// Never written by [toJson].
+  final String? previousRefusal;
+
   /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
   /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
   final bool takenDown;
@@ -432,6 +437,7 @@ class AskedService {
     this.completedAt = '',
     this.cancelledAt = '',
     this.reviewNote = '',
+    this.previousRefusal,
     this.reviewedAt = '',
     this.takenDown = false,
     this.applicationsCount = 0,
@@ -687,6 +693,7 @@ class AskedService {
       completedAt: asString(e['completedAt']),
       cancelledAt: asString(e['cancelledAt']),
       reviewNote: asString(e['reviewNote']),
+      previousRefusal: e['previousRefusal'] is String ? e['previousRefusal'] as String : null,
       reviewedAt: asString(e['reviewedAt']),
       takenDown: e['takenDown'] == true,
       applicationsCount: asNum(e['applicationsCount']).toInt(),

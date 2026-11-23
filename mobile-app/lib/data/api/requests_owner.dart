@@ -93,7 +93,14 @@ class RequestsOwnerApi implements RequestsOwnerReads {
           await _client.getJson('/me/requests/${Uri.encodeComponent(id)}', auth: true);
       return AskedService.fromJson(requestJsonFromMine(json, names, trades, phone: phone));
     } on ApiException catch (e) {
-      if (e.status == 404) return null;
+      if (e.status == 404) {
+        // A project its customer REPLACED answers 404 with the address of its replacement (0511, `error.replacedBy`): the old
+        // address is deleted for good, so the customer's own old links and notices open the new project instead. One hop:
+        // the server names the last live project of a chain. Contractors' links get a plain 404 and fall through to null.
+        final Object? to = e.extra['replacedBy'];
+        if (to is String && to.isNotEmpty && to != id) return fetchMineDetail(phone: phone, id: to);
+        return null;
+      }
       rethrow;
     }
   }

@@ -43,8 +43,11 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 
 /// D20's row.
 Map<String, dynamic> _row(String id,
-        {String customerName = 'عميل التجربة', String reviewNote = '', List<String>? sitePhotos, List<String>? inspiration, bool urgent = true}) =>
+        {String customerName = 'عميل التجربة', String reviewNote = '', List<String>? sitePhotos, List<String>? inspiration, bool urgent = true,
+          Map<String, dynamic>? previous}) =>
     <String, dynamic>{
+      // 0511 (M9): present on a project that REPLACES a refused or taken-down one, null on every other.
+      'previous': previous,
       'id': id, 'slug': 'project-$id', 'details': 'ترميم حمام كامل مع تغيير السباكة والبلاط', 'status': 'pending',
       'reviewNote': reviewNote, 'cityId': 7, 'districtId': null, 'projectTypeKey': 'renovation', 'contractScope': 'labourAndMaterials',
       'budgetMin': 5000, 'budgetMax': 12000, 'isUrgent': urgent, 'tradeIds': <int>[4, 3, 99],
@@ -154,6 +157,19 @@ void main() {
     testWidgets('URGENT: a waiting urgent project says so, as the site\'s queue does — the card draws urgency only on an open project, and one waiting here is not open yet (rev22, Q-N2)', (WidgetTester tester) async {
       await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_r1), _row(_r2, customerName: 'عميل ثان', urgent: false)])));
       expect(find.widgetWithText(AppChip, 'عاجل'), findsOneWidget);
+    });
+
+    testWidgets('A REPLACEMENT (0511, M9; API-MOD-QUEUE-PREVIOUS): the card says it answers a refusal and what that refusal said — through the link, '
+        'since the old project is deleted and in no tab; one with no reason says only that; every other project says neither', (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[
+        _row(_r1, previous: <String, dynamic>{'reviewNote': 'الصور غير واضحة', 'reviewedAt': '2026-11-01T09:00:00.000Z'}),
+        _row(_r2, previous: <String, dynamic>{'reviewNote': '', 'reviewedAt': null}),
+        _row('01a0c1d2-0000-7000-8000-00000000c003'),
+      ])));
+      expect(find.text('أُعيد إرساله بعد رفض سابق: الصور غير واضحة'), findsOneWidget);
+      expect(find.text('أُعيد إرساله بعد رفض سابق'), findsOneWidget, reason: 'a refusal with no reason is still said to be one');
+      expect(find.textContaining('أُعيد إرساله بعد رفض سابق'), findsNWidgets(2), reason: 'the third project is no replacement');
+      expect(find.textContaining('سبب الرفض السابق'), findsNothing);
     });
 
     testWidgets('A ROW: the card a contractor would see, the previous refusal\'s note, the customer by name and no phone, and the two verdicts, with no «المرفوضة» bucket', (WidgetTester tester) async {
