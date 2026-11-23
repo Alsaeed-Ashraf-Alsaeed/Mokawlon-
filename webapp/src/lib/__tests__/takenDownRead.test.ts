@@ -33,6 +33,8 @@ function database(row: Record<string, unknown>) {
     if (text.includes("FROM accounts a")) return [{ id: "acc-a", phone: "+966590008020", name: "حساب تجربة", nafath: false, has_profile: false, verification_status: "none" }];
     // The ownership probe approvedQuote starts with (`SELECT 1 FROM requests WHERE …`), which the hire's reads follow.
     if (text.includes("SELECT 1 FROM requests WHERE")) return [{ "?column?": 1 }];
+    // The hire's chat read (the milestones' page), which a hired project that is not a takedown makes.
+    if (text.includes("chat_threads_open")) return [];
     if (text.includes("FROM requests r")) return [row];
     if (text.includes("FROM regions")) return [{ id: 1, name_ar: "منطقة الرياض" }];
     if (text.includes("FROM cities")) return [{ id: 10, name_ar: "الرياض", region_id: 1, is_region: false }];
@@ -57,6 +59,24 @@ describe("the project's page reads a taken-down project, and nothing to act on",
     for (const word of ["SELECT 1 FROM requests WHERE", "FROM applications", "FROM conversations", "FROM milestones", "FROM reviews", "negotiation_rounds"]) expect(asked(word), word).toEqual([]);
     // Its words and place are read, to be drawn as they were.
     expect(asked("FROM cities").length).toBeGreaterThan(0);
+  });
+
+  it("a HIRED takedown (in progress, with the hire's chat) reads no hire's page, no accepted offer and no review either (the review's R10)", async () => {
+    const { readMyProject } = await import("@/lib/data/myProjectOffers");
+    const hired = { ...ROW, status: "inProgress", hire_chat_id: "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a99" };
+    database({ ...hired, taken_down: true });
+    const read = await readMyProject(P, "project", ON);
+    expect(read).toMatchObject({ request: { takenDown: true, status: "inProgress" }, approved: null });
+    const shown = typeof read === "object" ? (read as unknown as Record<string, unknown>) : {};
+    expect(shown.hire).toBeUndefined();
+    expect(shown.review).toBeUndefined();
+    // The hire's chat, its milestones and the review of the contractor are the reads a hired project makes: none for a takedown.
+    for (const word of ["chat_threads_open", "FROM reviews", "SELECT 1 FROM requests WHERE", "FROM applications"]) expect(asked(word), word).toEqual([]);
+    // The control, so the silence above measures something: the same hired project nobody took down reads the hire's chat page.
+    server.statements.length = 0;
+    database({ ...hired, taken_down: false });
+    await readMyProject(P, "project", ON);
+    expect(asked("chat_threads_open").length).toBeGreaterThan(0);
   });
 
   it("a project nobody took down is read as before: its public page, and the offer read the page needs", async () => {

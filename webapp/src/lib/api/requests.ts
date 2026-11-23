@@ -30,6 +30,10 @@ export function patchRequest(id: string, body: Record<string, unknown>, fetcher?
   return apiRequest<ReplacedRequest>("PATCH", `/requests/${encodeURIComponent(id)}`, body, fetcher);
 }
 
+/** A read that never comes from the browser's HTTP cache: a copy kept could say a project is still there that was replaced a moment ago (and the
+ *  read after a save that got no answer asks exactly that), as the chat's own reads are (`chatTargets.ts`). */
+const fresh = ((input: RequestInfo | URL, init?: RequestInit) => fetch(input, { ...init, cache: "no-store" })) as typeof fetch;
+
 /**
  * GET /me/requests/:id (D10) for ONE question: did the customer replace this project? The id of its replacement when the old
  * address answers 404 naming it (`error.replacedBy`, 0511: said to its owner alone, the LAST project of a chain), else null — the
@@ -37,7 +41,7 @@ export function patchRequest(id: string, body: Record<string, unknown>, fetcher?
  * (requests_owner.dart), so a customer's own old link or notice opens the replacement; a save that got no answer asks it too, to
  * learn whether the replacement went through (APP-FAIL-TIMEOUT). One read, never repeated here.
  */
-export async function replacementOfOwn(id: string, fetcher?: typeof fetch): Promise<string | null> {
+export async function replacementOfOwn(id: string, fetcher: typeof fetch = fresh): Promise<string | null> {
   const read = await apiGet<unknown>(`/me/requests/${encodeURIComponent(id)}`, fetcher);
   if (read.ok || read.status !== 404) return null;
   const to = read.error.replacedBy;

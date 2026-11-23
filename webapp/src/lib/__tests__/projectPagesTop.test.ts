@@ -10,6 +10,8 @@ import { join } from "node:path";
 vi.mock("@/lib/auth/signInMode", () => ({ signInFrom: () => "api" }));
 const stood = vi.hoisted(() => ({ found: null as unknown }));
 vi.mock("@/lib/data/myProjectOffers", () => ({ readMyProject: async () => stood.found }));
+// The pages ask where a missed id went only on a miss (the review's S1; oldIdFollowed.test.ts): these pages are drawn for a project that is read.
+vi.mock("@/lib/data/missedProject", () => ({ missedProjectOf: async () => null }));
 
 import MyRequestPage from "@/app/me/requests/[date]/page";
 import ProjectOffersPage from "@/app/me/requests/[date]/offers/page";

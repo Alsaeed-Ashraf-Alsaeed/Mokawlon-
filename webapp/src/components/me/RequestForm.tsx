@@ -534,9 +534,10 @@ export function RequestForm({
       }
       clearRequestDraft(phone);
       // A new project says what became of it, in the site's toast as the app's showDoneToast after uploadAskedService; so does an
-      // EDIT, in the words the app's project page and «مشاريعي» say once the form has saved (`editSavedLine`, eb0329de6 and
-      // 89b2bd629): «أُعيد إرسال طلبك للمراجعة» for a refused project, which went back to the moderators, «تم تعديل الطلب» for any
-      // other. Nothing is said when the save did not land (the refusal's line above).
+      // EDIT, in the words the app's project page and «مشاريعي» say once the form has saved (`editSavedLine`, 0511):
+      // «أُعيد إرسال طلبك للمراجعة», always — the only edit there is makes a NEW project for the moderators — or «تم الإرسال» when the
+      // save's answer never came and the replacement was READ to have gone through (`recovered`). Nothing is said when the save did not
+      // land (the refusal's line above).
       if (!existing) toast(SENT_TOAST.request);
       else toast(done.recovered ? REPLACE_SENT_LINE : saidAfter);
       // An edit made a NEW project and deleted this one (0511): the page opens the id D4 answered, and «مشاريعي» reads again behind

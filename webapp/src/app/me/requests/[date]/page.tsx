@@ -225,8 +225,9 @@ export default async function MyRequestPage({ params }: Params) {
           views={request.views ?? 0}
           start={startOf(mine?.specs)}
           posted={posted}
-          // Their public profile through the project, as the app's block opens it on a row the API answered.
-          href={onNewBackend ? projectOwnerHref(serviceDate) : null}
+          // Their public profile through the project, as the app's block opens it on a row the API answered — none for a project a report's takedown
+          // hid, whose public side is gone (the block is drawn as the app draws it, with no link).
+          href={onNewBackend && !takenDown ? projectOwnerHref(serviceDate) : null}
         />
 
         {/* The door to the offers, where «تم العثور على مقاول» was; «العرض المقبول» once somebody is hired. */}

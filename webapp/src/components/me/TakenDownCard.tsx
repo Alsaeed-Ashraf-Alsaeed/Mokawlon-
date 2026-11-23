@@ -8,8 +8,8 @@ import { EDIT_AND_RESEND } from "@/lib/models/myProject";
 import { TAKEN_DOWN_LABEL } from "@/lib/models/takenDown";
 
 /**
- * TAKEDOWN-RO (0384): one of the owner's rows that a report's takedown hid, drawn in their own list READ-ONLY: no link,
- * since its page is gone (its owner detail answers 404 to them too), and no action, since every write door refuses it.
+ * TAKEDOWN-RO (0384): one of the owner's rows that a report's takedown hid, drawn in their own list READ-ONLY: no link
+ * (a notice about it opens its read-only page, not a card here), and no action but the one below, since every other write door refuses it.
  * Nobody else's list has it. A PROJECT's has ONE action (0511, M14; the app's `_RequestCard`): `edit`, the address of its edit
  * page, drawn as «عدّل وأعد الإرسال» under the card — the edit makes a NEW project from it, as for a refused one; a hired one has
  * none (`ownerMayEdit`), and no other list passes it. `image` absent draws no picture (a project's row); null draws the empty frame. `aspect` is the

@@ -169,6 +169,21 @@ describe("the owner's old link for a replaced project answers its replacement (D
     expect(owner).toContain("if (to is String && to.isNotEmpty && to != id) return fetchMineDetail(phone: phone, id: to);");
   });
 
+  it("replacementOfOwn reads past the browser's HTTP cache (the review's L6): a kept copy could say a project is still there that was replaced a moment ago", async () => {
+    const { replacementOfOwn } = await import("@/lib/api/requests");
+    const seen: Array<RequestCache | undefined> = [];
+    vi.stubGlobal("fetch", vi.fn(async (_url: string, init?: RequestInit) => {
+      seen.push(init?.cache);
+      return new Response(JSON.stringify({ error: { code: "not_found", replacedBy: NEW } }), { status: 404, headers: { "Content-Type": "application/json" } });
+    }));
+    expect(await replacementOfOwn(OLD)).toBe(NEW);
+    expect(seen).toEqual(["no-store"]);
+    // An explicit fetcher is the caller's own (the chat's already reads no-store).
+    const own = vi.fn(async () => new Response(JSON.stringify({ id: OLD }), { status: 200 }));
+    expect(await replacementOfOwn(OLD, own as unknown as typeof fetch)).toBeNull();
+    expect(own).toHaveBeenCalledTimes(1);
+  });
+
   it("the page's own old link: the project page and the edit page open the replacement, the others keep their read (requestEdit.test.ts draws it)", () => {
     expect(repo("webapp/src/app/me/requests/[date]/page.tsx")).toContain("const to = await replacedProjectOf(serviceDate);");
     expect(repo("webapp/src/app/me/requests/[date]/edit/page.tsx")).toContain("if (\"replacedBy\" in found) redirect(`/me/requests/${encodeURIComponent(found.replacedBy)}`);");

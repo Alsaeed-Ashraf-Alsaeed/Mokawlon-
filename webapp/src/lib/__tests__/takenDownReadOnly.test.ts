@@ -97,6 +97,8 @@ describe("the project's page, for a project a takedown hid", () => {
       // block and the hero as they are (full_asked_service_page.dart: `s.takenDown` guards only the section, the offers door and «حذف»).
       expect(of(els, TakenDownPill), `${status}: the line`).toHaveLength(1);
       expect(of(els, PublisherBlock), `${status}: publisher`).toHaveLength(1);
+      // ... drawn with NO link: a taken-down project has no public side to open the publisher's profile through (the review's L1).
+      expect(of(els, PublisherBlock)[0].props.href, `${status}: the publisher's link`).toBeNull();
       const [words] = of(els, HeroWords).map((e) => e.props);
       expect(textOf(words.status), status).not.toBe(TAKEN_DOWN_LABEL);
       // The project's own words stay, read-only.
@@ -166,6 +168,8 @@ describe("the project's page, for a project a takedown hid", () => {
     stood.found = { ...project({ status: "inProgress" }), approved: { contractorName: "مؤسسة السباكة", contractorId: "c-1", customerName: "", contractorPhone: "" } };
     const els = await draw();
     expect(of(els, PublisherBlock)).toHaveLength(1);
+    // The control for the missing link: a live project's block opens its owner's profile through the project.
+    expect(of(els, PublisherBlock)[0].props.href).toBe(`/people/by-request/${P}`);
     expect(of(els, TakenDownPill)).toEqual([]);
     expect(of(els, CompleteProject)).toHaveLength(1);
     expect(els.filter((e) => e.type === AppLink && e.props["data-offers-door"] !== undefined)).toHaveLength(1);
