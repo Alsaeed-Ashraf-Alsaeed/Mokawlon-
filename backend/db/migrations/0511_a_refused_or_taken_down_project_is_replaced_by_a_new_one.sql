@@ -83,6 +83,8 @@ COMMENT ON COLUMN requests.replaces IS
   'replaced once. NULL for every other project.';
 -- The app reads it (its own replacement, the queue's previous refusal); it writes it through no grant.
 GRANT SELECT (replaces) ON requests TO mokawlon_app;
+-- The reporting login reads every column of `requests` but the ones hidden on purpose (0312's test names them), and this is not one of them.
+GRANT SELECT (replaces) ON requests TO mokawlon_ro;
 
 CREATE FUNCTION request_replace(p_old uuid, p_slug text, p_draft jsonb, p_trades smallint[], p_site jsonb, p_inspiration jsonb,
                                 OUT outcome text, OUT new_id uuid)
@@ -187,7 +189,7 @@ BEGIN
       PERFORM request_withdraw_tells_applicants(p_old);
     ELSE
       -- Hidden by a takedown already: the door above refuses a deleted project, so the same two notices, in the same words.
-      SELECT coalesce(nullif(btrim(name), ''), 'أحد العملاء') INTO v_name FROM accounts WHERE id = me;
+      SELECT coalesce(nullif(app_trim(name), ''), 'أحد العملاء') INTO v_name FROM accounts WHERE id = me;
       INSERT INTO notifications (account_id, type, title, body, opens, actor_id, by_system)
       SELECT a.contractor_id, 'requestUpdate', 'تم حذف الطلب',
              'حذف ' || v_name || ' الطلب الذي قدّمت عليه', 'myOffers'::notification_place, me, false

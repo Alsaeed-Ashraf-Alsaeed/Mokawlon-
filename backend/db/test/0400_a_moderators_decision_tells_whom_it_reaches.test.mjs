@@ -704,7 +704,12 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
 
   test('report_restore is 0377\'s body with exactly two blocks inserted: Decision W after the lock, the reporter\'s notice at the end', async () => {
     const original = bodyOf(m377(), /CREATE OR REPLACE FUNCTION public\.report_restore\(p_report uuid, p_note text DEFAULT NULL::text\)\n RETURNS void\n LANGUAGE plpgsql\n SECURITY DEFINER\n SET search_path TO 'public'\nAS \$function\$([\s\S]*?)\$function\$;/, 'report_restore');
-    const now = await installed('report_restore(uuid,text)');
+    // 0511 restated report_restore once more, with ONE block of its own after «nothing hidden here» (a replaced project is not put back):
+    // what is installed is 0400's two blocks and that one, and the 0511 test holds it. Here it is taken out, so 0400's claim stays exact.
+    const installedNow = await installed('report_restore(uuid,text)');
+    const x = piece(installedNow, '  -- 0511: A PROJECT ITS CUSTOMER REPLACED IS NOT PUT BACK.', "CONSTRAINT = 'restore_replaced';\n  END IF;\n");
+    assert.ok(x.length < 700, 'the 0511 block was not isolated');
+    const now = installedNow.replace(x, '');
     const w = piece(now, '\n  -- 0400 (NOTIFY-ALL D1)', "'report_routed';\n  END IF;\n");
     const tell = piece(now, '  -- 0400 (NOTIFY-ALL D2)', 'PERFORM report_restore_tells_reporter(p_report);\n');
     assert.ok(w.length < 1300 && tell.length < 500, 'a block was not isolated');

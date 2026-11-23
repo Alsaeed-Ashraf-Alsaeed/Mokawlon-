@@ -3698,3 +3698,20 @@ same way on every later press. «Retry the import on the next press» therefore 
 re-mocks the module (`vi.doMock`) and imports it again proves nothing about the runtime: it passes on a mock that the real loader
 never behaves like. Design the control for the failure that will happen: a chunk that failed ends what needed it for the page
 (say so, draw the fallback), and test THAT.
+
+## 2026-11-23 — A definer that writes and then refuses is atomic only if it says so: wrap the writes in a sub-block, and a meter taken inside is given back with them (offrw B0, 0511 request_replace)
+
+`request_replace` inserts the new project, its trades and photographs, then asks the photograph door, which may refuse. A refusal that is only a RETURNED outcome
+leaves everything before it written, and the caller's SAVEPOINT is what rolls it back — which a test calling the definer directly, and any later caller, does not have.
+The door's body after the checks is a `BEGIN … EXCEPTION` block: each refusal is `RAISE … USING ERRCODE = 'MK001', DETAIL = '<outcome>'` and the handler answers it by name, so
+the sub-transaction rolls back the row, the trades, the notice the INSERT trigger wrote AND the `rate_limit_take` it took before them (a refused replace is not charged:
+DB-REPLACE-METER makes three refused calls and then four replacements pass a four-an-hour meter, which only holds if the take came back). A unique violation is re-raised
+unless it is the link's own key (`requests_replaces_key` is an answer, `requests_slug_key` is core's to retry).
+
+The rule: a definer that returns an outcome after a write owns the rollback; test it by calling it as the app role with no savepoint around it and counting rows, notices and meter
+rows afterwards. A raise meant for the caller still needs a CONSTRAINT name; a raise meant for the definer's own handler does not leave it.
+
+Three smaller ones from the same batch. (1) The site's tests fake `tx` by the TEXT of a core statement: editing `myRequestById` for a read the offers and plan pages never need broke
+15 of their tests; the statement stays and the new read is its own function (`myRequestOrTakedownById`) — grep webapp for a core function's name before changing its SQL
+(the propertyCardsPostgres lesson again). (2) Stopping a core call to a definer makes schema-audit's «declared, and no writer calls them any more» list fail for it; take the name out
+of that list with the reason. (3) `dart format` on a file you edit rewrites it (455 lines of someone else's layout): revert and make the edits without it; BSD `sed -i` needs `''`.

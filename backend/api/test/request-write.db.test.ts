@@ -297,6 +297,11 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
         assert.deepEqual((await owner!.query('SELECT details, status::text AS s, updated_at FROM requests WHERE id = $1', [id])).rows[0], was, `${name}: written`);
         assert.equal(Number((await owner!.query('SELECT count(*) FROM requests WHERE customer_id = $1', [me.id])).rows[0].count), total, `${name}: a project was made`);
         assert.deepEqual((await owner!.query('SELECT trade_id FROM request_trades WHERE request_id = $1', [id])).rows.map((r) => Number(r.trade_id)), [trades[0]], `${name}: trades written`);
+        // The lock is asked BEFORE the form is judged: a locked project answers `edit_locked` even to a body that is wrong in its own right
+        // (a trade the catalogue does not know), so a stale form is told the project is locked, not that its field is off.
+        const wrong = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+          payload: draft({ details: 'نص جديد كامل لا علاقة له بالنص الأول إطلاقًا ويطلب عملاً آخر', tradeIds: [32000] }) });
+        assert.deepEqual(refusal(wrong), { status: 409, code: 'conflict', reason: 'edit_locked' }, `${name}: a wrong body was judged before the lock`);
       }
     } finally { await app.close(); }
   });
