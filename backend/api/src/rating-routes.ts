@@ -20,12 +20,15 @@ export const RATING_ITEM_SCHEMA = {
     title: { type: 'string' }, rate: { type: 'number' }, body: { type: 'string' }, writtenAt: { type: 'string' },
     reply: { type: ['string', 'null'] }, repliedAt: { type: ['string', 'null'] },
     raterName: { type: 'string' }, raterImageUrl: { type: ['string', 'null'] },
-    // A project rating's four scores, `{}` otherwise (ratings.ts). The labels are the database's enum, so they are named, not open.
+    // A project rating's scores, `{}` otherwise (ratings.ts): a contractor's four, or a customer's four (0505). The labels are the
+    // database's enum, so they are named, not open.
     criteria: {
       type: 'object', additionalProperties: false,
       properties: {
         workmanship: { type: 'number' }, punctuality: { type: 'number' },
         cleanliness: { type: 'number' }, priceAccuracy: { type: 'number' },
+        requirementsClarity: { type: 'number' }, paymentCommitment: { type: 'number' },
+        responsiveness: { type: 'number' }, agreementCommitment: { type: 'number' },
       },
     },
   },

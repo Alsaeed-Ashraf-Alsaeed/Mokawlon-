@@ -31,8 +31,9 @@
 // purpose (contractor-reviews.ts says why: a uuid is a perfect grouping key); the name and the picture are what a reader needs.
 //
 // A PROJECT rating also carries its CRITERIA (owner, 14 Nov 2026: «the outter ratings has details that are not in the rating in the
-// ratings page liek the time compliance and so on, move these to the ratings page»): the four scores of `review_criteria_scores`, as
-// the contractor page drew them, `{}` for a rating with none and for every property and goods rating. They are read for the page's
+// ratings page liek the time compliance and so on, move these to the ratings page»): the scores of `review_criteria_scores`, as
+// the contractor page drew them — a contractor's four, or, on a customer's rating, the customer's four (0505; the owner, 22 Nov 2026:
+// «14-fix it») — `{}` for a rating with none and for every property and goods rating. They are read for the page's
 // project ratings in ONE query by its primary key (attachCriteria), so a page is still a bounded read. `review_criteria_read` (0190)
 // admits a score exactly when its review is readable, the set this list is already drawn from.
 import type { Queryer } from './properties.ts';
@@ -250,7 +251,7 @@ export function ratingItemFrom(r: Record<string, unknown>): RatingItem {
 
 /**
  * The page's project ratings get their criteria: ONE read of `review_criteria_scores` by its primary key's leading column, for at
- * most a page of ids, and none at all for a page with no project rating. Only the four declared labels are kept (a numeric score
+ * most a page of ids, and none at all for a page with no project rating. Only the eight declared labels are kept (a numeric score
  * arrives from `pg` as a string), as contractor-reviews.ts does. The items are returned in their order, changed in place.
  */
 export async function attachCriteria(tx: Queryer, items: RatingItem[]): Promise<RatingItem[]> {

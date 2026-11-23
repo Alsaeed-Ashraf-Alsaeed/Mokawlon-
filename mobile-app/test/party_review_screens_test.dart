@@ -146,13 +146,20 @@ Future<void> _openSheet(WidgetTester tester) async {
   await _settle(tester);
 }
 
-Future<void> _rateAndSend(WidgetTester tester, {int stars = 4, String words = ''}) async {
+Future<void> _rateAndSend(WidgetTester tester, {int stars = 4, String words = '', bool pledge = true}) async {
   await tester.tap(find.descendant(of: find.byType(StarInput), matching: find.byType(InkResponse)).at(stars - 1));
   await _settle(tester);
   if (words.isNotEmpty) {
     await tester.enterText(find.descendant(of: find.byType(CustomerReviewSheet), matching: find.byType(TextField)), words);
     await _settle(tester);
   }
+  // The confirmation the box asks before a send (0505's box, the contractor's box's own words).
+  if (pledge) {
+    await tester.ensureVisible(find.byType(CheckboxListTile));
+    await tester.tap(find.byType(CheckboxListTile));
+    await _settle(tester);
+  }
+  await tester.ensureVisible(find.widgetWithText(ElevatedButton, kRateCustomerSend));
   await tester.tap(find.widgetWithText(ElevatedButton, kRateCustomerSend));
   await _settle(tester);
 }
@@ -187,11 +194,16 @@ void main() {
     for (final String words in <String>[kRateCustomerHint, kRateCustomerNote, kRateCustomerSend]) {
       expect(find.text(words), findsOneWidget, reason: words);
     }
-    expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, kRateCustomerSend)).onPressed, isNull,
-        reason: '«أرسل التقييم» before a star was chosen');
+    // «أرسل التقييم» before a star sends nothing and says why, in the box (the contractor's box's way since the rating walk).
+    await tester.ensureVisible(find.widgetWithText(ElevatedButton, kRateCustomerSend));
+    await tester.tap(find.widgetWithText(ElevatedButton, kRateCustomerSend));
+    await _settle(tester);
+    expect(find.text(kReviewNeedsStars), findsOneWidget, reason: '«أرسل التقييم» before a star was chosen');
+    expect(party.written, isEmpty);
     await _rateAndSend(tester, words: '  التزم بالدفعات في وقتها  ');
     expect(find.byType(CustomerReviewSheet), findsNothing);
     expect(<Object>[party.written.single.rate, party.written.single.body], <Object>[4.0, 'التزم بالدفعات في وقتها']);
+    expect(party.written.single.criteria, isEmpty, reason: 'a detailed score nobody chose was sent');
     expect(find.text(kRateCustomerDone), findsOneWidget);
     expect(_rateButton, findsNothing, reason: 'the composer was offered again after the review was written');
     expect(party.asked, <String>[_p1], reason: 'F5 was asked again on the store\'s own success');

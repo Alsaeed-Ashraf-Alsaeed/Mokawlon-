@@ -30,10 +30,12 @@
 //
 // The three catalogues needed `filterSpecs` because their keys are client-chosen
 // from a 139/93/221-key space. `criteria` is built by the view from
-// `review_criteria_scores`, whose `criterion` column is an ENUM of exactly four
-// labels — workmanship, punctuality, cleanliness, priceAccuracy. A closed set
-// the database enforces, so the response schema DECLARES all four rather than
-// falling back to `additionalProperties: true`, and a fifth label added to the
+// `review_criteria_scores`, whose `criterion` column is an ENUM of exactly eight
+// labels — the contractor's four (workmanship, punctuality, cleanliness,
+// priceAccuracy) and, since 0505, the customer's four (requirementsClarity,
+// paymentCommitment, responsiveness, agreementCommitment). A closed set the
+// database enforces, so the response schema DECLARES all eight rather than
+// falling back to `additionalProperties: true`, and a ninth label added to the
 // enum without being added here is dropped by the serialiser and caught by the
 // db suite rather than silently published.
 import { type Queryer } from './properties.ts';
@@ -44,7 +46,7 @@ export const MAX_LIMIT = 50;
 export const DEFAULT_LIMIT = 15;
 
 /**
- * The four `review_criterion` declares.
+ * The eight `review_criterion` declares, in its order: the contractor's four, then the customer's four (0505).
  *
  * HAND-COPIED OUT OF NECESSITY: `backend/db/schema.ts` cannot be imported from
  * this package in either direction — TS1294 under `erasableSyntaxOnly` for its
@@ -61,7 +63,18 @@ export const DEFAULT_LIMIT = 15;
  * Postgres and Dart together, which `0015_enums.test.mjs` does check, leaves
  * every suite green.
  */
-export const CRITERIA = ['workmanship', 'punctuality', 'cleanliness', 'priceAccuracy'] as const;
+export const CRITERIA = [
+  'workmanship', 'punctuality', 'cleanliness', 'priceAccuracy',
+  'requirementsClarity', 'paymentCommitment', 'responsiveness', 'agreementCommitment',
+] as const;
+
+/** What a customer scores a contractor on (0015): the first four. `review_write` takes only these from the hire's customer. */
+export const CONTRACTOR_CRITERIA = CRITERIA.slice(0, 4);
+/**
+ * What a contractor scores the customer he worked for on (0505; the owner, 22 Nov 2026: «14-fix it»): the last four, «وضوح
+ * المتطلبات»، «الالتزام بالدفعات»، «سرعة التجاوب»، «الالتزام بالاتفاق». `review_write` takes only these from the hire's contractor.
+ */
+export const CUSTOMER_CRITERIA = CRITERIA.slice(4);
 
 export interface Review {
   id: string;
@@ -160,7 +173,7 @@ export async function contractorReviews(
       writtenAt: iso(r.written_at),
       raterName: String(r.rater_name ?? ''),
       legacy: r.legacy === true,
-      // The view aggregates it; only the four declared labels survive the
+      // The view aggregates it; only the eight declared labels survive the
       // serialiser, and a numeric score arrives from `pg` as a string.
       criteria: Object.fromEntries(
         Object.entries((r.criteria ?? {}) as Record<string, unknown>)
@@ -273,7 +286,7 @@ export async function contractorPhotos(
 /**
  * The response schemas.
  *
- * `criteria` names all four labels rather than taking `additionalProperties`.
+ * `criteria` names all eight labels rather than taking `additionalProperties`.
  * That is the difference between this jsonb and `specs`: the key set is an enum
  * the database enforces, so it is knowable and therefore declarable.
  *
@@ -305,6 +318,8 @@ export const REVIEW_PAGE_SCHEMA = {
             properties: {
               workmanship: { type: 'number' }, punctuality: { type: 'number' },
               cleanliness: { type: 'number' }, priceAccuracy: { type: 'number' },
+              requirementsClarity: { type: 'number' }, paymentCommitment: { type: 'number' },
+              responsiveness: { type: 'number' }, agreementCommitment: { type: 'number' },
             },
           },
         },

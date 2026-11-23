@@ -43,8 +43,10 @@ export function registerReviewRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     },
     required: ['id', 'rate', 'body', 'reply', 'repliedAt', 'writtenAt', 'raterName', 'legacy', 'criteria'],
   } as const;
-  // The four criteria are an ENUM in the database and a const array in core; the wire lists
-  // the array, so a fifth criterion is refused here before the door refuses it by name.
+  // The criteria are an ENUM in the database and a const array in core; the wire lists the
+  // array, so a ninth criterion is refused here before the door refuses it by name. Which four a
+  // review may score (the contractor's, from the hire's customer; the customer's, from the hire's
+  // contractor, 0505) is the door's to say: the wire cannot see who is whose.
   const CRITERIA_BODY = {
     type: 'object', additionalProperties: false,
     properties: Object.fromEntries(CRITERIA.map((c) => [c, { type: 'number', minimum: 1, maximum: 5 }])),

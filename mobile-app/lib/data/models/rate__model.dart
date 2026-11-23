@@ -3,22 +3,42 @@
 // المؤلف: السيد بدير
 import 'json_parsing.dart';
 
-/// The four things a customer is actually judging, beyond "was it good".
+/// The things a rating scores beside its stars: the contractor's four, then the customer's four.
 ///
-/// Taken from what this category has settled on — Checkatrade scores its trades
-/// on workmanship, reliability, tidiness and courtesy, and asks separately
-/// whether the final bill matched the quote. The last one is the most load-
-/// bearing in Saudi contracting and is the one this app can check itself: the
+/// THE CONTRACTOR'S FOUR are what a customer is actually judging, beyond "was it good". Taken from what this category has settled
+/// on — Checkatrade scores its trades on workmanship, reliability, tidiness and courtesy, and asks separately whether the final bill
+/// matched the quote. The last one is the most load-bearing in Saudi contracting and is the one this app can check itself: the
 /// customer already has the contractor's quoted price on the offer document.
 ///
-/// Every criterion is **optional**. A customer who only wants to leave stars
-/// and a sentence must not be made to fill in a form, so an unscored criterion
-/// is stored as absent and rendered as absent rather than as zero.
+/// THE CUSTOMER'S FOUR are what a contractor judges the customer he worked for on (the owner, 22 Nov 2026, «14-fix it», to the path
+/// walk's «rating sheets differ»: the contractor's sheet had stars and words only). The server takes each side's four from that side
+/// alone (0505): the hire's customer scores [ofContractor], the hire's contractor scores [ofCustomer].
+///
+/// The order is the database's `review_criterion` (0015, then 0505's four appended), which `backend/db/test/0015_enums.test.mjs`
+/// holds value for value.
+///
+/// Every criterion is **optional**. Somebody who only wants to leave stars and a sentence must not be made to fill in a form, so an
+/// unscored criterion is stored as absent and rendered as absent rather than as zero.
 enum ReviewCriterion {
   workmanship,
   punctuality,
   cleanliness,
-  priceAccuracy;
+  priceAccuracy,
+  requirementsClarity,
+  paymentCommitment,
+  responsiveness,
+  agreementCommitment;
+
+  /// What a customer scores a contractor on, in the box «قيّم هذا المقاول».
+  static const List<ReviewCriterion> ofContractor = <ReviewCriterion>[workmanship, punctuality, cleanliness, priceAccuracy];
+
+  /// What a contractor scores the customer on, in the box «قيّم العميل» (0505).
+  static const List<ReviewCriterion> ofCustomer = <ReviewCriterion>[
+    requirementsClarity,
+    paymentCommitment,
+    responsiveness,
+    agreementCommitment,
+  ];
 
   String get label {
     switch (this) {
@@ -30,6 +50,14 @@ enum ReviewCriterion {
         return 'نظافة الموقع';
       case ReviewCriterion.priceAccuracy:
         return 'مطابقة السعر للعرض';
+      case ReviewCriterion.requirementsClarity:
+        return 'وضوح المتطلبات';
+      case ReviewCriterion.paymentCommitment:
+        return 'الالتزام بالدفعات';
+      case ReviewCriterion.responsiveness:
+        return 'سرعة التجاوب';
+      case ReviewCriterion.agreementCommitment:
+        return 'الالتزام بالاتفاق';
     }
   }
 }

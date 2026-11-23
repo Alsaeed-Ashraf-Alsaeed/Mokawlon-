@@ -155,7 +155,8 @@ describe('a review is written and read back (F1, F2)', () => {
       assert.deepEqual([Number(agg.rating_count), Number(agg.rating_avg)], [1, 4.5], 'the rating cache disagrees with the reviews');
       // The other direction is its own review — of a CUSTOMER, who has no contractor profile
       // (c8: this was a 500 on the criteria cache's foreign key; 0272).
-      const ofCustomer = await write(app, contractor, customer.id, { projectId: req, rate: 5, criteria: { punctuality: 5 } });
+      // 0505: a customer is scored on the customer's own four.
+      const ofCustomer = await write(app, contractor, customer.id, { projectId: req, rate: 5, criteria: { responsiveness: 5 } });
       assert.equal(ofCustomer.statusCode, 200, ofCustomer.body);
       assert.equal(Number((await owner!.query('SELECT count(*) FROM contractor_criteria_avg WHERE account_id = $1', [customer.id])).rows[0].count), 0);
     } finally { await app.close(); }
@@ -286,6 +287,30 @@ describe('the other party on a project, reviewed without being named (F4)', () =
       const back = await other(app, contractor, req, { rate: 5 });
       assert.equal(back.statusCode, 200, back.body);
       assert.equal((await owner!.query('SELECT subject_id FROM reviews WHERE id = $1', [back.json().id])).rows[0].subject_id, customer.id);
+    } finally { await app.close(); }
+  });
+
+  test('0505: the contractor scores the customer on the customer\'s four, and each side\'s four are the other side\'s 400; the customer\'s ratings page carries them', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await hired(app);
+      const bad = await other(app, contractor, req, { rate: 4, criteria: { workmanship: 5 } });
+      assert.deepEqual([bad.statusCode, bad.json().error.code], [400, 'validation_failed'], 'the contractor scored the customer on the contractor\'s four');
+      const badToo = await other(app, customer, req, { rate: 4, criteria: { paymentCommitment: 5 } });
+      assert.deepEqual([badToo.statusCode, badToo.json().error.code], [400, 'validation_failed'], 'the customer scored the contractor on the customer\'s four');
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM reviews r JOIN engagements e ON e.id = r.engagement_id WHERE e.request_id = $1', [req])).rows[0].count), 0,
+        'a refused review was written');
+      const given = { requirementsClarity: 4.5, paymentCommitment: 5, responsiveness: 4, agreementCommitment: 3.5 };
+      const w = await other(app, contractor, req, { rate: 4.5, body: 'عميل واضح وملتزم', criteria: given });
+      assert.equal(w.statusCode, 200, w.body);
+      // CONTROL: the customer's own four, from the customer, are taken as before.
+      assert.equal((await other(app, customer, req, { rate: 4, criteria: { workmanship: 4 } })).statusCode, 200);
+      // Shown as the contractor's are: on the customer's own ratings page, the rating carries its four.
+      const page = await app.inject({ method: 'GET', url: '/api/v1/me/ratings?kind=project', headers: customer.headers });
+      assert.equal(page.statusCode, 200, page.body);
+      const item = (page.json().items as { id: string; criteria: Record<string, number> }[]).find((i) => i.id === w.json().id);
+      assert.ok(item, 'the customer\'s ratings page does not list the rating');
+      assert.deepEqual(item.criteria, given);
     } finally { await app.close(); }
   });
 

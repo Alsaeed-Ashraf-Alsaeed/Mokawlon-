@@ -119,7 +119,8 @@ describe('0271 the review, the reply, and who is told', () => {
     // Elsaid: both sides rate), written with criteria, told, and feeding no cache — the
     // criteria cache's key references contractor_profiles, and this was a 500 (c8).
     assert.deepEqual(await refusalOf(() => write(ids.customer, ids.contractor, req, 3)), { code: '23505', constraint: 'already_reviewed' });
-    const ofCustomer = (await write(ids.contractor, ids.customer, req, 5, 'عميل ممتاز', { punctuality: 5 })).rows[0].id;
+    // 0505: a customer is scored on the customer's own four (the contractor's four are refused for him there).
+    const ofCustomer = (await write(ids.contractor, ids.customer, req, 5, 'عميل ممتاز', { paymentCommitment: 5 })).rows[0].id;
     assert.deepEqual((await told(ids.customer, 'newRating')).map((x) => x.body), [`${NAMES.contractor} قام بتقييمك بـ 5.0 من 5`]);
     assert.equal(Number((await db.query('SELECT count(*) FROM review_criteria_scores WHERE review_id = $1', [ofCustomer])).rows[0].count), 1);
     assert.equal(Number((await db.query('SELECT count(*) FROM contractor_criteria_avg WHERE account_id = $1', [ids.customer])).rows[0].count), 0, 'a customer grew a criteria cache');

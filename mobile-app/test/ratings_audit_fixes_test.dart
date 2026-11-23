@@ -368,6 +368,10 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.descendant(of: find.byType(StarInput), matching: find.byIcon(Icons.star_border_rounded)).at(2));
       await tester.enterText(find.byType(TextField), 'ملتزم بالدفعات');
+      await tester.ensureVisible(find.byType(CheckboxListTile));
+      await tester.tap(find.byType(CheckboxListTile));
+      await tester.pump();
+      await tester.ensureVisible(find.text(kRateCustomerSend));
       await tester.tap(find.text(kRateCustomerSend));
       await tester.pump();
       expect(find.byKey(const ValueKey<String>('box-sending')), findsOneWidget);

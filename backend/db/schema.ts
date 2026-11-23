@@ -266,9 +266,13 @@ export enum RequestStatus {
 }
 
 export enum ReviewCriterion {
+  AGREEMENT_COMMITMENT = "agreementCommitment",
   CLEANLINESS = "cleanliness",
+  PAYMENT_COMMITMENT = "paymentCommitment",
   PRICE_ACCURACY = "priceAccuracy",
   PUNCTUALITY = "punctuality",
+  REQUIREMENTS_CLARITY = "requirementsClarity",
+  RESPONSIVENESS = "responsiveness",
   WORKMANSHIP = "workmanship",
 }
 

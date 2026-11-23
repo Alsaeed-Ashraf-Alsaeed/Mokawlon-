@@ -776,10 +776,118 @@ const String kRateCustomerSend = 'أرسل التقييم';
 const String kRateCustomerDone = 'شكرًا، تم تسجيل تقييمك لهذا العميل.';
 const String kRateCustomerAlready = 'سبق أن قيّمت هذا المشروع';
 
-/// «قيّم العميل» — the stars and the words, nothing else: the customer has no detailed scores, and
-/// the review names nobody (F4 finds the customer). «أرسل التقييم» waits for a star, and a star
-/// only chooses: a rating is published and final (the note says so). Pops with the composed
-/// [RateModel], or with `null` if dismissed; [onSend] sends it from the box ([BoxSend]).
+/// «تقييم تفصيلي (اختياري)»: over the detailed scores, in both boxes.
+const String kReviewCriteriaLabel = 'تقييم تفصيلي (اختياري)';
+
+/// «اكتب تجربتك (اختياري)»: over the words, in both boxes.
+const String kReviewWordsLabel = 'اكتب تجربتك (اختياري)';
+
+/// The confirmation both boxes ask before a rating is sent. Kept from the screen the contractor's box replaced: a rating is
+/// published under somebody else's name on a page they work from, and the app's own terms make the rater answerable for it. The
+/// box rating a customer asks it too (the owner, 22 Nov 2026: «14-fix it», the two boxes one shape).
+const String kReviewPledge = 'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل مسؤوليته كاملة.';
+
+/// Why a tap on «أرسل التقييم» sent nothing, said inside the box above the button (key 'rating-box-hint').
+const String kReviewNeedsStars = 'اختر عدد النجوم أولًا';
+const String kReviewNeedsPledge = 'برجاء الموافقة على الإقرار';
+String reviewTooLong() => 'التقييم أطول من $kMaxReviewBodyChars حرف';
+
+/// What stops a rating's send, in the order the box asks: a star, the confirmation, the words within their limit. Null: it may go.
+String? reviewSendStopper({required double stars, required bool sworn, required String body}) => stars < 1
+    ? kReviewNeedsStars
+    : !sworn
+        ? kReviewNeedsPledge
+        : codePointCount(body) > kMaxReviewBodyChars
+            ? reviewTooLong()
+            : null;
+
+/// The why of [reviewSendStopper], drawn in red over the button; nothing when there is none.
+Widget reviewHintLine(String? say) {
+  if (say == null) return const SizedBox.shrink();
+  return Padding(
+    padding: EdgeInsets.only(bottom: 8.h),
+    child: Text(
+      say,
+      key: const ValueKey<String>('rating-box-hint'),
+      textAlign: TextAlign.center,
+      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: const Color(0xFFC62828)),
+    ),
+  );
+}
+
+/// A box's section heading: «تقييم تفصيلي (اختياري)», «اكتب تجربتك (اختياري)».
+Widget reviewSectionLabel(String text) {
+  return Padding(
+    padding: EdgeInsets.only(bottom: 8.h),
+    child: Text(
+      text,
+      textAlign: TextAlign.right,
+      style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+    ),
+  );
+}
+
+/// The detailed scores of one box: a row of small stars per criterion of [criteria] (the contractor's four, or the customer's
+/// four), each optional. Tapping the star already chosen clears the criterion, the only way back to "not scored" once one is set.
+class ReviewCriteriaInput extends StatelessWidget {
+  const ReviewCriteriaInput({super.key, required this.criteria, required this.scores, required this.onChanged});
+
+  final List<ReviewCriterion> criteria;
+  final Map<ReviewCriterion, double> scores;
+
+  /// The criterion and its new score, or null when it was cleared.
+  final void Function(ReviewCriterion criterion, double? score) onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        for (final ReviewCriterion criterion in criteria)
+          Padding(
+            key: ValueKey<String>('review-criterion-${criterion.name}'),
+            padding: EdgeInsets.only(bottom: 6.h),
+            child: Row(
+              children: <Widget>[
+                Expanded(child: Text(criterion.label, style: TextStyle(fontSize: 12.r, color: AppTheme.textPrimary))),
+                StarInput(
+                  value: scores[criterion] ?? 0,
+                  size: 20.r,
+                  onChanged: (double picked) => onChanged(criterion, scores[criterion] == picked ? null : picked),
+                ),
+              ],
+            ),
+          ),
+      ],
+    );
+  }
+}
+
+/// [kReviewPledge] as a ticked box. On its own Material: a tile paints its ink on the nearest one, and a sheet's white box sat
+/// between them — the tap left no ripple, and every open tripped Flutter's ListTile assertion in a debug build.
+Widget reviewPledgeTile({required bool value, required ValueChanged<bool> onChanged}) {
+  return Material(
+    type: MaterialType.transparency,
+    child: CheckboxListTile(
+      value: value,
+      onChanged: (bool? v) => onChanged(v ?? false),
+      contentPadding: EdgeInsets.zero,
+      controlAffinity: ListTileControlAffinity.leading,
+      activeColor: AppTheme.accent,
+      title: Text(
+        kReviewPledge,
+        textAlign: TextAlign.right,
+        style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary),
+      ),
+    ),
+  );
+}
+
+/// «قيّم العميل»: the contractor's rating of the customer he worked for, the same shape as the customer's rating of a contractor
+/// (the owner, 22 Nov 2026, «14-fix it»): the stars, the customer's four detailed scores ([ReviewCriterion.ofCustomer], each
+/// optional), the words, and the confirmation. The review names nobody (F4 finds the customer). «أرسل التقييم» says what is missing
+/// (a star, the confirmation) in the box rather than sending; a rating is published and final (the note says so). Pops with the
+/// composed [RateModel], or with `null` if dismissed; [onSend] sends it from the box ([BoxSend]).
 class CustomerReviewSheet extends StatefulWidget {
   const CustomerReviewSheet({super.key, required this.raterName, this.onSend});
 
@@ -794,7 +902,12 @@ class CustomerReviewSheet extends StatefulWidget {
 
 class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFromBox<CustomerReviewSheet> {
   final TextEditingController _body = TextEditingController();
+  final Map<ReviewCriterion, double> _criteria = <ReviewCriterion, double>{};
   double _stars = 0;
+  bool _sworn = false;
+
+  /// Why the last tap on «أرسل التقييم» sent nothing ([reviewSendStopper]), drawn in the box above the button.
+  String? _hint;
 
   @override
   void dispose() {
@@ -803,14 +916,18 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFro
   }
 
   void _send() {
-    if (_stars < 1) return;
+    final String body = _body.text.trim();
+    final String? why = reviewSendStopper(stars: _stars, sworn: _sworn, body: body);
+    setState(() => _hint = why);
+    if (why != null) return;
     sendFromBox(
       RateModel(
         rateAdderPhone: '',
         date: DateTime.now().toString(),
         rate: _stars,
         raterName: widget.raterName,
-        body: _body.text.trim(),
+        body: body,
+        criteria: Map<ReviewCriterion, double>.from(_criteria),
       ),
       widget.onSend,
     );
@@ -839,7 +956,13 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFro
                   Text(kRateCustomerTitle, textAlign: TextAlign.center, style: AppTheme.title),
                   SizedBox(height: 16.h),
                   Center(
-                    child: StarInput(value: _stars, onChanged: (double value) => setState(() => _stars = value)),
+                    child: StarInput(
+                      value: _stars,
+                      onChanged: (double value) => setState(() {
+                        _stars = value;
+                        _hint = null;
+                      }),
+                    ),
                   ),
                   SizedBox(height: 6.h),
                   Center(
@@ -848,7 +971,21 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFro
                       style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
                     ),
                   ),
+                  SizedBox(height: 16.h),
+                  reviewSectionLabel(kReviewCriteriaLabel),
+                  ReviewCriteriaInput(
+                    criteria: ReviewCriterion.ofCustomer,
+                    scores: _criteria,
+                    onChanged: (ReviewCriterion criterion, double? score) => setState(() {
+                      if (score == null) {
+                        _criteria.remove(criterion);
+                      } else {
+                        _criteria[criterion] = score;
+                      }
+                    }),
+                  ),
                   SizedBox(height: 12.h),
+                  reviewSectionLabel(kReviewWordsLabel),
                   TextField(
                     controller: _body,
                     maxLines: 4,
@@ -868,16 +1005,24 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFro
                     textAlign: TextAlign.right,
                     style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary),
                   ),
-                  SizedBox(height: 10.h),
+                  reviewPledgeTile(
+                    value: _sworn,
+                    onChanged: (bool value) => setState(() {
+                      _sworn = value;
+                      _hint = null;
+                    }),
+                  ),
+                  SizedBox(height: 6.h),
+                  reviewHintLine(_hint),
                   sendFailureLine(),
                   SizedBox(
                     height: 46.h,
                     child: ElevatedButton.icon(
-                      onPressed: _stars < 1 || sending ? null : _send,
+                      onPressed: sending ? null : _send,
                       style: ElevatedButton.styleFrom(
                         elevation: 0,
                         backgroundColor: AppTheme.accent,
-                        disabledBackgroundColor: sending ? AppTheme.accent : null,
+                        disabledBackgroundColor: AppTheme.accent,
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
                       ),
                       icon: sending ? const SizedBox.shrink() : Icon(Icons.send, size: 17.r, color: Colors.white),
@@ -953,13 +1098,7 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
 
   void _submit() {
     final String body = _body.text.trim();
-    final String? why = _overall < 1
-        ? 'اختر عدد النجوم أولًا'
-        : !_sworn
-            ? 'برجاء الموافقة على الإقرار'
-            : codePointCount(body) > kMaxReviewBodyChars
-                ? 'التقييم أطول من $kMaxReviewBodyChars حرف'
-                : null;
+    final String? why = reviewSendStopper(stars: _overall, sworn: _sworn, body: body);
     setState(() => _hint = why);
     if (why != null) return;
 
@@ -975,20 +1114,6 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
         projectDate: widget.projectDate,
       ),
       widget.onSend,
-    );
-  }
-
-  Widget _hintLine() {
-    final String? say = _hint;
-    if (say == null) return const SizedBox.shrink();
-    return Padding(
-      padding: EdgeInsets.only(bottom: 8.h),
-      child: Text(
-        say,
-        key: const ValueKey<String>('rating-box-hint'),
-        textAlign: TextAlign.center,
-        style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: const Color(0xFFC62828)),
-      ),
     );
   }
 
@@ -1093,12 +1218,20 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                     ),
                   ),
                   SizedBox(height: 16.h),
-                  _sectionLabel('تقييم تفصيلي (اختياري)'),
-                  for (final ReviewCriterion criterion
-                      in ReviewCriterion.values)
-                    _criterionRow(criterion),
+                  reviewSectionLabel(kReviewCriteriaLabel),
+                  ReviewCriteriaInput(
+                    criteria: ReviewCriterion.ofContractor,
+                    scores: _criteria,
+                    onChanged: (ReviewCriterion criterion, double? score) => setState(() {
+                      if (score == null) {
+                        _criteria.remove(criterion);
+                      } else {
+                        _criteria[criterion] = score;
+                      }
+                    }),
+                  ),
                   SizedBox(height: 12.h),
-                  _sectionLabel('اكتب تجربتك (اختياري)'),
+                  reviewSectionLabel(kReviewWordsLabel),
                   TextField(
                     controller: _body,
                     maxLines: 5,
@@ -1119,39 +1252,16 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                       ),
                     ),
                   ),
-                  // Kept from the screen this replaces. A review is published
-                  // under somebody else's name on a page they sell work from,
-                  // and the app's own terms make the reviewer answerable for it.
-                  //
-                  // On its own Material: a tile paints its ink on the nearest
-                  // one, and the sheet's white box sat between them — the tap
-                  // left no ripple, and every open tripped Flutter's ListTile
-                  // assertion in a debug build.
-                  Material(
-                    type: MaterialType.transparency,
-                    child: CheckboxListTile(
-                      value: _sworn,
-                      onChanged: (bool? value) => setState(() {
-                        _sworn = value ?? false;
-                        _hint = null;
-                      }),
-                      contentPadding: EdgeInsets.zero,
-                      controlAffinity: ListTileControlAffinity.leading,
-                      activeColor: AppTheme.accent,
-                      title: Text(
-                        'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل '
-                        'مسؤوليته كاملة.',
-                        textAlign: TextAlign.right,
-                        style: TextStyle(
-                          fontSize: 11.r,
-                          height: 1.6,
-                          color: AppTheme.textSecondary,
-                        ),
-                      ),
-                    ),
+                  // [kReviewPledge]: a review is published under somebody else's name on a page they sell work from.
+                  reviewPledgeTile(
+                    value: _sworn,
+                    onChanged: (bool value) => setState(() {
+                      _sworn = value;
+                      _hint = null;
+                    }),
                   ),
                   SizedBox(height: 6.h),
-                  _hintLine(),
+                  reviewHintLine(_hint),
                   sendFailureLine(),
                   SizedBox(
                     height: 46.h,
@@ -1181,51 +1291,6 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
             ),
           ),
         ),
-      ),
-    );
-  }
-
-  Widget _sectionLabel(String text) {
-    return Padding(
-      padding: EdgeInsets.only(bottom: 8.h),
-      child: Text(
-        text,
-        textAlign: TextAlign.right,
-        style: TextStyle(
-          fontSize: 12.r,
-          fontWeight: FontWeight.bold,
-          color: AppTheme.textSecondary,
-        ),
-      ),
-    );
-  }
-
-  Widget _criterionRow(ReviewCriterion criterion) {
-    final double value = _criteria[criterion] ?? 0;
-    return Padding(
-      padding: EdgeInsets.only(bottom: 6.h),
-      child: Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              criterion.label,
-              style: TextStyle(fontSize: 12.r, color: AppTheme.textPrimary),
-            ),
-          ),
-          StarInput(
-            value: value,
-            size: 20.r,
-            onChanged: (double picked) => setState(() {
-              // Tapping the star already selected clears the criterion, which
-              // is the only way back to "not scored" once one is set.
-              if (_criteria[criterion] == picked) {
-                _criteria.remove(criterion);
-              } else {
-                _criteria[criterion] = picked;
-              }
-            }),
-          ),
-        ],
       ),
     );
   }
