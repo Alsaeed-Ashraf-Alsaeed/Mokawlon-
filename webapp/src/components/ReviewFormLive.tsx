@@ -67,6 +67,7 @@ import { loadReviewFormEngine } from "./reviewForm/reviewFormChoice";
 import { MAX_BODY, type ReviewFile, type ReviewProject, type ReviewSubject } from "./reviewForm/reviewFormEngine";
 import {
   CONTRACTOR_CRITERIA,
+  RATING_FINAL,
   REVIEW_COPY,
   hintAfter,
   pickCriterion,
@@ -300,6 +301,9 @@ export function ReviewFormLive({
         <p className="mt-1 text-xs text-ink-faint">
           {body.length} / {MAX_BODY}
         </p>
+        {/* The note under the words (review_widgets.dart's kRateCustomerNote, in both project boxes since 23 Nov): a rating is published
+            and final. */}
+        <p className="mt-2 text-xs leading-relaxed text-ink-muted">{RATING_FINAL}</p>
       </div>
 
       {/* The app's declaration: a review is published under the reviewer's name on a page the contractor sells work

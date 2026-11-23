@@ -15,6 +15,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { filesWhere, names, staticSpecifiers } from "./codeScan";
+import { RATE_CONTRACTOR } from "@/lib/models/hireClose";
+import { RATE_CONTRACTOR_TITLE } from "@/lib/models/reviewCompose";
 
 const SRC = join(__dirname, "..", "..");
 const ROOT = join(SRC, "..", "..");
@@ -121,5 +123,16 @@ describe("the app's guard says the same, and the plan's card opens both boxes th
     expect(dart).toContain("_holding('ReviewComposerSheet(')");
     expect(dart).toContain("_holding('CustomerReviewSheet(')");
     expect(dart.split("'lib/ui/widgets/project_plan/plan_widgets.dart',")).toHaveLength(3);
+  });
+
+  it("«قيّم المقاول» is ONE sentence: the hired quote's card writes it as a literal (hireClose.test.ts reads that literal), the plan's card by the constant", () => {
+    expect(dart).toContain("«قيّم المقاول» is ONE sentence");
+    expect(RATE_CONTRACTOR).toBe(RATE_CONTRACTOR_TITLE);
+    expect(readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/applications_section.dart"), "utf8")).toContain(`'${RATE_CONTRACTOR_TITLE}',`);
+  });
+
+  it("the app holds that the two boxes are one shape, and the site draws them so (planRatingBox.test.ts)", () => {
+    expect(dart).toContain("THE TWO BOXES ARE ONE SHAPE");
+    expect(dart).toContain("expect(find.text('يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.'), findsOneWidget, reason: 'the note: a rating is published and final');");
   });
 });
