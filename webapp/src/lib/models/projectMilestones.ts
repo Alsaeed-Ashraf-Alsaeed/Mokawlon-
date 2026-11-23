@@ -32,6 +32,7 @@ import type {
   OfferMilestonesCard as CoreOfferMilestonesCard, OpenAsk as CoreOpenAsk, ProjectMilestones as CorePage,
 } from "../../../../backend/core/src/milestones.ts";
 import { toLatinDigits } from "@/lib/digits";
+import { offerMovedHint } from "./quoteTerms";
 import { arabicRelativeTime } from "./time";
 import type { ApiError } from "@/lib/api/client";
 import {
@@ -156,21 +157,9 @@ export function milestoneRange(from: Day, to: Day, thisYear: number): string {
 // The offer's days as the hire keeps them (0503; the app's quote_terms.dart)
 // ---------------------------------------------------------------------------------------------------------------------------------
 
-/** «1 ديسمبر», with the year where it is not `today`'s (the app's quoteDayLabel; `today` is Riyadh's day). */
-export function offerDayLabel(day: Day, today: Day): string {
-  const { year } = dayParts(day);
-  return year === dayParts(today).year ? dayMonth(day) : `${dayMonth(day)} ${year}`;
-}
-
-/** «من 1 ديسمبر إلى 31 ديسمبر» (the app's quotePeriodLabel). */
-export const offerPeriodLabel = (from: Day, to: Day, today: Day): string =>
-  `من ${offerDayLabel(from, today)} إلى ${offerDayLabel(to, today)}`;
-
-/** Beside a date the hire moved (an offer accepted after its start, 0503): «نُقل إلى هذا التاريخ لأن العرض قُبل في 10 ديسمبر»,
- *  `hiredOn` being the hire's day in Riyadh (the app's offerMovedHint). The same words on the chat's card of the offer's
- *  milestones, the milestones page and the chat's top card. */
-export const offerMovedHint = (hiredOn: Day, today: Day): string =>
-  `نُقل إلى هذا التاريخ لأن العرض قُبل في ${offerDayLabel(hiredOn, today)}`;
+// ONE copy of the offer's day words: quoteTerms.ts (the app's quote_terms.dart, E3a/E3b's port). A `Day` is a YYYY-MM-DD string,
+// so the three below are that file's, read under the names the milestones' callers have always used.
+export { quoteDayLabel as offerDayLabel, quotePeriodLabel as offerPeriodLabel, offerMovedHint } from "./quoteTerms";
 
 // ---------------------------------------------------------------------------------------------------------------------------------
 // The wire, read as sent
