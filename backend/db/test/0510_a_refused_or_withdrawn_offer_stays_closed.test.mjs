@@ -15,6 +15,10 @@
 //   T  a closed quote's terms do not change: an edit of a withdrawn, a refused or a turned-out quote by its contractor is
 //      `quote_closed`. The customer's reconsidering (its status alone) still moves a refused quote, whose terms then change
 //      again; a pending quote's terms change; the loader is exempt.
+//   I  the owner, the same day: «the user cna't reinvite». request_invite refuses a contractor whose quote on the project is
+//      refused (`invitation_quote_refused`) or withdrawn (`invitation_quote_withdrawn`), invited before or not, writing,
+//      metering and telling nothing; the project's state is asked first; a live quote, or none, is invited as ever, and so is a
+//      quote the customer reconsidered back to pending. The door stays the app's alone.
 //   R  the door is still the app's alone; the trigger's function is nobody's; the trigger is armed on a closed quote's update;
 //      no real constraint carries the three new names.
 import { test, before, after, describe } from 'node:test';
@@ -248,6 +252,94 @@ describe('0510 a refused or withdrawn offer stays closed', () => {
     assert.deepEqual(triggers.map(({ def, ...r }) => r), [{ t: 'applications', before: true, upd: true, ins: false, per_row: true }]);
     assert.match(triggers[0].def, /WHEN \(\(old\.status = ANY \(ARRAY\['rejected'::application_status, 'withdrawn'::application_status\]\)\)\)/);
     for (const name of ['quote_withdrawn', 'quote_refused', 'quote_closed']) {
+      assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
+        `a real constraint called ${name} exists and would collide with the raise`);
+    }
+  });
+  // I — the invitation of a contractor whose quote is closed. The directory leaves test accounts out, and the door invites only a
+  // contractor it shows, so these contractors are not canaries; their tag is still all that names them.
+  const shown = async (name) => {
+    const id = (await inEtl('INSERT INTO accounts (legacy_phone, name, is_canary) VALUES ($1, $2, false) RETURNING id',
+      [`${TAG}${++n}`, name])).rows[0].id;
+    await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
+    return id;
+  };
+  const invite = async (who, req, k) => (await asApp(who, 'SELECT request_invite($1, $2) AS v', [req, k])).rows[0].v;
+  const invitedAt = async (req, k) => (await db.query(
+    'SELECT invited_at FROM request_invitations WHERE request_id = $1 AND contractor_id = $2', [req, k])).rows[0]?.invited_at?.toISOString() ?? null;
+  const meter = async (who) => JSON.stringify((await db.query(
+    "SELECT window_count, day_count FROM rate_limits WHERE scope = 'invitation' AND key = $1", [who])).rows);
+  const INV_REFUSED = { code: '23514', constraint: 'invitation_quote_refused' };
+  const INV_WITHDRAWN = { code: '23514', constraint: 'invitation_quote_withdrawn' };
+
+  test('I: a contractor whose quote is refused or withdrawn is not invited again, invited before or not; nothing is written, metered or told; a live quote, or none, is invited as ever', async () => {
+    const customer = await mk(NAME, false);
+    const kr = await shown('مقاول مرفوض'), kw = await shown('مقاول منسحب'), ki = await shown('مقاول مدعو');
+    const kp = await shown('مقاول ينتظر'), kn = await shown('مقاول جديد');
+    const req = await project(customer);
+    // ki was invited before quoting, the usual way: its pair's row exists, and a refusal must not hide behind "invited already".
+    assert.equal(await invite(customer, req, ki), true, 'the fixture: the first invitation');
+    const first = await invitedAt(req, ki);
+    const qr = await quote(kr, req), qw = await quote(kw, req), qi = await quote(ki, req), qp = await quote(kp, req);
+    await decide(customer, qr, 'rejected');
+    await withdraw(kw, qw);
+    await decide(customer, qi, 'rejected');
+    assert.deepEqual([(await row(qr))[0], (await row(qw))[0], (await row(qi))[0], (await row(qp))[0]],
+      ['rejected', 'withdrawn', 'rejected', 'pending'], 'the fixture');
+    const told = await inboxSizes(kr, kw, ki), spent = await meter(customer);
+    assert.notEqual(spent, '[]', 'the fixture: the meter has a row, so «spent nothing» compares counts and not two absences');
+
+    assert.deepEqual(await refusal(() => invite(customer, req, kr)), INV_REFUSED, 'a refused quote\'s contractor');
+    assert.deepEqual(await refusal(() => invite(customer, req, kw)), INV_WITHDRAWN, 'a withdrawn quote\'s contractor');
+    assert.deepEqual(await refusal(() => invite(customer, req, ki)), INV_REFUSED, 'invited before: refused, not «invited already»');
+    assert.deepEqual([await invitedAt(req, kr), await invitedAt(req, kw), await invitedAt(req, ki)], [null, null, first],
+      'a refusal writes no invitation and moves none');
+    assert.deepEqual(await inboxSizes(kr, kw, ki), told, 'a refusal tells nobody');
+    assert.equal(await meter(customer), spent, 'a refusal spends nothing of the meter');
+    assert.deepEqual([(await row(qr))[0], (await row(qw))[0]], ['rejected', 'withdrawn'], 'and opens nothing');
+
+    // The controls: a live quote's contractor, and one with no quote, are invited as before, once, and told.
+    const toldP = await inboxSizes(kp, kn);
+    assert.equal(await invite(customer, req, kp), true, 'a pending quote\'s contractor is invited');
+    assert.equal(await invite(customer, req, kn), true, 'a contractor with no quote is invited');
+    assert.equal(await invite(customer, req, kn), false, 'and once');
+    assert.deepEqual(await inboxSizes(kp, kn), toldP.map((x) => x + 1), 'each told once');
+    assert.equal((await inbox(kn)).slice(-1)[0].title, 'دعوة لتقديم عرض');
+  });
+
+  test('I: the project\'s state is asked before the quote\'s, the meter after it; a quote the customer reconsidered back to pending is invited; the loader invites nobody', async () => {
+    const customer = await mk(NAME, false), stranger = await mk('غريب', false), k = await shown('مقاول'), k2 = await shown('مقاول آخر');
+    const req = await project(customer);
+    const q = await quote(k, req);
+    await decide(customer, q, 'rejected');
+    assert.deepEqual(await refusal(() => invite(stranger, req, k)), { code: '23503', constraint: 'invitation_request_yours' },
+      'another customer\'s project: one answer, the closed quote not told');
+    await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [req]);
+    assert.deepEqual(await refusal(() => invite(customer, req, k)), { code: '23514', constraint: 'invitation_request_open' },
+      'a closed project answers its own state first');
+    await inEtl("UPDATE requests SET status = 'open' WHERE id = $1", [req]);
+    assert.equal((await inEtl('SELECT request_invite($1, $2) AS v', [req, k])).rows[0].v, false, 'the loader invites nobody');
+    assert.deepEqual(await refusal(() => invite(customer, req, k)), INV_REFUSED, 'the fixture: refused on the open project');
+    // Asked before the meter: a customer whose hour is spent is still told the quote is closed, not «too many».
+    for (let i = 0; i < 10; i++) await db.query("SELECT rate_limit_take('invitation', $1, 10, interval '1 hour', 30)", [customer]);
+    assert.deepEqual(await refusal(() => invite(customer, req, k2)), { code: '54000', constraint: 'invitation_metered' },
+      'the control: the hour is spent');
+    assert.deepEqual(await refusal(() => invite(customer, req, k)), INV_REFUSED, 'the closed quote is answered before the meter');
+    await db.query("DELETE FROM rate_limits WHERE scope = 'invitation' AND key = $1", [customer]);
+    // The refusal reads the quote's status now, not its past: the customer's reconsidering (0503's door) opens it again.
+    await decide(customer, q, 'pending');
+    assert.equal((await row(q))[0], 'pending', 'the fixture: reconsidered');
+    assert.equal(await invite(customer, req, k), true, 'a reconsidered quote\'s contractor is invited');
+  });
+
+  test('I: request_invite is still the app\'s alone, a definer with its search path', async () => {
+    const { rows } = await db.query(
+      `SELECT p.prosecdef AS definer, p.proconfig AS config,
+              has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,
+              has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE') AS ro, has_function_privilege('public', p.oid, 'EXECUTE') AS public
+         FROM pg_proc p WHERE p.oid = 'request_invite(uuid,uuid)'::regprocedure`);
+    assert.deepEqual(rows, [{ definer: true, config: ['search_path=public'], app: true, worker: false, ro: false, public: false }]);
+    for (const name of ['invitation_quote_refused', 'invitation_quote_withdrawn']) {
       assert.equal(Number((await db.query('SELECT count(*) FROM pg_constraint WHERE conname = $1', [name])).rows[0].count), 0,
         `a real constraint called ${name} exists and would collide with the raise`);
     }

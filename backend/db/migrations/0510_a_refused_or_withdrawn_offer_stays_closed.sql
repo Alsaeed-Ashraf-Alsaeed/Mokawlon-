@@ -24,11 +24,18 @@
 -- 2. application_decide — 0503's, with the refusal's notice saying what the refusal now means: «… وأُغلق العرض، فلا يمكن تعديله
 --    أو إرسال عرض آخر على هذا الطلب». Nothing else in it changes.
 --
+-- 6. NOR IS ITS CONTRACTOR INVITED TO THAT PROJECT AGAIN. The owner, 23 Nov 2026, first-hand: «if the user rjected an offer on a
+--    project the user cna't reinvite and the contractor can't edit or apply again». request_invite (0454's, restated) refuses by
+--    name, before anything is metered or written and before "invited already", an invitation of a contractor whose quote on that
+--    project is refused (on its own, or turned out by a hire): `invitation_quote_refused`; or withdrawn:
+--    `invitation_quote_withdrawn` (the contractor cannot apply again either way, so an invitation would ask what cannot be done).
+--    The app says so in those words. A contractor with no quote, or a live one, is invited as before.
+--
 -- WHAT STILL MOVES A REFUSED QUOTE is the customer's own reconsidering (application_decide rejected -> pending; not on the API),
 -- unchanged: the customer's decision to reconsider, not the contractor's to send again. A withdrawn quote nobody moves.
--- NOTICES: a refused re-file changes nothing and tells nobody. The withdrawal's own notice to the customer (0307) is unchanged.
--- COST: none. The answers read columns of the row the door already locked; the trigger (3) compares a row already in hand, and
--- fires only on a closed quote's update.
+-- NOTICES: a refused re-file, and a refused invitation (6), change nothing and tell nobody. The withdrawal's own notice to the customer (0307) is unchanged.
+-- COST: none on a read. The answers read columns of the row the door already locked; the trigger (3) compares a row already in
+-- hand, and fires only on a closed quote's update; request_invite (6) reads one quote by the (request, contractor) key.
 
 CREATE OR REPLACE FUNCTION application_requote(p_application uuid)
 RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -322,3 +329,69 @@ END $$
 
 REVOKE ALL ON FUNCTION application_decide(uuid, application_status) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION application_decide(uuid, application_status) TO mokawlon_app;
+
+-- 6. request_invite: 0454's, with the closed quote's refusal asked after the pair's lock and before "invited already" and the
+--    meter: nothing is written, spent or told. The quote is read WITHOUT a lock, as 0454 reads the rest: the doors that close a
+--    quote lock its project FOR UPDATE (application_decide, then the quote), which this door's insert waits on through its key,
+--    so a FOR SHARE on the quote here would make a lock cycle. What that leaves: a quote closed in the instant between this read
+--    and this commit is invited once, and its contractor still cannot quote on it (1); the next invitation is refused.
+CREATE OR REPLACE FUNCTION public.request_invite(p_request uuid, p_contractor uuid)
+ RETURNS boolean
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE me uuid := app_account_id(); r requests%ROWTYPE; my_name text; place text; summary text;
+  q_status application_status;
+BEGIN
+  IF app_is_etl() THEN RETURN false; END IF;
+  SELECT * INTO r FROM requests WHERE id = p_request;
+  -- ONE ANSWER for not-yours, not-there and withdrawn, and for a caller with no session, who owns nothing.
+  IF NOT FOUND OR me IS NULL OR r.customer_id IS DISTINCT FROM me OR r.deleted_at IS NOT NULL THEN
+    RAISE EXCEPTION 'no such project of yours' USING ERRCODE = '23503', CONSTRAINT = 'invitation_request_yours';
+  END IF;
+  IF r.status IS DISTINCT FROM 'open' OR r.owner_visible IS NOT TRUE THEN
+    RAISE EXCEPTION 'only an open project takes an invitation' USING ERRCODE = '23514', CONSTRAINT = 'invitation_request_open';
+  END IF;
+  IF p_contractor IS NOT DISTINCT FROM me THEN
+    RAISE EXCEPTION 'a customer does not invite themself' USING ERRCODE = '23514', CONSTRAINT = 'invitation_not_self';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM contractor_directory d WHERE d.id = p_contractor AND d.owner_visible) THEN
+    RAISE EXCEPTION 'no such contractor' USING ERRCODE = '23503', CONSTRAINT = 'invitation_contractor_shown';
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtextextended('request_invite ' || p_request::text || ' ' || p_contractor::text, 0));
+  -- 0510 (6): THE CONTRACTOR'S QUOTE ON THIS PROJECT IS CLOSED, so they are not invited to it again (the owner, 23 Nov 2026:
+  -- «the user cna't reinvite»). No quote: q_status is NULL, and NULL IN (...) is not true.
+  SELECT a.status INTO q_status
+    FROM applications a WHERE a.request_id = p_request AND a.contractor_id = p_contractor;
+  IF q_status IN ('rejected', 'withdrawn') THEN
+    IF q_status = 'withdrawn' THEN
+      RAISE EXCEPTION 'this contractor withdrew their quote on this project, and is not invited to it again'
+        USING ERRCODE = '23514', CONSTRAINT = 'invitation_quote_withdrawn';
+    END IF;
+    RAISE EXCEPTION 'this contractor''s quote on this project was refused, and they are not invited to it again'
+      USING ERRCODE = '23514', CONSTRAINT = 'invitation_quote_refused';
+  END IF;
+  -- Invited already: false, and nothing spent.
+  IF EXISTS (SELECT 1 FROM request_invitations i WHERE i.request_id = p_request AND i.contractor_id = p_contractor) THEN
+    RETURN false;
+  END IF;
+  IF NOT rate_limit_take('invitation', me::text, 10, interval '1 hour', 30) THEN
+    RAISE EXCEPTION 'too many invitations' USING ERRCODE = '54000', CONSTRAINT = 'invitation_metered';
+  END IF;
+  -- The pair's lock above makes a second ask wait and then answer false at the check; the key refuses a duplicate outright
+  -- rather than passing over it, should anything ever write the table but this door.
+  INSERT INTO request_invitations (request_id, contractor_id) VALUES (p_request, p_contractor);
+  SELECT coalesce(nullif(app_trim(name), ''), 'أحد المستخدمين') INTO my_name FROM accounts WHERE id = me;
+  SELECT c.name_ar INTO place FROM cities c WHERE c.id = r.city_id;
+  summary := app_trim(r.details);
+  INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
+  VALUES (p_contractor, 'serviceRequested', 'دعوة لتقديم عرض',
+          'دعاك ' || coalesce(my_name, 'أحد المستخدمين') || ' لتقديم عرض على مشروع'
+            || CASE WHEN nullif(app_trim(place), '') IS NULL THEN '' ELSE ' في ' || app_trim(place) END
+            || ': ' || notice_cut(summary, 50),
+          'request', p_request, me, false);
+  RETURN true;
+END $function$;
+REVOKE ALL ON FUNCTION request_invite(uuid, uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION request_invite(uuid, uuid) TO mokawlon_app;

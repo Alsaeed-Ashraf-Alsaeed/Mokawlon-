@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 66, planned: 6, excused: 60 },
-    'the sixty-six, six planned and sixty excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 67, planned: 6, excused: 61 },
+    'the sixty-seven, six planned and sixty-one excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 66, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 67, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -286,7 +286,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
 // its md5, written out, and so is each INSERT trigger an excuse rests on. A red here is a reason to
 // re-read the excuses naming that function, then re-pin — never to re-pin alone.
 const BODIES = {
-  // The twenty-five functions the excuses name.
+  // The twenty-six functions the excuses name.
   // 0498: the Nafath guard of the owner's own put-backs, and the ETL bypass it asks through (nafath_stops_me, below).
   trg_needs_nafath: '1831e83ad63eed4bcaccff37c01b40cb',
   complaint_counter_guard: 'dd35b7c853fce3321d48802a5d90a629',
@@ -324,6 +324,8 @@ const BODIES = {
   trg_saved_project_tells_savers: '184e5918944773cda9cf79af1e98355a',
   // 0479: clears the hire mark when a status other than rejected is written; the load writes no mark.
   trg_applications_lost_to_hire_follows: '75173c9249b2ac52d2b116574f669a25',
+  // 0510: refuses a change of a refused or withdrawn quote's terms, and writes nothing (REFUSES).
+  trg_applications_closed_terms: 'cb339efea0de428f44e76af247c540f1',
   // 0503: clears a milestone's offered end when its dates move; the load writes no milestone.
   trg_milestones_offered_end_follows: '749958070b24efdcc522fd6146ecedfa',
   trg_saved_contractor_tells_savers: '556df3601d663083a00e758e47383e41', // 0476: the same shape

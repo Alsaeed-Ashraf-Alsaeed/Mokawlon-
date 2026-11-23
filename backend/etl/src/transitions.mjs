@@ -215,6 +215,7 @@ export const NO_TRANSITION = {
   applications: {
     applications_refile_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     applications_visit_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
+    applications_closed_terms: by('trg_applications_closed_terms', REFUSES),
     applications_hired_terms: by('trg_applications_hired_terms', REFUSES),
     applications_lost_to_hire_follows: by('trg_applications_lost_to_hire_follows', LOST_MARK_FOLLOWS),
     applications_touch: by('touch_updated_at', STAMPS),

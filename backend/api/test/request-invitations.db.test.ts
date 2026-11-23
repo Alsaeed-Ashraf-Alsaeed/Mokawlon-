@@ -143,6 +143,42 @@ describe('W-8i: a customer invites a contractor to quote', () => {
     } finally { await app.close(); }
   });
 
+  // 0510 (the owner, 23 Nov 2026, first-hand: «the user cna't reinvite and the contractor can't edit or apply again»).
+  test('a contractor whose quote the customer refused, or who withdrew it: 409 quote_refused / quote_withdrawn, nothing written and nobody told; a pending quote is invited', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const mkProject = async (slug: string) => (await owner!.query(
+        `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
+         VALUES ($1, $2, 'ترميم واجهة', 'open', now(), now()) RETURNING id`, [who.c.id, `${slug}-${process.pid}`])).rows[0].id as string;
+      const refused = await mkProject('invite-refused'), withdrawn = await mkProject('invite-withdrawn'), live = await mkProject('invite-live');
+      const file = (req: string) => app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/me`,
+        headers: who.k.headers, payload: { message: 'عرض سعر', price: 40000 } });
+      const invited = async (req: string) => Number((await owner!.query(
+        'SELECT count(*) AS n FROM request_invitations WHERE request_id = $1', [req])).rows[0].n);
+      const told = async (req: string) => Number((await owner!.query(
+        "SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'دعوة لتقديم عرض'", [who.k.id, req])).rows[0].n);
+      for (const req of [refused, withdrawn, live]) assert.equal((await file(req)).statusCode, 200, 'the fixture: the quote is filed');
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role', 'user', true), set_config('app.account_id', $1, true)", [who.c.id]);
+        await owner!.query("SELECT application_decide((SELECT id FROM applications WHERE request_id = $1), 'rejected')", [refused]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${withdrawn}/applications/me`, headers: who.k.headers })).statusCode,
+        204, 'the fixture: the withdrawal');
+
+      const r = await invite(app, refused, { contractorId: who.k.id }, who.c.headers);
+      assert.deepEqual([r.statusCode, r.json()], [409, { error: { code: 'conflict', reason: 'quote_refused' } }]);
+      const w = await invite(app, withdrawn, { contractorId: who.k.id }, who.c.headers);
+      assert.deepEqual([w.statusCode, w.json()], [409, { error: { code: 'conflict', reason: 'quote_withdrawn' } }]);
+      assert.deepEqual([await invited(refused), await invited(withdrawn), await told(refused), await told(withdrawn)], [0, 0, 0, 0],
+        'a refused invitation writes nothing and tells nobody');
+      // The control: the same contractor, on a project where its quote is pending, is invited and told.
+      const ok = await invite(app, live, { contractorId: who.k.id }, who.c.headers);
+      assert.deepEqual([ok.statusCode, ok.json(), await invited(live), await told(live)], [200, { invited: true }, 1, 1]);
+    } finally { await app.close(); }
+  });
+
   test('the customer\'s meter: past the hour\'s share a 429 by its name, and nothing written', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {

@@ -671,7 +671,8 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
   }
 }
 
-export type InviteOutcome = 'invited' | 'already' | 'unknown_request' | 'not_open' | 'self' | 'unknown_contractor' | 'too_many';
+export type InviteOutcome = 'invited' | 'already' | 'unknown_request' | 'not_open' | 'self' | 'unknown_contractor' | 'too_many'
+  | 'quote_refused' | 'quote_withdrawn';
 
 /**
  * W-8i. The customer invites a named contractor to quote on their open project: «دعوة لتقديم عرض» in the
@@ -679,6 +680,9 @@ export type InviteOutcome = 'invited' | 'already' | 'unknown_request' | 'not_ope
  * «سبق أن دعوت هذا المقاول لهذا المشروع». "Not yours" and "not there" are ONE answer; a contractor the directory does
  * not show is `unknown_contractor`, which tells the caller only what the directory tells everybody, and a block
  * between the two is not an answer at all. The route's schema holds both ids to the uuid pattern.
+ * 0510: a contractor whose quote on this project the customer refused (or a hire turned out) is `quote_refused`,
+ * one who withdrew it `quote_withdrawn`: neither is invited to it again (the owner, 23 Nov 2026), and nothing is
+ * written, metered or told.
  */
 export async function inviteContractor(tx: Queryer, requestId: string, contractorId: string): Promise<InviteOutcome> {
   // 0498: Nafath first, before anything is read, metered or written (requireNafath).
@@ -696,6 +700,8 @@ export async function inviteContractor(tx: Queryer, requestId: string, contracto
       case 'invitation_request_open': return 'not_open';
       case 'invitation_not_self': return 'self';
       case 'invitation_contractor_shown': return 'unknown_contractor';
+      case 'invitation_quote_refused': return 'quote_refused';
+      case 'invitation_quote_withdrawn': return 'quote_withdrawn';
       // The caller's own meter (0345): ten an hour, thirty a day.
       case 'invitation_metered': return 'too_many';
       default: throw err;
