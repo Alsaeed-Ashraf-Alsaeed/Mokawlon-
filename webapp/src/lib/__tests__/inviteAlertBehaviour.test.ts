@@ -133,6 +133,26 @@ describe("the 409 quote_refused / quote_withdrawn opens the alert over the sheet
     }
   });
 
+  // The alert speaks about the row just pressed; the sheet's own line would still speak about an earlier answer (a failure on row A
+  // beside a refused quote on row B), and the app's toasts fade on their own (the second review of push #6, L4).
+  it("the sheet's earlier line is cleared when the alert opens, so the alert never speaks beside another row's old failure", async () => {
+    api.answer = { ok: false, status: 500, error: { code: "internal" } };
+    try {
+      const draw = await openedAndAsked();
+      expect(draw().said).toEqual(["تعذر إرسال الدعوة، حاول مرة أخرى"]);
+      expect(draw().alert?.props.open).toBe(false);
+      api.answer = { ok: false, status: 409, error: { code: "conflict", reason: "quote_refused" } };
+      (draw().row!.props.onClick as () => void)();
+      await flush();
+      const v = draw();
+      expect(v.alert?.props.open).toBe(true);
+      expect(v.said, "the line of the earlier answer is gone").toEqual([]);
+      expect(v.sheet, "the sheet stays").toBeDefined();
+    } finally {
+      api.answer = { ok: false, status: 409, error: { code: "conflict", reason: "quote_refused" } };
+    }
+  });
+
   it("CONTROL: the sheet's own Escape still closes the sheet", async () => {
     const draw = await openedAndAsked();
     (draw().alert!.props.onClose as () => void)();

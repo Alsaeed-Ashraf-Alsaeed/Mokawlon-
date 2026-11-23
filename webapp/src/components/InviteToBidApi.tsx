@@ -90,8 +90,10 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
     const r = await inviteToBid(project.id, contractorId);
     const out = inviteResult(r);
     setBusy(null);
-    // A rule, said in an alert: the sheet and the row stay, nothing is marked invited, and the sheet's own line says nothing.
+    // A rule, said in an alert: the sheet and the row stay, nothing is marked invited, and the sheet's own line says nothing (and
+    // loses what an earlier answer said there, so the alert never speaks about this row beside another row's old failure).
     if (out.alert) {
+      setSaid(null);
       setAlerted({ open: true, text: out.message });
       return;
     }

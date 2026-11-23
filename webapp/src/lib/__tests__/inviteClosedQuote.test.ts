@@ -80,7 +80,8 @@ describe("the view", () => {
     expect(at).toBeLessThan(view.indexOf("if (out.mark)"));
     expect(at).toBeLessThan(view.indexOf("if (out.drop)"));
     expect(at).toBeLessThan(view.indexOf("if (out.close && isOpen.current) close();"));
-    expect(view).toMatch(/if \(out\.alert\) \{\s+setAlerted\(\{ open: true, text: out\.message \}\);\s+return;\s+\}/);
+    // The sheet's earlier line is cleared as the alert opens (the second review of push #6, L4): inviteAlertBehaviour.test.ts presses it.
+    expect(view).toMatch(/if \(out\.alert\) \{\s+setSaid\(null\);\s+setAlerted\(\{ open: true, text: out\.message \}\);\s+return;\s+\}/);
     // The alert is open exactly while the state says so, and says the answer's own sentence.
     expect(view).toContain("open={alerted.open}");
     expect(view).toContain("description={alerted.text}");
@@ -92,10 +93,14 @@ describe("the view", () => {
   it("every other answer is still said in the sheet's own line, as before: `setSaid(out.message)` follows the alert's early return", () => {
     expect(view).toContain("    setSaid(out.message);\n  }\n\n  return (");
     expect(view.indexOf("setSaid(out.message);")).toBeGreaterThan(view.indexOf("if (out.alert) {"));
-    // The alert's own branch says nothing in that line.
+    // The alert's own branch says nothing in that line, and CLEARS what an earlier answer said there (L4 of the second review of
+    // push #6); every other answer, below it, still sets it.
     const branch = view.slice(view.indexOf("if (out.alert) {"), view.indexOf("if (out.mark)"));
-    expect(branch).not.toContain("setSaid(");
+    expect(branch.match(/setSaid\(/g)).toHaveLength(1);
+    expect(branch).toContain("setSaid(null);");
+    expect(branch).not.toContain("setSaid(out.message)");
     expect(branch).not.toContain("markInvited(");
+    expect(view.match(/setSaid\(out\.message\)/g)).toHaveLength(1);
   });
 
   it("«حسنًا» and Escape close only the alert; it stands OUTSIDE the sheet's own tree, whose Escape would close the sheet", () => {
