@@ -47,6 +47,10 @@ function own<T>(table: Readonly<Record<string, T>>, key: string): T | undefined 
 export const SPEC_ASKED: Readonly<Record<string, AskedRule>> = {
   allowedOccupants: { offers: ["yearlyRent", "monthlyRent", "dailyRent"] },
   paymentSchedule: { offers: ["yearlyRent", "investment"], retired: ["يومية"] },
+  // «حالة العقار» offers «جديد» and «مستعمل» only, on every type that asks it (the app's `_condition` and
+  // `_conditionOptional`; the owner, 23 Nov 2026: «17-fix it»): the category row's «قيد الإنشاء» already says «تحت الإنشاء» and
+  // «عظم». They stay in the options, which are append-only, so an advert that holds one still draws it and validates.
+  condition: { retired: ["تحت الإنشاء", "عظم"] },
   deposit: { offers: ["yearlyRent", "monthlyRent", "dailyRent"] },
   billsIncluded: { offers: ["yearlyRent", "monthlyRent"] },
   availableFrom: { offers: ["yearlyRent", "monthlyRent"] },
