@@ -741,25 +741,10 @@ export function PropertyForm({
             الحي اختياري — لكنه أكثر ما يبحث به المشترون داخل {city}.
           </p>
         )}
-        <div className="mt-3">
-          <label className={label} htmlFor="prop-maps">
-            رابط الموقع من الخرائط{" "}
-            <span className="font-normal text-ink-faint">
-              (اختياري — من خرائط قوقل أو آبل)
-            </span>
-          </label>
-          <input
-            id="prop-maps"
-            className={input}
-            dir="ltr"
-            value={locationUrl}
-            disabled={busy}
-            maxLength={500}
-            placeholder="https://maps.app.goo.gl/…"
-            onChange={(e) => setLocationUrl(e.target.value)}
-          />
-        </div>
-
+        {/* No pasted maps link: the pin is the location (the app's property form asks for none: the owner, 10 Nov 2026, «remove
+            google maps link from there too»). A link a stored advert already carries is kept as it is, through an edit and a draft
+            (`locationUrl` stays in the state, the draft and the send), and the page builds «افتح في الخرائط» from the pin when
+            there is none. */}
         <LocationPicker
           lat={lat}
           lng={lng}
