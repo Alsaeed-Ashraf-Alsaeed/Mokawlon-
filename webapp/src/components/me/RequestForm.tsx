@@ -378,8 +378,9 @@ export function RequestForm({
     if (!next) return;
     const from = spec;
     setTypeKey(key);
-    // The answers belong to the type that asked for them.
-    setSpecs({});
+    // The answers stay (the app's `_pickType` never touches `_specs`): a question two types share, «نوع المبنى» of a structure and of
+    // a turnkey building, keeps what the customer chose, and the other type's own wait for him if he goes back to it. What is
+    // drawn is the new type's questions, and what is sent is only theirs (requestSpecsToSend at the send).
     setScope((current) => {
       if (current && next.scopes.includes(current)) return current;
       return next.scopes.length === 1 ? next.scopes[0] : "";
