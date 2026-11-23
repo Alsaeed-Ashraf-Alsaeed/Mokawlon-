@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import { ImagePicker } from "@/components/ImagePicker";
 import {
   canAcceptPlan,
+  ratingCameTo,
   ratingToFile,
   PLAN_RATING_REFUSED,
   PLAN_RATING_FAILED,
@@ -437,18 +438,20 @@ export function PlanBoard({
   /// other. What it came to goes back to the card, which closes the box on it (on record, refused for good) or keeps it open to say a
   /// failure worth another try itself; and the page says each of them ONCE (the card's `onRated`, `onNotTaken`): a rating's failure
   /// never goes through the board's own alert, which would say it a second time beside the box's line. On record, the card thanks them
-  /// and the page reads again.
+  /// and the page reads again; so it does when the server says the rating was ALREADY on record (409 `already_reviewed`: the box closes,
+  /// the page says «سبق أن قيّمت هذا المشروع» once and does not thank, and the side is marked rated so the prompt stops).
   async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<RatingSent> {
     const filing = plan ? ratingToFile(role, plan, rated, stars, body, criteria) : { ok: false as const, say: PLAN_RATING_REFUSED };
     if (!filing.ok) return { kind: "refused", say: filing.say };
     setBusy(true);
     setError(null);
     try {
-      const step = await (await loadPlanEngine()).rate(project, stars, body, filing.criteria);
-      if (!step.ok) return { kind: step.again ? "retry" : "refused", say: step.message };
-      setRated(true);
-      router.refresh();
-      return { kind: "taken" };
+      const came = ratingCameTo(await (await loadPlanEngine()).rate(project, stars, body, filing.criteria));
+      if (came.rated) {
+        setRated(true);
+        router.refresh();
+      }
+      return came.sent;
     } catch {
       return { kind: "retry", say: PLAN_RATING_FAILED };
     } finally {

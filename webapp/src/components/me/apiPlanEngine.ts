@@ -80,12 +80,14 @@ export const apiPlanEngine: PlanEngine = {
   },
 
   // F4, as the app's completion card files it (ApiPlanStore.rate, then the cubit; the stars, the words and the rated side's four
-  // scores, whatever the app's one box composed): `already_reviewed` means the say is on
-  // record — written through the profile's composer, or from a page left open — so it is a success, and the page reads
-  // again to say thank you. Anything else in the plan's words, as planRefusal falls through.
+  // scores, whatever the app's one box composed): `already_reviewed` means the say is on record — written through the profile's
+  // composer, or from a page left open — which is no success of THIS send (G1): the box closes and the page says «سبق أن قيّمت هذا
+  // المشروع» once, with no thanks, while the side is marked rated so the prompt stops (`already`, and the board's `ratingCameTo`).
+  // Anything else in the plan's words, as planRefusal falls through.
   async rate(project, stars, body = "", criteria = {}) {
     const sent = await rateOtherParty(project.id, stars, body, criteria);
-    if (sent.ok || sent.error.code === "already_reviewed") return { ok: true };
+    if (sent.ok) return { ok: true };
+    if (sent.error.code === "already_reviewed") return { ok: false, message: planMessage(sent.error), again: false, already: true };
     // A refusal by name (403, a 409 other than already_reviewed, any other 4xx) closes the box and the page says it (the app's
     // RatingRefusedException); the rest stays in the box, which says it and keeps everything written (its StateError).
     return { ok: false, message: planMessage(sent.error), again: ratingMayBeTriedAgain(sent) };

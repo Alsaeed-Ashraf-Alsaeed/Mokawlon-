@@ -1336,9 +1336,8 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(rate).toContain("async function rate(stars: number, body: string, criteria: ReviewCriteria): Promise<RatingSent> {");
     expect(rate).toContain("const filing = plan ? ratingToFile(role, plan, rated, stars, body, criteria) : { ok: false as const, say: PLAN_RATING_REFUSED };");
     expect(rate).toContain('if (!filing.ok) return { kind: "refused", say: filing.say };');
-    expect(rate).toContain("const step = await (await loadPlanEngine()).rate(project, stars, body, filing.criteria);");
-    expect(rate).toContain('if (!step.ok) return { kind: step.again ? "retry" : "refused", say: step.message };');
-    expect(rate).toContain('setRated(true);\n      router.refresh();\n      return { kind: "taken" };');
+    expect(rate).toContain("const came = ratingCameTo(await (await loadPlanEngine()).rate(project, stars, body, filing.criteria));");
+    expect(rate).toContain("if (came.rated) {\n        setRated(true);\n        router.refresh();\n      }\n      return came.sent;");
     expect(rate).toContain('return { kind: "retry", say: PLAN_RATING_FAILED };');
     // A rating's failure never goes through the board's own alert (the app: never through `actionError`): the box says a retry itself and
     // the page toasts the rest once. So the board's `rate` sets no error, and clears the old one as the cubit does.
@@ -1354,7 +1353,7 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(board).toContain('onNotTaken={(say) => toast(say, { tone: "error" })}');
   });
 
-  it("F4: POST the project's reviews with the stars, the words when there are any, and the detailed scores when any is chosen; already on record is a success; refused in the plan's words", async () => {
+  it("F4: POST the project's reviews with the stars, the words when there are any, and the detailed scores when any is chosen; already on record is no success of this send (G1); refused in the plan's words", async () => {
     const { apiPlanEngine } = await import("@/components/me/apiPlanEngine");
     const { PLAN_REFUSALS } = await import("@/lib/api/planMessages");
     const { apiMessage } = await import("@/lib/api/messages");
@@ -1377,8 +1376,11 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 4, body: "ممتاز", criteria: { requirementsClarity: 3, agreementCommitment: 1 } } },
       { call: `POST /api/v1/requests/${P}/reviews`, body: { rate: 3 } },
     ]);
+    // G1: the server's 409 `already_reviewed` is the side's rating being ALREADY on record (the profile's box, another tab): said once as
+    // «سبق أن قيّمت هذا المشروع», with no thanks (nothing was taken by this send); `already` tells the board to mark the side rated, so the
+    // prompt stops (ratingCameTo, held in planRatingCriteria.test.ts).
     calls = api({ [`POST /api/v1/requests/${P}/reviews`]: [409, { error: { code: "already_reviewed" } }] });
-    expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: true });
+    expect(await apiPlanEngine.rate(project, 5)).toEqual({ ok: false, message: "سبق أن قيّمت هذا المشروع", again: false, already: true });
     // A refusal by name closes the box and the page says it (the app's RatingRefusedException: a 403, a 409 other than already_reviewed, any
     // other 4xx); no answer, the server's own fault and a meter are worth another try, which the box says itself (its StateError).
     for (const [answer, words, again] of [

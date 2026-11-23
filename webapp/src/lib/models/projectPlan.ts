@@ -278,6 +278,21 @@ export const PLAN_RATING_FAILED = "تعذر إتمام العملية، حاول
  *  written in it. */
 export type RatingSent = { kind: "taken" } | { kind: "refused"; say: string } | { kind: "retry"; say: string };
 
+/** What a rating's send came to at the engine (the app's ApiPlanStore.rate): on record, or not, in the plan's words, and whether it is
+ *  worth another try (no answer, the server's own fault, a meter: `again`) or a refusal by name, which would say the same again.
+ *  `already` is the server's 409 `already_reviewed`: the side's rating IS on record, written elsewhere (the profile's box, another tab). */
+export type RatingStep = { ok: true } | { ok: false; message: string; again: boolean; already?: boolean };
+
+/** What the board does with the engine's answer (G1, the owner's «projetc rating anywhere should be the same»): on record is taken, and
+ *  the side is rated; worth another try is the box's to say; a refusal by name closes the box and the page says it, once. A rating the
+ *  server says is ALREADY on record is that refusal — «سبق أن قيّمت هذا المشروع», said once, the box closed, NO thanks (nothing was
+ *  taken by this send) — and the side is still rated, so the card turns to its thanks line and the prompt stops. */
+export function ratingCameTo(step: RatingStep): { sent: RatingSent; rated: boolean } {
+  if (step.ok) return { sent: { kind: "taken" }, rated: true };
+  if (step.already === true) return { sent: { kind: "refused", say: step.message }, rated: true };
+  return { sent: { kind: step.again ? "retry" : "refused", say: step.message }, rated: false };
+}
+
 /**
  * What the board may file when «أرسل التقييم» is pressed in the finished plan's box (the app cubit's `_submitRating`), or the sentence
  * it refuses with before a byte: the reader's own role re-checked against the plan (a party, on a finished job E1 still lets them

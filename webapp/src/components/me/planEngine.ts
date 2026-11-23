@@ -2,7 +2,7 @@
 // a milestone's due date (one draft of the milestones, each by its key), a move of one milestone, and the contractor's
 // photographs on one. Firebase's engine makes the board's own writes; the new backend's asks the API. Chosen by
 // planChoice.ts.
-import type { ProjectPlan, ProjectStage, StageStatus } from "@/lib/models/projectPlan";
+import type { ProjectPlan, ProjectStage, RatingStep, StageStatus } from "@/lib/models/projectPlan";
 import type { ReviewCriteria } from "@/lib/models/reviewCompose";
 
 /** The project the plan is on: Firebase addresses it by the customer's number and its date, the new backend by its id. */
@@ -21,10 +21,6 @@ export interface StageDraft {
 }
 
 export type PlanStep = { ok: true } | { ok: false; message: string };
-
-/** What a rating's send came to at the engine (the app's ApiPlanStore.rate): on record, or not, in the plan's words, and whether it is
- *  worth another try (no answer, the server's own fault, a meter: `again`) or a refusal by name, which would say the same again. */
-export type RatingStep = { ok: true } | { ok: false; message: string; again: boolean };
 
 /** What a move carries besides its status: the note, and a submission's evidence as E5's upload ids. */
 export interface MoveStep {
@@ -60,8 +56,9 @@ export interface PlanEngine {
   answerClose(project: PlanProject, agree: boolean, reason?: string): Promise<PlanStep>;
   /** F4: on a finished schedule, the reader rates the other party, one to five stars, what they wrote, if anything, and
    *  the detailed scores of the rated side's box (the caller keeps only that side's four: `ratingCriteriaFor`); the door
-   *  tells them. A rating already on record (written through the profile's composer, or from a page left open) is a
-   *  success: the say is on record. The new backend's alone. */
+   *  tells them. A rating already on record (written through the profile's composer, or from a page left open) is the
+   *  server's 409 `already_reviewed`: not a success of this send, said once as «سبق أن قيّمت هذا المشروع» (`already`). The new
+   *  backend's alone. */
   rate(project: PlanProject, stars: number, body?: string, criteria?: ReviewCriteria): Promise<RatingStep>;
 }
 

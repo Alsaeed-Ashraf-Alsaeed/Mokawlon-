@@ -12,7 +12,7 @@ import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
-  PLAN_RATING_ALREADY, PLAN_RATING_FAILED, PLAN_RATING_REFUSED, ratingCriteriaFor, ratingToFile, type ProjectPlan,
+  PLAN_RATING_ALREADY, PLAN_RATING_FAILED, PLAN_RATING_REFUSED, ratingCameTo, ratingCriteriaFor, ratingToFile, type ProjectPlan,
 } from "@/lib/models/projectPlan";
 import { CONTRACTOR_CRITERIA, CUSTOMER_CRITERIA } from "@/lib/models/reviewCompose";
 
@@ -109,5 +109,25 @@ describe("what the board files: the rated side's four, and a score out of range 
     expect(cubit).toContain(`if (error is StateError) return error.message;\n    return '${PLAN_RATING_FAILED}';`);
     expect(cubit).toContain("return RatingSend.retry(_describeError(e));");
     expect(cubit).toContain("return RatingSend.refused(e.say);");
+  });
+});
+
+describe("what the board does with the engine's answer (G1): a rating the server says is already on record is said once, closes the box, thanks nobody, and marks the side rated", () => {
+  it("on record is taken, and the side is rated", () => {
+    expect(ratingCameTo({ ok: true })).toEqual({ sent: { kind: "taken" }, rated: true });
+  });
+
+  it("409 already_reviewed: refused with «سبق أن قيّمت هذا المشروع» (the box closes, the page says it once, NO thanks), and the side IS rated, so the prompt stops", () => {
+    const came = ratingCameTo({ ok: false, message: PLAN_RATING_ALREADY, again: false, already: true });
+    expect(came).toEqual({ sent: { kind: "refused", say: PLAN_RATING_ALREADY }, rated: true });
+    // Not «taken»: the page thanks on taken alone (PlanCompletionCard's onRated).
+    expect(came.sent.kind).not.toBe("taken");
+  });
+
+  it("worth another try is the box's, and the side is not rated; a refusal by name closes the box, and the side is not rated either", () => {
+    expect(ratingCameTo({ ok: false, message: "x", again: true })).toEqual({ sent: { kind: "retry", say: "x" }, rated: false });
+    expect(ratingCameTo({ ok: false, message: "لا تملك صلاحية هذا الإجراء", again: false })).toEqual({ sent: { kind: "refused", say: "لا تملك صلاحية هذا الإجراء" }, rated: false });
+    // `already: false` is no «already».
+    expect(ratingCameTo({ ok: false, message: "y", again: false, already: false })).toEqual({ sent: { kind: "refused", say: "y" }, rated: false });
   });
 });
