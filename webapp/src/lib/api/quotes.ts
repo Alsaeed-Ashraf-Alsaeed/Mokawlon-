@@ -31,6 +31,14 @@ export function applicationFromMine(q: Json): Application & { lostToHire?: boole
       proposedStages: list(q.proposedStages).map((s) => ({ id: s.stageKey, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note, endsOn: s.endsOn })),
       // The offer sheet's terms (0501): how it is priced, its own lines, when it runs, its warranty.
       priceMode: q.priceMode, priceLines: list(q.priceLines), startsOn: q.startsOn, endsOn: q.endsOn, warranty: q.warranty,
+      // What the offer was FILED at before a talk moved it (0501's `filedPrice`; the card strikes it beside the price that
+      // stands), and its days: 0501 keeps none of its own as sent (a talk moves the price alone, never the period), so the
+      // days as sent are the offer's own. Written only where the server sent a price, as the app's quoteJsonFromApi writes
+      // them.
+      ...(q.filedPrice != null ? { filedPrice: q.filedPrice } : {}),
+      ...(q.filedDurationDays != null
+        ? { filedDurationDays: q.filedDurationDays }
+        : q.filedPrice != null ? { filedDurationDays: q.durationDays ?? 0 } : {}),
     }),
     apiId: typeof q.id === "string" ? q.id : "",
     ...(typeof q.visitProposedByMe === "boolean" ? { visitProposedByMe: q.visitProposedByMe } : {}),
