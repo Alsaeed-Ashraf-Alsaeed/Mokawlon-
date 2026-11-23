@@ -278,7 +278,7 @@ describe("the number and the day, rule for rule the app's", () => {
 describe("a refusal, as the app's composer reads it", () => {
   it("by its reason, else its code, in the app's words; anything else the composer's own line, which is the app's", async () => {
     const { composerMessage, SEND_FAILED } = await import("@/components/properties/apiPropertyEngine");
-    expect(composerMessage({ code: "forbidden", reason: "nafath_required" })).toBe("يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية");
+    expect(composerMessage({ code: "forbidden", reason: "nafath_required" })).toBe("وثّق هويتك عبر النفاذ الوطني أولًا — لا يمكن النشر أو التواصل مع أحد قبل التوثيق");
     expect(composerMessage({ code: "conflict", reason: "unknown_type" })).toBe("نوع العقار غير معروف — اختر نوعاً من القائمة");
     expect(composerMessage({ code: "conflict", reason: "offer_not_for_type" })).toBe("نوع العرض لا يناسب نوع العقار المختار");
     expect(composerMessage({ code: "licence_expired" })).toBe("انتهت صلاحية رخصة الإعلان");
@@ -319,7 +319,7 @@ describe("the new backend's engine", () => {
     api({ "GET /api/v1/places": [200, CATALOGUE], "POST /api/v1/properties": [422, { error: { code: "licence_expired", field: "adLicenseExpiry" } }] });
     expect(await apiPropertyEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "انتهت صلاحية رخصة الإعلان" });
     api({ "GET /api/v1/places": [200, CATALOGUE], "POST /api/v1/properties": [403, { error: { code: "forbidden", reason: "nafath_required" } }] });
-    expect(await apiPropertyEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "يلزم توثيق الهوية عبر نفاذ لنشر الإعلانات العقارية" });
+    expect(await apiPropertyEngine.publish(FIELDS, null)).toEqual({ ok: false, message: "وثّق هويتك عبر النفاذ الوطني أولًا — لا يمكن النشر أو التواصل مع أحد قبل التوثيق" });
   });
 
   it("a draft refused before sending sends nothing", async () => {
