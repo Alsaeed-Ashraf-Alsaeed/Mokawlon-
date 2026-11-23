@@ -19,11 +19,14 @@ vi.hoisted(() => {
 });
 
 import { CENTRES } from "@/lib/generated/places";
-import { PLACES, REGIONS, ownCentre, placeCentre, placeCentreFor } from "@/lib/cities";
+import { PLACES, REGIONS, canonicalCity, isRegion, ownCentre, placeCentre, placeCentreFor, regionOf } from "@/lib/cities";
 import {
   DISTRICT_RADIUS_KM,
   PIN_FAR,
   PIN_MOVED,
+  PROVINCE_MARGIN_KM,
+  SEAT_RADIUS_KM,
+  belongsTo,
   cachedDistrictSpot,
   centreFor,
   cityRadiusKm,
@@ -34,6 +37,7 @@ import {
   forgetDistrictSpots,
   fullScreenTitle,
   geocodeUrl,
+  inAnotherProvince,
   kmText,
   movedBody,
   movedQuestion,
@@ -282,14 +286,117 @@ describe("a pin against the place picked above it", () => {
     expect(checked, "the sweep covered too few places (27 of 138 at 23 Nov)").toBeGreaterThanOrEqual(20);
   });
 
-  it("A REGION PICKED AS THE CITY is never asked about: no radius fits ينبع (163 km from المدينة المنورة's centre) and حفر الباطن (464 km from the Eastern Province's)", () => {
+  it("A REGION-NAMED PLACE with no district is read as the PROVINCE: every place of the province is in it (ينبع is 163 km from المدينة المنورة's centre, حفر الباطن 464 km from the Eastern Province's)", () => {
     expect(verdict({ city: "المدينة المنورة", district: "", lat: 24.0895, lng: 38.0637 })).toBe("fits");
     expect(verdict({ city: "المنطقة الشرقية", district: "", lat: 28.434, lng: 45.97 })).toBe("fits");
-    for (const region of Object.keys(REGIONS)) {
-      expect(verdict({ city: region, district: "", lat: 17.0, lng: 43.0 }), region).toBe("fits");
+    expect(verdict({ city: "المنطقة الشرقية", district: "", lat: 28.416, lng: 48.491 }), "الخفجي").toBe("fits");
+    expect(verdict({ city: "الرياض", district: "", lat: 25.7284, lng: 45.8673 }), "المجمعة is in the Riyadh province").toBe("fits");
+    // THE SWEEP: every place the site has a centre for, under its own province: never asked about. (The app's sweep.)
+    let checked = 0;
+    for (const [place, centre] of Object.entries(CENTRES)) {
+      const province = regionOf(place);
+      if (province === "") continue;
+      expect(verdict({ city: province, district: "", lat: centre[0], lng: centre[1] }), `${place} under ${province}`).toBe("fits");
+      checked++;
     }
-    // A district of a region-named city whose spot IS known is still judged: that is a district's question.
+    expect(checked, "the sweep covered too few places").toBeGreaterThan(100);
+  });
+
+  it("the province of a place is the app's: the vocabulary's own spelling, so `regionOf` reads the same as `AllCities.regionOf` for every place with a centre", () => {
+    for (const place of Object.keys(CENTRES)) {
+      expect(canonicalCity(place), `${place} is spelled the way an alias would change it`).toBe(place);
+      expect(regionOf(place), place).not.toBe("");
+    }
+    expect(isRegion("الرياض")).toBe(true);
+    expect(regionOf("ينبع")).toBe("المدينة المنورة");
+    expect(regionOf("حفر الباطن")).toBe("المنطقة الشرقية");
+    expect(regionOf("جدة")).toBe("مكـة المكرمة");
+  });
+
+  it("A PIN IN ANOTHER PROVINCE IS ASKED ABOUT, for الرياض, مكـة المكرمة and المدينة المنورة as for the rest (they had lost the check)", () => {
+    // جدة (Makkah province) under الرياض; الدمام (Eastern) under الرياض; الرياض under مكـة المكرمة.
+    expect(verdict({ city: "الرياض", district: "", lat: 21.4858, lng: 39.1925 })).toBe("farFromCity");
+    expect(verdict({ city: "الرياض", district: "", lat: 26.4207, lng: 50.0888 })).toBe("farFromCity");
+    expect(verdict({ city: "مكـة المكرمة", district: "", lat: 24.7136, lng: 46.6753 })).toBe("farFromCity");
+    expect(verdict({ city: "المدينة المنورة", district: "", lat: 21.4858, lng: 39.1925 })).toBe("farFromCity");
+    expect(verdict({ city: "المنطقة الشرقية", district: "", lat: 24.7136, lng: 46.6753 })).toBe("farFromCity");
+    expect(inAnotherProvince("الرياض", 21.4858, 39.1925)).toBe(true);
+    expect(inAnotherProvince("مكـة المكرمة", 21.4858, 39.1925)).toBe(false);
+    // Not by excluding the regions: every one of the 13 is judged, none is skipped (a pin in the sea off Jeddah is nobody's, so
+    // use the middle of Riyadh, which is in no other province's reach).
+    for (const region of Object.keys(REGIONS)) {
+      if (region === "الرياض") continue;
+      expect(verdict({ city: region, district: "", lat: 24.7136, lng: 46.6753 }), region).toBe("farFromCity");
+    }
+  });
+
+  it("a pin near a border is given the benefit (the site has centres, not borders): عنيزة's outskirts under الرياض are asked about only when clearly Qassim's", () => {
+    // 40 km from the Qassim seat but 40 km from الزلفي too (Riyadh province): not clearly either.
+    expect(verdict({ city: "الرياض", district: "", lat: 26.3, lng: 44.4 })).toBe("fits");
+  });
+
+  it("A REGION-NAMED PLACE WITH A DISTRICT is the CITY (a province has no حي): a pin 160 km away in المجمعة is not in Riyadh's الروضة", () => {
+    expect(verdict({ city: "الرياض", district: "الروضة", lat: 25.7284, lng: 45.8673 })).toBe("farFromCity");
+    expect(verdict({ city: "الرياض", district: "الروضة", lat: 24.74, lng: 46.77 })).toBe("fits");
+    // The seat of the Eastern Province is 60 km round, not 250.
+    expect(verdict({ city: "المنطقة الشرقية", district: "س", lat: 25.36, lng: 49.59 })).toBe("farFromCity");
+    // A district whose spot IS known is still the district's question, region or not.
     expect(verdict({ city: "الرياض", district: "الملقا", lat: 21.49, lng: 39.19, districtSpot: MALQA })).toBe("farFromDistrict");
+  });
+
+  it("a result belongs to the picked city when the geocoder says so OR it lies within the city's reach", () => {
+    // الملقا, which Mapbox files under «الدرعيه» though it is 22 km from Riyadh's middle.
+    expect(belongsTo("الرياض", "الدرعيه", 24.799, 46.5975)).toBe(true);
+    // «الروضة، المجمعه»: 160 km away and in another city.
+    expect(belongsTo("الرياض", "المجمعه", 25.7284, 45.8673)).toBe(false);
+    expect(belongsTo("الرياض", "الرياض", 25.7284, 45.8673), "the geocoder's own word").toBe(true);
+    expect(belongsTo("", "الرياض", 24.7, 46.6)).toBe(false);
+    expect(belongsTo("بلدة لا وجود لها", "مدينة أخرى", 24.7, 46.6)).toBe(false);
+    // The geocoder's spelling folds: «حي الرياض», «الرياض» with a different ة/ه.
+    expect(belongsTo("جدة", "حي جدة", 0, 0)).toBe(true);
+    expect(belongsTo("المجمعة", "المجمعه", 0, 0)).toBe(true);
+  });
+
+  it("the numbers and the branches of the region rule are the Dart's", () => {
+    expect(GEO).toContain("static const double provinceMarginKm = 50;");
+    expect(GEO).toContain("static const double seatRadiusKm = 60;");
+    expect(PROVINCE_MARGIN_KM).toBe(50);
+    expect(SEAT_RADIUS_KM).toBe(60);
+    for (const line of [
+      "return own - other > provinceMarginKm;",
+      "final bool hasDistrict = district.trim().isNotEmpty;",
+      "if (hasDistrict && districtSpot != null) {",
+      "if (cityCentre == null) return PinVerdict.fits;",
+      "final bool region = AllCities.isRegion(city.trim());",
+      "if (region && !hasDistrict) {",
+      "return inAnotherProvince(city.trim(), lat, lng) ? PinVerdict.farFromCity : PinVerdict.fits;",
+      "final double radius = region ? math.min(cityRadiusKm(cityCentre), seatRadiusKm) : cityRadiusKm(cityCentre);",
+      "return distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > radius ? PinVerdict.farFromCity : PinVerdict.fits;",
+      "if (cityName.isNotEmpty && nameKey(cityName) == nameKey(c)) return true;",
+      "return distanceKm(centre.lat, centre.lng, lat, lng) <= radius;",
+      "if (of == province) {",
+    ]) {
+      expect(GEO, line).toContain(line);
+    }
+    // And the site's own code says the same, as code (a line in a comment must not satisfy this).
+    const code = readFileSync(join(__dirname, "../mapbox/placeGeo.ts"), "utf8")
+      .split("\n")
+      .filter((l) => !l.trimStart().startsWith("//") && !l.trimStart().startsWith("*") && !l.trimStart().startsWith("/*"))
+      .join("\n");
+    for (const line of [
+      "return own - other > PROVINCE_MARGIN_KM;",
+      "if (region && !hasDistrict) return inAnotherProvince(city.trim(), lat, lng) ? \"farFromCity\" : \"fits\";",
+      "const radius = region ? Math.min(cityRadiusKm(centre), SEAT_RADIUS_KM) : cityRadiusKm(centre);",
+      "return distanceKm(centre[0], centre[1], lat, lng) > radius ? \"farFromCity\" : \"fits\";",
+      "if (cityName !== \"\" && nameKey(cityName) === nameKey(c)) return true;",
+      "return distanceKm(centre[0], centre[1], lat, lng) <= radius;",
+      "if (of === province) {",
+      "const region = isRegion(city.trim());",
+    ]) {
+      expect(code, line).toContain(line);
+    }
+    // No «not a region» filter anywhere in the place module: the 13 regions ARE a city.
+    expect(code).not.toMatch(/!\s*isRegion\(/);
   });
 
   it("nothing to compare with is never a question", () => {
@@ -381,10 +488,26 @@ describe("the questions the picker raises", () => {
     expect(farQuestion({ city: "جدة", district: "", lat: 21.55, lng: 39.2, subject: "العقار" })).toBeNull();
   });
 
+  it("THE PROJECT FORM'S SHAPE (no district): الرياض with a pin in جدة or الدمام is asked about, in the subject's words; «اختيار نقطة أخرى» is the safe answer", () => {
+    for (const [lat, lng] of [[21.4858, 39.1925], [26.4207, 50.0888]]) {
+      const q = farQuestion({ city: "الرياض", district: "", lat, lng, subject: "المشروع" })!;
+      expect(q, `${lat},${lng}`).not.toBeNull();
+      expect([q.title, q.no, q.yes]).toEqual(["الموقع بعيد عن المكان المختار", "اختيار نقطة أخرى", "تثبيت هنا"]);
+      expect(q.body).toContain("عن الرياض.");
+      expect(q.body).toContain("إن كان المشروع هناك فعلًا فغيّر المدينة أولًا");
+    }
+    expect(farQuestion({ city: "الرياض", district: "", lat: 24.7136, lng: 46.6753, subject: "المشروع" })).toBeNull();
+    // ينبع under المدينة المنورة, 163 km out, is taken.
+    expect(farQuestion({ city: "المدينة المنورة", district: "", lat: 24.0895, lng: 38.0637, subject: "المشروع" })).toBeNull();
+  });
+
   it("a pin far from the DISTRICT is asked about once the district's spot has been looked up, and a tap never waits for it", async () => {
     const at = { city: "الرياض", district: "الملقا", lat: 24.7136, lng: 46.6753, subject: "العقار" };
-    // Not looked up yet: «الرياض» is a region, never judged as a city, and nothing is asked of the network.
+    // Not looked up yet: a region-named place WITH a district is judged as the city (the seat, 60 km), so the middle of Riyadh
+    // fits, and nothing is asked of the network.
     expect(farQuestion(at)).toBeNull();
+    // The same pin and the district's far seat: a pin in جدة is asked about even before the district's spot is known.
+    expect(farQuestion({ ...at, lat: 21.4858, lng: 39.1925 })!.body).toContain("فغيّر المدينة أولًا");
     answering([feature("الملقا", 46.5975, 24.799)]);
     await districtCentre("الرياض", "الملقا");
     const q = farQuestion(at)!;
@@ -406,9 +529,13 @@ describe("the questions the picker raises", () => {
     const q = (await movedQuestion({ city: "الرياض", district: "الملقا", ...pin, same: yes }))!;
     expect([q.title, q.no, q.yes]).toEqual(["الدبوس بعيد عن المكان الجديد", "إبقاء الدبوس", "إزالة الدبوس"]);
     expect(q.body).toContain("عن حي الملقا في الرياض.");
-    // The city changed (no district): جدة is judged as a city, الدمام too; a region never.
+    // The city changed (no district): جدة is judged as a city; a region as its province, so a pin in it fits.
     expect((await movedQuestion({ city: "جدة", district: "", ...pin, same: yes }))!.body).toContain("عن جدة.");
     expect(await movedQuestion({ city: "الرياض", district: "", ...pin, same: yes })).toBeNull();
+    // ...and a pin in ANOTHER province does not: الرياض picked under a pin in جدة is asked about, from الرياض's own centre.
+    const q2 = (await movedQuestion({ city: "الرياض", district: "", lat: 21.4858, lng: 39.1925, same: yes }))!;
+    expect([q2.title, q2.no, q2.yes]).toEqual(["الدبوس بعيد عن المكان الجديد", "إبقاء الدبوس", "إزالة الدبوس"]);
+    expect(q2.body).toContain("عن الرياض.");
   });
 
   it("A PIN MOVED WHILE THE NEW DISTRICT IS LOOKED UP is not judged by the old question (review of e8029e847)", async () => {

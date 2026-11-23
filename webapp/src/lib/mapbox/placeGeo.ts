@@ -25,7 +25,8 @@
  * No SQL, no server: the browser's own `fetch`, as the Search Box calls are.
  */
 import { toLatinDigits } from "@/lib/digits";
-import { isRegion, ownCentre, placeCentre, placeCentreFor, type Centre } from "@/lib/cities";
+import { CENTRES } from "@/lib/generated/places";
+import { isRegion, ownCentre, placeCentre, placeCentreFor, regionOf, type Centre } from "@/lib/cities";
 import { insideKingdom, MAPBOX_TOKEN, mapsConfigured, MAP_LANGUAGE } from "@/lib/maps";
 import { normalizeArabic } from "@/lib/moderation/contentFilter";
 
@@ -35,7 +36,8 @@ export type PinVerdict =
   | "fits"
   /** Farther from the picked district's centre than a district reaches. */
   | "farFromDistrict"
-  /** Farther from the picked city than a city reaches (no district spot to compare with). */
+  /** Farther from the picked city than a city reaches (no district spot to compare with); or, for a province picked as
+   *  the place, in another province. */
   | "farFromCity";
 
 /**
@@ -182,11 +184,61 @@ export async function centreFor(city: string, district: string): Promise<Centre 
 }
 
 /**
+ * How much nearer a pin must be to ANOTHER province's places than to the picked province's for it to be in another
+ * province: the site has the places' centres, not the borders, so a pin near a border is given the benefit
+ * (`PlaceGeo.provinceMarginKm`).
+ */
+export const PROVINCE_MARGIN_KM = 50;
+
+/**
+ * How far from a region-named city's centre a pin may be and still be taken as in that CITY (its seat), when the author
+ * has said it is the city by picking a district of it (`PlaceGeo.seatRadiusKm`).
+ */
+export const SEAT_RADIUS_KM = 60;
+
+let provinceOf: Map<string, string> | null = null;
+
+/** The province each place with a centre belongs to (computed once; `regionOf` reads the vocabulary). */
+function provinces(): Map<string, string> {
+  return (provinceOf ??= new Map(Object.keys(CENTRES).map((key) => [key, regionOf(key)] as const)));
+}
+
+/**
+ * Whether a pin is in a province OTHER than `province`: some place of another province is nearer to it than every place
+ * of this one by more than `PROVINCE_MARGIN_KM`. ينبع is under المدينة المنورة and حفر الباطن under المنطقة الشرقية
+ * because each is a place of its own province; جدة is not under الرياض (`PlaceGeo.inAnotherProvince`).
+ */
+export function inAnotherProvince(province: string, lat: number, lng: number): boolean {
+  let own = Infinity;
+  let other = Infinity;
+  for (const [key, centre] of Object.entries(CENTRES)) {
+    const of = provinces().get(key) ?? "";
+    if (of === "") continue;
+    const d = distanceKm(centre[0], centre[1], lat, lng);
+    if (of === province) {
+      if (d < own) own = d;
+    } else if (d < other) {
+      other = d;
+    }
+  }
+  return own - other > PROVINCE_MARGIN_KM;
+}
+
+/**
  * Whether a pin at `lat`,`lng` sits with the place picked above it. Nothing to compare with is `fits`: the author is
- * never questioned over what the site cannot check. That is: no city; a town the site has no centre OF ITS OWN for
- * (`ownCentre`); and a REGION picked as the city (the 13 regions are a city, and a region is hundreds of kilometres
- * across: ينبع is 163 km from المدينة المنورة's centre, حفر الباطن 464 km from the Eastern Province's, so no radius is
- * right for them). A district whose own spot is known is still judged, region or not.
+ * never questioned over what the site cannot check. That is: no city; and a town the site has no centre OF ITS OWN for
+ * (`ownCentre`), whose region's capital is not where it is.
+ *
+ * Each place is judged as what it is (`PlaceGeo.verdict`):
+ *
+ *  * a DISTRICT whose spot is known: against the district (`DISTRICT_RADIUS_KM`);
+ *  * a city: against its centre (`cityRadiusKm`);
+ *  * one of the 13 REGION-named places (الرياض, مكـة المكرمة, المدينة المنورة, المنطقة الشرقية…), which are one string for
+ *    the province and its seat («الرياض (المدينة)», and a province can be chosen whole). With a district chosen it is the
+ *    CITY (a province has no حي), judged as a city of `SEAT_RADIUS_KM`. Without one it is read the wider way, as the
+ *    province: the pin is questioned only when it is in ANOTHER province (`inAnotherProvince`), so ينبع under المدينة
+ *    المنورة (163 km from its centre) and حفر الباطن under المنطقة الشرقية (464 km) are taken, and جدة under الرياض is
+ *    asked about. A region is never excluded by a «not a region» filter: the 13 regions ARE a city.
  */
 export function verdict({
   city,
@@ -201,12 +253,32 @@ export function verdict({
   lng: number;
   districtSpot?: Centre | null;
 }): PinVerdict {
-  if (district.trim() !== "" && districtSpot) {
+  const hasDistrict = district.trim() !== "";
+  if (hasDistrict && districtSpot) {
     return distanceKm(districtSpot[0], districtSpot[1], lat, lng) > DISTRICT_RADIUS_KM ? "farFromDistrict" : "fits";
   }
   const centre = ownCentre(city);
-  if (!centre || isRegion(city.trim())) return "fits";
-  return distanceKm(centre[0], centre[1], lat, lng) > cityRadiusKm(centre) ? "farFromCity" : "fits";
+  if (!centre) return "fits";
+  const region = isRegion(city.trim());
+  if (region && !hasDistrict) return inAnotherProvince(city.trim(), lat, lng) ? "farFromCity" : "fits";
+  const radius = region ? Math.min(cityRadiusKm(centre), SEAT_RADIUS_KM) : cityRadiusKm(centre);
+  return distanceKm(centre[0], centre[1], lat, lng) > radius ? "farFromCity" : "fits";
+}
+
+/**
+ * Whether a result at `lat`,`lng` belongs to `city`: the geocoder says it is in it (`cityName`, the city it wrote, folded
+ * to the vocabulary's spelling), or it lies within the city's reach. Both, because the geocoder files الملقا under
+ * «الدرعيه» though it is in Riyadh (22 km from the middle), and files «الروضة» of المجمعة under «المجمعه» (160 km from
+ * الرياض's middle): the first is Riyadh's district, the second is not (`PlaceGeo.belongsTo`).
+ */
+export function belongsTo(city: string, cityName: string, lat: number, lng: number): boolean {
+  const c = city.trim();
+  if (c === "") return false;
+  if (cityName !== "" && nameKey(cityName) === nameKey(c)) return true;
+  const centre = ownCentre(c);
+  if (!centre) return false;
+  const radius = isRegion(c) ? Math.min(cityRadiusKm(centre), SEAT_RADIUS_KM) : cityRadiusKm(centre);
+  return distanceKm(centre[0], centre[1], lat, lng) <= radius;
 }
 
 /** `verdict` for the place as the form holds it now, asking the geocoder for the district's spot when it is not yet known. */
