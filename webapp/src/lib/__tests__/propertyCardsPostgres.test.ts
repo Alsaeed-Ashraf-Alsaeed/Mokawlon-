@@ -10,10 +10,11 @@ import { encodeCursor } from "../../../../backend/core/src/cursor.ts";
 import type { PlaceCatalogue } from "../../../../backend/core/src/places.ts";
 
 /**
- * THE POSTGRES BOARD AS THE WEBSITE BUILDS IT: which filters reach core's G1, and that
- * what comes back is a card and nothing more. Core's own SQL is held by
+ * THE POSTGRES BOARD AS THE WEBSITE BUILDS IT: which filters reach core's G1 — through
+ * `propertyBoardPage`, as the API's route reads it — and that what comes back is a card
+ * and nothing more. What the function does with the arguments is held by
  * `backend/api/test/properties.test.ts` and against real rows by
- * `properties.db.test.ts`; this is the translation and the shape.
+ * `property-board-page.db.test.ts`; this is the translation and the shape.
  */
 const CAT: PlaceCatalogue = {
   regions: [{ id: 1, name: "الرياض" }],
@@ -57,32 +58,73 @@ const CARD_KEYS = [
   "district", "floors", "href", "offerGroup", "offerType", "price", "propertyType", "rooms", "title",
 ];
 
+/**
+ * The arguments of the one statement the board sends, by name: `p_x => $n` in the text, its value at $n. The board reads
+ * through `property_board_page` (0493), whose statement takes VALUES only, so what the board asks for is these.
+ */
+function argsOf(call: { sql: string; params: readonly unknown[] }): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const m of call.sql.matchAll(/\b(p_[a-z_]+) => \$(\d+)/g)) out[m[1]] = call.params[Number(m[2]) - 1];
+  return out;
+}
+
+/** The function's nineteen arguments (core's `propertyBoardPage`, 0493), each named once. */
+const ARGS = ["p_offer_group", "p_type", "p_types", "p_city", "p_region", "p_district", "p_price_min", "p_price_max",
+  "p_area_min", "p_area_max", "p_posted_after", "p_rooms", "p_baths", "p_floors", "p_spec", "p_sort", "p_cursor_key",
+  "p_cursor_id", "p_limit"];
+
+/** The arguments a board with nothing chosen sends: the offer group, the order and one card more than a page. */
+const NOTHING_CHOSEN = Object.fromEntries(ARGS.map((a) => [a, null]));
+
+describe("the board reads its page as the app's board does: through property_board_page (0493)", () => {
+  it("one statement, the definer's, never listProperties' own under row security", async () => {
+    // Under row security a price bound, a type's own question and a number range ran after the policy and never as an
+    // index condition (0493, 0502: 93,232 buffers against 417 for villas for rent on a 10 m street).
+    const { db, seen } = fakeDb([]);
+    await cardsFromPostgres(db, places, { type: "villa", priceMin: 100000 });
+    expect(seen).toHaveLength(1);
+    expect(seen[0].sql).toMatch(/FROM property_board_page\(/);
+    expect(seen[0].sql).not.toMatch(/properties_live|FROM properties\b/);
+  });
+
+  it("values only: the text is the same whatever is asked, and every value has its own named argument", async () => {
+    const empty = fakeDb([]);
+    await cardsFromPostgres(empty.db, places, {});
+    const full = fakeDb([]);
+    await cardsFromPostgres(full.db, places, {
+      offerGroup: "rent", place: "الخرج", type: "villa", postedAfter: "2026-09-10", sort: "priceAsc", priceMin: 1,
+      priceMax: 2, areaMin: 3, areaMax: 4, rooms: 5, baths: 6, floors: 2, limit: 9,
+      cursor: encodeCursor("priceAsc", "10.00", "01890a5d-ac96-774b-bcce-b302099a9001"),
+    });
+    expect(full.seen[0].sql).toBe(empty.seen[0].sql);
+    expect(Object.keys(argsOf(empty.seen[0])).sort()).toEqual([...ARGS].sort());
+    expect(empty.seen[0].params).toHaveLength(ARGS.length);
+  });
+});
+
 describe("the board's filters reach core translated", () => {
-  it("a place, a district, a group of types, a date and a threshold, each bound", async () => {
+  it("a place, a district, a group of types, a date and a threshold, each at its own argument", async () => {
     const { db, seen } = fakeDb([]);
     await cardsFromPostgres(db, places, {
       offerGroup: "rent", place: "الرياض", district: "العليا", type: "residential",
       postedAfter: "2026-09-10", rooms: 3,
     });
     expect(seen).toHaveLength(1);
-    const { sql, params } = seen[0];
-    expect(sql).toContain("p.district_id = $");
-    expect(sql).not.toContain("p.region_id = $");
-    expect(params).toContain(7);
-    expect(params).toContainEqual(typeKeys("residential"));
     expect(typeKeys("residential").length).toBeGreaterThan(1);
-    expect(params).toContain("2026-09-10T00:00:00+03:00");
-    expect(params).toContain("rent");
-    expect(params).toContain(3);
+    expect(argsOf(seen[0])).toEqual({
+      ...NOTHING_CHOSEN,
+      p_offer_group: "rent", p_district: 7, p_types: typeKeys("residential"),
+      p_posted_after: "2026-09-10T00:00:00+03:00", p_rooms: 3, p_sort: "newest", p_limit: PAGE_SIZE + 1,
+    });
   });
 
   it("a region is the whole region; a city is that city", async () => {
     const region = fakeDb([]);
     await cardsFromPostgres(region.db, places, { place: "الرياض" });
-    expect(region.seen[0].sql).toContain("p.region_id = $");
+    expect(argsOf(region.seen[0])).toMatchObject({ p_region: 1, p_city: null, p_district: null });
     const city = fakeDb([]);
     await cardsFromPostgres(city.db, places, { place: "الخرج" });
-    expect(city.seen[0].sql).toContain("p.city_id = $");
+    expect(argsOf(city.seen[0])).toMatchObject({ p_city: 2, p_region: null, p_district: null });
   });
 
   it("A PLACE THAT RESOLVES TO NOTHING IS AN EMPTY BOARD AND NO QUERY — never an unfiltered one", async () => {
@@ -91,51 +133,53 @@ describe("the board's filters reach core translated", () => {
     expect(seen).toHaveLength(0);
   });
 
-  /** The statement's own WHERE, between the view and the ORDER BY. */
-  const whereOf = (sql: string) => sql.slice(sql.indexOf("FROM properties_live p"), sql.lastIndexOf("ORDER BY"));
-
   it("THE BOARD AS THE PAGES CALL IT — every range null, no type — is an unfiltered board", async () => {
-    // What the board page passes when nothing is chosen: null for each range (`posInt`),
-    // no type. A null reaching core as a value is `p.price >= NULL`, and an empty type
-    // list is `WHERE false` — both an empty board, and both survived every test
-    // before (`mokawlon-47`).
+    // What the board page passes when nothing is chosen: null for each range (`posInt`), no type. There a NULL is «no
+    // such filter», and the dangers are a value standing in for it — a 0 bound, or an empty type list, which matches
+    // nothing (`mokawlon-47`: both an empty board, and both survived every test before).
     const { db, seen } = fakeDb([]);
     await cardsFromPostgres(db, places, {
       offerGroup: "sale", place: undefined, district: undefined, type: undefined, postedAfter: null,
       sort: "newest", priceMin: null, priceMax: null, areaMin: null, areaMax: null, rooms: null, baths: null,
       cursor: null,
     });
-    const where = whereOf(seen[0].sql);
-    expect(where).toContain("p.offer_group = $1");
-    expect(where).not.toMatch(/false|price|area|rooms|bathrooms|property_type|posted_at >/);
-    expect(seen[0].params).not.toContain(null);
-    // The offer group and the LIMIT, nothing else.
-    expect(seen[0].params).toEqual(["sale", PAGE_SIZE + 1]);
+    // The offer group, the order and the LIMIT, nothing else.
+    expect(argsOf(seen[0])).toEqual({ ...NOTHING_CHOSEN, p_offer_group: "sale", p_sort: "newest", p_limit: PAGE_SIZE + 1 });
   });
 
   it("an unknown type filters nothing, as on Firestore", async () => {
     const { db, seen } = fakeDb([]);
     await cardsFromPostgres(db, places, { type: "no-such-type" });
-    expect(whereOf(seen[0].sql)).not.toMatch(/property_type|false/);
+    expect(argsOf(seen[0])).toMatchObject({ p_type: null, p_types: null });
   });
 
-  it("one type is equality, which the board's type index serves; a group is ANY", async () => {
+  it("one type is equality, which the board's type index serves; a group is the list", async () => {
     const one = fakeDb([]);
     await cardsFromPostgres(one.db, places, { type: "villa" });
-    expect(whereOf(one.seen[0].sql)).toMatch(/p\.property_type = \$\d/);
-    expect(whereOf(one.seen[0].sql)).not.toContain("ANY");
+    expect(argsOf(one.seen[0])).toMatchObject({ p_type: "villa", p_types: null });
     const group = fakeDb([]);
     await cardsFromPostgres(group.db, places, { type: "residential" });
-    expect(whereOf(group.seen[0].sql)).toContain("ANY(");
+    expect(argsOf(group.seen[0])).toMatchObject({ p_type: null, p_types: typeKeys("residential") });
+  });
+
+  it("the ranges and the order reach their own arguments, as the drawer set them", async () => {
+    const { db, seen } = fakeDb([]);
+    await cardsFromPostgres(db, places, {
+      sort: "priceDesc", priceMin: 100000, priceMax: 900000, areaMin: 200, areaMax: 600, baths: 2,
+    });
+    expect(argsOf(seen[0])).toMatchObject({
+      p_sort: "priceDesc", p_price_min: 100000, p_price_max: 900000, p_area_min: 200, p_area_max: 600, p_baths: 2,
+      p_rooms: null,
+    });
   });
 
   it("a page is the board's page size unless a caller asks for another", async () => {
     const board = fakeDb([]);
     await cardsFromPostgres(board.db, places, {});
-    expect(board.seen[0].params.at(-1)).toBe(PAGE_SIZE + 1);
+    expect(argsOf(board.seen[0]).p_limit).toBe(PAGE_SIZE + 1);
     const city = fakeDb([]);
     await cardsFromPostgres(city.db, places, { limit: 24 });
-    expect(city.seen[0].params.at(-1)).toBe(25);
+    expect(argsOf(city.seen[0]).p_limit).toBe(25);
   });
 
   it("a database failure is thrown, never answered with page one", async () => {
@@ -150,7 +194,9 @@ describe("the board's filters reach core translated", () => {
     const { db, seen } = fakeDb([row()]);
     const page = await cardsFromPostgres(db, places, { cursor: "2026-07-15 19:33:53" });
     expect(page.cards).toHaveLength(1);
-    expect(seen.every((s) => !s.sql.includes("(p.posted_at, p.id) <"))).toBe(true);
+    // Refused before anything is asked, then the first page: one statement, with no cursor in it.
+    expect(seen).toHaveLength(1);
+    expect(argsOf(seen[0])).toMatchObject({ p_cursor_key: null, p_cursor_id: null });
   });
 
   it("CONTROL: a cursor core did mint is used", async () => {
@@ -158,7 +204,19 @@ describe("the board's filters reach core translated", () => {
     await cardsFromPostgres(db, places, {
       cursor: encodeCursor("newest", "2026-03-04 09:00:00.123456+00", "01890a5d-ac96-774b-bcce-b302099a9001"),
     });
-    expect(seen[0].sql).toContain("(p.posted_at, p.id) <");
+    expect(argsOf(seen[0])).toMatchObject({
+      p_cursor_key: "2026-03-04 09:00:00.123456+00", p_cursor_id: "01890a5d-ac96-774b-bcce-b302099a9001",
+    });
+  });
+
+  it("the next page's cursor is minted from the row past the page, and a page with none has no next", async () => {
+    // One card more than asked for says a next page exists; its cursor is the LAST card's, from its raw sort key.
+    const { db } = fakeDb([row(), row({ id: "01890a5d-ac96-774b-bcce-b302099a9002" })]);
+    const page = await cardsFromPostgres(db, places, { limit: 1 });
+    expect(page.cards).toHaveLength(1);
+    expect(page.nextCursor).toBe(encodeCursor("newest", "2026-03-04 09:00:00.123456+00", "01890a5d-ac96-774b-bcce-b302099a9001"));
+    const last = fakeDb([row()]);
+    expect((await cardsFromPostgres(last.db, places, { limit: 1 })).nextCursor).toBeNull();
   });
 });
 

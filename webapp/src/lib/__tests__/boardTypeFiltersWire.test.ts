@@ -34,7 +34,7 @@ const fieldRow = (owner: string) => (f: SpecField) => ({
 const SPEC_ROWS = [...PROPERTY_TYPES.flatMap((t) => t.fields.map(fieldRow(t.key))), ...RENT_FIELDS.map(fieldRow("RENT"))];
 const TYPE_ROWS = PROPERTY_TYPES.map((t) => ({ key: t.key, group_key: t.group }));
 
-/** core's readCatalogue: the two statements loadSpecCatalogue issues (G1's own SQL also names spec_fields). */
+/** core's readCatalogue: the two statements loadSpecCatalogue issues. */
 const CATALOGUE_SQL = [/^SELECT owner_key, key, kind, options, min_value, max_value\s+FROM spec_fields WHERE catalogue/,
   /^SELECT key, group_key FROM property_types$/];
 const isCatalogue = (sql: string) => CATALOGUE_SQL.some((re) => re.test(sql));
@@ -144,7 +144,18 @@ describe("the board's read and the map's read take them in the request they alre
     expect(spy.seen.filter((s) => isCatalogue(s.sql))).toHaveLength(2);
     const board = spy.seen.filter((s) => !isCatalogue(s.sql));
     expect(board).toHaveLength(1);
-    expect(board[0].params).toEqual(expect.arrayContaining(["villa", 2, "elevator", "pool"]));
+    // Through property_board_page (0493), as the app's board: the type, the floors and the parsed list each at its own
+    // named argument, the list as JSON the function reads filter i of (0490).
+    const arg = (name: string) => {
+      const at = board[0].sql.match(new RegExp(`\\b${name} => \\$(\\d+)`));
+      expect(at, name).not.toBeNull();
+      return board[0].params[Number(at![1]) - 1];
+    };
+    expect([arg("p_type"), arg("p_floors")]).toEqual(["villa", 2]);
+    expect(JSON.parse(arg("p_spec") as string)).toEqual([{ key: "elevator", op: "yes" }, { key: "pool", op: "yes" }]);
+    // A board with no spec sends none: NULL, which the function reads as no such filter.
+    const at = plain.seen[0].sql.match(/\bp_spec => \$(\d+)/);
+    expect(plain.seen[0].params[Number(at![1]) - 1]).toBeNull();
   });
 
   it("G3: the pins take floors and the parsed spec as its last two arguments", async () => {

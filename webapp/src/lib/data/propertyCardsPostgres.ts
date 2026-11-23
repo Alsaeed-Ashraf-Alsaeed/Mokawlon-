@@ -10,7 +10,14 @@
  *
  * ## Postgres mode
  *
- * Core's G1 (`listProperties`) with the board's filters translated:
+ * Core's G1 as the API's route reads it (`propertyBoardPage`, the app's board since 0493), with the board's filters
+ * translated. The page comes through `property_board_page`, a SECURITY DEFINER function holding `listProperties`' own
+ * statement with the two row-security policies' arms as its gate, so the planner chooses the plan with the table's
+ * statistics: under row security a price bound, a type's own question or a number range (0502) ran after the policy
+ * and never as an index condition — villas for rent with a street of 10 m or more read 93,232 buffers that way, 417
+ * through the function. The caller is still the gate: this reader is the app role with no account, so the function
+ * answers what row security gives a guest (approved adverts of live accounts, no viewer's blocks), as before. Every
+ * value is bound to its own named argument and an absent filter is NULL there, which is «no such filter»:
  *  - the place through `boardPlaceFilter`, which canonicalises spellings — a place
  *    that resolves to nothing is an EMPTY board and no query, never an unfiltered one;
  *  - a type key or a whole group through `typeKeys`: one key as `type` (equality, which
@@ -38,7 +45,7 @@
  * Postgres mode is not switched on until the detail page reads Postgres too (5e):
  * a card links to its slug, which only that page resolves.
  */
-import { listProperties, type PropertyQuery, type SpecFilter } from "../../../../backend/core/src/properties.ts";
+import { propertyBoardPage, type PropertyQuery, type SpecFilter } from "../../../../backend/core/src/properties.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import { BadSpecFilterError, parseSpecFilter } from "../../../../backend/core/src/property-spec-filter.ts";
 import { loadSpecCatalogue } from "../../../../backend/core/src/property-detail.ts";
@@ -123,11 +130,11 @@ export async function cardsFromPostgres(
   if (q === null) return { cards: [], nextCursor: null };
   let page;
   try {
-    page = await listProperties(db, q);
+    page = await propertyBoardPage(db, q);
   } catch (err) {
     if (!(err instanceof BadCursorError) || q.cursor === undefined) throw err;
     const { cursor: _dropped, ...first } = q;
-    page = await listProperties(db, first);
+    page = await propertyBoardPage(db, first);
   }
   const cards = await Promise.all(page.items.map(async (item) => cardFromCore(item, await pl.cardPlaceNames(item))));
   return { cards, nextCursor: page.nextCursor };
