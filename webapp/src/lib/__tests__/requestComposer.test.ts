@@ -494,13 +494,11 @@ describe("the project form's pin, as the app's form takes it", () => {
   const APP = (p: string) => readFileSync(join(SRC_DIR, "..", "..", "mobile-app", p), "utf8");
   const FORM = () => readFileSync(join(SRC_DIR, "components/me/RequestForm.tsx"), "utf8");
 
-  it("the app's words: the step's label and hint, the map's line placed and not; no link's label or hint", async () => {
+  it("the app's words: the step's label and hint (the map's own lines are the picker's, held in locationPickerWords.test.ts); no link's label or hint", async () => {
     const { REQUEST_PIN_COPY } = await import("@/lib/models/requestPin");
     expect(REQUEST_PIN_COPY).toEqual({
       label: "موقع المشروع على الخريطة",
       hint: "اختياري — المسافة نصف التسعير",
-      placed: "تم تحديد الموقع على الخريطة",
-      empty: "اضغط لوضع الدبوس، أو اختر من نتائج البحث أعلاه",
       subject: "المشروع",
     });
     expect(APP("lib/ui/pages/request_form_page.dart")).toContain("subject: 'المشروع',");
@@ -538,7 +536,7 @@ describe("the project form's pin, as the app's form takes it", () => {
     expect(app).toContain("child: Text('إزالة',");
     expect(app).toMatch(/widget\.value\.lat = null;\s*widget\.value\.lng = null;/);
     const src = readFileSync(join(SRC_DIR, "components/map/LocationPicker.tsx"), "utf8");
-    expect(src).toMatch(/\{hasPin && onClear && \([\s\S]{0,120}<button type="button" disabled=\{disabled\} onClick=\{onClear\}[^>]*>\s*إزالة\s*<\/button>/);
+    expect(src).toMatch(/\{size !== "full" && hasPin && \([\s\S]{0,900}\{onClear && \(\s*<button type="button" disabled=\{disabled\} onClick=\{onClear\}[^>]*>\s*\{WORDS\.remove\}\s*<\/button>/);
     expect(src).toMatch(/if \(!insideKingdom\(lat, lng\)\) \{\s*mk\.remove\(\);\s*return;\s*\}\s*mk\.setLngLat/);
     const picker = FORM().match(/<LocationPicker[\s\S]*?\/>/)?.[0] ?? "";
     expect(picker).toMatch(/onClear=\{\(\) => \{\s*setLat\(null\);\s*setLng\(null\);\s*\}\}/);
@@ -557,7 +555,9 @@ describe("the project form's pin, as the app's form takes it", () => {
     expect(picker).toContain("lat={lat}");
     expect(picker).toContain("lng={lng}");
     expect(picker).toContain("city={city}");
-    expect(picker).toContain("hint={{ placed: PIN.placed, empty: PIN.empty }}");
+    // The picker's own lines are the app's one set on both forms: the project form passes none (it once passed the app's, over
+    // the site's own for the property form).
+    expect(picker).not.toContain("hint=");
     expect(picker).toContain("subject={PIN.subject}");
     expect(picker).not.toContain("required");
     // The city is the step's own field, as the app's picker's place field is hidden: a pick never sets it.
@@ -570,10 +570,11 @@ describe("the project form's pin, as the app's form takes it", () => {
     expect(form).not.toContain("PIN.linkLabel");
   });
 
-  it("the picker's line is the caller's when given, the property form's otherwise", () => {
+  it("the picker has one set of lines, the app's, for both forms: it takes no `hint` of a caller's, and none of the site's old lines is left", () => {
     const src = readFileSync(join(SRC_DIR, "components/map/LocationPicker.tsx"), "utf8");
-    expect(src).toContain('? (hint?.placed ?? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة، أو كبّر الخريطة لضبطه.")');
-    expect(src).toContain(': (hint?.empty ?? "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات.")');
+    expect(src).not.toContain("hint?:");
+    expect(src).not.toContain("hint?.");
+    for (const old of ["تم تحديد الموقع — اسحب الدبوس", "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم"]) expect(src).not.toContain(old);
     expect(readFileSync(join(SRC_DIR, "components/properties/PropertyForm.tsx"), "utf8")).not.toMatch(/<LocationPicker[^>]*hint=/);
   });
 });

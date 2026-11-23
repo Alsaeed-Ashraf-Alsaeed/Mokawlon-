@@ -26,6 +26,7 @@ import {
   type PinQuestion,
 } from "@/lib/mapbox/placeGeo";
 import { MAP_LANGUAGE, insideKingdom, mapsConfigured } from "@/lib/maps";
+import { LOCATION_PICKER_WORDS as WORDS } from "@/lib/models/locationPickerWords";
 import { Spinner } from "@/components/Busy";
 import { TAP_BAND } from "@/components/boards/tapBand";
 import { Dialog } from "@/components/ui/Dialog";
@@ -89,7 +90,6 @@ export function LocationPicker({
   subject = "العقار",
   disabled = false,
   required = false,
-  hint,
   onClear,
   fillsPlace = false,
   onChange,
@@ -107,9 +107,6 @@ export function LocationPicker({
   disabled?: boolean;
   /** Marks the field and explains why an unset pin will block the submit. */
   required?: boolean;
-  /** The line under the map, placed and not: the property form's own when none is given. The project form passes the
-   *  app's (location_picker.dart's), which say nothing of the properties' map. */
-  hint?: { placed: string; empty: string };
   /** «إزالة» beside the placed line, as the app's pin row has it (location_picker.dart's `_pinRow`): the author can take
    *  the pin off again, not only move it, and it is what «إزالة الدبوس» does when the place picked changes under a pin
    *  that no longer fits. Both forms pass it; none, no button, and that question is not asked. */
@@ -524,20 +521,10 @@ export function LocationPicker({
 
   return (
     <div className="mt-4">
-      <label className="mb-2 block text-sm font-bold text-ink-muted" htmlFor="prop-place-search">
-        ابحث عن الموقع أو حدّده على الخريطة
-        {required && <span className="ms-1 text-red-600">*</span>}
+      <label className="block text-sm font-bold text-ink-muted" htmlFor="prop-place-search">
+        {WORDS.searchLabel}
       </label>
-
-      {/* Said before the submit refuses, not after. The pin is the only field
-          whose absence is invisible on the listing itself — the ad publishes
-          and simply never appears on the map. */}
-      {required && !hasPin && (
-        <p className="mb-2 text-[13px] text-ink-muted">
-          موقع العقار على الخريطة مطلوب — بدونه لن يظهر إعلانك للباحثين على
-          الخريطة.
-        </p>
-      )}
+      <p className="mb-2 mt-0.5 text-xs text-ink-faint">{WORDS.searchHint}</p>
 
       <div className="relative">
         <input
@@ -545,7 +532,7 @@ export function LocationPicker({
           value={query}
           disabled={disabled}
           autoComplete="off"
-          placeholder="اكتب اسم الحي أو الشارع أو معلماً قريباً…"
+          placeholder={WORDS.searchPlaceholder}
           onChange={(e) => {
             chosen.current = null;
             setQuery(e.target.value);
@@ -588,6 +575,12 @@ export function LocationPicker({
         )}
       </div>
 
+      {/* The map's own label and the line under it, as the app has them (the requirement is said before the submit refuses, not
+          after: the pin is the only field whose absence is invisible on the listing itself, the ad publishes and simply never
+          appears on the map). */}
+      <p className="mt-4 text-sm font-bold text-ink-muted">{required ? WORDS.mapLabelRequired : WORDS.mapLabel}</p>
+      <p className="mb-2 mt-0.5 text-xs text-ink-faint">{required && !hasPin ? WORDS.mapRequired : WORDS.mapEmpty}</p>
+
       {/* The map, and the frame it lives in.
 
           At `full` the frame leaves the document flow and becomes an overlay,
@@ -599,7 +592,7 @@ export function LocationPicker({
         className={
           size === "full"
             ? "fixed inset-0 z-50 flex flex-col bg-ground p-3 sm:p-4"
-            : "mt-3"
+            : undefined
         }
       >
         {size === "full" && (
@@ -677,20 +670,20 @@ export function LocationPicker({
         )}
       </div>
 
-      {size !== "full" && (
-        <p className="mt-2 text-xs leading-relaxed text-ink-faint">
-          {hasPin
-            ? (hint?.placed ?? "تم تحديد الموقع — اسحب الدبوس لتعديله بدقة، أو كبّر الخريطة لضبطه.")
-            : (hint?.empty ?? "اضغط على الخريطة لوضع الدبوس، أو ابحث بالاسم. الموقع الدقيق يزيد ظهور إعلانك في خريطة العقارات.")}
-          {hasPin && onClear && (
-            <>
-              {" "}
-              <button type="button" disabled={disabled} onClick={onClear} className={`relative text-xs font-bold text-accent disabled:opacity-50 ${TAP_BAND}`}>
-                إزالة
-              </button>
-            </>
+      {/* The pin row (location_picker.dart's `_pinRow`): the pin is placed, and the way to take it off again, not only to move
+          it. It is what «إزالة الدبوس» does when the place picked above changes under a pin that no longer fits. */}
+      {size !== "full" && hasPin && (
+        <div className="mt-2 flex items-center gap-2 rounded-2xl bg-tint/50 px-3 py-2.5">
+          <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="currentColor" className="shrink-0 text-accent">
+            <path d="M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm-1.5 14.5-4-4 1.4-1.4 2.6 2.6 5.6-5.6 1.4 1.4-7 7z" />
+          </svg>
+          <p className="min-w-0 flex-1 text-xs leading-relaxed text-ink">{WORDS.placed}</p>
+          {onClear && (
+            <button type="button" disabled={disabled} onClick={onClear} className={`relative text-xs font-bold text-accent disabled:opacity-50 ${TAP_BAND}`}>
+              {WORDS.remove}
+            </button>
           )}
-        </p>
+        </div>
       )}
 
       {/* The two questions about a pin far from the place picked (`ask`). Alert dialog: only an answer closes it, but Escape

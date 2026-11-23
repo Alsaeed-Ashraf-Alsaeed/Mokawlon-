@@ -695,7 +695,6 @@ export function RequestForm({
                 // (the app's request_form_page.dart `subject: 'المشروع'`, pathwalk F06).
                 subject={PIN.subject}
                 disabled={busy}
-                hint={{ placed: PIN.placed, empty: PIN.empty }}
                 onClear={() => {
                   setLat(null);
                   setLng(null);
