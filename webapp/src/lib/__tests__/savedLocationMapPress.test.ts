@@ -126,7 +126,7 @@ async function mount(mapsUrl = "https://maps.example/x") {
   };
   const sheet = (tree: unknown) => find(tree, (el) => typeof el.type === "function" && el.type.name === "SheetMarker")!;
   const picture = (tree: unknown) => find(tree, (el) => el.props?.["data-saved-location"] !== undefined)!;
-  return { draw, sheet, picture };
+  return { draw, sheet, picture, fresh: () => h.reset() };
 }
 
 beforeEach(() => {
@@ -246,5 +246,19 @@ describe("L7: no site-only words in the sheet; a map that will not draw is the d
     expect(sheet(after).props!.open).toBe(false);
     expect(text(after)).not.toContain("عرض الخريطة");
     expect(picture(after).props!.href).toBe("https://maps.example/x");
+  });
+
+  it("and it is remembered: the next picture on the page (another advert, another queue row) is the link at once, with no new probe and no sheet", async () => {
+    const { draw, picture, sheet, fresh } = await mount();
+    (picture(draw()).props!.onClick as (e: ReturnType<typeof click>) => void)(click());
+    const map = find(sheet(draw()), (el) => typeof el.type === "function" && el.type.name === "ReadOnlyPinMap")!;
+    (map.props!.onFailed as () => void)();
+    const probes = calls.getContext.length;
+    fresh(); // another instance of the same page, the same module
+    const e = click();
+    (picture(draw()).props!.onClick as (e: ReturnType<typeof click>) => void)(e);
+    expect(e.preventDefault).not.toHaveBeenCalled();
+    expect(sheet(draw()).props!.open).toBe(false);
+    expect(calls.getContext.length, "asked WebGL again after a map had failed to draw").toBe(probes);
   });
 });
