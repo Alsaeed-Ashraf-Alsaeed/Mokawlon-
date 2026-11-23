@@ -17,6 +17,7 @@ import { describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push() {}, refresh() {} }), usePathname: () => "/me/properties/new" }));
 
 import { PropertyForm } from "@/components/properties/PropertyForm";
+import { draftOf, readDraft, restoreDraft, writeDraft, type DraftFields } from "@/components/properties/propertyDraft";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SRC = join(__dirname, "..", "..");
@@ -90,5 +91,40 @@ describe("the app's property form draws no maps-link field (pinned to the Dart)"
       expect(DART_FORM, word).not.toContain(word);
       expect(DART_PICKER, word).not.toContain(word);
     }
+  });
+});
+
+describe("LM1: a draft keeps a stored maps link, as the app's does (the Opus review of batch M)", () => {
+  const NOW = Date.parse("2026-11-19T09:00:00+03:00");
+  const FIELDS: DraftFields = {
+    typeKey: "villa", offer: "sale", title: "فيلا حي النرجس", description: "", city: "الرياض", district: "", lat: 24.8, lng: 46.6,
+    locationUrl: STORED, specs: {}, price: "850000", area: "400", negotiable: false,
+    photos: [{ url: "https://x/1.jpg", uploadId: null }],
+    role: "owner", adLicense: "", falLicense: "", extraLicense: "", rightsNotes: "", hasDisputes: false,
+  };
+
+  it("the draft's JSON holds the link, and what it restores is the link, untouched", () => {
+    const draft = draftOf(FIELDS, null, NOW);
+    expect(draft, "the draft as it is written").toMatchObject({ locationUrl: STORED });
+    expect(restoreDraft(JSON.stringify(draft), NOW)).toMatchObject({ locationUrl: STORED });
+  });
+
+  it("through the store: written for an account, read back for it, with the link", () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("window", { localStorage: {
+      getItem: (k: string) => data.get(k) ?? null, setItem: (k: string, v: string) => void data.set(k, v),
+      removeItem: (k: string) => void data.delete(k),
+    } });
+    try {
+      writeDraft("a1", draftOf(FIELDS, null, NOW));
+      expect(readDraft("a1", NOW)).toMatchObject({ locationUrl: STORED, title: FIELDS.title });
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it("a draft with no link comes back with none (the field is a string, never undefined)", () => {
+    expect(restoreDraft(JSON.stringify(draftOf({ ...FIELDS, locationUrl: "" }, null, NOW)), NOW)).toMatchObject({ locationUrl: "" });
+    expect(restoreDraft(JSON.stringify({ ...draftOf(FIELDS, null, NOW), locationUrl: undefined }), NOW)).toMatchObject({ locationUrl: "" });
   });
 });
