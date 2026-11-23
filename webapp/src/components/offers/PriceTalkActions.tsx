@@ -39,6 +39,7 @@ import {
   acceptPriceLabel,
 } from "./priceTalkRules";
 import { ActionIcon, DeclineSheet, Morph, NewPriceSheet, StagesSheet, type Phase, type Step } from "./PriceTalkSheets";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 export function PriceTalkActions({ side, requestId, offer, onDone }: {
   side: "customer" | "contractor";
@@ -105,7 +106,10 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
     onDone?.();
   }
 
-  function openSheet(kind: SheetKind) {
+  async function openSheet(kind: SheetKind) {
+    // «رفض السعر», «سعر آخر» / «سعر مقابل» / «سعر جديد»: a round to the other side, Nafath first (requireNafath; 0498), before
+    // its sheet. «stages» opens from «قبول السعر», which asked already.
+    if (kind !== "stages" && !(await requireNafath())) return;
     setError(null);
     setSheet((now) => ({ kind, id: (now?.id ?? 0) + 1, open: true }));
   }
@@ -127,6 +131,8 @@ export function PriceTalk({ side, requestId, offer, onDone, customerPhone = "", 
    *  first. The app says a refusal and reads nothing again (_settleRound). */
   async function accept() {
     if (locked) return;
+    // A price answered is a round to the other side: Nafath first (requireNafath; 0498), whichever of the three answers.
+    if (!(await requireNafath())) return;
     if (acceptOpensStages(offer, side)) {
       openSheet("stages");
       return;

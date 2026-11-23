@@ -48,6 +48,9 @@ vi.mock("@/components/offers/quoteChoice", () => ({
 vi.mock("@/components/offers/offersChoice", () => ({
   loadOffersEngine: async () => { if (engines.failLoad) throw new Error("chunk"); return engines.offers; },
 }));
+// Nafath before every price answer (requireNafath, c4013f8db): what the gate answers, and how many times it was asked.
+const nafath = vi.hoisted(() => ({ yes: true, asked: 0 }));
+vi.mock("@/components/me/nafath/requireNafath", () => ({ requireNafath: async () => { nafath.asked++; return nafath.yes; } }));
 
 import { applicationFromJson, type Application, type QuoteRound } from "@/lib/models/application";
 import { PriceTalkActions } from "@/components/offers/PriceTalkActions";
@@ -120,6 +123,8 @@ beforeEach(() => {
   router.refresh.mockReset();
   onDone = vi.fn<() => void>();
   engines.failLoad = false;
+  nafath.yes = true;
+  nafath.asked = 0;
   engines.quote = { respond: vi.fn(async () => ({ ok: true })) };
   engines.offers = { respond: vi.fn(async () => ({ ok: true })), counter: vi.fn(async () => ({ ok: true })) };
 });
@@ -231,6 +236,26 @@ describe("«قبول السعر»", () => {
     expect(buttons(draw()).map((b) => b.props.disabled)).toEqual([false, false, false]);
   });
 
+  it("Nafath first, whichever of the three answers (c4013f8db): closed unverified, nothing is filed and no sheet opens", async () => {
+    nafath.yes = false;
+    const draw = actions("customer", theirsWaits());
+    for (const words of ["قبول السعر 195,000 ريال", "رفض السعر", "سعر آخر"]) await press(draw(), words);
+    expect(nafath.asked).toBe(3);
+    expect(sheetOf(draw())).toBeUndefined();
+    expect([engines.offers.respond?.mock.calls.length, engines.offers.counter.mock.calls.length]).toEqual([0, 0]);
+    expect(buttons(draw()).map((b) => b.props.disabled ?? false)).toEqual([false, false, false]);
+    // «سعر مقابل», with nobody's price waiting, asks too.
+    await press(actions("customer", offer([]))(), "سعر مقابل");
+    expect(nafath.asked).toBe(4);
+  });
+
+  it("the contractor's acceptance asks once, though it opens «عدّل مبالغ المراحل» first", async () => {
+    const draw = actions("contractor", customersWaits({ proposedStages: STAGES }));
+    await press(draw(), "قبول السعر 190,000 ريال");
+    expect(sheetOf(draw())).toBeDefined();
+    expect(nafath.asked).toBe(1);
+  });
+
   it("an engine that never arrived: the app's own line, nothing sent", async () => {
     engines.failLoad = true;
     const draw = actions("contractor", customersWaits());
@@ -245,7 +270,7 @@ describe("«سعر جديد», either side's", () => {
   it("asks the door's rules first, in the app's order and words, sending nothing until all hold; then the round with its message and the contractor's milestones re-split", async () => {
     const o = customersWaits({ proposedStages: STAGES });
     const draw = actions("contractor", o);
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     let sheet = sheetOf(draw());
     expect(text(sheet)).toContain("سعر جديد");
     expect(text(sheet)).toContain("السعر الحالي 190,000 ريال");
@@ -297,7 +322,7 @@ describe("«سعر جديد», either side's", () => {
 
   it("a message of 280 code points with an emoji goes; its count reads «280 / 280»", async () => {
     const draw = actions("customer", theirsWaits());
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     type(fieldNamed(sheetOf(draw()), "-price"), "192000");
     type(fieldNamed(sheetOf(draw()), "-note"), `${"ب".repeat(279)}😀`);
     expect(text(sheetOf(draw()))).toContain("280 / 280");
@@ -307,7 +332,7 @@ describe("«سعر جديد», either side's", () => {
 
   it("the customer's «سعر مقابل»: no milestones on their sheet, even on a staged offer, and none sent", async () => {
     const draw = actions("customer", offer([], { proposedStages: STAGES }));
-    press(draw(), "سعر مقابل");
+    await press(draw(), "سعر مقابل");
     const sheet = sheetOf(draw());
     expect(text(sheet)).toContain("سعر جديد");
     expect(text(sheet)).not.toContain("عدّل مبالغ المراحل");
@@ -320,7 +345,7 @@ describe("«سعر جديد», either side's", () => {
 
   it("the contractor's «سعر جديد» after a refusal sends their own engine's counter", async () => {
     const draw = actions("contractor", offer([round("customer", "counter", 190000), round("contractor", "declined")]));
-    press(draw(), "سعر جديد");
+    await press(draw(), "سعر جديد");
     type(fieldNamed(sheetOf(draw()), "-price"), "197000");
     type(fieldNamed(sheetOf(draw()), "-note"), "بعد مراجعة الكميات");
     await press(sheetOf(draw()), "إرسال السعر");
@@ -331,7 +356,7 @@ describe("«سعر جديد», either side's", () => {
     vi.useFakeTimers();
     const o = theirsWaits();
     const draw = actions("customer", o);
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     type(fieldNamed(sheetOf(draw()), "-price"), "193000");
     type(fieldNamed(sheetOf(draw()), "-note"), "نلتقي في المنتصف");
     await press(sheetOf(draw()), "إرسال السعر");
@@ -348,7 +373,7 @@ describe("«سعر جديد», either side's", () => {
   it("a refusal from the door stays in the sheet; closed, the page reads again, as the app's list does after its sheet", async () => {
     engines.offers.respond = vi.fn(async () => ({ ok: false, message: "هذا هو السعر الحالي، اكتب سعرًا مختلفًا" }));
     const draw = actions("customer", theirsWaits());
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     type(fieldNamed(sheetOf(draw()), "-price"), "191000");
     type(fieldNamed(sheetOf(draw()), "-note"), "عرضي الأخير");
     await press(sheetOf(draw()), "إرسال السعر");
@@ -359,13 +384,13 @@ describe("«سعر جديد», either side's", () => {
     expect([router.refresh.mock.calls.length, onDone.mock.calls.length]).toEqual([1, 1]);
   });
 
-  it("closed with nothing sent: nothing read again; opened again, a fresh sheet", () => {
+  it("closed with nothing sent: nothing read again; opened again, a fresh sheet", async () => {
     const draw = actions("customer", theirsWaits());
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     type(fieldNamed(sheetOf(draw()), "-price"), "191000");
     (sheetOf(draw()).props.onClose as () => void)();
     expect([router.refresh.mock.calls.length, onDone.mock.calls.length]).toEqual([0, 0]);
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     expect(fieldNamed(sheetOf(draw()), "-price").props.value).toBe("");
   });
 
@@ -373,7 +398,7 @@ describe("«سعر جديد», either side's", () => {
     let answer!: (v: unknown) => void;
     engines.offers.respond = vi.fn(() => new Promise((r) => { answer = r; }));
     const draw = actions("customer", theirsWaits());
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     type(fieldNamed(sheetOf(draw()), "-price"), "191000");
     type(fieldNamed(sheetOf(draw()), "-note"), "عرضي الأخير");
     const sent = press(sheetOf(draw()), "إرسال السعر") as Promise<void>;
@@ -390,7 +415,7 @@ describe("«سعر جديد», either side's", () => {
 describe("«رفض السعر»", () => {
   it("a reason past 280 code points refused before a byte; none at all is a refusal with no message; the reason sent as typed", async () => {
     const draw = actions("customer", theirsWaits());
-    press(draw(), "رفض السعر");
+    await press(draw(), "رفض السعر");
     let sheet = sheetOf(draw());
     expect(text(sheet)).toContain("رفض السعر المقترح 195,000 ريال");
     expect(text(sheet)).toContain("سبب الرفض (اختياري)");
@@ -405,7 +430,7 @@ describe("«رفض السعر»", () => {
     // Another, with its reason, on the contractor's side.
     H.store = new Map();
     const theirs = actions("contractor", customersWaits({ proposedStages: STAGES }));
-    press(theirs(), "رفض السعر");
+    await press(theirs(), "رفض السعر");
     sheet = sheetOf(theirs());
     type(fieldNamed(sheet, "-note"), "السعر أقل من التكلفة");
     await press(sheetOf(theirs()), "رفض السعر");
@@ -416,7 +441,7 @@ describe("«رفض السعر»", () => {
   it("the door's refusal said in the sheet", async () => {
     engines.quote.respond = vi.fn(async () => ({ ok: false, message: "لا يوجد سعر مقابل للرد عليه" }));
     const draw = actions("contractor", customersWaits());
-    press(draw(), "رفض السعر");
+    await press(draw(), "رفض السعر");
     await press(sheetOf(draw()), "رفض السعر");
     expect(alerts(sheetOf(draw()))).toEqual(["لا يوجد سعر مقابل للرد عليه"]);
     expect(onDone).not.toHaveBeenCalled();
@@ -428,7 +453,7 @@ describe("a Firebase build's engine, which has the customer's counter only", () 
     const counter = vi.fn(async () => ({ ok: true }));
     engines.offers = { counter };
     const draw = actions("customer", theirsWaits());
-    press(draw(), "سعر آخر");
+    await press(draw(), "سعر آخر");
     type(fieldNamed(sheetOf(draw()), "-price"), "191000");
     type(fieldNamed(sheetOf(draw()), "-note"), "عرضي الأخير");
     await press(sheetOf(draw()), "إرسال السعر");
