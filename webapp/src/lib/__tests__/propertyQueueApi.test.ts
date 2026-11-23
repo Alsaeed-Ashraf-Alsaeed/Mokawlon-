@@ -23,7 +23,7 @@ vi.mock("@/lib/auth/account", () => ({
 const QUEUED = vi.hoisted((): QueuedProperty => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0011", slug: "villa-narjis", title: "فيلا واسعة في حي النرجس",
   description: "أربع غرف ومجلس", propertyType: "villa", offerType: "sale", offerGroup: "sale", price: 1800000, area: 400,
-  rooms: 5, bedrooms: null, bathrooms: 4, floors: 2, status: "pending", dealStatus: "available", reviewNote: "ملاحظة سابقة", cityId: 3, districtId: 7,
+  rooms: 5, bedrooms: null, bathrooms: 4, floors: 2, status: "pending", dealStatus: "available", reviewNote: "ملاحظة سابقة", cityId: 3, districtId: 7, lat: 24.8075, lng: 46.6355,
   contactPhone: "+966552170093", hasDisputes: true, rightsNotes: "نزاع على حد الأرض مع الجار",
   adLicenseNumber: "7000012345", adLicenseExpiry: "2027-06-30", licenceLapsed: false,
   checks: { adLicenceChecked: true, falVerified: false, nafathVerified: true, falHidden: false }, advertiserRole: "broker",
@@ -56,6 +56,7 @@ describe("what a row carries to the browser", () => {
       typeLabel: "فيلا", offerLabel: row.offerLabel, city: "الرياض", district: "النرجس",
       price: "1,800,000", meta: "5 غرف · 4 دورات مياه · 400 م²", advertiser: "مكتب النرجس العقاري (وسيط عقاري)",
       contactPhone: "+966552170093", licence: { lapsed: false, number: "7000012345", until: "2027-06-30" },
+      pin: { lat: 24.8075, lng: 46.6355, title: null, zoom: 16, mapsUrl: "https://www.google.com/maps/search/?api=1&query=24.8075%2C46.6355" },
       fal: "1100012345", falVerified: false, dispute: "نزاع على حد الأرض مع الجار",
       checks: [{ label: "نفاذ", ok: true }, { label: "ترخيص الإعلان لدى الهيئة", ok: true }, { label: "فال", ok: false }],
     });
@@ -76,12 +77,30 @@ describe("what a row carries to the browser", () => {
     expect([bare.meta, bare.price, bare.contactPhone, bare.fal, bare.city, bare.district]).toEqual(["", "على السوم", null, null, null, null]);
   });
 
+  it("THE PIN rides the row (23 Nov 2026): the moderator who approves an advert sees where it is; none or half of one is none; a «مطلوب» is the district it looks in", () => {
+    const at = (over: Partial<typeof QUEUED>) => propertyRow({ ...QUEUED, ...over }, { city: null, district: null });
+    // Latitude first in the link, longitude first in the column: a swap puts the pin in the Arabian Sea.
+    expect(at({}).pin).toEqual({ lat: 24.8075, lng: 46.6355, title: null, zoom: 16, mapsUrl: "https://www.google.com/maps/search/?api=1&query=24.8075%2C46.6355" });
+    expect(at({ lat: null, lng: null }).pin).toBeNull();
+    expect(at({ lat: 24.8, lng: null }).pin).toBeNull();
+    expect(at({ lat: null, lng: 46.6 }).pin).toBeNull();
+    expect(at({ offerType: "wanted", offerGroup: "wanted" }).pin).toMatchObject({ title: "الموقع المطلوب", zoom: 13 });
+    // The raw point column never reaches the row, and no pin means no word of one.
+    expect(JSON.stringify(at({}))).not.toContain("location");
+    // The app reads the same two numbers off the same row (propertyJsonFromApi), both or neither.
+    expect(APP("lib/data/api/property_queue_api.dart")).toContain("propertyJsonFromApi(<String, dynamic>{...a, 'images': a['photos']}, names)");
+    expect(APP("lib/data/api/properties_api.dart")).toContain("'lat': a['lat'] is num && a['lng'] is num ? a['lat'] : null,");
+  });
+
   it("core's queue serves what the row reads, each from the advertisement's own row, and the route serves it", () => {
     const src = readFileSync(join(REPO, "backend/core/src/property-write.ts"), "utf8");
     // The queue's row is one constant both the pending queue and its history read (G5): from it to the decision.
     const queue = src.slice(src.indexOf("const PROPERTY_QUEUE_SELECT"), src.indexOf("export async function decideProperty("));
     expect(queue).toContain("p.offer_group, p.price,");
-    expect(queue).toContain("p.district_id, p.contact_phone,\n            p.has_disputes, p.rights_notes,");
+    // The pin (23 Nov 2026, server commit 1836c18da): a point is (lng, lat), both or neither, never the raw column.
+    expect(queue).toContain("p.district_id, p.contact_phone,\n            -- A point is (lng, lat): location[0] is the longitude.\n            (p.location)[1] AS lat, (p.location)[0] AS lng,\n            p.has_disputes, p.rights_notes,");
+    expect(queue).toContain("lat: r.lat === null || r.lat === undefined || r.lng === null || r.lng === undefined ? null : Number(r.lat),");
+    expect(queue).toContain("lng: r.lat === null || r.lat === undefined || r.lng === null || r.lng === undefined ? null : Number(r.lng),");
     expect(queue).toContain("${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,");
     expect(queue).toContain("${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,");
     expect(queue).toContain("hasDisputes: r.has_disputes === true,");
@@ -90,7 +109,8 @@ describe("what a row carries to the browser", () => {
     for (const k of ["rooms", "bedrooms", "bathrooms", "floors", "districtId", "contactPhone"]) {
       expect(schema, k).toMatch(new RegExp(`${k}: \\{ type: \\[`));
     }
-    for (const k of ["offerGroup: { type: 'string' }", "hasDisputes: { type: 'boolean' }", "rightsNotes: { type: 'string' }"]) {
+    for (const k of ["offerGroup: { type: 'string' }", "hasDisputes: { type: 'boolean' }", "rightsNotes: { type: 'string' }",
+      "lat: { type: ['number', 'null'] }, lng: { type: ['number', 'null'] }"]) {
       expect(schema, k).toContain(k);
     }
   });

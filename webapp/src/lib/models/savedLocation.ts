@@ -20,6 +20,18 @@ export const SAVED_LOCATION = {
   subject: "العقار",
 } as const;
 
+/** The advert's pin: both numbers or neither, a half pin is no pin (the app's `propertyJsonFromApi` reads the detail's lat and lng so). */
+export function pinOf(lat: unknown, lng: unknown): { lat: number | null; lng: number | null } {
+  return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng)
+    ? { lat, lng }
+    : { lat: null, lng: null };
+}
+
+/** The maps link built from a pin: the one the advert's page and the app's `propertyMapsUrl` fall back to when the author pasted none. */
+export function pinMapsUrl(lat: number, lng: number): string {
+  return `https://www.google.com/maps/search/?api=1&query=${lat}%2C${lng}`;
+}
+
 /** The map's heading: the words the caller laid on the picture, else «موقع <subject>» (`title ?? 'موقع $subject'`). */
 export function savedLocationTitle(subject: string, title?: string | null): string {
   return title ?? `موقع ${subject}`;

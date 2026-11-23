@@ -77,6 +77,7 @@ import {
 import { askedFields, hasAreaQuestion } from "@/lib/models/propertyAsked";
 import { dealStatusFromCore } from "@/lib/models/propertyCard";
 import { summaryOf, type RatingSummary } from "@/lib/models/ratings";
+import { pinOf } from "@/lib/models/savedLocation";
 import type { PropertyDetail as CoreDetail } from "../../../../backend/core/src/property-detail.ts";
 import type { PublicProfile } from "../../../../backend/core/src/profiles.ts";
 
@@ -287,13 +288,6 @@ export function detailFromProperty(p: Property): PropertyDetailView {
     reportedPhone: p.ownerPhone,
     hidden: null,
   };
-}
-
-/** The advert's pin: both numbers or neither, a half pin is no pin (the app's `propertyJsonFromApi` reads the detail's lat and lng so). */
-export function pinOf(lat: unknown, lng: unknown): { lat: number | null; lng: number | null } {
-  return typeof lat === "number" && typeof lng === "number" && Number.isFinite(lat) && Number.isFinite(lng)
-    ? { lat, lng }
-    : { lat: null, lng: null };
 }
 
 /** A Postgres listing (core's G5), as its page: with its place names, its Firestore id, and its publisher as their public

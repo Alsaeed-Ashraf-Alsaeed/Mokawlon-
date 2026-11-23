@@ -6,8 +6,9 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { propertyFromJson } from "@/lib/models/property";
 import {
-  detailFromCore, detailFromProperty, pageWidgets, pinOf, PROPERTY_HIDDEN_NOTICE, whyPropertyHidden,
+  detailFromCore, detailFromProperty, pageWidgets, PROPERTY_HIDDEN_NOTICE, whyPropertyHidden,
 } from "@/lib/models/propertyDetail";
+import { pinOf } from "@/lib/models/savedLocation";
 import { ownPropertyDetail } from "@/lib/data/myPropertyDetail";
 import { WITHHELD, raw } from "./property-card-oracle";
 import type { PropertyDetail } from "../../../../backend/core/src/property-detail.ts";

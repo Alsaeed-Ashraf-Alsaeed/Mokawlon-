@@ -22,6 +22,7 @@ import {
   queueCheckText, queueLicenceBadges, type PropertyRowApi,
 } from "@/lib/models/propertyQueueApi";
 import { safeImageUrl } from "@/lib/safe";
+import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { withLeft } from "./LeftRow";
 import { useQueueReadsAgain } from "./useQueueReadsAgain";
 
@@ -136,6 +137,20 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
                   </li>
                 ))}
               </ul>
+            )}
+
+            {/* Where the advertisement is: the picture of its pin, and a press that opens the map, read-only, in Arabic (the app's queue
+                opens the advert's page, which draws the same widget). A «مطلوب» is the district it looks in. Mapbox GL only once pressed. */}
+            {p.pin && (
+              <SavedLocationMap
+                lat={p.pin.lat}
+                lng={p.pin.lng}
+                mapsUrl={p.pin.mapsUrl}
+                title={p.pin.title}
+                zoom={p.pin.zoom}
+                alt={`موقع ${p.title} على الخريطة`}
+                className="mt-3"
+              />
             )}
 
             {/* The compliance facts, surfaced instead of remembered: the numbers a moderator checks, each BESIDE the badge every

@@ -102,7 +102,7 @@ describe("the Postgres card (cardFromCore): the board, the home strip, the city 
 describe("the moderators' queue, which draws the card", () => {
   const row = (propertyType: string, area: number) => propertyRow({
     id: "q-1", title: "عرض", description: "", propertyType, offerType: "monthlyRent", offerGroup: "rent", price: 900, area,
-    rooms: null, bedrooms: null, bathrooms: 1, floors: null, contactPhone: null, hasDisputes: false, rightsNotes: "",
+    rooms: null, bedrooms: null, bathrooms: 1, floors: null, lat: null, lng: null, contactPhone: null, hasDisputes: false, rightsNotes: "",
     adLicenseNumber: "", adLicenseExpiry: null, licenceLapsed: false, advertiserRole: "owner", falLicenseNumber: "",
     photos: [], ownerName: "", checks: {} as never,
   }, { city: null, district: null });

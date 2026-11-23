@@ -13,6 +13,7 @@ import { ADVERTISER_ROLE_LABEL, cardOfferLabel, formatMetaLine, priceLabel, type
 import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
 import { hasAreaQuestion } from "./propertyAsked";
 import { VERIFIED_AD } from "./licenceBadges";
+import { pinMapsUrl, pinOf, savedLocationOf } from "./savedLocation";
 
 /**
  * One row as the page draws it: only what is shown, so nothing else reaches the browser — not the owner's id, the
@@ -35,6 +36,10 @@ export interface PropertyRowApi {
   advertiser: string;
   /** The number the advertisement publishes for contact, which the review checks is the advertiser's. */
   contactPhone: string | null;
+  /** Where the advertisement is (23 Nov 2026: the moderator who approves an advert sees where it is, as the app's queue
+   *  opens the advert's page with its saved-location map); null where none was placed. A «مطلوب» is the district it looks
+   *  in, titled «الموقع المطلوب»; `mapsUrl` is the link built from the pin (G13's row carries no pasted one). */
+  pin: { lat: number; lng: number; title: string | null; zoom: number; mapsUrl: string } | null;
   /** The licence line; null for a «مطلوب», which needs none. */
   licence: { lapsed: true } | { lapsed: false; number: string; until: string } | null;
   fal: string | null;
@@ -82,7 +87,7 @@ export function propertyRow(
   p: {
     id: string; title: string; description: string; propertyType: string; offerType: string; offerGroup: string;
     price: number | null; area: number; rooms: number | null; bedrooms: number | null; bathrooms: number | null;
-    floors: number | null; contactPhone: string | null; hasDisputes: boolean; rightsNotes: string;
+    floors: number | null; lat: number | null; lng: number | null; contactPhone: string | null; hasDisputes: boolean; rightsNotes: string;
     adLicenseNumber: string; adLicenseExpiry: string | null; licenceLapsed: boolean; advertiserRole: string;
     falLicenseNumber: string; photos: string[]; ownerName: string; checks: Checks;
   },
@@ -90,6 +95,7 @@ export function propertyRow(
 ): PropertyRowApi {
   const group = oneOf(OFFER_GROUPS, p.offerGroup);
   const role = oneOf(ROLES, p.advertiserRole);
+  const at = pinOf(p.lat, p.lng);
   return {
     id: p.id,
     title: p.title,
@@ -107,6 +113,7 @@ export function propertyRow(
     }),
     advertiser: `${given(p.ownerName) ?? PROPERTY_QUEUE_COPY.noName}${role === null ? "" : ` (${ADVERTISER_ROLE_LABEL[role]})`}`,
     contactPhone: given(p.contactPhone),
+    pin: at.lat === null || at.lng === null ? null : { lat: at.lat, lng: at.lng, ...savedLocationOf(group), mapsUrl: pinMapsUrl(at.lat, at.lng) },
     licence: group === "wanted" ? null
       : p.licenceLapsed || p.adLicenseExpiry === null ? { lapsed: true }
       : { lapsed: false, number: p.adLicenseNumber, until: p.adLicenseExpiry },

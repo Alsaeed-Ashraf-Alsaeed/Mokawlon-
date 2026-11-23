@@ -35,7 +35,7 @@ const LIVE = { lapsed: false as const, number: "7000012345", until: "2027-06-30"
 const row = (over: Partial<PropertyRowApi> = {}): PropertyRowApi => ({
   id: "01890a5d-ac96-774b-bcce-b302099d0031", title: "فيلا واسعة", description: "", photos: [], typeLabel: "فيلا",
   offerLabel: "للبيع", city: "الرياض", district: null, price: "1,800,000", meta: "", advertiser: "مكتب النرجس العقاري (وسيط عقاري)",
-  contactPhone: null, licence: LIVE, fal: "1100012345", falVerified: true, dispute: null,
+  contactPhone: null, pin: null, licence: LIVE, fal: "1100012345", falVerified: true, dispute: null,
   checks: [{ label: COPY.checkNafath, ok: true }, { label: COPY.checkAdLicence, ok: true }, { label: COPY.checkFal, ok: true }],
   ...over,
 });
@@ -65,7 +65,7 @@ describe("the rule: the advert page's `_adLicenceLive`, on what the queue's row 
     const queued = {
       id: "q", slug: "s", title: "t", description: "", propertyType: "villa", offerType: "sale", offerGroup: "sale", price: null,
       area: 0, rooms: null, bedrooms: null, bathrooms: null, floors: null, status: "pending", dealStatus: "available", reviewNote: "",
-      cityId: null, districtId: null, contactPhone: null, hasDisputes: false, rightsNotes: "", adLicenseNumber: "7000012345",
+      cityId: null, districtId: null, lat: null, lng: null, contactPhone: null, hasDisputes: false, rightsNotes: "", adLicenseNumber: "7000012345",
       adLicenseExpiry: "2027-06-30", licenceLapsed: false, advertiserRole: "broker", falLicenseNumber: "1100012345", photos: [],
       checks: { adLicenceChecked: true, falVerified: true, nafathVerified: true, falHidden: false },
       ownerId: "o", ownerName: "مكتب", ownerImageUrl: null, postedAt: "2026-10-27T00:00:00.000Z", updatedAt: "2026-10-27T00:00:00.000Z",
