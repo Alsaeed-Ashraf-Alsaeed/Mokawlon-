@@ -10,7 +10,9 @@
 export const WITHDRAW_COPY = {
   action: "سحب العرض",
   title: "سحب العرض",
-  body: "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.",
+  // kWithdrawConfirmLine (applications_section.dart): what the customer sees, and that a withdrawn offer closes the project to
+  // its contractor for good (0506; the owner, 23 Nov 2026: «they will not be able to apply again for this»).
+  body: "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.",
   cancel: "إلغاء",
   confirm: "سحب العرض",
   done: "تم سحب عرضك",

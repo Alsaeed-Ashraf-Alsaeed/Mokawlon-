@@ -12,7 +12,8 @@
  * a send that broke, the app's «تعذر سحب العرض، حاول مرة أخرى».
  *
  * Mounted wherever the quote is drawn, not only while it waits: drawn again, the quote reads withdrawn, and the line
- * that says so stays where the button was. Two looks: a row's quiet link («عروضي»), and the quote page's bar button
+ * that says so stays where the button was — on «عروضي»; on the quote's page the bar goes (a withdrawn quote is closed for
+ * good: no edit, no other quote, no withdrawal), and the toast says it. Two looks: a row's quiet link («عروضي»), and the quote page's bar button
  * beside «تعديل عرضك». The dialog is the browser's own modal (`showModal`): the top layer, above the bar's blur, with
  * Escape and a press outside it as «إلغاء».
  */
@@ -22,6 +23,7 @@ import { MotionConfig, motion } from "motion/react";
 import { withdrawMyQuote } from "@/lib/api/quotes";
 import { apiMessage } from "@/lib/api/messages";
 import { Spinner } from "@/components/Busy";
+import { toast } from "@/components/ui/toastStore";
 import { WITHDRAW_COPY, canWithdraw } from "@/lib/models/withdrawOffer";
 
 export type WithdrawLook = "row" | "bar";
@@ -51,6 +53,9 @@ export function WithdrawMyOffer({
       const sent = await withdrawMyQuote(requestId);
       if (sent.ok) {
         setSaid({ ok: true, text: WITHDRAW_COPY.done });
+        // On the quote's page the bar has no door left once the quote reads withdrawn (it is closed for good, 0506) and goes
+        // with its line: the app's toast says it where nothing is unmounted.
+        if (look === "bar") toast(WITHDRAW_COPY.done);
         router.refresh();
       } else setSaid({ ok: false, text: apiMessage(sent.error) });
     } catch {

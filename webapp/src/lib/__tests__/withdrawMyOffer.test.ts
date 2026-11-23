@@ -72,7 +72,14 @@ async function button(status: string, over: { open?: boolean; look?: "row" | "ba
   };
 }
 
-beforeEach(() => { hooks.states.length = 0; hooks.i = 0; hooks.refreshed = 0; });
+/** The toasts on screen, from the module registry the button was loaded in (a test that resets modules loads another store). */
+const toastsNow = async () => (await import("@/components/ui/toastStore")).toasts;
+
+beforeEach(async () => {
+  hooks.states.length = 0; hooks.i = 0; hooks.refreshed = 0;
+  const toasts = await toastsNow();
+  for (const t of toasts.snapshot()) toasts.dismiss(t.id);
+});
 afterEach(() => { vi.unstubAllGlobals(); });
 
 describe("«سحب العرض» in the app's words and on the app's quotes", () => {
@@ -81,7 +88,7 @@ describe("«سحب العرض» in the app's words and on the app's quotes", () 
     expect(WITHDRAW_COPY).toEqual({
       action: "سحب العرض",
       title: "سحب العرض",
-      body: "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.",
+      body: "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.",
       cancel: "إلغاء",
       confirm: "سحب العرض",
       done: "تم سحب عرضك",
@@ -90,12 +97,15 @@ describe("«سحب العرض» in the app's words and on the app's quotes", () 
     for (const file of ["ui/pages/my_offers_page.dart", "ui/widgets/applications_section.dart"]) {
       // Read as one line: dartfmt breaks the red button's text where the two files' line lengths differ.
       const page = dart(file).replace(/\s+/g, " ");
-      for (const said of ["title: Text('سحب العرض', style: AppTheme.title),", "'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '",
-        "'يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا.'", "'إلغاء'", "child: Text('سحب العرض', style: TextStyle(color: Colors.red.shade700)),",
-        "'تم سحب عرضك'", "'تعذر سحب العرض، حاول مرة أخرى'"]) {
+      // The dialog's sentence is one constant both pages draw (0506: it now says a withdrawn offer cannot be sent again).
+      for (const said of ["title: Text('سحب العرض', style: AppTheme.title),", "content: Text( kWithdrawConfirmLine,", "'إلغاء'",
+        "child: Text('سحب العرض', style: TextStyle(color: Colors.red.shade700)),", "'تم سحب عرضك'", "'تعذر سحب العرض، حاول مرة أخرى'"]) {
         expect(page, `${file}: ${said}`).toContain(said);
       }
     }
+    expect(dart("ui/pages/my_offers_page.dart")).toContain("import '../widgets/applications_section.dart' show kWithdrawConfirmLine;");
+    expect(dart("ui/widgets/applications_section.dart").replace(/\s+/g, " ")).toContain(
+      "const String kWithdrawConfirmLine = 'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. ' 'لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.';");
     expect(dart("data/models/service_application_model.dart")).toContain("bool get canWithdraw => status == ServiceApplicationStatus.pending;");
     expect(["pending", "approved", "rejected", "withdrawn"].map(canWithdraw)).toEqual([true, false, false, false]);
   });
@@ -115,7 +125,7 @@ describe("the dialog: the browser's own modal, «إلغاء» first", () => {
     expect(d.type).toBe("dialog");
     expect(all(d, tag("h2")).map((h) => text(h.props.children))).toEqual(["سحب العرض"]);
     expect(all(d, tag("p")).map((p) => text(p.props.children))).toEqual([
-      "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. يمكنك تقديم عرض جديد لاحقًا ما دام الطلب مفتوحًا."]);
+      "سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك."]);
     const [no, yes] = all(d, tag("button"));
     expect([text(no.props.children), no.props.autoFocus, text(yes.props.children)]).toEqual(["إلغاء", true, "سحب العرض"]);
     expect(String(yes.props.className)).toContain("bg-red-700");
@@ -170,6 +180,8 @@ describe("«سحب العرض» on a row of «عروضي»", () => {
     expect(b.dialog()).toBeUndefined();
     expect([b.labels(), b.said()]).toEqual([[], ["تم سحب عرضك"]]);
     expect([b.labels("withdrawn"), b.said("withdrawn")]).toEqual([[], ["تم سحب عرضك"]]);
+    // On «عروضي» the row stays and its line says it: no toast beside it.
+    expect((await toastsNow()).snapshot()).toEqual([]);
   });
 
   it("refused: the API's sentence for its code, the button still there, the page not drawn again", async () => {
@@ -226,6 +238,8 @@ describe("«سحب العرض» in the bar of «عرضي على هذا المش�
     b.tap();
     await b.confirm();
     expect([b.labels("withdrawn"), b.said("withdrawn")]).toEqual([[], ["تم سحب عرضك"]]);
+    // The page then draws no bar for a withdrawn quote (0506), so the app's toast says it too, once.
+    expect((await toastsNow()).snapshot().filter((t) => t.message === "تم سحب عرضك")).toHaveLength(1);
     const line = all(b.draw("withdrawn"), tag("p"))[0];
     expect(line.props.role).toBe("status");
     expect(all(line, (el) => typeof el.type === "function" && (el.type as { name: string }).name === "Tick")).toHaveLength(1);
