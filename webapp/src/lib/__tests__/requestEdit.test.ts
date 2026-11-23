@@ -272,7 +272,8 @@ describe("the edit page, run with its server reads stood in", () => {
   it("an old address of a project its customer REPLACED opens the replacement's page (core's replacementOf, one more key read on that miss); a stranger's gets none, and no id asks nothing", async () => {
     const NEW = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a77";
     database(false, ROW, NEW);
-    await expect(run("api", ID)).rejects.toThrow(`NEXT_REDIRECT /me/requests/${NEW}`);
+    // Exactly the replacement's page (`toThrow(string)` is a substring match: «…/NEW/edit» would pass for it).
+    await expect(run("api", ID)).rejects.toThrow(new RegExp(`^NEXT_REDIRECT /me/requests/${NEW}$`));
     const asked = server.statements.filter((s) => s.text.includes("WITH RECURSIVE chain"));
     expect(asked.map((s) => s.values)).toEqual([[ID]]);
     expect(asked[0].text).toContain("o.customer_id = app_account_id() AND n.customer_id = app_account_id()");
