@@ -166,7 +166,8 @@ export default async function AdPage({ params }: Params) {
             {/* «مراسلة», the one door to the advertiser, as the app's (sponsored_ad_page.dart, `_contactBar`): the
                 conversation by the advert — the server finds its publisher (J2, `sponsoredAdId`) — about its title. No call
                 and no WhatsApp: contact is through the app only (the owner, 10 Nov 2026), so no number is drawn on either
-                build. Not to the advert's own publisher (PRE-2): the visitor's browser asks whether it is theirs, by its id.
+                build. Not to the advert's own publisher (PRE-2): the visitor's browser asks whether it is theirs, by its id. «مراسلة» is a
+                buyer's main action, so it does NOT wait for the answer as the takedown does (the app lane, 23 Nov 2026).
                 On the new backend only: the page shows a live advert alone, as the app opens one. In its place, to the
                 advert's owner alone, the owner's line (the app's `_ownerNote`), on the same answer, in their browser. */}
             {signInFrom(process.env) === "api" && ad.advertKey && (
@@ -232,9 +233,10 @@ export default async function AdPage({ params }: Params) {
                 contentSummary={ad.title.slice(0, 200)}
               />
             )}
-            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom.
+                It waits for the answer too (the app's `!ownHeld && !_own` on the report menu). */}
             {signInFrom(process.env) === "api" && ad.advertKey && (
-              <HiddenFromOwner owned={{ adId: ad.advertKey }}>
+              <HiddenFromOwner owned={{ adId: ad.advertKey }} waits>
                 <ReportOrBlock subject={{ content: { kind: "sponsoredAd", id: ad.advertKey } }} />
               </HiddenFromOwner>
             )}
@@ -244,8 +246,8 @@ export default async function AdPage({ params }: Params) {
             {ad.ownerAdId && <AdOwnerDelete adId={ad.ownerAdId} />}
             {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). Never on his OWN
                 advert, where it would hide his own item from himself and its publisher has «حذف» beside it (the app's
-                `_ownKnown && !_own`; the owner, 23 Nov 2026, pathwalk item 19): drawn once the owner-only read has said it is
-                not his. */}
+                `!ownHeld && !_own`; the owner, 23 Nov 2026, pathwalk item 19): drawn once the owner-only read has said it is
+                not his, or has been silent for 3 s. */}
             {signInFrom(process.env) === "api" && ad.advertKey && (
               <HiddenFromOwner owned={{ adId: ad.advertKey }} waits>
                 <ModeratorTakedown kind="ad" id={ad.advertKey} />

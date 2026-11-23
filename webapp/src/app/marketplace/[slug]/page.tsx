@@ -314,7 +314,8 @@ export default async function ListingPage({ params }: Params) {
             {meta && <p className="mt-4 text-ink-muted">{meta}</p>}
 
             {/* Neither to the listing's own seller (PRE-2): on the new backend the visitor's browser asks whether it is
-                theirs, by its id. */}
+                theirs, by its id. «مراسلة» is a buyer's main action, so it does NOT wait for the answer as the heart does (the app lane,
+                23 Nov 2026): drawn at once, hidden when the server says it is theirs. */}
             {signInFrom(process.env) === "api" && l.advertKey && <BumpAdvertViews kind="listing" id={l.advertKey} />}
             {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the seller by this listing's id, and the
                 conversation is about its title, as the app's API build opens it — with no number, the advert's one door. */}
@@ -332,9 +333,9 @@ export default async function ListingPage({ params }: Params) {
             )}
 
             {/* The app's bar: the heart and «مشاركة». The heart (SITE-SAVE-LISTING) to everyone signed in but the seller, by the
-                API's id (L2/L3, kind listing): none on one's own listing (the app's `_ownKnown && !_own`; the owner, 23 Nov 2026,
+                API's id (L2/L3, kind listing): none on one's own listing (the app's `!ownHeld && !_own`; the owner, 23 Nov 2026,
                 pathwalk item 19: «nothing an owner cannot use on his own item»), drawn once the owner-only read has said it is
-                not the visitor's. The gate draws nothing to a visitor signed out, as on every page. */}
+                not the visitor's, or has been silent for 3 s. The gate draws nothing to a visitor signed out, as on every page. */}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {signInFrom(process.env) === "api" && l.advertKey && (
                 <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
@@ -394,15 +395,16 @@ export default async function ListingPage({ params }: Params) {
                   contentSummary={l.title}
                 />
               )}
-              {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+              {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom.
+                  It waits with the heart (the app's `!ownHeld && !_own` on the report menu). */}
               {signInFrom(process.env) === "api" && l.advertKey && (
-                <HiddenFromOwner owned={{ listingId: l.advertKey }}>
+                <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
                   <ReportOrBlock subject={{ content: { kind: "listing", id: l.advertKey } }} />
                 </HiddenFromOwner>
               )}
               {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). Never on his own
                   listing, where it would hide his own item from himself (the owner, 23 Nov 2026, item 19): drawn once the
-                  owner-only read has said it is not his. */}
+                  owner-only read has said it is not his, or has been silent for 3 s. */}
               {signInFrom(process.env) === "api" && l.advertKey && (
                 <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
                   <ModeratorTakedown kind="listing" id={l.advertKey} />

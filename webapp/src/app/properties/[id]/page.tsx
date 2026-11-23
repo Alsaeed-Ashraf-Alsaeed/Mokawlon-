@@ -226,7 +226,8 @@ export default async function PropertyPage({ params }: Params) {
 
               <div className="mt-6 space-y-2.5">
                 {/* Not to the ad's own publisher (PRE-2): on the new backend the visitor's browser asks whether it is
-                    theirs, by its id. */}
+                    theirs, by its id. «مراسلة» is a buyer's main action, so it does NOT wait for the answer as the heart does
+                    (the app lane, 23 Nov 2026): drawn at once, hidden when the server says it is theirs. */}
                 <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null}>
                   {/* «مراسلة» by the advert on the new backend (W-14c): the server finds the publisher by this
                       property's id, and the conversation is about its title, as the app's API build opens it. It is the
@@ -244,9 +245,9 @@ export default async function PropertyPage({ params }: Params) {
                   )}
                 </HiddenFromOwner>
                 <div className="flex gap-2.5">
-                  {/* No heart on one's own advert (the app's `_ownKnown && !_own`; the owner, 23 Nov 2026, pathwalk item 19:
+                  {/* No heart on one's own advert (the app's `!ownHeld && !_own`; the owner, 23 Nov 2026, pathwalk item 19:
                       «nothing an owner cannot use on his own item»): drawn once the owner-only read has said it is not the
-                      visitor's, never for the moment before it. */}
+                      visitor's, or once it has been silent for 3 s; never for the moment before. */}
                   {widgets.save && itemId && (
                     <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null} waits>
                       <SaveToggle kind="savedProperties" itemId={itemId} />
@@ -438,15 +439,16 @@ export default async function PropertyPage({ params }: Params) {
                 contentSummary={p.title.slice(0, 200)}
               />
             )}
-            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom.
+                It waits with the heart (the app's `!ownHeld && !_own` on the report menu). */}
             {signIn === "api" && p.saveKey && (
-              <HiddenFromOwner owned={{ propertyId: p.saveKey }}>
+              <HiddenFromOwner owned={{ propertyId: p.saveKey }} waits>
                 <ReportOrBlock subject={{ content: { kind: "property", id: p.saveKey } }} />
               </HiddenFromOwner>
             )}
             {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept (owner, 6 Nov). Never on his OWN
-                advert, where it would hide his own ad from himself (the app's `_ownKnown && !_own`; the owner, 23 Nov 2026, item
-                19): drawn once the owner-only read has said it is not his. */}
+                advert, where it would hide his own ad from himself (the app's `!ownHeld && !_own`; the owner, 23 Nov 2026, item
+                19): drawn once the owner-only read has said it is not his, or has been silent for 3 s. */}
             {signIn === "api" && p.saveKey && (
               <HiddenFromOwner owned={{ propertyId: p.saveKey }} waits>
                 <ModeratorTakedown kind="property" id={p.saveKey} />

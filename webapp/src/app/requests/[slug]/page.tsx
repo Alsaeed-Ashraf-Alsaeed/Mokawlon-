@@ -256,9 +256,9 @@ export default async function RequestPage({ params }: Params) {
                     <ReadinessCard readiness={readiness} />
                   </HiddenFromOwner>
                 )}
-                {/* No bookmark on one's own project (you have «مشاريعي»; the app's `_ownKnown && !(_isOwner || _mineOnServer)`;
+                {/* No bookmark on one's own project (you have «مشاريعي»; the app's `!ownHeld && !(_isOwner || _mineOnServer)`;
                     the owner, 23 Nov 2026, pathwalk item 19): drawn once the customer's own read has said it is not the
-                    visitor's. The box is gone with nothing in it. */}
+                    visitor's, or has been silent for 3 s. The box is gone with nothing in it. */}
                 {actions.save && itemId && (
                   <div className="mt-3 flex gap-2.5 first:mt-0 empty:hidden">
                     <HiddenFromOwner owned={signIn === "api" && request.quoteKey ? { requestId: request.quoteKey } : null} waits>
@@ -286,13 +286,15 @@ export default async function RequestPage({ params }: Params) {
                 contentSummary={request.details.slice(0, 200)}
               />
             )}
-            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom. */}
+            {/* The new backend's «إبلاغ» and «حظر» by the content's id (O1b, M2b): the page names nobody, the server finds whom.
+                It does NOT wait: the app's project page holds back its bookmark and its takedown only, and draws the report menu
+                until the server says the project is the visitor's (`!_isOwner && !_mineOnServer`). */}
             {signIn === "api" && request.quoteKey && (
               <HiddenFromOwner owned={{ requestId: request.quoteKey }}>
                 <ReportOrBlock subject={{ content: { kind: "request", id: request.quoteKey } }} />
               </HiddenFromOwner>
             )}
-            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). Never on his OWN project (the app's `_ownKnown`; the owner, 23 Nov 2026, item 19): drawn once the customer's own read has said it is not his. */}
+            {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). Never on his OWN project (the app's `!ownHeld && !(_isOwner || _mineOnServer)`; the owner, 23 Nov 2026, item 19): drawn once the customer's own read has said it is not his, or has been silent for 3 s. */}
             {signIn === "api" && request.quoteKey && request.status === "open" && (
               <HiddenFromOwner owned={{ requestId: request.quoteKey }} waits>
                 <ModeratorTakedown kind="request" id={request.quoteKey} />

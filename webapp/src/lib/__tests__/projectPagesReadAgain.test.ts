@@ -50,7 +50,7 @@ const PAGES: Array<[string, string, string]> = [
 describe("the app's pages that read again, and their twins", () => {
   it("each server page mounts D's ReadsAgainWhenShown, once", () => {
     for (const [page, state, twin] of PAGES) {
-      expect(dart(page), page).toMatch(new RegExp(`class ${state} extends State<\\w+> with ReadsAgainWhenShown<\\w+> \\{`));
+      expect(dart(page), page).toMatch(new RegExp(`class ${state} extends State<\\w+> with ReadsAgainWhenShown<\\w+>(?:, OwnHold<\\w+>)? \\{`));
       const src = site(twin);
       expect(src, twin).toContain('import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";');
       expect(src.split("<ReadsAgainWhenShown />").length - 1, twin).toBe(1);

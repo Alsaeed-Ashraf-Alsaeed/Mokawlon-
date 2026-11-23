@@ -23,17 +23,21 @@
  *
  * `owned` null draws the contact as before: a build for Firebase, or a page with no id on the new backend.
  *
- * `waits` is for what makes no sense on one's own item and must not be drawn for the moment before the answer — the heart
- * and a moderator's «إخفاء المحتوى» (the app's `_ownKnown`, the owner, 23 Nov 2026, pathwalk item 19: «nothing an owner
- * cannot use on his own item»): a signed-in visitor sees them only once the answer says the item is not theirs. A guest is
- * nobody's owner and is asked nothing, so a guest's are drawn at once (they draw nothing for a guest anyway); an answer that
- * says nothing either way (a refusal, no network) is «not theirs», as the app reads it.
+ * `waits` is for what makes no sense on one's own item and must not be drawn for the moment before the answer — the heart, the
+ * report menu and a moderator's «إخفاء المحتوى» on the property, goods and sponsored-advert pages, the bookmark and the
+ * «إخفاء المحتوى» on a project (the app's `ownHeld`, `OwnHold`; the owner, 23 Nov 2026, pathwalk item 19: «nothing an owner
+ * cannot use on his own item»): a signed-in visitor sees them once the answer says the item is not theirs, or once the silence
+ * has lasted `OWN_HOLD_MS` (the app's `kOwnHoldFor`, 3 s: a dead or hanging network must not leave a stranger's advert without
+ * its heart), and a late «yes» takes them away again. A guest is nobody's owner and is asked nothing, and no hold starts for
+ * one: a guest's are drawn at once (they draw nothing for a guest anyway); an answer that says nothing either way (a refusal,
+ * no network) is «not theirs», as the app reads it. «مراسلة» does NOT wait: it is a buyer's main action, so it is drawn at once and
+ * hidden when the answer says it is theirs (the app lane, 23 Nov 2026).
  */
 import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ApiResult } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
-import { drawsBesideOwner, isOwnersAnswer, ownerReadPath, type Owned } from "@/lib/models/ownAdvert";
+import { drawsBesideOwner, isOwnersAnswer, ownerReadPath, startOwnHold, type Owned } from "@/lib/models/ownAdvert";
 
 /** What of the page's document these read: the tab coming back into view. */
 type Tab = Pick<Document, "addEventListener" | "removeEventListener" | "visibilityState">;
@@ -90,6 +94,11 @@ export function HiddenFromOwner({ owned, waits = false, children }: { owned: Own
 function AskedOnce({ owned, waits, children }: { owned: Owned; waits: boolean; children: React.ReactNode }) {
   // `null` until the first answer (`drawsBesideOwner`).
   const [mine, setMine] = useState<boolean | null>(null);
+  // The silence has lasted `OWN_HOLD_MS` with no answer (the app's `OwnHold`). Only what `waits` has a hold, and the answer ends
+  // it: the effect's own stop is the app's `releaseOwnHold`, run when the answer comes in or the page goes.
+  const [holdOver, setHoldOver] = useState(false);
   useEffect(() => askNowAndOnReturn(owned, setMine), [owned]);
-  return drawsBesideOwner(mine, waits) ? <>{children}</> : null;
+  const asking = mine === null;
+  useEffect(() => (waits && asking ? startOwnHold(() => setHoldOver(true)) : undefined), [waits, asking]);
+  return drawsBesideOwner(mine, waits, holdOver) ? <>{children}</> : null;
 }

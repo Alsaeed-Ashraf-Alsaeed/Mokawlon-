@@ -44,15 +44,41 @@ export function isOwnersAnswer(r: ApiResult<unknown>, o: Owned): boolean {
 }
 
 /**
- * Whether what a place hides from an item's owner is drawn, given what the owner-only read has answered so far (`answer`: null
- * before the first one, then whether it said the item is the visitor's). The contact is drawn until the answer says it is theirs:
- * its owner sees it for one request's time, and a buyer never waits on it. What `waits` — the heart and a moderator's
- * «إخفاء المحتوى», which make no sense on one's own item (the app's `_ownKnown`; the owner, 23 Nov 2026, pathwalk item 19) — is
- * drawn only once the answer says it is NOT theirs. An answer that says nothing (a refusal, no network) is «not theirs»
- * (`isOwnersAnswer`), as the app's `ownsOnServer` reads a failed read.
+ * How long a page holds back what makes no sense on one's own item while the owner-only read has not answered: the app's
+ * `kOwnHoldFor` (`mobile-app/lib/ui/widgets/own_hold.dart`), «about the time a good connection takes to answer, and no more». After
+ * it the page draws as for a stranger's, and a late «it is yours» hides those controls again. A dead or hanging network must not
+ * leave a stranger's advert without its heart for the client's own timeout (the owner's review of 23 Nov 2026).
  */
-export function drawsBesideOwner(answer: boolean | null, waits: boolean): boolean {
-  return answer === null ? !waits : !answer;
+export const OWN_HOLD_MS = 3000;
+
+/**
+ * Starts the hold: `over` is called once, `OWN_HOLD_MS` later, unless the returned stop is called first (the answer is in, or the
+ * page is gone: the app's `releaseOwnHold` and `dispose`). The clock is a parameter so a test drives it.
+ */
+export function startOwnHold(
+  over: () => void,
+  setTimer: (fn: () => void, ms: number) => unknown = (fn, ms) => setTimeout(fn, ms),
+  clearTimer: (timer: unknown) => void = (timer) => clearTimeout(timer as ReturnType<typeof setTimeout>),
+): () => void {
+  const timer = setTimer(over, OWN_HOLD_MS);
+  return () => clearTimer(timer);
+}
+
+/**
+ * Whether what a place hides from an item's owner is drawn, given what the owner-only read has answered so far (`answer`: null
+ * before the first one, then whether it said the item is the visitor's) and whether the hold has run out (`holdOver`). What does
+ * not `waits` (the contact — «مراسلة» on the property, goods and sponsored-advert pages, a profile's contact — and the readiness
+ * card and report menu on a project) is drawn until the answer says it is theirs: its owner sees it for one request's time, and a
+ * buyer never waits on it («مراسلة» is a buyer's main action: it does not wait for a round trip; the app lane, 23 Nov 2026).
+ * What `waits` — on the property, goods and sponsored-advert pages the heart, «إخفاء المحتوى» and the report menu; on a project the
+ * bookmark and «إخفاء المحتوى» (the app's `ownHeld`, `OwnHold`; the owner, 23 Nov 2026, pathwalk item 19) — is not drawn for the moment before the answer, and is drawn once the
+ * answer says it is NOT theirs, or once the silence has lasted `OWN_HOLD_MS`. The answer is the last word: «yes» hides it again
+ * even after the hold. An answer that says nothing (a refusal, no network) is «not theirs» (`isOwnersAnswer`), as the app's
+ * `ownsOnServer` reads a failed read.
+ */
+export function drawsBesideOwner(answer: boolean | null, waits: boolean, holdOver = false): boolean {
+  if (answer !== null) return !answer;
+  return !waits || holdOver;
 }
 
 /**

@@ -2,18 +2,20 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// HiddenFromOwner's `waits`: what makes no sense on one's own item (the heart, a moderator's «إخفاء المحتوى»; the app's
-// `_ownKnown`, pathwalk item 19) is not drawn for the moment before the owner-only read has answered, and after it only when the
-// answer says the item is not the visitor's; the contact, which does not wait, is drawn until the answer says it is theirs. A
-// guest is nobody's owner: asked nothing, everything drawn at once. The component run with its hooks stood in (the sign-in mark,
-// the answer held in state), asked what it draws.
+// HiddenFromOwner's `waits`: what makes no sense on one's own item (the heart, the report menu, a moderator's
+// «إخفاء المحتوى»; the app's `ownHeld`, pathwalk item 19 and its review points A-C) is not drawn for the moment before the owner-only
+// read has answered, and after it only when the answer says the item is not the visitor's, or when the silence has lasted the
+// hold (3 s; the clock itself is ownHold.test.ts's); what does not wait («مراسلة», a profile's contact) is drawn until the answer says it is
+// theirs. A guest is nobody's owner: asked nothing, everything drawn at once. The component run with its hooks stood in (the
+// sign-in mark, the answer and the hold's end held in state), asked what it draws.
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 
-const seen = vi.hoisted(() => ({ marked: true, answer: null as boolean | null }));
+const seen = vi.hoisted(() => ({ marked: true, answer: null as boolean | null, holdOver: false }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
-  useState: () => [seen.answer, () => {}],
+  // The answer's state starts null, the hold's end starts false.
+  useState: (initial: unknown) => [initial === null ? seen.answer : seen.holdOver, () => {}],
   useEffect: () => {},
   useSyncExternalStore: () => seen.marked,
 }));
@@ -34,13 +36,28 @@ function drawn(owned: typeof OWNED | null, waits?: boolean): unknown {
 const kids = (node: unknown): unknown =>
   node === null ? null : isValidElement(node) ? (node as ReactElement<{ children?: unknown }>).props.children : node;
 
-beforeEach(() => { seen.marked = true; seen.answer = null; });
+beforeEach(() => { seen.marked = true; seen.answer = null; seen.holdOver = false; });
 
 describe("a signed-in visitor, before the owner-only read has answered", () => {
   it("what waits draws nothing; the contact is drawn", () => {
     expect(drawn(OWNED, true)).toBeNull();
     expect(kids(drawn(OWNED))).toBe(KID);
     expect(kids(drawn(OWNED, false))).toBe(KID);
+  });
+});
+
+describe("a signed-in visitor, the owner-only read silent for the whole hold", () => {
+  it("what waits is drawn as for a stranger's (a dead network must not hold it back), and so is the contact", () => {
+    seen.holdOver = true;
+    expect(kids(drawn(OWNED, true))).toBe(KID);
+    expect(kids(drawn(OWNED))).toBe(KID);
+  });
+
+  it("a late «it is his» takes it away again, the hold over or not", () => {
+    seen.holdOver = true;
+    seen.answer = true;
+    expect(drawn(OWNED, true)).toBeNull();
+    expect(drawn(OWNED)).toBeNull();
   });
 });
 
