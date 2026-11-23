@@ -67,7 +67,9 @@ const dialog = () => all(draw(), (el) => el.type === Dialog)[0];
 /** The Dialog as it stands: open or not, its title, its description, its answers' words. */
 const asked = () => {
   const d = dialog();
-  return { open: d.props.open, title: d.props.title, body: d.props.description ?? null, answers: all(d.props.actions, (el) => el.props.type === "button").map(text) };
+  // The hire's question is its words in a box that scrolls inside the dialog (df21c3a70): read as its words.
+  const body = d.props.description == null ? null : typeof d.props.description === "string" ? d.props.description : text(d.props.description);
+  return { open: d.props.open, title: d.props.title, body, answers: all(d.props.actions, (el) => el.props.type === "button").map(text) };
 };
 const press = async (word: string) => {
   const b = all(draw(), (el) => el.props.type === "button").find((x) => text(x).includes(word));
@@ -92,6 +94,11 @@ describe("«قبول» asks first, in the app's two questions", () => {
     await press("متابعة");
     expect(asked()).toMatchObject({ open: true, title: "قبول المقاول", answers: ["قبول", "إلغاء"] });
     expect(asked().body).toContain("سيتم قبول عرض مؤسسة السباكة بمبلغ 200,000 ريال");
+    // Taller than the room it has (the largest text in a small window), it scrolls inside the dialog, the answers under it
+    // (df21c3a70): a box whose height is the viewport less the dialog's rem-sized frame, reachable by the keyboard.
+    const box = dialog().props.description;
+    expect([box.props["data-hire-question"], box.props.tabIndex]).toEqual([true, 0]);
+    expect(String(box.props.className).split(" ")).toEqual(expect.arrayContaining(["block", "overflow-y-auto", "max-h-[max(2.5rem,calc(100dvh-17.5rem))]"]));
     expect(engine.asked).toEqual([]);
     const yes = all(dialog().props.actions, (el) => el.props.type === "button").find((b) => text(b) === "قبول")!;
     (yes.props.onClick as () => void)();

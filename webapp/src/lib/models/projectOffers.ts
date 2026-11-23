@@ -16,7 +16,8 @@
  * old, whatever validity window an older form asked.
  */
 import { arabicCount } from "@/lib/arabicCount";
-import { hasBreakdown, hasPrice, visitsOver, type Application } from "./application";
+import { hasBreakdown, hasPeriod, hasPrice, visitsOver, type Application } from "./application";
+import { riyadhToday } from "./quoteTerms";
 import { priceTalkMove } from "./priceTalk";
 
 /** An offer on the customer's own project, with what design C draws beside the quote (0456, 0479). */
@@ -251,12 +252,32 @@ export const visitsOpen = (a: ProjectOffer, project: string): boolean => offerLi
 
 /** The confirmation «قبول» asks (the app's `_approve`): the price named, the chat promised where one opens, the rivals'
  *  fate said where any are left. */
-export function acceptConfirm(a: ProjectOffer, o: { rivals: boolean; opensChat: boolean }): string {
-  const first = hasPrice(a)
-    ? `سيتم قبول عرض ${a.contractorName} بمبلغ ${formatRiyals(a.price)}${o.opensChat ? "، وفتح محادثة بينكما" : ""}.`
-    : `سيتم قبول عرض ${a.contractorName}${o.opensChat ? " وفتح محادثة بينكما" : ""}.`;
-  return [first, ...(o.rivals ? ["سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة."] : []), "هل تريد المتابعة؟"].join(" ");
+export function acceptConfirm(a: ProjectOffer, o: { rivals: boolean; opensChat: boolean; today?: string }): string {
+  const moves = hireMovesDatesLine(a, o.today ?? riyadhToday());
+  return [
+    hireConfirmLine(a, o.opensChat),
+    ...(moves !== "" ? [moves] : []),
+    ...(o.rivals ? ["سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة."] : []),
+    "هل تريد المتابعة؟",
+  ].join(" ");
 }
+
+/** The hire's confirmation, its first sentence (the app's `hireConfirmLine`, a86f48bd7): whose offer, at what price, and
+ *  the chat it opens. Where that chat opens and the offer has milestones, they join it too: the hire writes them into it
+ *  as the card «مراحل المشروع من العرض المقبول» (0503), so the customer agrees to that knowingly as well. */
+export function hireConfirmLine(a: Pick<Application, "contractorName" | "price" | "proposedStages">, opensChat: boolean): string {
+  const stages = opensChat && a.proposedStages.length > 0 ? "، وتُضاف مراحله إلى المحادثة" : "";
+  return a.price > 0
+    ? `سيتم قبول عرض ${a.contractorName} بمبلغ ${formatRiyals(a.price)}${opensChat ? "، وفتح محادثة بينكما" : ""}${stages}.`
+    : `سيتم قبول عرض ${a.contractorName}${opensChat ? " وفتح محادثة بينكما" : ""}${stages}.`;
+}
+
+/** The hire's confirmation, its second sentence, where the offer's start has passed (the app's `hireMovesDatesLine`,
+ *  df21c3a70; the owner, 22 Nov 2026: «1-yes do it»): the hire moves its period and every milestone forward together, to
+ *  start on the hire's day (0503's `offer_shift_days`: the hire's day in Riyadh minus the offer's start, when above zero;
+ *  an offer with no period moves nothing). '' where nothing moves: no period, or a start on `today` or after it. */
+export const hireMovesDatesLine = (a: Pick<Application, "startsOn" | "endsOn">, today: string): string =>
+  hasPeriod(a) && a.startsOn < today ? "موعد البدء في هذا العرض قد مضى، لذا ستُنقل مواعيده كلها لتبدأ من اليوم." : "";
 
 /** Whether the customer's project has somebody hired on it: at work, finished, or cancelled after the hire. */
 export const projectHasHire = (p: ProjectStanding): boolean =>

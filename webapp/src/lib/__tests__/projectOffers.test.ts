@@ -6,7 +6,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applicationFromJson } from "@/lib/models/application";
 import {
-  EMPTY_SUMMARY, OFFERS_PAGE, OFFER_CARD, OFFER_DOOR, OFFER_MARK_LABEL, OFFER_WORD, QUOTE_SORTS, QUOTE_SORT_LABEL, acceptConfirm,
+  EMPTY_SUMMARY, OFFERS_PAGE, OFFER_CARD, OFFER_DOOR, OFFER_MARK_LABEL, OFFER_WORD, QUOTE_SORTS, QUOTE_SORT_LABEL, acceptConfirm, hireMovesDatesLine,
   acceptedHint, budgetVerdict, canAccept, canReject, canSort, counterDoor, offerLive, offerMarks, offerStandingWord, offerStars,
   offersCountLabel, projectHasHire, quoteSummary, sortOffers, visitsOpen, type ProjectOffer,
 } from "@/lib/models/projectOffers";
@@ -138,7 +138,8 @@ describe("the count, the budget and the doors", () => {
     expect(budgetVerdict(b, { price: 0 })).toBeNull();
     expect(budgetVerdict({ budgetMin: 0, budgetMax: 20000 }, { price: 20000 })?.tone).toBe("within");
     const chip = dart("ui/widgets/request/budget_chip.dart");
-    for (const w of ["'ضمن الميزانية'", "'أعلى من الميزانية بـ ${formatRiyals(over)}'", "'أقل من الميزانية المحددة'"]) expect(chip).toContain(w);
+    // Since 4c4af9409 the chip's verdict is budgetVerdictOf, which the offer sheet shows too: the same words.
+    for (const w of ["'ضمن الميزانية'", "'أعلى من الميزانية بـ ${formatRiyals(price - s.budgetMax)}'", "'أقل من الميزانية المحددة'"]) expect(chip).toContain(w);
   });
 
   it("«قبول» while nobody is hired; «رفض» on an open project's undecided, addressed offer", () => {
@@ -177,8 +178,36 @@ describe("the count, the budget and the doors", () => {
     expect(acceptConfirm(offer(1, { price: 15000 }), { rivals: true, opensChat: true })).toBe(
       "سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما. سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟");
     expect(acceptConfirm(offer(1), { rivals: false, opensChat: false })).toBe("سيتم قبول عرض مقاول 1. هل تريد المتابعة؟");
-    for (const s of ["'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}.'",
+    // a86f48bd7: the milestones join the chat, said only where a chat opens; an offer priced after the visit says it too.
+    const staged = offer(1, { price: 15000, proposedStages: [{ id: "a", title: "الهدم", amount: 15000 }] });
+    expect(acceptConfirm(staged, { rivals: false, opensChat: true, today: "2026-11-23" })).toBe(
+      "سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟");
+    expect(acceptConfirm(staged, { rivals: false, opensChat: false, today: "2026-11-23" })).toBe("سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال. هل تريد المتابعة؟");
+    expect(acceptConfirm(offer(1, { proposedStages: [{ id: "a", title: "الهدم" }] }), { rivals: false, opensChat: true, today: "2026-11-23" })).toBe(
+      "سيتم قبول عرض مقاول 1 وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟");
+    // df21c3a70, 0503's rule counted in Riyadh's days: a start passed moves every date and says so, after the first sentence
+    // and before the rivals; on the start day, a start to come, no period or half of one, nothing.
+    const MOVES = "موعد البدء في هذا العرض قد مضى، لذا ستُنقل مواعيده كلها لتبدأ من اليوم.";
+    const started = (startsOn: string, endsOn = "2027-02-01") => offer(1, { price: 15000, startsOn, endsOn });
+    expect(acceptConfirm(started("2026-11-22"), { rivals: true, opensChat: true, today: "2026-11-23" })).toBe(
+      `سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما. ${MOVES} سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟`);
+    expect(hireMovesDatesLine(started("2025-12-31"), "2026-01-01")).toBe(MOVES);
+    expect(hireMovesDatesLine(started("2026-11-23"), "2026-11-23")).toBe("");
+    expect(hireMovesDatesLine(started("2026-11-24"), "2026-11-23")).toBe("");
+    expect(hireMovesDatesLine(offer(1), "2026-11-23")).toBe("");
+    expect(hireMovesDatesLine(offer(1, { startsOn: "2026-11-01" }), "2026-11-23")).toBe("");
+    for (const s of ["'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}$stages.'",
+      ": 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}$stages.';",
+      "final String stages = opensChat && application.proposedStages.isNotEmpty ? '، وتُضاف مراحله إلى المحادثة' : '';",
+      "? 'موعد البدء في هذا العرض قد مضى، لذا ستُنقل مواعيده كلها لتبدأ من اليوم.'",
+      "application.hasPeriod && quoteDate(application.startsOn).isBefore(quoteDate(today))",
       "'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة.'", "'هل تريد المتابعة؟'"]) expect(section).toContain(s);
+    // The question's order (df21c3a70): the first sentence, the moved dates, the rivals, the ask; and it scrolls.
+    const order = ["hireConfirmLine(application, opensChat: opensChat),", "if (moves.isNotEmpty) moves,", "if (rivals)", "'هل تريد المتابعة؟',"]
+      .map((w) => section.indexOf(w));
+    expect(order.every((i) => i > 0) && [...order].sort((x, y) => x - y).join() === order.join()).toBe(true);
+    expect(section).toContain("final String moves = hireMovesDatesLine(application, today: riyadhToday());");
+    expect(section).toContain("scrollable: true,");
     const pages = dart("ui/pages/project_offers_page.dart") + dart("ui/pages/accepted_offer_page.dart") +
       dart("ui/widgets/quotes/accepted_offer_band.dart") + section;
     for (const w of [OFFERS_PAGE.allOffersButton, OFFERS_PAGE.title, OFFERS_PAGE.acceptedButton, OFFERS_PAGE.acceptedHint,

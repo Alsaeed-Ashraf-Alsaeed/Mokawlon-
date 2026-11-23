@@ -190,7 +190,16 @@ export function OffersList({
       onClose={close}
       role="alertdialog"
       title={asking?.step === "price" ? asking.line : OFFER_CARD.acceptTitle}
-      description={asking?.step === "hire" ? asking.body : undefined}
+      description={asking?.step === "hire" ? (
+        // The app's df21c3a70: at the largest text sizes in a small window the question is taller than the room the
+        // dialog has, so it scrolls inside the dialog and «قبول» / «إلغاء» stay on the screen under it. The room left is
+        // the viewport less the dialog's own frame, all of it in rem so it grows with the text size: the scrim's and the
+        // panel's padding (5rem), a title of two lines (4rem), the gaps (2.25rem) and the two answers stacked as a narrow
+        // window stacks them (6.25rem). A scrolled box can be reached by the keyboard.
+        <span data-hire-question tabIndex={0} className="block max-h-[max(2.5rem,calc(100dvh-17.5rem))] overflow-y-auto overscroll-contain">
+          {asking.body}
+        </span>
+      ) : undefined}
       actions={asking && (
         <>
           <button
