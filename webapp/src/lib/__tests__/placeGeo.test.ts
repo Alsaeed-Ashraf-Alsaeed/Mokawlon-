@@ -426,6 +426,86 @@ describe("a pin against the place picked above it", () => {
   });
 });
 
+describe("the boundary is the Dart's `>`: a pin EXACTLY at the reach is in, the next one out", () => {
+  /** The double `by` steps from `x` (positive: above). */
+  const step = (x: number, by: number): number => {
+    const v = new DataView(new ArrayBuffer(8));
+    v.setFloat64(0, x);
+    v.setBigUint64(0, v.getBigUint64(0) + BigInt(by));
+    return v.getFloat64(0);
+  };
+  const nextUp = (x: number): number => step(x, 1);
+  /**
+   * A pin that is exactly `km` from `from` by the module's own distance, and the pin one step farther. A float cannot be
+   * chosen by hand to land on 35, so it is searched for: the largest latitude whose distance is not over `km`, at each of
+   * many longitudes inside the reach, until one is exactly `km`.
+   */
+  function pinAt(from: readonly [number, number], km: number): { at: [number, number]; beyond: [number, number] } {
+    const step = km / 111 / 30000;
+    for (let k = 0; k < 30000; k++) {
+      const lng = from[1] + k * step;
+      let lo = from[0];
+      let hi = from[0] + 5;
+      for (let n = 0; n < 120; n++) {
+        const mid = (lo + hi) / 2;
+        if (distanceKm(from[0], from[1], mid, lng) <= km) lo = mid;
+        else hi = mid;
+      }
+      if (distanceKm(from[0], from[1], lo, lng) === km && distanceKm(from[0], from[1], nextUp(lo), lng) > km) {
+        return { at: [lo, lng], beyond: [nextUp(lo), lng] };
+      }
+    }
+    throw new Error(`no pin exactly ${km} km from ${from} found`);
+  }
+  /** Whether SOME double makes the haversine's last product `2 * earthKm * x` equal `km` exactly. */
+  const reachable = (km: number): boolean => {
+    const c = 2 * 6371.0088;
+    for (let by = -24; by <= 24; by++) if (c * step(km / c, by) === km) return true;
+    return false;
+  };
+
+  it("a city whose reach is 35 km (a frame past 10.8): exactly 35 fits, one step farther is far", () => {
+    const place = Object.keys(CENTRES).find((p) => !isRegion(p) && cityRadiusKm(CENTRES[p]) === 35)!;
+    expect(place, "no 35 km city in the vocabulary").toBeTruthy();
+    const centre = ownCentre(place)!;
+    const { at, beyond } = pinAt([centre[0], centre[1]], 35);
+    expect(distanceKm(centre[0], centre[1], at[0], at[1])).toBe(35);
+    expect(verdict({ city: place, district: "", lat: at[0], lng: at[1] }), `${place} at exactly 35 km`).toBe("fits");
+    expect(verdict({ city: place, district: "", lat: beyond[0], lng: beyond[1] }), `${place} one step beyond`).toBe("farFromCity");
+  });
+
+  it("a result's reach (`belongsTo`, the Dart's `<=`), at a city of 35 km: exactly the radius is in, one step farther is out", () => {
+    const place = Object.keys(CENTRES).find((p) => !isRegion(p) && cityRadiusKm(CENTRES[p]) === 35)!;
+    const centre = ownCentre(place)!;
+    const { at, beyond } = pinAt([centre[0], centre[1]], 35);
+    expect(belongsTo(place, "", at[0], at[1])).toBe(true);
+    expect(belongsTo(place, "", beyond[0], beyond[1])).toBe(false);
+  });
+
+  it("7 km and 60 km can never be hit exactly (no double makes the haversine's last product equal them), so `>` against `>=` there is held as the line itself, the site's and the Dart's", () => {
+    expect(GEO).toContain("const double earthKm = 6371.0088;");
+    expect(reachable(35), "the scan finds the reachable one").toBe(true);
+    expect(reachable(250)).toBe(true);
+    expect(reachable(DISTRICT_RADIUS_KM)).toBe(false);
+    expect(reachable(SEAT_RADIUS_KM)).toBe(false);
+    for (const line of [
+      "distanceKm(districtSpot.lat, districtSpot.lng, lat, lng) > districtRadiusKm",
+      "distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > radius ? PinVerdict.farFromCity : PinVerdict.fits;",
+      "return distanceKm(centre.lat, centre.lng, lat, lng) <= radius;",
+    ]) {
+      expect(GEO, line).toContain(line);
+    }
+    const code = readFileSync(join(__dirname, "../mapbox/placeGeo.ts"), "utf8");
+    for (const line of [
+      'distanceKm(districtSpot[0], districtSpot[1], lat, lng) > DISTRICT_RADIUS_KM ? "farFromDistrict" : "fits"',
+      'return distanceKm(centre[0], centre[1], lat, lng) > radius ? "farFromCity" : "fits";',
+      "return distanceKm(centre[0], centre[1], lat, lng) <= radius;",
+    ]) {
+      expect(code, line).toContain(line);
+    }
+  });
+});
+
 describe("the two questions, in the app's words", () => {
   it("the title and the two answers of both dialogs are the Dart's", () => {
     for (const w of [PIN_FAR.title, PIN_FAR.elsewhere, PIN_FAR.keep, PIN_MOVED.title, PIN_MOVED.keep, PIN_MOVED.remove]) {
@@ -632,6 +712,13 @@ describe("the questions the picker raises", () => {
     const q = farQuestion(at)!;
     expect(q.body).toContain("عن حي الملقا في الرياض.");
     expect(q.body).toContain("فغيّر الحي أولًا");
+    // THE DISTANCE IS FROM THE DISTRICT'S OWN SPOT, not from the city's middle (review K23: a district verdict quoted
+    // «يبعد بنحو 0 كم عن حي الملقا» because the pin is Riyadh's middle).
+    const fromSpot = kmText(distanceKm(24.799, 46.5975, at.lat, at.lng));
+    const fromCity = kmText(distanceKm(placeCentre("الرياض")![0], placeCentre("الرياض")![1], at.lat, at.lng));
+    expect(fromSpot).not.toBe(fromCity);
+    expect(q.body).toContain(`يبعد بنحو ${fromSpot} عن حي الملقا في الرياض.`);
+    expect(q.body).not.toContain(`بنحو ${fromCity} عن`);
     expect(farQuestion({ ...at, lat: 24.8075, lng: 46.6355 })).toBeNull();
   });
 
