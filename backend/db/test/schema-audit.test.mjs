@@ -438,8 +438,7 @@ const APP_DEFINERS = [
   { sig: 'request_complete(uuid,text)', call: 'request_complete($1)', open: null },
   // 0390 (item 14): «إلغاء المشروع», the customer's own; with no session, 42501 before the project is read.
   { sig: 'request_cancel(uuid)', call: 'request_cancel($1)', open: null },
-  // 0486: a refused project its customer edited goes back to the queue; with no session, 42501 before the project is read.
-  { sig: 'request_resubmit(uuid)', call: 'request_resubmit($1)', open: null },
+  // 0486's request_resubmit has no caller since 0511, and EXECUTE is revoked from every app-facing role: it is not a door the app may execute.
   // 0511: a refused or taken-down project, edited, is replaced by a new one; with no session, 42501 before the project is read.
   { sig: 'request_replace(uuid,text,jsonb,smallint[],jsonb,jsonb)',
     call: "request_replace($1, 'x', '{}'::jsonb, '{}'::smallint[], '[]'::jsonb, '[]'::jsonb)", open: null },
@@ -461,7 +460,7 @@ const APP_DEFINERS = [
   { sig: 'request_set_open(uuid,boolean)', call: 'request_set_open($1, false)', open: null },
   // H4g-1c (0299): the edit tells the applicants. Derives the caller; "not yours" and "not
   // there" are one answer, so the probe's account id names no project and is refused by name.
-  { sig: 'request_edit_tells_applicants(uuid)', call: 'request_edit_tells_applicants($1)', open: null },
+  // 0299's request_edit_tells_applicants: no caller and no app grant since 0511.
   // H4h-2 (0300): a withdrawal tells the applicants, a completion tells the hire. Each derives the
   // caller; "not yours" and "not there" are one answer, so the probe's account id names no project.
   { sig: 'request_withdraw_tells_applicants(uuid)', call: 'request_withdraw_tells_applicants($1)', open: null },

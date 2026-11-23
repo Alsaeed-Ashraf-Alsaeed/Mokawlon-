@@ -31,6 +31,15 @@ const asApp = async (who, sql, params = []) => {
     const r = await app.query(sql, params); await app.query('COMMIT'); return r; }
   catch (e) { await app.query('ROLLBACK'); throw e; }
 };
+/** 0511 (L4): request_resubmit and request_edit_tells_applicants have no caller, and EXECUTE is revoked from every app-facing role. What these tests hold is
+ *  the BODY, so it is called as the owner role (the definer runs as its owner either way), with the session settings the API gives a request. */
+const asBody = async (who, sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who ?? '']);
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 const mine = `SELECT id FROM accounts WHERE legacy_phone LIKE '${TAG}%'`;
 async function cleanup() {
   for (const sql of [
@@ -76,7 +85,7 @@ const project = async () => {
 describe('E, C, W and N', () => {
   test('an edit tells the invited contractor once, opening the project; the invited holder once, as a holder', async () => {
     const req = await project();
-    await asApp(C, 'SELECT request_edit_tells_applicants($1)', [req]);
+    await asBody(C, 'SELECT request_edit_tells_applicants($1)', [req]);
     assert.deepEqual(await inbox(I), [{ title: 'تم تعديل تفاصيل الطلب', body: 'عدّل عميل الدعوة تفاصيل الطلب الذي دُعيت إليه', t: 'request', opens: null }]);
     assert.equal((await inbox(J)).length, 1, 'invited and quoted: told once, as a holder');
     assert.equal((await inbox(K)).length, 1, 'CONTROL: the holder is told as before');

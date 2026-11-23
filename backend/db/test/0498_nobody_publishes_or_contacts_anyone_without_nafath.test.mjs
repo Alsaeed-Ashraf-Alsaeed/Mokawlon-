@@ -62,6 +62,15 @@ const asApp = async (who, sql, params = []) => {
     const r = await app.query(sql, params); await app.query('COMMIT'); return r;
   } catch (e) { await app.query('ROLLBACK'); throw e; }
 };
+/** 0511 (L4): request_resubmit and request_edit_tells_applicants have no caller, and EXECUTE is revoked from every app-facing role. What these tests hold is
+ *  the BODY, so it is called as the owner role (the definer runs as its owner either way), with the session settings the API gives a request. */
+const asBody = async (who, sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who ?? '']);
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 /** null when the write went through, else what refused it. */
 const refusal = async (fn) => {
   try { await fn(); return null; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; }
@@ -322,7 +331,7 @@ describe('0498 nobody publishes anything or contacts anyone without Nafath', () 
 
     const moves = [
       ['a project reopened', (who, id) => asApp(who, 'SELECT request_set_open($1, true)', [id]), closedP, closedS],
-      ['a refused project sent back', (who, id) => asApp(who, 'SELECT request_resubmit($1)', [id]), refusedP, refusedS],
+      ['a refused project sent back', (who, id) => asBody(who, 'SELECT request_resubmit($1)', [id]), refusedP, refusedS],
       ['a good switched back on', (who, id) => asActor(who, 'UPDATE listings SET is_active = true WHERE id = $1', [id]), offGoodP, offGoodS],
       ['a good taken back from sold', (who, id) => asActor(who, "UPDATE listings SET deal_status = 'available' WHERE id = $1", [id]), soldP, soldS],
       ['a good edited', (who, id) => asActor(who, "UPDATE listings SET title = 'إسمنت مقاوم للكبريتات' WHERE id = $1", [id]), liveGoodP, liveGoodS],

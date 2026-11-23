@@ -31,6 +31,15 @@ const asApp = async (who, sql, params = []) => {
     const r = await app.query(sql, params); await app.query('COMMIT'); return r;
   } catch (e) { await app.query('ROLLBACK'); throw e; }
 };
+/** 0511 (L4): request_resubmit and request_edit_tells_applicants have no caller, and EXECUTE is revoked from every app-facing role. What these tests hold is
+ *  the BODY, so it is called as the owner role (the definer runs as its owner either way), with the session settings the API gives a request. */
+const asBody = async (who, sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who ?? '']);
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 const cleanup = () => asEtl('DELETE FROM accounts WHERE phone = ANY($1)', [Object.values(PH)]);
 
 before(async () => {
@@ -63,7 +72,7 @@ async function project() {
   await asEtl('INSERT INTO request_invitations (request_id, contractor_id) VALUES ($1, $2)', [p, id.invited]);
   return p;
 }
-const edit = async (p) => (await asApp(id.customer, 'SELECT request_edit_tells_applicants($1) AS n', [p])).rows[0].n;
+const edit = async (p) => (await asBody(id.customer, 'SELECT request_edit_tells_applicants($1) AS n', [p])).rows[0].n;
 /** Every edit notice about [p], per person, as [body, actor is the customer, by the system]. */
 const told = async (p) => {
   const { rows } = await db.query(

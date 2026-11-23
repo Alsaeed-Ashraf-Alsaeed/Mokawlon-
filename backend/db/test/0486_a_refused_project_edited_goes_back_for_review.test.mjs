@@ -43,8 +43,20 @@ const asApp = async (who, sql, params = []) => {
     const r = await app.query(sql, params); await app.query('COMMIT'); return r; }
   catch (e) { await app.query('ROLLBACK'); throw e; }
 };
+/** 0511 (L4): request_resubmit and request_edit_tells_applicants have no caller, and EXECUTE is revoked from every app-facing role. What these tests hold is
+ *  the BODY, so it is called as the owner role (the definer runs as its owner either way), with the session settings the API gives a request. */
+const asBody = async (who, sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who ?? '']);
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 const refusalOf = async (run) => { try { await run(); return null; } catch (e) { return e.code; } };
-const resubmit = async (who, req) => (await asApp(who, 'SELECT request_resubmit($1) AS s', [req])).rows[0].s;
+const resubmit = async (who, req) => (await asBody(who, 'SELECT request_resubmit($1) AS s', [req])).rows[0].s;
+/** 0511 (L4): the function has no caller, and no app-facing role may execute it. */
+const execute = async (role) => (await db.query(
+  "SELECT has_function_privilege($1, 'request_resubmit(uuid)', 'EXECUTE') AS ok", [role])).rows[0].ok;
 const project = async (req) => (await db.query(
   `SELECT status::text, review_note, reviewed_at IS NOT NULL AS reviewed, deleted_at IS NOT NULL AS deleted
      FROM requests WHERE id = $1`, [req])).rows[0];
@@ -106,7 +118,7 @@ describe('0486 a refused project edited goes back for review', () => {
 
   test('not signed in: 42501, before the project is read', async () => {
     const req = await decided('rejected');
-    assert.equal(await refusalOf(() => asApp(null, 'SELECT request_resubmit($1)', [req])), '42501');
+    assert.equal(await refusalOf(() => asBody(null, 'SELECT request_resubmit($1)', [req])), '42501');
     assert.equal((await project(req)).status, 'rejected');
   });
 
@@ -115,4 +127,9 @@ describe('0486 a refused project edited goes back for review', () => {
     assert.equal(await refusalOf(() => asApp(ids.customer, "UPDATE requests SET status = 'pending' WHERE id = $1", [req])), '42501');
     assert.equal((await project(req)).status, 'rejected');
   });
+});
+
+test('0511 (L4): request_resubmit is executable by no app-facing role: the app role is refused by Postgres, and the body is still the owner\'s to call', async () => {
+  assert.deepEqual([await execute('mokawlon_app'), await execute('mokawlon_worker'), await execute('mokawlon_ro')], [false, false, false]);
+  assert.equal(await refusalOf(() => asApp('00000000-0000-4000-8000-000000000000', 'SELECT request_resubmit($1)', ['00000000-0000-4000-8000-000000000000'])), '42501');
 });

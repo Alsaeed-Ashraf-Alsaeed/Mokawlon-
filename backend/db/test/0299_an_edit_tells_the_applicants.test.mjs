@@ -50,6 +50,15 @@ const asApp = async (who, sql, params = []) => {
     const r = await app.query(sql, params); await app.query('COMMIT'); return r;
   } catch (e) { await app.query('ROLLBACK'); throw e; }
 };
+/** 0511 (L4): request_resubmit and request_edit_tells_applicants have no caller, and EXECUTE is revoked from every app-facing role. What these tests hold is
+ *  the BODY, so it is called as the owner role (the definer runs as its owner either way), with the session settings the API gives a request. */
+const asBody = async (who, sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who ?? '']);
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 const asEtl = async (sql, params = []) => {
   await db.query('BEGIN');
   try {
@@ -61,7 +70,7 @@ const refusalOf = async (run) => {
   try { await run(); return { code: null, constraint: null }; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; }
 };
 const tell = async (who, project) =>
-  (await asApp(who, 'SELECT request_edit_tells_applicants($1) AS told', [project])).rows[0].told;
+  (await asBody(who, 'SELECT request_edit_tells_applicants($1) AS told', [project])).rows[0].told;
 
 /** An open project of the customer's with a quote in each state: pending, approved (the hire), withdrawn, rejected. */
 const project = async ({ customer = id.customer } = {}) => {
@@ -130,7 +139,9 @@ describe('0299 an edit tells the applicants', () => {
     const sig = 'request_edit_tells_applicants(uuid)';
     const g = (await db.query(`SELECT has_function_privilege('mokawlon_app', $1, 'EXECUTE') AS app,
       has_function_privilege('mokawlon_worker', $1, 'EXECUTE') AS worker, has_function_privilege('mokawlon_ro', $1, 'EXECUTE') AS ro`, [sig])).rows[0];
-    assert.deepEqual(g, { app: true, worker: false, ro: false });
+    // 0511 (L4): no caller any more, so no app-facing role may execute it; the owner role (these tests) still can.
+    assert.deepEqual(g, { app: false, worker: false, ro: false });
+    assert.equal((await refusalOf(() => asApp(id.customer, 'SELECT request_edit_tells_applicants($1)', [NOWHERE]))).code, '42501', 'the app role was not refused by Postgres');
     const { rows: [{ prosecdef, config }] } = await db.query(
       "SELECT prosecdef, proconfig::text AS config FROM pg_proc WHERE proname = 'request_edit_tells_applicants'");
     assert.deepEqual([prosecdef, config], [true, '{search_path=public}']);

@@ -54,6 +54,15 @@ const asApp = async (who, fn) => {
   } catch (e) { await app.query('ROLLBACK'); throw e; }
 };
 const call = (who, sql, params) => asApp(who, (c) => c.query(sql, params));
+/** 0511 (L4): request_resubmit and request_edit_tells_applicants have no caller, and EXECUTE is revoked from every app-facing role. What these tests hold is
+ *  the BODY, so it is called as the owner role (the definer runs as its owner either way), with the session settings the API gives a request. */
+const asBody = async (who, sql, params = []) => {
+  await db.query('BEGIN');
+  try {
+    await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who ?? '']);
+    const r = await db.query(sql, params); await db.query('COMMIT'); return r;
+  } catch (e) { await db.query('ROLLBACK'); throw e; }
+};
 const asEtl = async (sql, params = []) => {
   await db.query('BEGIN');
   try {
@@ -250,7 +259,7 @@ describe('0300 the "told already" index carries the title', () => {
       assert.equal(x['Rows Removed by Filter'] ?? 0, 0, `${x['Node Type']} fetched open/close notices and threw them away — the title is not in the key`);
     }
     // And the edit's door still tells: two hundred toggles are not an edit notice.
-    assert.equal((await call(id.customer, 'SELECT request_edit_tells_applicants($1) AS n', [p])).rows[0].n, 2);
+    assert.equal((await asBody(id.customer, 'SELECT request_edit_tells_applicants($1) AS n', [p])).rows[0].n, 2);
     await fresh();
   });
 });

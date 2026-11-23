@@ -21,6 +21,8 @@ const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 const PH = {
   customer: '+966552198501', other: '+966552198502', modA: '+966552198503', modB: '+966552198504', revoked: '+966552198505',
   contractor1: '+966552198506', contractor2: '+966552198507', reporter: '+966552198508',
+  // Two customers who LEAVE (account_delete) in the deadlock tests: a deleted account is no fixture for any other test.
+  leaverA: '+966552198509', leaverB: '+966552198510',
 };
 // The words are written here, never read from the function under test.
 const BACK = 'مشروع أُعيد إرساله للمراجعة';
@@ -550,6 +552,67 @@ describe('0511 races', () => {
   });
 });
 
+describe('0511 the replacement and an account that leaves (the review\'s L2)', () => {
+  // request_replace used to lock the project and then the customer's account (the new row's INSERT reads the owner FOR SHARE); account_delete locks the
+  // account and then every `open` project, and a takedown keeps status `open`: a cycle, 40P01. The door's first statement is now the account, FOR SHARE.
+  const leaving = async (who) => {
+    const old = await born(who); await decide(old, 'open');
+    const rid = (await db.query('SELECT gen_random_uuid() AS g')).rows[0].g;
+    await asApp('reporter', `INSERT INTO reports (id, reporter_id, reported_id, kind, reason, content_id, content_summary)
+      VALUES ($1, app_account_id(), $2, 'askedService', 'offensive', $3, 'محتوى مسيء')`, [rid, id[who], old]);
+    await asApp('modA', "SELECT report_resolve($1, 'resolved'::report_status, NULL, true)", [rid]);
+    assert.equal((await row(old)).deleted, true, 'the fixture: taken down, status still open');
+    return old;
+  };
+  const deleter = async (who) => {
+    const c = new pg.Client({ connectionString: OWNER_URL });
+    await c.connect();
+    await c.query('BEGIN');
+    await c.query("SELECT set_config('app.account_id', $1, true), set_config('app.session_id', $2, true)", [id[who], session[who]]);
+    return { c, pid: (await c.query('SELECT pg_backend_pid() AS p')).rows[0].p };
+  };
+
+  test('DB-REPLACE-DELETE-RACE (a): the deletion first (it holds the account): the replacement waits at its FIRST statement, no deadlock, and is `unknown` once the account has left', async () => {
+    await fresh();
+    const old = await leaving('leaverA');
+    const del = await deleter('leaverA'), cust = await openedAs('leaverA');
+    try {
+      await del.c.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE', [id.leaverA]);   // account_delete's own first statement
+      const rep = settle(cust.c.query(SQL_REPLACE, [old, `r511-dl-${process.pid}-${++seq}`, JSON.stringify(draftOf()), [trades[0]], '[]', '[]']), 15000);
+      assert.equal(await waitBlocked(cust.pid), true, 'the replacement did not queue');
+      // A waiter takes the tuple lock of the row it is queued for: it is queued for the ACCOUNT's row, and for no project's.
+      const queuedOn = (await db.query('SELECT relation::regclass::text AS t FROM pg_locks WHERE pid = $1 AND locktype = \'tuple\' AND granted ORDER BY 1', [cust.pid])).rows.map((r) => r.t);
+      assert.deepEqual(queuedOn, ['accounts'], 'the replacement waited at something other than the account: a project\'s row held first is the cycle');
+      const gone = settle(del.c.query('SELECT account_delete($1)', [id.leaverA]), 15000);
+      const [a, d] = await Promise.all([gone, (async () => { await sleep(300); await del.c.query('COMMIT'); return 'committed'; })()]);
+      assert.equal(a.ok, true, `the deletion: ${JSON.stringify(a)}`);
+      assert.equal(d, 'committed');
+      const out = await rep;
+      assert.ok(out.code !== '40P01', 'deadlock detected');
+      assert.deepEqual([out.ok, out.v?.outcome, out.v?.new_id], [true, 'unknown', null], JSON.stringify(out));
+      assert.equal(await count('SELECT count(*) FROM requests WHERE replaces = $1', [old]), 0, 'a project was made for an account that left');
+    } finally { await closeAll(del, cust); }
+  });
+
+  test('DB-REPLACE-DELETE-RACE (b): the replacement first: the deletion waits for it at the account, no deadlock, and both finish', async () => {
+    await fresh();
+    const old = await leaving('leaverB');
+    const del = await deleter('leaverB'), cust = await openedAs('leaverB');
+    try {
+      const made = (await cust.c.query(SQL_REPLACE, [old, `r511-dl2-${process.pid}-${++seq}`, JSON.stringify(draftOf()), [trades[0]], '[]', '[]'])).rows[0];
+      assert.equal(made.outcome, 'replaced', 'the fixture');                       // done, not committed
+      const gone = settle(del.c.query('SELECT account_delete($1)', [id.leaverB]), 15000);
+      assert.equal(await waitBlocked(del.pid), true, 'the deletion did not queue at the account');
+      await cust.c.query('COMMIT');
+      const g = await gone;
+      assert.equal(g.ok, true, `the deletion: ${JSON.stringify(g)}`);
+      assert.ok(g.code !== '40P01', 'deadlock detected');
+      await del.c.query('COMMIT');
+      assert.equal(await count('SELECT count(*) FROM requests WHERE replaces = $1', [old]), 1, 'the replacement did not stand');
+    } finally { await closeAll(del, cust); }
+  });
+});
+
 describe('0511 a report\'s takedown', () => {
   const report = async (customerOf, req) => {
     const rid = (await db.query('SELECT gen_random_uuid() AS g')).rows[0].g;
@@ -607,6 +670,62 @@ describe('0511 a report\'s takedown', () => {
     assert.equal((await row(old)).deleted, false, 'CONTROL: a restore of a project nobody replaced did not put it back');
     const mine = await born(); await asApp('customer', 'SELECT request_withdraw($1)', [mine]);
     assert.equal((await replace(mine)).outcome, 'unknown');
+  });
+
+  // THE REVIEW'S M1: a replacement of a takedown holds the old row and never writes it, so a restore that read its report first must wait for the
+  // replacement's commit AT THE PROJECT'S ROW and then see the successor, not wake up at its own UPDATE, find the takedown's stamp still true and
+  // bring the replaced project back beside its replacement. Each overlap is MADE and PROVEN (the second door queued in pg_locks) before the first commits.
+  test('DB-REPLACE-RESTORE-RACE (a): the replacement first: the moderator\'s restore waits for its commit and answers `restore_replaced`; the old project stays deleted, one live project', async () => {
+    await fresh();
+    const old = await born(); await decide(old, 'open');
+    const rid = await report('customer', old);
+    await takeDown(rid);
+    const cust = await openedAs('customer'), mod = await openedAs('modB');
+    try {
+      const made = (await cust.c.query(SQL_REPLACE, [old, `r511-rr-${process.pid}-${++seq}`, JSON.stringify(draftOf()), [trades[0]], '[]', '[]'])).rows[0];
+      assert.equal(made.outcome, 'replaced', 'the fixture');                       // done, not committed
+      const waiter = settle(mod.c.query('SELECT report_restore($1)', [rid]));
+      assert.equal(await waitBlocked(mod.pid), true, 'the restore did not queue at the project\'s row');
+      await cust.c.query('COMMIT');
+      assert.deepEqual(await waiter, { code: '23514', constraint: 'restore_replaced' });
+      assert.equal((await row(old)).deleted, true, 'the restore brought the replaced project back');
+      assert.equal(await count('SELECT count(*) FROM requests WHERE customer_id = $1 AND deleted_at IS NULL', [id.customer]), 1, 'two live projects');
+    } finally { await closeAll(cust, mod); }
+  });
+
+  test('DB-REPLACE-RESTORE-RACE (b): the restore first: the replacement waits for its commit and answers `edit_locked` (the project is live again); no successor', async () => {
+    await fresh();
+    const old = await born(); await decide(old, 'open');
+    const rid = await report('customer', old);
+    await takeDown(rid);
+    const cust = await openedAs('customer'), mod = await openedAs('modB');
+    try {
+      await mod.c.query('SELECT report_restore($1)', [rid]);                       // done, not committed
+      const waiter = settle(cust.c.query(SQL_REPLACE, [old, `r511-rr2-${process.pid}-${++seq}`, JSON.stringify(draftOf()), [trades[0]], '[]', '[]']));
+      assert.equal(await waitBlocked(cust.pid), true, 'the replacement did not queue at the project\'s row');
+      await mod.c.query('COMMIT');
+      const out = await waiter;
+      assert.deepEqual([out.ok, out.v?.outcome, out.v?.new_id], [true, 'edit_locked', null]);
+      assert.equal((await row(old)).deleted, false, 'the restore did not stand');
+      assert.equal(await count('SELECT count(*) FROM requests WHERE replaces = $1', [old]), 0);
+    } finally { await closeAll(cust, mod); }
+  });
+
+  // L1: the takedown's replacement lets go of the old project's uploads, as request_withdraw does for a refused one.
+  test('DB-REPLACE-TAKEDOWN-UPLOADS: a photograph the edit dropped is let go (held by nothing), one it kept is held by the NEW row alone, and the old rows claim nothing', async () => {
+    await fresh();
+    const old = await born(); await decide(old, 'open');
+    const kept = await upload(), dropped = await upload();
+    await asApp('customer', 'SELECT * FROM request_photos_set($1, $2::uuid[], $3::uuid[])', [old, [kept, dropped], []]);
+    assert.deepEqual([(await held(kept)).held_by, (await held(dropped)).held_by], [1, 1], 'the fixture: the old project holds both');
+    const rid = await report('customer', old);
+    await takeDown(rid);
+    const r = await replace(old, { site: [{ upload: kept }] });
+    assert.equal(r.outcome, 'replaced');
+    assert.deepEqual(await held(dropped), { held_by: 0, let_go: true }, 'a dropped photograph stays claimed and served for good');
+    assert.deepEqual(await held(kept), { held_by: 1, let_go: false }, 'the kept one is not held by the new row alone');
+    assert.equal((await photosOf(old)).filter((x) => x.upload_id !== null).length, 0, 'the old rows still claim an upload');
+    assert.deepEqual((await photosOf(r.new_id)).map((x) => x.upload_id), [kept]);
   });
 
   test('a hidden project that is hired is `edit_hired`, and a hidden project of somebody else is `unknown`', async () => {

@@ -125,9 +125,15 @@ const edit = {
       await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)",
         [id[who], session[who]]);
       await app.query('UPDATE requests SET details = $2 WHERE id = $1', [row, details]);
-      const back = (await app.query('SELECT request_resubmit($1) AS s', [row])).rows[0].s;
       await app.query('COMMIT');
-      return back;
+      // 0511 (L4): no app-facing role may call request_resubmit any more; its body is called as the owner role, in the same session settings.
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)", [id[who], session[who]]);
+        const back = (await db.query('SELECT request_resubmit($1) AS s', [row])).rows[0].s;
+        await db.query('COMMIT');
+        return back;
+      } catch (e) { await db.query('ROLLBACK'); throw e; }
     } catch (e) { await app.query('ROLLBACK'); throw e; }
   },
 };

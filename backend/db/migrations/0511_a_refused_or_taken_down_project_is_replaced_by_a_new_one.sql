@@ -67,6 +67,20 @@
 --    because a refused project is replaced. request_edit_tells_applicants (0299, 0469, 0475) likewise has no caller and no possible
 --    recipient (a quote needs an open project, an invitation too): a replacement writes none of its notices.
 --
+-- 6. THREE THINGS THE REVIEW OF THIS BATCH FOUND (23 Nov 2026), each in the text below:
+--    a. report_restore takes the old project's row FOR UPDATE before it asks `restore_replaced`. The replacement of a takedown never WRITES the old
+--       row (a takedown's project is already deleted), so a restore that read its report before the replacement committed waited at the
+--       restore's own UPDATE, then found `deleted_at = took_down_at` still true and brought the replaced project back beside its replacement.
+--       Locking the row first makes the restore wait HERE and then see the successor. Lock order reports -> requests; request_replace never locks reports.
+--    b. a takedown's replacement lets go of the old project's uploads as request_withdraw does for a refused one (its release finds the kept ones held by the
+--       new rows and keeps them): the door skips request_withdraw for a deleted project, and a photograph the edit dropped stayed claimed and served for good.
+--    c. request_replace takes the caller's account FOR SHARE as its FIRST statement (0440/0444's shape). Its INSERT reads the owner FOR SHARE (trg_set_owner_visible)
+--       after the old project is locked; account_delete locks the account FIRST and then every `open` project, and a takedown keeps status `open`: a cycle, 40P01.
+--       Account first, then project, is account_delete's order. A caller whose account has left is answered `unknown`.
+--
+-- 7. request_resubmit and request_edit_tells_applicants have no caller (5): EXECUTE is revoked from every app-facing role, so nothing can reach them by hand either.
+--    The functions stay in SQL (their bodies are 0486's and 0299/0475's, held by their own tests, which call them as the owner).
+--
 -- WHO IS TOLD (every action tells, the owner's rule of 12 Nov 2026): each live moderator, a notice of its own (3); each contractor
 -- of the old project, once (2e); nobody else — the customer is the one who acted. The ETL tells nobody (app_is_etl() in every
 -- notice path used here).
@@ -92,6 +106,7 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   me uuid := app_account_id();
   o requests%ROWTYPE;
+  v_was uuid[];
   v_trades smallint[];
   v_photos text;
   v_withdrawn text;
@@ -104,6 +119,10 @@ BEGIN
      OR jsonb_typeof(p_draft) <> 'object' OR jsonb_typeof(p_site) <> 'array' OR jsonb_typeof(p_inspiration) <> 'array' THEN
     RAISE EXCEPTION 'a project, its address, its draft, its trades and both picture lists are required' USING ERRCODE = '22023';
   END IF;
+
+  -- 0. THE CALLER'S ACCOUNT, FOR SHARE, BEFORE ANY PROJECT (6c): account_delete's order. A caller that has left is not there.
+  PERFORM 1 FROM accounts WHERE id = me AND deleted_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN outcome := 'unknown'; RETURN; END IF;
 
   -- a. The old project first and locked: one lock order everywhere (0223). Deleted rows are read too: a takedown is one.
   SELECT * INTO o FROM requests WHERE id = p_old AND customer_id = me FOR UPDATE;
@@ -213,6 +232,12 @@ BEGIN
       IF v_withdrawn IS DISTINCT FROM 'withdrawn' THEN
         RAISE EXCEPTION 'request_withdraw answered %', coalesce(v_withdrawn, 'NULL');
       END IF;
+    ELSE
+      -- Hidden by a takedown: request_withdraw refuses a deleted project, so its release is done here, the same way (6b): the old rows lose
+      -- their claim and each upload nothing else holds is let go; the ones the new rows claim are held and stay.
+      v_was := ARRAY(SELECT i.upload_id FROM request_photos i WHERE i.request_id = p_old AND i.upload_id IS NOT NULL);
+      UPDATE request_photos SET upload_id = NULL WHERE request_id = p_old;
+      PERFORM uploads_release(v_was);
     END IF;
     outcome := 'replaced';
     RETURN;
@@ -243,6 +268,9 @@ COMMENT ON FUNCTION request_resubmit(uuid) IS
   'A refused project its customer edited goes back to the moderators'' queue (0486): rejected -> pending, nothing else moved. '
   'NO CALLER since 0511: a refused project is replaced by a new one (request_replace), not moved back in place; kept in SQL, '
   'uncalled, pinned so by a test.';
+-- 7: no app-facing role may call the two uncalled functions (the owner role, which the tests of their bodies use, still can).
+REVOKE ALL ON FUNCTION request_resubmit(uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
+REVOKE ALL ON FUNCTION request_edit_tells_applicants(uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 -- 3. trg_submission_tells_moderators: 0509's text, the requests branch changed.
 CREATE OR REPLACE FUNCTION trg_submission_tells_moderators() RETURNS trigger
@@ -363,8 +391,13 @@ BEGIN
   SELECT * INTO t FROM report_targets WHERE kind = r.kind;
   -- 0511: A PROJECT ITS CUSTOMER REPLACED IS NOT PUT BACK. A takedown they answered by editing into a new project is over: the
   -- old row stays deleted for good (a successor holds `replaces` = it), whatever this report's takedown stamp still says.
-  IF r.kind = 'askedService' AND EXISTS (SELECT 1 FROM requests n WHERE n.replaces = r.content_id) THEN
-    RAISE EXCEPTION 'this project was replaced by its customer and is not restored' USING ERRCODE = '23514', CONSTRAINT = 'restore_replaced';
+  -- THE PROJECT'S ROW FIRST, FOR UPDATE (6a): a replacement of a takedown holds the old row without writing it, and the restore must wait for its commit
+  -- HERE, where the next statement sees the successor, and not at its own UPDATE below, where `deleted_at = took_down_at` is still true.
+  IF r.kind = 'askedService' THEN
+    PERFORM 1 FROM requests WHERE id = r.content_id FOR UPDATE;
+    IF EXISTS (SELECT 1 FROM requests n WHERE n.replaces = r.content_id) THEN
+      RAISE EXCEPTION 'this project was replaced by its customer and is not restored' USING ERRCODE = '23514', CONSTRAINT = 'restore_replaced';
+    END IF;
   END IF;
   -- Only the hiding this report did. A timestamp that is no longer the one the
   -- takedown wrote means somebody else — very likely the owner — has acted
