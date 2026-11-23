@@ -173,9 +173,10 @@ describe("a guest's bookmark on the card, in a build for the new backend", () =>
       expect(saved.put).toBe(0);
       const src = readFileSync(join(__dirname, "..", "..", "components/requests/CardSaveButton.tsx"), "utf8");
       // Nothing on a Firebase build, nor on one's own project where the board knows it is (ownCard.ts; the app's `viewerOwnsRequest`),
-      // nor while the board has asked and not been answered (`own` is then «waiting»).
-      expect(src).toContain("if (builtSignIn !== \"api\" || own !== false) return null;");
-      expect(src).toContain("<Live projectId={projectId} store={guestProjects} send={null} />");
+      // nor drawn while the board has asked and not been answered (`own` is then «waiting»: mounted, the read out, nothing drawn).
+      expect(src).toContain("if (builtSignIn !== \"api\" || own === true) return null;");
+      expect(src).toContain("if (ids === null || own !== false) return null;");
+      expect(src).toContain("<Live projectId={projectId} store={guestProjects} send={null} own={own} />");
     } finally {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();

@@ -11,7 +11,7 @@ import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
-import { OwnCardContext } from "./ownCard";
+import { OwnCardContext, type OwnCardState } from "./ownCard";
 import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
 
 /**
@@ -142,22 +142,25 @@ async function sendSaved(projectId: string, on: boolean): Promise<boolean> {
 
 export function CardSaveButton({ projectId }: { projectId: string }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  // None on one's own project, where the board knows it is (`OwnCardContext`): the app's `viewerOwnsRequest`; nor yet, while the
-  // board is still asking (the app's pages hold such a control the same way, `OwnHold`).
+  // None on one's own project, where the board knows it is (`OwnCardContext`): the app's `viewerOwnsRequest`. While the board is
+  // still asking (`"waiting"`: the app's pages hold such a control the same way, `OwnHold`) the bookmark is not DRAWN yet, but the
+  // visitor's saved list is already being read: `Live` is mounted, and it is `Live` that starts that read, so it runs beside the
+  // board's own read and not after it (the Opus review of batch P, S1).
   const own = useContext(OwnCardContext);
-  if (builtSignIn !== "api" || own !== false) return null;
-  return marked ? <Live projectId={projectId} store={savedProjects} send={sendSaved} /> : <Live projectId={projectId} store={guestProjects} send={null} />;
+  if (builtSignIn !== "api" || own === true) return null;
+  return marked ? <Live projectId={projectId} store={savedProjects} send={sendSaved} own={own} /> : <Live projectId={projectId} store={guestProjects} send={null} own={own} />;
 }
 
 type ProjectStore = { subscribe: (l: () => void) => () => void; snapshot: () => Ids; set: (id: string, on: boolean) => void };
 
-function Live({ projectId, store, send }: { projectId: string; store: ProjectStore; send: typeof sendSaved | null }) {
+function Live({ projectId, store, send, own }: { projectId: string; store: ProjectStore; send: typeof sendSaved | null; own: OwnCardState }) {
   const ids = useSyncExternalStore(store.subscribe, store.snapshot, () => null);
   const reduced = useReducedMotion();
   const [busy, setBusy] = useState(false);
 
-  // Nothing until the list is read: a bookmark drawn empty and then filled would say «not saved» about a saved one.
-  if (ids === null) return null;
+  // Nothing until the list is read: a bookmark drawn empty and then filled would say «not saved» about a saved one. Nothing either
+  // while the board is still asking whose the card is (`own` is then `"waiting"`): the read above is already out.
+  if (ids === null || own !== false) return null;
   const saved = ids.has(projectId);
   const tip = saved ? SAVE_TIP.on : SAVE_TIP.off;
 

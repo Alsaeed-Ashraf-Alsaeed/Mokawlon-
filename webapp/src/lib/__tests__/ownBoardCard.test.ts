@@ -132,10 +132,14 @@ describe("the card's bookmark", () => {
     expect(CardSaveButton({ projectId: "p1" })).toBeNull();
   });
 
-  it("is not drawn while the board is still asking whose the card is, and is drawn when it is not the visitor's", () => {
+  it("is mounted while the board is still asking whose the card is, told so, so its saved read starts at once and only the drawing waits (cardSaveWaits.test.ts draws it); mounted and told «not own» when it is not the visitor's", () => {
     seen.context = "waiting";
-    expect(CardSaveButton({ projectId: "p1" })).toBeNull();
+    const waiting = CardSaveButton({ projectId: "p1" }) as unknown as El | null;
+    expect(isValidElement(waiting)).toBe(true);
+    expect(waiting?.props.own).toBe("waiting");
     seen.context = false;
-    expect(isValidElement(CardSaveButton({ projectId: "p1" }))).toBe(true);
+    const drawn = CardSaveButton({ projectId: "p1" }) as unknown as El | null;
+    expect(isValidElement(drawn)).toBe(true);
+    expect(drawn?.props.own).toBe(false);
   });
 });

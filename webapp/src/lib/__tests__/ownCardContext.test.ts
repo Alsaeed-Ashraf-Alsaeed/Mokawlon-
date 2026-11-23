@@ -39,8 +39,9 @@ describe("OwnCardContext, rendered for real", () => {
   it("CardSaveButton reads that context (and nothing else) to leave the bookmark out of one's own project", () => {
     const button = readFileSync(join(SRC, "components/requests/CardSaveButton.tsx"), "utf8");
     expect(button).toContain("const own = useContext(OwnCardContext);");
-    // Drawn only for «not own»: «own» and «waiting» (the board has asked and not been answered) draw nothing.
-    expect(button).toContain('if (builtSignIn !== "api" || own !== false) return null;');
+    // Nothing mounted for «own»; «waiting» (the board has asked and not been answered) mounts it, told so, and it draws only for «not own».
+    expect(button).toContain('if (builtSignIn !== "api" || own === true) return null;');
+    expect(button).toContain("if (ids === null || own !== false) return null;");
     const card = readFileSync(join(SRC, "components/requests/ownCard.ts"), "utf8");
     expect(card).toContain("export const OwnCardContext = createContext<OwnCardState>(false);");
   });
