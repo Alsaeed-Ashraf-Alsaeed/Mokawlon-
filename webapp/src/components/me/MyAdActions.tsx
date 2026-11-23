@@ -48,6 +48,7 @@ import { loadMyAdEngine } from "./myAdChoice";
 import {
   DELETE_FAILED, MY_AD_DELETE, MY_AD_RENEW, RENEW_FAILED, TOGGLE_FAILED, type MyAdRow,
 } from "./myAdEngine";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 export function MyAdActions({ ad }: { ad: MyAdRow }) {
   const router = useRouter();
@@ -57,6 +58,8 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
   const close = () => setAsking(null);
 
   async function setActive(isActive: boolean) {
+    // Switched back on, it is shown again: Nafath first (requireNafath; 0498). A pause is never asked.
+    if (isActive && !(await requireNafath())) return;
     setBusy(true);
     try {
       // A refusal in the app's alert toast, as its `_togglePause` answers one (showAlertToast), never a line under the row.
@@ -74,6 +77,8 @@ export function MyAdActions({ ad }: { ad: MyAdRow }) {
   }
 
   async function renew() {
+    // A renewal publishes it again: Nafath first (requireNafath; 0498), after «إعادة النشر» is confirmed.
+    if (!(await requireNafath())) return;
     setBusy(true);
     try {
       const engine = await loadMyAdEngine();
