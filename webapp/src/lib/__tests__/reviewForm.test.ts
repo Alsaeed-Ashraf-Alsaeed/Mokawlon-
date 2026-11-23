@@ -539,6 +539,14 @@ describe("the form by the app's sheet (review_widgets.dart's ReviewComposerSheet
     expect(form.calls.filter((c) => c.startsWith("file"))).toEqual([`file api ${R(1)} 5  ${JSON.stringify({ workmanship: 5, priceAccuracy: 3 })}`]);
   });
 
+  it("«قيّم هذا المقاول» asks the contractor's four and never the customer's (00a3833af: the server takes each side's four from that side)", async () => {
+    const s = await mount();
+    const w = s.words();
+    for (const mine of ["جودة التنفيذ", "الالتزام بالمواعيد", "نظافة الموقع", "مطابقة السعر للعرض"]) expect(w).toContain(mine);
+    for (const theirs of ["وضوح المتطلبات", "الالتزام بالدفعات", "سرعة التجاوب", "الالتزام بالاتفاق"]) expect(w).not.toContain(theirs);
+    expect(all(s.draw(), (e) => e.type === "button" && typeof e.props["aria-label"] === "string" && String(e.props["aria-label"]).includes(": "))).toHaveLength(4 * 5);
+  });
+
   it("the sheet's words: its lede, its text's label and hint, its declaration, its button, its toast", async () => {
     const s = await mount();
     const w = s.words();

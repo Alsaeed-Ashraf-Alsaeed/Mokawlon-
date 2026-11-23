@@ -32,9 +32,11 @@ vi.mock("@/components/PlanEntry", () => ({
 }));
 vi.mock("@/lib/api/reviews", () => ({
   myCounterpartyReview: async (p: string) => { net.calls.push(`F5 ${p}`); return net.mine.shift(); },
-}));
-vi.mock("@/lib/api/plans", () => ({
-  rateOtherParty: async (p: string, rate: number, body?: string) => { net.calls.push(`F4 ${p} ${rate} ${body}`); return net.rate.shift(); },
+  // F4 as «قيّم العميل» files it: the scores ride with it by name, and are said only when there are any.
+  fileCustomerReview: async (p: string, d: { rate: number; body?: string; criteria?: Record<string, number> }) => {
+    net.calls.push(`F4 ${p} ${d.rate} ${d.body}${d.criteria && Object.keys(d.criteria).length > 0 ? ` ${JSON.stringify(d.criteria)}` : ""}`);
+    return net.rate.shift();
+  },
 }));
 
 import { RateCustomerCard, RATE_CUSTOMER_ALREADY } from "@/components/RateCustomerCard";
@@ -44,7 +46,7 @@ const P = "01a16801-2c3d-7e4f-8a9b-0c1d2e3f4a5d";
 const ok = (data: unknown) => ({ ok: true, status: 200, data });
 const no = (status: number, code: string) => ({ ok: false, status, error: { code } });
 const REVIEW = { id: "01a16801-0000-7000-8000-000000000002", rate: 5, body: "", reply: null, repliedAt: null, writtenAt: "2026-11-10T08:00:00.000Z", raterName: "مقاول", legacy: false, criteria: {} };
-type View = { props: { standing: string | null; open: boolean; busy: boolean; notice: string | null; error: string | null; status: string; onOpen: () => void; onRate: (s: number, b: string) => void } };
+type View = { props: { standing: string | null; open: boolean; busy: boolean; notice: string | null; error: string | null; status: string; onOpen: () => void; onRate: (s: number, b: string, c?: Record<string, number>) => void } };
 /** One render: the card, then the reader it mounts while the mark is held, to the view it draws. */
 function draw(status: "completed" | "closed" = "completed"): View | null {
   hooks.i = 0;
@@ -106,13 +108,14 @@ describe("the send", () => {
   it("filed: busy while it goes, then the thanks", async () => {
     await owed();
     net.rate = [ok({ id: REVIEW.id })];
-    draw()!.props.onRate(4, "تعامل راقٍ");
+    draw()!.props.onRate(4, "تعامل راقٍ", { paymentCommitment: 5, responsiveness: 3 });
     expect(draw()!.props.busy).toBe(true);
     // A second press while it goes sends nothing.
-    draw()!.props.onRate(4, "تعامل راقٍ");
+    draw()!.props.onRate(4, "تعامل راقٍ", { paymentCommitment: 5, responsiveness: 3 });
     await settle();
     expect(draw()!.props).toMatchObject({ standing: "rated", busy: false, error: null, notice: null });
-    expect(net.calls).toEqual([`F4 ${P} 4 تعامل راقٍ`]);
+    // The customer's scores go with it, by name.
+    expect(net.calls).toEqual([`F4 ${P} 4 تعامل راقٍ ${JSON.stringify({ paymentCommitment: 5, responsiveness: 3 })}`]);
   });
 
   it("already on record: the app's sentence, F5 asked again, and the card drawn by it", async () => {

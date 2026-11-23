@@ -154,10 +154,20 @@ describe("the send", () => {
     const { sendRating } = await import("@/components/RateCustomerCard");
     expect(await sendRating(P, 5, "  ممتاز  ")).toEqual({ ok: true });
     expect(await sendRating(P, 3, "   ")).toEqual({ ok: true });
+    // The customer's scores ride with it by the names the server's enum gives them (0505), none when none is scored; the words
+    // past 400 code points are cut, an emoji counting one.
+    const rate = undefined;
+    expect(await sendRating(P, 4, "", rate, { paymentCommitment: 5, responsiveness: 3 })).toEqual({ ok: true });
+    expect(await sendRating(P, 4, "م".repeat(399) + "😀" + "زائد", rate, {})).toEqual({ ok: true });
     expect(calls).toEqual([
       { url: `/api/v1/requests/${P}/reviews`, method: "POST", body: { rate: 5, body: "ممتاز" } },
       { url: `/api/v1/requests/${P}/reviews`, method: "POST", body: { rate: 3 } },
+      { url: `/api/v1/requests/${P}/reviews`, method: "POST", body: { rate: 4, criteria: { paymentCommitment: 5, responsiveness: 3 } } },
+      { url: `/api/v1/requests/${P}/reviews`, method: "POST", body: { rate: 4, body: "م".repeat(399) + "😀" } },
     ]);
+    // The app's body for it (partyReviewToApi): the stars, the words when there are any, each criterion by its name.
+    expect(repo("mobile-app/lib/data/api/reviews_api.dart")).toContain(
+      "      if (review.criteria.isNotEmpty)\n        'criteria': <String, dynamic>{\n          for (final MapEntry<ReviewCriterion, double> e in review.criteria.entries) e.key.name: e.value,");
   });
 
   it("after it: filed thanks; worth another try, said in the box; a refusal by name closes the box; already on record closes it and draws what F5 now says", async () => {
@@ -199,8 +209,11 @@ describe("what it draws", () => {
     const open = await view({ open: true });
     expect(open).toContain(`placeholder="${plan.RATING_HINT_FOR_CONTRACTOR}"`);
     expect(open).toContain(plan.RATING_FINAL);
-    expect(open).toMatch(new RegExp(`<button type="submit" disabled="" [^>]*><span data-send-face="idle"[^>]*>${plan.RATING_SEND}</span></button>`));
-    expect(open.match(/aria-pressed="false"/g)).toHaveLength(5);
+    // «أرسل التقييم» is not grey for want of a star (the app's is not, 00a3833af): it says what is missing, in the box.
+    expect(open).toMatch(new RegExp(`<button type="submit" [^>]*><span data-send-face="idle"[^>]*>${plan.RATING_SEND}</span></button>`));
+    expect(open).not.toMatch(/<button type="submit" disabled/);
+    // Five stars, and the customer's four criteria of five each (customerRatingBox.test.ts drives them).
+    expect(open.match(/aria-pressed="false"/g)).toHaveLength(5 + 5 * 4);
     expect(open).not.toContain(`>${card.RATE_CUSTOMER_OPEN}</button>`);
     // A failure inside the box, above its button; «جارٍ الإرسال…» while the send is out, the button off.
     const failed = await view({ open: true, error: "رفض" });

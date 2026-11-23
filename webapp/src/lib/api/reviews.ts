@@ -4,6 +4,7 @@
 // F1 files one for a job. Signed, by the API's own ids. Each answers by the API's error model; what a refusal means is
 // the engine's.
 import { apiGet, apiPost, apiRequest, type ApiResult } from "./client";
+import { MAX_RATING_BODY } from "@/lib/models/projectPlan";
 
 /** One engagement between the caller and the account B7 was asked of (core's HireRecord, hires.ts). */
 export interface Hire {
@@ -52,4 +53,22 @@ export function myCounterpartyReview(project: string, fetcher: typeof fetch = fr
  *  reason), 409 `already_reviewed`, 409 `conflict` (reason `self`), 400 `validation_failed`. */
 export function fileReview(account: string, draft: ReviewDraft, fetcher?: typeof fetch): Promise<ApiResult<{ id: string }>> {
   return apiPost(`/contractors/${encodeURIComponent(account)}/reviews`, draft, fetcher);
+}
+
+/** POST /requests/:id/reviews (F4) as «قيّم العميل» sends it (reviews_api.dart's partyReviewToApi): the hired contractor rates the
+ *  customer, unnamed (the door reads who from the caller's own side). The stars; the words when there are any, cut to 400 code
+ *  points; and each criterion scored by name when any is: the CUSTOMER's four (0505), which the door takes from the hire's
+ *  contractor alone. 409 `already_reviewed`; F1's refusals otherwise (`not_hired`, `validation_failed`). */
+export function fileCustomerReview(
+  project: string,
+  draft: { rate: number; body?: string; criteria?: Partial<Record<string, number>> },
+  fetcher?: typeof fetch,
+): Promise<ApiResult<{ id: string }>> {
+  const text = Array.from((draft.body ?? "").trim()).slice(0, MAX_RATING_BODY).join("");
+  const scored = Object.keys(draft.criteria ?? {}).length > 0;
+  return apiPost(
+    `/requests/${encodeURIComponent(project)}/reviews`,
+    { rate: draft.rate, ...(text ? { body: text } : {}), ...(scored ? { criteria: draft.criteria } : {}) },
+    fetcher,
+  );
 }

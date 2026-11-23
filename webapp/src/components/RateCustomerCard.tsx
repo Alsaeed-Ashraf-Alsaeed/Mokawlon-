@@ -17,7 +17,8 @@
  *
  * - Rated (F5's review is there): one line, «شكرًا، تم تسجيل تقييمك لهذا العميل.» — no stars, nothing read back.
  * - Owed (no review, and can_review): the title, the sentence for how the project ended, and «قيّم العميل», which opens
- *   the stars and the comment (the completion card's RatingForm, the contractor's hint). Sent through F4.
+ *   the box: the stars, «تقييم تفصيلي (اختياري)» with the customer's four, the words, the note and the «أقر…» confirmation, the
+ *   same shape as «قيّم هذا المقاول» (the owner, 22 Nov 2026, «14-fix it»; the app's 00a3833af). Sent through F4.
  * - Anything else — a live hire, a hire that is not theirs, 404, a read that failed — draws nothing.
  *
  * Sent: the card becomes the rated line, with no toast. F4's `already_reviewed` (another tab, or the app, sent one
@@ -30,12 +31,15 @@ import {
   RATED_CUSTOMER, RATING_BODY_LABEL, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, RATING_SEND, scoreWord,
 } from "@/components/me/PlanCompletionCard";
 import { STAR_PATH } from "@/components/Stars";
+import { criteriaRows } from "@/components/ratings/criteriaRows";
 import { SendFace, SentMark } from "@/components/ratings/SendFace";
 import { MAX_RATING_BODY } from "@/lib/models/projectPlan";
+import {
+  CUSTOMER_CRITERIA, REVIEW_COPY, hintAfter, pickCriterion, reviewRefusal, type ReviewCriteria,
+} from "@/lib/models/reviewCompose";
 import type { ApiResult } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
-import { rateOtherParty } from "@/lib/api/plans";
-import { myCounterpartyReview, type MyCounterpartyReview } from "@/lib/api/reviews";
+import { fileCustomerReview, myCounterpartyReview, type MyCounterpartyReview } from "@/lib/api/reviews";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 
 /** The app's words (C2): the card's title and its button, the sentence for each way a project ends, and the line for a
@@ -88,15 +92,23 @@ export function mayTryAgain(r: { status: number; error: { code: string } }): boo
   return r.status === 0 || r.error.code === "network" || r.status >= 500 || r.error.code === "rate_limited";
 }
 
+/** F4 as the box sends it: the stars, the words and the customer's scores by name (reviews.ts's fileCustomerReview). */
+export type RateCustomer = (
+  project: string, rate: number, body?: string, criteria?: ReviewCriteria,
+) => Promise<ApiResult<{ id: string }>>;
+
+const rateCustomer: RateCustomer = (project, rate, body, criteria) => fileCustomerReview(project, { rate, body, criteria });
+
 /** F4, and what its answer says to the reader. */
 export async function sendRating(
   requestId: string,
   stars: number,
   body: string,
-  rate: (project: string, rate: number, body?: string) => Promise<ApiResult<{ id: string }>> = rateOtherParty,
+  rate: RateCustomer = rateCustomer,
+  criteria: ReviewCriteria = {},
 ): Promise<Sent> {
   try {
-    const r = await rate(requestId, stars, body);
+    const r = await rate(requestId, stars, body, criteria);
     if (r.ok) return { ok: true };
     if (r.error.code === "already_reviewed") return { ok: false, already: true, again: false, message: RATE_CUSTOMER_ALREADY };
     return { ok: false, already: false, again: mayTryAgain(r), message: apiMessage(r.error) };
@@ -137,7 +149,7 @@ export function RateCustomerView({
   notice: string | null;
   error: string | null;
   onOpen: () => void;
-  onRate: (stars: number, body: string) => void;
+  onRate: (stars: number, body: string, criteria: ReviewCriteria) => void;
 }) {
   const said = notice ? <p role="status" className="text-sm font-semibold text-accent">{notice}</p> : null;
   if (standing === "rated") {
@@ -169,22 +181,37 @@ export function RateCustomerView({
 }
 
 /**
- * «قيّم العميل»'s box (review_widgets.dart's CustomerReviewSheet, sent from the box: SendsFromBox): the stars and the words,
- * nothing else; «أرسل التقييم» waits for a star. While the send is out the button is off and says «جارٍ الإرسال…», so a second
- * tap sends nothing; everything written stays until the send is done, and a failure is said here, above the button, where the
- * reader is looking. The box is mounted for as long as it is open, so what it holds survives every failed try.
+ * «قيّم العميل»'s box (review_widgets.dart's CustomerReviewSheet, sent from the box: SendsFromBox), the same shape as «قيّم هذا
+ * المقاول» (00a3833af): the stars, «تقييم تفصيلي (اختياري)» with the customer's four, each optional, «اكتب تجربتك (اختياري)», the note
+ * and the «أقر…» confirmation. A tap on «أرسل التقييم» with no star, or with no confirmation, sends nothing and says which, above the
+ * button; the button is not grey (the app's is not). While the send is out the button is off and says «جارٍ الإرسال…», so a second
+ * tap sends nothing; everything written stays until the send is done, and a failure is said here, above the button, where the reader
+ * is looking. The box is mounted for as long as it is open, so what it holds survives every failed try.
  */
-export function CustomerRatingBox({ busy, error, onRate }: { busy: boolean; error: string | null; onRate: (stars: number, body: string) => void }) {
+export function CustomerRatingBox({
+  busy, error, onRate,
+}: {
+  busy: boolean;
+  error: string | null;
+  onRate: (stars: number, body: string, criteria: ReviewCriteria) => void;
+}) {
   const [stars, setStars] = useState(0);
+  const [criteria, setCriteria] = useState<ReviewCriteria>({});
   const [body, setBody] = useState("");
+  const [sworn, setSworn] = useState(false);
+  // Why a tap sent nothing, said inside the box above the button, and gone once the star or the confirmation is given.
+  const [hint, setHint] = useState<string | null>(null);
   const id = useId();
   return (
     <form
       className="flex flex-col gap-3"
       onSubmit={(e) => {
         e.preventDefault();
-        if (busy || stars < 1) return;
-        onRate(stars, body.trim());
+        if (busy) return;
+        const refused = reviewRefusal(stars, sworn, body, MAX_RATING_BODY);
+        setHint(hintAfter({ kind: "send", refused }));
+        if (refused) return;
+        onRate(stars, body.trim(), criteria);
       }}
     >
       <div className="flex justify-center gap-1">
@@ -196,8 +223,11 @@ export function CustomerRatingBox({ busy, error, onRate }: { busy: boolean; erro
             aria-label={`${star}`}
             aria-pressed={stars === star}
             disabled={busy}
-            onClick={() => setStars(star)}
-            className="grid size-11 place-items-center rounded-full text-accent transition-[transform,scale,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent disabled:opacity-60"
+            onClick={() => {
+              setStars(star);
+              setHint(hintAfter({ kind: "stars" }));
+            }}
+            className="grid size-11 place-items-center rounded-full text-accent transition-[transform,scale,background-color] duration-fast hover:scale-110 hover:bg-surface active:scale-95 focus-visible:outline focus-visible:outline-2 focus-visible:outline-accent"
           >
             <svg width={28} height={28} viewBox="0 0 24 24" fill={star <= stars ? "currentColor" : "none"} stroke="currentColor" strokeWidth={1.6} aria-hidden="true">
               <path d={STAR_PATH} strokeLinejoin="round" />
@@ -206,6 +236,10 @@ export function CustomerRatingBox({ busy, error, onRate }: { busy: boolean; erro
         ))}
       </div>
       {stars > 0 && <p className="text-center text-sm font-bold text-accent">{scoreWord(stars)}</p>}
+      <fieldset>
+        <legend className="text-sm font-semibold text-ink-muted">{REVIEW_COPY.criteria}</legend>
+        {criteriaRows(CUSTOMER_CRITERIA, criteria, (key, n) => setCriteria((now) => pickCriterion(now, key, n)))}
+      </fieldset>
       <label htmlFor={`${id}-body`} className="text-sm font-semibold text-ink-muted">{RATING_BODY_LABEL}</label>
       <textarea
         id={`${id}-body`}
@@ -219,14 +253,33 @@ export function CustomerRatingBox({ busy, error, onRate }: { busy: boolean; erro
       />
       <span className="text-xs text-ink-faint">{body.length} / {MAX_RATING_BODY}</span>
       <p className="text-xs text-ink-muted">{RATING_FINAL}</p>
-      {error && (
-        <p role="alert" className="text-sm font-semibold text-red-600" style={{ animation: "enter-up var(--duration-medium) var(--ease-enter) both" }}>
-          {error}
+      {/* The app's confirmation (kReviewPledge): a rating is published under the rater's name on a page somebody works from. */}
+      <label className="flex items-start gap-2 text-sm leading-relaxed text-ink-muted">
+        <input
+          type="checkbox"
+          checked={sworn}
+          disabled={busy}
+          onChange={(e) => {
+            setSworn(e.target.checked);
+            setHint(hintAfter({ kind: "pledge" }));
+          }}
+          className="mt-1 size-4 shrink-0 accent-[var(--color-accent)]"
+        />
+        <span>{REVIEW_COPY.sworn}</span>
+      </label>
+      {(hint ?? error) && (
+        <p
+          role="alert"
+          data-rating-box-hint={hint ? "" : undefined}
+          className="text-sm font-semibold text-red-600"
+          style={{ animation: "enter-up var(--duration-medium) var(--ease-enter) both" }}
+        >
+          {hint ?? error}
         </p>
       )}
       <button
         type="submit"
-        disabled={busy || stars < 1}
+        disabled={busy}
         aria-busy={busy || undefined}
         className="btn btn-primary self-start px-5 py-2 text-sm transition-transform duration-fast active:scale-[0.98] disabled:opacity-60"
       >
@@ -252,12 +305,12 @@ function Asked({ requestId, status }: { requestId: string; status: EndedStatus }
       live = false;
     };
   }, [requestId]);
-  const onRate = (stars: number, body: string) => {
+  const onRate = (stars: number, body: string, criteria: ReviewCriteria) => {
     if (busy) return;
     setBusy(true);
     setError(null);
     setNotice(null);
-    void sendRating(requestId, stars, body)
+    void sendRating(requestId, stars, body, undefined, criteria)
       .then((sent) => afterSend(requestId, sent))
       .then((next) => {
         if (next.error !== undefined) setError(next.error);
