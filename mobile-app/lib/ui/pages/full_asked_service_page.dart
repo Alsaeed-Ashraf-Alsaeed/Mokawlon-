@@ -233,6 +233,23 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
   @override
   Widget build(BuildContext context) {
     final AskedService s = widget.askedService;
+    // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13 filed); its button is
+    // drawn in the bottom bar ([_quoteBar]). The customer's side never draws on a public row, and a guest or a browsing customer
+    // gets nothing from the section at all. To the customer it draws the hire alone: the offers are on «العروض على هذا المشروع»
+    // (17 Nov 2026).
+    final Widget section = ApplicationsSection(
+      askedService: s,
+      quoteBar: _quoteBar,
+      drawsOffers: false,
+      // The contractor's own quote is not drawn on the project (the owner, 16 Nov 2026): the bar says how it stands and opens
+      // «عرضي على هذا المشروع».
+      drawsMyQuote: false,
+      readsAgain: _sectionReads,
+      // An approval or a completion down in the section moves the status pill drawn on the photo.
+      onLifecycleChanged: () {
+        if (mounted) setState(() {});
+      },
+    );
     return Scaffold(
       backgroundColor: kProjectPageGround,
       // The quote button stays on the screen (design F): the budget and «تقديم عرض سعر», wherever the reader has
@@ -262,6 +279,10 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   if (s.isCancelled) const ProjectCancelledBanner(),
                   // «مشروعك», to the publisher only: by the row or by the server's word, as the report menu is.
                   if (_isOwner || _mineOnServer) const OwnContentBanner.project(),
+                  // The hire's card — «تم إنجاز المشروع» and «إلغاء المشروع» while the work is under way, the rating once it has
+                  // ended — right under the project's status, to its customer (the owner, 22 Nov 2026, «4-fix it»: it was the
+                  // last thing on the page, after every specification, six screens down). The section draws nothing else here.
+                  if (_isOwner) section,
                   FadeSlideIn(child: _posterBlock()),
                   // «عرض كل العروض على هذا المشروع», where «تم العثور على مقاول» was (the owner, 17 Nov 2026, first-hand:
                   // «remove done found a contractor , because if the user accepted an offer now they found a contractor
@@ -297,23 +318,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                     // decides; nothing for anyone else.
                     ProjectSiteMapCard(askedService: s),
                   ],
-                  // On a public row the section is a contractor's own quote, through the seam (H5-1b-3: D12 read, D13
-                  // filed); its button is drawn in the bottom bar ([_quoteBar]). The customer's side never draws on a
-                  // public row, and a guest or a browsing customer gets nothing from the section at all. To the customer
-                  // it draws the hire alone: the offers are on «العروض على هذا المشروع» (17 Nov 2026).
-                  ApplicationsSection(
-                    askedService: s,
-                    quoteBar: _quoteBar,
-                    drawsOffers: false,
-                    // The contractor's own quote is not drawn on the project (the owner, 16 Nov 2026): the bar says how
-                    // it stands and opens «عرضي على هذا المشروع».
-                    drawsMyQuote: false,
-                    readsAgain: _sectionReads,
-                    // An approval or a completion down in the section moves the status pill drawn on the photo.
-                    onLifecycleChanged: () {
-                      if (mounted) setState(() {});
-                    },
-                  ),
+                  // Everyone else's section where it always was: it draws nothing on the page, and sets the bottom bar.
+                  if (!_isOwner) section,
                 ],
               ),
             ),
@@ -358,7 +364,9 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                 onPressed: _openEditSheet,
                 icon: Icon(Icons.edit, size: 20.r, color: AppTheme.textPrimary),
               ),
-            if (_isOwner)
+            // Not while the work is under way: the server refuses it (`request_hired`, «ألغِ المشروع أولًا»), and the hire's
+            // card at the top offers «إلغاء المشروع» (the owner, 22 Nov 2026, «4-fix it»).
+            if (_isOwner && !widget.askedService.isInProgress)
               IconButton(
                 tooltip: 'حذف',
                 onPressed: _confirmDelete,

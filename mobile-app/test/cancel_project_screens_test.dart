@@ -524,7 +524,8 @@ void main() {
 
   testWidgets('E-a (owner 19 Nov 2026): NOT ONCE HIRED — the project page offers its owner «تعديل» and «أضف صورًا» only while '
       'no offer is accepted: open, closed by hand, waiting and refused draw both; in progress, completed and cancelled '
-      'draw neither, and «حذف» keeps its own rule', (WidgetTester tester) async {
+      'draw neither; «حذف» is drawn on every one but the project under way, which the server refuses to delete (the owner, '
+      '22 Nov 2026, «4-fix it»)', (WidgetTester tester) async {
     Future<void> open(AskedService project) async {
       tester.view.physicalSize = const Size(400, 2400);
       tester.view.devicePixelRatio = 1.0;
@@ -559,8 +560,54 @@ void main() {
       await open(project);
       expect(find.byTooltip('تعديل'), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the top bar\'s «تعديل»');
       expect(find.text('أضف صورًا'), mayEdit ? findsOneWidget : findsNothing, reason: '${e.key}: the «أضف صورًا» card');
-      expect(find.byTooltip('حذف'), findsOneWidget, reason: '${e.key}: CONTROL, the owner\'s bar is drawn');
+      expect(find.byTooltip('حذف'), e.key == 'in progress' ? findsNothing : findsOneWidget,
+          reason: '${e.key}: the top bar\'s «حذف»');
+      expect(find.byTooltip('رجوع'), findsOneWidget, reason: '${e.key}: CONTROL, the top bar is drawn');
     }
+  });
+
+  testWidgets('THE HIRE\'S CARD on the project page sits right under its status, above the poster and every specification (the '
+      'owner, 22 Nov 2026, «4-fix it»: it was the last thing on the page), for its customer; a contractor\'s page draws none',
+      (WidgetTester tester) async {
+    Future<void> open(UsersCubit cubit, AskedService project) async {
+      tester.view.physicalSize = const Size(400, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: BlocProvider<UsersCubit>.value(
+              value: cubit,
+              child: BlocProvider<ChatCubit>(create: (_) => ChatCubit(), child: FullAskedServcePoge(askedService: project)),
+            ),
+          ),
+        ),
+      ));
+      await _settle(tester);
+    }
+
+    final UsersCubit customer =
+        _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(), _Mine(null), customer: true);
+    await open(customer, _project('inProgress'));
+    final Finder card = find.text('إنجاز المشروع');
+    expect(card, findsOneWidget, reason: 'CONTROL: the hire\'s card is drawn');
+    expect(find.text(kCancelProjectButton), findsOneWidget);
+    final double top = tester.getTopLeft(card).dy;
+    for (final String below in <String>['وصف المشروع', 'ترميم مطبخ']) {
+      expect(top, lessThan(tester.getTopLeft(find.text(below).first).dy), reason: 'above «$below»');
+    }
+    expect(top, lessThan(tester.view.physicalSize.height / 2), reason: 'within the first half of a tall screen');
+    expect(find.byTooltip('حذف'), findsNothing, reason: 'no «حذف» while the work is under way');
+
+    userPhone = _contractor;
+    final UsersCubit contractor =
+        _Cubit(_Quotes(<ServiceApplication>[_hired()]), _Reviews(), _Writes(), _Mine(null), customer: false);
+    await open(contractor, _project('inProgress'));
+    expect(find.text('إنجاز المشروع'), findsNothing, reason: 'the hire\'s card is the customer\'s');
+    expect(find.text(kCancelProjectButton), findsNothing);
   });
 
   test('THE WARNING names the contractor, trimmed, and «المقاول» for a quote that names nobody', () {
