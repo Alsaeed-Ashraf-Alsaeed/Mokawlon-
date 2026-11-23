@@ -8,7 +8,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { PROJECT_TYPES, sectionsFor } from "@/lib/generated/projectSchema";
 import { askedServiceFromJson } from "@/lib/models/askedService";
-import { REJECTED_EDIT, rejectionText, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
+import { EDIT_RESUBMITTED, REJECTED_EDIT, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
 import { TYPE_STEP } from "@/lib/models/requestTypeStep";
 
 vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ push: () => {}, refresh: () => {} }) }));
@@ -50,6 +50,34 @@ describe("the words are the app's", () => {
     expect(DART).toContain("_rejectionReason(widget.existing!.reviewNote.trim())");
     expect(DART).toContain("note.isEmpty ? RequestFormRejectedEdit.noReason : note,");
     expect(DART).toMatch(/_resubmits \? RequestFormRejectedEdit\.resubmit : \(_isEditing \? 'حفظ التعديلات' : 'أنشر طلبك'\)/);
+  });
+});
+
+describe("what the page says once the edit is saved (full_asked_service_page.dart, eb0329de6)", () => {
+  const PAGE = readFileSync(join(LIB, "ui/pages/full_asked_service_page.dart"), "utf8");
+
+  it("«أُعيد إرسال طلبك للمراجعة» for a refused project's edit, the app's const word for word; every other edit keeps «تم تعديل الطلب»", () => {
+    expect(EDIT_RESUBMITTED).toBe("أُعيد إرسال طلبك للمراجعة");
+    expect(PAGE).toContain(`const String kEditResubmittedLine = '${EDIT_RESUBMITTED}';`);
+    expect(PAGE).toContain("String editSavedLine(AskedServiceStatus before) =>\n    before == AskedServiceStatus.rejected ? kEditResubmittedLine : 'تم تعديل الطلب';");
+    // Chosen before the form opens, so a read of the page that lands first does not change it; shown when the save is in.
+    expect(PAGE).toMatch(/final String said = editSavedLine\(widget\.askedService\.status\);\n\s+final bool saved = await showAskServiceSheet\(/);
+    expect(PAGE).toContain("showDoneToast(said, context);");
+  });
+
+  it("the form says it in the toast after a refused project's save — chosen before the save is sent, once the save is in — and in no other edit", () => {
+    const form = readFileSync(join(__dirname, "..", "..", "components/me/RequestForm.tsx"), "utf8");
+    expect(form).toMatch(/const sendsBack = resubmits\(existing\);\n\s+setBusy\(true\);/);
+    expect(form).toMatch(/if \(!existing\) toast\(SENT_TOAST\.request\);\n\s+else if \(sendsBack\) toast\(EDIT_RESUBMITTED\);\n\s+router\.push\(engine\.landing\);/);
+    expect(form.match(/toast\(/g)).toHaveLength(2);
+    expect(form).toContain("doneLabel={requestDoneFace(existing)}");
+  });
+
+  it("the send button's ✓: «تم الإرسال» for a new project, «تم الحفظ» for an edit saved in place, the app's line for a refused project's", () => {
+    expect(requestDoneFace(null)).toBe("تم الإرسال");
+    expect(requestDoneFace(undefined)).toBe("تم الإرسال");
+    expect(requestDoneFace({ status: "rejected" } as never)).toBe(EDIT_RESUBMITTED);
+    for (const status of ["open", "pending", "closed", "inProgress"]) expect(requestDoneFace({ status } as never), status).toBe("تم الحفظ");
   });
 });
 
@@ -120,8 +148,10 @@ describe("the form, drawn", () => {
     // The last step's button.
     expect(sendFace(html, REJECTED_EDIT.resubmit)).toBe(true);
     expect(sendFace(html, "حفظ التعديلات")).toBe(false);
-    // The save sends it to the moderators, so the ✓ says it was sent, not merely saved.
-    expect(html).toContain("تم الإرسال");
+    // The save sends it to the moderators, so the ✓ says what became of it in the app's words (kEditResubmittedLine), not the
+    // site's «تم الإرسال» of a new project and not the «تم الحفظ» of an edit saved in place.
+    expect(html).toContain(EDIT_RESUBMITTED);
+    expect(html).not.toContain("تم الإرسال");
     expect(html).not.toContain("تم الحفظ");
   });
 

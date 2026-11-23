@@ -4,6 +4,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { EDIT_TOAST, SEND_TERMS, SENT_FACE, SENT_TOAST, editSentBack, editToast, sentFace } from "@/lib/models/sendWords";
+import { requestDoneFace } from "@/lib/models/requestRejectedEdit";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (path: string) => readFileSync(join(ROOT, "mobile-app/lib", path), "utf8");
@@ -111,13 +112,16 @@ describe("the goods form (listing_form_page.dart)", () => {
 describe("«انشر مشروعك» (request_form_page.dart)", () => {
   const form = site("components/me/RequestForm.tsx");
 
-  it("says the toast after a new project lands, before the page moves on — never after an edit, as the app", () => {
-    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*router\.push\(engine\.landing\);/);
+  it("says the toast after a new project lands, before the page moves on — after an edit only a refused project's, which went back to the moderators (requestRejectedEdit.test.ts)", () => {
+    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else if \(sendsBack\) toast\(EDIT_RESUBMITTED\);\n\s*router\.push\(engine\.landing\);/);
     expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
   });
 
-  it("the ✓ says «تم الإرسال» for a new project and «تم الحفظ» for an edit — «تم الإرسال» again for a refused project's, which goes back to the moderators", () => {
+  it("the ✓ says «تم الإرسال» for a new project and «تم الحفظ» for an edit — the app's «أُعيد إرسال طلبك للمراجعة» for a refused project's, which goes back to the moderators", () => {
     expect(SENT_FACE).toEqual({ sent: "تم الإرسال", saved: "تم الحفظ" });
-    expect(form).toContain("doneLabel={existing && !resubmits(existing) ? SENT_FACE.saved : SENT_FACE.sent}");
+    expect(form).toContain("doneLabel={requestDoneFace(existing)}");
+    expect(requestDoneFace(null)).toBe(SENT_FACE.sent);
+    expect(requestDoneFace({ status: "open" } as never)).toBe(SENT_FACE.saved);
+    expect(requestDoneFace({ status: "rejected" } as never)).toBe("أُعيد إرسال طلبك للمراجعة");
   });
 });

@@ -350,8 +350,9 @@ describe("the form", () => {
     expect(form).toContain("const done = existing ? await engine.save(existing, fields, owner, kept) : await engine.publish(fields, owner);");
     // A refusal: each problem the server named on its field, kept until that field changes; else the engine's line.
     expect(form).toMatch(/if \(!done\.ok\) \{[^}]*const named = done\.refusal \? problemsFromApi\(done\.refusal\) : \[\];\s+setServerProblems\(named\.map\(\(p\) => \(\{ problem: p, snapshot: snapshotOf\(p\) \}\)\)\);\s+setError\(named\.length > 0 \? "" : done\.message\);/);
-    // The draft goes, a new project says the app's toast (sendWords.test.ts), and the page moves on.
-    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.request\);\s+router\.push\(engine\.landing\);/);
+    // The draft goes, a new project says the app's toast and so does a refused project's edit (sendWords.test.ts,
+    // requestRejectedEdit.test.ts), and the page moves on.
+    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.request\);\s+else if \(sendsBack\) toast\(EDIT_RESUBMITTED\);\s+router\.push\(engine\.landing\);/);
     expect(form).toContain("upload={pickPhoto}");
   });
 

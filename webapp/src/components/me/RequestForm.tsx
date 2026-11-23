@@ -9,7 +9,7 @@ import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react
 import { ImagePicker } from "@/components/ImagePicker";
 import { UploadWaitLine } from "@/components/UploadWaitLine";
 import { SendButton, sendPhase } from "./SendButton";
-import { SENT_FACE, SENT_TOAST } from "@/lib/models/sendWords";
+import { SENT_TOAST } from "@/lib/models/sendWords";
 import { toast } from "@/components/ui/toastStore";
 import { UPLOAD_WAIT, useUploadWait } from "@/lib/uploadWait";
 import { SpecInput, type SpecValue } from "@/components/catalogue/SpecInput";
@@ -20,7 +20,7 @@ import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
 import { hiddenFollowUp, validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
-import { REJECTED_EDIT, rejectionText, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
+import { EDIT_RESUBMITTED, REJECTED_EDIT, rejectionText, requestDoneFace, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
 import { EASE, FAST, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
 import {
   cutDetails,
@@ -452,6 +452,9 @@ export function RequestForm({
       setError(specProblem);
       return;
     }
+    // Asked before the save, as the app's page asks before its form opens: the save is what sends a refused project back, and a
+    // read of the page that lands first (the project now waiting for review) must not change the word.
+    const sendsBack = resubmits(existing);
     setBusy(true);
 
     try {
@@ -516,9 +519,11 @@ export function RequestForm({
         return;
       }
       clearRequestDraft(phone);
-      // A new project says what became of it, in the site's toast as the app's showDoneToast after uploadAskedService;
-      // an edit says nothing, as the app's does not.
+      // A new project says what became of it, in the site's toast as the app's showDoneToast after uploadAskedService; so does a
+      // REFUSED project's edit, which went back to the moderators (the app's page: `editSavedLine`, eb0329de6). Any other edit
+      // saves in place and says nothing but the button's ✓, as before.
       if (!existing) toast(SENT_TOAST.request);
+      else if (sendsBack) toast(EDIT_RESUBMITTED);
       router.push(engine.landing);
       setIsSent(true);
       router.refresh();
@@ -892,7 +897,7 @@ export function RequestForm({
           phase={sendPhase({ sent: isSent, busy, uploading: wait.uploading > 0 })}
           label={requestSendLabel(existing)}
           busyLabel="جارٍ الحفظ…"
-          doneLabel={existing && !resubmits(existing) ? SENT_FACE.saved : SENT_FACE.sent}
+          doneLabel={requestDoneFace(existing)}
         />
         <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.request}</UploadWaitLine>
       </div>
