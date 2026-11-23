@@ -45,11 +45,12 @@ describe("price_talk_sheets.dart's words are the site's", () => {
       "line: 'رفض السعر المقترح ${formatRiyals(widget.application.standingPrice)}',",
       "line: 'عدّل مبالغ المراحل لتطابق السعر الجديد: ${formatRiyals(_price)}',",
       "decoration: _field(kNewPriceField, suffix: 'ريال'),",
-      "decoration: _field('مدة التنفيذ (اختياري)', suffix: 'يوم'),",
-      "decoration: _field('المبلغ', suffix: 'ريال'),",
+      "decoration: _field('المبلغ', suffix: 'ريال').copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),",
       "setState(() => _error = 'اكتب سعرًا صحيحًا بالأرقام');",
-      "if (days < 0 || days > kMaxQuoteDurationDays) {",
-      "setState(() => _error = 'اكتب مدة صحيحة بالأيام');",
+      // a86f48bd7: every amount typed as the offer's sheet types it, nine digits at most, left to right.
+      "List<TextInputFormatter> get _amountFormatters => <TextInputFormatter>[GroupedDigitsFormatter(9)];",
+      "num get _typedPrice => quoteAmountOf(_price.text);",
+      "num amountAt(int i) => quoteAmountOf(controllers[i].text);",
       "_error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال السعر، حاول مرة أخرى';",
       "_error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى';",
       // The count in code points against the door's 280, red past it.
@@ -60,31 +61,35 @@ describe("price_talk_sheets.dart's words are the site's", () => {
       "onPressed: matches && !_sending ? _save : null,",
       // The new price sheet's milestones: the contractor's own, on a staged offer whose milestones carry amounts.
       "widget.asContractor && widget.application.stagesPriced ? _StageAmounts(widget.application.proposedStages) : null;",
-      "widget.application.durationDays > 0 ? widget.application.durationDays.toString() : ''",
-      "for (final ProposedStage s in stages) TextEditingController(text: s.amount > 0 ? s.amount.round().toString() : ''),",
+      "for (final ProposedStage s in stages) TextEditingController(text: quoteAmountText(s.amount)),",
+      // The re-split keeps each milestone named and dated: its end under its name, its amount across the sheet (da0e9c898).
+      "if (stageEndLabel(stages[i], today: today) case final String end when end.isNotEmpty)",
+      "endsOn: stages[i].endsOn,",
     ]) expect(src, piece).toContain(piece);
     expect(rules.acceptPriceLabel(38000)).toBe("قبول السعر 38,000 ريال");
     expect(rules.stagesSumLine(30000, 38000)).toBe("المجموع 30,000 من 38,000 ريال");
     expect([rules.standingLine(38000), rules.declineLine(38000), rules.stagesLine(38000)]).toEqual([
       "السعر الحالي 38,000 ريال", "رفض السعر المقترح 38,000 ريال", "عدّل مبالغ المراحل لتطابق السعر الجديد: 38,000 ريال"]);
-    expect([rules.DAYS_FIELD, rules.AMOUNT_FIELD, rules.RIYAL, rules.DAY]).toEqual(["مدة التنفيذ (اختياري)", "المبلغ", "ريال", "يوم"]);
-    expect([rules.PRICE_INVALID_LINE, rules.DAYS_INVALID_LINE, rules.PRICE_SEND_FAILED, rules.ANSWER_FAILED]).toEqual([
-      "اكتب سعرًا صحيحًا بالأرقام", "اكتب مدة صحيحة بالأيام", "تعذر إرسال السعر، حاول مرة أخرى", "تعذر إرسال ردك، حاول مرة أخرى"]);
+    expect([rules.AMOUNT_FIELD, rules.RIYAL, rules.AMOUNT_DIGITS]).toEqual(["المبلغ", "ريال", 9]);
+    expect([rules.PRICE_INVALID_LINE, rules.PRICE_SEND_FAILED, rules.ANSWER_FAILED]).toEqual([
+      "اكتب سعرًا صحيحًا بالأرقام", "تعذر إرسال السعر، حاول مرة أخرى", "تعذر إرسال ردك، حاول مرة أخرى"]);
+    // No days field any more, and a round sends none (a86f48bd7: a round is about the price).
+    for (const gone of ["مدة التنفيذ (اختياري)", "اكتب مدة صحيحة بالأيام", "durationDays: days,"]) expect(src, gone).not.toContain(gone);
   });
 
-  it("«سعر جديد» asks in the app's order: price, the price on the table, days, a message, its length, the milestones", () => {
+  it("«سعر جديد» asks in the app's order: price, the price on the table, a message, its length, the milestones", () => {
     const src = dart(SHEETS);
     const send = src.slice(src.indexOf("class _NewPriceSheetState"), src.indexOf("class _DeclineSheet "));
     const order = [...send.matchAll(/_error = (kSamePriceLine|kMessageRequiredLine|kMessageTooLongLine|kStagesMustMatchLine|'[^']+')/g)].map((m) => m[1]);
-    expect(order.slice(0, 6)).toEqual(["'اكتب سعرًا صحيحًا بالأرقام'", "kSamePriceLine", "'اكتب مدة صحيحة بالأيام'", "kMessageRequiredLine", "kMessageTooLongLine", "kStagesMustMatchLine"]);
+    expect(order.slice(0, 5)).toEqual(["'اكتب سعرًا صحيحًا بالأرقام'", "kSamePriceLine", "kMessageRequiredLine", "kMessageTooLongLine", "kStagesMustMatchLine"]);
     // And the site's, the same order, each refusal only once all before it hold.
-    const ok = { price: "195000", days: "40", note: "آخر سعر", amounts: ["195000"] };
+    const ok = { price: "195,000", note: "آخر سعر", amounts: ["195,000"] };
     expect([
-      rules.newPriceProblem({ ...ok, price: "" }, 190000), rules.newPriceProblem({ ...ok, price: "190000", days: "9999" }, 190000),
-      rules.newPriceProblem({ ...ok, days: "9999", note: "" }, 190000), rules.newPriceProblem({ ...ok, note: " ", amounts: ["1"] }, 190000),
+      rules.newPriceProblem({ ...ok, price: "" }, 190000), rules.newPriceProblem({ ...ok, price: "190000", note: "" }, 190000),
+      rules.newPriceProblem({ ...ok, note: " ", amounts: ["1"] }, 190000),
       rules.newPriceProblem({ ...ok, note: "ب".repeat(281), amounts: ["1"] }, 190000), rules.newPriceProblem({ ...ok, amounts: ["1"] }, 190000),
       rules.newPriceProblem(ok, 190000),
-    ]).toEqual([rules.PRICE_INVALID_LINE, rules.SAME_PRICE_LINE, rules.DAYS_INVALID_LINE, rules.MESSAGE_REQUIRED_LINE, rules.MESSAGE_TOO_LONG_LINE, rules.STAGES_MUST_MATCH_LINE, null]);
+    ]).toEqual([rules.PRICE_INVALID_LINE, rules.SAME_PRICE_LINE, rules.MESSAGE_REQUIRED_LINE, rules.MESSAGE_TOO_LONG_LINE, rules.STAGES_MUST_MATCH_LINE, null]);
     // The message is required by Dart's trim, and counted in code points.
     expect(send).toContain("if (_note.text.trim().isEmpty) {");
     expect(send).toContain("if (codePointCount(_note.text) > QuoteRound.maxNoteLength) {");
@@ -202,5 +207,34 @@ describe("the server's own rules, which the sheets ask first", () => {
     expect(sql).toContain("IF char_length(note_) > 280 THEN");
     expect(sql).toContain("IF app_trim(note_) = '' THEN");
     expect(sql).toContain("IF rec_price = coalesce(standing, a.price) THEN");
+  });
+});
+
+describe("THE RE-SPLIT KEEPS EACH MILESTONE NAMED AND DATED, its amount across the sheet (a86f48bd7, da0e9c898)", () => {
+  it("each row: the name, then «حتى D» (an older milestone its days; none with neither), then its amount box, grouped", async () => {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { StageAmounts } = await import("@/components/offers/PriceTalkSheets");
+    const { applicationFromJson } = await import("@/lib/models/application");
+    const { riyadhToday } = await import("@/lib/models/quoteTerms");
+    const year = Number(riyadhToday().slice(0, 4));
+    const offer = applicationFromJson({ price: 1300000, proposedStages: [
+      { id: "a", title: "الهدم", amount: 50000, endsOn: `${year}-12-15` },
+      { id: "b", title: "البناء", amount: 1250000, durationDays: 7 },
+      { id: "c", title: "التسليم", amount: 0 },
+    ] });
+    const html = renderToStaticMarkup(createElement(StageAmounts, {
+      idPrefix: "t", offer, amounts: offer.proposedStages.map(rules.stageAmountText), onChange: () => {}, price: 1300000, disabled: false,
+    }));
+    const rows = html.split("data-stage-row").slice(1);
+    expect(rows).toHaveLength(3);
+    const at = (row: string, w: string) => row.indexOf(w);
+    expect([at(rows[0], "الهدم"), at(rows[0], "حتى 15 ديسمبر"), at(rows[0], 'value="50,000"')].every((i, k, a) => i > 0 && (k === 0 || i > a[k - 1]))).toBe(true);
+    expect([at(rows[1], "البناء"), at(rows[1], "7 أيام"), at(rows[1], 'value="1,250,000"')].every((i, k, a) => i > 0 && (k === 0 || i > a[k - 1]))).toBe(true);
+    expect(rows[2]).not.toContain("data-stage-end");
+    // «المبلغ» inside an empty box, never a label over it; digits left to right; the sum against the price.
+    expect(rows[2]).toContain('placeholder="المبلغ"');
+    expect(rows[2]).toContain('dir="ltr"');
+    expect(html).toContain("المجموع 1,300,000 من 1,300,000 ريال");
   });
 });

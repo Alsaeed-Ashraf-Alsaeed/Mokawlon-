@@ -7,14 +7,18 @@
 // another price they have to attach a message with it and the contractor can 1-accept 2-reject 3-or send another price …
 // and so on till one agrees»). Every word is the Dart's (priceTalkWords.test.ts holds each to it), and the server's rules
 // (0489) are asked here first, in its units, in the order the app's sheet asks them:
-//   «سعر جديد»           a price above zero, not the one on the table, days optional, a message not blank by the app's trim
-//                         and at most 280 CODE POINTS; on the contractor's staged offer, the milestones re-split to add up
-//                         to it, sent with the round;
+//   «سعر جديد»           a price above zero, not the one on the table, a message not blank by the app's trim and at most
+//                         280 CODE POINTS; on the contractor's staged offer, the milestones re-split to add up to it, sent
+//                         with the round, each with its own end date. No days: a round is about the price (a86f48bd7, the
+//                         offer plan §6: a period is two dates, and a round moves none of them);
 //   «رفض السعر»          an optional reason, at most 280 code points;
 //   «عدّل مبالغ المراحل» the contractor accepting a price their milestones do not add up to: re-split, then accept, in one
 //                         write, «حفظ وقبول السعر» only once they match.
-// Pure: no React, so the rules are tested without a page.
-import { MAX_QUOTE_DURATION_DAYS, MAX_QUOTE_PRICE, MAX_ROUND_NOTE, codePoints, type ProposedStage } from "@/lib/models/application";
+// Every amount is typed as the offer's own sheet types it: any digits the keyboard sends (١٢٣ too), grouped as typed
+// («38,000»), at most nine of them (§14.10). Pure: no React, so the rules are tested without a page.
+import { MAX_QUOTE_PRICE, MAX_ROUND_NOTE, codePoints, stageHasEnd, type ProposedStage } from "@/lib/models/application";
+import { keepDigits } from "@/lib/digits";
+import { groupDigits } from "@/lib/models/boardFilters";
 import { riyals } from "@/lib/models/offerBreakdown";
 import { formatRiyals } from "@/lib/models/priceTalk";
 
@@ -26,13 +30,10 @@ export const NEW_PRICE_SEND = "إرسال السعر";
 export const NEW_PRICE_FIELD = "السعر الجديد";
 /** kNewPriceMessageField: the message's field. */
 export const NEW_PRICE_MESSAGE_FIELD = "رسالتك";
-/** The days' field, optional (the sheet's _field('مدة التنفيذ (اختياري)', suffix: 'يوم')). */
-export const DAYS_FIELD = "مدة التنفيذ (اختياري)";
-/** A milestone's amount field (_StageAmounts.rows: _field('المبلغ', suffix: 'ريال')). */
+/** A milestone's amount box: «المبلغ» inside an empty box, never floating (the milestone's name over it is its label). */
 export const AMOUNT_FIELD = "المبلغ";
 /** The suffixes the fields carry. */
 export const RIYAL = "ريال";
-export const DAY = "يوم";
 
 /** kSamePriceLine: the price on the table, typed again. */
 export const SAME_PRICE_LINE = "هذا هو السعر الحالي، اكتب سعرًا مختلفًا";
@@ -44,8 +45,6 @@ export const MESSAGE_TOO_LONG_LINE = "الرسالة أطول من 280 حرفً�
 export const STAGES_MUST_MATCH_LINE = "عدّل مبالغ المراحل لتساوي السعر الجديد";
 /** The sheet's own line for a price that is no number in range. */
 export const PRICE_INVALID_LINE = "اكتب سعرًا صحيحًا بالأرقام";
-/** The sheet's own line for days past the bound. */
-export const DAYS_INVALID_LINE = "اكتب مدة صحيحة بالأيام";
 
 /** kDeclinePriceLabel: the refusal's answer, its sheet's title and its button (CounterAnswers.declineLabel). */
 export const DECLINE_PRICE_LABEL = "رفض السعر";
@@ -100,43 +99,41 @@ export function appTrim(text: string): string {
   return text.slice(start, end);
 }
 
-/** The price as typed: 0 for nothing, -1 for what is no number (the sheet's _typedPrice). */
-export function typedPrice(raw: string): number {
-  const t = raw.trim();
-  if (t === "") return 0;
-  const n = Number(t);
-  return Number.isFinite(n) ? n : -1;
+/** The most digits an amount takes: nine, as the offer's sheet (GroupedDigitsFormatter(9)). */
+export const AMOUNT_DIGITS = 9;
+
+/** An amount as typed: its digits, any script, as a whole number of riyals; 0 for none (the app's quoteAmountOf). */
+export function quoteAmountOf(raw: string): number {
+  const digits = keepDigits(raw);
+  return digits === "" ? 0 : Number(digits);
 }
 
-/** The days as typed: 0 for nothing, -1 for what is no whole number. */
-export function typedDays(raw: string): number {
-  const t = raw.trim();
-  if (t === "") return 0;
-  const n = Number(t);
-  return Number.isInteger(n) ? n : -1;
-}
+/** A whole number of riyals as the fields show it, grouped («150,000»); '' for 0 (the app's quoteAmountText). */
+export const quoteAmountText = (amount: number): string => (amount > 0 ? groupDigits(Math.round(amount)) : "");
 
-/** A milestone's amount as its field shows it: whole riyals, or nothing for an amount of none (_StageAmounts). */
-export const stageAmountText = (stage: ProposedStage): string => (stage.amount > 0 ? String(Math.round(stage.amount)) : "");
+/** The price as typed (the sheet's _typedPrice, quoteAmountOf since a86f48bd7). */
+export const typedPrice = quoteAmountOf;
 
-/** A milestone's amount as typed: 0 for nothing or no number (num.tryParse(…) ?? 0). */
-export function stageAmountOf(raw: string): number {
-  const t = raw.trim();
-  const n = Number(t);
-  return t === "" || !Number.isFinite(n) ? 0 : n;
-}
+/** A milestone's amount as its field shows it: grouped whole riyals, or nothing for an amount of none (_StageAmounts). */
+export const stageAmountText = (stage: ProposedStage): string => quoteAmountText(stage.amount);
+
+/** A milestone's amount as typed. */
+export const stageAmountOf = quoteAmountOf;
 
 /** The milestones' amounts, added up as typed. */
 export const stagesSum = (amounts: readonly string[]): number => amounts.reduce((n, a) => n + stageAmountOf(a), 0);
 
-/** The milestones as typed: each keeps its key, title, days and words; only its amount moves. */
+/** The milestones as typed: each keeps its key, title, days, words and end date (0501: a round moves no date); only its
+ *  amount moves. The door keeps each end date by its key and refuses a dated offer's milestones sent undated. */
 export const typedStages = (stages: readonly ProposedStage[], amounts: readonly string[]): ProposedStage[] =>
-  stages.map((s, i) => ({ id: s.id, title: s.title, amount: stageAmountOf(amounts[i] ?? ""), durationDays: s.durationDays, note: s.note }));
+  stages.map((s, i) => ({
+    id: s.id, title: s.title, amount: stageAmountOf(amounts[i] ?? ""), durationDays: s.durationDays, note: s.note,
+    ...(stageHasEnd(s) ? { endsOn: s.endsOn } : {}),
+  }));
 
 /** What the new price sheet holds. */
 export interface NewPriceDraft {
   price: string;
-  days: string;
   note: string;
   /** The contractor's milestones' amounts, on a staged offer whose milestones carry amounts; null otherwise. */
   amounts: readonly string[] | null;
@@ -144,15 +141,13 @@ export interface NewPriceDraft {
 
 /**
  * Why «إرسال السعر» sends nothing yet, as the line the sheet says — or null when it may go. In the app's order
- * (_NewPriceSheet._send): a price in range; not the price on the table (`standing`); days in range; a message, blank by
- * the app's trim; at most 280 code points, counted on what was typed; milestones that add up to the price.
+ * (_NewPriceSheet._send at a86f48bd7): a price in range; not the price on the table (`standing`); a message, blank by the
+ * app's trim; at most 280 code points, counted on what was typed; milestones that add up to the price.
  */
 export function newPriceProblem(draft: NewPriceDraft, standing: number): string | null {
   const price = typedPrice(draft.price);
   if (price <= 0 || price > MAX_QUOTE_PRICE) return PRICE_INVALID_LINE;
   if (price === standing) return SAME_PRICE_LINE;
-  const days = typedDays(draft.days);
-  if (days < 0 || days > MAX_QUOTE_DURATION_DAYS) return DAYS_INVALID_LINE;
   if (appTrim(draft.note) === "") return MESSAGE_REQUIRED_LINE;
   if (codePoints(draft.note) > MAX_ROUND_NOTE) return MESSAGE_TOO_LONG_LINE;
   if (draft.amounts !== null && stagesSum(draft.amounts) !== price) return STAGES_MUST_MATCH_LINE;

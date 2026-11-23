@@ -96,7 +96,7 @@ describe("«قبول» asks first, in the app's two questions", () => {
     expect(asked().body).toContain("سيتم قبول عرض مؤسسة السباكة بمبلغ 200,000 ريال");
     // Taller than the room it has (the largest text in a small window), it scrolls inside the dialog, the answers under it
     // (df21c3a70): a box whose height is the viewport less the dialog's rem-sized frame, reachable by the keyboard.
-    const box = dialog().props.description;
+    const box = dialog().props.description as { props: Record<string, unknown> };
     expect([box.props["data-hire-question"], box.props.tabIndex]).toEqual([true, 0]);
     expect(String(box.props.className).split(" ")).toEqual(expect.arrayContaining(["block", "overflow-y-auto", "max-h-[max(2.5rem,calc(100dvh-17.5rem))]"]));
     expect(engine.asked).toEqual([]);

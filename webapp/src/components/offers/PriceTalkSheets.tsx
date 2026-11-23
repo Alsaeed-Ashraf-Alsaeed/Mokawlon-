@@ -12,16 +12,17 @@
  *
  * Only `useState` here, and no effect: the frame (`PriceSheet`) owns the focus, the portal and the motion.
  */
-import { useState } from "react";
-import { keepDigits } from "@/lib/digits";
+import { useState, type ChangeEvent } from "react";
+import { groupedEdit } from "@/components/boards/DrawerParts";
+import { riyadhToday, stageEndLabel } from "@/lib/models/quoteTerms";
 import { offerKey, standingPrice, stagesPriced, type Application } from "@/lib/models/application";
 import type { QuoteRound } from "./quoteEngine";
 import { PriceSheet } from "./PriceSheet";
 import {
-  AMOUNT_FIELD, DAY, DAYS_FIELD, DECLINE_PRICE_LABEL, DECLINE_REASON_FIELD, NEW_PRICE_FIELD, NEW_PRICE_MESSAGE_FIELD,
+  AMOUNT_DIGITS, AMOUNT_FIELD, DECLINE_PRICE_LABEL, DECLINE_REASON_FIELD, NEW_PRICE_FIELD, NEW_PRICE_MESSAGE_FIELD,
   NEW_PRICE_SEND, NEW_PRICE_TITLE, RIYAL, STAGES_MUST_MATCH_LINE, STAGES_SHEET_SAVE, STAGES_SHEET_TITLE, declineLine,
   declineProblem, messageCount, messageTooLong, newPriceProblem, stageAmountText, stagesLine, stagesSum, stagesSumLine,
-  standingLine, typedDays, typedPrice, typedStages,
+  standingLine, typedPrice, typedStages,
 } from "./priceTalkRules";
 
 /** A round's write, as the engine answers it. */
@@ -49,7 +50,6 @@ const RED = "#B3261E";
 export function NewPriceSheet({ open, offer, onSend, onFiled, onClose, asContractor }: SheetProps & { asContractor: boolean }) {
   const standing = standingPrice(offer);
   const [price, setPrice] = useState("");
-  const [days, setDays] = useState(offer.durationDays > 0 ? String(offer.durationDays) : "");
   const [note, setNote] = useState("");
   const [amounts, setAmounts] = useState<string[] | null>(
     asContractor && stagesPriced(offer) ? offer.proposedStages.map(stageAmountText) : null,
@@ -61,7 +61,7 @@ export function NewPriceSheet({ open, offer, onSend, onFiled, onClose, asContrac
 
   async function send() {
     if (phase !== "idle") return;
-    const problem = newPriceProblem({ price, days, note, amounts }, standing);
+    const problem = newPriceProblem({ price, note, amounts }, standing);
     if (problem !== null) {
       setError(problem);
       return;
@@ -71,7 +71,8 @@ export function NewPriceSheet({ open, offer, onSend, onFiled, onClose, asContrac
     const step = await onSend({
       kind: "counter",
       price: typedPrice(price),
-      durationDays: typedDays(days),
+      // No days: a round is about the price, and the offer's period never moves in one (a86f48bd7).
+      durationDays: 0,
       note,
       ...(amounts !== null ? { proposedStages: typedStages(offer.proposedStages, amounts) } : {}),
     });
@@ -91,7 +92,6 @@ export function NewPriceSheet({ open, offer, onSend, onFiled, onClose, asContrac
       <SheetHead id={id} title={NEW_PRICE_TITLE} line={standing > 0 ? standingLine(standing) : null} onClose={phase === "sending" ? undefined : () => onClose(refused)} />
       <div className="space-y-4 px-5 pb-6 pt-4 md:px-7">
         <NumberField id={`${id}-price`} label={NEW_PRICE_FIELD} suffix={RIYAL} value={price} onChange={setPrice} disabled={phase !== "idle"} large />
-        <NumberField id={`${id}-days`} label={DAYS_FIELD} suffix={DAY} value={days} onChange={setDays} disabled={phase !== "idle"} />
         <MessageField id={`${id}-note`} label={NEW_PRICE_MESSAGE_FIELD} value={note} onChange={setNote} disabled={phase !== "idle"} />
         {amounts !== null && (
           <div className="space-y-2.5">
@@ -101,7 +101,7 @@ export function NewPriceSheet({ open, offer, onSend, onFiled, onClose, asContrac
               offer={offer}
               amounts={amounts}
               onChange={setAmounts}
-              price={typed < 0 ? 0 : typed}
+              price={typed}
               disabled={phase !== "idle"}
             />
           </div>
@@ -221,7 +221,22 @@ const FIELD =
   "transition-[scale,border-color,box-shadow] [transition-duration:var(--duration-fast)] focus:border-accent " +
   "focus:shadow-[0_0_0_4px_rgba(48,101,67,0.12)] disabled:opacity-60";
 
-/** A number field: digits only, whatever the keyboard typed (Arabic-Indic folded to ASCII), with its unit at its end. */
+/**
+ * An amount typed as the offer's own sheet types it (a86f48bd7, §14.10): any digits the keyboard sends (١٢٣ too), grouped
+ * as typed («38,000»), at most nine, refused past them rather than clamped, the caret kept after the digit it followed
+ * (B's groupedEdit, the app's GroupedDigitsFormatter). Digits stay left to right inside the right-to-left sheet.
+ */
+function groupedInput(e: ChangeEvent<HTMLInputElement>, onChange: (v: string) => void) {
+  const input = e.target;
+  const next = groupedEdit(input.value, input.selectionStart ?? input.value.length, AMOUNT_DIGITS);
+  if (next === null) return;
+  onChange(next.text);
+  requestAnimationFrame(() => {
+    if (document.activeElement === input) input.setSelectionRange(next.caret, next.caret);
+  });
+}
+
+/** A number field: an amount grouped as typed, with its unit at its end. */
 function NumberField({ id, label, suffix, value, onChange, disabled, large }: {
   id: string; label: string; suffix: string; value: string; onChange: (v: string) => void; disabled: boolean; large?: boolean;
 }) {
@@ -232,11 +247,12 @@ function NumberField({ id, label, suffix, value, onChange, disabled, large }: {
         <input
           id={id}
           inputMode="numeric"
+          dir="ltr"
           autoComplete="off"
           value={value}
           disabled={disabled}
-          onChange={(e) => onChange(keepDigits(e.target.value))}
-          className={`${FIELD} ps-4 pe-14 tabular-nums ${large ? "py-3.5 text-[18px] font-extrabold" : "py-3 text-[15px] font-bold"}`}
+          onChange={(e) => groupedInput(e, onChange)}
+          className={`${FIELD} pe-4 ps-14 text-right tabular-nums ${large ? "py-3.5 text-[18px] font-extrabold" : "py-3 text-[15px] font-bold"}`}
         />
         <span className="pointer-events-none absolute inset-y-0 end-4 grid place-items-center text-[12.5px] font-semibold text-ink-faint">{suffix}</span>
       </div>
@@ -269,34 +285,43 @@ function MessageField({ id, label, value, onChange, disabled }: {
   );
 }
 
-/** The milestones' amounts, each editable, and their running sum against `price`: green once they meet it, red before. */
-function StageAmounts({ idPrefix, offer, amounts, onChange, price, disabled }: {
+/** The milestones' amounts, each editable, and their running sum against `price`: green once they meet it, red before.
+ *  Each milestone is its name, then when it ends as the offer's cards say it («حتى 15 ديسمبر»; an older offer's, its
+ *  days), then its amount box ACROSS the sheet, «المبلغ» inside an empty box (a86f48bd7, da0e9c898): beside the name the box
+ *  cut «1,250,000» short on a narrow phone. Only the amounts move; each milestone goes back with its own end date. */
+export function StageAmounts({ idPrefix, offer, amounts, onChange, price, disabled }: {
   idPrefix: string; offer: Application; amounts: string[]; onChange: (next: string[]) => void; price: number; disabled: boolean;
 }) {
   const sum = stagesSum(amounts);
   const matches = sum === price;
   const filled = price > 0 ? Math.min(sum / price, 1) : 0;
+  const today = riyadhToday();
   return (
     <div className="space-y-2">
-      {offer.proposedStages.map((stage, i) => (
-        <div key={`${stage.id}-${i}`} className="flex items-center gap-3 rounded-2xl bg-white/80 p-2 ps-3.5 shadow-[var(--shadow-ring)]">
-          <span className="line-clamp-2 min-w-0 flex-[3] text-[13px] font-bold leading-6 text-ink">{stage.title}</span>
-          <div className="relative flex-[2]">
-            <input
-              id={`${idPrefix}-stage-${i}`}
-              aria-label={`${AMOUNT_FIELD}: ${stage.title}`}
-              placeholder={AMOUNT_FIELD}
-              inputMode="numeric"
-              autoComplete="off"
-              value={amounts[i] ?? ""}
-              disabled={disabled}
-              onChange={(e) => onChange(amounts.map((a, j) => (j === i ? keepDigits(e.target.value) : a)))}
-              className={`${FIELD} py-2.5 pe-12 ps-3 text-[14px] font-bold tabular-nums`}
-            />
-            <span className="pointer-events-none absolute inset-y-0 end-3 grid place-items-center text-[11.5px] font-semibold text-ink-faint">{RIYAL}</span>
+      {offer.proposedStages.map((stage, i) => {
+        const end = stageEndLabel(stage, today);
+        return (
+          <div key={`${stage.id}-${i}`} data-stage-row className="rounded-2xl bg-white/80 p-3 shadow-[var(--shadow-ring)]">
+            <p className="line-clamp-2 text-[13px] font-bold leading-6 text-ink">{stage.title}</p>
+            {end !== "" && <p data-stage-end className="text-[12px] text-ink-faint">{end}</p>}
+            <div className="relative mt-2">
+              <input
+                id={`${idPrefix}-stage-${i}`}
+                aria-label={`${AMOUNT_FIELD}: ${stage.title}`}
+                placeholder={AMOUNT_FIELD}
+                inputMode="numeric"
+                dir="ltr"
+                autoComplete="off"
+                value={amounts[i] ?? ""}
+                disabled={disabled}
+                onChange={(e) => groupedInput(e, (v) => onChange(amounts.map((a, j) => (j === i ? v : a))))}
+                className={`${FIELD} py-2.5 pe-3 ps-12 text-right text-[14px] font-bold tabular-nums placeholder:text-ink-faint`}
+              />
+              <span className="pointer-events-none absolute inset-y-0 end-3 grid place-items-center text-[11.5px] font-semibold text-ink-faint">{RIYAL}</span>
+            </div>
           </div>
-        </div>
-      ))}
+        );
+      })}
       <div className="pt-1">
         <div className="h-1.5 overflow-hidden rounded-full bg-black/[0.06]">
           <div

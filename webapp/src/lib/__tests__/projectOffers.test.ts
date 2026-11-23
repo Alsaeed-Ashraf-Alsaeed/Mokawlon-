@@ -179,11 +179,11 @@ describe("the count, the budget and the doors", () => {
       "سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما. سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟");
     expect(acceptConfirm(offer(1), { rivals: false, opensChat: false })).toBe("سيتم قبول عرض مقاول 1. هل تريد المتابعة؟");
     // a86f48bd7: the milestones join the chat, said only where a chat opens; an offer priced after the visit says it too.
-    const staged = offer(1, { price: 15000, proposedStages: [{ id: "a", title: "الهدم", amount: 15000 }] });
+    const staged = offer(1, { price: 15000, proposedStages: [{ id: "a", title: "الهدم", amount: 15000, durationDays: 0, note: "" }] });
     expect(acceptConfirm(staged, { rivals: false, opensChat: true, today: "2026-11-23" })).toBe(
       "سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟");
     expect(acceptConfirm(staged, { rivals: false, opensChat: false, today: "2026-11-23" })).toBe("سيتم قبول عرض مقاول 1 بمبلغ 15,000 ريال. هل تريد المتابعة؟");
-    expect(acceptConfirm(offer(1, { proposedStages: [{ id: "a", title: "الهدم" }] }), { rivals: false, opensChat: true, today: "2026-11-23" })).toBe(
+    expect(acceptConfirm(offer(1, { proposedStages: [{ id: "a", title: "الهدم", amount: 0, durationDays: 0, note: "" }] }), { rivals: false, opensChat: true, today: "2026-11-23" })).toBe(
       "سيتم قبول عرض مقاول 1 وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟");
     // df21c3a70, 0503's rule counted in Riyadh's days: a start passed moves every date and says so, after the first sentence
     // and before the rivals; on the start day, a start to come, no period or half of one, nothing.

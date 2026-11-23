@@ -3,11 +3,15 @@
 // «سعر جديد» and «رفض السعر» at its edge, the milestones as typed — and the round as D15 takes it from each engine: the
 // message bounded in code points, the contractor's milestones with a counter or an acceptance and never a refusal, the
 // customer's never, each refusal of 0489's in the app's sentence.
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { applicationFromJson, type Application, type QuoteRound } from "@/lib/models/application";
 import { acceptOpensStages, hireWhilePriceWaits, priceTalkMove } from "@/lib/models/priceTalk";
+
+const ROOT_DIR = join(__dirname, "..", "..", "..", "..");
 import {
-  appTrim, declineProblem, messageCount, messageTooLong, newPriceProblem, stageAmountOf, stageAmountText, stagesSum, typedDays,
+  appTrim, declineProblem, messageCount, messageTooLong, newPriceProblem, stageAmountOf, stageAmountText, stagesSum,
   typedPrice, typedStages,
 } from "@/components/offers/priceTalkRules";
 import { roundBody, stagesToApi } from "@/lib/api/offers";
@@ -96,7 +100,7 @@ describe("the hire's question (hireWhilePriceWaits)", () => {
 });
 
 describe("«سعر جديد» and «رفض السعر», at each edge", () => {
-  const ok = { price: "195000", days: "40", note: "آخر سعر", amounts: null };
+  const ok = { price: "195000", note: "آخر سعر", amounts: null };
   it("a price above zero and at most 100,000,000, not the one on the table", () => {
     expect(newPriceProblem({ ...ok, price: "0" }, 190000)).toBe("اكتب سعرًا صحيحًا بالأرقام");
     expect(newPriceProblem({ ...ok, price: "100000001" }, 190000)).toBe("اكتب سعرًا صحيحًا بالأرقام");
@@ -106,10 +110,11 @@ describe("«سعر جديد» and «رفض السعر», at each edge", () => {
     expect(newPriceProblem({ ...ok, price: " 195000 " }, 195000)).toBe("هذا هو السعر الحالي، اكتب سعرًا مختلفًا");
   });
 
-  it("days optional, at most 3650", () => {
-    expect(newPriceProblem({ ...ok, days: "" }, 190000)).toBeNull();
-    expect(newPriceProblem({ ...ok, days: "3650" }, 190000)).toBeNull();
-    expect(newPriceProblem({ ...ok, days: "3651" }, 190000)).toBe("اكتب مدة صحيحة بالأيام");
+  it("a round asks no days (a86f48bd7): a round is about the price; the price is typed in any digits, grouped", () => {
+    expect(newPriceProblem({ ...ok, price: "195,000" }, 190000)).toBeNull();
+    expect(newPriceProblem({ ...ok, price: "١٩٥٬٠٠٠" }, 190000)).toBeNull();
+    expect(newPriceProblem({ ...ok, price: "١٩٠,٠٠٠" }, 190000)).toBe("هذا هو السعر الحالي، اكتب سعرًا مختلفًا");
+    expect(newPriceProblem({ ...ok, price: "," }, 190000)).toBe("اكتب سعرًا صحيحًا بالأرقام");
   });
 
   it("a message required, blank by the app's trim; at most 280 code points, counted on what was typed", () => {
@@ -133,12 +138,16 @@ describe("«سعر جديد» and «رفض السعر», at each edge", () => {
   });
 
   it("the numbers and the milestones as typed", () => {
-    expect([typedPrice(""), typedPrice("12"), typedPrice("1a"), typedDays(""), typedDays("7"), typedDays("x")]).toEqual([0, 12, -1, 0, 7, -1]);
-    expect([stageAmountText(stage("a", 0)), stageAmountText(stage("a", 12345.6))]).toEqual(["", "12346"]);
-    expect([stageAmountOf(""), stageAmountOf(" 12 "), stageAmountOf("x")]).toEqual([0, 12, 0]);
-    expect(stagesSum(["100", "", "50"])).toBe(150);
+    // The app's quoteAmountOf: the digits of any script, as a whole number; nothing is 0 (a86f48bd7).
+    expect([typedPrice(""), typedPrice("12"), typedPrice("1a"), typedPrice("38,000"), typedPrice("٣٨٠٠٠")]).toEqual([0, 12, 1, 38000, 38000]);
+    // Shown grouped, as the app's quoteAmountText.
+    expect([stageAmountText(stage("a", 0)), stageAmountText(stage("a", 12345.6)), stageAmountText(stage("a", 1250000))]).toEqual(["", "12,346", "1,250,000"]);
+    expect([stageAmountOf(""), stageAmountOf(" 12 "), stageAmountOf("x"), stageAmountOf("1,250,000")]).toEqual([0, 12, 0, 1250000]);
+    expect(stagesSum(["100", "", "50", "1,000"])).toBe(1150);
     const stages = [{ id: "k1", title: "الهدم", amount: 5000, durationDays: 3, note: "مع الترحيل" }];
-    expect(typedStages(stages, ["7000"])).toEqual([{ id: "k1", title: "الهدم", amount: 7000, durationDays: 3, note: "مع الترحيل" }]);
+    expect(typedStages(stages, ["7,000"])).toEqual([{ id: "k1", title: "الهدم", amount: 7000, durationDays: 3, note: "مع الترحيل" }]);
+    // A dated milestone goes back with its own end date: a round moves only the amounts (stages_undated).
+    expect(typedStages([{ ...stages[0], endsOn: "2026-12-15" }], ["7000"])[0].endsOn).toBe("2026-12-15");
     expect(appTrim(" \u0085 سعر  مناسب  ")).toBe("سعر  مناسب");
   });
 });
@@ -153,6 +162,10 @@ describe("the round as D15 takes it (roundBody, the app's roundToApi)", () => {
     expect(roundBody({ kind: "declined", price: 0, durationDays: 0, note: "أقل من التكلفة", proposedStages: stages })).toEqual({ kind: "declined", note: "أقل من التكلفة" });
     expect(roundBody({ kind: "accepted", price: 190000, durationDays: 0, note: "" })).toEqual({ kind: "accepted" });
     expect(stagesToApi(stages)).toEqual(wire);
+    // A dated milestone goes with its end date, an undated one without the key (the app's stagesToApi, `if (s.hasEnd)`).
+    expect(stagesToApi([{ ...stages[0], endsOn: "2026-12-15" }, { ...stages[0], id: "k2", endsOn: "" }])).toEqual([
+      { ...wire[0], endsOn: "2026-12-15" }, { ...wire[0], stageKey: "k2" }]);
+    expect(readFileSync(join(ROOT_DIR, "mobile-app/lib/data/api/quotes_api.dart"), "utf8")).toContain("if (s.hasEnd) 'endsOn': s.endsOn,");
   });
 });
 
