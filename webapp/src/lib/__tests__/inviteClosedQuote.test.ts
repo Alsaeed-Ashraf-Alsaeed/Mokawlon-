@@ -104,7 +104,14 @@ describe("the view", () => {
   });
 
   it("«حسنًا» and Escape close only the alert; it stands OUTSIDE the sheet's own tree, whose Escape would close the sheet", () => {
-    expect(view.match(/setAlerted\(\(a\) => \(\{ \.\.\.a, open: false \}\)\)/g)).toHaveLength(2);
+    // Both closers are `closeAlert`, which closes the alert's state and hands focus back into the sheet (L5 of the second review of
+    // push #6); it never calls the sheet's own `close()` (inviteAlertBehaviour.test.ts presses both, and the sheet's Escape).
+    expect(view).toContain("onClose={closeAlert}");
+    expect(view).toContain("onClick={closeAlert}");
+    const closer = view.slice(view.indexOf("function closeAlert() {"), view.indexOf("async function open()"));
+    expect(closer).toContain("setAlerted((a) => ({ ...a, open: false }));");
+    expect(closer).not.toMatch(/\bclose\(\)/);
+    expect(view.match(/setAlerted\(\(a\) => \(\{ \.\.\.a, open: false \}\)\)/g)).toHaveLength(1);
     // After the sheet's portal and its closing `)}`, inside the component's root: not a child of the sheet's keydown handler.
     expect(view.indexOf("<Dialog")).toBeGreaterThan(view.indexOf("document.body,"));
     expect(view).not.toMatch(/onKeyDown=\{[^}]*alert/);

@@ -63,7 +63,12 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
   const [alerted, setAlerted] = useState<{ open: boolean; text: string }>({ open: false, text: "" });
   // Re-drawn after a choice: the browser's flags are read during render, wrapped in their own try/catch.
   const [, setMarks] = useState(0);
-  const focusOnOpen = useCallback((dialog: HTMLDivElement | null) => { dialog?.focus(); }, []);
+  // The sheet's own element, kept so focus can come back into it when the alert over it closes (`closeAlert`).
+  const sheetEl = useRef<HTMLDivElement | null>(null);
+  const focusOnOpen = useCallback((dialog: HTMLDivElement | null) => {
+    sheetEl.current = dialog;
+    dialog?.focus();
+  }, []);
   // Focus goes back to the button that opened the sheet when it closes, as a dialog's should.
   const opener = useRef<HTMLButtonElement>(null);
   // Whether a sheet is open now: an answer that closes it closes only one still open, so a visitor who closed it
@@ -75,6 +80,14 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
     isOpen.current = false;
     setSheet(null);
     opener.current?.focus();
+  }
+
+  /** The alert closes («حسنًا», Escape): focus goes back into the sheet it was over (or to the button that opened the sheet, if it
+   *  is gone), so the sheet's own Escape and Tab keep hearing the keyboard. The row's button was disabled while the ask was out, so
+   *  the alert may have opened with focus nowhere, and its modal gives focus back to whatever had it (`useModal`): the page's body. */
+  function closeAlert() {
+    setAlerted((a) => ({ ...a, open: false }));
+    (isOpen.current ? sheetEl.current : opener.current)?.focus();
   }
 
   async function open() {
@@ -164,11 +177,11 @@ export function InviteToBidApi({ contractorId, contractorName, className }: {
         role="alertdialog"
         title={INVITE_CLOSED_QUOTE.title}
         description={alerted.text}
-        onClose={() => setAlerted((a) => ({ ...a, open: false }))}
+        onClose={closeAlert}
         actions={
           <button
             type="button"
-            onClick={() => setAlerted((a) => ({ ...a, open: false }))}
+            onClick={closeAlert}
             className="btn btn-primary min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold"
           >
             {INVITE_CLOSED_QUOTE.ok}

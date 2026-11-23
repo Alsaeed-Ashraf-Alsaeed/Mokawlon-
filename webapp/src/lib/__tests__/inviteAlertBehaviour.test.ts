@@ -153,6 +153,40 @@ describe("the 409 quote_refused / quote_withdrawn opens the alert over the sheet
     }
   });
 
+  // The row's button was disabled while the ask was out, so the alert may open with focus nowhere, and its modal gives focus back to
+  // whatever had it: the body. The sheet's own Escape and Tab are a keydown on the sheet's element, which hears nothing from the
+  // body (the second review of push #6, L5). The hooks are stood in, not a DOM (jsdom is not installed here): the elements are
+  // fakes that count their focus calls, and what is held is that each closer of the alert asks the sheet for focus, and the opener
+  // button once the sheet is gone.
+  it("after the alert closes («حسنًا» or Escape), focus goes back into the sheet; to the opener button if the sheet is gone", async () => {
+    for (const closer of ["ok", "escape"] as const) {
+      hooks.cells = [];
+      const draw = await openedAndAsked();
+      const sheetEl = { focus: vi.fn() };
+      (draw().sheet!.props.ref as (el: unknown) => void)(sheetEl);
+      expect(sheetEl.focus, "the sheet's first focus, as it mounts").toHaveBeenCalledTimes(1);
+      const closeIt = () => closer === "ok"
+        ? (elements(draw().alert!.props.actions).find((e) => e.type === "button")!.props.onClick as () => void)()
+        : (draw().alert!.props.onClose as () => void)();
+      closeIt();
+      expect(sheetEl.focus, `focus back in the sheet (${closer})`).toHaveBeenCalledTimes(2);
+    }
+    // The sheet closed while the ask was out: the alert opens over the page, and its close focuses the opener.
+    hooks.cells = [];
+    const draw = await view();
+    const opener = { focus: vi.fn() };
+    (draw().opener!.props.ref as { current: unknown }).current = opener;
+    await (draw().opener!.props.onClick as () => Promise<void>)();
+    await flush();
+    (draw().row!.props.onClick as () => void)();
+    (draw().sheet!.props.onKeyDown as (e: { key: string }) => void)({ key: "Escape" });
+    await flush();
+    expect(draw().sheet, "the sheet is closed").toBeUndefined();
+    opener.focus.mockClear();
+    (draw().alert!.props.onClose as () => void)();
+    expect(opener.focus).toHaveBeenCalledTimes(1);
+  });
+
   it("CONTROL: the sheet's own Escape still closes the sheet", async () => {
     const draw = await openedAndAsked();
     (draw().alert!.props.onClose as () => void)();
