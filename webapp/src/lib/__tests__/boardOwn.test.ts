@@ -522,6 +522,16 @@ describe("ONE read for the whole board", () => {
       expect(told).toEqual([false]);
       expect(ownProjects.waiting()).toBe(false);
       expect(vi.getTimerCount()).toBe(0);
+      // A card drawn later asks again (nothing is known), and the board does not wait for that second read.
+      d9.answer = OWN;
+      const again = hold();
+      const stopLate = ownProjects.subscribe(() => {});
+      expect(said.reads, "the second read is out").toBe(2);
+      expect(ownProjects.waiting()).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+      again();
+      await vi.advanceTimersByTimeAsync(1);
+      stopLate();
       stop();
     });
 
