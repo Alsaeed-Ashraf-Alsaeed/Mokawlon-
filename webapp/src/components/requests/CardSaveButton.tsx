@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useContext, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
@@ -11,6 +11,7 @@ import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
+import { OwnCardContext } from "./ownCard";
 import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
 
 /**
@@ -141,7 +142,9 @@ async function sendSaved(projectId: string, on: boolean): Promise<boolean> {
 
 export function CardSaveButton({ projectId }: { projectId: string }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  if (builtSignIn !== "api") return null;
+  // None on one's own project, where the board knows it is (`OwnCardContext`): the app's `viewerOwnsRequest`.
+  const own = useContext(OwnCardContext);
+  if (builtSignIn !== "api" || own) return null;
   return marked ? <Live projectId={projectId} store={savedProjects} send={sendSaved} /> : <Live projectId={projectId} store={guestProjects} send={null} />;
 }
 

@@ -21,6 +21,7 @@ import {
   ownProjectsFrom, type OwnProject,
 } from "@/lib/models/boardOwn";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
+import { OwnCardContext } from "./ownCard";
 
 /**
  * A board card of the visitor's own project with the app's doors under it (`AskedServicesPage._row`, boardOwn.ts): «حذف» (or,
@@ -137,7 +138,7 @@ export function BoardCardItem({
         data-own-card={mine ? "" : undefined}
         className="row-span-2 grid grid-rows-subgrid"
       >
-        {children}
+        <OwnCardContext.Provider value={mine !== undefined}>{children}</OwnCardContext.Provider>
         <div data-doors-row="" className="pb-6">
           <AnimatePresence initial={false}>
             {mine && !leaving && (
