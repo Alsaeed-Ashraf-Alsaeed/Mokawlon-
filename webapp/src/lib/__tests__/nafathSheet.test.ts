@@ -6,6 +6,7 @@
 // hooks, so a press is the handler the browser calls; the modal is read off the tree by its props, as React would draw it.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const hooks = vi.hoisted(() => ({ slots: [] as unknown[], i: 0, dirty: false, effects: [] as (() => void | (() => void))[] }));
@@ -45,7 +46,7 @@ import { NafathSheet, type NafathSheetProps } from "@/components/me/nafath/Nafat
 import { Dialog } from "@/components/ui/Dialog";
 import { MorphButton } from "@/components/ui/MorphButton";
 import { Sheet } from "@/components/ui/Sheet";
-import { nafathCopy } from "@/lib/nafath";
+import { NAFATH_FIRST_LINE, nafathCopy } from "@/lib/nafath";
 import { NAFATH_SHEET_WORDS as W, nafathMfaMessage, openingPhase, type NafathAttempt } from "@/lib/nafathMfa";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -138,6 +139,34 @@ describe("the site's own modal, as the app's is its own bottom sheet", () => {
     const input = all(m.props.children, (el) => el.type === "input")[0];
     expect(input.props["data-autofocus"]).toBe("");
     expect(text(m.props.children)).toContain(W.idBody);
+  });
+});
+
+describe("from a door that publishes or contacts (requireNafath), why it opened", () => {
+  it("said on the national id's step above its own line, as the app's `why` (nafathWhy); never on the introduction, never unasked", () => {
+    const NOW_SHEET = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/nafath/nafath_verify_sheet.dart"), "utf8");
+    const idStep = NOW_SHEET.slice(NOW_SHEET.indexOf("List<Widget> _idStep()"));
+    expect(idStep.indexOf("Text(widget.why!, key: const ValueKey<String>('nafathWhy')")).toBeGreaterThan(-1);
+    expect(idStep.indexOf("nafathWhy")).toBeLessThan(idStep.indexOf(`'${W.idBody}'`));
+    const why = (m: El) => all(m.props.children, (el) => el.props["data-nafath"] === "why").map(text);
+    expect(why(draw())).toEqual([]);
+    hooks.slots = [];
+    round = undefined;
+    props = { ...props, why: NAFATH_FIRST_LINE };
+    const m = draw();
+    expect(why(m)).toEqual([NAFATH_FIRST_LINE]);
+    const said = text(m.props.children);
+    expect(said.indexOf(NAFATH_FIRST_LINE)).toBeLessThan(said.indexOf(W.idBody));
+    hooks.slots = [];
+    round = undefined;
+    props = { ...props, intro: true };
+    expect(text(draw().props.children)).not.toContain(NAFATH_FIRST_LINE);
+  });
+
+  it("its done line is the app's since every publish and contact asks: «ويمكنك الآن النشر والتواصل على المنصة»", () => {
+    const NOW_SHEET = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/nafath/nafath_verify_sheet.dart"), "utf8");
+    expect(NOW_SHEET).toContain(`Text('${W.doneBody}',`);
+    expect(W.doneBody).toContain("النشر والتواصل على المنصة");
   });
 });
 

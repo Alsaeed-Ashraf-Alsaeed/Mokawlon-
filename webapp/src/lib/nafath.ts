@@ -15,10 +15,13 @@
  * which one somebody opened is the failure that rule exists to prevent.
  */
 
-/** Whether publishing a property currently requires verification. */
+/**
+ * Whether publishing and contacting currently require verification: every publish and every contact since 0498 (the
+ * server refuses them `403 forbidden {reason: nafath_required}` to an account Nafath has not verified while it is on).
+ */
 export interface NafathGate {
-  /** `/config/nafath.requiredForPublishers`. Absent or false ⇒ publishing is
-   *  untouched, which is how it ships. */
+  /** `/config/nafath.requiredForPublishers`. Absent or false ⇒ nothing is
+   *  asked. On since the app's c4013f8db (after-migrate.sql S4). */
   requiredForPublishers: boolean;
 }
 
@@ -74,6 +77,13 @@ export const NAFATH_SOON_WORD = "قريبًا";
 export const NAFATH_SOON_LINE = "التوثيق عبر النفاذ الوطني سيتوفر قريبًا";
 
 /**
+ * Why the Nafath sheet opened over a door that publishes or contacts, said on its national id's step (the app's
+ * `kNafathFirstLine`, nafath_guard.dart; the sheet's `why`). The home, «حسابي» and the property form say it themselves.
+ */
+export const NAFATH_FIRST_LINE =
+  "لا يمكن النشر أو التواصل مع أحد على المنصة قبل توثيق هويتك عبر النفاذ الوطني. يكفي التوثيق مرة واحدة، ونكمل بعده من حيث توقفت.";
+
+/**
  * What the banner, the prompt and the publish gate say.
  *
  * Two states, because saying "you must verify to publish" while the gate is off
@@ -86,12 +96,15 @@ export function nafathCopy(gate: NafathGate, soon: boolean = NAFATH_COMING_SOON)
   return gate.requiredForPublishers
     ? {
         title: "التوثيق عبر النفاذ الوطني مطلوب",
+        // Every publish and every contact since 0498 (the app's c4013f8db; the owner, 20 Nov 2026: «no one can publish a
+        // project or a good or contacting anyone without nafath verficatIon»), no longer property adverts alone.
         body:
-          "تشترط الهيئة العامة للعقار توثيق هوية كل من ينشر إعلاناً عقارياً عبر " +
-          "النفاذ الوطني الموحد. وثّق هويتك مرة واحدة لتتمكن من النشر.",
+          "لا يمكن النشر أو التواصل مع أحد على المنصة قبل توثيق هويتك " +
+          "عبر النفاذ الوطني الموحد. وثّق هويتك مرة واحدة لتتمكن من النشر " +
+          "والتواصل.",
         cta: "وثّق هويتك عبر النفاذ",
         blocked:
-          "لا يمكن نشر إعلان عقاري قبل توثيق هويتك عبر النفاذ الوطني الموحد.",
+          "لا يمكن النشر أو التواصل قبل توثيق هويتك عبر النفاذ الوطني الموحد.",
         soon: false,
       }
     : soon

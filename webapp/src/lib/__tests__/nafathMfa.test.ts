@@ -3,7 +3,6 @@
 // three calls and their refusals, the id's check digit, the words, the landing of each poll, and the form's Nafath card
 // at its last step on the new backend, for a new ad only.
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -27,7 +26,9 @@ import {
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const MFA = readFileSync(join(ROOT, "mobile-app/lib/data/nafath/nafath_mfa.dart"), "utf8");
-const SHEET = execFileSync("git", ["show", "21980554:mobile-app/lib/ui/widgets/nafath/nafath_verify_sheet.dart"], { cwd: ROOT, encoding: "utf8" });
+// The sheet at HEAD: 21980554's as c4013f8db left it (only its done line and the door's `why` changed; `git diff 21980554
+// c4013f8db -- …nafath_verify_sheet.dart`), so the expiry rules 21980554 fixed are still read here, and the done line is the new one.
+const SHEET = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/nafath/nafath_verify_sheet.dart"), "utf8");
 const FORM = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_form_page.dart"), "utf8");
 const SITE_FORM = readFileSync(join(__dirname, "..", "..", "components/properties/PropertyForm.tsx"), "utf8");
 
@@ -43,7 +44,7 @@ describe("the words are the app's", () => {
     expect(nafathMfaMessage("no_such_word")).toBe(dart.error);
   });
 
-  it("the sheet's words (21980554), the form's card and its refusal, word for word", () => {
+  it("the sheet's words (21980554, its done line c4013f8db's), the form's card and its refusal, word for word", () => {
     const W = NAFATH_SHEET_WORDS;
     for (const w of [W.introCta, W.later, W.idTitle, W.idBody, W.idLabel, W.sending, W.send, W.cancel, W.numberTitle, W.binding, W.openApp,
       W.openAppHint, W.close, W.doneTitle, W.doneBody, W.finish, W.retry]) {

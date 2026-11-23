@@ -15,7 +15,8 @@
  * kept.
  *
  * Each opening starts afresh, as the app builds a new sheet each time it shows one (`openingPhase`): on a live number handed
- * in (`resume`), else on the introduction when it is asked for, else on the id.
+ * in (`resume`), else on the introduction when it is asked for, else on the id. Opened by a door that publishes or contacts
+ * (requireNafath), the id's step first says why (`why`, c4013f8db).
  */
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
@@ -45,6 +46,12 @@ export interface NafathSheetProps {
   resume?: NafathAttempt | null;
   /** What the introduction says (nafathCopy). */
   gate?: NafathGate;
+  /**
+   * Why the sheet opened, said on the national id's step above its own line: a door that publishes or contacts asked
+   * first (requireNafath, NAFATH_FIRST_LINE; the app's `why`). None from the home, «حسابي» and the property form, which
+   * say it themselves.
+   */
+  why?: string;
 }
 
 /** The sheet over the page. A new round on every opening, so each starts afresh; a closing one keeps what it showed while it leaves. */
@@ -58,7 +65,7 @@ export function NafathSheet(props: NafathSheetProps) {
   return <NafathRound key={round} {...props} />;
 }
 
-function NafathRound({ open, onClose, onVerified, intro = false, resume = null, gate = GATE_OFF }: NafathSheetProps) {
+function NafathRound({ open, onClose, onVerified, intro = false, resume = null, gate = GATE_OFF, why }: NafathSheetProps) {
   const reduce = useReducedMotion() ?? false;
   const wide = useMediaQuery(WIDE, true);
   const live = resume && attemptOpen(resume) ? resume : null;
@@ -208,6 +215,7 @@ function NafathRound({ open, onClose, onVerified, intro = false, resume = null, 
 
       {phase === "id" && (
         <Step key="id" focus={moved} motionProps={fade}>
+          {why && <p data-nafath="why" className="mb-2 text-[15px] leading-relaxed text-ink">{why}</p>}
           <p className="text-sm leading-relaxed text-ink-muted">{W.idBody}</p>
           <form
             noValidate

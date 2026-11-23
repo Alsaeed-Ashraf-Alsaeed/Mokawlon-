@@ -202,7 +202,7 @@ export function openingPhase(intro: boolean, resume: NafathAttempt | null | unde
   return intro ? "intro" : "id";
 }
 
-/** The sheet's words (nafath_verify_sheet.dart at 21980554) and the form's Nafath card (property_form_page.dart's `_nafathCard`). */
+/** The sheet's words (nafath_verify_sheet.dart at 21980554; its done line at c4013f8db) and the form's Nafath card (property_form_page.dart's `_nafathCard`). */
 export const NAFATH_SHEET_WORDS = {
   introCta: "توثيق الآن",
   later: "لاحقًا",
@@ -219,7 +219,8 @@ export const NAFATH_SHEET_WORDS = {
   openAppHint: "افتح تطبيق نفاذ على جوالك واختر الرقم الظاهر هنا.",
   close: "إغلاق",
   doneTitle: "تم توثيق هويتك عبر نفاذ",
-  doneBody: "تظهر علامة «موثّق عبر نفاذ» على حسابك، ويمكنك الآن نشر الإعلانات العقارية.",
+  // Every publish and every contact since c4013f8db (0498), no longer property adverts alone.
+  doneBody: "تظهر علامة «موثّق عبر نفاذ» على حسابك، ويمكنك الآن النشر والتواصل على المنصة.",
   finish: "تم",
   retry: "حاول مرة أخرى",
   cardTitle: "التوثيق عبر النفاذ الوطني مطلوب للنشر",
