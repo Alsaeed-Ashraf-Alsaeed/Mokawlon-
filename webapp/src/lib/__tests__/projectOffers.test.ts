@@ -61,6 +61,27 @@ describe("«ترتيب»", () => {
     expect(ids(list)).toEqual(["q1", "q2", "q3", "q4", "q5", "q6"]);
   });
 
+  it("a withdrawn offer last of all, under the refused and the turned-out ones, in every order (0506)", () => {
+    const rows = [
+      offer(9, { status: "withdrawn", price: 1000 }),
+      offer(8, { status: "rejected", price: 2000 }),
+      offer(7, { status: "pending", price: 90000 }),
+      offer(6, { status: "withdrawn", price: 500 }),
+      offer(5, { status: "rejected", price: 3000, lostToHire: true }),
+      offer(4, { status: "pending", price: 50000 }),
+    ];
+    for (const sort of QUOTE_SORTS) {
+      const order = ids(sortOffers(rows, sort));
+      expect(new Set(order.slice(0, 2)), `${sort}: the waiting ones`).toEqual(new Set(["q7", "q4"]));
+      expect(new Set(order.slice(2, 4)), `${sort}: the refused and the turned out`).toEqual(new Set(["q8", "q5"]));
+      expect(new Set(order.slice(4)), `${sort}: the withdrawn, last`).toEqual(new Set(["q9", "q6"]));
+    }
+    // Within the withdrawn, the same order as anywhere: the cheapest first under «الأقل سعرًا», else the newest.
+    expect(ids(sortOffers(rows, "cheapest")).slice(4)).toEqual(["q6", "q9"]);
+    expect(ids(sortOffers(rows, "newest")).slice(4)).toEqual(["q9", "q6"]);
+    expect(dart("data/models/quote_comparison.dart")).toContain("if (a.isWithdrawn != b.isWithdrawn) return a.isWithdrawn ? 1 : -1;");
+  });
+
   it("drawn only where it changes something: two priced, timed or rated live offers", () => {
     expect(canSort(quoteSummary([offer(1, { price: 1 }), offer(2)]))).toBe(false);
     expect(canSort(quoteSummary([offer(1, { price: 1 }), offer(2, { price: 2 })]))).toBe(true);

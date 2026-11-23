@@ -118,13 +118,16 @@ export const isComparable = (s: QuoteSummary): boolean => s.quotedCount >= 2;
 
 /**
  * The offers in `sort`'s order, the caller's list untouched (the app's sortApplications): the accepted offer first; an
- * offer the customer can no longer act on under every live one; one missing the field sorted on after those that carry
- * it, never dropped; ties newest first, so the order is total and stable.
+ * offer the customer can no longer act on under every live one, and a withdrawn one last of all, under the refused and the
+ * turned-out ones, in every order (the owner, 23 Nov 2026, first-hand: «you have to list them at the end of the user publisher
+ * offers page they should be in the buttom»); one missing the field sorted on after those that carry it, never dropped; ties
+ * newest first, so the order is total and stable.
  */
 export function sortOffers<T extends ProjectOffer>(offers: readonly T[], sort: QuoteSort): T[] {
   return [...offers].sort((a, b) => {
     if ((a.status === "approved") !== (b.status === "approved")) return a.status === "approved" ? -1 : 1;
     if (offerLive(a) !== offerLive(b)) return offerLive(a) ? -1 : 1;
+    if ((a.status === "withdrawn") !== (b.status === "withdrawn")) return a.status === "withdrawn" ? 1 : -1;
     if (sort === "cheapest") {
       if (hasPrice(a) !== hasPrice(b)) return hasPrice(a) ? -1 : 1;
       if (hasPrice(a) && a.price !== b.price) return a.price - b.price;
