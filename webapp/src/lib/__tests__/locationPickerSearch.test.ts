@@ -77,13 +77,15 @@ vi.mock("@/lib/maps", async (original) => ({ ...(await original<object>()), maps
 vi.mock("@/lib/mapbox/gl", () => ({ DEFAULT_CENTER: [46.67, 24.71], MAP_STYLE: "x", loadMapboxGL: () => new Promise(() => {}) }));
 vi.mock("@/components/ui/Dialog", () => ({ Dialog: function DialogMarker() { return null; } }));
 vi.mock("@/lib/mapbox/searchBox", () => ({ newSessionToken: () => "session", suggestPlaces: sb.suggest, retrievePlace: sb.retrieve }));
-vi.stubGlobal("fetch", () => {
+const noFetch = () => {
   throw new Error("a test made a request it was not told about");
-});
+};
+vi.stubGlobal("fetch", noFetch);
 // The search waits 280 ms for quiet before it asks; here it asks at once.
 vi.stubGlobal("window", { setTimeout: (fn: () => void) => void fn(), clearTimeout: () => {} });
 
 import { LocationPicker } from "@/components/map/LocationPicker";
+import { forgetDistrictSpots, placeFilledBy } from "@/lib/mapbox/placeGeo";
 
 type Props = Parameters<typeof LocationPicker>[0];
 type El = { type?: { name?: string } | string; props?: Record<string, unknown> };
@@ -110,6 +112,12 @@ const all = (tree: unknown, pred: (el: El) => boolean): El[] => {
 };
 const tick = async () => {
   for (let k = 0; k < 30; k++) await Promise.resolve();
+};
+/** Past a request that answers: the microtasks, a turn of the event loop, and the microtasks it released. */
+const settle = async () => {
+  await tick();
+  await new Promise((r) => setTimeout(r, 0));
+  await tick();
 };
 
 const input = (tree: unknown) => all(tree, (el) => el.type === "input" && el.props?.id === "prop-place-search")[0];
@@ -147,6 +155,8 @@ beforeEach(() => {
   h.reset();
   sb.suggest.mockReset();
   sb.retrieve.mockReset();
+  forgetDistrictSpots();
+  vi.stubGlobal("fetch", noFetch);
 });
 
 describe("L4: what the search leans on (`proximity`)", () => {
@@ -263,5 +273,46 @@ describe("the filled city: with no city picked, on the form that fills it, a res
     // The pin IS in جدة: it fits the picked city, whatever the geocoder called the result.
     expect(dialog(render(full))).toBeUndefined();
     expect(onChange).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("R1: a chosen result that FILLS the district is judged against it (the app's `_recheckPin` after `_pickSuggestion`)", () => {
+  // The geocoder names الملقا at its own spot, about 11 km from the pin of a result it filed under it.
+  const geocoderNamesMalqa = () =>
+    vi.stubGlobal(
+      "fetch",
+      async () => new Response(JSON.stringify({ features: [{ text: "الملقا", center: [46.5975, 24.799] }] }), { status: 200 }),
+    );
+  const RESULT = { lat: 24.7, lng: 46.6 };
+  const empty = { lat: null, lng: null, city: "الرياض", district: "", fillsPlace: true } as const;
+
+  it("the property form's flow: the pin and the district the result fills arrive in ONE update, and the pin is asked about against that district's spot", async () => {
+    geocoderNamesMalqa();
+    sb.suggest.mockResolvedValue([{ id: "r1", name: "حي الملقا", placeFormatted: "", place: "الرياض", neighborhood: "الملقا" }]);
+    sb.retrieve.mockResolvedValue(result(RESULT, "الرياض"));
+    const { onChange, full, tree } = await search({ ...empty });
+    (rows(tree)[0].props!.onClick as () => void)();
+    await settle();
+    expect(dialog(render(full)), "the pin fits the city picked: the pin door asks nothing").toBeUndefined();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    // What PropertyForm's callback does: the pin and the filled district in one update.
+    const picked = onChange.mock.calls[0][0];
+    const filled = placeFilledBy({ city: "الرياض", district: "" }, picked);
+    expect(filled.district).toBe("الملقا");
+    const after: Props = { ...full, lat: picked.lat, lng: picked.lng, district: filled.district };
+    render(after);
+    await settle();
+    const q = dialog(render(after));
+    expect(q?.title, "the app asks here, and so did the site before the S1 guard").toBe("الدبوس بعيد عن المكان الجديد");
+    expect(q?.description).toMatch(/^الدبوس الحالي يبعد بنحو 1\d كم عن حي الملقا في الرياض\. /);
+  });
+
+  it("CONTROL: the same pin and district arriving with no pick (a restored draft into a mounted picker) ask nothing", async () => {
+    geocoderNamesMalqa();
+    const base = { onChange: () => {}, onClear: () => {} };
+    render({ ...base, ...empty });
+    render({ ...base, ...empty, ...RESULT, district: "الملقا" });
+    await settle();
+    expect(dialog(render({ ...base, ...empty, ...RESULT, district: "الملقا" }))).toBeUndefined();
   });
 });

@@ -142,6 +142,8 @@ export function LocationPicker({
   useEffect(() => {
     now.current = { lat, lng, city, district, disabled, onClear, fillsPlace };
   });
+  // The pin as it stood at the last update, for the place-changed question (below): see there.
+  const pinSeen = useRef({ lat, lng });
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -246,6 +248,10 @@ export function LocationPicker({
     const m = map.current;
     const mk = marker.current;
     if (m && mk) mk.setLngLat([lo, la]).addTo(m);
+    // A pin this picker took itself STANDS before whatever follows it: a chosen result that fills the district or the city
+    // reaches the form as one update with the pin, and the app judges the standing pin against the place it has just
+    // been given (`_pickSuggestion` fills, the parent rebuilds, `_recheckPin` asks). A restored draft never comes through here.
+    pinSeen.current = { lat: la, lng: lo };
     onChangeRef.current({ lat: la, lng: lo, ...named });
     return true;
   }
@@ -365,12 +371,12 @@ export function LocationPicker({
   // district's spot is waited for (one request, cached), and the question is dropped when the pin moved or the place
   // changed again in the meantime: the newer answer is the author's. Not asked where the form gave no way to remove it.
   //
-  // Asked only of the pin that stood BEFORE the place changed. A pin that arrives with the place, in one update (a draft
-  // restored into a picker that was already mounted behind the step; a chosen result that fills the city, the district and
-  // the pin together), is the author's own choice, judged when it was made: the app's picker is built after its draft is
-  // restored (the form is a PageView that disposes the pages it is not on), so it never asks there.
+  // Asked only of a pin that STOOD before the place changed: one the picker saw at the last update, or took itself (`placePin`
+  // records it before it tells the form, so a chosen result that fills the district is judged against that district, as the
+  // app's `_recheckPin` does). A pin that arrives with the place from elsewhere, in one update (a draft restored into a
+  // picker that was already mounted behind the step), was judged when the author made it: the app's picker is built after its
+  // draft is restored (the form is a PageView that disposes the pages it is not on), so it never asks there.
   const placeSeen = useRef(`${city}|${district}`);
-  const pinSeen = useRef({ lat, lng });
   useEffect(() => {
     const key = `${city}|${district}`;
     if (key === placeSeen.current) return;
