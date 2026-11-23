@@ -59,8 +59,9 @@ const PAGE: CorePage = {
   requestId: "01a0c1d2-0000-7000-8000-00000000a481", role: "customer", hire: "hired", otherGone: false, closing: null, canReview: false,
   milestones: [{
     id: M1, title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000, state: "active", mine: false,
-    fromOffer: true, createdAt: "2026-11-18T09:00:00.000Z", ask: null,
+    fromOffer: true, createdAt: "2026-11-18T09:00:00.000Z", ask: null, offeredEndsOn: null,
   }],
+  hiredOn: "2026-11-18",
 };
 function thread(over: Partial<Thread> = {}, about: Record<string, unknown> | null = {}): Thread {
   return {

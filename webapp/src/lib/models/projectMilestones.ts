@@ -20,6 +20,12 @@
  * the visitor's browser, and the two must name the same day, so a milestone is «جارية» or «متأخرة» by one clock, never by the
  * runtime's zone. Every word is the app's, copied from the Dart; projectMilestones.test.ts holds them to it both ways. Pure: no
  * React, no fetch. The components draw what these build; `src/lib/api/milestones.ts` sends the seven steps.
+ *
+ * 0503 (the owner, 20 Nov 2026: «these milstoones should be added to the chat», and an offer accepted after its start: «keep it but
+ * add a hint beside it shifted to this date because the offer is accepted at this time»): a milestone from the offer whose dates
+ * the hire moved says the end the offer had (`offeredEndsOn`), the page says the hire's day (`hiredOn`), and beside its dates the
+ * page says why they moved (offerMovedHint, quote_terms.dart's, word for word): the same words on the chat's card of the accepted
+ * offer's milestones and on the chat's top card.
  */
 import type {
   Milestone as CoreMilestone, MessageAsk as CoreMessageAsk, MilestoneValues as CoreValues, OpenAsk as CoreOpenAsk,
@@ -147,6 +153,26 @@ export function milestoneRange(from: Day, to: Day, thisYear: number): string {
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------------
+// The offer's days as the hire keeps them (0503; the app's quote_terms.dart)
+// ---------------------------------------------------------------------------------------------------------------------------------
+
+/** «1 ديسمبر», with the year where it is not `today`'s (the app's quoteDayLabel; `today` is Riyadh's day). */
+export function offerDayLabel(day: Day, today: Day): string {
+  const { year } = dayParts(day);
+  return year === dayParts(today).year ? dayMonth(day) : `${dayMonth(day)} ${year}`;
+}
+
+/** «من 1 ديسمبر إلى 31 ديسمبر» (the app's quotePeriodLabel). */
+export const offerPeriodLabel = (from: Day, to: Day, today: Day): string =>
+  `من ${offerDayLabel(from, today)} إلى ${offerDayLabel(to, today)}`;
+
+/** Beside a date the hire moved (an offer accepted after its start, 0503): «نُقل إلى هذا التاريخ لأن العرض قُبل في 10 ديسمبر»,
+ *  `hiredOn` being the hire's day in Riyadh (the app's offerMovedHint). The same words on the chat's card of the offer's
+ *  milestones, the milestones page and the chat's top card. */
+export const offerMovedHint = (hiredOn: Day, today: Day): string =>
+  `نُقل إلى هذا التاريخ لأن العرض قُبل في ${offerDayLabel(hiredOn, today)}`;
+
+// ---------------------------------------------------------------------------------------------------------------------------------
 // The wire, read as sent
 // ---------------------------------------------------------------------------------------------------------------------------------
 
@@ -254,6 +280,9 @@ export interface ProjectMilestone {
   createdAt: string;
   /** The ask waiting on it: its proposal (`add`), a change, a removal or «تم الإنجاز». At most one; never the close. */
   ask: OpenAsk | null;
+  /** The end date the offer had, when the hire moved its dates (accepted after the offer's start, 0503); null when they did not
+   *  move, and once a change of its dates was agreed. Absent reads as null (a value built by hand, not read). */
+  offeredEndsOn?: Day | null;
 }
 
 /** The server's milestone, or null for anything that is not one this build can draw. */
@@ -268,6 +297,7 @@ export function projectMilestone(json: unknown): ProjectMilestone | null {
     id: r.id, values, state, mine: r.mine === true, fromOffer: r.fromOffer === true, createdAt: moment(r.createdAt),
     // The close is the project's, never a milestone's.
     ask: ask?.kind === "close" ? null : ask,
+    offeredEndsOn: milestoneDay(r.offeredEndsOn),
   };
 }
 
@@ -285,6 +315,9 @@ export interface MilestonesPage {
   canReview: boolean;
   /** Latest first, as the server sends them; at most MILESTONES_MAX. */
   milestones: ProjectMilestone[];
+  /** The hire's day in Riyadh (0503): the day a moved date's hint names; '' when none was sent, and absent reads as '' (a value
+   *  built by hand, not read). No hint is drawn without the day it names. */
+  hiredOn?: Day | "";
 }
 
 /** The server's page, or null for anything that is not one: no project, or a role this build does not know. A milestone this
@@ -307,6 +340,7 @@ export function milestonesPage(json: unknown): MilestonesPage | null {
   return {
     requestId: r.requestId, role, hire: named(HIRE_NAMES, r.hire), otherGone: r.otherGone === true,
     closing: closing?.kind === "close" ? closing : null, canReview: r.canReview === true, milestones,
+    hiredOn: milestoneDay(r.hiredOn) ?? "",
   };
 }
 
@@ -586,6 +620,8 @@ export interface MilestoneCardView {
   /** A request still open when the hire ended: ASK_ENDED_LINE under it. */
   askEnded: boolean;
   actions: MilestoneAction[];
+  /** Under `when`, where the hire moved its dates (0503): offerMovedHint's line; '' for none. */
+  moved: string;
 }
 
 /** What a page draws around its milestones: the clock and the names it is drawn with. */
@@ -601,6 +637,11 @@ export interface PageContext {
   /** The moment «اقترحتها منذ …» counts from. */
   now: Date;
 }
+
+/** A moved milestone's hint: its dates moved (`offeredEndsOn` sent) and the day that moved them is known; '' otherwise (the app's
+ *  `m.offeredEndsOn != null && page.hiredOn.isNotEmpty`, and its card's `moved`). */
+export const movedLine = (hiredOn: Day | "", offeredEndsOn: Day | null, today: Day): string =>
+  offeredEndsOn !== null && hiredOn !== "" ? offerMovedHint(hiredOn, today) : "";
 
 export function milestoneCardView(page: MilestonesPage, m: ProjectMilestone, c: PageContext): MilestoneCardView {
   const ended = hireEnded(page);
@@ -618,6 +659,7 @@ export function milestoneCardView(page: MilestonesPage, m: ProjectMilestone, c: 
     askLines: m.ask !== null && !ended ? milestoneAskLines(m, m.ask, { otherName: c.otherName, thisYear }) : [],
     askEnded: m.ask !== null && ended,
     actions: milestoneActions(page, m),
+    moved: movedLine(page.hiredOn ?? "", m.offeredEndsOn ?? null, c.today),
   };
 }
 

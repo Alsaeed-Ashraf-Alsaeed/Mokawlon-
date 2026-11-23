@@ -158,6 +158,8 @@ export function MilestonesTimeline({ items, busy, landed, onAction }: Milestones
                 <Chip id={item.id} label={item.chip} needsMe={item.needsMe} />
               </div>
               <div className="mt-2 text-[0.88rem] font-bold tabular-nums text-ink">{item.when}</div>
+              {/* Its dates moved with the hire (an offer accepted after its start, 0503): why, under them, in the amber that waits. */}
+              {item.moved && <div data-moved={item.id} className="mt-1 text-[0.8rem] font-medium text-[#9a5b00]">{item.moved}</div>}
               {item.sub && <div className="mt-1 text-[0.8rem] text-ink-muted">{item.sub}</div>}
               {item.details && <p className="mt-2.5 whitespace-pre-line text-[0.9rem] leading-relaxed text-ink/85">{item.details}</p>}
 

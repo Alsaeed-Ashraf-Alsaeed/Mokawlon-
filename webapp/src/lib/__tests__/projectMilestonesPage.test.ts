@@ -39,7 +39,7 @@ const NOW = new Date("2026-12-15T09:00:00.000Z");
 function wireMilestone(id: string, o: Partial<CoreMilestone> = {}): CoreMilestone {
   return {
     id, title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000, state: "active", mine: false,
-    fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, ...o,
+    fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, offeredEndsOn: null, ...o,
   };
 }
 const wireAsk = (kind: CoreOpenAsk["kind"], o: Partial<CoreOpenAsk> = {}): CoreOpenAsk =>
@@ -47,7 +47,7 @@ const wireAsk = (kind: CoreOpenAsk["kind"], o: Partial<CoreOpenAsk> = {}): CoreO
 function page(o: Partial<CorePage> = {}): MilestonesPage {
   return milestonesPage({
     requestId: REQUEST, role: "customer", hire: "hired", otherGone: false, closing: null, canReview: false,
-    milestones: [wireMilestone(M1)], ...o,
+    milestones: [wireMilestone(M1)], hiredOn: "2026-11-20", ...o,
   } satisfies CorePage)!;
 }
 

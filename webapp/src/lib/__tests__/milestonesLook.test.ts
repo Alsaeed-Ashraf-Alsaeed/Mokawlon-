@@ -16,10 +16,11 @@ import type { Milestone as CoreMilestone, ProjectMilestones as CorePage } from "
 
 const M = (n: number, o: Partial<CoreMilestone> = {}): CoreMilestone => ({
   id: `01a0c1d2-0000-7000-8000-00000000b00${n}`, title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000,
-  state: "active", mine: false, fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, ...o,
+  state: "active", mine: false, fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, offeredEndsOn: null, ...o,
 });
 const page = (milestones: CoreMilestone[]): MilestonesPage => milestonesPage({
   requestId: "01a0c1d2-0000-7000-8000-00000000a481", role: "customer", hire: "hired", otherGone: false, closing: null, canReview: false, milestones,
+  hiredOn: "2026-11-20",
 } satisfies CorePage)!;
 const board = (p: MilestonesPage) => renderToStaticMarkup(createElement(MilestonesBoard, {
   view: milestonesPageView(p, { otherName: "مؤسسة فوز", projectTitle: "", agreedPrice: 50000, today: "2026-12-15", now: new Date("2026-12-15T09:00:00.000Z") }),
@@ -65,5 +66,20 @@ describe("«مراحل المشروع»: every entrance plays the property it st
     expect(mark).toContain("starting:scale-50 starting:opacity-0");
     expect(mark).toContain("ease-[var(--ease-pop)]");
     expect(mark).toContain("motion-reduce:delay-0");
+  });
+});
+
+describe("a date the hire moved (0503)", () => {
+  it("says why under its days, before the line under them, in the amber that waits; nothing where nothing moved", () => {
+    const html = board(page([M(2, { fromOffer: true, offeredEndsOn: "2026-12-05", mine: true }), M(1, { fromOffer: true })]));
+    const hint = "نُقل إلى هذا التاريخ لأن العرض قُبل في 20 نوفمبر";
+    expect(html.split(hint)).toHaveLength(2);
+    const moved = /<div data-moved="([^"]+)" class="([^"]*)">/.exec(html)!;
+    expect(moved[1]).toBe(M(2).id);
+    expect(moved[2]).toContain("text-[#9a5b00]");
+    const card = html.slice(html.indexOf(`milestone-${M(2).id}-title`));
+    expect(card.indexOf("10 – 20 ديسمبر · 12,000 ريال")).toBeLessThan(card.indexOf(hint));
+    expect(card.indexOf(hint)).toBeLessThan(card.indexOf("تنتهي 20 ديسمبر · من العرض"));
+    expect(board(page([M(1, { fromOffer: true })]))).not.toContain("data-moved");
   });
 });

@@ -25,8 +25,9 @@ const PAGE: CorePage = {
   canReview: false,
   milestones: [{
     id: M1, title: "التبليط", details: "", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000, state: "active", mine: false,
-    fromOffer: true, createdAt: "2026-11-18T09:00:00.000Z", ask: null,
+    fromOffer: true, createdAt: "2026-11-18T09:00:00.000Z", ask: null, offeredEndsOn: null,
   }],
+  hiredOn: "2026-11-18",
 };
 const VALUES: MilestoneValues = { title: "السباكة", details: "تمديدات المطبخ", startsOn: "2027-01-03", endsOn: "2027-01-09", amount: 4500.5 };
 

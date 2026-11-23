@@ -41,7 +41,7 @@ const NOW = new Date("2026-12-15T09:00:00.000Z");
 function wireMilestone(id: string, o: Partial<CoreMilestone> = {}): CoreMilestone {
   return {
     id, title: "التبليط", details: "بلاط أرضيات الدور الأرضي", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 12000,
-    state: "active", mine: false, fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, ...o,
+    state: "active", mine: false, fromOffer: false, createdAt: "2026-12-14T09:00:00.000Z", ask: null, offeredEndsOn: null, ...o,
   };
 }
 function wireAsk(kind: CoreOpenAsk["kind"], o: Partial<CoreOpenAsk> = {}): CoreOpenAsk {
@@ -50,7 +50,7 @@ function wireAsk(kind: CoreOpenAsk["kind"], o: Partial<CoreOpenAsk> = {}): CoreO
 function wirePage(o: Partial<CorePage> = {}): CorePage {
   return {
     requestId: REQUEST, role: "customer", hire: "hired", otherGone: false, closing: null, canReview: false,
-    milestones: [wireMilestone(M1)], ...o,
+    milestones: [wireMilestone(M1)], hiredOn: "2026-11-20", ...o,
   };
 }
 const page = (o: Partial<CorePage> = {}): MilestonesPage => {
@@ -73,12 +73,22 @@ describe("the page, read as sent", () => {
       milestones: [wireMilestone(M1, { title: "  التبليط ", details: " بلاط ", mine: true, fromOffer: true, amount: 4500.5 })],
     }));
     expect(p).toEqual({
-      requestId: REQUEST, role: "contractor", hire: "hired", otherGone: false, closing: null, canReview: true,
+      requestId: REQUEST, role: "contractor", hire: "hired", otherGone: false, closing: null, canReview: true, hiredOn: "2026-11-20",
       milestones: [{
-        id: M1, state: "active", mine: true, fromOffer: true, createdAt: "2026-12-14T09:00:00.000Z", ask: null,
+        id: M1, state: "active", mine: true, fromOffer: true, createdAt: "2026-12-14T09:00:00.000Z", ask: null, offeredEndsOn: null,
         values: { title: "التبليط", details: "بلاط", startsOn: "2026-12-10", endsOn: "2026-12-20", amount: 4500.5 },
       }],
     });
+  });
+
+  it("0503: a moved milestone's offered end and the hire's day, each a calendar day or none (the app's milestoneDay, _wireDay)", () => {
+    const moved = (offeredEndsOn: unknown) =>
+      page({ milestones: [wireMilestone(M1, { offeredEndsOn } as Partial<CoreMilestone>)] }).milestones[0].offeredEndsOn;
+    expect(moved("2026-12-05")).toBe("2026-12-05");
+    for (const bad of [null, undefined, "", "2026-02-30", "5 ديسمبر", 20261205]) expect(moved(bad), String(bad)).toBeNull();
+    const hired = (hiredOn: unknown) => page({ hiredOn } as Partial<CorePage>).hiredOn;
+    expect(hired("2026-11-20")).toBe("2026-11-20");
+    for (const bad of [null, undefined, "", "2026-13-01", "اليوم"]) expect(hired(bad), String(bad)).toBe("");
   });
 
   it("an open request carries the version it was read at (0487): a whole number from 1, anything else none", () => {
@@ -318,6 +328,7 @@ describe("what each milestone says to its reader", () => {
         { kind: "accept", label: "قبول", tone: "filled" },
         { kind: "reject", label: "رفض مع السبب", tone: "outlined", heading: "رفض المرحلة" },
       ],
+      moved: "",
     });
     // On a page that is not live nothing waits on the reader in amber, and no button is drawn.
     const [gone, gm] = one({ state: "proposed", mine: false, ask: wireAsk("add") }, { otherGone: true });
@@ -325,6 +336,22 @@ describe("what each milestone says to its reader", () => {
     // A request still open when the hire ended: no ask lines, the ended line instead.
     const [ended, em] = one({ ask: wireAsk("done") }, { hire: "cancelled" });
     expect(milestoneCardView(ended, em, ctx())).toMatchObject({ chip: "لم تكتمل", askLines: [], askEnded: true, actions: [] });
+  });
+
+  it("0503: a date the hire moved says why under its days, naming the hire's day; none without that day, none where nothing moved", () => {
+    const moved = (offeredEndsOn: string | null, hiredOn: string) =>
+      milestoneCardView(...one({ fromOffer: true, offeredEndsOn }, { hiredOn }), ctx()).moved;
+    expect(moved("2026-12-05", "2026-12-10")).toBe("نُقل إلى هذا التاريخ لأن العرض قُبل في 10 ديسمبر");
+    // The hire's day names its year where it is not today's (Riyadh's, ctx's 2026-12-15).
+    expect(moved("2026-12-05", "2025-12-30")).toBe("نُقل إلى هذا التاريخ لأن العرض قُبل في 30 ديسمبر 2025");
+    expect(moved(null, "2026-12-10")).toBe("");
+    expect(moved("2026-12-05", "")).toBe("");
+    // The app's words, from quote_terms.dart, and the page's rule.
+    const terms = readFileSync(join(APP, "ui/widgets/quotes/quote_terms.dart"), "utf8");
+    expect(terms).toContain("'نُقل إلى هذا التاريخ لأن العرض قُبل في ${quoteDayLabel(hiredOn, today: today)}'");
+    expect(terms).toContain("return d.year == quoteDate(today).year ? dm : '$dm ${d.year}';");
+    expect(readFileSync(join(APP, "ui/pages/project_milestones_page.dart"), "utf8"))
+      .toContain("if (m.offeredEndsOn != null && page.hiredOn.isNotEmpty) ...<Widget>[");
   });
 });
 
@@ -682,7 +709,7 @@ describe("THE WORDS are the app's, both ways", () => {
 
   it("every word the site says is in the app's code", () => {
     const app = union([...PAGE_AND_SHEETS, "data/api/milestones_api.dart", "ui/widgets/project_plan/plan_widgets.dart",
-      "ui/widgets/notifications/arabic_relative_time.dart"].map(dartWords));
+      "ui/widgets/notifications/arabic_relative_time.dart", "ui/widgets/quotes/quote_terms.dart"].map(dartWords));
     expect(site.size).toBeGreaterThan(80);
     expect([...site].filter((w) => !app.has(w))).toEqual([]);
   });
