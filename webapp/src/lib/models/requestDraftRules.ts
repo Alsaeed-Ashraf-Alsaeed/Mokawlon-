@@ -10,7 +10,7 @@
 import type { ApiError } from "@/lib/api/client";
 import { SIGN_IN_MESSAGES } from "@/lib/api/messages";
 import { arabicCounted } from "@/lib/models/time";
-import { answerMissing, validateSpecField, type SpecAnswers } from "@/lib/models/projectBrief";
+import { answerMissing, hiddenFollowUp, validateSpecField, type SpecAnswers } from "@/lib/models/projectBrief";
 import { fieldsFor, sectionsFor, type ProjectScope, type ProjectTypeSpec } from "@/lib/generated/projectSchema";
 
 export const REQUEST_DETAILS_MIN_CHARS = 20;
@@ -133,9 +133,11 @@ export function projectDeadlineProblem(specs: SpecAnswers): string | null {
 }
 
 /** The answers a submit sends: only the questions this type and scope ask, none left empty (another type's answers
- *  stay in the form for a customer who goes back, and never reach the server, which counts them against its ceiling). */
+ *  stay in the form for a customer who goes back, and never reach the server, which counts them against its ceiling).
+ *  A follow-up (`whenTrue`) goes only while the question it follows is answered yes: one given before the customer
+ *  changed the parent to no is not a fact about this project (572830dd). */
 export function requestSpecsToSend(spec: ProjectTypeSpec, scope: ProjectScope, specs: SpecAnswers): SpecAnswers {
-  const asked = new Set(fieldsFor(spec, scope).map((f) => f.key));
+  const asked = new Set(fieldsFor(spec, scope).filter((f) => !hiddenFollowUp(f, specs)).map((f) => f.key));
   return Object.fromEntries(Object.entries(specs).filter(([k, v]) => asked.has(k) && !answerMissing(v)));
 }
 
@@ -185,6 +187,8 @@ export function requestProblems(d: {
     const asked = new Set(fieldsFor(spec, scope).map((f) => f.key));
     for (const section of sectionsFor(spec, scope)) {
       for (const field of section.fields) {
+        // A follow-up the form does not draw holds no problem the customer could see or fix (`_hiddenFollowUp`).
+        if (hiddenFollowUp(field, specs)) continue;
         const value = specs[field.key];
         let said = validateSpecField(field, value, { allowOther: true });
         if (said === null && typeof value === "string") {

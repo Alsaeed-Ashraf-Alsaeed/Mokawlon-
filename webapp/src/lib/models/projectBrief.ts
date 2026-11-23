@@ -111,6 +111,7 @@ export function validateProjectSpecs(
     return "عدد المواصفات أكبر من المسموح";
   }
   for (const field of fieldsFor(spec, scope)) {
+    if (hiddenFollowUp(field, specs)) continue;
     const problem = validateSpecField(field, specs[field.key], { allowOther: true });
     if (problem !== null) return problem;
   }
@@ -135,8 +136,15 @@ export function validateProjectSpecsSection(
   const section = sections[sectionIndex];
   if (!section) return null;
   for (const field of section.fields) {
+    if (hiddenFollowUp(field, specs)) continue;
     const problem = validateSpecField(field, specs[field.key], { allowOther: true });
     if (problem !== null) return problem;
   }
   return null;
 }
+
+/** Whether [field] follows a yes/no question (`whenTrue`) not answered yes (`_hiddenFollowUp`, project_schema.dart): the
+ *  form does not draw it and does not send it (`requestSpecsToSend`), so it is not checked either. Only `true` is a yes:
+ *  «نعم» is stored as a boolean, and anything else — false, nothing, a string — leaves the follow-up unasked. */
+export const hiddenFollowUp = (field: SpecField & { whenTrue?: string | null }, specs: SpecAnswers): boolean =>
+  field.whenTrue != null && specs[field.whenTrue] !== true;
