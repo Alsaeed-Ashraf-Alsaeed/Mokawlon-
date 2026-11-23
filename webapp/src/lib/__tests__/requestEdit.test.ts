@@ -128,7 +128,7 @@ describe("the project as its owner, drawn as the app's API build draws it for it
     const read = requestFromMine(mine!, "الرياض", new Map([[3, "سباك"], [7, "نقل عفش"]]), "+966590008020");
     expect(read.request).toMatchObject({
       date: ID, customerPhone: "+966590008020", customerName: "", serviceDetails: ROW.details, location: "الرياض",
-      status: "rejected", reviewNote: "الصور لا تخص الموقع", takenDown: false, services: ["سباك", "نقل عفش"], budgetMin: 5000, budgetMax: 15000, isUrgent: true,
+      status: "rejected", reviewNote: "الصور لا تخص الموقع", services: ["سباك", "نقل عفش"], budgetMin: 5000, budgetMax: 15000, isUrgent: true,
       projectType: "bathroom", contractScope: "labourOnly", specs: { bathrooms: 2 },
       // The migrated address once, in the site's gallery, where the server counts one in each as a repeat.
       images: [photo(1).url, OLD, photo(2).url], inspirationImages: [photo(5).url],
@@ -138,6 +138,10 @@ describe("the project as its owner, drawn as the app's API build draws it for it
     expect(read.request.locationUrl).toBe("");
     expect(read.link).toBe(APPLE);
     expect(read.kept).toEqual({ districtId: 100, lat: 24.7, lng: 46.6, inspiration: [photo(5)] });
+    // Whether a report's takedown hid it travels beside the model, not in it: the model is held to the requests table field for field
+    // (backend/db 0040_requests), and `takenDown` is the project's state, not a column the model lands.
+    expect(read.takenDown).toBe(false);
+    expect(Object.keys(read.request)).not.toContain("takenDown");
   });
 
   it("photosOnce carries the addresses already drawn from another gallery; by itself, as before", async () => {
@@ -185,7 +189,8 @@ describe("the edit page, run with its server reads stood in", () => {
       existingUploads: { [photo(1).url]: "u-1", [photo(2).url]: "u-2" },
       kept: { districtId: 100, lat: 24.7, lng: 46.6, inspiration: [photo(5)] },
     });
-    expect(form.existing).toMatchObject({ date: ID, location: "الرياض", services: ["سباك", "نقل عفش"], images: [photo(1).url, OLD, photo(2).url], status: "rejected", reviewNote: "الصور لا تخص الموقع", takenDown: false });
+    expect(form.existing).toMatchObject({ date: ID, location: "الرياض", services: ["سباك", "نقل عفش"], images: [photo(1).url, OLD, photo(2).url], status: "rejected", reviewNote: "الصور لا تخص الموقع" });
+    expect(form.takenDown).toBe(false);
     // The funnel's `enrich` prop is gone with the edit of a project that waits (0511): nobody edits a project once it is sent.
     expect(form).not.toHaveProperty("enrich");
     expect(server.asked).toEqual(["asVisitor"]);
@@ -248,7 +253,8 @@ describe("the edit page, run with its server reads stood in", () => {
     const { RequestForm } = await import("@/components/me/RequestForm");
     database(true, { ...ROW, status: "open", review_note: "", taken_down: true });
     const [form] = all(await run("api", ID), RequestForm).map((e) => e.props);
-    expect(form.existing).toMatchObject({ date: ID, status: "open", takenDown: true, services: ["سباك", "نقل عفش"] });
+    expect(form.existing).toMatchObject({ date: ID, status: "open", services: ["سباك", "نقل عفش"] });
+    expect(form.takenDown).toBe(true);
     const project = server.statements.find((s) => s.text.includes("FROM requests r"));
     // The takedown door: the row's own deleted_at is the report's takedown, not a withdrawal, and its replacement does not exist.
     expect(project?.text).toContain("my_content_taken_down('askedService', r.id, r.deleted_at)");

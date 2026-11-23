@@ -19,6 +19,9 @@ export interface MyRequestForEdit {
   link: string;
   /** What the edit sends back unasked: D4 replaces the row. */
   kept: RequestKept;
+  /** A report's takedown hid it and it still stands (0384, 0511): its edit is the same «عدّل وأعد الإرسال», on the takedown's own reason. A prop of
+   *  the form, not a field of the model: the model is held to the requests table field for field (backend/db 0040_requests). */
+  takenDown: boolean;
 }
 
 /**
@@ -38,7 +41,7 @@ export function requestFromMine(
   const services = [...new Set(m.tradeIds.flatMap((id) => labels.get(id) ?? []))];
   const request = askedServiceFromJson({
     customerName: "", customerImageUrl: "", serviceDetails: m.details, location: city ?? "",
-    isOpen: m.status === "open", status: m.status, completedAt: m.completedAt ?? "", reviewNote: m.reviewNote, takenDown: m.takenDown,
+    isOpen: m.status === "open", status: m.status, completedAt: m.completedAt ?? "", reviewNote: m.reviewNote,
     applicationsCount: m.applicationsCount, views: m.views, services, budgetMin: m.budgetMin, budgetMax: m.budgetMax,
     images: site.map((p) => p.url), inspirationImages: inspiration.map((p) => p.url), isUrgent: m.isUrgent,
     locationUrl: m.locationUrl, lat: m.lat, lng: m.lng, projectType: m.projectTypeKey ?? "",
@@ -49,6 +52,7 @@ export function requestFromMine(
     uploads: Object.fromEntries(site.flatMap((p) => (p.uploadId ? [[p.url, p.uploadId]] : []))),
     link: m.locationUrl,
     kept: { districtId: m.districtId, lat: m.lat, lng: m.lng, inspiration },
+    takenDown: m.takenDown,
   };
 }
 

@@ -94,14 +94,14 @@ describe("what the page says once the edit is saved (full_asked_service_page.dar
 
   it("the form says it in a toast after an edit's save — chosen before the save is sent, said once the save is in, never when it was refused — and then opens the NEW project by the id D4 answered (the one edit page is «مشاريعي»'s and the project page's)", () => {
     const form = readFileSync(join(__dirname, "..", "..", "components/me/RequestForm.tsx"), "utf8");
-    expect(form).toMatch(/const saidAfter = editSavedLine\(existing\);\n\s+setBusy\(true\);/);
+    expect(form).toMatch(/const saidAfter = editSavedLine\(editing\);\n\s+setBusy\(true\);/);
     expect(form).toMatch(/if \(!existing\) toast\(SENT_TOAST\.request\);\n\s+else toast\(done\.recovered \? REPLACE_SENT_LINE : saidAfter\);\n(?:\s+\/\/.*\n)+\s+router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
     // The page the app opens after the save is the NEW project's (full_asked_service_page.dart: pushReplacement to `made`).
     expect(PAGE).toContain("child: FullAskedServcePoge(askedService: made),");
     expect(form.match(/toast\(/g)).toHaveLength(2);
     // The toast follows the refusal's `return`: the save landed before it is said.
     expect(form.indexOf("else toast(done.recovered ? REPLACE_SENT_LINE : saidAfter);")).toBeGreaterThan(form.indexOf("if (!done.ok) {"));
-    expect(form).toContain("doneLabel={requestDoneFace(existing)}");
+    expect(form).toContain("doneLabel={requestDoneFace(editing)}");
   });
 
   it("the send button's ✓: «تم الإرسال» for a new project, «تم الحفظ» for an edit saved in place, the app's line for a refused project's", () => {
@@ -158,18 +158,19 @@ describe("the rule", () => {
 });
 
 /** The form on an edit of a bathroom project in [status], with [note] on record, or a new project when [status] is null. */
-async function drawn(status: string | null, note = "", extra: Record<string, unknown> = {}): Promise<string> {
+async function drawn(status: string | null, note = "", takenDown = false): Promise<string> {
   const { RequestForm } = await import("@/components/me/RequestForm");
   const spec = PROJECT_TYPES.bathroom;
   const existing = status === null ? undefined : askedServiceFromJson(
     {
-      projectType: "bathroom", contractScope: "supplyAndInstall", location: "الرياض", services: spec.trades.slice(0, 1), status, reviewNote: note, ...extra,
+      projectType: "bathroom", contractScope: "supplyAndInstall", location: "الرياض", services: spec.trades.slice(0, 1), status, reviewNote: note,
       serviceDetails: "تجديد حمامين في شقة مسكونة بحي الملقا",
       specs: { bathroomCount: 2, propertyKind: "شقة", propertyStatus: "مسكون حالياً", accessRoad: "شارع فرعي", startWindow: "خلال أسبوع" },
     },
     { id: "2026-11-23 10:00:00", customerPhone: "+9665XXXXXXXX" },
   );
-  return renderToStaticMarkup(createElement(RequestForm, { phone: "+9665XXXXXXXX", owner: null, existing }));
+  // `takenDown` is a prop of the form, not a field of the model (backend/db's 0040_requests holds the model to the requests table).
+  return renderToStaticMarkup(createElement(RequestForm, { phone: "+9665XXXXXXXX", owner: null, existing, takenDown }));
 }
 
 const BOX = "data-rejection-reason";
@@ -208,7 +209,7 @@ describe("the form, drawn", () => {
 
   it("A TAKEN-DOWN PROJECT'S EDIT opens on the takedown's own line, whatever status and note it kept, and sends with the same button (0511, M14)", async () => {
     for (const status of ["open", "closed", "rejected"]) {
-      const html = await drawn(status, REASON, { takenDown: true });
+      const html = await drawn(status, REASON, true);
       expect(html.split(BOX), status).toHaveLength(2);
       expect(box(html), status).toContain(`>${REJECTED_EDIT.takenDown}<`);
       // The stale note of the project it hid is not the reason: no moderator wrote one for a report's takedown.
@@ -223,7 +224,7 @@ describe("the form, drawn", () => {
     const line = (html: string) => /<p data-send-once-note="" class="[^"]*">([^<]*)<\/p>/.exec(html)?.[1];
     expect(line(await drawn(null))).toBe(SEND_ONCE_NOTE);
     expect(line(await drawn("rejected", REASON))).toBe(`${REJECTED_EDIT.makesNew} ${SEND_ONCE_NOTE}`);
-    expect(line(await drawn("open", "", { takenDown: true }))).toBe(`${REJECTED_EDIT.makesNew} ${SEND_ONCE_NOTE}`);
+    expect(line(await drawn("open", "", true))).toBe(`${REJECTED_EDIT.makesNew} ${SEND_ONCE_NOTE}`);
     // ONE line, drawn once, above the send (the app draws it on the last step, over its row of buttons).
     const html = await drawn(null);
     expect(html.split("data-send-once-note")).toHaveLength(2);

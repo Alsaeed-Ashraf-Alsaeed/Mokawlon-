@@ -102,6 +102,7 @@ export function RequestForm({
   start = null,
   homeCity = null,
   budget = null,
+  takenDown = false,
 }: {
   /** The customer's own number: whose draft this browser keeps. */
   phone: string;
@@ -124,7 +125,12 @@ export function RequestForm({
   /** A budget the page was opened with (the funnel's `?min` and `?max`): a new project opens on it, as on any answered field; zero is
    *  unstated, and stays unstated. None for an edit, which opens on its own. */
   budget?: { min: number; max: number } | null;
+  /** An edit of a project a report's takedown hid (0384, 0511): it resubmits as a refusal's does, on the takedown's own reason. */
+  takenDown?: boolean;
 }) {
+  // What the edit's words ask of the project: its state as the form opened and whether a takedown hid it (the app's `existing.status`
+  // and `existing.takenDown`); none for a new project.
+  const editing = existing ? { status: existing.status, takenDown } : undefined;
   const router = useRouter();
 
   const [family, setFamily] = useState<ProjectFamily>(() => {
@@ -459,7 +465,7 @@ export function RequestForm({
     }
     // Asked before the save, as the app's page asks before its form opens: the save is what sends a refused project back, and a
     // read of the page that lands first (the project now waiting for review) must not change the word.
-    const saidAfter = editSavedLine(existing);
+    const saidAfter = editSavedLine(editing);
     setBusy(true);
 
     try {
@@ -605,7 +611,7 @@ export function RequestForm({
       <section>
         {/* An edit of a project the moderators refused opens on their reason, at the top of the first step and on no later
             one (the app's `_rejectionReason`): what to change, before the questions that change it. */}
-        {existing && resubmits(existing) && <RejectionReason text={reasonOf(existing)} />}
+        {existing && resubmits(editing) && <RejectionReason text={reasonOf({ reviewNote: existing.reviewNote, takenDown })} />}
         <StepHeading n={stepNo()} red={redSteps.has(0)}>نوع المشروع</StepHeading>
 
         <StepLabel className="mt-4" label={TYPE_STEP.question} hint={TYPE_STEP.questionHint} />
@@ -907,13 +913,13 @@ export function RequestForm({
             request-send-once-note). On the edit of a refused or taken-down project it follows the line that says the save makes a
             NEW project and deletes this one. */}
         <p data-send-once-note="" className="text-center text-xs leading-relaxed text-ink-muted">
-          {sendOnceLine(existing)}
+          {sendOnceLine(editing)}
         </p>
         <SendButton
           phase={sendPhase({ sent: isSent, busy, uploading: wait.uploading > 0 })}
-          label={requestSendLabel(existing)}
+          label={requestSendLabel(editing)}
           busyLabel="جارٍ الحفظ…"
-          doneLabel={requestDoneFace(existing)}
+          doneLabel={requestDoneFace(editing)}
         />
         <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.request}</UploadWaitLine>
       </div>

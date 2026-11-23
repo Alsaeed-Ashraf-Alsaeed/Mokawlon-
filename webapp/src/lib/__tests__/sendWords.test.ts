@@ -119,7 +119,7 @@ describe("«انشر مشروعك» (request_form_page.dart)", () => {
 
   it("the ✓ says «تم الإرسال» for a new project and «تم الحفظ» for an edit — the app's «أُعيد إرسال طلبك للمراجعة» for a refused project's, which goes back to the moderators", () => {
     expect(SENT_FACE).toEqual({ sent: "تم الإرسال", saved: "تم الحفظ" });
-    expect(form).toContain("doneLabel={requestDoneFace(existing)}");
+    expect(form).toContain("doneLabel={requestDoneFace(editing)}");
     expect(requestDoneFace(null)).toBe(SENT_FACE.sent);
     expect(requestDoneFace({ status: "open" } as never)).toBe(SENT_FACE.saved);
     // A taken-down project's edit made a new project too (0511): the app's line, whatever status it kept.

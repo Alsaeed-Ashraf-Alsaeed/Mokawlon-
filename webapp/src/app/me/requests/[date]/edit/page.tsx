@@ -59,6 +59,8 @@ type Found = null | "none" | { replacedBy: string } | { locked: string } | {
   link: string;
   uploads?: Record<string, string>;
   kept?: RequestKept;
+  /** A report's takedown hid it (0511): the form opens on its own reason. */
+  takenDown?: boolean;
 };
 
 async function firebaseProject(id: string): Promise<Found> {
@@ -69,7 +71,7 @@ async function firebaseProject(id: string): Promise<Found> {
   const data = snap.data() as Record<string, unknown>;
   const existing = askedServiceFromJson(data, { id: snap.id, customerPhone: phone });
   // Nothing on Firebase is refused by a moderator: its projects are open, and nobody edits an open one.
-  if (!ownerMayEdit(existing.status, false, existing.takenDown)) return { locked: apiMessage("edit_locked") };
+  if (!ownerMayEdit(existing.status, false)) return { locked: apiMessage("edit_locked") };
   return {
     phone,
     owner: { phone, name: existing.customerName, imageUrl: existing.customerImageUrl },
@@ -109,7 +111,7 @@ async function apiProject(id: string): Promise<Found> {
   if (!("labels" in found.value)) return "none";
   const phone = me.phone ?? "";
   const read = requestFromMine(mine, found.value.city, found.value.labels, phone);
-  return { phone, owner: null, existing: read.request, link: read.link, uploads: read.uploads, kept: read.kept };
+  return { phone, owner: null, existing: read.request, link: read.link, uploads: read.uploads, kept: read.kept, takenDown: read.takenDown };
 }
 
 export default async function EditRequestPage({ params }: Params) {
@@ -137,7 +139,7 @@ export default async function EditRequestPage({ params }: Params) {
       </MeShell>
     );
   }
-  const { phone, owner, existing, link, uploads, kept } = found;
+  const { phone, owner, existing, link, uploads, kept, takenDown } = found;
 
   return (
     <MeShell title="تعديل الطلب" lede={EDIT_LEDE}>
@@ -148,6 +150,7 @@ export default async function EditRequestPage({ params }: Params) {
         existingLink={link}
         existingUploads={uploads}
         kept={kept}
+        takenDown={takenDown}
       />
     </MeShell>
   );
