@@ -80,6 +80,13 @@ describe("the properties page, «قيد المراجعة», by its address", () 
     }
   });
 
+  it("a search the cut would empty (fifty-nine marks and a letter outside the BMP) is refused, not asked: core would throw on it", async () => {
+    const q = String.fromCharCode(0x64e).repeat(59) + String.fromCodePoint(0x1d400);
+    const props = await half({ q });
+    expect(asked).toEqual([]);
+    expect(props).toMatchObject({ initial: [], total: null, refused: true });
+  });
+
   it("a history tab takes no filter: its own read, the question never asked", async () => {
     const { PropertyQueueApi } = await import("@/components/admin/PropertyQueueApi");
     const tree = await render({ tab: "published", q: "فيلا", licence: "lapsed" });

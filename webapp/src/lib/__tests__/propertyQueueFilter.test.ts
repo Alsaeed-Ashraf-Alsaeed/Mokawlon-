@@ -320,6 +320,40 @@ describe("THE ADDRESS is the question: read back as it was asked, refused where 
     expect(asked(queueFilter({ q: "  أحمد " })).filter.q).toBe("أحمد");
   });
 
+  it("THE CAP'S UNIT: the address counts code points, as the route's schema does; the cut that is sent counts UTF-16 units", () => {
+    // A house is one code point and two units: thirty-one of them are within sixty code points (the route accepts them) and over sixty units.
+    const house = String.fromCodePoint(0x1f3e0);
+    const q = house.repeat(31);
+    const back = queueFilterOfParams({ q });
+    expect(back.refused).toBe(false);
+    expect(back.filter.q).toBe(q);
+    expect(filterWire(back.filter).q).toBe(house.repeat(30));
+    expect(queueFilterOfParams({ q: house.repeat(60) }).refused).toBe(false);
+    expect(queueFilterOfParams({ q: house.repeat(61) }).refused).toBe(true);
+    // The exact-match names count the same way: twenty-one houses are forty-two units and twenty-one code points, within forty.
+    expect(queueFilterOfParams({ propertyType: house.repeat(21) }).refused).toBe(false);
+    expect(queueFilterOfParams({ offerType: house.repeat(40) }).refused).toBe(false);
+    expect(queueFilterOfParams({ advertiserRole: house.repeat(41) }).refused).toBe(true);
+  });
+
+  it("A SEARCH THE CUT WOULD EMPTY is refused: sixty code points the route takes, cut to sixty units, can be nothing but marks (core would refuse it)", () => {
+    const fatha = String.fromCharCode(0x64e);
+    const letter = String.fromCodePoint(0x1d400);
+    const address = fatha.repeat(59) + letter;
+    // Sixty code points (the route's cap) and sixty-one units (the cut's): the cut leaves fifty-nine marks, which fold to nothing.
+    expect([Array.from(address).length, address.length]).toEqual([60, 61]);
+    const back = queueFilterOfParams({ q: address });
+    expect(back.refused).toBe(true);
+    expect(filterWire(back.filter).q).toBe(fatha.repeat(59));
+    // The whole of it is a search (the letter is one), so the problem rule alone, which reads the whole, lets it by: the check is the cut's.
+    expect(filterProblem(back.filter)).toBeNull();
+    // With a letter inside the cut it is a search: sixty units, nothing cut, and the same address with a Basic Latin letter is read.
+    const kept = queueFilterOfParams({ q: fatha.repeat(59) + "ب" });
+    expect(kept.refused).toBe(false);
+    expect(filterWire(kept.filter).q).toBe(fatha.repeat(59) + "ب");
+    expect(queueFilterOfParams({ q: fatha.repeat(58) + letter }).refused).toBe(false);
+  });
+
   it("a name this page does not know is none of the question's (the tab, the cursor, a tag)", () => {
     expect(queueFilterOfParams({ tab: "pending", cursor: "C", utm_source: "x" })).toEqual({ filter: DEFAULT_QUEUE_FILTER, refused: false });
   });

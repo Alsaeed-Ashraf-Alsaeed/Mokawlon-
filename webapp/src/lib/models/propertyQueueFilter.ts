@@ -294,6 +294,12 @@ export function queueFilterOfParams(params: QueueParams): { filter: PropertyQueu
     waitingUnderDays: whole("waitingUnderDays", 0, WAITING_MAX_DAYS),
     sort: pick("sort", PROPERTY_QUEUE_SORTS) ?? "oldest",
   };
+  // The search as it will be SENT is trimmed and cut to sixty UTF-16 units, where the route's cap above counts code points: sixty
+  // marks and a letter outside the BMP read as sixty code points, and cut to fifty-nine marks, which fold to nothing, and core
+  // refuses (`queue_q_empty`). What the cut leaves is checked as the whole was, so the page says «refused» and never draws the
+  // error page.
+  const sent = filterWire(filter).q;
+  if (typeof sent === "string" && folded(sent) === "") refused = true;
   return { filter, refused: refused || filterProblem(filter) !== null };
 }
 
