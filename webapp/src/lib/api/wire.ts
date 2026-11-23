@@ -15,6 +15,9 @@ export interface ApiError {
   retryAfterSeconds?: number;
   attemptsRemaining?: number;
   field?: string;
+  /** D10's 404 for a project its customer REPLACED (0511): the id of the customer's own live replacement (the last of a chain), said
+   *  to its owner alone — a stranger and a contractor get a plain 404. A page that opens an id and meets it opens that id. */
+  replacedBy?: string;
 }
 
 export type ApiResult<T> =

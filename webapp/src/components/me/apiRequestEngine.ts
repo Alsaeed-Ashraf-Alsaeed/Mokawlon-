@@ -10,7 +10,7 @@ import { lookUpTrades } from "@/lib/api/catalogues";
 import { mapsUrlOrEmpty } from "@/lib/api/mapsUrl";
 import { SIGN_IN_CONFLICTS, SIGN_IN_MESSAGES, photoMessage } from "@/lib/api/messages";
 import { placeIdsFor } from "@/lib/api/placeIds";
-import { myRequests, patchRequest, postRequest, setRequestStatus, withdrawRequest } from "@/lib/api/requests";
+import { myRequests, patchRequest, postRequest, replacementOfOwn, setRequestStatus, withdrawRequest } from "@/lib/api/requests";
 import { uploadPhoto } from "@/lib/api/uploads";
 import { MAX_REQUEST_IMAGES } from "@/lib/models/askedService";
 import { ladderPhoto } from "@/lib/photoLadder";
@@ -127,7 +127,7 @@ export const apiRequestEngine: RequestEngine = {
   // D4, as the app's API build sends an edit (RequestsWritesApi.updateContent, 0511): the project as it now stands, with what the
   // edit carries back unasked. It makes a NEW pending project and deletes the old one, in one transaction, and answers the NEW
   // project's id (the same id again for a repeat of the call): the answer is the page's next address. The database tells each
-  // moderator of it and the old project's contractors of its deletion; the customer nobody.
+  // moderator of it and the old project's contractors of its deletion; the customer nobody. A repeat of the call answers the same id.
   async save(existing, fields, _owner, kept): Promise<RequestSaveResult> {
     // An edit opened with nothing carried back is no edit this build read: sent, its galleries would replace the
     // project's with nothing (the app says not_found before a byte for a project it has no address for).
@@ -135,7 +135,19 @@ export const apiRequestEngine: RequestEngine = {
     const drafted = await requestBody(fields, kept);
     if (!drafted.ok) return drafted;
     const sent = await patchRequest(existing.date, drafted.body);
-    if (!sent.ok) return { ok: false, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
+    if (!sent.ok) {
+      const refused = { ok: false as const, message: requestMessage(sent.error), refusal: { status: sent.status, error: sent.error } };
+      // NO ANSWER (a timeout, a server fault): the replacement may have gone through (APP-FAIL-TIMEOUT, 0511). READ BEFORE SPEAKING:
+      // the old address answers 404 naming its replacement when it did, and the save is then a success the page opens by that id and
+      // says as «تم الإرسال»; anything else — the old project itself, or nothing — is the error's own sentence.
+      if (sent.status === 0 || sent.status >= 500) {
+        const made = await replacementOfOwn(existing.date);
+        return made ? { ok: true, id: made, recovered: true } : refused;
+      }
+      // EVERY 409 reads the project again (it is not what the page held: put back, hired, already replaced), and NEVER A 429
+      // (`replace_limit`: a wait, not a change); the page does the reading, the engine says whether it should.
+      return sent.status === 409 ? { ...refused, reread: true } : refused;
+    }
     // A 200 that carries no id (a proxy's page) made no project the page could open: the app throws `invalid` for it.
     const id: unknown = sent.data?.id;
     return typeof id === "string" && id !== "" ? { ok: true, id } : { ok: false, message: requestMessage({ code: "invalid" }) };

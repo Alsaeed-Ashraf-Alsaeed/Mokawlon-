@@ -20,7 +20,7 @@ import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
 import { hiddenFollowUp, validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
-import { REJECTED_EDIT, editSavedLine, reasonOf, requestDoneFace, requestSendLabel, resubmits, sendOnceLine } from "@/lib/models/requestRejectedEdit";
+import { REJECTED_EDIT, REPLACE_SENT_LINE, editSavedLine, reasonOf, requestDoneFace, requestSendLabel, resubmits, sendOnceLine } from "@/lib/models/requestRejectedEdit";
 import { EASE, FAST, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
 import {
   cutDetails,
@@ -515,6 +515,9 @@ export function RequestForm({
         const named = done.refusal ? problemsFromApi(done.refusal) : [];
         setServerProblems(named.map((p) => ({ problem: p, snapshot: snapshotOf(p) })));
         setError(named.length > 0 ? "" : done.message);
+        // A 409 reads the project again (it is not what the form held: the page draws what it is now, the sentence on a locked
+        // one), never a 429 (a wait): the engine says which (`reread`).
+        if (done.reread) router.refresh();
         if (named.length > 0) reveal(inOrder(named)[0]);
         else window.scrollTo({ top: 0, behavior: reduced ? "auto" : "smooth" });
         return;
@@ -525,7 +528,7 @@ export function RequestForm({
       // 89b2bd629): «أُعيد إرسال طلبك للمراجعة» for a refused project, which went back to the moderators, «تم تعديل الطلب» for any
       // other. Nothing is said when the save did not land (the refusal's line above).
       if (!existing) toast(SENT_TOAST.request);
-      else toast(saidAfter);
+      else toast(done.recovered ? REPLACE_SENT_LINE : saidAfter);
       // An edit made a NEW project and deleted this one (0511): the page opens the id D4 answered, and «مشاريعي» reads again behind
       // it; a new project goes back to the list.
       router.push(existing && done.id ? `/me/requests/${encodeURIComponent(done.id)}` : engine.landing);

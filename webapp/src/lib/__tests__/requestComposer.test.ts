@@ -353,7 +353,7 @@ describe("the form", () => {
     // The draft goes, a new project says the app's toast and so does an edit, in the app's line for it (sendWords.test.ts,
     // requestRejectedEdit.test.ts), and the page moves on.
     // An edit made a NEW project (0511): the page opens the id D4 answered, `/me/requests/<id>`, where a new project goes to the list.
-    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.request\);\s+else toast\(saidAfter\);(?:\s*\/\/[^\n]*)*\s+router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
+    expect(form).toMatch(/return;\s+\}\s+clearRequestDraft\(phone\);(?:\s*\/\/[^\n]*)*\s+if \(!existing\) toast\(SENT_TOAST\.request\);\s+else toast\(done\.recovered \? REPLACE_SENT_LINE : saidAfter\);(?:\s*\/\/[^\n]*)*\s+router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
     expect(form).toContain("upload={pickPhoto}");
   });
 

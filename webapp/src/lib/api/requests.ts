@@ -30,6 +30,20 @@ export function patchRequest(id: string, body: Record<string, unknown>, fetcher?
   return apiRequest<ReplacedRequest>("PATCH", `/requests/${encodeURIComponent(id)}`, body, fetcher);
 }
 
+/**
+ * GET /me/requests/:id (D10) for ONE question: did the customer replace this project? The id of its replacement when the old
+ * address answers 404 naming it (`error.replacedBy`, 0511: said to its owner alone, the LAST project of a chain), else null — the
+ * project answered itself, nothing answered, or the read failed. The app's `fetchMineDetail` follows the same field once
+ * (requests_owner.dart), so a customer's own old link or notice opens the replacement; a save that got no answer asks it too, to
+ * learn whether the replacement went through (APP-FAIL-TIMEOUT). One read, never repeated here.
+ */
+export async function replacementOfOwn(id: string, fetcher?: typeof fetch): Promise<string | null> {
+  const read = await apiGet<unknown>(`/me/requests/${encodeURIComponent(id)}`, fetcher);
+  if (read.ok || read.status !== 404) return null;
+  const to = read.error.replacedBy;
+  return typeof to === "string" && to !== "" && to !== id ? to : null;
+}
+
 /** POST /requests/:id/status (D5): an open project closed, or a closed one reopened — nothing else (not_toggleable). */
 export function setRequestStatus(id: string, open: boolean, fetcher?: typeof fetch): Promise<ApiResult<{ status: string }>> {
   return apiPost<{ status: string }>(`/requests/${encodeURIComponent(id)}/status`, { status: open ? "open" : "closed" }, fetcher);

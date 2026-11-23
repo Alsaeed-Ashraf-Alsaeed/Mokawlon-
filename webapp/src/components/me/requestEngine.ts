@@ -47,7 +47,13 @@ export interface RequestKept {
 /** A refused save: the line the form says when the refusal names no field, and — from the new backend — the refusal
  *  itself, which names the fields it is about (problemsFromApi, the app's 0e727bc7). An edit that landed carries the NEW project's
  *  id (0511: «عدّل وأعد الإرسال» makes a new project and deletes the old one): the page opens THAT id. */
-export type RequestSaveResult = { ok: true; id?: string } | { ok: false; message: string; refusal?: RequestRefusal };
+export type RequestSaveResult =
+  /** `recovered`: the save's answer never came and the replacement was READ to have gone through (APP-FAIL-TIMEOUT, 0511), so the
+   *  page opens the new project and says «تم الإرسال», not the save's own line. */
+  | { ok: true; id?: string; recovered?: boolean }
+  /** `reread`: the refusal was a 409 — the project is not what the page held (put back, hired, already replaced) — so the page reads
+   *  it again, once; never for a 429, which is a wait, not a change. */
+  | { ok: false; message: string; refusal?: RequestRefusal; reread?: boolean };
 
 export interface RequestEngine {
   /** Where the form opens once a project is saved: the customer's list, where this build has one. */

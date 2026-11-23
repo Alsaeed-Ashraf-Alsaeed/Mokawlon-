@@ -60,6 +60,11 @@ export const reasonOf = (existing: { reviewNote: string; takenDown?: boolean }):
  *  moderators' queue (0511) — and the line the send button's ✓ says. */
 export const EDIT_RESUBMITTED = "أُعيد إرسال طلبك للمراجعة";
 
+/** `kReplaceSentLine` (full_asked_service_page.dart, 0511; APP-FAIL-TIMEOUT): what the page says when the save's answer never came and
+ *  the page READ that the replacement had gone through — it opens the new project and says only that it was sent (the save's own line
+ *  stays «أُعيد إرسال طلبك للمراجعة»). */
+export const REPLACE_SENT_LINE = "تم الإرسال";
+
 /** `editSavedLine(before)`: what the toast says once an edit is saved: always «أُعيد إرسال طلبك للمراجعة» (0511: the only edit there is
  *  makes a NEW project and sends it to the moderators). The project's state as the form opened stays a parameter, as the Dart's does,
  *  for the callers that name it. */

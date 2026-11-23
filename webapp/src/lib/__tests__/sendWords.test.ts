@@ -113,7 +113,7 @@ describe("«انشر مشروعك» (request_form_page.dart)", () => {
   const form = site("components/me/RequestForm.tsx");
 
   it("says the toast after a new project lands, before the page moves on — after an edit the app's own line, «أُعيد إرسال طلبك للمراجعة» (the only edit there is makes a NEW project, 0511; requestRejectedEdit.test.ts), and then opens the new project", () => {
-    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else toast\(saidAfter\);\n(?:\s*\/\/[^\n]*\n)*\s*router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
+    expect(form).toMatch(/clearRequestDraft\(phone\);\n(?:\s*\/\/[^\n]*\n)*\s*if \(!existing\) toast\(SENT_TOAST\.request\);\n\s*else toast\(done\.recovered \? REPLACE_SENT_LINE : saidAfter\);\n(?:\s*\/\/[^\n]*\n)*\s*router\.push\(existing && done\.id \? `\/me\/requests\/\$\{encodeURIComponent\(done\.id\)\}` : engine\.landing\);/);
     expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
   });
 
