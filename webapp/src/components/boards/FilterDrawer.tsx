@@ -59,6 +59,12 @@ export function FilterDrawer(props: {
   overlay?: React.ReactNode;
   /** Esc while the drawer is open: true when the view inside handled it (it closed), and the drawer stays. */
   onEscape?: () => boolean;
+  /** Another sheet's own words for the title, «مسح الكل» and the apply button (the boards' are {@link BOARD_DRAWER}'s). */
+  words?: { title: string; clearAll: string; apply: string };
+  /** Whether the apply button carries the count of what it applies (the boards do; the moderators' queue sheet does not). */
+  showCount?: boolean;
+  /** A line drawn beside the buttons, outside the scrolling fields, where a refusal is seen without scrolling to it. */
+  notice?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const mounted = useHydrated();
@@ -81,6 +87,9 @@ function Panel({
   onApply,
   overlay,
   onEscape,
+  words = { title: BOARD_DRAWER.title, clearAll: BOARD_DRAWER.clearAll, apply: BOARD_DRAWER.showResults },
+  showCount = true,
+  notice,
   children,
 }: Parameters<typeof FilterDrawer>[0]) {
   const phone = usePhone();
@@ -219,7 +228,7 @@ function Panel({
               </svg>
             </button>
             <h2 id={titleId} className="flex-1 text-center text-[16px] font-extrabold tracking-tight">
-              {BOARD_DRAWER.title}
+              {words.title}
             </h2>
             <button
               type="button"
@@ -227,7 +236,7 @@ function Panel({
               disabled={!canClear}
               className="shrink-0 rounded-full px-3.5 py-2 max-sm:min-h-11 text-[13px] font-bold text-accent transition-[background-color,opacity,transform,scale] duration-(--duration-fast) enabled:hover:bg-accent-soft enabled:active:scale-95 disabled:text-ink-faint"
             >
-              {BOARD_DRAWER.clearAll}
+              {words.clearAll}
             </button>
           </div>
         </div>
@@ -241,7 +250,8 @@ function Panel({
         </div>
 
         <div className="shrink-0 border-t border-line/70 bg-surface/90 px-4 pb-[max(0.85rem,env(safe-area-inset-bottom))] pt-3 backdrop-blur-xl sm:px-6">
-          <ApplyButton count={applyCount} disabled={applyDisabled} onApply={onApply} />
+          <AnimatePresence initial={false}>{notice}</AnimatePresence>
+          <ApplyButton count={showCount ? applyCount : 0} label={words.apply} disabled={applyDisabled} onApply={onApply} />
         </div>
       </motion.div>
     </>
@@ -249,7 +259,7 @@ function Panel({
 }
 
 /** «عرض النتائج», with the count of what will be applied riding beside it and popping as it changes. */
-function ApplyButton({ count, disabled, onApply }: { count: number; disabled: boolean; onApply: () => void }) {
+function ApplyButton({ count, label, disabled, onApply }: { count: number; label: string; disabled: boolean; onApply: () => void }) {
   return (
     <button
       type="button"
@@ -262,7 +272,7 @@ function ApplyButton({ count, disabled, onApply }: { count: number; disabled: bo
         aria-hidden="true"
         className="pointer-events-none absolute inset-y-0 -start-1/2 w-1/2 -skew-x-12 bg-linear-to-l from-transparent via-white/25 to-transparent opacity-0 transition-[transform,translate,scale,opacity] duration-(--duration-slow) group-hover:translate-x-[-260%] group-hover:opacity-100 group-disabled:hidden"
       />
-      {BOARD_DRAWER.showResults}
+      {label}
       <AnimatePresence mode="popLayout" initial={false}>
         {count > 0 && (
           <motion.span

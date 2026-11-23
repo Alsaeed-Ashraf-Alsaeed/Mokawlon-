@@ -8,25 +8,68 @@
  * run, the decision sent to the API's G14 by the moderator's own sign-in, which tells the owner in the same
  * transaction. What each answer means is decided in `lib/models/propertyQueueApi.ts`; this file draws it.
  */
-import { useState, useTransition } from "react";
+import { useEffect, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
+import { AnimatePresence } from "motion/react";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { VERIFIED_BY_REGA, drawLicenceBadges } from "@/components/properties/PropertyLiveParts";
 import { apiPost } from "@/lib/api/client";
+import { apiMessage } from "@/lib/api/messages";
+import { loadPlaceNames, type PlaceNames } from "@/lib/api/placeNames";
+import { toast } from "@/components/ui/toastStore";
+import { beginNav, endNav } from "@/lib/navProgress";
 import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
 import { NOTE_MAX } from "@/lib/models/adminDecision";
 import {
   PROPERTY_QUEUE_COPY as COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, queueAdLicenceLive,
   queueCheckText, queueLicenceBadges, type PropertyRowApi,
 } from "@/lib/models/propertyQueueApi";
+import {
+  DEFAULT_QUEUE_FILTER, QUEUE_FILTER_COPY as FILTER_COPY, QUEUE_PROBLEM_COPY, clearedFilter, filterProblem, moreThanShown, narrows,
+  queueCountNote, queueFilterHref, withQuery, withSort, type PropertyQueueFilter, type PropertyQueueSort,
+} from "@/lib/models/propertyQueueFilter";
 import { safeImageUrl } from "@/lib/safe";
 import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { withLeft } from "./LeftRow";
 import { useQueueReadsAgain } from "./useQueueReadsAgain";
+import { PropertyQueueFilterBar } from "./PropertyQueueFilterBar";
+import { PropertyQueueFilterSheet } from "./PropertyQueueFilterSheet";
 
-export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
+/** The site's progress bar, run for as long as `on`: drawn as an element, so the queue's own function holds no effect. */
+function HoldsProgress({ on }: { on: boolean }) {
+  useEffect(() => {
+    if (!on) return;
+    beginNav();
+    return endNav;
+  }, [on]);
+  return null;
+}
+
+/**
+ * «قيد المراجعة»: the bar (search, «تصفية», the order), the count line, then the rows as the server answered the bar's
+ * question. The question is the page's address (`queueFilterHref`): every change of it is ONE navigation and one read —
+ * the app's one read per submitted search, applied filter or chosen order — and the bar stays through a read, an empty
+ * answer and a refusal, so the question can always be changed.
+ */
+export function PropertyQueueApi({
+  initial,
+  filter: asked = DEFAULT_QUEUE_FILTER,
+  total = null,
+  totalCapped = false,
+  refused = false,
+}: {
+  initial: PropertyRowApi[];
+  /** What the address asked. */
+  filter?: PropertyQueueFilter;
+  /** How many pending rows match (at most a thousand), as the server counted at the read; null from a read that counted none. */
+  total?: number | null;
+  /** The count is «more than a thousand». */
+  totalCapped?: boolean;
+  /** The address asked what the server would refuse: nothing was read. */
+  refused?: boolean;
+}) {
   const router = useRouter();
   const [rows, setRows] = useState(initial);
   const [busy, setBusy] = useState<string | null>(null);
@@ -42,6 +85,26 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
   // or a read taken before the second decision would draw its row again, live.
   const [reading, startReading] = useTransition();
   const readAgain = () => startReading(() => router.refresh());
+  // The question as the moderator last put it (the app's `_filter`), which the address catches up with when the server answers;
+  // and the search box's text, asked only when submitted.
+  const [wanted, setWanted] = useState(asked);
+  const [typed, setTyped] = useState(asked.q);
+  const [seen, setSeen] = useState(queueFilterHref(asked));
+  const answeredFor = queueFilterHref(asked);
+  if (seen !== answeredFor) {
+    setSeen(answeredFor);
+    // An answer to another question than the last one put (Back, a link): the bar shows what the page is.
+    if (answeredFor !== queueFilterHref(wanted)) {
+      setWanted(asked);
+      setTyped(asked.q);
+    }
+  }
+  // A question changed is one navigation and one read, in the same transition the page's re-reads run in: its answer replaces the
+  // list, and nothing is decided, or read again, on the list it is about to replace. `asking` tells it from a quiet re-read, which
+  // dims nothing.
+  const [asking, setAsking] = useState(false);
+  if (asking && !reading) setAsking(false);
+  const navigating = asking && reading;
   const held = busy !== null || reading;
   // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
   useQueueReadsAgain(held, readAgain);
@@ -76,37 +139,167 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
     }
   }
 
+  /** `next` asked, unless it has a problem, which is said and asks nothing (`_ask`). */
+  function ask(next: PropertyQueueFilter) {
+    const problem = filterProblem(next);
+    if (problem !== null) {
+      toast(QUEUE_PROBLEM_COPY[problem], { tone: "error" });
+      return;
+    }
+    setWanted(next);
+    setAsking(true);
+    startReading(() => router.replace(queueFilterHref(next), { scroll: false }));
+  }
+  /** The search box's text as it stands goes with every change, so what the box shows is what was asked (`_typed`). */
+  const asTyped = withQuery(wanted, typed);
+  const clearFilters = () => {
+    setTyped("");
+    ask(clearedFilter(wanted));
+  };
+  // The sheet maps a picked place to the server's ids through the places catalogue, read when it opens (`_openFilters`): one
+  // request a session at most, and the sheet does not open without it.
+  const [sheet, setSheet] = useState<{ names: PlaceNames } | null>(null);
+  const [opening, setOpening] = useState(false);
+  async function openFilters() {
+    if (opening) return;
+    setOpening(true);
+    const read = await loadPlaceNames();
+    setOpening(false);
+    if (!read.ok) {
+      toast(apiMessage(read.error), { tone: "error" });
+      return;
+    }
+    setSheet({ names: read.names });
+  }
+
   // A row that left with its sentence has no card to carry it: the sentence takes the row's place in the list, in view
   // (LeftRow, rev11's CDB-a), and above the empty state when it was the last.
   const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message, done: error.done } : null;
   const above = left ? <p role={left.done ? "status" : "alert"} className={`mb-4 text-sm ${left.done ? "text-emerald-700" : "text-red-700"}`}>{left.message}</p> : null;
 
-  if (rows.length === 0) {
-    return (
-      <>
-        {above}
-        {/* The app's empty queue: its fact-check mark over the sentence (property_queue_api_page.dart's
-            PropertiesEmptyState, Icons.fact_check_outlined), on V's EmptyState plate. */}
-        <div className="mt-10" data-queue-empty>
-          <EmptyState
-            title={COPY.empty}
-            icon={
-              <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-                <rect x="3" y="4" width="18" height="16" rx="2.5" />
-                <path d="M7 9.5l1.5 1.5L11 8.5" />
-                <path d="M13.5 10h3.5" />
-                <path d="M7 15.5l1.5 1.5 2.5-2.5" />
-                <path d="M13.5 16h3.5" />
-              </svg>
-            }
-          />
-        </div>
-      </>
+  // The count line (`_countNote`): G13's count less the rows decided since, fixed `full` from the read. The server's count is
+  // always sent by this page; a read with none says only that a full page may have more.
+  const decided = initial.length - rows.length;
+  const counted = total === null ? null : Math.max(0, Math.min(total, total - decided));
+  const countNote = queueCountNote({
+    shown: rows.length, total: counted, capped: totalCapped, narrows: narrows(wanted),
+    full: moreThanShown({ shown: initial.length, total, capped: totalCapped }),
+  });
+
+  const bar = (
+    <PropertyQueueFilterBar
+      filter={wanted}
+      text={typed}
+      onText={setTyped}
+      onSearch={(text) => ask(withQuery(wanted, text))}
+      onFilters={openFilters}
+      onSort={(sort: PropertyQueueSort) => ask(withSort(asTyped, sort))}
+      onClear={clearFilters}
+      opening={opening}
+    />
+  );
+  const sheetNode = (
+    <AnimatePresence>
+      {sheet && (
+        <PropertyQueueFilterSheet
+          key="queue-filters"
+          current={asTyped}
+          names={sheet.names}
+          onClose={() => setSheet(null)}
+          onApply={(next) => {
+            setSheet(null);
+            ask(next);
+          }}
+        />
+      )}
+    </AnimatePresence>
+  );
+  const clearButton = (
+    <button type="button" data-queue-clear-filters="" onClick={clearFilters} className="btn btn-quiet px-4 py-2 text-sm">
+      {FILTER_COPY.clear}
+    </button>
+  );
+  /** Draws the bar over `body`, dimmed while the server answers a question changed (the app's spinner in the list's place). */
+  const shell = (body: React.ReactNode) => (
+    <>
+      {/* A question changed IS a navigation: the site's progress bar says so, as a tapped link's does. */}
+      <HoldsProgress on={navigating} />
+      {bar}
+      <div aria-busy={navigating || undefined} className={`relative transition-opacity duration-(--duration-medium) ${navigating ? "pointer-events-none opacity-50" : ""}`}>
+        {navigating && (
+          <span aria-hidden="true" data-queue-reading="" className="absolute start-1/2 top-10 z-10 block size-7 -translate-x-1/2 animate-spin rounded-full border-[3px] border-accent/25 border-t-accent" />
+        )}
+        {body}
+      </div>
+      {sheetNode}
+    </>
+  );
+
+  if (refused) {
+    // A question the server would refuse (`kPropertyQueueFilterRefused`): said as such, with «مسح التصفية» beside the retry.
+    return shell(
+      <div className="mt-10" data-queue-refused>
+        <EmptyState
+          title={FILTER_COPY.filterRefused}
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              <button type="button" onClick={readAgain} className="btn btn-quiet px-4 py-2 text-sm">إعادة المحاولة</button>
+              {narrows(wanted) && clearButton}
+            </div>
+          }
+        />
+      </div>,
     );
   }
 
-  return (
+  if (rows.length === 0) {
+    return shell(
+      <>
+        {above}
+        {narrows(wanted) ? (
+          // A narrowed queue with nothing in it is not a queue with nothing waiting (the app's `search_off` state).
+          <div className="mt-10" data-queue-no-match>
+            <EmptyState
+              title={FILTER_COPY.noMatch}
+              icon={
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <circle cx="11" cy="11" r="7" />
+                  <path d="M20 20l-3.5-3.5" />
+                  <path d="M8.5 8.5l5 5M13.5 8.5l-5 5" />
+                </svg>
+              }
+              action={clearButton}
+            />
+          </div>
+        ) : (
+          /* The app's empty queue: its fact-check mark over the sentence (property_queue_api_page.dart's
+            PropertiesEmptyState, Icons.fact_check_outlined), on V's EmptyState plate. */
+          <div className="mt-10" data-queue-empty>
+            <EmptyState
+              title={COPY.empty}
+              icon={
+                <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                  <rect x="3" y="4" width="18" height="16" rx="2.5" />
+                  <path d="M7 9.5l1.5 1.5L11 8.5" />
+                  <path d="M13.5 10h3.5" />
+                  <path d="M7 15.5l1.5 1.5 2.5-2.5" />
+                  <path d="M13.5 16h3.5" />
+                </svg>
+              }
+            />
+          </div>
+        )}
+      </>,
+    );
+  }
+
+  return shell(
     <>
+      {countNote !== null && (
+        <p role="status" data-queue-count="" key={countNote} className="rise-in mb-4 rounded-2xl border border-accent/20 bg-accent-soft px-4 py-3 text-sm font-medium text-accent">
+          {countNote}
+        </p>
+      )}
       <ul className="flex flex-col gap-4">
         {withLeft(rows.map((p) => (
           // Each card rises in, one after another (the site's `rise-in`, capped so a long queue does not wait).
@@ -247,6 +440,6 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
           </li>
         )), left)}
       </ul>
-    </>
+    </>,
   );
 }

@@ -1,0 +1,219 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+// WHEN A READ FIRES on «قيد المراجعة» (the owner, 10 Nov 2026): the app asks the server once per submitted search, applied filter,
+// chosen order or «مسح التصفية» — never per keystroke, and never for a question with a problem, which is said instead. The site's
+// question is its address, so each of those is ONE navigation (`router.replace`) under G13's own names. The half is drawn as a
+// function with its state held by stand-ins for React's hooks (as moderationQueuesReadAgain.test.ts draws the seven halves), and
+// the bar's and the sheet's callbacks are pressed as a moderator presses them.
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const hooks = vi.hoisted(() => ({
+  states: [] as unknown[],
+  i: 0,
+  pending: false,
+  replaced: [] as { href: string; options: unknown }[],
+  refreshes: 0,
+  toasts: [] as { message: string; options: unknown }[],
+  places: null as unknown,
+}));
+vi.mock("react", async (original) => ({
+  ...(await original<object>()),
+  useState: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
+    return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
+  },
+  useTransition: () => [hooks.pending, (run: () => void) => run()],
+}));
+vi.mock("next/navigation", async (original) => ({
+  ...(await original<object>()),
+  useRouter: () => ({
+    push: () => {}, refresh: () => { hooks.refreshes++; },
+    replace: (href: string, options: unknown) => { hooks.replaced.push({ href, options }); },
+  }),
+}));
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown: () => {} }));
+vi.mock("@/components/ui/toastStore", () => ({
+  toast: (message: string, options: unknown) => { hooks.toasts.push({ message, options }); return 1; },
+}));
+vi.mock("@/lib/api/placeNames", async (original) => ({
+  ...(await original<object>()),
+  loadPlaceNames: async () => hooks.places,
+}));
+
+import { PropertyQueueApi } from "@/components/admin/PropertyQueueApi";
+import { PropertyQueueFilterBar } from "@/components/admin/PropertyQueueFilterBar";
+import { PropertyQueueFilterSheet } from "@/components/admin/PropertyQueueFilterSheet";
+import { apiMessage } from "@/lib/api/messages";
+import { placeNamesFrom } from "@/lib/api/placeNames";
+import { QUEUE_PROBLEM_COPY, queueFilter, type PropertyQueueFilter } from "@/lib/models/propertyQueueFilter";
+
+type El = { type: unknown; props: Record<string, unknown> };
+function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
+  if (Array.isArray(node)) { for (const n of node) all(n, pick, out); return out; }
+  if (!node || typeof node !== "object" || !("props" in node)) return out;
+  const el = node as El;
+  if (pick(el)) out.push(el);
+  all(el.props.children, pick, out);
+  return out;
+}
+
+type Props = Parameters<typeof PropertyQueueApi>[0];
+const draw = (props: Props = { initial: [] }) => {
+  hooks.i = 0;
+  return PropertyQueueApi(props);
+};
+/** A render that sets state while drawing is drawn again by React before anything shows; the stand-ins do not, so it is drawn twice. */
+const settle = (props: Props = { initial: [] }) => {
+  draw(props);
+  return draw(props);
+};
+const bar = (tree: unknown) => all(tree, (e) => e.type === PropertyQueueFilterBar)[0].props as {
+  filter: PropertyQueueFilter; text: string; opening: boolean;
+  onText: (t: string) => void; onSearch: (t: string) => void; onFilters: () => void; onSort: (s: never) => void; onClear: () => void;
+};
+const sheet = (tree: unknown) => all(tree, (e) => e.type === PropertyQueueFilterSheet)[0]?.props as
+  | { current: PropertyQueueFilter; onApply: (f: PropertyQueueFilter) => void; onClose: () => void }
+  | undefined;
+/** The address the last navigation went to, as the query G13 reads it. */
+const lastQuery = () => Object.fromEntries(new URLSearchParams(hooks.replaced.at(-1)!.href.split("?")[1] ?? ""));
+
+beforeEach(() => {
+  Object.assign(hooks, { states: [], i: 0, pending: false, replaced: [], refreshes: 0, toasts: [], places: null });
+});
+
+describe("one read per intent, as one navigation under G13's own names", () => {
+  it("TYPING asks nothing; SUBMITTING asks once, the search trimmed; the default order sends no sort", () => {
+    let tree = draw();
+    bar(tree).onText("فيلا");
+    tree = draw();
+    expect(bar(tree).text).toBe("فيلا");
+    expect(hooks.replaced).toEqual([]);
+    bar(tree).onSearch("  فيلا ");
+    expect(hooks.replaced).toHaveLength(1);
+    expect(hooks.replaced[0].href).toBe(`/admin/properties?q=${encodeURIComponent("فيلا")}`);
+    expect(lastQuery()).toEqual({ q: "فيلا" });
+    // The page stays where it is: a refinement is not a new page to scroll to the top of.
+    expect(hooks.replaced[0].options).toEqual({ scroll: false });
+  });
+
+  it("THE SORT carries the search as typed, even unsubmitted, and the oldest again sends no sort", () => {
+    let tree = draw();
+    bar(tree).onText("دوبلكس");
+    tree = draw();
+    bar(tree).onSort("newest" as never);
+    expect(lastQuery()).toEqual({ q: "دوبلكس", sort: "newest" });
+    tree = draw();
+    expect(bar(tree).filter.sort).toBe("newest");
+    bar(tree).onSort("oldest" as never);
+    expect(lastQuery()).toEqual({ q: "دوبلكس" });
+    bar(draw()).onSort("ownerAsc" as never);
+    expect(lastQuery()).toEqual({ q: "دوبلكس", sort: "ownerAsc" });
+    expect(hooks.replaced).toHaveLength(3);
+  });
+
+  it("A QUESTION WITH A PROBLEM is said and asks nothing: a search of marks only, in the app's words, as an alert", () => {
+    bar(draw()).onSearch("ـَ");
+    expect(hooks.replaced).toEqual([]);
+    expect(hooks.toasts).toEqual([{ message: QUEUE_PROBLEM_COPY.emptyQuery, options: { tone: "error" } }]);
+    expect(hooks.toasts[0].message).toBe("اكتب حرفاً أو رقماً للبحث");
+    // Nothing was asked, so the question is what it was.
+    expect(bar(draw()).filter).toEqual(queueFilter());
+  });
+
+  it("«×» in the box clears the text and asks at once, with every other narrowing kept", () => {
+    const asked = queueFilter({ q: "فيلا", licence: "lapsed" });
+    let tree = draw({ initial: [], filter: asked });
+    expect(bar(tree).text).toBe("فيلا");
+    bar(tree).onText("");
+    bar(tree).onSearch("");
+    expect(lastQuery()).toEqual({ licence: "lapsed" });
+    tree = draw({ initial: [], filter: asked });
+    expect(bar(tree).filter).toEqual(queueFilter({ licence: "lapsed" }));
+  });
+
+  it("«مسح التصفية» clears the search and every narrowing and keeps the order", () => {
+    const asked = queueFilter({ q: "فيلا", licence: "lapsed", priceMax: 9, sort: "priceAsc" });
+    bar(draw({ initial: [], filter: asked })).onClear();
+    expect(lastQuery()).toEqual({ sort: "priceAsc" });
+    expect(bar(draw({ initial: [], filter: asked })).text).toBe("");
+    bar(settle({ initial: [], filter: queueFilter({ q: "x" }) })).onClear();
+    expect(hooks.replaced.at(-1)!.href).toBe("/admin/properties");
+  });
+});
+
+describe("THE SHEET opens on the places catalogue, and applies once", () => {
+  const names = placeNamesFrom({
+    regions: [], cities: [{ id: 7, name: "الرياض", regionId: 1, isRegion: false }], districts: [{ id: 70, name: "النرجس", cityId: 7 }],
+  });
+
+  it("it does not open without the catalogue: the refusal is said in the API's words and nothing is asked", async () => {
+    hooks.places = { ok: false, error: { code: "network" } };
+    let tree = draw();
+    await bar(tree).onFilters();
+    tree = draw();
+    expect(sheet(tree)).toBeUndefined();
+    expect(hooks.toasts).toEqual([{ message: apiMessage({ code: "network" }), options: { tone: "error" } }]);
+    expect(hooks.replaced).toEqual([]);
+  });
+
+  it("it opens on the question as it stands, the search box's text with it; «تطبيق» closes it and asks once", async () => {
+    hooks.places = { ok: true, names };
+    let tree = draw({ initial: [], filter: queueFilter({ sort: "newest" }) });
+    bar(tree).onText("حي النرجس");
+    tree = draw({ initial: [], filter: queueFilter({ sort: "newest" }) });
+    await bar(tree).onFilters();
+    tree = draw({ initial: [], filter: queueFilter({ sort: "newest" }) });
+    const open = sheet(tree)!;
+    expect(open.current).toEqual(queueFilter({ q: "حي النرجس", sort: "newest" }));
+    expect(hooks.replaced).toEqual([]);
+    open.onApply(queueFilter({ q: "حي النرجس", sort: "newest", cityId: 7, districtId: 70, hasPhotos: true }));
+    expect(lastQuery()).toEqual({ q: "حي النرجس", sort: "newest", cityId: "7", districtId: "70", hasPhotos: "true" });
+    expect(hooks.replaced).toHaveLength(1);
+    expect(sheet(draw({ initial: [], filter: queueFilter() }))).toBeUndefined();
+  });
+
+  it("it is dismissed without asking, and applying a question with a problem (the empty search) is said and asks nothing", async () => {
+    hooks.places = { ok: true, names };
+    await bar(draw()).onFilters();
+    const open = sheet(draw())!;
+    open.onClose();
+    expect(sheet(draw())).toBeUndefined();
+    expect(hooks.replaced).toEqual([]);
+    await bar(draw()).onFilters();
+    sheet(draw())!.onApply(queueFilter({ q: "ـ", hasPhotos: true }));
+    expect(hooks.replaced).toEqual([]);
+    expect(hooks.toasts.map((t) => t.message)).toEqual([QUEUE_PROBLEM_COPY.emptyQuery]);
+  });
+});
+
+describe("while the server answers, and when it has", () => {
+  it("the list dims, the progress runs, and nothing is decided on the list it is about to replace; a quiet re-read dims nothing", () => {
+    bar(draw()).onSearch("فيلا");
+    hooks.pending = true;
+    const dimmed = JSON.stringify(draw());
+    expect(dimmed).toContain("opacity-50");
+    expect(dimmed).toContain('"on":true');
+    // The same transition is a quiet re-read (a decision's, or the page shown again): no question was asked, so nothing dims.
+    Object.assign(hooks, { states: [], pending: true });
+    expect(JSON.stringify(draw())).not.toContain("opacity-50");
+    // Answered: the dimming ends with the transition.
+    hooks.pending = false;
+    expect(JSON.stringify(draw())).not.toContain("opacity-50");
+  });
+
+  it("an answer to another question than the last one put (Back, a link) is what the bar shows", () => {
+    bar(draw()).onSearch("فيلا");
+    // The address went somewhere else meanwhile: the server's answer is for it.
+    const tree = settle({ initial: [], filter: queueFilter({ licence: "valid" }) });
+    expect(bar(tree).filter).toEqual(queueFilter({ licence: "valid" }));
+    expect(bar(tree).text).toBe("");
+    // The answer to the question that was put leaves what the moderator has typed since alone.
+    Object.assign(hooks, { states: [], replaced: [] });
+    bar(draw()).onSearch("فيلا");
+    bar(draw()).onText("فيلا مع");
+    const answered = settle({ initial: [], filter: queueFilter({ q: "فيلا" }) });
+    expect(bar(answered).text).toBe("فيلا مع");
+  });
+});

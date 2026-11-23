@@ -403,3 +403,61 @@ export function queueCountNote(a: { shown: number; total: number | null; capped:
 /** Whether there are rows behind the ones shown (`PropertyQueuePage.moreThanShown`): the server counted more, or (with no count) the page came back full. */
 export const moreThanShown = (a: { shown: number; total: number | null; capped: boolean }): boolean =>
   a.total === null ? a.shown >= QUEUE_PAGE_SIZE : a.capped || a.total > a.shown;
+
+// ------------------------------------------------------------------------------------------------ the sheet's draft
+
+/**
+ * What the filter sheet holds while it is open (`_FilterSheetState`): the choices as they are, the number fields as
+ * typed. Nothing reaches the queue until «تطبيق», and closed any other way the sheet changes nothing.
+ */
+export interface QueueDraft {
+  propertyType: string | null;
+  offerType: string | null;
+  advertiserRole: string | null;
+  regionId: number | null;
+  cityId: number | null;
+  districtId: number | null;
+  licence: PropertyQueueLicence | null;
+  hasDisputes: boolean | null;
+  hasPhotos: boolean | null;
+  priceMin: string;
+  priceMax: string;
+  areaMin: string;
+  areaMax: string;
+  waitOver: string;
+  waitUnder: string;
+}
+
+const typed = (n: number | null): string => (n === null ? "" : String(n));
+
+/** The draft a sheet opens on (`_take`): the filter's narrowings, its numbers as text. */
+export const draftOf = (f: PropertyQueueFilter): QueueDraft => ({
+  propertyType: f.propertyType, offerType: f.offerType, advertiserRole: f.advertiserRole,
+  regionId: f.regionId, cityId: f.cityId, districtId: f.districtId,
+  licence: f.licence, hasDisputes: f.hasDisputes, hasPhotos: f.hasPhotos,
+  priceMin: typed(f.priceMin), priceMax: typed(f.priceMax), areaMin: typed(f.areaMin), areaMax: typed(f.areaMax),
+  waitOver: typed(f.waitingOverDays), waitUnder: typed(f.waitingUnderDays),
+});
+
+/**
+ * «تطبيق» (`_apply`): the draft as a filter on `current`'s search and order, or what is wrong with it, said in the sheet,
+ * which stays open. A number that is not one says so first; then the first problem — but a search that folds to nothing
+ * is not the sheet's to refuse (it lives outside it): that is the page's to say, and it asks nothing.
+ */
+export function applyDraft(current: PropertyQueueFilter, d: QueueDraft): { ok: true; filter: PropertyQueueFilter } | { ok: false; message: string } {
+  const numbers = [
+    queueNumber(d.priceMin), queueNumber(d.priceMax), queueNumber(d.areaMin), queueNumber(d.areaMax),
+    queueNumber(d.waitOver, true), queueNumber(d.waitUnder, true),
+  ];
+  if (numbers.some((n) => n === "bad")) return { ok: false, message: QUEUE_FILTER_COPY.numberInvalid };
+  const [priceMin, priceMax, areaMin, areaMax, waitingOverDays, waitingUnderDays] = numbers as (number | null)[];
+  const filter = narrowedAs(current, queueFilter({
+    propertyType: d.propertyType, offerType: d.offerType, advertiserRole: d.advertiserRole,
+    regionId: d.regionId, cityId: d.cityId, districtId: d.districtId,
+    licence: d.licence, hasDisputes: d.hasDisputes, hasPhotos: d.hasPhotos,
+    priceMin, priceMax, areaMin, areaMax, waitingOverDays, waitingUnderDays,
+  }));
+  const problem = filterProblem(filter);
+  if (problem !== null && problem !== "emptyQuery") return { ok: false, message: QUEUE_PROBLEM_COPY[problem] };
+  return { ok: true, filter };
+}
