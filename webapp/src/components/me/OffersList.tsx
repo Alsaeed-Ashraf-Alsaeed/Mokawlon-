@@ -42,6 +42,7 @@ import { useRouter } from "next/navigation";
 import { AnimatePresence, MotionConfig, motion } from "motion/react";
 import { loadOffersEngine } from "@/components/offers/offersChoice";
 import { StartChatApi } from "@/components/chat/StartChatApi";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
 import { NegotiationThread } from "@/components/offers/NegotiationThread";
@@ -170,11 +171,13 @@ export function OffersList({
 
   // «قبول»: asked first, as the app's `_approve` asks — one hire per project; while the customer's own price waits on the
   // contractor, whether to hire at the contractor's price (0489, the plan's C7); then the hire itself, the figure named.
-  function accept(chosen: ProjectOffer) {
+  async function accept(chosen: ProjectOffer) {
     if (hired) {
       setError(OFFER_CARD.alreadyHired);
       return;
     }
+    // A hire opens the project's chat with the contractor: Nafath first (requireNafath; 0498), before any question about it.
+    if (!(await requireNafath())) return;
     // Pages not drawn may hold live offers too, and the hire turns every one of them down: with pages left the sentence is
     // said, as the app's `!_wholeList ||` says it (D11-PAGE).
     const rivals = !wholeList || offers.some((o) => offerKey(o) !== offerKey(chosen) && offerLive(o));
