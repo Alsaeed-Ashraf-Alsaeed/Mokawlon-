@@ -28,12 +28,17 @@ import { SAVED_LOCATION as WORDS, mapOpensAt, opensTheMap, savedLocationTitle } 
 import { Sheet } from "@/components/ui/Sheet";
 
 let drawable: boolean | null = null;
-/** Whether this browser can draw a Mapbox GL map at all: a WebGL context. Asked once. */
+/**
+ * Whether this browser can draw a Mapbox GL map at all: a WebGL context, for real. Asked once, ONLY on a press (a page of
+ * pinned adverts must not create a GPU context after hydration for the sake of a chip), and the probe's context is let go.
+ */
 function canDrawMaps(): boolean {
   if (drawable === null) {
     try {
       const probe = document.createElement("canvas");
-      drawable = Boolean(probe.getContext("webgl2") || probe.getContext("webgl"));
+      const gl = probe.getContext("webgl2") || probe.getContext("webgl");
+      drawable = Boolean(gl);
+      gl?.getExtension("WEBGL_lose_context")?.loseContext();
     } catch {
       drawable = false;
     }
@@ -41,8 +46,13 @@ function canDrawMaps(): boolean {
   return drawable;
 }
 const noSubscription = () => () => {};
-/** True on the server and until the browser says otherwise: the chip is part of the first paint, and goes if the device cannot draw. */
-const useCanDrawMaps = (): boolean => useSyncExternalStore(noSubscription, canDrawMaps, () => true);
+/**
+ * Whether the chip is drawn: the browser has WebGL at all, with no context made. Optimistic until a press finds out, as the
+ * app's is (`MapsConfig._gpuOk = true` until `detectGraphics`): the chip is part of the first paint, and goes if a press
+ * finds the device cannot draw.
+ */
+const mayDrawMaps = (): boolean => typeof WebGLRenderingContext !== "undefined";
+const useMayDrawMaps = (): boolean => useSyncExternalStore(noSubscription, mayDrawMaps, () => true);
 
 export function SavedLocationMap({
   lat,
@@ -69,15 +79,21 @@ export function SavedLocationMap({
   className?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const live = useCanDrawMaps();
+  // The device cannot draw the map (a press found no WebGL, or the map failed to draw): the picture is the maps link, with
+  // no chip, as the app's phone that cannot render maps (`canRenderMaps` false) opens the maps app.
+  const [cannotDraw, setCannotDraw] = useState(false);
+  const live = useMayDrawMaps() && !cannotDraw;
   if (!mapsConfigured() || !insideKingdom(lat, lng)) return null;
   const la = lat as number;
   const lo = lng as number;
   const heading = savedLocationTitle(subject, title);
 
   function press(e: MouseEvent<HTMLElement>) {
-    // A new tab, a window, a download: the browser's own, to the link. A press where the map cannot be drawn is the link's too.
-    if (!opensTheMap(e, canDrawMaps())) return;
+    // The one place WebGL is probed. A new tab, a window, a download: the browser's own, to the link. A press where the map
+    // cannot be drawn is the link's too, and takes the chip off.
+    const can = canDrawMaps();
+    if (!can) setCannotDraw(true);
+    if (!opensTheMap(e, can)) return;
     e.preventDefault();
     setOpen(true);
   }
@@ -145,7 +161,18 @@ export function SavedLocationMap({
           ) : undefined
         }
       >
-        <ReadOnlyPinMap lat={la} lng={lo} zoom={mapOpensAt(zoom)} />
+        <ReadOnlyPinMap
+          lat={la}
+          lng={lo}
+          zoom={mapOpensAt(zoom)}
+          onFailed={() => {
+            // Nothing in the app says «failed» for a map: it is drawn or the device is one that cannot. So the sheet closes and the
+            // picture is the maps link, as it is there.
+            drawable = false;
+            setCannotDraw(true);
+            setOpen(false);
+          }}
+        />
       </Sheet>
     </>
   );
@@ -156,9 +183,14 @@ export function SavedLocationMap({
  * `readOnly`: no rotation, no tilt, no hint to place a pin). Built here, on the client, when the sheet has opened and not
  * before; the module's one way to Mapbox GL is `loadMapboxGL`, a dynamic import.
  */
-function ReadOnlyPinMap({ lat, lng, zoom }: { lat: number; lng: number; zoom: number }) {
+function ReadOnlyPinMap({ lat, lng, zoom, onFailed }: { lat: number; lng: number; zoom: number; onFailed: () => void }) {
   const frame = useRef<HTMLDivElement>(null);
-  const [state, setState] = useState<"loading" | "ready" | "failed">("loading");
+  const [ready, setReady] = useState(false);
+  // The latest `onFailed`, so the effect (which builds the map once per pin) never restarts for a new closure.
+  const failed = useRef(onFailed);
+  useEffect(() => {
+    failed.current = onFailed;
+  });
 
   useEffect(() => {
     let map: GLMap | null = null;
@@ -182,7 +214,7 @@ function ReadOnlyPinMap({ lat, lng, zoom }: { lat: number; lng: number; zoom: nu
             logoPosition: BOARD_CORNERS.logo,
           });
         } catch {
-          setState("failed");
+          failed.current();
           return;
         }
         map.touchZoomRotate.disableRotation();
@@ -190,7 +222,7 @@ function ReadOnlyPinMap({ lat, lng, zoom }: { lat: number; lng: number; zoom: nu
         map.addControl(new gl.AttributionControl({ compact: true }), BOARD_CORNERS.credit);
         new gl.Marker({ color: "#306543" }).setLngLat([lng, lat]).addTo(map);
         map.once("load", () => {
-          if (!cancelled) setState("ready");
+          if (!cancelled) setReady(true);
         });
         // The sheet slides in while the map is made: its box is not its final one until it has stopped.
         if (typeof ResizeObserver !== "undefined") {
@@ -200,7 +232,7 @@ function ReadOnlyPinMap({ lat, lng, zoom }: { lat: number; lng: number; zoom: nu
         }
       })
       .catch(() => {
-        if (!cancelled) setState("failed");
+        if (!cancelled) failed.current();
       });
     return () => {
       cancelled = true;
@@ -210,13 +242,11 @@ function ReadOnlyPinMap({ lat, lng, zoom }: { lat: number; lng: number; zoom: nu
   }, [lat, lng, zoom]);
 
   return (
-    <div className="relative h-[min(60dvh,32rem)] overflow-hidden rounded-2xl bg-[#E8EFE9]">
+    // No words while it loads: the app's native map draws its own background and says nothing (pin_map.dart), so the box is
+    // the map's own colour until the tiles are in.
+    <div className="relative h-[min(60dvh,32rem)] overflow-hidden rounded-2xl bg-[#E8EFE9]" aria-busy={!ready}>
       <div ref={frame} className="absolute inset-0" />
-      {state !== "ready" && (
-        <div className="absolute inset-0 grid place-items-center bg-[#E8EFE9] px-6 text-center text-sm text-ink-muted">
-          {state === "failed" ? WORDS.failed : "جارٍ تحميل الخريطة…"}
-        </div>
-      )}
+      {!ready && <div aria-hidden="true" className="absolute inset-0 bg-[#E8EFE9]" />}
     </div>
   );
 }

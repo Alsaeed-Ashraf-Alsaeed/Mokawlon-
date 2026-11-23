@@ -150,7 +150,7 @@ describe("LIGHT ON FIRST PAINT: Mapbox GL is fetched when the reader opens the m
     expect(reads).toBeGreaterThan(0);
     expect(ours.indexOf("loadMapboxGL()")).toBeGreaterThan(reads);
     // And the map is a child of the sheet, which mounts its children only while open.
-    expect(ours).toMatch(/<Sheet[\s\S]*?<ReadOnlyPinMap [^>]*\/>\s*<\/Sheet>/);
+    expect(ours).toMatch(/<Sheet[\s\S]*?<ReadOnlyPinMap\s[\s\S]*?\/>\s*<\/Sheet>/);
     expect(ours.match(/<ReadOnlyPinMap/g)).toHaveLength(1);
   });
 

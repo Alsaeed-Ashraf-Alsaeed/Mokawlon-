@@ -14,7 +14,9 @@ export const SAVED_LOCATION = {
   external: "افتح في الخرائط",
   /** A «مطلوب» advert's pin, which says where the author is LOOKING, not a plot. */
   wanted: "الموقع المطلوب",
-  /** The maps app would not open (the app's `failureMessage`), and here the map would not draw. */
+  /** The maps app would not open (the app's `failureMessage`). A link opened in the browser cannot say it failed, and a map that
+   *  will not draw has no words in the app (the device is one that cannot draw, and the picture is the maps link), so nothing
+   *  on the page draws this; it is kept so the word stays the app's. */
   failed: "تعذر فتح الخرائط على هذا الجهاز",
   /** What the pin marks, by default; the project's is «المشروع». */
   subject: "العقار",
