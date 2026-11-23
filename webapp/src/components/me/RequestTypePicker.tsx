@@ -3,9 +3,9 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useId, type ReactNode } from "react";
+import { useId, type CSSProperties, type ReactNode } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
-import { EASE, FAST, MEDIUM, SPRING, seconds, staggerDelay } from "@/lib/motion";
+import { EASE, FAST, SPRING, seconds } from "@/lib/motion";
 import {
   PROJECT_FAMILIES,
   PROJECT_FAMILY_HINT,
@@ -20,8 +20,9 @@ import { TYPE_STEP } from "@/lib/models/requestTypeStep";
  * line under it. Drawn by RequestForm; the words are TYPE_STEP's and the catalogue's.
  *
  * The look is the site's own (BRIEF «A fantastic 2026 website»): the tiles' green fill slides from the tile left to the
- * tile picked (a shared layout, spring), a card's dot grows in, the cards of a family come in staggered — transform and
- * opacity only, and none of it when the visitor asks for reduced motion.
+ * tile picked (a shared layout, spring), a card's dot grows in, the cards of a family come in staggered (V's `.rise-in`,
+ * CSS: drawn before the page's script arrives, so a slow network never hides them) — transform and opacity only, and
+ * none of the travel when the visitor asks for reduced motion.
  */
 
 /** A question's label and, under it, its hint (the app's `_label(text, hint)`). */
@@ -47,6 +48,8 @@ export function TypeSearch({
   disabled: boolean;
   className?: string;
 }) {
+  const reduced = useReducedMotion();
+  const away = reduced ? { opacity: 0 } : { opacity: 0, scale: 0.6 };
   return (
     <div className={`relative ${className}`}>
       <svg
@@ -82,9 +85,9 @@ export function TypeSearch({
             aria-label="مسح البحث"
             disabled={disabled}
             onClick={() => onChange("")}
-            initial={{ opacity: 0, scale: 0.6 }}
+            initial={away}
             animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.6 }}
+            exit={away}
             transition={{ duration: seconds(FAST), ease: EASE.enter }}
             className="absolute end-1 top-1/2 grid size-11 -translate-y-1/2 place-items-center rounded-full text-ink-faint transition-colors duration-fast hover:bg-tint hover:text-accent"
           >
@@ -186,18 +189,11 @@ export function ChoiceCards({
   /** Two to a row from `sm` up (the services); one, for a short list (the scopes). */
   columns?: boolean;
 }) {
-  const reduced = useReducedMotion();
   if (items.length === 0 && empty) {
     return (
-      <motion.p
-        key={`empty-${listKey}`}
-        initial={reduced ? false : { opacity: 0, y: 4 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ duration: seconds(FAST), ease: EASE.enter }}
-        className="py-2 text-sm leading-relaxed text-ink-faint"
-      >
+      <p key={`empty-${listKey}`} className="rise-in py-2 text-sm leading-relaxed text-ink-faint">
         {empty}
-      </motion.p>
+      </p>
     );
   }
   return (
@@ -205,13 +201,7 @@ export function ChoiceCards({
       {items.map((item, i) => {
         const on = item.key === picked;
         return (
-          <motion.li
-            key={item.key}
-            className="flex"
-            initial={reduced ? false : { opacity: 0, y: 8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: seconds(MEDIUM), ease: EASE.enter, delay: reduced ? 0 : seconds(staggerDelay(i)) }}
-          >
+          <li key={item.key} className="rise-in flex" style={{ "--i": i } as CSSProperties}>
             <button
               type="button"
               role="radio"
@@ -220,7 +210,7 @@ export function ChoiceCards({
               data-choice={item.key}
               onClick={() => onPick(item.key)}
               className={`flex min-h-11 w-full items-start gap-3 rounded-2xl border px-4 py-3 text-start transition-[border-color,background-color,transform,box-shadow] duration-fast active:scale-[0.99] ${
-                on ? "border-accent bg-tint shadow-soft" : "border-line bg-surface hover:border-accent/50 hover:shadow-soft"
+                on ? "border-accent bg-accent-soft shadow-soft" : "border-line bg-surface hover:border-accent/50 hover:shadow-soft"
               }`}
             >
               <span
@@ -242,7 +232,7 @@ export function ChoiceCards({
                 </span>
               </span>
             </button>
-          </motion.li>
+          </li>
         );
       })}
     </ul>

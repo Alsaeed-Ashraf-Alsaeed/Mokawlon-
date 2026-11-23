@@ -934,20 +934,11 @@ function SectionHint({ section }: { section: SpecSection }) {
   return <p className="mt-2 text-sm leading-relaxed text-ink-faint">{section.hint}</p>;
 }
 
-/** A follow-up question (`whenTrue`) comes in under the one it follows as that is answered «نعم»: faded and lifted in,
- *  transform and opacity only, at once when the visitor asks for reduced motion. Any other question is drawn as is. */
+/** A follow-up question (`whenTrue`) comes in under the one it follows as that is answered «نعم»: faded and lifted in
+ *  (V's `.rise-in`, CSS, so an edit's drawn follow-up shows before the script arrives), without the travel under
+ *  reduced motion. Any other question is drawn as is. */
 function FollowUp({ on, children }: { on: boolean; children: React.ReactNode }) {
-  const reduced = useReducedMotion();
-  if (!on) return <>{children}</>;
-  return (
-    <motion.div
-      initial={reduced ? false : { opacity: 0, y: -8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: seconds(MEDIUM), ease: EASE.enter }}
-    >
-      {children}
-    </motion.div>
-  );
+  return on ? <div className="rise-in">{children}</div> : <>{children}</>;
 }
 
 /**
