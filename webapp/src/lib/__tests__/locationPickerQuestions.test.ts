@@ -163,6 +163,17 @@ describe("the place-changed question asks only of the pin that stood BEFORE the 
     expect(asked(render({ ...base, ...DAMMAM, city: "جدة", district: "" }))).toBeNull();
   });
 
+  it("a pin that moved in ONE coordinate only (the same latitude, or the same longitude) in the same update as the place is not asked about either", async () => {
+    for (const moved of [{ lat: RIYADH.lat, lng: 50.0888 }, { lat: 26.4207, lng: RIYADH.lng }]) {
+      h.reset();
+      const base = { onChange: () => {}, onClear: () => {} };
+      render({ ...base, ...RIYADH, city: "الرياض", district: "" });
+      render({ ...base, ...moved, city: "جدة", district: "" });
+      await tick();
+      expect(asked(render({ ...base, ...moved, city: "جدة", district: "" })), JSON.stringify(moved)).toBeNull();
+    }
+  });
+
   it("after a restore the pin STANDS: the next change of place under it is asked about (the pin it saw is recorded)", async () => {
     h.reset();
     const base = { onChange: () => {}, onClear: () => {} };
