@@ -109,7 +109,7 @@ void main() {
       expect(find.byType(AlertDialog), findsNothing);
     });
 
-    testWidgets('a REGION picked as the city, or a town the app has no centre of its own for: never asked (the review of e8029e847: 27 of 138 places were)', (WidgetTester tester) async {
+    testWidgets('a place IN the picked province, or a town the app has no centre of its own for: never asked (the review of e8029e847: 27 of 138 places were)', (WidgetTester tester) async {
       for (final List<Object> c in <List<Object>>[
         <Object>['المنطقة الشرقية', 28.434, 45.97], // حفر الباطن, 464 km from the province's centre
         <Object>['المدينة المنورة', 24.0895, 38.0637], // ينبع, 163 km from the region's
@@ -119,6 +119,20 @@ void main() {
         await _pump(tester, v);
         expect(await _tapNoQuestion(tester, c[1] as double, c[2] as double, reason: '${c[0]} was asked about'), isTrue, reason: '${c[0]}');
         expect(v.hasPin, isTrue);
+      }
+    });
+
+    testWidgets('الرياض (a region AND a city) is still checked: a pin in جدة or الدمام is asked about, on the project form too (review round 2)', (WidgetTester tester) async {
+      for (final List<double> at in <List<double>>[<double>[21.4858, 39.1925], <double>[26.4207, 50.0888]]) {
+        final PropertyLocation v = PropertyLocation(city: 'الرياض');
+        await _pump(tester, v); // the project form's shape: no place field
+        final Future<bool> asked = _tap(tester)(at[0], at[1]);
+        await tester.pumpAndSettle();
+        expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget, reason: '$at');
+        await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+        await tester.pumpAndSettle();
+        expect(await asked, isFalse);
+        expect(v.hasPin, isFalse);
       }
     });
 
@@ -368,6 +382,38 @@ void main() {
       });
       expect(v.hasPin, isFalse);
       expect(v.district, '');
+    });
+
+    testWidgets('«الروضة، المجمعه» is NOT Riyadh\'s الروضة: with الرياض picked, the district is not filled from it (review round 2)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await search(tester, v, <Map<String, dynamic>>[result('الروضة', 45.8673, 25.7284, city: 'المجمعه')], showPlaceField: true, then: () async {
+        await tester.tap(find.textContaining('المجمعه').last);
+        await tester.pumpAndSettle();
+      });
+      expect(v.district, '', reason: 'a district of Riyadh was stored for a place 160 km away');
+      expect(v.city, 'الرياض');
+    });
+
+    testWidgets('but «الملقا، الدرعيه» (the geocoder\'s word for a district of Riyadh) still fills الملقا: it lies within the city\'s reach', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await search(tester, v, <Map<String, dynamic>>[result('الملقا', 46.5975, 24.7990, city: 'الدرعيه')], showPlaceField: true, then: () async {
+        await tester.tap(find.textContaining('الملقا').last);
+        await tester.pumpAndSettle();
+      });
+      expect(v.district, 'الملقا');
+      expect(v.lat, 24.7990);
+    });
+
+    testWidgets('with a district CHOSEN the place is the city: a result 160 km away is asked about (it was before the region fix)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'الروضة');
+      await search(tester, v, <Map<String, dynamic>>[result('الروضة', 45.8673, 25.7284, city: 'المجمعه')], showPlaceField: true, then: () async {
+        await tester.tap(find.textContaining('المجمعه').last);
+        await tester.pumpAndSettle();
+        expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget);
+        await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+        await tester.pumpAndSettle();
+      });
+      expect(v.hasPin, isFalse);
     });
 
     testWidgets('THE PROJECT FORM (no district field) stores no district from a result and is not policed by one (review of e8029e847)', (WidgetTester tester) async {

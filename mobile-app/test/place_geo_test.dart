@@ -174,14 +174,51 @@ void main() {
       }
     });
 
-    test('A REGION PICKED AS THE CITY is never asked about: no radius fits ينبع (163 km from المدينة المنورة\'s centre) and حفر الباطن (464 km from the Eastern Province\'s)', () {
+    test('A REGION-NAMED PLACE with no district is read as the PROVINCE: every place of the province is in it (ينبع is 163 km from المدينة المنورة\'s centre, حفر الباطن 464 km from the Eastern Province\'s)', () {
       expect(PlaceGeo.verdict(city: 'المدينة المنورة', district: '', lat: 24.0895, lng: 38.0637), PinVerdict.fits);
       expect(PlaceGeo.verdict(city: 'المنطقة الشرقية', district: '', lat: 28.434, lng: 45.97), PinVerdict.fits);
-      for (final String region in AllCities.regions.keys) {
-        expect(PlaceGeo.verdict(city: region, district: '', lat: 17.0, lng: 43.0), PinVerdict.fits, reason: region);
+      expect(PlaceGeo.verdict(city: 'المنطقة الشرقية', district: '', lat: 28.416, lng: 48.491), PinVerdict.fits, reason: 'الخفجي');
+      expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 25.7284, lng: 45.8673), PinVerdict.fits, reason: 'المجمعة is in the Riyadh province');
+      // THE SWEEP: every place the app has a centre for, under its own province: never asked about.
+      for (final MapEntry<String, PlaceCentre> e in PlaceCentres.byPlace.entries) {
+        final String province = AllCities.regionOf(e.key);
+        if (province.isEmpty) continue;
+        expect(PlaceGeo.verdict(city: province, district: '', lat: e.value.lat, lng: e.value.lng), PinVerdict.fits,
+            reason: '${e.key} under $province');
       }
-      // A district of a region-named city whose spot IS known is still judged: that is a district's question.
-      expect(PlaceGeo.verdict(city: 'الرياض', district: 'الملقا', lat: 21.49, lng: 39.19, districtSpot: malqa), PinVerdict.farFromDistrict);
+    });
+
+    test('A PIN IN ANOTHER PROVINCE IS ASKED ABOUT, for الرياض, مكـة المكرمة and المدينة المنورة as for the rest (review round 2: they had lost the check)', () {
+      // جدة (Makkah province) under الرياض; الدمام (Eastern) under الرياض; الرياض under مكـة المكرمة.
+      expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 21.4858, lng: 39.1925), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 26.4207, lng: 50.0888), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'مكـة المكرمة', district: '', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'المدينة المنورة', district: '', lat: 21.4858, lng: 39.1925), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'المنطقة الشرقية', district: '', lat: 24.7136, lng: 46.6753), PinVerdict.farFromCity);
+      expect(PlaceGeo.inAnotherProvince('الرياض', 21.4858, 39.1925), isTrue);
+      expect(PlaceGeo.inAnotherProvince('مكـة المكرمة', 21.4858, 39.1925), isFalse);
+    });
+
+    test('A pin near a border is given the benefit (the app has centres, not borders): عنيزة\'s outskirts under الرياض are asked about only when clearly Qassim\'s', () {
+      // 40 km from the Qassim seat but 40 km from الزلفي too (Riyadh province): not clearly either.
+      expect(PlaceGeo.verdict(city: 'الرياض', district: '', lat: 26.30, lng: 44.40), PinVerdict.fits);
+    });
+
+    test('A REGION-NAMED PLACE WITH A DISTRICT is the CITY (a province has no حي): a pin 160 km away in المجمعة is not in Riyadh\'s الروضة', () {
+      expect(PlaceGeo.verdict(city: 'الرياض', district: 'الروضة', lat: 25.7284, lng: 45.8673), PinVerdict.farFromCity);
+      expect(PlaceGeo.verdict(city: 'الرياض', district: 'الروضة', lat: 24.74, lng: 46.77), PinVerdict.fits);
+      // The seat of the Eastern Province is 60 km round, not 250.
+      expect(PlaceGeo.verdict(city: 'المنطقة الشرقية', district: 'س', lat: 25.36, lng: 49.59), PinVerdict.farFromCity);
+    });
+
+    test('a result belongs to the picked city when the geocoder says so OR it lies within the city\'s reach', () {
+      // الملقا, which Mapbox files under «الدرعيه» though it is 22 km from Riyadh's middle.
+      expect(PlaceGeo.belongsTo('الرياض', 'الدرعيه', 24.7990, 46.5975), isTrue);
+      // «الروضة، المجمعه»: 160 km away and in another city.
+      expect(PlaceGeo.belongsTo('الرياض', 'المجمعه', 25.7284, 45.8673), isFalse);
+      expect(PlaceGeo.belongsTo('الرياض', 'الرياض', 25.7284, 45.8673), isTrue, reason: 'the geocoder\'s own word');
+      expect(PlaceGeo.belongsTo('', 'الرياض', 24.7, 46.6), isFalse);
+      expect(PlaceGeo.belongsTo('بلدة لا وجود لها', 'مدينة أخرى', 24.7, 46.6), isFalse);
     });
 
     test('nothing to compare with is never a question', () {

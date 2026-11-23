@@ -266,7 +266,10 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       _suggestions = <_PlaceSuggestion>[];
       _search.text = suggestion.description;
       if (fillsCity && city.isNotEmpty) v.city = city;
-      if (widget.showPlaceField && v.district.trim().isEmpty) {
+      // A district only of the city the result is IN: «الروضة، المجمعه» is not Riyadh's الروضة (review of e8029e847).
+      if (widget.showPlaceField &&
+          v.district.trim().isEmpty &&
+          PlaceGeo.belongsTo(v.city, suggestion.city, suggestion.lat, suggestion.lng)) {
         v.district = PlaceSearch.districtIn(v.city, suggestion.districts);
       }
       v.lat = suggestion.lat;

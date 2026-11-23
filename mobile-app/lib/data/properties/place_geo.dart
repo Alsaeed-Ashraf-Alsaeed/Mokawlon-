@@ -19,7 +19,8 @@ enum PinVerdict {
   /// Farther from the picked district's centre than a district reaches.
   farFromDistrict,
 
-  /// Farther from the picked city than a city reaches (no district spot to compare with).
+  /// Farther from the picked city than a city reaches (no district spot to compare with); or, for a province picked as
+  /// the place, in another province.
   farFromCity,
 }
 
@@ -177,11 +178,53 @@ class PlaceGeo {
     return folded.startsWith('حي ') ? folded.substring(3).trim() : folded;
   }
 
+  /// How much nearer a pin must be to ANOTHER province's places than to the picked province's for it to be in another
+  /// province: the app has the places' centres, not the borders, so a pin near a border is given the benefit.
+  static const double provinceMarginKm = 50;
+
+  /// How far from a region-named city's centre a pin may be and still be taken as in that CITY (its seat), when the
+  /// author has said it is the city by picking a district of it.
+  static const double seatRadiusKm = 60;
+
+  static Map<String, String>? _provinceOf;
+
+  /// The province each place with a centre belongs to (computed once; [AllCities.regionOf] reads the vocabulary).
+  static Map<String, String> get _provinces => _provinceOf ??= <String, String>{
+        for (final String key in PlaceCentres.byPlace.keys) key: AllCities.regionOf(key),
+      };
+
+  /// Whether a pin is in a province OTHER than [province]: some place of another province is nearer to it than every
+  /// place of this one by more than [provinceMarginKm]. ينبع is under المدينة المنورة and حفر الباطن under المنطقة
+  /// الشرقية because each is a place of its own province; جدة is not under الرياض.
+  static bool inAnotherProvince(String province, double lat, double lng) {
+    double own = double.infinity, other = double.infinity;
+    for (final MapEntry<String, PlaceCentre> e in PlaceCentres.byPlace.entries) {
+      final String of = _provinces[e.key] ?? '';
+      if (of.isEmpty) continue;
+      final double d = distanceKm(e.value.lat, e.value.lng, lat, lng);
+      if (of == province) {
+        if (d < own) own = d;
+      } else if (d < other) {
+        other = d;
+      }
+    }
+    return own - other > provinceMarginKm;
+  }
+
   /// Whether a pin at [lat],[lng] sits with the place picked above it. Nothing to compare with is `fits`: the author
-  /// is never questioned over what the app cannot check. That is: no city; a town the app has no centre OF ITS OWN
-  /// for ([ownCentre]); and a REGION picked as the city (the 13 regions are a city, and a region is hundreds of
-  /// kilometres across: ينبع is 163 km from المدينة المنورة's centre, حفر الباطن 464 km from the Eastern Province's, so
-  /// no radius is right for them). A district whose own spot is known is still judged, region or not.
+  /// is never questioned over what the app cannot check. That is: no city; and a town the app has no centre OF ITS
+  /// OWN for ([ownCentre]), whose region's capital is not where it is.
+  ///
+  /// Each place is judged as what it is:
+  ///
+  ///  * a DISTRICT whose spot is known: against the district ([districtRadiusKm]);
+  ///  * a city: against its centre ([cityRadiusKm]);
+  ///  * one of the 13 REGION-named places (الرياض, مكـة المكرمة, المدينة المنورة, المنطقة الشرقية…), which are one string
+  ///    for the province and its seat (see `place_picker.dart`: «الرياض (المدينة)», and a province can be chosen whole).
+  ///    With a district chosen it is the CITY (a province has no حي), judged as a city of [seatRadiusKm]. Without one it
+  ///    is read the wider way, as the province: the pin is questioned only when it is in ANOTHER province
+  ///    ([inAnotherProvince]), so ينبع under المدينة المنورة (163 km from its centre) and حفر الباطن under المنطقة
+  ///    الشرقية (464 km) are taken, and جدة under الرياض is asked about.
   static PinVerdict verdict({
     required String city,
     required String district,
@@ -189,16 +232,35 @@ class PlaceGeo {
     required double lng,
     PlaceCentre? districtSpot,
   }) {
-    if (district.trim().isNotEmpty && districtSpot != null) {
+    final bool hasDistrict = district.trim().isNotEmpty;
+    if (hasDistrict && districtSpot != null) {
       return distanceKm(districtSpot.lat, districtSpot.lng, lat, lng) > districtRadiusKm
           ? PinVerdict.farFromDistrict
           : PinVerdict.fits;
     }
     final PlaceCentre? cityCentre = ownCentre(city);
-    if (cityCentre == null || AllCities.isRegion(city.trim())) return PinVerdict.fits;
-    return distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > cityRadiusKm(cityCentre)
-        ? PinVerdict.farFromCity
-        : PinVerdict.fits;
+    if (cityCentre == null) return PinVerdict.fits;
+    final bool region = AllCities.isRegion(city.trim());
+    if (region && !hasDistrict) {
+      return inAnotherProvince(city.trim(), lat, lng) ? PinVerdict.farFromCity : PinVerdict.fits;
+    }
+    final double radius = region ? math.min(cityRadiusKm(cityCentre), seatRadiusKm) : cityRadiusKm(cityCentre);
+    return distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > radius ? PinVerdict.farFromCity : PinVerdict.fits;
+  }
+
+  /// Whether a result at [lat],[lng] belongs to [city]: the geocoder says it is in it ([cityName], the city it wrote,
+  /// folded to the vocabulary's spelling), or it lies within the city's reach. Both, because the geocoder files
+  /// الملقا under «الدرعيه» though it is in Riyadh (22 km from the middle), and files «الروضة» of المجمعة under
+  /// «المجمعه» (160 km from الرياض's middle): the first is Riyadh's district, the second is not.
+  static bool belongsTo(String city, String cityName, double lat, double lng) {
+    final String c = city.trim();
+    if (c.isEmpty) return false;
+    if (cityName.isNotEmpty && nameKey(cityName) == nameKey(c)) return true;
+    final PlaceCentre? centre = ownCentre(c);
+    if (centre == null) return false;
+    final double radius =
+        AllCities.isRegion(c) ? math.min(cityRadiusKm(centre), seatRadiusKm) : cityRadiusKm(centre);
+    return distanceKm(centre.lat, centre.lng, lat, lng) <= radius;
   }
 
   /// [verdict] for the place as the form holds it now, asking the geocoder for the district's spot when it is not yet
