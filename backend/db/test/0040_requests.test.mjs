@@ -152,6 +152,15 @@ describe('the application document is fully covered', () => {
     // And the contractor's account itself (W-14c), which D11 answers the project's customer as `contractor.id`: whom
     // «مراسلة» opens a conversation with. The column `contractorPhone` keyed on Firebase.
     contractorId:      ['applications', 'contractor_id'],
+    // The terms of the offer sheet (0501), read by the site since round 14 of site phase 2. `filedDurationDays` is the days
+    // the offer was filed with: a price talk moves the price alone, so they are the `duration_days` of the offer itself.
+    filedPrice:        ['applications', 'filed_price'],
+    filedDurationDays: ['applications', 'duration_days'],
+    priceMode:         ['applications', 'price_mode'],
+    startsOn:          ['applications', 'starts_on'],
+    endsOn:            ['applications', 'ends_on'],
+    priceLines:        ['quote_price_lines', 'label'],
+    warranty:          ['applications', 'warranty'],
   };
   const DROPPED = {
     contractorName:     'a snapshot of accounts.name — JOIN',
@@ -182,8 +191,9 @@ describe('the application document is fully covered', () => {
   });
 
   test('every key of a proposed stage has a column', () => {
+    // endsOn: a milestone's end date (0501), which the site's offer sheet sends since site phase 2's round 14.
     const MAP = { id: 'stage_key', title: 'title', amount: 'amount',
-                  durationDays: 'duration_days', note: 'note' };
+                  durationDays: 'duration_days', note: 'note', endsOn: 'ends_on' };
     const keys = ifaceKeys('webapp/src/lib/models/application.ts', 'ProposedStage');
     for (const k of keys) {
       assert.ok(k in MAP, `ProposedStage.${k} is not in the ledger`);
