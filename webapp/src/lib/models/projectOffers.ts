@@ -287,13 +287,10 @@ export const OFFERS_PAGE = {
 export const acceptedHint = (p: ProjectStanding): string =>
   p.cancelled ? OFFERS_PAGE.acceptedCancelledHint : p.status === "completed" ? OFFERS_PAGE.acceptedDoneHint : OFFERS_PAGE.acceptedHint;
 
-/** The offer card's own words (quote_widgets.dart's QuoteLine and CommissionNote, applications_section.dart's `_approve`). */
+/** The offer card's own words (quote_widgets.dart's CommissionNote, applications_section.dart's `_approve`); the terms,
+ *  the price lines, the milestones and the warranty are QuoteLine's, in myOffers.ts (one QuoteLine in the app). */
 export const OFFER_CARD = {
   noPrice: "السعر بعد المعاينة",
-  duration: (days: number) => `مدة التنفيذ ${days} يوم`,
-  staged: (n: number) => `عرض على ${n} مراحل`,
-  stagesDiffer: (total: number) => `مجموع المراحل ${formatRiyals(total)} ويختلف عن المبلغ المعلن`,
-  linesDiffer: (total: number) => `مجموع البنود ${formatRiyals(total)} ويختلف عن المبلغ المعلن`,
   commission: (amount: number) => `عمولة مقاولون ١٪ على هذا الاتفاق: ${formatRiyals(amount)}`,
   acceptTitle: "قبول المقاول",
   /** What «قبول» says once the hire has landed, as the app's toast says it. */
@@ -304,14 +301,6 @@ export const OFFER_CARD = {
   cancel: "إلغاء",
   goOn: "متابعة",
 } as const;
-
-/** The breakdown's four lines in the app's order; a line of zero is not broken out, so not drawn. */
-export const COST_LINES = [
-  ["المصنعية", "costLabour"],
-  ["المواد", "costMaterials"],
-  ["المعدات", "costEquipment"],
-  ["أخرى", "costOther"],
-] as const;
 
 /** The footer's price door (applications_section.dart at 74970d0a, 0489): «سعر مقابل», a price of the customer's own,
  *  only while nobody's price waits — before any, or after a refusal (`_isOwner && canCounterAs(customer) &&

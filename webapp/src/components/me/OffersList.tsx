@@ -57,20 +57,11 @@ import { offerChatWith, openedTo } from "@/lib/models/chatOpen";
 import { safeImageUrl } from "@/lib/safe";
 import { OFFER_REJECT_COPY, confirmReject } from "@/lib/models/offerReject";
 import { EASE, MEDIUM, SLOW, seconds } from "@/lib/motion";
+import { hasPrice, offerKey, type Application } from "@/lib/models/application";
+import { offerTermChip } from "@/lib/models/myOffers";
+import { riyadhToday } from "@/lib/models/quoteTerms";
+import { QuoteDetails } from "@/components/me/myOffers/QuoteLine";
 import {
-  MATERIALS_LABEL,
-  breakdownMatchesPrice,
-  breakdownTotal,
-  hasBreakdown,
-  hasPrice,
-  isStaged,
-  offerKey,
-  stagedMatchesPrice,
-  stagedTotal,
-  type Application,
-} from "@/lib/models/application";
-import {
-  COST_LINES,
   EMPTY_SUMMARY,
   OFFERS_PAGE,
   OFFER_CARD,
@@ -546,6 +537,10 @@ export function OfferCard({
   const [drawer, setDrawer] = useState<"visit" | null>(null);
   const stars = offerStars(o);
   const marks = offerMarks(o, summary);
+  // When the work runs, the one term the strip's row carries beside the marks (the app's `_terms`), said against today in
+  // Riyadh, the year a day is said with.
+  const today = riyadhToday();
+  const term = offerTermChip(o, today);
   // A visit in play — proposed, confirmed, or declined and waiting for another time — is said on the card with its own
   // answers; with none yet, «معاينة» proposes the first.
   const visitInPlay = visits && o.visitStatus !== "none";
@@ -621,51 +616,17 @@ export function OfferCard({
           )}
         </div>
 
-        {(marks.length > 0 || o.durationDays > 0 || o.materials !== "unspecified") && (
+        {(marks.length > 0 || term !== null) && (
           <ul className="mt-2.5 flex flex-wrap gap-1.5 text-xs">
             {marks.map((m) => (
               <li key={m} className={`rounded-full px-2.5 py-1 font-bold ${MARK_TONE[m]}`}>{OFFER_MARK_LABEL[m]}</li>
             ))}
-            {o.durationDays > 0 && <li className="rounded-full bg-tint px-2.5 py-1 text-accent">{OFFER_CARD.duration(o.durationDays)}</li>}
-            {o.materials !== "unspecified" && <li className="rounded-full bg-tint px-2.5 py-1 text-accent">{MATERIALS_LABEL[o.materials]}</li>}
+            {term !== null && <li data-offer-period className="max-w-full rounded-full bg-tint px-2.5 py-1 text-accent">{term}</li>}
           </ul>
         )}
 
-        {hasBreakdown(o) && (
-          // Two totals that differ by 30% stop being a mystery once one says «مواد ٨٠٬٠٠٠» and the other «مواد ٥٥٬٠٠٠». A
-          // zero line means "not broken out", not "free".
-          <dl className="mt-3 rounded-2xl bg-surface px-4 py-3 text-sm">
-            {COST_LINES.filter(([, k]) => o[k] > 0).map(([label, k]) => (
-              <div key={k} className="flex justify-between py-0.5">
-                <dt className="text-ink-faint">{label}</dt>
-                <dd className="font-semibold tabular-nums">{formatRiyals(o[k])}</dd>
-              </div>
-            ))}
-            {!breakdownMatchesPrice(o) && <p className="mt-1.5 text-red-700">{OFFER_CARD.linesDiffer(breakdownTotal(o))}</p>}
-          </dl>
-        )}
-
-        {isStaged(o) && (
-          // The schedule the milestones open on if this offer wins: the thing the customer will actually pay against.
-          <div className="mt-3 rounded-2xl bg-tint px-4 py-3">
-            <p className="text-sm font-bold text-accent">{OFFER_CARD.staged(o.proposedStages.length)}</p>
-            <ol className="mt-2 space-y-2">
-              {o.proposedStages.map((st, i) => (
-                <li key={`${st.id}-${i}`} className="text-sm">
-                  <div className="flex flex-wrap items-baseline justify-between gap-2">
-                    <span className="font-semibold text-ink">{st.title}</span>
-                    <span className="flex items-baseline gap-3">
-                      {st.durationDays > 0 && <span className="text-ink-faint">{st.durationDays} يوم</span>}
-                      {st.amount > 0 && <span className="font-bold tabular-nums text-accent">{formatRiyals(st.amount)}</span>}
-                    </span>
-                  </div>
-                  {st.note && <p className="text-ink-muted">{st.note}</p>}
-                </li>
-              ))}
-            </ol>
-            {!stagedMatchesPrice(o) && <p className="mt-2 text-sm text-red-700">{OFFER_CARD.stagesDiffer(stagedTotal(o))}</p>}
-          </div>
-        )}
+        {/* «تفصيل السعر», the milestones and «الضمان», as «عروضي»'s card draws them (the app's one QuoteLine). */}
+        <QuoteDetails quote={o} today={today} className="mt-3 flex flex-col gap-3" />
 
         {/* The customer's alone: a contractor seeing this on a rival's offer would be reading their negotiating position. */}
         {verdict && (

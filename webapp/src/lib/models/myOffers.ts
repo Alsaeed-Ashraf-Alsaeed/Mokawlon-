@@ -12,7 +12,9 @@
 //   - ui/widgets/quotes/quote_widgets.dart — the offer line (QuoteLine, a contractor's own: no marks, no tax, no validity);
 //   - ui/widgets/quotes/site_visit_card.dart — a visit's moment (formatVisitMoment).
 // Pure: no React, no database. The page shapes rows with it (src/lib/data/myOffers.ts); the chips read its words.
-import { awaitingRoundFrom, hasPrice, latestRound, type Application, type ApplicationStatus } from "./application";
+import { arabicCount } from "@/lib/arabicCount";
+import { awaitingRoundFrom, hasPeriod, hasPrice, latestRound, priceMovedSinceSent, type Application, type ApplicationStatus } from "./application";
+import { quoteDaysLabel, quotePeriodWithDays } from "./quoteTerms";
 import { formatRiyals } from "./priceTalk";
 import { isApiId } from "./moderationApi";
 
@@ -294,7 +296,9 @@ function negotiationUpdate(a: Application): OfferUpdate | null {
           ? `${formatRiyals(last.price)} بدل ${formatRiyals(a.price)}`
           : formatRiyals(last.price));
       }
-      if (last.durationDays > 0) parts.push(`مدة التنفيذ ${last.durationDays} يوم`);
+      // Only a round filed before the period (0501) carries days: a round is about the price (plan §6). In the words the
+      // offer card says its own days in («مدة التنفيذ 20 يومًا», ff3b3cf67).
+      if (last.durationDays > 0) parts.push(quoteDuration(last.durationDays));
       const owed = awaitingRoundFrom(a, "api");
       return {
         what: "negotiation",
@@ -408,19 +412,31 @@ export function cardEdge(standing: OfferChip, updates: readonly OfferUpdate[]): 
   return isWorkWon(standing) ? "won" : "plain";
 }
 
-// ---- the offer line (quote_widgets.dart's QuoteLine, a contractor's own) --------------------------------------------
+// ---- the offer line (quote_widgets.dart's QuoteLine: «عروضي»'s card and the customer's offer card) ------------------------
 
 /** Never «0 ريال»: an offer without a price is a contractor asking to see the site, not a free one. */
 export const QUOTE_NO_PRICE = "السعر بعد المعاينة";
-export const quoteDuration = (days: number): string => `مدة التنفيذ ${days} يوم`;
-/** The four lines, in the app's order and words; a line of zero is left out — «not broken out», never «free». */
-export const BREAKDOWN_LINES = [
-  ["المصنعية", "costLabour"],
-  ["المواد", "costMaterials"],
-  ["المعدات", "costEquipment"],
-  ["أخرى", "costOther"],
-] as const;
+/** An older offer's days, «مدة التنفيذ 45 يومًا» (counted words since ff3b3cf67). */
+export const quoteDuration = (days: number): string => `مدة التنفيذ ${quoteDaysLabel(days)}`;
+
+/** When the work runs, in short (plan §4, the card's one term chip): the period, «من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا», or
+ *  for an offer filed before the period (0501) its days; null for neither. No materials chip: the sheet no longer asks who
+ *  supplies them (plan §1.5). The app's `_terms`. */
+export function offerTermChip(a: Pick<Application, "startsOn" | "endsOn" | "durationDays">, today: string): string | null {
+  if (hasPeriod(a)) return quotePeriodWithDays(a, today);
+  return a.durationDays > 0 ? quoteDuration(a.durationDays) : null;
+}
+
+/** «تفصيل السعر», or, once a price talk moved the price, «تفصيل السعر كما أُرسل: X ريال»: the lines explain the price as
+ *  sent and a round never re-splits them (plan §6). */
+export const priceLinesTitle = (a: Pick<Application, "filedPrice" | "price">): string =>
+  priceMovedSinceSent(a) ? `تفصيل السعر كما أُرسل: ${formatRiyals(a.filedPrice)}` : "تفصيل السعر";
+/** The tag beside the title where the price is the lines' sum. */
+export const PARTS_TAG = "سعر بالبنود";
 export const breakdownMismatch = (total: number): string => `مجموع البنود ${formatRiyals(total)} ويختلف عن المبلغ المعلن`;
-export const stagesHeading = (count: number): string => `عرض على ${count} مراحل`;
-export const stageDays = (days: number): string => `${days} يوم`;
+/** «عرض على مرحلة واحدة», «عرض على مرحلتين», «عرض على 3 مراحل», «عرض على 11 مرحلة». */
+export const stagesHeading = (count: number): string =>
+  `عرض على ${arabicCount(count, { one: "مرحلة واحدة", two: "مرحلتين", few: "مراحل", many: "مرحلة" })}`;
 export const stagesMismatch = (total: number): string => `مجموع المراحل ${formatRiyals(total)} ويختلف عن المبلغ المعلن`;
+/** «الضمان: …», last on the card (the owner, 21 Nov 2026: «3-yes»). */
+export const warrantyLine = (warranty: string): string => `الضمان: ${warranty}`;

@@ -178,7 +178,9 @@ describe("a card", () => {
     expect(links).toEqual([`/me/offers/${P(1)}`]);
     expect(text(marked(html, "a", "href").get(`/me/offers/${P(1)}`) ?? "")).toBe("ترميم رقم 1");
     expect(text(html)).toContain("ترميم رقم 1 الرياض");
-    expect(text(html)).toContain("50,000 ريال مدة التنفيذ 30 يوم شامل المواد");
+    // ff3b3cf67: the days counted, and no materials chip (the sheet no longer asks who supplies them).
+    expect(text(html)).toContain("50,000 ريال مدة التنفيذ 30 يومًا");
+    expect(text(html)).not.toContain("شامل المواد");
     // A project D19 no longer lists still opens by the quote's own project id, titled by the offer's day.
     const gone = await card(mine(2, { request: null, chip: "closed" }), null);
     expect([...gone.html.matchAll(/<a\b[^>]*>/g)].map((m) => hrefOf(m[0]))).toEqual([`/me/offers/${P(2)}`]);
@@ -195,15 +197,34 @@ describe("a card", () => {
       proposedStages: [{ stageKey: "a", title: "الهدم", amount: 20000, durationDays: 5, note: "إزالة البلاط", endsOn: null }, { stageKey: "b", title: "التبليط", amount: 28000, durationDays: 0, note: "", endsOn: null }],
     }));
     const said = text(split.html);
-    expect(said).toContain("المصنعية 30,000 ريال المواد 21,000 ريال مجموع البنود 51,000 ريال ويختلف عن المبلغ المعلن");
+    expect(said).toContain("تفصيل السعر المصنعية 30,000 ريال المواد 21,000 ريال مجموع البنود 51,000 ريال ويختلف عن المبلغ المعلن");
     expect(said).not.toContain("المعدات");
-    expect(said).toContain("عرض على 2 مراحل الهدم 5 يوم 20,000 ريال إزالة البلاط التبليط 28,000 ريال مجموع المراحل 48,000 ريال ويختلف عن المبلغ المعلن");
+    expect(said).not.toContain("سعر بالبنود");
+    expect(said).toContain("عرض على مرحلتين الهدم 20,000 ريال 5 أيام إزالة البلاط التبليط 28,000 ريال مجموع المراحل 48,000 ريال ويختلف عن المبلغ المعلن");
+  });
+
+  it("THE NEW TERMS (ff3b3cf67): the period with its days, the own lines titled with the price as sent, «سعر بالبنود», each milestone «حتى D», the warranty last", async () => {
+    const today = Number((await import("@/lib/models/quoteTerms")).riyadhToday().slice(0, 4));
+    const dated = await card(mine(3, {
+      price: 45000, filedPrice: 50000, durationDays: 31, startsOn: `${today}-12-01`, endsOn: `${today}-12-31`, priceMode: "parts",
+      priceLines: [{ label: "المصنعية", amount: 30000 }, { label: "النقل", amount: 20000 }],
+      costLabour: 0, costMaterials: 0, costEquipment: 0, costOther: 0, warranty: "سنتان على العزل",
+      proposedStages: [{ stageKey: "a", title: "الهدم", amount: 15000, durationDays: 0, note: "", endsOn: `${today}-12-10` },
+        { stageKey: "b", title: "التبليط", amount: 30000, durationDays: 0, note: "", endsOn: `${today + 1}-01-05` }],
+    }));
+    const said = text(dated.html);
+    expect(said).toContain("45,000 ريال من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا");
+    // The lines explain the price as sent (50,000) and add up to it: no note that they differ.
+    expect(said).toContain("تفصيل السعر كما أُرسل: 50,000 ريال سعر بالبنود المصنعية 30,000 ريال النقل 20,000 ريال عرض على مرحلتين");
+    expect(said).not.toContain("مجموع البنود");
+    expect(said).toContain(`الهدم 15,000 ريال حتى 10 ديسمبر التبليط 30,000 ريال حتى 5 يناير ${today + 1} الضمان: سنتان على العزل`);
+    expect(said.endsWith("الضمان: سنتان على العزل") || said.indexOf("الضمان: سنتان على العزل") > said.indexOf("حتى 5 يناير")).toBe(true);
   });
 
   it("WHAT THE CUSTOMER DID: the new price with «بانتظار ردك», the card's edge amber; the contractor's own price plain, on a plain edge", async () => {
     const owed = await card(mine(1, { negotiation: "countered", thread: [turn(1, "customer", "counter", 45000, 20)] }));
     const line = marked(owed.html, "li", "data-update").get(`${Q(1)}:negotiation`) ?? "";
-    expect(text(line)).toBe("العميل اقترح سعرًا جديدًا 45,000 ريال بدل 50,000 ريال · مدة التنفيذ 20 يوم بانتظار ردك");
+    expect(text(line)).toBe("العميل اقترح سعرًا جديدًا 45,000 ريال بدل 50,000 ريال · مدة التنفيذ 20 يومًا بانتظار ردك");
     expect(line).toContain('data-tone="owed"');
     expect(owed.html).toContain('data-edge="owed"');
     const mineOwn = await card(mine(2, { price: 48000, thread: [turn(1, "customer", "counter", 45000), turn(2, "contractor", "counter", 48000)] }));

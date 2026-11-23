@@ -8,11 +8,11 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { applicationFromJson, type QuoteRound } from "@/lib/models/application";
 import {
-  BREAKDOWN_LINES, MY_OFFERS_EMPTY_CAPTION, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_MORE_FAILED, MY_OFFERS_PAGE, MY_OFFERS_RETRY, MY_OFFERS_TITLE,
+  MY_OFFERS_EMPTY_CAPTION, PARTS_TAG, offerTermChip, priceLinesTitle, warrantyLine, MY_OFFERS_END, MY_OFFERS_MORE, MY_OFFERS_MORE_FAILED, MY_OFFERS_PAGE, MY_OFFERS_RETRY, MY_OFFERS_TITLE,
   OFFER_FILTERS, OFFER_SORTS,
   OFFER_SORT_TOOLTIP, QUOTE_NO_PRICE, breakdownMismatch, cardEdge, chipFromStatus, chipFromWire, filterWords, formatVisitMoment,
   isWorkWon, matchesFilter, messagesCustomer, myOffersHref, offerCountsFrom, offerFilterFrom, offerFilterFromWire, offerSortFrom,
-  offerTitle, offerUpdatesFor, pillTone, quoteDuration, riyadhDay, sortLabel, stageDays, stagesHeading, stagesMismatch,
+  offerTitle, offerUpdatesFor, pillTone, quoteDuration, riyadhDay, sortLabel, stagesHeading, stagesMismatch,
   standingOf, visitWallClock, type OfferChip,
 } from "@/lib/models/myOffers";
 
@@ -169,19 +169,40 @@ describe("the card: its pill, its edge, its title, «مراسلة العميل»
     expect(dart("data/api/quotes_api.dart")).toContain(`static const int pageSize = ${MY_OFFERS_PAGE};`);
   });
 
-  it("the offer line's words (QuoteLine): no price, the duration, the four lines, the milestones and the notes that they do not add up", () => {
+  it("the offer line's words (QuoteLine at ff3b3cf67): no price, the period or an older offer's days, the lines, the milestones, the warranty", () => {
     const line = dart("ui/widgets/quotes/quote_widgets.dart");
     expect(line).toContain(`'${QUOTE_NO_PRICE}',`);
-    expect(line).toContain("'مدة التنفيذ ${application.durationDays} يوم',");
-    expect(quoteDuration(30)).toBe("مدة التنفيذ 30 يوم");
-    for (const [label] of BREAKDOWN_LINES) expect(line).toContain(`<Object>['${label}', application.`);
-    expect(BREAKDOWN_LINES.map(([l, f]) => `${l}:${f}`)).toEqual(["المصنعية:costLabour", "المواد:costMaterials", "المعدات:costEquipment", "أخرى:costOther"]);
-    expect(line).toContain("Text('عرض على ${application.proposedStages.length} مراحل',");
-    expect(line).toContain("Text('${stage.durationDays} يوم',");
-    expect(line).toContain("'مجموع البنود ${formatRiyals(application.breakdownTotal)} '\n              'ويختلف عن المبلغ المعلن',");
-    expect(line).toContain("'مجموع المراحل ${formatRiyals(application.stagedTotal)} '\n              'ويختلف عن المبلغ المعلن',");
-    expect([stagesHeading(3), stageDays(12), breakdownMismatch(51000), stagesMismatch(48000)]).toEqual([
-      "عرض على 3 مراحل", "12 يوم", "مجموع البنود 51,000 ريال ويختلف عن المبلغ المعلن", "مجموع المراحل 48,000 ريال ويختلف عن المبلغ المعلن"]);
+    for (const w of [
+      "_chip(Icons.date_range_outlined, quotePeriodWithDays(application, today: _today), key: 'offerPeriod')",
+      "_chip(Icons.schedule, 'مدة التنفيذ ${quoteDaysLabel(application.durationDays)}', key: 'offerPeriod'),",
+      "? 'تفصيل السعر كما أُرسل: ${formatRiyals(application.filedPrice)}'\n                      : 'تفصيل السعر',",
+      `child: Text('${PARTS_TAG}',`, "if (application.priceMode == QuotePriceMode.parts) ...<Widget>[",
+      "'عرض على ${arabicCounted(count, const <String>['مرحلة واحدة', 'مرحلتين', 'مراحل', 'مرحلة'])}',",
+      "if (stageEndLabel(application.proposedStages[i], today: today) case final String end",
+      "'الضمان: ${application.warranty}',",
+      "'مجموع البنود ${formatRiyals(application.breakdownTotal)} '\n              'ويختلف عن المبلغ المعلن',",
+      "'مجموع المراحل ${formatRiyals(application.stagedTotal)} '\n              'ويختلف عن المبلغ المعلن',",
+    ]) expect(line, w).toContain(w);
+    // No materials chip any more, and the card's order: price, terms, lines, milestones, warranty.
+    expect(line).not.toContain("materials.label");
+    const order = ["_stripHead()", "if (application.hasBreakdown) ...<Widget>[", "if (application.isStaged) ...<Widget>[", "if (application.warranty.isNotEmpty) ...<Widget>["]
+      .map((w) => line.indexOf(w));
+    expect(order.every((i) => i > 0) && [...order].sort((x, y) => x - y).join() === order.join()).toBe(true);
+    // An older offer's lines in their old words, from the model (the app's shownPriceLines).
+    expect(dart("data/models/service_application_model.dart")).toContain("('المصنعية', costLabour),\n            ('المواد', costMaterials),\n            ('المعدات', costEquipment),\n            ('أخرى', costOther),");
+    expect(quoteDuration(30)).toBe("مدة التنفيذ 30 يومًا");
+    expect([quoteDuration(1), quoteDuration(2), quoteDuration(7)]).toEqual(["مدة التنفيذ يوم واحد", "مدة التنفيذ يومان", "مدة التنفيذ 7 أيام"]);
+    expect([stagesHeading(1), stagesHeading(2), stagesHeading(3), stagesHeading(11)]).toEqual(
+      ["عرض على مرحلة واحدة", "عرض على مرحلتين", "عرض على 3 مراحل", "عرض على 11 مرحلة"]);
+    expect([breakdownMismatch(51000), stagesMismatch(48000), warrantyLine("سنتان على العزل")]).toEqual([
+      "مجموع البنود 51,000 ريال ويختلف عن المبلغ المعلن", "مجموع المراحل 48,000 ريال ويختلف عن المبلغ المعلن", "الضمان: سنتان على العزل"]);
+    // The chip: the period with its days; an older offer's days; nothing.
+    expect(offerTermChip({ startsOn: "2026-12-01", endsOn: "2026-12-31", durationDays: 31 }, "2026-11-23")).toBe("من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا");
+    expect(offerTermChip({ startsOn: "", endsOn: "", durationDays: 45 }, "2026-11-23")).toBe("مدة التنفيذ 45 يومًا");
+    expect(offerTermChip({ startsOn: "", endsOn: "", durationDays: 0 }, "2026-11-23")).toBeNull();
+    // The lines' title says the price as sent once a talk moved the price, and only then.
+    expect([priceLinesTitle({ filedPrice: 50000, price: 45000 }), priceLinesTitle({ filedPrice: 50000, price: 50000 }), priceLinesTitle({ filedPrice: 0, price: 45000 })])
+      .toEqual(["تفصيل السعر كما أُرسل: 50,000 ريال", "تفصيل السعر", "تفصيل السعر"]);
   });
 });
 
@@ -194,12 +215,12 @@ describe("what the customer did, and whose move it is (offer_updates.dart)", () 
       "بانتظار تأكيد العميل", "بانتظار التأكيد", "معاينة مؤكدة", "اعتذر العميل عن موعد المعاينة", "اعتذرت عن موعد المعاينة",
       "تم الاعتذار عن الموعد"]) expect(src, w).toContain(`'${w}'`);
     expect(src).toContain("? '${formatRiyals(last.price)} بدل ${formatRiyals(a.price)}'");
-    expect(src).toContain("if (last.durationDays > 0) 'مدة التنفيذ ${last.durationDays} يوم',");
+    expect(src).toContain("if (last.durationDays > 0) 'مدة التنفيذ ${quoteDaysLabel(last.durationDays)}',");
   });
 
   it("THE CUSTOMER'S NEW PRICE beside the one it would replace, with the duration and «بانتظار ردك»: owed", () => {
     const [u] = offerUpdatesFor(offer({ rounds: [round(1, "customer", "counter", 45000, 20)] }));
-    expect(words(u)).toEqual(["العميل اقترح سعرًا جديدًا", "45,000 ريال بدل 50,000 ريال · مدة التنفيذ 20 يوم", "بانتظار ردك"]);
+    expect(words(u)).toEqual(["العميل اقترح سعرًا جديدًا", "45,000 ريال بدل 50,000 ريال · مدة التنفيذ 20 يومًا", "بانتظار ردك"]);
     expect([u.what, u.icon, u.tone]).toEqual(["negotiation", "priceChange", "owed"]);
     // The same number as the one asked now is said alone; so is the customer's price on an offer with none.
     expect(words(offerUpdatesFor(offer({ rounds: [round(1, "customer", "counter", 50000)] }))[0])).toEqual(["العميل اقترح سعرًا جديدًا", "50,000 ريال", "بانتظار ردك"]);
@@ -207,11 +228,11 @@ describe("what the customer did, and whose move it is (offer_updates.dart)", () 
   });
 
   it("a duration alone says «مدة جديدة»; a counter with neither says the reply; the contractor's own waits on the customer, plain", () => {
-    expect(words(offerUpdatesFor(offer({ rounds: [round(1, "customer", "counter", 0, 15)] }))[0])).toEqual(["العميل اقترح مدة جديدة", "مدة التنفيذ 15 يوم", "بانتظار ردك"]);
+    expect(words(offerUpdatesFor(offer({ rounds: [round(1, "customer", "counter", 0, 15)] }))[0])).toEqual(["العميل اقترح مدة جديدة", "مدة التنفيذ 15 يومًا", "بانتظار ردك"]);
     expect(words(offerUpdatesFor(offer({ rounds: [round(1, "customer", "counter")] }))[0])).toEqual(["ردّ العميل على عرضك", "بانتظار ردك"]);
     const mine = offerUpdatesFor(offer({ price: 48000, rounds: [round(1, "customer", "counter", 45000), round(2, "contractor", "counter", 48000)] }))[0];
     expect([words(mine), mine.tone]).toEqual([["اقترحت سعرًا جديدًا", "48,000 ريال", "بانتظار رد العميل"], "plain"]);
-    expect(words(offerUpdatesFor(offer({ rounds: [round(1, "contractor", "counter", 0, 40)] }))[0])).toEqual(["اقترحت مدة جديدة", "مدة التنفيذ 40 يوم", "بانتظار رد العميل"]);
+    expect(words(offerUpdatesFor(offer({ rounds: [round(1, "contractor", "counter", 0, 40)] }))[0])).toEqual(["اقترحت مدة جديدة", "مدة التنفيذ 40 يومًا", "بانتظار رد العميل"]);
     expect(words(offerUpdatesFor(offer({ rounds: [round(1, "contractor", "counter")] }))[0])).toEqual(["أرسلت ردك للعميل", "بانتظار رد العميل"]);
     // «بدل» is the customer's number beside the contractor's: never on the contractor's own, even one the offer's price
     // has not caught up with.

@@ -119,3 +119,22 @@ describe("«العرض المقبول» (hiredOnly)", () => {
     expect(app).toContain("child: _applicationTile(hired, QuoteSummary.empty, messageInBand: true),");
   });
 });
+
+describe("THE CUSTOMER'S CARD DRAWS THE NEW TERMS as «عروضي»'s does (one QuoteLine in the app, ff3b3cf67)", () => {
+  const text = (html: string) => html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+  it("the period chip, the own lines, «سعر بالبنود», each milestone's end and the warranty, in the app's order; no materials chip", async () => {
+    const year = Number((await import("@/lib/models/quoteTerms")).riyadhToday().slice(0, 4));
+    const terms = applicationFromJson({
+      contractorPhone: PHONES[0], contractorName: "مقاول 0", message: "عرض 0", date: at, status: "pending", price: 50000,
+      materials: "included", startsOn: `${year}-12-01`, endsOn: `${year}-12-31`, priceMode: "parts",
+      priceLines: [{ label: "المصنعية", amount: 30000 }, { label: "المواد", amount: 25000 }], warranty: "سنة على السباكة",
+      proposedStages: [{ id: "a", title: "الهدم", amount: 50000, durationDays: 0, note: "", endsOn: `${year}-12-31` }],
+    });
+    const said = text(draw([{ ...offer(0, "pending"), ...terms }]));
+    expect(said).toContain("من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا");
+    expect(said).not.toContain("شامل المواد");
+    // «سعر بالبنود» whose lines do not make the price they were sent for: said in red, not hidden.
+    expect(said).toContain("تفصيل السعر سعر بالبنود المصنعية 30,000 ريال المواد 25,000 ريال مجموع البنود 55,000 ريال ويختلف عن المبلغ المعلن");
+    expect(said).toContain("عرض على مرحلة واحدة الهدم 50,000 ريال حتى 31 ديسمبر الضمان: سنة على السباكة");
+  });
+});
