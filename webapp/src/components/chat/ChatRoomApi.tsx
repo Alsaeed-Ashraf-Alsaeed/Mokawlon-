@@ -73,6 +73,7 @@ import {
   COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomClosure, roomName, type ClosingView,
   type RoomClosure,
 } from "./roomClosure";
+import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /** No name and no picture: a person in the circle, until the page hands the visitor's own. */
 const NOBODY = { name: "", picture: "" } as const;
@@ -335,6 +336,8 @@ export function ChatRoomApi({
     const body = text.trim();
     const photo = pending;
     if (!body && !photo) return;
+    // Nafath first (requireNafath; 0498), before the box is cleared, so what was typed stays when it is closed unverified.
+    if (!(await requireNafath())) return;
     // Guideline 1.2, where abuse is most direct — as the app's send refuses it (ContentFilter), before anything is sent
     // or uploaded.
     const refused = body ? rejectionReason(body) : null;
