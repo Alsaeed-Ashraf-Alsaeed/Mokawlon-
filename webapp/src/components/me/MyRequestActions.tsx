@@ -17,9 +17,9 @@ import { loadRequestEngine } from "./requestChoice";
 import { requireNafath } from "@/components/me/nafath/requireNafath";
 
 /**
- * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «تعديل» in sight («تعديل وإعادة الإرسال» while an
- * admin has it), the rest under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع» where the app's ownerMayToggleOpen
- * allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing asks «إغلاق المشروع؟» first and
+ * The end of a «مشاريعي» card's bottom row (design D, cab3fd12): «تعديل» in sight («تعديل وإعادة الإرسال» on a refused
+ * project alone, the one an edit sends back for review), the rest under «إجراءات» — «إغلاق المشروع» or «إعادة فتح المشروع»
+ * where the app's ownerMayToggleOpen allows it, and «حذف» — with the project's other pages (`children`) beside them. Closing asks «إغلاق المشروع؟» first and
  * deleting asks «حذف المشروع», each in a sheet that rises from the card; every write is the build's engine's, and the
  * page reads again after it (`router.refresh()`), as the app's list does. «تعديل» only while the app's ownerMayEdit
  * allows it (E-a): not once an offer is accepted.

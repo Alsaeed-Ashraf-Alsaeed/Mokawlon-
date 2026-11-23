@@ -135,14 +135,14 @@ describe("«تعديل» on «مشاريعي»'s card", () => {
     phone: "", date: P, status: s.status as AskedServiceStatus, cancelled: s.cancelled, applicationsCount: 2,
   }));
 
-  it("none in progress, completed or cancelled, while «إجراءات» stays; open and closed by hand «تعديل», waiting and refused «تعديل وإعادة الإرسال»", () => {
+  it("none in progress, completed or cancelled, while «إجراءات» stays; open, closed by hand and waiting «تعديل», refused «تعديل وإعادة الإرسال»", () => {
     for (const s of HIRED) {
       const html = card(s);
       expect(html, named(s)).not.toContain("تعديل");
       expect(html, named(s)).not.toContain("/edit");
       expect(html, named(s)).toContain('aria-label="إجراءات"');
     }
-    for (const [s, label] of [[OPEN, "تعديل"], [CLOSED, "تعديل"], [PENDING, "تعديل وإعادة الإرسال"], [REJECTED, "تعديل وإعادة الإرسال"]] as const) {
+    for (const [s, label] of [[OPEN, "تعديل"], [CLOSED, "تعديل"], [PENDING, "تعديل"], [REJECTED, "تعديل وإعادة الإرسال"]] as const) {
       expect(card(s), named(s)).toMatch(new RegExp(`<a href="${EDIT}"[^>]*>${label}</a>`));
     }
     expect(repo("mobile-app/lib/ui/pages/my_requests_page.dart")).toMatch(

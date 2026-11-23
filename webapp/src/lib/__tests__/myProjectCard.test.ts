@@ -25,10 +25,11 @@ describe("design D's words are the app's", () => {
     expect(page).toContain("'سبب الرفض: $note — عدّل مشروعك وأعد إرساله.'");
     expect(page).toContain("'مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.'");
     expect(page).toContain("'${offersCountLabel(s.applicationsCount)} بانتظار قرارك'");
-    expect(page).toContain("askedService.status.awaitingReview ? 'تعديل وإعادة الإرسال' : 'تعديل',");
-    expect(editLabel("pending")).toBe("تعديل وإعادة الإرسال");
+    // «وإعادة الإرسال» on a REFUSED project alone (b061ffde3, the owner's «8-fix it»): an edit sends only that one back for review
+    // (0486); a project still waiting keeps its place in the queue, edited, and says «تعديل».
+    expect(page).toContain("askedService.status == AskedServiceStatus.rejected ? 'تعديل وإعادة الإرسال' : 'تعديل',");
     expect(editLabel("rejected")).toBe("تعديل وإعادة الإرسال");
-    expect(editLabel("open")).toBe("تعديل");
+    for (const s of ["pending", "open", "closed", "inProgress", "completed"]) expect(editLabel(s), s).toBe("تعديل");
   });
 
   it("the notices by state: the review, a refusal with and without its reason, the offers waiting while open, else none", () => {

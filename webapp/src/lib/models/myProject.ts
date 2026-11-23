@@ -85,9 +85,13 @@ export function projectNotices(p: { status: string; reviewNote: string; isOpen: 
   return [];
 }
 
-/** «تعديل», or «تعديل وإعادة الإرسال» while an admin has it. */
+/**
+ * «تعديل», or «تعديل وإعادة الإرسال» on a REFUSED project alone (`askedService.status == AskedServiceStatus.rejected`): the one an
+ * edit sends back to the moderators (request_resubmit, 0486). A project still waiting for review stays where it is in their
+ * queue when it is edited, so its button says «تعديل» (the owner, 22 Nov 2026, «8-fix it»; the app's b061ffde3).
+ */
 export function editLabel(status: string): string {
-  return status === "pending" || status === "rejected" ? "تعديل وإعادة الإرسال" : "تعديل";
+  return status === "rejected" ? "تعديل وإعادة الإرسال" : "تعديل";
 }
 
 /** The page's filters (`_filterChips` with `onlyMine`): «الكل» is the default for one's own posts. */
