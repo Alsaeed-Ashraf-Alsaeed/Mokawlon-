@@ -359,8 +359,10 @@ export function roomCards(
 export const PLAN_PLUS_TIP = "المراحل وإغلاق المشروع";
 export const PLAN_ADD = "إضافة مرحلة";
 export const planAddSub = (otherName: string): string => `عنوان وتفاصيل وتاريخ ومبلغ، وتُضاف بعد موافقة ${otherName}`;
-export const PLAN_CLOSE = "إغلاق المشروع";
-export const planCloseSub = (otherName: string): string => `طلب يُرسل إلى ${otherName}، ولا يُغلق المشروع إلا بموافقة ${otherName}`;
+/** The close's row asks whether the work is done (the owner, 20 Nov 2026: «change the action lable to did you complete the project
+ *  this will mark is ad done»: «إغلاق المشروع» read as a cancel). The same step: the close request, then C1. */
+export const PLAN_CLOSE = "هل تم إنجاز المشروع؟";
+export const planCloseSub = (otherName: string): string => `سيتم تحديد المشروع كمنجز بعد موافقة ${otherName}`;
 
 /** C1's warning: final once the other side agrees; and while one is not done, that one by name, never a count (closeAskWarning),
  *  in the line the confirmer's warning says too (unfinishedMilestoneLine, C-a), so the two cannot drift. */

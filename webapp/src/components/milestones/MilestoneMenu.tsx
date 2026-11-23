@@ -7,7 +7,7 @@
  * THE «+» BESIDE THE CAMERA (P1; the app's chatPlanPlus and showChatPlanSheet, milestone_chat_cards.dart): on a project's chat whose
  * hire is under way only (the room's `plansLive`). A press reads the hire's page first (RoomSteps.plus); while a close is asked the
  * room says whose close waits and nothing opens; else this popover rises with a soft spring: the project's title, «إضافة مرحلة»,
- * «إغلاق المشروع» in red, and «تراجع». Escape, the «+» again (turned to ×) and a press outside close it; a press outside closes it and
+ * the close («هل تم إنجاز المشروع؟») in red, and «تراجع». Escape, the «+» again (turned to ×) and a press outside close it; a press outside closes it and
  * nothing else, as the app's sheet's barrier takes that tap (`swallowTap`). Transform and opacity only; a fade under reduced motion.
  */
 import { useEffect, useRef } from "react";
@@ -105,7 +105,7 @@ export function MilestoneMenu({ open, reading, waiting, otherName, projectTitle,
                 <span className="block text-xs text-ink-muted">{planCloseSub(otherName)}</span>
               </span>
             </button>
-            {/* «تراجع», as the cancel dialogs say: «إلغاء» under the red «إغلاق المشروع» read as «إلغاء المشروع». */}
+            {/* «تراجع», as the cancel dialogs say: «إلغاء» under the red close read as «إلغاء المشروع». */}
             <button type="button" role="menuitem" onClick={() => onChoose(null)} className="mt-1 w-full rounded-xl py-2 text-sm font-semibold text-accent hover:bg-accent-soft/60">
               {BACK_LABEL}
             </button>
