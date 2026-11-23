@@ -55,9 +55,9 @@ export const RateBox = dynamic<LoadedProps>(
     import("@/components/chat/RateInChat").then((m) => {
       const Shell = ({ onShellReady, ...box }: LoadedProps) => {
         // Once, when the shell is first on screen.
-        // eslint-disable-next-line react-hooks/exhaustive-deps
         useEffect(() => {
           onShellReady();
+          // eslint-disable-next-line react-hooks/exhaustive-deps
         }, []);
         return <m.RateBox {...box} />;
       };
