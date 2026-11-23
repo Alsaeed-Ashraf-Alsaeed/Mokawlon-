@@ -10,8 +10,10 @@
 //     investment (no other offer has one);
 //   * the walk: every type under every offer it takes, each answered question a row of «المواصفات» in words, after the area,
 //     in the catalogue's order, with nothing held back but a licence's number.
-// The Dart is read here for the words it owns (the count forms, the offers the price by the metre stands on, the rows), so a
-// word the app changes fails here first.
+// The Dart is read here for the words and the rules it owns (the count forms, the offers the price by the metre stands on, the
+// rows), as its exact CODE lines: a comment that quotes a word, or a longer word that contains it, is no line of code, so a word
+// or a rule the app changes in its code fails here first (the review of the hG range: nine of ten app changes had passed a
+// `toContain(word)` over the whole file, because the word was still in a doc comment).
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -25,6 +27,14 @@ import {
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const FACTS_DART = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/properties/property_facts.dart"), "utf8");
+const PAGE_DART = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_page.dart"), "utf8");
+
+/** A Dart file's CODE lines, trimmed: no blank line, no comment. A sentence that quotes a word is not one of them. */
+const codeLines = (src: string): string[] => src.split("\n").map((l) => l.trim()).filter((l) => l !== "" && !l.startsWith("//"));
+/** The exact code line is in the Dart: the whole line, not a piece of the file (a substring of a longer word, or of a comment). */
+const hasLine = (src: string, line: string) => expect(codeLines(src), line).toContain(line);
+/** A code line that begins so: a statement the Dart goes on with over the next lines. */
+const hasLineStarting = (src: string, start: string) => expect(codeLines(src).some((l) => l.startsWith(start)), start).toBe(true);
 
 const typeOf = (key: string): PropertyTypeSpec => {
   const t = PROPERTY_TYPES.find((x) => x.key === key);
@@ -113,7 +123,7 @@ describe("the words", () => {
   it("«عمر العقار» of a new unit is «جديد», not «0 سنة»; the years are counted the Arabic way, in the Dart's forms", () => {
     const [one, two, few, many] = dartList("_yearForms");
     expect([one, two, few, many]).toEqual(["سنة واحدة", "سنتان", "سنوات", "سنة"]);
-    expect(FACTS_DART).toContain("String ageWords(num years) => years <= 0 ? 'جديد' : arabicCounted(years.round(), _yearForms);");
+    hasLine(FACTS_DART, "String ageWords(num years) => years <= 0 ? 'جديد' : arabicCounted(years.round(), _yearForms);");
     expect([0, 1, 2, 7, 12].map(ageWords)).toEqual(["جديد", one, two, `7 ${few}`, `12 ${many}`]);
     const age = fieldOf("apartment", "ageYears");
     expect(specValueWords(age, 0)).toBe("جديد");
@@ -159,8 +169,8 @@ describe("the words", () => {
   });
 
   it("by the metre for a SALE, an OFF-PLAN sale and an AUCTION, and by the year («ريال/م² سنويًا») for a YEARLY rent and an INVESTMENT — not a daily or monthly rent, a تقبيل, a partnership, or a «مطلوب»", () => {
-    expect(FACTS_DART).toContain("PropertyOfferType.sale || PropertyOfferType.offPlanSale || PropertyOfferType.auction => '',");
-    expect(FACTS_DART).toContain("PropertyOfferType.yearlyRent || PropertyOfferType.investment => ' سنويًا',");
+    hasLine(FACTS_DART, "PropertyOfferType.sale || PropertyOfferType.offPlanSale || PropertyOfferType.auction => '',");
+    hasLine(FACTS_DART, "PropertyOfferType.yearlyRent || PropertyOfferType.investment => ' سنويًا',");
     const at = (offer: string) => pricePerMeterWords(ad("shop", offer, { area: 100, price: 450000 }));
     expect(at("sale")).toBe("4,500 ريال/م²");
     expect(at("offPlanSale")).toBe("4,500 ريال/م²");
@@ -192,7 +202,12 @@ describe("the words", () => {
       "0 مشاهدة", "مشاهدة واحدة", "مشاهدتان", "3 مشاهدات", "10 مشاهدات", "11 مشاهدة", "12 مشاهدة", "99 مشاهدة", "100 مشاهدة",
       "102 مشاهدة", "103 مشاهدات", "111 مشاهدة", "1,200 مشاهدة", "1,003 مشاهدات", "1,000,000 مشاهدة",
     ]);
-    for (const word of ["مشاهدة واحدة", "مشاهدتان", "مشاهدات", "مشاهدة"]) expect(FACTS_DART, word).toContain(word);
+    // The Dart's lines, exactly: the words «مشاهدة واحدة» and «مشاهدتان» in their own branches, and the last two digits deciding.
+    hasLine(FACTS_DART, "if (count == 1) return 'مشاهدة واحدة';");
+    hasLine(FACTS_DART, "if (count == 2) return 'مشاهدتان';");
+    hasLine(FACTS_DART, "final int tail = count % 100;");
+    hasLine(FACTS_DART, "final String n = groupThousands(count);");
+    hasLine(FACTS_DART, "return tail >= 3 && tail <= 10 ? '$n مشاهدات' : '$n مشاهدة';");
   });
 
   it("a minimum term of 0 months is not drawn; «عمر العقار» 0 of a USED property is «أقل من سنة», never «جديد» beside «مستعمل»", () => {
@@ -210,8 +225,27 @@ describe("the words", () => {
     expect(specValueWords(age, 0)).toBe("جديد");
   });
 
-  it("the words the Dart owns are the words here", () => {
-    for (const word of ["أقل من سنة", "الأرضي", "العنوان الوطني", "نعم"]) expect(FACTS_DART, word).toContain(word);
+  it("the words and the rules the Dart owns are the ones here, line for line (a word or a rule the app changes fails here first)", () => {
+    // What each answer reads as: a «لا» draws nothing, a used unit of age 0 is «أقل من سنة» (and «used» is the publisher's «مستعمل»),
+    // the ground floor is «الأرضي», a minimum term of 0 months draws nothing, the national address has its own label.
+    hasLine(FACTS_DART, "if (value is bool) return value ? 'نعم' : null;");
+    hasLine(FACTS_DART, "if (field.key == 'ageYears') return value <= 0 && used ? 'أقل من سنة' : ageWords(value);");
+    hasLine(FACTS_DART, "if (field.key == 'floorNumber' && value == 0) return 'الأرضي';");
+    hasLine(FACTS_DART, "if (field.unit == 'شهر') return value <= 0 ? null : arabicCounted(value.round(), _monthForms);");
+    hasLine(FACTS_DART, "final String? words = specValueWords(field, value, used: property.specs['condition'] == 'مستعمل');");
+    hasLine(FACTS_DART, "if (address.isNotEmpty) rows.add(PropertyFact('nationalAddress', 'العنوان الوطني', address));");
+  });
+
+  it("«الميزانية» stands before a «مطلوب» ad's amount, and only where there is an amount (the app's `_priceRow`)", () => {
+    hasLine(PAGE_DART, "if (property.offerGroup == PropertyOfferGroup.wanted && !property.priceOnRequest)");
+    hasLineStarting(PAGE_DART, "child: Text('الميزانية', key: const ValueKey<String>('propertyBudget'),");
+  });
+
+  it("CONTROL: a pin on a code line is not met by a comment, nor by a longer word: the helper reads only what the Dart runs", () => {
+    const dart = "/// «مشاهدتان» in a sentence\n  if (count == 2) return 'مشاهدتين';\n  if (value == 0) return 'الدور الأرضي';\n";
+    expect(codeLines(dart)).toEqual(["if (count == 2) return 'مشاهدتين';", "if (value == 0) return 'الدور الأرضي';"]);
+    expect(codeLines(dart)).not.toContain("if (count == 2) return 'مشاهدتان';");
+    expect(codeLines(dart)).not.toContain("if (value == 0) return 'الأرضي';");
   });
 });
 
