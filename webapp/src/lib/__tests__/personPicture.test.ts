@@ -92,6 +92,11 @@ describe("every avatar that knows its person's role draws through it", () => {
     ["app/people/[door]/[key]/page.tsx", "src={personPhoto(url, roleOfKind(kind))}"],
     ["app/people/[door]/[key]/page.tsx", "<ProfilePhoto url={(p.imageUrl ?? \"\").trim()} name={p.name} kind={p.kind} />"],
     ["components/me/ProfileEditor.tsx", 'src={personPhoto(imageUrl, user.wasCustomer ? "customer" : "contractor")}'],
+    // The idea photo's contractor (idea_photo_page.dart: RemoteAvatar(url: _photo.contractorImageUrl, …, fallbackAsset: kContractorPictureAsset)).
+    ["app/ideas/[id]/page.tsx", 'src={personPhoto(photo.maker.imageUrl, "contractor")}'],
+    // The customer's offers list and a project's poster: offersPicture.test.ts and publisherBlockPicture.test.ts draw them.
+    ["components/me/OffersList.tsx", 'src={personPhoto(o.contractorImageUrl, "contractor")}'],
+    ["components/project/ProjectSections.tsx", 'const shown = personPhoto(picture, "customer");'],
   ];
   for (const [file, line] of KNOWN) {
     it(`${file}: ${line}`, () => { expect(read(file)).toContain(line); });
@@ -122,6 +127,7 @@ describe("every avatar that knows its person's role draws through it", () => {
       "components/chat/ChatCard.tsx", "components/chat/ChatRoomApi.tsx", "lib/models/chatCard.ts", "app/ads/[id]/page.tsx",
     ]) expect(read(f), f).not.toContain("personPicture");
     const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
+    expect(dart("ui/pages/idea_photo_page.dart")).toContain("RemoteAvatar(url: _photo.contractorImageUrl, radius: 20.r, fallbackAsset: kContractorPictureAsset),");
     expect(dart("ui/pages/property_page.dart")).not.toContain("fallbackAsset");
     expect(dart("ui/pages/listing_page.dart")).not.toContain("fallbackAsset");
     expect(dart("ui/widgets/moderation/queue_person_line.dart")).not.toContain("fallbackAsset");

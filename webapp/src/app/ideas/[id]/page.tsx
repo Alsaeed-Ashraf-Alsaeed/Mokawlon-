@@ -12,6 +12,7 @@ import { Container } from "@/components/layout/Container";
 import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Section } from "@/components/layout/Section";
 import { VerifiedBadge } from "@/components/ContractorCard";
+import { personPhoto } from "@/lib/personPicture";
 import { jsonLdScript, safeImageUrl } from "@/lib/safe";
 import { ogImages } from "@/lib/og";
 import { SaveToIdeabook } from "@/components/SaveToIdeabook";
@@ -156,7 +157,7 @@ export default async function IdeaPhotoPage({ params }: Params) {
               className="lift group mt-6 flex items-center gap-4 rounded-2xl border border-card-edge bg-ground p-4"
             >
               <Image
-                src={safeImageUrl(photo.maker.imageUrl)}
+                src={personPhoto(photo.maker.imageUrl, "contractor")}
                 alt=""
                 width={64}
                 height={64}
