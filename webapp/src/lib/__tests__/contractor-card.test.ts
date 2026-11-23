@@ -198,7 +198,8 @@ describe("the card as it renders", () => {
     for (const t of ["سباك", "كهربائي", "دهان"]) expect(html).toContain(t);
     expect(html).not.toContain(">نجار<");
     expect(html).toContain("+1");
-    expect(html).toContain("يرد خلال ساعة");
+    expect(html).toContain("يرد عادةً خلال ساعة");
+    expect(html).not.toContain("يرد خلال");
     expect(html).toContain("3 أعمال سابقة");
     expect(html).toContain("انضم");
     // «★ 4.5 (4)» under «التقييم العام», read out as the app's Semantics label says it.

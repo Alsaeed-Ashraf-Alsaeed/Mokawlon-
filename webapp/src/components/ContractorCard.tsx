@@ -9,6 +9,7 @@ import { agoLabel } from "@/lib/models/time";
 import {
   BUSY_NOW, NEW_CONTRACTOR, cardStarsWords, type CardStars, type ContractorCardView,
 } from "@/lib/models/contractorCard";
+import { responseBadgeWords } from "@/lib/models/user";
 
 /**
  * One contractor in a list.
@@ -120,7 +121,7 @@ export function ContractorCard({
                   worker.respondsFast ? "font-semibold text-accent" : undefined
                 }
               >
-                يرد {response}
+                {responseBadgeWords(response)}
               </span>
             )}
             {works > 0 && (

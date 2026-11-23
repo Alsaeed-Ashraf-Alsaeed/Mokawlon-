@@ -474,7 +474,7 @@ describe("reading cards from a rendered CONTRACTOR directory", () => {
     // Each part by itself, so a difference names which (mokawlon-47, 8d audit).
     expect(c.meta).toBe("سباك | كهربائي");
     expect(c.place).toBe("الرياض");
-    expect(c.badge.split(" | ").slice(0, 2)).toEqual(["يرد خلال ساعة", "1 عمل سابق"]);
+    expect(c.badge.split(" | ").slice(0, 2)).toEqual(["يرد عادةً خلال ساعة", "1 عمل سابق"]);
     expect(c.badge.split(" | ")[2]).toMatch(/^انضم /);
   });
 

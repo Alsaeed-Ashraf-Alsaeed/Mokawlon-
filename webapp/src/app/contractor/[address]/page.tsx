@@ -9,6 +9,7 @@ import { loadContractorPage, relatedContractors } from "@/lib/data/contractorPag
 import { contractorShareText, pageActions, type ContractorDetailView } from "@/lib/models/contractorDetail";
 import { signInFrom } from "@/lib/auth/signInMode";
 import { agoLabel } from "@/lib/models/time";
+import { responseBadgeWords } from "@/lib/models/user";
 import { WorkTile, WORKS_GRID } from "@/components/WorkTile";
 import { SEE_ALL_HIT, SeeAll } from "@/components/SeeAll";
 import { NO_WORKS, WORKS_TITLE, worksTitle } from "@/lib/models/allWorks";
@@ -251,7 +252,7 @@ export default async function ContractorPage({ params }: Params) {
                 )}
                 {response && (
                   <span className={worker.respondsFast ? "font-semibold text-accent" : undefined}>
-                    يرد {response}
+                    {responseBadgeWords(response)}
                   </span>
                 )}
                 {joined && <span className="text-ink-faint">انضم {joined}</span>}

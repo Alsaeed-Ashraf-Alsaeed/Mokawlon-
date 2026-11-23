@@ -223,6 +223,16 @@ export function responseWords(minutes: number): string {
   return `خلال ${arabicCount(Math.round(minutes / (60 * 24)), ARABIC_DAY_FORMS)}`;
 }
 
+/**
+ * The badge's whole sentence, from `responseLabel` («خلال 3 أيام»): «يرد عادةً خلال 3 أيام» — «usually answers within three days»
+ * (the app's `responseBadgeWords`, response_badge.dart; pathwalk F04, item 15; the owner, 23 Nov 2026: «fix it»). «عادةً»
+ * because the figure is an average over the projects he answered, not a promise. One sentence on the card and on the
+ * profile page, so the same contractor reads the same in both. The card used to say «يرد خلال …».
+ */
+export function responseBadgeWords(label: string): string {
+  return `يرد عادةً ${label}`;
+}
+
 /** Whether they answer inside a working day — the threshold worth drawing
  *  attention to. */
 export function respondsFast(u: UserModel): boolean {
