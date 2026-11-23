@@ -1,0 +1,367 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * Pathwalk F25 (23 Nov 2026), the owner: «this is very important it has to work perfectly the whole map thing». After
+ * «الرياض / حي الملقا» the map opened over the city's middle, and a tap there pinned the ad in the wrong district with
+ * no word. The site half of the app's place_geo_test.dart and location_pin_check_test.dart, held to the Dart's own
+ * numbers and words: the district's own spot is asked of the geocoder (named, inside the city, cached), the camera
+ * falls back to the CITY's frame and never to the city's centre at a district's zoom, and a pin far from the picked
+ * place is judged so the picker can ask. No test here makes a request: `fetch` is a stand-in and anything it was not
+ * told about throws.
+ */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+
+vi.hoisted(() => {
+  process.env.NEXT_PUBLIC_MAPBOX_TOKEN = "pk.test-token-not-real";
+});
+
+import { CENTRES } from "@/lib/generated/places";
+import { PLACES, REGIONS, ownCentre, placeCentre, placeCentreFor } from "@/lib/cities";
+import {
+  DISTRICT_RADIUS_KM,
+  PIN_FAR,
+  PIN_MOVED,
+  cachedDistrictSpot,
+  centreFor,
+  cityRadiusKm,
+  districtCentre,
+  distanceKm,
+  farBody,
+  forgetDistrictSpots,
+  geocodeUrl,
+  kmText,
+  movedBody,
+  nameKey,
+  nearOf,
+  queryFor,
+  verdict,
+  verdictFor,
+} from "@/lib/mapbox/placeGeo";
+
+const REPO = join(__dirname, "../../../../");
+const DART = (p: string) => readFileSync(join(REPO, "mobile-app/lib", p), "utf8");
+const GEO = DART("data/properties/place_geo.dart");
+const PICKER = DART("ui/widgets/properties/location_picker.dart");
+
+const feature = (text: string, lng: number, lat: number) => ({
+  text,
+  place_name: `${text}، الرياض، السعودية`,
+  center: [lng, lat],
+});
+
+/** A fetch that answers every request with these features, and remembers what it was asked. */
+function answering(features: unknown[], seen: string[] = [], status = 200) {
+  const f = vi.fn(async (url: string) => {
+    seen.push(url);
+    return new Response(JSON.stringify({ features }), { status, headers: { "content-type": "application/json" } });
+  });
+  vi.stubGlobal("fetch", f);
+  return f;
+}
+
+beforeEach(() => {
+  forgetDistrictSpots();
+  vi.stubGlobal("fetch", () => {
+    throw new Error("a test made a request it was not told about");
+  });
+});
+afterEach(() => vi.unstubAllGlobals());
+
+const MALQA: readonly [number, number, number] = [24.799, 46.5975, 13.4];
+
+describe("the numbers are the app's", () => {
+  it("a district's reach, the city's by frame, the box, the name and the zoom a found district gets", () => {
+    expect(GEO).toContain("static const double districtRadiusKm = 7;");
+    expect(DISTRICT_RADIUS_KM).toBe(7);
+    for (const line of ["if (centre.zoom <= 9.0) return 250;", "if (centre.zoom <= 10.8) return 60;", "return 35;"]) expect(GEO).toContain(line);
+    expect(cityRadiusKm([0, 0, 9.0])).toBe(250);
+    expect(cityRadiusKm([0, 0, 9.2])).toBe(60);
+    expect(cityRadiusKm([0, 0, 10.8])).toBe(60);
+    expect(cityRadiusKm([0, 0, 10.9])).toBe(35);
+    expect(GEO).toContain("return PlaceCentre(lat, lng, 13.4);");
+    expect(GEO).toContain("distanceKm(cityCentre.lat, cityCentre.lng, lat, lng) > radius * 0.6");
+    expect(GEO).toContain("'حي $d، $c',");
+    expect(GEO).toContain("'types': 'neighborhood,locality,district',");
+    expect(GEO).toContain("const Duration(seconds: 6)");
+  });
+
+  it("the camera floor for a district nobody has found: a city's zoom, 10.8 at the least", () => {
+    expect(readFileSync(join(REPO, "mobile-app/lib/data/places.dart"), "utf8")).toContain(
+      "PlaceCentre(centre.lat, centre.lng, centre.zoom < 10.8 ? 10.8 : centre.zoom)",
+    );
+    const city = placeCentre("الرياض")!;
+    const closer = placeCentreFor("الرياض", "الملقا")!;
+    expect(closer[0]).toBe(city[0]);
+    expect(closer[2]).toBe(10.8);
+    expect(closer[2]).toBeLessThan(12);
+    // A frame already closer than that stays as it is: no zoom OUT for a district.
+    const dammam = placeCentre("الدمام")!;
+    expect(dammam[2]).toBeGreaterThan(10.8);
+    expect(placeCentreFor("الدمام", "الشاطئ")![2]).toBe(dammam[2]);
+    expect(placeCentreFor("الدمام", "")).toEqual(dammam);
+    expect(placeCentreFor("", "الملقا")).toBeNull();
+  });
+});
+
+describe("distance", () => {
+  it("Riyadh to Jeddah is about 850 km; a point is no distance from itself", () => {
+    expect(distanceKm(24.7136, 46.6753, 21.4858, 39.1925)).toBeGreaterThan(831);
+    expect(distanceKm(24.7136, 46.6753, 21.4858, 39.1925)).toBeLessThan(861);
+    expect(distanceKm(24.7, 46.6, 24.7, 46.6)).toBeCloseTo(0, 9);
+  });
+
+  it("«بنحو»: a decimal under ten kilometres, whole kilometres after", () => {
+    expect(kmText(7)).toBe("7 كم");
+    expect(kmText(7.04)).toBe("7 كم");
+    expect(kmText(7.46)).toBe("7.5 كم");
+    expect(kmText(0.2)).toBe("0.2 كم");
+    expect(kmText(14.4)).toBe("14 كم");
+    expect(kmText(271.6)).toBe("272 كم");
+    expect(PICKER).toContain("km < 10 ? '${km.toStringAsFixed(1).replaceFirst('.0', '')} كم' : '${km.round()} كم'");
+  });
+});
+
+describe("the geocoder's address", () => {
+  it("is encoded ONCE: the app asked for the literal «%D8%A7…» and an Arabic search found nothing", () => {
+    const url = geocodeUrl("النرجس، الرياض", { language: "ar" });
+    const u = new URL(url);
+    expect(u.pathname).not.toContain("%25");
+    expect(decodeURIComponent(u.pathname)).toBe("/geocoding/v5/mapbox.places/النرجس، الرياض.json");
+    expect(u.host).toBe("api.mapbox.com");
+    expect(u.searchParams.get("language")).toBe("ar");
+  });
+
+  it("a slash in the typed text stays in the text, not in the address", () => {
+    const u = new URL(geocodeUrl("شارع 12/3", {}));
+    expect(u.pathname.split("/")).toHaveLength(5); // "", geocoding, v5, mapbox.places, <one segment>.json
+    expect(decodeURIComponent(u.pathname.split("/")[4])).toBe("شارع 12/3.json");
+  });
+});
+
+describe("the district's spot, asked of the geocoder", () => {
+  it("a district it names, inside the city, is the camera; one request, in Arabic, boxed to the city, and cached", async () => {
+    const seen: string[] = [];
+    answering([feature("حي الملقا", 46.5975, 24.799)], seen);
+    const spot = await districtCentre("الرياض", "الملقا");
+    expect(spot).not.toBeNull();
+    expect(spot![0]).toBe(24.799);
+    expect(spot![1]).toBe(46.5975);
+    expect(spot![2]).toBeGreaterThan(13);
+    expect(seen).toHaveLength(1);
+    const u = new URL(seen[0]);
+    expect(decodeURIComponent(u.pathname)).toMatch(/\/حي الملقا، الرياض\.json$/);
+    expect(u.pathname).not.toContain("%25");
+    expect(u.searchParams.get("language")).toBe("ar");
+    expect(u.searchParams.get("country")).toBe("sa");
+    expect(u.searchParams.get("bbox")).toBeTruthy();
+    // The second ask costs nothing.
+    expect(await districtCentre("الرياض", "الملقا")).not.toBeNull();
+    expect(seen).toHaveLength(1);
+    expect(cachedDistrictSpot("الرياض", "الملقا")![0]).toBe(24.799);
+  });
+
+  it("the spelling folds: «الدرعيه» and «الدرعية», with or without «حي »", async () => {
+    answering([feature("حي حطين", 46.6008, 24.7539)]);
+    expect(await districtCentre("الرياض", "حطين")).not.toBeNull();
+    expect(nameKey("حي الدرعيه")).toBe(nameKey("الدرعية"));
+  });
+
+  it("a feature with ANOTHER name is not the district", async () => {
+    answering([feature("شارع الملقا", 46.66, 24.72)]);
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+  });
+
+  it("a district of the same name in ANOTHER city is refused (outside the city's reach)", async () => {
+    // الروضة of Riyadh answering a search from جدة: the box and the distance check both say no.
+    answering([feature("الروضة", 46.767, 24.734)]);
+    expect(await districtCentre("جدة", "الروضة")).toBeNull();
+  });
+
+  it("a far-off answer in the right city is refused too (العارض, 35 km out)", async () => {
+    answering([feature("العارض", 47.0004, 24.4992)]);
+    expect(await districtCentre("الرياض", "العارض")).toBeNull();
+  });
+
+  it("a feature outside the Kingdom, or with no centre, is skipped", async () => {
+    answering([{ text: "الملقا", center: [31.2, 30.0] }, { text: "الملقا" }, { text: "الملقا", center: ["a", "b"] }, null]);
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+  });
+
+  it("a failed request is no spot and is NOT remembered; a «not named» answer is", async () => {
+    const down = answering([], [], 500);
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+    expect(down).toHaveBeenCalledTimes(2); // an outage was cached as «there is no such district»
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+    answering([]);
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+    const seen: string[] = [];
+    answering([], seen);
+    expect(await districtCentre("الرياض", "الملقا")).toBeNull();
+    expect(seen).toEqual([]); // an answered «not named» was asked again
+  });
+
+  it("nothing is asked for no city, no district, or a city the site has no centre OF ITS OWN for", async () => {
+    const seen: string[] = [];
+    answering([], seen);
+    expect(await districtCentre("", "الملقا")).toBeNull();
+    expect(await districtCentre("الرياض", " ")).toBeNull();
+    expect(await districtCentre("بلدة لا وجود لها", "س")).toBeNull();
+    // A town with no centre of its own (its REGION's capital is not where it is): no box round the wrong place.
+    expect(CENTRES["الأفلاج"]).toBeUndefined();
+    expect(await districtCentre("الأفلاج", "الربيع")).toBeNull();
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("where the camera opens", () => {
+  it("the district's own spot when it is known", async () => {
+    answering([feature("الملقا", 46.5975, 24.799)]);
+    expect((await centreFor("الرياض", "الملقا"))![0]).toBe(24.799);
+  });
+
+  it("NOT THE CITY'S MIDDLE AT A DISTRICT'S ZOOM when it is not: the city's frame, no closer than a city", async () => {
+    answering([]);
+    const city = placeCentre("الرياض")!;
+    const c = (await centreFor("الرياض", "حطين"))!;
+    expect(c[0]).toBe(city[0]);
+    expect(c[2]).toBeLessThan(12); // it said «here is the district» over the middle of the city (F25)
+    expect(c[2]).toBeGreaterThanOrEqual(city[2]);
+  });
+
+  it("no district: the city's own frame; no place at all: nothing; a failed lookup is the city's frame too", async () => {
+    expect((await centreFor("الرياض", ""))![2]).toBe(placeCentre("الرياض")![2]);
+    expect(await centreFor("", "")).toBeNull();
+    vi.stubGlobal("fetch", () => Promise.reject(new TypeError("offline")));
+    expect((await centreFor("الرياض", "حطين"))![2]).toBe(10.8);
+  });
+});
+
+describe("a pin against the place picked above it", () => {
+  it("in the district: fits", () => {
+    expect(verdict({ city: "الرياض", district: "الملقا", lat: 24.8075, lng: 46.6355, districtSpot: MALQA })).toBe("fits");
+  });
+
+  it("the middle of the city (where the map used to open) is NOT الملقا", () => {
+    const city = placeCentre("الرياض")!;
+    expect(verdict({ city: "الرياض", district: "الملقا", lat: city[0], lng: city[1], districtSpot: MALQA })).toBe("farFromDistrict");
+  });
+
+  it("with no district spot known the CITY is what is judged: another city is far, a pin in it is not", () => {
+    // جدة: a city with a centre of its own, 60 km round.
+    expect(verdict({ city: "جدة", district: "الروضة", lat: 24.7136, lng: 46.6753 })).toBe("farFromCity");
+    expect(verdict({ city: "جدة", district: "", lat: 24.7136, lng: 46.6753 })).toBe("farFromCity");
+    expect(verdict({ city: "جدة", district: "الروضة", lat: 21.55, lng: 39.2 })).toBe("fits");
+    // الدمام: 35 km. A pin in الأحساء, 150 km away, is not in it.
+    expect(verdict({ city: "الدمام", district: "", lat: 25.36, lng: 49.59 })).toBe("farFromCity");
+  });
+
+  it("A TOWN THE SITE HAS NO CENTRE OF ITS OWN FOR is never asked about: its region's capital is not where it is (الأفلاج, 271 km from Riyadh's middle)", () => {
+    expect(CENTRES["الأفلاج"]).toBeUndefined();
+    expect(ownCentre("الأفلاج")).toBeNull();
+    expect(verdict({ city: "الأفلاج", district: "", lat: 22.2897, lng: 46.7266 })).toBe("fits");
+    // EVERY such place, anywhere in the Kingdom: none of them is questioned.
+    let checked = 0;
+    for (const place of PLACES) {
+      if (CENTRES[place]) continue;
+      for (const [lat, lng] of [[24.71, 46.68], [21.49, 39.19], [17.0, 43.0]]) {
+        expect(verdict({ city: place, district: "", lat, lng }), place).toBe("fits");
+      }
+      checked++;
+    }
+    expect(checked, "the sweep covered too few places (27 of 138 at 23 Nov)").toBeGreaterThanOrEqual(20);
+  });
+
+  it("A REGION PICKED AS THE CITY is never asked about: no radius fits ينبع (163 km from المدينة المنورة's centre) and حفر الباطن (464 km from the Eastern Province's)", () => {
+    expect(verdict({ city: "المدينة المنورة", district: "", lat: 24.0895, lng: 38.0637 })).toBe("fits");
+    expect(verdict({ city: "المنطقة الشرقية", district: "", lat: 28.434, lng: 45.97 })).toBe("fits");
+    for (const region of Object.keys(REGIONS)) {
+      expect(verdict({ city: region, district: "", lat: 17.0, lng: 43.0 }), region).toBe("fits");
+    }
+    // A district of a region-named city whose spot IS known is still judged: that is a district's question.
+    expect(verdict({ city: "الرياض", district: "الملقا", lat: 21.49, lng: 39.19, districtSpot: MALQA })).toBe("farFromDistrict");
+  });
+
+  it("nothing to compare with is never a question", () => {
+    expect(verdict({ city: "", district: "", lat: 21.4, lng: 39.1 })).toBe("fits");
+    expect(verdict({ city: "بلدة لا وجود لها", district: "", lat: 21.4, lng: 39.1 })).toBe("fits");
+  });
+
+  it("a district spot is judged only for a district that is named: a stale spot with no district is not a question", () => {
+    expect(verdict({ city: "جدة", district: " ", lat: 21.55, lng: 39.2, districtSpot: MALQA })).toBe("fits");
+  });
+
+  it("verdictFor asks the geocoder for the district once, then judges", async () => {
+    const seen: string[] = [];
+    answering([feature("الملقا", 46.5975, 24.799)], seen);
+    expect(verdict({ city: "جدة", district: "الروضة", lat: 24.7136, lng: 46.6753 })).toBe("farFromCity");
+    expect(await verdictFor({ city: "الرياض", district: "الملقا", lat: 24.7136, lng: 46.6753 })).toBe("farFromDistrict");
+    expect(await verdictFor({ city: "الرياض", district: "الملقا", lat: 24.8075, lng: 46.6355 })).toBe("fits");
+    expect(seen).toHaveLength(1);
+  });
+});
+
+describe("the two questions, in the app's words", () => {
+  it("the title and the two answers of both dialogs are the Dart's", () => {
+    for (const w of [PIN_FAR.title, PIN_FAR.elsewhere, PIN_FAR.keep, PIN_MOVED.title, PIN_MOVED.keep, PIN_MOVED.remove]) {
+      expect(PICKER, w).toContain(`Text('${w}')`);
+    }
+    expect(PICKER).toContain("title: const Text('الموقع بعيد عن المكان المختار')");
+    expect(PICKER).toContain("title: const Text('الدبوس بعيد عن المكان الجديد')");
+  });
+
+  it("the body of the tap's question: how far, from what, and what to change", () => {
+    for (const w of [
+      "'الدبوس الذي حدّدته يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '",
+      "'إن كان ${widget.subject} هناك فعلًا فغيّر ${ofDistrict ? 'الحي' : 'المدينة'} أولًا، وإلا فاختر نقطة أقرب.'",
+      "' بنحو ${_km(PlaceGeo.distanceKm(spot.lat, spot.lng, lat, lng))}'",
+    ]) {
+      expect(PICKER, w).toContain(w);
+    }
+    expect(
+      farBody({ verdict: "farFromCity", city: "جدة", district: "", lat: 24.7136, lng: 46.6753, subject: "المشروع", spot: placeCentre("جدة") }),
+    ).toMatch(/^الدبوس الذي حدّدته يبعد بنحو \d+ كم عن جدة\. إن كان المشروع هناك فعلًا فغيّر المدينة أولًا، وإلا فاختر نقطة أقرب\.$/);
+    const district = farBody({ verdict: "farFromDistrict", city: "الرياض", district: " الملقا ", lat: 24.7136, lng: 46.6753, subject: "العقار", spot: MALQA });
+    expect(district).toContain("عن حي الملقا في الرياض.");
+    expect(district).toContain("فغيّر الحي أولًا");
+    expect(district).toContain("إن كان العقار هناك");
+    // With no spot to measure from, no distance is claimed.
+    expect(farBody({ verdict: "farFromCity", city: "جدة", district: "", lat: 1, lng: 1, subject: "العقار", spot: null })).toMatch(
+      /^الدبوس الذي حدّدته يبعد عن جدة\./,
+    );
+  });
+
+  it("the body of the place-changed question", () => {
+    for (const w of [
+      "'الدبوس الحالي يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '",
+      "'هل تريد إزالته وتحديد الموقع من جديد؟'",
+    ]) {
+      expect(PICKER, w).toContain(w);
+    }
+    expect(movedBody({ verdict: "farFromDistrict", city: "الرياض", district: "الملقا", lat: 24.7136, lng: 46.6753, spot: MALQA })).toMatch(
+      /^الدبوس الحالي يبعد بنحو 1\d كم عن حي الملقا في الرياض\. هل تريد إزالته وتحديد الموقع من جديد؟$/,
+    );
+  });
+});
+
+describe("the address search", () => {
+  it("the picked city is added to what was typed, unless it is already there; Arabic digits become Latin", () => {
+    expect(PICKER).toContain("PlaceSearch.queryFor(query, widget.value.city)");
+    expect(queryFor("النرجس", "الرياض")).toBe("النرجس، الرياض");
+    expect(queryFor("النرجس، الرياض", "الرياض")).toBe("النرجس، الرياض");
+    expect(queryFor("شارع ١٢", "")).toBe("شارع 12");
+    expect(queryFor("  النرجس ", " الرياض ")).toBe("النرجس، الرياض");
+  });
+
+  it("it leans on the picked place: the district's spot, else the city, never Riyadh for another city", async () => {
+    expect(nearOf("جدة", "")![0]).toBe(placeCentre("جدة")![0]);
+    expect(nearOf("", "")).toBeNull();
+    answering([feature("الملقا", 46.5975, 24.799)]);
+    await districtCentre("الرياض", "الملقا");
+    expect(nearOf("الرياض", "الملقا")![0]).toBe(24.799);
+  });
+});

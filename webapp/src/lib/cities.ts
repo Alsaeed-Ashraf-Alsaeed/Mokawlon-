@@ -488,13 +488,24 @@ export function placeCentre(place: string | null | undefined): Centre | null {
 }
 
 /**
- * The camera for a city narrowed to one of its districts.
+ * The centre a place has OF ITS OWN: `CENTRES`, with no fallback. `placeCentre` answers a town that has none with its
+ * REGION's centre, which is right for where a camera opens and wrong for judging a pin: the capital's middle is 271 km
+ * from الأفلاج's own streets (review of e8029e847, 23 Nov 2026: 27 of 138 places were asked about a pin that was in
+ * them). Mirrors `PlaceGeo.ownCentre`.
+ */
+export function ownCentre(place: string | null | undefined): Centre | null {
+  return CENTRES[canonicalCity(place)] ?? null;
+}
+
+/**
+ * The camera for a city narrowed to one of its districts, when nothing better is known: the CITY's frame, at no less
+ * than a city's zoom.
  *
- * There is no per-district coordinate table and there should not be: 500 hand
- * entered centres would rot, and being one district out is worse than being one
- * city in. The city's centre at district zoom puts the author one small pan
- * from their plot instead of one search. Mirrors
- * `PlaceCentres.forCityDistrict`.
+ * It used to be the city's centre at a district's zoom (13.2), which looked like «here is the district» and was the
+ * middle of the city: pathwalk F25 (23 Nov 2026), «after choosing «الرياض / حي الملقا» the map opens over
+ * Al-Wurud/Olaya». There is still no per-district table here and there should not be (500 hand entered centres would
+ * rot): a district's own spot is asked of the geocoder, once, by `centreFor` (`lib/mapbox/placeGeo.ts`), which falls
+ * back to this. Mirrors `PlaceCentres.forCityDistrict`.
  */
 export function placeCentreFor(
   city: string | null | undefined,
@@ -503,5 +514,5 @@ export function placeCentreFor(
   const centre = placeCentre(city);
   if (!centre) return null;
   if (!(district ?? "").trim()) return centre;
-  return [centre[0], centre[1], 13.2];
+  return [centre[0], centre[1], centre[2] < 10.8 ? 10.8 : centre[2]];
 }
