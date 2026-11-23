@@ -879,6 +879,9 @@ export interface QueuedProperty {
   reviewNote: string;
   cityId: number | null;
   districtId: number | null;
+  /** The advertisement's pin, as the detail publishes it (pathwalk, 23 Nov 2026): the moderator who approves an advert sees where it is. Null, null when none was placed. */
+  lat: number | null;
+  lng: number | null;
   /** The number the advertisement publishes for contact (G5 serves it), which the review checks is the advertiser's. */
   contactPhone: string | null;
   /** What the owner disclosed of a dispute over the property, which an approval vouches was read. */
@@ -903,6 +906,8 @@ export interface QueuedProperty {
 /** The row every view of the queue reads (propertyQueue, propertyHistory): its columns and joins, before the WHERE. */
 const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type, p.offer_group, p.price,
             p.area, p.status::text AS status, p.deal_status::text AS deal_status, p.review_note, p.city_id, p.district_id, p.contact_phone,
+            -- A point is (lng, lat): location[0] is the longitude.
+            (p.location)[1] AS lat, (p.location)[0] AS lng,
             p.has_disputes, p.rights_notes, p.ad_license_number,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
@@ -933,6 +938,9 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
     reviewNote: String(r.review_note ?? ''),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
     districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),
+    // Both or neither: a half pin is no pin.
+    lat: r.lat === null || r.lat === undefined || r.lng === null || r.lng === undefined ? null : Number(r.lat),
+    lng: r.lat === null || r.lat === undefined || r.lng === null || r.lng === undefined ? null : Number(r.lng),
     contactPhone: r.contact_phone === null || r.contact_phone === undefined ? null : String(r.contact_phone),
     hasDisputes: r.has_disputes === true,
     rightsNotes: String(r.rights_notes ?? ''),

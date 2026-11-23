@@ -88,12 +88,13 @@ async function fixture(): Promise<void> {
       const id = (await owner!.query(
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, price, area, advertiser_role,
                                  city_id, region_id, district_id, ad_license_expiry, has_disputes, ad_license_number, fal_license_number,
-                                 is_active, posted_at, updated_at)
+                                 is_active, posted_at, updated_at, location)
          VALUES ($1, $2, $3, $4, $5, (SELECT group_key FROM property_offer_types WHERE key = $5), $6, $7, $8::advertiser_role, $9, (SELECT region_id FROM cities WHERE id = $9), $10,
                  CASE WHEN $11::text IS NULL THEN NULL ELSE (now() AT TIME ZONE 'Asia/Riyadh')::date + $11::text::interval END,
-                 $12, $13, $14, false, now() - $15::interval, now() - $15::interval) RETURNING id`,
+                 $12, $13, $14, false, now() - $15::interval, now() - $15::interval, $16::point) RETURNING id`,
+        // r1 is pinned in الملقا; a point is (lng, lat).
         [who[r.who], `${TAG}${k}`, r.title, r.type, r.offer, r.price, r.area, r.role, r.city, r.district, r.expiry,
-         r.disputes, r.ad, r.fal, r.age])).rows[0].id as string;
+         r.disputes, r.ad, r.fal, r.age, k === 'r1' ? '(46.6355,24.8075)' : null])).rows[0].id as string;
       for (let i = 0; i < r.photos; i++) {
         await owner!.query('INSERT INTO property_images (property_id, ordinal, url) VALUES ($1, $2, $3)', [id, i + 1, `https://files.test/${TAG}${k}-${i}.jpg`]);
       }
@@ -150,6 +151,19 @@ const q = (s: string) => `q=${encodeURIComponent(s)}`;
 const same = (got: string[], want: string[], what: string) => assert.deepEqual([...got].sort(), [...want].sort(), what);
 
 describe('the pending queue, narrowed (owner, 10 Nov 2026)', () => {
+  test('THE ROW CARRIES THE ADVERT\'S PIN, so the moderator who approves it sees where it is (pathwalk, 23 Nov 2026)', async (t) => {
+    if (needDb(t)) return;
+    // A point is (lng, lat): the fixture pins r1 in الملقا, so lat 24.8075 and lng 46.6355 are not interchangeable.
+    const { status, body } = await get('limit=50');
+    assert.equal(status, 200);
+    const row = (slug: string) => body.items.find((i) => i.slug === TAG + slug) as unknown as Record<string, unknown>;
+    assert.equal(row('r1').lat, 24.8075);
+    assert.equal(row('r1').lng, 46.6355);
+    assert.equal(row('r2').lat, null, 'an advert with no pin: null, null');
+    assert.equal(row('r2').lng, null);
+    assert.equal(row('r1').location, undefined, 'the raw point column was published');
+  });
+
   test('CONTROL: with nothing asked, the queue is the seven pending adverts oldest first, and none that is decided or deleted', async (t) => {
     if (needDb(t)) return;
     assert.deepEqual(await ask(''), ['r1', 'r2', 'r3', 'r4', 'r5', 'r10', 'r9']);

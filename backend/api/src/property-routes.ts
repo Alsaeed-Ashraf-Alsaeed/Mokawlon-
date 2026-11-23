@@ -418,6 +418,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // 'closed': sold or rented, under «المكتملة» (0425); the card says so instead of «منشور».
       dealStatus: { type: 'string' },
       cityId: { type: ['integer', 'null'] }, districtId: { type: ['integer', 'null'] },
+      // The pin, as the detail publishes it: the moderator sees where the advert is.
+      lat: { type: ['number', 'null'] }, lng: { type: ['number', 'null'] },
       contactPhone: { type: ['string', 'null'] },
       hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
