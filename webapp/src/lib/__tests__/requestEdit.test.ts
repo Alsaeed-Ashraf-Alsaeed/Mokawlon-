@@ -257,9 +257,9 @@ describe("the edit page, run with its server reads stood in", () => {
     const hired = await run("api", ID);
     expect(all(hired, RequestForm)).toEqual([]);
     expect(withProp(hired, "data-edit-locked").map((e) => e.props.children)).toEqual(["لا يمكن تعديل المشروع بعد قبول أحد العروض"]);
-    // The offers, plan and accepted pages keep `myRequestById`, which reads no hidden project (the takedown's one-row read is core's).
-    expect(read("lib/data/myProjectOffers.ts")).toContain("await myRequestById(tx, id)");
-    expect(read("lib/data/myProjectOffers.ts")).not.toContain("myRequestOrTakedownById");
+    // The offers and accepted pages keep `myRequestById`, which reads no hidden project: only the project's own page reads through D10's
+    // route (takenDownRead.test.ts draws each).
+    expect(read("lib/data/myProjectOffers.ts")).toContain('await (page === "project" ? myRequestOrTakedownById(tx, id) : myRequestById(tx, id))');
     expect(repo("backend/core/src/request-write.ts")).toContain("export async function myRequestById(");
   });
 
@@ -366,7 +366,7 @@ describe("the new backend's edit, as the app's API build sends one (D4)", () => 
     expect(table.split(`'replace_limit': '${LIMIT}',`)).toHaveLength(2);
     const locked = [409, { error: { code: "conflict", reason: "edit_locked" } }] as const;
     let calls = api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: locked as unknown as Answer });
-    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: LOCKED, refusal: { status: 409, error: locked[1].error } });
+    expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: LOCKED, refusal: { status: 409, error: locked[1].error }, reread: true });
     const limit = [429, { error: { code: "replace_limit" } }] as const;
     calls = api({ ...CATALOGUES, [`PATCH /api/v1/requests/${ID}`]: limit as unknown as Answer });
     expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({ ok: false, message: LIMIT, refusal: { status: 429, error: limit[1].error } });
@@ -400,6 +400,8 @@ describe("the new backend's edit, as the app's API build sends one (D4)", () => 
       // The refusal travels with its line, so the form can put a problem the server names on its field (0e727bc7).
       expect(await apiRequestEngine.save(existing, FIELDS, null, KEPT)).toEqual({
         ok: false, message: words, refusal: { status: answer[0], error: answer[1].error },
+        // Every 409 says the page reads the project again (0511, APP-FAIL-TIMEOUT); a 404 does not.
+        ...(answer[0] === 409 ? { reread: true } : {}),
       });
     }
     const calls = api(CATALOGUES);
@@ -460,8 +462,11 @@ describe("the form and the funnel", () => {
     expect(read("lib/models/time.ts")).toContain('import { arabicCount } from "@/lib/arabicCount";');
   });
 
-  it("the funnel offers the project's brief on the new backend again, by its id", () => {
+  it("the funnel offers NO brief to edit after the send (SITE-FUNNEL-ENRICH): it takes the full brief before its one send, and its engine writes no project", () => {
     const engine = read("components/quote/apiQuoteEngine.ts");
-    expect(engine).toContain("enrich: `/me/requests/${encodeURIComponent(sent.data.id)}/edit?enrich=1`,");
+    expect(engine).not.toContain("enrich");
+    expect(engine).not.toContain("/edit");
+    expect(read("components/quote/quoteEngine.ts")).not.toContain("enrich");
+    expect(read("components/QuoteRequestForm.tsx")).toContain("<RequestForm phone={phone} owner={owner}");
   });
 });

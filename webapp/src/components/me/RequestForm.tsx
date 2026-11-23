@@ -101,6 +101,7 @@ export function RequestForm({
   kept,
   start = null,
   homeCity = null,
+  budget = null,
 }: {
   /** The customer's own number: whose draft this browser keeps. */
   phone: string;
@@ -120,6 +121,9 @@ export function RequestForm({
   /** The customer's own city (readMe's): a new project opens on it when it is a place, as the app's form opens on
    *  `user.location`. */
   homeCity?: string | null;
+  /** A budget the page was opened with (the funnel's `?min` and `?max`): a new project opens on it, as on any answered field; zero is
+   *  unstated, and stays unstated. None for an edit, which opens on its own. */
+  budget?: { min: number; max: number } | null;
 }) {
   const router = useRouter();
 
@@ -144,10 +148,10 @@ export function RequestForm({
   const [lng, setLng] = useState<number | null>(kept?.lng ?? null);
   const [locationUrl, setLocationUrl] = useState(existingLink ?? existing?.locationUrl ?? "");
   const [budgetMin, setBudgetMin] = useState(
-    existing && existing.budgetMin > 0 ? String(existing.budgetMin) : "",
+    existing ? (existing.budgetMin > 0 ? String(existing.budgetMin) : "") : budget && budget.min > 0 ? String(budget.min) : "",
   );
   const [budgetMax, setBudgetMax] = useState(
-    existing && existing.budgetMax > 0 ? String(existing.budgetMax) : "",
+    existing ? (existing.budgetMax > 0 ? String(existing.budgetMax) : "") : budget && budget.max > 0 ? String(budget.max) : "",
   );
   // Checked against the type, as the app's edit is (tradesFromSaved): the old form could save another type's trades.
   // A new one opens with what an idea or a book handed over, as the app's takes initialServices (at most five).

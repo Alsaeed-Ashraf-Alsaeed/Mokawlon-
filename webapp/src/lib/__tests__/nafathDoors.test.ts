@@ -33,7 +33,8 @@ const DOORS: ReadonlyArray<readonly [string, string, string, string]> = [
   ["components/me/OffersList.tsx", "if (!(await requireNafath())) return;", "setAsking({ offer: chosen", "the hire, before its questions"],
   // Publish.
   ["components/me/RequestForm.tsx", "if (!(await requireNafath())) return;", "await copyUnsent(", "request_form_page _submit"],
-  ["components/QuoteRequestForm.tsx", "if (!(await requireNafath())) return setStep(\"details\");", "await engine.publish(", "the same request"],
+  // The public funnel (QuoteRequestForm) writes no project since 0511: it signs a visitor in and draws the project form above, whose door is
+  // the one «request_form_page _submit» line.
   ["components/me/MyRequestActions.tsx", "if (open && !(await requireNafath())) return;", ".setOpen(project, open)", "toggleProjectOpen, a close never"],
   ["components/me/ListingForm.tsx", "if (!(await requireNafath())) return;", "await engine.publish(sending, phone)", "listing_form_page"],
   ["components/me/MyListingActions.tsx", "if (sold && !(await requireNafath())) return;", "{ dealStatus: sold ? \"available\" : \"sold\" }",

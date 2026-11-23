@@ -1,8 +1,8 @@
-// منصة مقاولون — the request-for-quote flow (/request-quote) on the new backend (W-2l): the new backend's engine (the
-// session as the page verified it, the code and a new number's account through the sign-in's own engine, the project
-// composer's draft and D3), Firebase's calls moved out of the form word for word, the choice between them, the form
-// asking only its engine — a new number's wall with the texts' acceptance — and what a build for the new backend
-// downloads with it.
+// منصة مقاولون — the public funnel (/request-quote) on the new backend (W-2l): the new backend's engine (the session as the page
+// verified it, the code and a new number's account through the sign-in's own engine), Firebase's calls moved out of the form word
+// for word, the choice between them, the form asking only its engine — a new number's wall with the texts' acceptance — and what a
+// build for the new backend downloads with it. Since 0511 the funnel signs a visitor in and then draws the ONE project form, whose
+// own engine sends ONE D3 with the full brief (SITE-FUNNEL-ENRICH): this engine writes no project, and there is no `enrich` link.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -74,6 +74,7 @@ const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("fir
 /** The functions whose import()s run only when asked: the flow's fetch of its engine, the picker's of Firebase's upload. */
 const ON_DEMAND: Record<string, string[]> = {
   "components/quote/quoteChoice.ts": ["loadQuoteEngine"],
+  "components/me/requestChoice.ts": ["loadRequestEngine"],
   "components/ImagePicker.tsx": ["uploadToFirebase"],
 };
 const PLACES = { regions: [], cities: [{ id: 10, name: "الرياض", regionId: 1, isRegion: false }], districts: [] };
@@ -142,61 +143,18 @@ describe("the new backend's engine", () => {
     ]);
   });
 
-  it("publishes: the photos to the store in order, then D3 with the composer's draft, and the brief by the project's id (W-2m)", async () => {
-    const calls = api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [200, { id: "01a1-r", slug: "r", status: "pending" }] });
+  it("writes NO project (0511): the funnel draws the project form after the sign-in, and that form's engine sends ONE D3 with the full brief — no `publish`, no `similarOpen`, no photographs here", async () => {
+    const calls = api({});
     const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    expect(await apiQuoteEngine.publish(QUOTE, { phone: "+966590008020", name: "", hasAccount: true }))
-      .toEqual({ ok: true, enrich: "/me/requests/01a1-r/edit?enrich=1", pending: true });
-    expect(calls.filter((c) => c.call.startsWith("POST"))).toEqual([{
-      call: "POST /api/v1/requests",
-      body: {
-        details: "تسريب في حمام شقة يحتاج إصلاحاً", cityId: 10, districtId: null, lat: null, lng: null, locationUrl: "",
-        projectTypeKey: null, contractScope: null, budgetMin: 0, budgetMax: 0, isUrgent: true, specs: {}, tradeIds: [3],
-        siteUploadIds: ["u-1", "u-2"], inspirationUploadIds: [],
-      },
-    }]);
-  });
-
-  it("sends six photos of seven, the estimator's budget and the urgency as answered; pending only when D3 says so", async () => {
-    const calls = api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [200, { id: "01a1-r", slug: "r", status: "pending" }] });
-    const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    const who = { phone: "+966590008020", name: "", hasAccount: true };
-    const seven = ["1", "2", "3", "4", "5", "6", "7"].map((n) => file(`${n}.jpg`));
-    expect(await apiQuoteEngine.publish({ ...QUOTE, isUrgent: false, budgetMin: 5000, budgetMax: 15000, photos: seven }, who))
-      .toEqual({ ok: true, enrich: "/me/requests/01a1-r/edit?enrich=1", pending: true });
-    expect(pipe.n).toBe(6);
-    expect(calls.find((c) => c.call === "POST /api/v1/requests")?.body).toMatchObject({
-      budgetMin: 5000, budgetMax: 15000, isUrgent: false, siteUploadIds: ["u-1", "u-2", "u-3", "u-4", "u-5", "u-6"],
-    });
-    api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [200, { id: "01a1-s", slug: "s", status: "open" }] });
-    expect(await apiQuoteEngine.publish({ ...QUOTE, photos: [] }, who)).toEqual({ ok: true, enrich: "/me/requests/01a1-s/edit?enrich=1", pending: false });
-  });
-
-  it("a 200 that carries no answer (a proxy's page) is no request written: a failure with no words, for the form to word", async () => {
-    api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [200, null] });
-    const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    expect(await apiQuoteEngine.publish({ ...QUOTE, photos: [] }, { phone: "+966590008020", name: "", hasAccount: true })).toEqual({ ok: false });
-  });
-
-  it("a refused photo, a drifted city, the server's own refusal and an unreachable catalogue, each in its words", async () => {
-    const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    api({ "GET /api/v1/places": [200, PLACES], "GET /api/v1/trades": [200, TRADES], "POST /api/v1/requests": [409, { error: { code: "duplicate_request" } }] });
-    const who = { phone: "+966590008020", name: "", hasAccount: true };
-    pipe.ladder = { ok: false, code: "unsupported_type" };
-    expect(await apiQuoteEngine.publish(QUOTE, who)).toEqual({ ok: false, message: "نوع الملف غير مدعوم، اختر صورة" });
-    pipe.ladder = { ok: true, contentType: "image/webp", full: "FULL" };
-    expect(await apiQuoteEngine.publish({ ...QUOTE, city: "مدينة لا توجد" }, who)).toEqual({ ok: false, message: "المدينة غير معروفة، اختر مدينة من القائمة" });
-    expect(await apiQuoteEngine.publish(QUOTE, who)).toEqual({ ok: false, message: "لديك مشروع بنفس التفاصيل والخدمات نُشر خلال الأربع والعشرين ساعة الماضية" });
-    (await import("@/lib/api/catalogues")).forgetCatalogues();
-    vi.stubGlobal("fetch", vi.fn(async () => { throw new TypeError("Failed to fetch"); }));
-    expect(await apiQuoteEngine.publish({ ...QUOTE, photos: [] }, who)).toEqual({ ok: false, message: "تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت" });
-  });
-
-  it("the warning reads the customer's ten newest projects, as the project composer's does", async () => {
-    const calls = api({ "GET /api/v1/me/requests?limit=10": [200, { items: [{ status: "open", details: "تسريب في حمام  شقة يحتاج إصلاحاً" }] }] });
-    const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    expect(await apiQuoteEngine.similarOpen(QUOTE.details, "+966590008020")).toBe(true);
-    expect(calls).toEqual([{ call: "GET /api/v1/me/requests?limit=10" }]);
+    expect("publish" in apiQuoteEngine).toBe(false);
+    expect("similarOpen" in apiQuoteEngine).toBe(false);
+    // The account was made at the wall: the API files a project under it, so there is nothing to make or to write.
+    expect(await apiQuoteEngine.makeAccount({ phone: "+966590008020", name: "عميل تجربة", hasAccount: true })).toEqual({ ok: true });
+    expect(await apiQuoteEngine.makeAccount({ phone: "+966590008020", name: "", hasAccount: false })).toEqual({ ok: true });
+    expect(calls).toEqual([]);
+    expect(pipe.n).toBe(0);
+    const source = read("components/quote/apiQuoteEngine.ts");
+    for (const gone of ["postRequest", "requestBody", "enrich", "uploadFailureLine", "MAX_REQUEST_IMAGES"]) expect(source, gone).not.toContain(gone);
   });
 });
 
@@ -230,107 +188,52 @@ describe("Firebase's engine is the form's calls, moved", () => {
     expect(await firebaseQuoteEngine.register("t-1", "عميل تجربة")).toEqual({ ok: false, message: "تعذر إتمام الطلب، برجاء المحاولة مرة أخرى" });
   });
 
-  it("publishes as the form did: the account when there is none, the photos one by one, the request open at a fresh stamp", async () => {
+  it("makes the account a project is filed under when there is none, and only then: `users/{phone}` with the name and no city yet; no project, no photograph", async () => {
     const { firebaseQuoteEngine } = await import("@/components/quote/firebaseQuoteEngine");
-    const done = await firebaseQuoteEngine.publish(QUOTE, { phone: "+966590008020", name: "عميل تجربة", hasAccount: false });
-    expect(done.ok).toBe(true);
-    expect(fb.writes.map((w) => w.path)).toEqual(["users/+966590008020", expect.stringMatching(/^users\/\+966590008020\/askedServices\/\d{4}-/)]);
-    expect(fb.writes[0].data).toMatchObject({ phone: "+966590008020", name: "عميل تجربة", location: "الرياض", wasCustomer: true, services: [] });
-    expect(fb.writes[1].data).toMatchObject({
-      customerName: "عميل تجربة", customerPhone: "+966590008020", serviceDetails: "تسريب في حمام شقة يحتاج إصلاحاً", location: "الرياض",
-      isOpen: true, status: "open", services: ["سباك"], isUrgent: true, images: ["https://firebasestorage.googleapis.com/b/1.jpg", "https://firebasestorage.googleapis.com/b/2.jpg"],
-      projectType: "", contractScope: "", specs: {},
-    });
-    const stamp = fb.writes[1].path.split("/").at(-1)!;
-    expect(done.ok && done.enrich).toBe(`/me/requests/${encodeURIComponent(stamp)}/edit?enrich=1`);
-    // Written open, announced as it lands: the done screen may say it has reached contractors.
-    expect(done.ok && done.pending).toBe(false);
+    expect("publish" in firebaseQuoteEngine).toBe(false);
+    expect("similarOpen" in firebaseQuoteEngine).toBe(false);
+    expect(await firebaseQuoteEngine.makeAccount({ phone: "+966590008020", name: "عميل تجربة", hasAccount: false })).toEqual({ ok: true });
+    expect(fb.writes.map((w) => w.path)).toEqual(["users/+966590008020"]);
+    expect(fb.writes[0].data).toMatchObject({ phone: "+966590008020", name: "عميل تجربة", location: "", wasCustomer: true, services: [] });
+    // An account already there is not rewritten: a contractor who posts from here has a profile, and a merge would rewrite it.
     fb.writes.length = 0;
-    await firebaseQuoteEngine.publish(QUOTE, { phone: "+966590008020", name: "عميل تجربة", hasAccount: true });
-    expect(fb.writes.map((w) => w.path.split("/")[2] ?? "")).toEqual(["askedServices"]);
+    expect(await firebaseQuoteEngine.makeAccount({ phone: "+966590008020", name: "عميل تجربة", hasAccount: true })).toEqual({ ok: true });
+    expect(fb.writes).toEqual([]);
+    expect(fb.uploaded).toEqual([]);
+    // A refused write is a refusal in the form's words, never a success.
     fb.fail = new Error("permission-denied");
-    expect(await firebaseQuoteEngine.publish(QUOTE, { phone: "+966590008020", name: "x", hasAccount: true })).toEqual({ ok: false });
-  });
-
-  it("the warning reads the ten newest documents: an open one with the same words", async () => {
-    const { firebaseQuoteEngine } = await import("@/components/quote/firebaseQuoteEngine");
-    fb.recent = [{ id: "a", data: { status: "open", isOpen: true, serviceDetails: "تسريب في حمام شقة يحتاج إصلاحاً" } }];
-    expect(await firebaseQuoteEngine.similarOpen(QUOTE.details, "+966590008020")).toBe(true);
-    fb.recent = [{ id: "a", data: { status: "completed", isOpen: false, serviceDetails: "تسريب في حمام شقة يحتاج إصلاحاً" } }];
-    expect(await firebaseQuoteEngine.similarOpen(QUOTE.details, "+966590008020")).toBe(false);
-  });
-});
-
-describe("the flow's engine is the build's", () => {
-  it("api when the build said api, Firebase otherwise", async () => {
-    for (const [built, want] of [["api", "api"], ["", "firebase"], [undefined, "firebase"]] as const) {
-      vi.resetModules();
-      vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
-      const { loadQuoteEngine, DETAILS_FLOOR } = await import("@/components/quote/quoteChoice");
-      const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-      const { firebaseQuoteEngine } = await import("@/components/quote/firebaseQuoteEngine");
-      expect(await loadQuoteEngine(), String(built)).toBe(want === "api" ? apiQuoteEngine : firebaseQuoteEngine);
-      expect(DETAILS_FLOOR, String(built)).toBe(want === "api" ? 20 : 0);
-    }
-  });
-
-  it("asks the details D3 asks, before the number: twenty, trimmed and counted by code point, as its schema counts", async () => {
-    const { detailsTooShort } = await import("@/components/quote/quoteChoice");
-    // D3's own floor, read where the API declares it.
-    expect(readFileSync(join(SRC, "..", "..", "backend", "api", "src", "request-routes.ts"), "utf8"))
-      .toContain("details: { type: 'string', minLength: 20, maxLength: 4000 },");
-    const nineteen = "تسريب مياه في الحما";
-    expect([...nineteen].length).toBe(19);
-    expect(detailsTooShort(nineteen, 20)).toBe(true);
-    expect(detailsTooShort(`${nineteen}م`, 20)).toBe(false);
-    expect(detailsTooShort(`   ${nineteen}   `, 20)).toBe(true);
-    // An emoji is one code point and two UTF-16 units: eighteen letters and one is nineteen to the schema.
-    expect(detailsTooShort(`${nineteen.slice(0, 18)}👍`, 20)).toBe(true);
-    expect(detailsTooShort(`${nineteen}👍`, 20)).toBe(false);
-    expect(detailsTooShort("", 0)).toBe(false);
-  });
-
-  it("reached by import() alone: both engines named, neither loaded with the chooser but by its loader, declared on demand", () => {
-    const f = join(SRC, "components/quote/quoteChoice.ts");
-    const both = ["./apiQuoteEngine", "./firebaseQuoteEngine"];
-    expect(specifiers(f)).toEqual(expect.arrayContaining(both));
-    for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/quote/quoteChoice.ts"])), engine).not.toContain(engine);
-    expect(staticSpecifiers(f)).toEqual(expect.arrayContaining(both));
+    expect(await firebaseQuoteEngine.makeAccount({ phone: "+966590008020", name: "x", hasAccount: false })).toEqual({ ok: false, message: "تعذر إتمام الطلب، برجاء المحاولة مرة أخرى" });
   });
 });
 
 describe("the form", () => {
   const form = read("components/QuoteRequestForm.tsx");
 
-  it("asks only its engine: the session, the account, the code, a new number's account with the texts' acceptance, the warning, the request", () => {
+  it("asks only its engine for the sign-in — the session, the account, the code, a new number's account with the texts' acceptance — and the project form for the rest", () => {
     expect(form).not.toMatch(/firebase\/firestore|firebase\/auth|@\/lib\/firebase\/client|@\/lib\/auth\/otp|@\/lib\/auth\/session|uploadPublicImage|setDoc|getDocs?\(/);
     expect(form).toMatch(/if \(gone\) return;\s+off = engine\.watchSession\(sessionPhone, setAuthPhone\);\s+setSmsOffered\(engine\.sms === true\);/);
-    expect(form).toContain("const account = await engine.account(authPhone);");
+    expect(form).toContain(".then((engine) => engine.account(authPhone))");
     // The code by the channel picked, as /login sends it (FIREBASE-SMS).
     expect(form).toContain("const sent = await (await loadQuoteEngine()).send(phone, channel);");
     expect(form).toContain("const verified = await (await loadQuoteEngine()).verify(phone, code, channel);");
     expect(form).toMatch(/const refused = wallRefusal\(name, terms\);\s+if \(refused\) return setError\(refused\);/);
-    expect(form).toContain("const made = await (await loadQuoteEngine()).register(ticket, name.trim());");
-    expect(form).toContain("if (await engine.similarOpen(details, phone)) {");
-    expect(form).toMatch(/if \(done\.message === undefined\) throw new Error\("the request was not written"\);\s+setError\(done\.message\);/);
-    // The details' floor, asked at the details step on every path — a stranger's, a duplicate's retry, somebody signed
-    // in — before the number, in the app's dialect for a floor; the hint says so where there is one.
-    expect(form).toMatch(/const goPhone = async \(\) => \{\s+setError\(null\);\s+(\/\/[^\n]*\n\s+)*if \(detailsTooShort\(details\)\) \{\s+setError\(`اكتب تفاصيل المطلوب — \$\{DETAILS_FLOOR\} حرفًا على الأقل`\);\s+return;\s+\}/);
-    expect(form).toMatch(/hint=\{\s+DETAILS_FLOOR\s+\? `\$\{DETAILS_FLOOR\} حرفًا على الأقل — كلما وضحت التفاصيل جاءت العروض أدق`\s+: "اختياري، لكن كلما وضحت التفاصيل جاءت العروض أدق"\s+\}/);
-    // The content filter stays the form's, in both builds, after the floor and before anything is sent.
-    expect(form).toMatch(/if \(detailsTooShort\(details\)\) \{[\s\S]*?\}\s+(\/\/[^\n]*\n\s+)*const obscene = rejectionReason\(details\);\s+if \(obscene\) \{\s+setError\(obscene\);\s+return;\s+\}/);
-    // The done screen says what happened: a project awaiting review in the app's words, never "it reached contractors".
-    expect(form).toContain("setPending(done.pending);");
-    expect(form).toMatch(/\{pending \? "تم إرسال طلبك" : "تم نشر طلبك"\}/);
-    expect(form).toMatch(/\{pending \? \([\s\S]*?مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة\.[\s\S]*?\) : \([\s\S]*?وصل طلبك إلى مقاولين/);
-    // Held to the app's sentence, word for word.
-    expect(readFileSync(join(SRC, "..", "..", "mobile-app", "lib", "ui", "pages", "my_requests_page.dart"), "utf8"))
-      .toContain("'مشروعك قيد المراجعة — يظهر للمقاولين بعد اعتماده، خلال 24 ساعة.'");
-    // The brief offered only where the build has its page: the new backend's edit page is the error page until its batch.
-    expect(form).toMatch(/\{enrich && \(\s+<Link\s+href=\{enrich\}/);
+    expect(form).toContain("const made = await engine.register(ticket, name.trim());");
+    expect(form).toContain("const made = await engine.makeAccount({ phone, name: name.trim(), hasAccount });");
     // The wall's box, in the sign-in page's words, shown only on the wall.
     expect(form).toMatch(/\{ticket && \(/);
     expect(form).toContain('<a href="/terms" target="_blank" className="text-accent">');
+  });
+
+  it("sends NOTHING of its own: no `publish`, no done screen, no `enrich` link, no thin request, no «الصور يمكن إضافتها لاحقاً» — the project form is the one send (SITE-FUNNEL-ENRICH)", () => {
+    for (const gone of ["engine.publish", "similarOpen", "setPending", "enrich", "?enrich", "أضف تفاصيل مشروعك", "تم إرسال طلبك", "تم نشر طلبك", "requireNafath", "rejectionReason", "DETAILS_FLOOR", "detailsTooShort", "يمكن إضافتها لاحقاً"]) {
+      expect(form, gone).not.toContain(gone);
+    }
+    // The project form is drawn after the sign-in, loaded when it is drawn, with the page's trade, city and budget, and the account's owner.
+    expect(form).toContain('const RequestForm = dynamic(() => import("@/components/me/RequestForm").then((m) => m.RequestForm), {');
+    expect(form).toContain("<RequestForm phone={phone} owner={owner} start={start} homeCity={opensOn} budget={budget} />");
+    expect(form).not.toMatch(/import \{ RequestForm \} from/);
+    // The page says nothing of an edit after the send either.
+    expect(read("app/request-quote/page.tsx")).not.toContain("أضف تفاصيل");
   });
 
   it("reaches no Firebase package in a build for the new backend, with the page or by what a step fetches", () => {
@@ -341,8 +244,8 @@ describe("the form", () => {
     const undeclared = staticReach(SRC, ["components/QuoteRequestForm.tsx"], ON_DEMAND, "api");
     expect([...undeclared.packages.keys()].filter(isFirebase).sort()).toEqual(["firebase/app", "firebase/auth"]);
     expect(undeclared.files).toContain("components/auth/smsEngine.ts");
-    // CONTROL: the build follows the chooser's api side to the sign-in's and the composer's engines.
-    expect(files).toEqual(expect.arrayContaining(["components/quote/apiQuoteEngine.ts", "components/auth/apiEngine.ts", "components/me/apiRequestEngine.ts"]));
+    // CONTROL: the build follows the chooser's api side to the sign-in's engine, and the project form's chooser to the composer's.
+    expect(files).toEqual(expect.arrayContaining(["components/quote/apiQuoteEngine.ts", "components/auth/apiEngine.ts", "components/me/apiRequestEngine.ts", "components/me/RequestForm.tsx"]));
     expect(files).not.toContain("components/quote/firebaseQuoteEngine.ts");
     expect([...staticReach(SRC, ["components/QuoteRequestForm.tsx"], ON_DEMAND).packages.keys()].filter(isFirebase)).toEqual([]);
     const fbReach = [...staticReach(SRC, ["components/quote/firebaseQuoteEngine.ts"]).packages.keys()];

@@ -37,9 +37,9 @@ describe("each audited control carries it", () => {
     expect(px(gapY!)).toBeGreaterThanOrEqual(44 - 34);
   });
 
-  it("the trade chips of «اطلب عروض أسعار» (both lists) and of the project form, whose rows stand 44 - 36 = 8px apart", () => {
+  it("the trade chips of the project form (which «اطلب عروض أسعار» draws after the sign-in, 0511: its own trade and city lists are gone), whose rows stand 44 - 36 = 8px apart", () => {
     const CHIP = "className={`${TAP_BAND} rounded-full px-4 py-2 text-sm font-medium transition-colors duration-fast ${";
-    for (const [file, n] of [["components/QuoteRequestForm.tsx", 2], ["components/me/RequestForm.tsx", 1]] as const) {
+    for (const [file, n] of [["components/me/RequestForm.tsx", 1]] as const) {
       const src = site(file);
       expect(src.split(CHIP).length - 1, file).toBe(n);
       // No chip of that shape left without it.
@@ -49,8 +49,8 @@ describe("each audited control carries it", () => {
     }
   });
 
-  it("«عرض كل التخصصات» (20px, G15's look pass at 390) under «اطلب عروض أسعار»'s chips and the project form's ([date]/edit, G16), far enough under them that the bands stay apart; «تصفح دليل المقاولين» (23px)", () => {
-    for (const file of ["components/QuoteRequestForm.tsx", "components/me/RequestForm.tsx"]) {
+  it("«عرض كل التخصصات» (20px, G15's look pass at 390) under the project form's chips ([date]/edit, G16; «اطلب عروض أسعار» draws that form), far enough under them that the bands stay apart; «تصفح دليل المقاولين» (23px)", () => {
+    for (const file of ["components/me/RequestForm.tsx"]) {
       const form = site(file);
       const all = /className=\{`\$\{TAP_BAND\} ([^`]*)`\}\s*>\s*عرض كل التخصصات/.exec(form);
       expect(all, file).not.toBeNull();

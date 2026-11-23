@@ -94,9 +94,12 @@ describe("the board's gate", () => {
     expect(seen.replaced).toEqual([]);
   });
 
-  it("the quote form's last screen sends its customer to «مشاريعي», not to the board", () => {
+  it("the funnel has no last screen of its own since 0511: the project form it draws sends its customer to «مشاريعي» (the engine's landing), never to the board", () => {
     const form = repo("webapp/src/components/QuoteRequestForm.tsx");
     expect(form).not.toContain('href="/requests"');
-    expect(form).toMatch(/<Link href=\{CUSTOMER_PROJECTS\} className="text-accent underline">\n\s+\{MY_PROJECTS_TITLE\}/);
+    expect(form).not.toContain("تصفح المقاولين");
+    expect(repo("webapp/src/components/me/apiRequestEngine.ts")).toContain('landing: "/me/requests",');
+    expect(repo("webapp/src/components/me/RequestForm.tsx")).toContain("engine.landing");
+    expect(CUSTOMER_PROJECTS).toBe("/me/requests");
   });
 });

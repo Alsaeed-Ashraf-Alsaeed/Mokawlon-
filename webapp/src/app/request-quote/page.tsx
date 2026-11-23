@@ -12,6 +12,10 @@ import { TAP_BAND } from "@/components/tapBand";
 import { CONTRACTOR_INSTEAD, NOT_A_CUSTOMER } from "@/lib/requestPoster";
 
 /*
+ * The page is the funnel's frame (0511): a visitor proves their number (the code, and a name for a new account) and then fills the ONE project
+ * form, the same component `/me/requests/new` draws, whose single send is the full brief; a signed-in visitor sees the form at once. The old
+ * thin request and its follow-on step are gone with the edit of a project that waits.
+ *
  * There is nothing to revalidate here, which is why there is no `revalidate`
  * export: the page reads the query string and the session cookie, renders a
  * client form, and touches Firestore not at all. The export that used to sit
@@ -57,9 +61,8 @@ export default async function RequestQuotePage({
   searchParams: Search;
 }) {
   const { service, city, min, max } = await searchParams;
-  // A pair the wrong way round is no budget anybody stated: nothing on the site links with one, and the form has no
-  // budget field to correct it on, so it reads as unstated — where the new backend's D3 would refuse it
-  // (budget_backwards) once the number is proven.
+  // A pair the wrong way round is no budget anybody stated: nothing on the site links with one, so it reads as unstated rather than
+  // open the form on a pair the new backend's D3 would refuse (budget_backwards).
   const [low, high] = [budgetParam(min), budgetParam(max)];
   const backwards = low > 0 && high > 0 && low > high;
   // The number on the session, from whichever sign-in this build runs: Firebase's cookie, or the new backend's account
@@ -91,8 +94,7 @@ export default async function RequestQuotePage({
             <h1 className="rise-in text-balance text-h1 font-extrabold [--i:1]">اطلب عروض أسعار</h1>
             <p className="rise-in mt-4 max-w-xl text-lede text-pretty text-ink-muted [--i:2]">
               اشرح مشروعك مرة واحدة، ونوصله إلى مقاولين في مدينتك يعملون في نفس
-              التخصص. {sessionPhone ? "ثلاث خطوات" : "أربع خطوات"}، ودون أي
-              رسوم.
+              التخصص. {sessionPhone ? "" : "أثبت رقمك أولاً، ثم "}اكتب كل ما يلزم لتسعيره قبل الإرسال، ودون أي رسوم.
             </p>
 
             <div className="rise-in mt-9 [--i:3]">
@@ -120,7 +122,7 @@ export default async function RequestQuotePage({
                 {[
                   {
                     t: "تشرح مشروعك",
-                    d: "التخصص، المدينة، والتفاصيل — وصور إن وُجدت.",
+                    d: "نوع المشروع، مواصفاته، موقعه، وصور الموقع — كلها قبل الإرسال.",
                   },
                   {
                     t: "يصل الطلب للمقاولين",

@@ -1,7 +1,8 @@
-// منصة مقاولون — what the request-for-quote flow (/request-quote, QuoteRequestForm) asks of the sign-in the build runs
-// (W-2l): who the session is, a code sent and checked, a new number's account, the warning about a like project, and
-// the request written. Firebase's engine makes the form's own calls; the new backend's asks the API. Chosen by
-// quoteChoice.ts.
+// منصة مقاولون — what the public funnel (/request-quote, QuoteRequestForm) asks of the sign-in the build runs (W-2l): who the
+// session is, a code sent and checked, a new number's account, and the account made ready for a project to be filed under it.
+// Since 0511 the funnel signs a visitor in and then draws the project form itself (the full brief, ONE send — `me/RequestForm`
+// and its own request engine), so this engine writes no project: it is the sign-in's half alone. Firebase's engine makes the
+// form's own calls; the new backend's asks the API. Chosen by quoteChoice.ts.
 import type { Channel } from "@/components/auth/signInEngine";
 
 /** A step that is done, or a refusal already in the words the person reads. */
@@ -15,17 +16,6 @@ export interface QuoteAccount {
   exists: boolean;
   /** Whether the flow must ask for a name before it publishes. */
   needsName: boolean;
-}
-
-/** The four questions' answers, and the photos picked, in display order, waiting for a proven number. */
-export interface QuoteFields {
-  services: string[];
-  city: string;
-  details: string;
-  isUrgent: boolean;
-  budgetMin: number;
-  budgetMax: number;
-  photos: File[];
 }
 
 export interface QuoteEngine {
@@ -44,15 +34,13 @@ export interface QuoteEngine {
   verify(phone: string, code: string, channel?: Channel): Promise<({ ok: true } & QuoteAccount) | { ok: "wall"; ticket: string } | { ok: false; message: string }>;
   /** A new number's account, from its ticket and a name, with the texts' acceptance the form has asked for. */
   register(ticket: string, name: string): Promise<QuoteStep>;
-  /** Whether an open project of the number's has these details: a warning, never a block. */
-  similarOpen(details: string, phone: string): Promise<boolean>;
   /**
-   * The photos sent and the request written; answers where its full brief is asked for, or null where the build has no
-   * such page yet, and whether it waits for a moderator before any contractor sees it. A refusal carries its sentence;
-   * a failure with none is one the form words by where it happened, as it always has.
+   * The account a project is filed under, made when there is none: Firebase writes `users/{phone}` (a name, no city yet — the brief
+   * is asked after the sign-in), the new backend's account was made at the wall (`register`), so it has nothing to write. A refusal
+   * carries its sentence. The project itself is the project form's (its engine), never this one's.
    */
-  publish(fields: QuoteFields, who: { phone: string; name: string; hasAccount: boolean }): Promise<{ ok: true; enrich: string | null; pending: boolean } | { ok: false; message?: string }>;
+  makeAccount(who: { phone: string; name: string; hasAccount: boolean }): Promise<QuoteStep>;
 }
 
-/** The form's line for a request that could not be written. */
+/** The funnel's line for an account that could not be made. */
 export const PUBLISH_FAILED = "تعذر نشر الطلب، برجاء المحاولة مرة أخرى";
