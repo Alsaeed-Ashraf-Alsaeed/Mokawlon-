@@ -56,6 +56,10 @@ describe("the days and the period", () => {
     expect(quotePeriodWithDays(applicationFromJson({}), "2026-11-23")).toBe("");
     expect(quotePeriodWithDays(applicationFromJson({ startsOn: "2026-12-01" }), "2026-11-23")).toBe("");
     expect(quotePeriodWithDays(applicationFromJson({ startsOn: "2026-02-30", endsOn: "2026-03-05" }), "2026-11-23")).toBe("");
+    // Both or neither, as the server keeps them (0501's applications_period_both): half of one is read as none at all.
+    expect(applicationFromJson({ startsOn: "2026-12-01" })).toMatchObject({ startsOn: "", endsOn: "" });
+    expect(applicationFromJson({ endsOn: "2026-12-31" })).toMatchObject({ startsOn: "", endsOn: "" });
+    expect(applicationFromJson({ startsOn: "2026-12-01", endsOn: "2026-12-31T00:00:00Z" })).toMatchObject({ startsOn: "", endsOn: "" });
   });
 
   it("a milestone ends on its day, or an older one in its days, or says nothing; a moved date names the hire's day", () => {
