@@ -316,7 +316,9 @@ const BODIES = {
   // 0507: a return to pending is told on its own, unread, naming the item; 0509: a new one rides the quarter hour's notice
   // only while it is unread. TELLS_AGAIN re-read 23 Nov 2026 after each and it holds as written: the body still returns at once
   // in ETL mode (`app_is_etl()`) and still writes only notices.
-  trg_submission_tells_moderators: 'dab1938710dc31d58547e6dc5509db02',
+  // 0511: restated from 0509's text with one line changed (an INSERT whose `replaces` is set is told on its own); the first statement is still
+  // `IF app_is_etl() THEN RETURN NULL`, which every excuse above rests on (re-read, then re-pinned).
+  trg_submission_tells_moderators: '545f0142abcf977bdb93aa07058da560',
   // 0468, 0471, 0472: each writes only notices and returns at once in ETL mode (the excuses say so).
   trg_advert_reserved_tells: '15bb676094c0675501bf865d79a384da',
   trg_saved_advert_tells_savers: 'f2cbc038e3bcd9496c643fb78592fd46',
