@@ -84,6 +84,7 @@ class PlaceGeo {
 
   /// Forgets every answer; for tests.
   static void forget() {
+    _generation++;
     _cache.clear();
     _inFlight.clear();
   }
@@ -128,16 +129,27 @@ class PlaceGeo {
     // the district in the wrong place.
     final PlaceCentre? cityCentre = ownCentre(c);
     if (cityCentre == null) return Future<PlaceCentre?>.value(null);
-    return _inFlight[key] ??= _lookup(c, d, key, cityCentre).whenComplete(() {
+    final Future<PlaceCentre?>? joined = _inFlight[key];
+    if (joined != null) return joined;
+    late final Future<PlaceCentre?> lookup;
+    lookup = _lookup(c, d, key, cityCentre).whenComplete(() {
       // A block, not `=> remove(key)`: `remove` returns the very future this callback belongs to, and a callback that
-      // returns a future is WAITED for, so the lookup would wait on itself for ever.
-      _inFlight.remove(key);
+      // returns a future is WAITED for, so the lookup would wait on itself for ever. And only its OWN place in line: a
+      // lookup that outlived a `forget()` must not take the place of the one that was started after it (review of
+      // 53d9fe11a, L1).
+      if (identical(_inFlight[key], lookup)) _inFlight.remove(key);
     });
+    _inFlight[key] = lookup;
+    return lookup;
   }
+
+  /// Bumped by [forget]: a lookup started before it must not write its answer into the cache after it.
+  static int _generation = 0;
 
   static final Map<String, Future<PlaceCentre?>> _inFlight = <String, Future<PlaceCentre?>>{};
 
   static Future<PlaceCentre?> _lookup(String c, String d, String key, PlaceCentre cityCentre) async {
+    final int generation = _generation;
     PlaceCentre? found;
     bool answered = false;
     final http.Client http_ = client();
@@ -167,7 +179,7 @@ class PlaceGeo {
       http_.close();
     }
     // A failed request is not cached (the next try may answer); a "not named" answer is.
-    if (answered) _cache[key] = found;
+    if (answered && generation == _generation) _cache[key] = found;
     return found;
   }
 

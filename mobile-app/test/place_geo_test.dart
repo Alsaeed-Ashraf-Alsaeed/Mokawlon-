@@ -7,6 +7,11 @@
 // word. Held here: the district's own spot is asked of the geocoder (named, inside the city, cached), the camera falls
 // back to the CITY's frame and never to the city's centre at a district's zoom, and a pin far from the picked place is
 // judged so the form can ask.
+// Five seconds a test, not the default thirty: a lookup that waits on itself fails by name and fast, not as every test
+// after it timing out one by one (review of 53d9fe11a, L2).
+@Timeout(Duration(seconds: 5))
+library;
+
 import 'dart:async';
 import 'dart:convert';
 
@@ -30,6 +35,10 @@ http.Client _answering(List<Map<String, dynamic>> features, {List<Uri>? seen, in
         'content-type': 'application/json; charset=utf-8',
       });
     });
+
+/// Shared-lookup tests wait this long at most: a lookup that waits on itself fails by name in five seconds, not at the
+/// 30-second test timeout of every test after it.
+const Duration _fast = Duration(seconds: 5);
 
 void main() {
   tearDown(() {
@@ -118,13 +127,13 @@ void main() {
       final Future<PlaceCentre?> a = PlaceGeo.districtCentre('الرياض', 'الملقا');
       final Future<PlaceCentre?> b = PlaceGeo.districtCentre('الرياض', ' الملقا ');
       gate.complete();
-      final List<PlaceCentre?> both = await Future.wait(<Future<PlaceCentre?>>[a, b]);
+      final List<PlaceCentre?> both = await Future.wait(<Future<PlaceCentre?>>[a, b]).timeout(_fast);
       expect(calls, 1);
       expect(both[0]!.lat, 24.7990);
       expect(both[1]!.lat, 24.7990);
       // A DIFFERENT district is its own request.
       PlaceGeo.client = () => _answering(<Map<String, dynamic>>[_feature('النرجس', 46.627, 24.921)]);
-      expect((await PlaceGeo.districtCentre('الرياض', 'النرجس'))!.lat, 24.921);
+      expect((await PlaceGeo.districtCentre('الرياض', 'النرجس').timeout(_fast))!.lat, 24.921);
     });
 
     test('an ask that FAILED releases its place in line: the next one asks again, and joiners of the failed one all get «no spot»', () async {
@@ -138,11 +147,63 @@ void main() {
       final Future<PlaceCentre?> a = PlaceGeo.districtCentre('الرياض', 'الملقا');
       final Future<PlaceCentre?> b = PlaceGeo.districtCentre('الرياض', 'الملقا');
       gate.complete();
-      expect(await a, isNull);
-      expect(await b, isNull);
+      expect(await a.timeout(_fast), isNull);
+      expect(await b.timeout(_fast), isNull);
       expect(calls, 1);
-      expect(await PlaceGeo.districtCentre('الرياض', 'الملقا'), isNull);
+      expect(await PlaceGeo.districtCentre('الرياض', 'الملقا').timeout(_fast), isNull);
       expect(calls, 2, reason: 'a failure stayed in line and was never asked again');
+    });
+
+    test('A LOOKUP THAT OUTLIVED forget() does not take the place in line of the one started after it, nor write its old answer into the cache (review of 53d9fe11a, L1)', () async {
+      final List<Completer<void>> gates = <Completer<void>>[Completer<void>(), Completer<void>()];
+      final List<double> lats = <double>[24.50, 24.90];
+      int calls = 0;
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            final int n = calls++;
+            await gates[n].future;
+            return http.Response(jsonEncode(<String, dynamic>{'features': <Map<String, dynamic>>[_feature('الملقا', 46.60, lats[n])]}), 200,
+                headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+          });
+      final Future<PlaceCentre?> a = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      await Future<void>.delayed(Duration.zero);
+      PlaceGeo.forget();
+      final Future<PlaceCentre?> b = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 2, reason: 'a forgotten lookup was joined');
+      // The OLD lookup ends first: it must leave the new one's place in line alone, so a third ask JOINS the new one.
+      gates[0].complete();
+      expect((await a.timeout(_fast))!.lat, 24.50);
+      final Future<PlaceCentre?> c = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      await Future<void>.delayed(Duration.zero);
+      expect(calls, 2, reason: 'the old lookup\'s release took the new lookup\'s place in line: a third request');
+      expect(PlaceGeo.cached('الرياض', 'الملقا'), isNull, reason: 'the old lookup wrote its answer after forget()');
+      gates[1].complete();
+      expect((await b.timeout(_fast))!.lat, 24.90);
+      expect((await c.timeout(_fast))!.lat, 24.90);
+      expect(PlaceGeo.cached('الرياض', 'الملقا')!.lat, 24.90);
+    });
+
+    test('and the OLD lookup finishing LAST does not overwrite the new one\'s answer in the cache', () async {
+      final List<Completer<void>> gates = <Completer<void>>[Completer<void>(), Completer<void>()];
+      final List<double> lats = <double>[24.50, 24.90];
+      int calls = 0;
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            final int n = calls++;
+            await gates[n].future;
+            return http.Response(jsonEncode(<String, dynamic>{'features': <Map<String, dynamic>>[_feature('الملقا', 46.60, lats[n])]}), 200,
+                headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+          });
+      final Future<PlaceCentre?> a = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      await Future<void>.delayed(Duration.zero);
+      PlaceGeo.forget();
+      final Future<PlaceCentre?> b = PlaceGeo.districtCentre('الرياض', 'الملقا');
+      await Future<void>.delayed(Duration.zero);
+      gates[1].complete();
+      await b.timeout(_fast);
+      expect(PlaceGeo.cached('الرياض', 'الملقا')!.lat, 24.90);
+      gates[0].complete();
+      await a.timeout(_fast);
+      expect(PlaceGeo.cached('الرياض', 'الملقا')!.lat, 24.90, reason: 'the forgotten lookup\'s old answer replaced the new one');
     });
 
     test('nothing asked for no city, no district or a city the app has no centre for', () async {
