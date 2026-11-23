@@ -40,6 +40,7 @@ import {
 } from "@/components/quote/quoteSheetModel";
 import { BAR, myOfferHref, notPicked, quoteStanding } from "@/components/quote/myQuoteStanding";
 import { applicationFromJson, type Application, type ProposedStage } from "@/lib/models/application";
+import { quoteDayPlus } from "@/lib/models/quoteTerms";
 
 const ROOT = join(__dirname, "../../../..");
 const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
@@ -343,5 +344,129 @@ describe("the body D13 is sent: the app's quoteDraftToApi, through the build's e
     const core = repo("backend/core/src/application-write.ts");
     expect(core).toContain("return { outcome: 'already_agreed' };");
     expect(core).toContain("return { outcome: 'stages_mismatch' };");
+  });
+});
+
+// The two edges of the start day: today is allowed and yesterday is not, a year from today is allowed and the day after is not,
+// both only when this save set or moved the period (quote_form.dart's `compareTo(today) < 0` and `compareTo(quoteDayPlus(today,
+// 365)) > 0`, strict both). The cases above hold the refusals one day past each edge; these hold the edges themselves (M7 of
+// the review of push #6: `<` to `<=` kept every test green).
+describe("the start day's edges (quoteSheetProblem, §14.9)", () => {
+  const P = (startsOn: string, changed = true) => quoteSheetProblem(values({ startsOn, endsOn: quoteDayPlus(startsOn, 10) }), TODAY, changed);
+  const PAST = "تاريخ البدء مضى، اختر تاريخًا جديدًا";
+  const FAR = "تاريخ البدء بعيد، اختر تاريخًا خلال سنة";
+
+  it("a start TODAY is allowed; yesterday's is refused; an unchanged period is never refused for its start", () => {
+    expect(P(TODAY)).toBeNull();
+    expect(P(quoteDayPlus(TODAY, -1))).toBe(PAST);
+    expect(P(quoteDayPlus(TODAY, -1), false)).toBeNull();
+    expect(P(TODAY, false)).toBeNull();
+  });
+
+  it("a start a year from today is allowed; the day after is refused", () => {
+    expect(P(quoteDayPlus(TODAY, 365))).toBeNull();
+    expect(P(quoteDayPlus(TODAY, 366))).toBe(FAR);
+    expect(P(quoteDayPlus(TODAY, 366), false)).toBeNull();
+  });
+
+  it("both edges are the Dart's, strict", () => {
+    const form = dart("ui/widgets/quotes/quote_form.dart");
+    expect(form).toContain(`if (datesChanged && v.startsOn.compareTo(today) < 0) return '${PAST}';`);
+    expect(form).toContain(`if (datesChanged && v.startsOn.compareTo(quoteDayPlus(today, 365)) > 0) return '${FAR}';`);
+  });
+});
+
+// A draft is kept over the offer as the server last sent it, in every part an edit, a round or a decision moves, and a draft
+// whose base is not the offer's now is dropped (quote_draft.dart's `quoteDraftBase`, §14.8). The site's list is the Dart's,
+// element for element and in its order, and every element moves the base (M23 of the review of push #6: dropping the status
+// kept every test green, and a decision since would have kept a stale draft).
+describe("a draft's base is the offer in every part the Dart's quoteDraftBase names", () => {
+  /** The Dart's elements, as written, split at the commas that are not inside a bracket. */
+  function dartElements(): string[] {
+    const src = dart("ui/widgets/quotes/quote_draft.dart");
+    const from = src.indexOf("return jsonEncode(<Object?>[") + "return jsonEncode(<Object?>[".length;
+    const body = src.slice(from, src.indexOf("\n  ]);", from));
+    const out: string[] = [];
+    let depth = 0, now = "";
+    for (const ch of body) {
+      if ("([{".includes(ch)) depth++;
+      if (")]}".includes(ch)) depth--;
+      if (ch === "," && depth === 0) { out.push(now); now = ""; } else now += ch;
+    }
+    out.push(now);
+    return out.map((e) => e.replace(/\s+/g, " ").trim()).filter((e) => e !== "");
+  }
+
+  const stage = { id: "s1", title: "الهدم", amount: 9000.5, durationDays: 3, note: "ملاحظة", endsOn: "2026-12-05" };
+  const round = { by: "customer" as const, kind: "counter" as const, price: 34000.25, durationDays: 2, note: "أقل؟", at: "2026-11-20T09:00:00Z" };
+  const offer = (): Application & { lostToHire: boolean } => ({
+    ...quote(),
+    apiId: "01a16810-aaaa-7e4f-8a9b-0c1d2e3f4a5b", date: "2026-11-19T08:00:00Z", status: "approved", lostToHire: true, negotiation: "countered",
+    message: "رسالتي", price: 15000.5, filedPrice: 16000.75, durationDays: 10, filedDurationDays: 12, priceMode: "parts",
+    priceLines: [{ label: "المصنعية", amount: 9000.5 }], costLabour: 1.5, costMaterials: 2.5, costEquipment: 3.5, costOther: 4.5,
+    startsOn: "2026-12-01", endsOn: "2026-12-31", warranty: "سنة", materials: "included", vat: "excluded", vatRate: 15, validDays: 14,
+    proposedStages: [stage], rounds: [round],
+  });
+  const cents = (n: number) => Math.round(n * 100);
+  /** What each Dart element is on the site's side, for `offer()`: the Dart's expression text → its value. */
+  const SITE = (a: ReturnType<typeof offer>): Record<string, unknown> => ({
+    "a.apiId": a.apiId, "a.date": a.date, "a.status.name": a.status, "a.lostToHire": a.lostToHire, "a.negotiation.name": a.negotiation,
+    "a.message": a.message, "cents(a.price)": cents(a.price), "cents(a.filedPrice)": cents(a.filedPrice), "a.durationDays": a.durationDays,
+    "a.filedDurationDays": a.filedDurationDays, "a.priceMode.name": a.priceMode,
+    "<Object?>[for (final QuotePriceLine l in a.priceLines) <Object?>[l.label, cents(l.amount)]]": a.priceLines.map((l) => [l.label, cents(l.amount)]),
+    "<int>[cents(a.costLabour), cents(a.costMaterials), cents(a.costEquipment), cents(a.costOther)]":
+      [cents(a.costLabour), cents(a.costMaterials), cents(a.costEquipment), cents(a.costOther)],
+    "a.startsOn": a.startsOn, "a.endsOn": a.endsOn, "a.warranty": a.warranty, "a.materials.name": a.materials, "a.vat.name": a.vat,
+    "cents(a.vatRate)": cents(a.vatRate), "a.validDays": a.validDays,
+    "<Object?>[ for (final ProposedStage s in a.proposedStages) <Object?>[s.id, s.title, cents(s.amount), s.durationDays, s.note, s.endsOn], ]":
+      a.proposedStages.map((s) => [s.id, s.title, cents(s.amount), s.durationDays, s.note, s.endsOn]),
+    "<Object?>[ for (final QuoteRound r in a.rounds) <Object?>[r.by.name, r.kind.name, cents(r.price), r.durationDays, r.note, r.at], ]":
+      a.rounds.map((r) => [r.by, r.kind, cents(r.price), r.durationDays, r.note, r.at]),
+  });
+
+  it("the site's list is the Dart's, element for element and in its order, both ways", () => {
+    const wanted = dartElements();
+    const known = SITE(offer());
+    // Every element the Dart names is one the site has a value for, and the site has none the Dart does not name.
+    expect(Object.keys(known).sort()).toEqual([...wanted].sort());
+    expect(JSON.parse(quoteDraftBase(offer()))).toEqual(wanted.map((e) => known[e]));
+    expect(wanted).toHaveLength(22);
+    expect(quoteDraftBase(null)).toBe("");
+  });
+
+  // Each part of the offer, moved: the base is another, so a draft begun over the old one is dropped.
+  const MOVES: [string, (a: ReturnType<typeof offer>) => Partial<ReturnType<typeof offer>>][] = [
+    ["its address", () => ({ apiId: "01a16810-bbbb-7e4f-8a9b-0c1d2e3f4a5b" })],
+    ["its date", () => ({ date: "2026-11-21T08:00:00Z" })],
+    ["its status (a decision)", () => ({ status: "rejected" })],
+    ["lost to a hire", () => ({ lostToHire: false })],
+    ["the negotiation", () => ({ negotiation: "agreed" })],
+    ["the message", () => ({ message: "رسالة أخرى" })],
+    ["the price", () => ({ price: 15001 })],
+    ["the price as filed", () => ({ filedPrice: 16001 })],
+    ["the days", () => ({ durationDays: 11 })],
+    ["the days as filed", () => ({ filedDurationDays: 13 })],
+    ["how it is priced", () => ({ priceMode: "total" })],
+    ["a price line", (a) => ({ priceLines: [{ ...a.priceLines[0], amount: 9001 }] })],
+    ["the labour line", () => ({ costLabour: 2 })],
+    ["the materials line", () => ({ costMaterials: 3 })],
+    ["the equipment line", () => ({ costEquipment: 4 })],
+    ["the other line", () => ({ costOther: 5 })],
+    ["its start", () => ({ startsOn: "2026-12-02" })],
+    ["its end", () => ({ endsOn: "2026-12-30" })],
+    ["its warranty", () => ({ warranty: "سنتان" })],
+    ["materials", () => ({ materials: "excluded" })],
+    ["VAT", () => ({ vat: "included" })],
+    ["the VAT rate", () => ({ vatRate: 5 })],
+    ["the days it is held", () => ({ validDays: 30 })],
+    ["a milestone", (a) => ({ proposedStages: [{ ...a.proposedStages[0], title: "التشطيب" }] })],
+    ["a round", (a) => ({ rounds: [{ ...a.rounds[0], price: 33000 }] })],
+  ];
+
+  it("each part of the offer moves the base", () => {
+    const was = quoteDraftBase(offer());
+    for (const [name, move] of MOVES) expect(quoteDraftBase({ ...offer(), ...move(offer()) }), name).not.toBe(was);
+    // ...and a fresh read of the same offer does not (server copy against server copy).
+    expect(quoteDraftBase(offer())).toBe(was);
   });
 });
