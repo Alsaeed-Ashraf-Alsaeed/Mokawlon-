@@ -26,6 +26,7 @@ import {
   type Day, type MilestoneDraft, type MilestoneInput, type MilestoneSheetMode, type MilestoneValues,
 } from "@/lib/models/projectMilestones";
 import { CalendarPopover } from "@/components/ui/CalendarPopover";
+import { letGoOfTyping } from "@/lib/letGoOfTyping";
 import { MilestoneButton, type StepPhase } from "./MilestoneButton";
 import { MilestoneDialog, useDialogId } from "./MilestoneDialog";
 
@@ -52,14 +53,9 @@ export function sheetEnterKey(
   else e.currentTarget.blur();
 }
 
-/** A day is not more typing (the app's 1e18f6ba2, the offer walk's F2: `FocusManager.instance.primaryFocus?.unfocus()` before
- *  `_pick`): the field typed in last — the title, the details or the amount — lets its focus go before a day's month opens, so a
- *  phone's browser does not raise its keyboard over the sheet again when the month closes. Anything else holding the focus (a
- *  day's button, a day in the month) keeps it. */
-export function letGoOfTyping(active: Element | null): void {
-  const typing = active as (Element & { blur?: () => void }) | null;
-  if (typing && typeof typing.blur === "function" && typing.matches("input, textarea")) typing.blur();
-}
+/** A day is not more typing (the app's 1e18f6ba2): the field typed in last lets its focus go before a day's month opens. The one
+ *  function the offer sheet shares (`@/lib/letGoOfTyping`), kept exported from here as the milestone page's tests import it. */
+export { letGoOfTyping };
 
 export interface MilestoneSheetProps {
   /** Shown while true. Each opening starts from `initial` (or empty) again. */

@@ -34,6 +34,7 @@ import { formatRiyals } from "@/lib/models/priceTalk";
 import { quoteDayLabel, quotePeriodDays } from "@/lib/models/quoteTerms";
 import { EASE, MEDIUM, seconds } from "@/lib/motion";
 import { CalendarPopover } from "@/components/ui/CalendarPopover";
+import { letGoOfTyping } from "@/lib/letGoOfTyping";
 import { groupedEdit } from "@/components/boards/DrawerParts";
 import { QuoteIcon, type QuoteIconName } from "./quoteIcons";
 import { RollingNumber } from "./RollingNumber";
@@ -546,7 +547,8 @@ export function QuoteSheetBody({
               <QuoteIcon name="schedule" className="mt-0.5 h-3.5 w-3.5 shrink-0 text-accent" />{sheetLine.askedStart(asked)}
             </p>
           )}
-          <div className="grid grid-cols-2 gap-2">
+          {/* A press on either day lets the field typed in last go first (letGoOfTyping), as the app's `_pickDay` does. */}
+          <div className="grid grid-cols-2 gap-2" onClickCapture={() => letGoOfTyping(document.activeElement)}>
             <CalendarPopover value={sheet.startsOn} today={today} {...pickerOf(startWindow(sheet, today))} heading={SHEET.startsOn} label={SHEET.startsOn}
               format={(d) => quoteDayLabel(d, today)} disabled={busy} onChange={(d) => edit(pickStart(sheet, d))} id="quote-starts-on" />
             <CalendarPopover value={sheet.endsOn} today={today} {...pickerOf(endWindow(sheet, today))} heading={SHEET.endsOn} label={SHEET.endsOn}
@@ -585,8 +587,11 @@ export function QuoteSheetBody({
                   <div className="mt-1.5 grid grid-cols-2 gap-1.5">
                     <AmountBox field={`stage-${i}`} white value={row.amount} hint={SHEET.stageAmountHint} disabled={locked}
                       onChange={(t) => edit({ ...sheet, stages: sheet.stages.map((r) => (r.key === row.key ? { ...r, amount: t } : r)) })} />
-                    <CalendarPopover value={end} today={today} {...(win ? pickerOf(win) : {})} heading={SHEET.stageEndHelp} label={SHEET.endsOn}
-                      format={(d) => quoteDayLabel(d, today)} disabled={busy || !win} invalid={outside} onChange={(d) => edit(pickStageEnd(sheet, row.key, d))} />
+                    {/* Around the day alone: a press on the amount beside it is typing, and keeps its focus. */}
+                    <div onClickCapture={() => letGoOfTyping(document.activeElement)}>
+                      <CalendarPopover value={end} today={today} {...(win ? pickerOf(win) : {})} heading={SHEET.stageEndHelp} label={SHEET.endsOn}
+                        format={(d) => quoteDayLabel(d, today)} disabled={busy || !win} invalid={outside} onChange={(d) => edit(pickStageEnd(sheet, row.key, d))} />
+                    </div>
                   </div>
                   {from !== null && !outside && <Caption>{sheetLine.stageFromTo(from, end, today)}</Caption>}
                   {end === "" && row.stage.durationDays > 0 && <Caption>{sheetLine.stageWas(row.stage.durationDays)}</Caption>}
