@@ -110,9 +110,15 @@ export function heroPhotos(site: readonly string[], inspiration: readonly string
   return { photos: [...inspiration], reference: inspiration.length > 0 };
 }
 
-/** «موعد البدء», the project's own answer; none for «غير محدد», which says nothing (`_start`). */
-export function startOf(specs: Record<string, unknown> | null | undefined): string | null {
-  const raw = specs?.startWindow;
+/**
+ * «موعد البدء» as the customer chose it: the board row's, else the project's own answer (a project's own read carries it in
+ * its specs); none where neither says one, and for «غير محدد», which says nothing (the app's `projectStartWindow`,
+ * project_card.dart: `s.startWindow.isNotEmpty ? s.startWindow : s.specs['startWindow']`). The project page's line and the
+ * offer sheet read it here. `board` is core's card `startWindow` (a catalogue choice and nothing else); a page that holds
+ * only the project's own read passes none.
+ */
+export function startOf(specs: Record<string, unknown> | null | undefined, board?: string | null): string | null {
+  const raw = typeof board === "string" && board !== "" ? board : specs?.startWindow;
   const start = typeof raw === "string" ? raw.trim() : "";
   return start === "" || start === "غير محدد" ? null : start;
 }

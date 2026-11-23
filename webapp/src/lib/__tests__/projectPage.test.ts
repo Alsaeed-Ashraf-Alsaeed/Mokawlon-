@@ -88,6 +88,19 @@ describe("the rules are the app's", () => {
     expect(CARD).toContain("return start.isEmpty || start == 'غير محدد' ? null : start;");
   });
 
+  it("the start: the board row's first, else the project's own answer (projectStartWindow)", () => {
+    // `s.startWindow.isNotEmpty ? s.startWindow : s.specs['startWindow']`.
+    expect(CARD).toContain("final Object? raw = s.startWindow.isNotEmpty ? s.startWindow : s.specs['startWindow'];");
+    // The row's wins where both say one; an empty, absent or null row falls back to the specs.
+    expect(startOf({ startWindow: "خلال شهر" }, "خلال أسبوع")).toBe("خلال أسبوع");
+    for (const board of ["", null, undefined]) expect(startOf({ startWindow: "خلال شهر" }, board)).toBe("خلال شهر");
+    // The row alone says it where the specs do not (the card's value, with no project read beside it).
+    expect([startOf({}, "خلال أسبوع"), startOf(null, "خلال أسبوع")]).toEqual(["خلال أسبوع", "خلال أسبوع"]);
+    // «غير محدد» on the row says nothing, and the specs are not asked then (the Dart's `isNotEmpty` picks the row).
+    expect(startOf({ startWindow: "خلال شهر" }, "غير محدد")).toBeNull();
+    expect(startOf({}, " خلال أسبوع ")).toBe("خلال أسبوع");
+  });
+
   it("the bar's words: none while the form says a quote is filed or its read failed; else the budget while it takes offers; else the lock", () => {
     const open = { open: true, completed: false, price: "من 20,000 إلى 40,000 ريال" };
     expect(barWords("none", open)).toEqual({ kind: "budget", price: "من 20,000 إلى 40,000 ريال" });
