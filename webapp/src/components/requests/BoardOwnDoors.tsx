@@ -17,7 +17,7 @@ import type { CancelStep } from "@/components/me/CancelProject";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import {
-  BOARD_DELETE_ASK, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, boardDoors, detailsCount, detailsProblem, detailsValid,
+  BOARD_CANCEL_FAILED, BOARD_DELETE_ASK, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, boardDoors, detailsCount, detailsProblem, detailsValid,
   ownProjectsFrom, type OwnProject,
 } from "@/lib/models/boardOwn";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
@@ -225,6 +225,9 @@ export function OwnDoors({
       const [{ hiredContractor }, flow] = await Promise.all([import("@/lib/api/offers"), import("@/components/me/CancelProject")]);
       const name = await hiredContractor(projectId);
       setCancel({ step: 1, steps: flow.cancelSteps(name), flow });
+    } catch {
+      // The words did not load (a flaky network): the cancel could not start, and the pill is free to be pressed again.
+      sayAlert(BOARD_CANCEL_FAILED);
     } finally {
       setCancelling(false);
     }

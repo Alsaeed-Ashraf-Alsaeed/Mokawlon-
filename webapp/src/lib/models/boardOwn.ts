@@ -43,6 +43,10 @@ export const BOARD_DELETE_ASK = { question: "هل تريد حذف المشروع
 /** `_confirmDelete`'s line for a refusal kApiMessages does not name. */
 export const BOARD_DELETE_FAILED = "تعذر حذف المشروع، حاول مرة أخرى";
 
+/** `kCancelProjectFailed` (applications_section.dart), the line of a cancel that could not be made. «إلغاء المشروع» loads its words
+ *  (CancelProject.tsx, `CANCEL_FAILED`) on the first tap; this copy is for the one time that load fails, so it needs no chunk. */
+export const BOARD_CANCEL_FAILED = "تعذر إلغاء المشروع، حاول مرة أخرى";
+
 /** `_EditDetailsDialog` and `_editDetails`: the box's title, its answers, the field's two errors and the two toasts. */
 export const EDIT_DETAILS = {
   title: "تعديل تفاصيل المشروع",

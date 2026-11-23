@@ -102,7 +102,7 @@ import { CANCEL_FAILED, CANCEL_PROJECT_BACK, CANCEL_PROJECT_BUTTON, CANCEL_PROJE
 import { SIGN_IN_CONFLICTS } from "@/lib/api/messages";
 import { Dialog } from "@/components/ui/Dialog";
 import {
-  BOARD_DELETE_ASK, BOARD_DELETE_FAILED, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, EDIT_DETAILS_MIN, boardDoors,
+  BOARD_CANCEL_FAILED, BOARD_DELETE_ASK, BOARD_DELETE_FAILED, BOARD_OWN, EDIT_DETAILS, EDIT_DETAILS_MAX, EDIT_DETAILS_MIN, boardDoors,
   detailsCount, detailsEditBody, detailsProblem, detailsValid, ownProjectsFrom, type MineWhole, type OwnProject,
 } from "@/lib/models/boardOwn";
 import type { RequestCardView } from "@/lib/models/requestCard";
@@ -203,6 +203,8 @@ describe("the app's words and order (asked_services_page.dart)", () => {
     expect(between(BOARD, "Future<void> _cancel(", "Future<void> _editDetails(")).toContain("await cancelProjectFromCard(context, askedService);");
     expect(repo("mobile-app/lib/ui/pages/my_requests_page.dart")).toContain("cancelProjectFromCard(context, askedService, busy:");
     expect(CANCEL_FAILED).toBe("تعذر إلغاء المشروع، حاول مرة أخرى");
+    // The card's own copy of that line, for the one time the cancel's words did not load (askCancel's catch): the same words.
+    expect(BOARD_CANCEL_FAILED).toBe(CANCEL_FAILED);
     expect(helper).toContain(`otherwise: kCancelProjectFailed`);
     expect(SECTION).toContain(`const String kCancelProjectFailed = '${CANCEL_FAILED}';`);
   });
@@ -707,6 +709,32 @@ describe("«إلغاء المشروع» under the card of a project under way (c
     await tap(CANCEL_PROJECT_CONFIRM);
     expect(engine.asked.filter((a) => a.startsWith("cancel"))).toEqual([`cancel ${ID}`, `cancel ${ID}`]);
     expect(said.toasts).toEqual([["alert", SIGN_IN_CONFLICTS.not_cancellable], ["done", CANCEL_PROJECT_DONE]]);
+  });
+
+  // askCancel loads the project page's words and reads the hire's name on the first tap; if that load fails (a flaky network)
+  // nothing used to be said: the promise rejected unhandled and the pill just stopped spinning (the review of push #6, L8).
+  it("a load that fails on the tap says the cancel could not start, in the app's own words, and the pill is free to be pressed again", async () => {
+    const offers = await import("@/lib/api/offers");
+    const real = offers.hiredContractor;
+    (offers as { hiredContractor: unknown }).hiredContractor = async () => { throw new TypeError("Failed to fetch dynamically imported module"); };
+    try {
+      await press();
+      expect(said.toasts).toEqual([["alert", BOARD_CANCEL_FAILED]]);
+      expect(open()).toBe(false);
+      expect(door(drawn(UNDER_WAY), "cancel").props.disabled).toBe(false);
+      expect(door(drawn(UNDER_WAY), "cancel").props["aria-busy"]).toBeUndefined();
+    } finally {
+      (offers as { hiredContractor: unknown }).hiredContractor = real;
+    }
+    // CONTROL: the next press, the load working, asks step one and says nothing more.
+    await press();
+    expect(open()).toBe(true);
+    expect(said.toasts).toEqual([["alert", BOARD_CANCEL_FAILED]]);
+  });
+
+  it("the line a failed load says is the app's kCancelProjectFailed, kept in the board's own model so it needs no chunk", () => {
+    expect(SECTION).toContain(`const String kCancelProjectFailed = '${BOARD_CANCEL_FAILED}';`);
+    expect(repo("webapp/src/lib/models/boardOwn.ts")).toContain(`export const BOARD_CANCEL_FAILED = "${BOARD_CANCEL_FAILED}";`);
   });
 
   it("the project's own page words, loaded on the first tap only: the board never imports them up front", () => {
