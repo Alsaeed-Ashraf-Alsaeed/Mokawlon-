@@ -8,6 +8,7 @@ import '../../../data/models/company_model.dart';
 import '../../../logic/favourites/saved_contractors.dart';
 import '../../../main.dart';
 import '../../../styles/app_theme.dart';
+import '../viewer_is.dart';
 
 /// The heart on a contractor.
 ///
@@ -38,6 +39,9 @@ class SaveContractorButton extends StatelessWidget {
     // The API's own id (`idOf`); a row with none offers no heart.
     final String id = SavedContractors.idOf(contractor);
     if (id.isEmpty) return const SizedBox.shrink();
+    // Saving yourself to your own shortlist is nonsense: nothing on one's own card (the directory's, the home carousel's, the
+    // shortlist's), as nothing on one's own profile ([each_worker_page.dart] hides it there too).
+    if (viewerIsContractor(context, contractor)) return const SizedBox.shrink();
 
     return AnimatedBuilder(
       animation: SavedContractors.instance,

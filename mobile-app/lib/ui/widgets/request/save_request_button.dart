@@ -8,6 +8,7 @@ import '../../../data/models/asked_service_model.dart';
 import '../../../logic/favourites/saved_contractors.dart';
 import '../../../main.dart';
 import '../../../styles/app_theme.dart';
+import '../viewer_is.dart';
 
 /// The bookmark on a project.
 ///
@@ -39,6 +40,9 @@ class SaveRequestButton extends StatelessWidget {
     // The API's own id (`idOf`); a row with none offers no bookmark.
     final String id = SavedRequests.idOf(askedService);
     if (id.isEmpty) return const SizedBox.shrink();
+    // Bookmarking your own project is nonsense (you have «مشاريعي»): none where the row says it is the viewer's. A board's row
+    // names no customer, so it cannot say; the project's page asks the server and hides it there.
+    if (viewerOwnsRequest(context, askedService)) return const SizedBox.shrink();
 
     return AnimatedBuilder(
       animation: SavedRequests.instance,
