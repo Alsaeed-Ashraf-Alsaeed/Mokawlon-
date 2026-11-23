@@ -62,7 +62,7 @@ describe("the four pages draw the tab asked for", () => {
     }));
     // Every data module the four pages import, stood in: the real ones are server-only.
     vi.doMock("@/lib/data/listingQueuePostgres", () => ({ listingQueuePostgres: async () => [], LISTING_PAGE: 50 }));
-    vi.doMock("@/lib/data/propertyQueuePostgres", () => ({ propertyQueuePostgres: async () => [], PROPERTY_PAGE: 50 }));
+    vi.doMock("@/lib/data/propertyQueuePostgres", () => ({ propertyQueuePostgres: async () => ({ rows: [], total: 0, totalCapped: false }), PROPERTY_PAGE: 50 }));
     vi.doMock("@/lib/data/adQueuePostgres", () => ({ adQueuePostgres: async () => [], AD_PAGE: 50 }));
     vi.doMock("@/lib/data/projectQueuePostgres", () => ({ projectQueuePostgres: async () => [], PROJECT_PAGE: 50 }));
     vi.doMock("@/lib/data/listings", () => ({ listingsByStatus: async () => [] }));

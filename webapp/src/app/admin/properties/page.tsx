@@ -11,7 +11,8 @@ import { propertiesByStatus, QUEUE_LIMIT } from "@/lib/data/properties";
 import { PropertyQueue } from "@/components/admin/PropertyQueue";
 import { PropertyQueueApi } from "@/components/admin/PropertyQueueApi";
 import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
-import { propertyQueuePostgres, PROPERTY_PAGE } from "@/lib/data/propertyQueuePostgres";
+import { propertyQueuePostgres } from "@/lib/data/propertyQueuePostgres";
+import { queueFilterOfParams } from "@/lib/models/propertyQueueFilter";
 
 export const dynamic = "force-dynamic";
 
@@ -29,7 +30,7 @@ const LEDE = "قبل الاعتماد: رقم الترخيص موجود وسار
  * make necessary (rules do not apply to them), and the client's own writes
  * are still refused by the rules for anyone else.
  */
-export default async function AdminPropertiesPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; cursor?: string | string[] }> }) {
+export default async function AdminPropertiesPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const gate = await adminGate();
   if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Fproperties");
   if (gate.state === "notAllowed") return <NotAllowed />;
@@ -41,7 +42,7 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
   if (gate.state === "api") {
     // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
-    const { tab: asked, cursor } = await searchParams;
+    const { tab: asked, cursor, ...narrowing } = await searchParams;
     const tab = queueTab(asked);
     if (tab !== "pending") {
       const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
@@ -55,12 +56,16 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
         </AdminShell>
       );
     }
-    const rows = await propertyQueuePostgres();
-    if (!rows) redirect("/login?next=%2Fadmin%2Fproperties");
+    // «قيد المراجعة» is searched, filtered and sorted by its address (the owner, 10 Nov 2026): the question is read out of the
+    // query under G13's own names, and asked once — core's `propertyQueuePage`, rows and count — unless G13 would refuse it,
+    // which is said and never asked. The history tabs take none: G13 refuses them there, and so does this page.
+    const { filter, refused } = queueFilterOfParams(narrowing);
+    const read = refused ? undefined : await propertyQueuePostgres(filter);
+    if (read === null) redirect("/login?next=%2Fadmin%2Fproperties");
     return (
-      <AdminShell title="مراجعة العقارات" lede={LEDE} truncatedAt={rows.length >= PROPERTY_PAGE ? PROPERTY_PAGE : undefined} unit="إعلاناً">
+      <AdminShell title="مراجعة العقارات" lede={LEDE}>
         <QueueTabs kind="property" active="pending" />
-        <PropertyQueueApi initial={rows} />
+        <PropertyQueueApi initial={read?.rows ?? []} filter={filter} total={read ? read.total : null} totalCapped={read?.totalCapped ?? false} refused={refused} />
       </AdminShell>
     );
   }

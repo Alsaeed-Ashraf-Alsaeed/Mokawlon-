@@ -32,7 +32,7 @@ const QUEUED = vi.hoisted((): QueuedProperty => ({
   postedAt: "2026-10-27T00:00:00.000Z", updatedAt: "2026-10-27T00:00:00.000Z",
 }));
 vi.mock("../../../../backend/core/src/property-write.ts", () => ({
-  propertyQueue: async (_tx: unknown, opts: unknown) => (core.asked.push(opts), [QUEUED]),
+  propertyQueuePage: async (_tx: unknown, opts: unknown) => (core.asked.push(opts), { items: [QUEUED], total: 1, totalCapped: false }),
 }));
 vi.mock("@/lib/data/placeCatalogue", () => ({
   places: () => ({
@@ -118,8 +118,11 @@ describe("what a row carries to the browser", () => {
   it("fifty at most, each city and district by name; no sign-in reads nothing", async () => {
     const { propertyQueuePostgres, PROPERTY_PAGE } = await import("@/lib/data/propertyQueuePostgres");
     expect(PROPERTY_PAGE).toBe(50);
-    expect((await propertyQueuePostgres())?.map((r) => [r.city, r.district])).toEqual([["الرياض", "النرجس"]]);
-    expect(core.asked).toEqual([{ limit: 50 }]);
+    const read = await propertyQueuePostgres();
+    expect(read?.rows.map((r) => [r.city, r.district])).toEqual([["الرياض", "النرجس"]]);
+    // The count rides the same read (propertyQueuePage), and the default question is the one the queue always asked.
+    expect([read?.total, read?.totalCapped]).toEqual([1, false]);
+    expect(core.asked).toEqual([{ limit: 50, filter: {}, sort: "oldest" }]);
     core.visitor = false;
     expect(await propertyQueuePostgres()).toBeNull();
   });
@@ -227,13 +230,14 @@ describe("the half and the page", () => {
     expect(detail.match(/FROM properties\s[^)]*/g)).toEqual(["FROM properties q WHERE q.id = p.id"]);
   });
 
-  it("the page on the new backend reads core's queue, never Firebase's, under the same guidance, and says when it is full", () => {
+  it("the page on the new backend reads core's queue, never Firebase's, under the same guidance, and says how full it is", () => {
     const page = web("app/admin/properties/page.tsx");
     const api = page.slice(page.indexOf('if (gate.state === "api") {'), page.indexOf("const { phone } = gate;"));
-    expect(api).toContain("const rows = await propertyQueuePostgres();");
-    expect(api).toContain('if (!rows) redirect("/login?next=%2Fadmin%2Fproperties");');
-    expect(api).toContain("truncatedAt={rows.length >= PROPERTY_PAGE ? PROPERTY_PAGE : undefined}");
-    expect(api).toContain("<PropertyQueueApi initial={rows} />");
+    expect(api).toContain("const read = refused ? undefined : await propertyQueuePostgres(filter);");
+    expect(api).toContain('if (read === null) redirect("/login?next=%2Fadmin%2Fproperties");');
+    // The count line (the app's «يظهر 50 من 120») replaces the shell's «يعرض هذا الجدول …»: the server counts, so a full page is said how full.
+    expect(api).not.toContain("truncatedAt");
+    expect(api).toContain("<PropertyQueueApi initial={read?.rows ?? []} filter={filter} total={read ? read.total : null} totalCapped={read?.totalCapped ?? false} refused={refused} />");
     expect(api).not.toMatch(/propertiesByStatus|PropertyQueue initial/);
     // The Firebase half, the queue, and G5's history tabs: the same guidance above each.
     expect(page.match(/lede=\{LEDE\}/g)).toHaveLength(3);
