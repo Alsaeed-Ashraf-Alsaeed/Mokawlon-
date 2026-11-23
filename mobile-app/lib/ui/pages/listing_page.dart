@@ -141,6 +141,11 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     return cubit.phone.isNotEmpty && cubit.phone == listing.ownerPhone;
   }
 
+  /// The viewer's own listing, by the row or by the server's word ([_mineOnServer]): the page offers them what a buyer is
+  /// offered, less what makes no sense on one's own item — the heart, «إخفاء المحتوى», «مراسلة», the report menu (the owner,
+  /// 23 Nov 2026, pathwalk item 19, from the property page to this one).
+  bool get _own => _isMine || _mineOnServer;
+
   @override
   Widget build(BuildContext context) {
     return Scaffold(
@@ -149,21 +154,24 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         context,
         listing.typeLabel,
         actions: <Widget>[
-          SaveListingButton(listing: listing),
+          // Not on your own listing: nobody saves their own item to a shortlist.
+          if (!_own) SaveListingButton(listing: listing),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
                 size: 20.r, color: AppTheme.textPrimary),
             onPressed: _share,
           ),
-          // G3: a listed moderator takes a live listing down from here (the review door's rejection).
-          ModeratorTakedownButton(
-            live: listingIsLive(listing),
-            hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, note: note),
-          ),
+          // G3: a listed moderator takes a live listing down from here (the review door's rejection). Never on his OWN listing:
+          // the red «إخفاء المحتوى» would hide his own item from himself. Someone else's keeps it.
+          if (!_own)
+            ModeratorTakedownButton(
+              live: listingIsLive(listing),
+              hide: (String note) => ListingQueueApi.fromEnvironment().decide(listing.id, approve: false, note: note),
+            ),
           // By the listing's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!_isMine && !_mineOnServer)
+          if (!_own)
             ModerationMenu(
               authorPhone: listing.ownerPhone,
               authorName: listing.ownerName,

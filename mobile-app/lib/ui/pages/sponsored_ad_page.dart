@@ -79,6 +79,10 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
   bool get _isMine => ad.publisherPhone.isNotEmpty &&
       (ad.publisherPhone == userPhone);
 
+  /// The viewer's own advert, by the advert or by the server's word ([_mineOnServer]): offered what a viewer is offered, less
+  /// what makes no sense on one's own item — «إخفاء المحتوى», «مراسلة», the report menu (the owner, 23 Nov 2026, pathwalk item 19).
+  bool get _own => _isMine || _mineOnServer;
+
   /// Whether this viewer may take the ad down: its publisher. A moderator's
   /// takedown is the queue's (I11), not this page's.
   bool get _canDelete => _isMine;
@@ -223,11 +227,14 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
             icon: Icon(Icons.share_outlined,
                 size: 20.r, color: AppTheme.textPrimary),
           ),
-          // G3: a listed moderator takes a live ad down from here (the review door's rejection).
-          ModeratorTakedownButton(
-            live: adIsLive(ad),
-            hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, note: note),
-          ),
+          // G3: a listed moderator takes a live ad down from here (the review door's rejection). Never on his OWN advert: the
+          // red «إخفاء المحتوى» would hide his own item from himself, and its publisher has «حذف» beside it. Someone else's
+          // keeps it.
+          if (!_own)
+            ModeratorTakedownButton(
+              live: adIsLive(ad),
+              hide: (String note) => AdQueueApi.fromEnvironment().decide(ad.id, approve: false, note: note),
+            ),
           if (_canDelete)
             IconButton(
               tooltip: 'حذف',
@@ -237,7 +244,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
             ),
           // By the advert's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!_isMine && !_mineOnServer)
+          if (!_own)
             ModerationMenu(
               authorPhone: ad.publisherPhone,
               authorName: ad.publisherName,
@@ -262,7 +269,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
       // reachable however long the body or the gallery runs.
       // No number, no buttons: a new-backend advert published without one has
       // none to dial (the owner's answer BC), and its form says so (P-26).
-      bottomNavigationBar: widget.reviewBar ?? (_isMine || _mineOnServer ? null : _contactBar()),
+      bottomNavigationBar: widget.reviewBar ?? (_own ? null : _contactBar()),
       // Reads top to bottom the way a reader actually takes an ad in: who is
       // speaking, the proof (photos), then the claim and its details. The
       // publisher used to sit *under* the gallery, so the first thing on

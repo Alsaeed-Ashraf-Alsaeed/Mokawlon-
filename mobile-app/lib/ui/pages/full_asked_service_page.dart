@@ -358,11 +358,14 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
             // G3: a listed moderator takes an open request down from here (the review door's rejection); a hired one
-            // is past it, and the door refuses it.
-            ModeratorTakedownButton(
-              live: requestIsLive(widget.askedService),
-              hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
-            ),
+            // is past it, and the door refuses it. Never on his OWN project, by the row or by the server's word: the red
+            // «إخفاء المحتوى» would hide his own project from himself (the owner, 23 Nov 2026, pathwalk item 19). Someone
+            // else's keeps it.
+            if (!(_isOwner || _mineOnServer))
+              ModeratorTakedownButton(
+                live: requestIsLive(widget.askedService),
+                hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
+              ),
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the
             // job gets kept for tomorrow's quoting session.
             if (!_isOwner) SaveRequestButton(askedService: widget.askedService, size: 21.r),
