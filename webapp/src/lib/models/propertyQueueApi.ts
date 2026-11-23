@@ -12,6 +12,7 @@ import { PROPERTY_DURATION_DAYS } from "../generated/propertySchema";
 import { ADVERTISER_ROLE_LABEL, cardOfferLabel, formatMetaLine, priceLabel, typeLabel, type AdvertiserRole, type OfferGroup } from "./property";
 import { decisionAnswered as answered, decisionNote, type Decided } from "./adminDecision";
 import { hasAreaQuestion } from "./propertyAsked";
+import { VERIFIED_AD } from "./licenceBadges";
 
 /**
  * One row as the page draws it: only what is shown, so nothing else reaches the browser — not the owner's id, the
@@ -37,6 +38,9 @@ export interface PropertyRowApi {
   /** The licence line; null for a «مطلوب», which needs none. */
   licence: { lapsed: true } | { lapsed: false; number: string; until: string } | null;
   fal: string | null;
+  /** 0484's mark: a broker's FAL current at REGA (`checks.falVerified`). «فال» beside the advertiser, the badge every viewer
+   *  of the advert reads (040b565c2), drawn beside the number here. */
+  falVerified: boolean;
   /** What the owner disclosed of a dispute; null where they disclosed none. */
   dispute: string | null;
   /** 0484: what the publisher checks say, for the moderator who decides — نفاذ, the ad licence at REGA, a broker's FAL —
@@ -107,9 +111,30 @@ export function propertyRow(
       : p.licenceLapsed || p.adLicenseExpiry === null ? { lapsed: true }
       : { lapsed: false, number: p.adLicenseNumber, until: p.adLicenseExpiry },
     fal: given(p.falLicenseNumber),
+    falVerified: p.checks.falVerified,
     dispute: p.hasDisputes ? given(p.rightsNotes) ?? PROPERTY_QUEUE_COPY.noDetails : null,
     checks: propertyQueueChecks(p),
   };
+}
+
+/**
+ * Whether the row's ad licence is live, the rule the advert's page draws its two ad-licence badges on
+ * (property_page.dart's `_adLicenceLive`): an offer, not a «مطلوب» (whose row carries no licence), with a number, that
+ * the server does not call lapsed (G13's `licenceLapsed`, as the app's queue reader reads it). Since 040b565c2 the review
+ * queue's page draws them too (the owner, 21 Nov 2026: «every one who sees the listing should see the badges»): REGA's
+ * mark beside the offer's word and beside the number, and «إعلان موثّق».
+ */
+export function queueAdLicenceLive(row: Pick<PropertyRowApi, "licence">): boolean {
+  return row.licence !== null && !row.licence.lapsed && row.licence.number.trim() !== "";
+}
+
+/**
+ * The chips the advert's page draws in the licences' strip, of what the queue's row carries: «إعلان موثّق» while the ad
+ * licence is live. G13's row carries no specs and no extra licence, so neither of their badges (nor «حساب موثق», which
+ * is the publisher's profile's): the app's queue page reads the same row.
+ */
+export function queueLicenceBadges(row: Pick<PropertyRowApi, "licence">): { key: string; label: string }[] {
+  return queueAdLicenceLive(row) ? [{ key: "verifiedAd", label: VERIFIED_AD }] : [];
 }
 
 /** The runs a moderator can choose: the Firebase half's, its default — the composer's own — in the middle. */

@@ -26,7 +26,7 @@ const DART = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_queue_api
 const row = (i: number): PropertyRowApi => ({
   id: `01890a5d-ac96-774b-bcce-b302099d00${String(i).padStart(2, "0")}`, title: `فيلا ${i}`, description: "", photos: [],
   typeLabel: "فيلا", offerLabel: "للبيع", city: "الرياض", district: null, price: "1,800,000", meta: "", advertiser: "مكتب",
-  contactPhone: null, licence: null, fal: null, dispute: null, checks: [],
+  contactPhone: null, licence: null, fal: null, falVerified: false, dispute: null, checks: [],
 });
 const draw = (rows: PropertyRowApi[]) => renderToStaticMarkup(h(PropertyQueueApi, { initial: rows }));
 

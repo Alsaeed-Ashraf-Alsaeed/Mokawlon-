@@ -203,11 +203,12 @@ export function drawAdLicence(live: PropertyLive, drawn: PropertyLive = live): R
   );
 }
 
-/** The licences' chips, each a mark and never a number. */
-export function drawLicenceBadges(badges: readonly { key: string; label: string }[]): ReactNode {
+/** The licences' chips, each a mark and never a number. `space`: the room above them, the advert's page's by default (the
+ *  moderators' queue draws them inside its compliance facts, closer). */
+export function drawLicenceBadges(badges: readonly { key: string; label: string }[], space = "mt-4"): ReactNode {
   if (badges.length === 0) return null;
   return (
-    <ul className="mt-4 flex flex-wrap gap-2" data-licence-badges>
+    <ul className={`${space} flex flex-wrap gap-2`} data-licence-badges>
       {badges.map((b, i) => (
         <li
           key={b.key}

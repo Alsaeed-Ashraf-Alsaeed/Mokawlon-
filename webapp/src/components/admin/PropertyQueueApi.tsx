@@ -12,12 +12,14 @@ import { useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { EmptyState } from "@/components/layout/EmptyState";
+import { OfficialBadge } from "@/components/badges/OfficialBadge";
+import { VERIFIED_BY_REGA, drawLicenceBadges } from "@/components/properties/PropertyLiveParts";
 import { apiPost } from "@/lib/api/client";
 import { PROPERTY_DURATION_DAYS, PROPERTY_REJECT_REASONS } from "@/lib/generated/propertySchema";
 import { NOTE_MAX } from "@/lib/models/adminDecision";
 import {
-  PROPERTY_QUEUE_COPY as COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, queueCheckText,
-  type PropertyRowApi,
+  PROPERTY_QUEUE_COPY as COPY, RUN_OPTIONS, licenceLine, propertyDecisionAnswered, propertyDecisionBody, queueAdLicenceLive,
+  queueCheckText, queueLicenceBadges, type PropertyRowApi,
 } from "@/lib/models/propertyQueueApi";
 import { safeImageUrl } from "@/lib/safe";
 import { withLeft } from "./LeftRow";
@@ -108,6 +110,9 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
             <p className="text-xs text-ink-faint">
               {p.typeLabel}
               {p.offerLabel && <> · {p.offerLabel}</>}
+              {/* REGA's mark and «موثّق من الهيئة العامة للعقار» beside the offer's word on a live ad licence, as the advert's
+                  page draws it to every viewer, the review queue's included (040b565c2). */}
+              {queueAdLicenceLive(p) && <> <OfficialBadge mark="rega" text={VERIFIED_BY_REGA} /></>}
               {p.city && <> · {p.city}</>}
               {p.district && <> — {p.district}</>}
             </p>
@@ -130,16 +135,29 @@ export function PropertyQueueApi({ initial }: { initial: PropertyRowApi[] }) {
               </ul>
             )}
 
-            {/* The compliance facts, surfaced instead of remembered. */}
+            {/* The compliance facts, surfaced instead of remembered: the numbers a moderator checks, each BESIDE the badge every
+                viewer of the advert reads (the owner, 21 Nov 2026: «every one who sees the listing should see the badges»). */}
             <div className={`mt-3 rounded-card p-3 text-xs leading-relaxed ${p.licence?.lapsed ? "bg-red-50 text-red-900" : "bg-tint/40 text-ink-muted"}`}>
-              <p>المعلن: {p.advertiser}</p>
+              <p>
+                المعلن: {p.advertiser}
+                {/* «فال» beside the advertiser on the server's mark, as beside «المعلن» on the advert's page. */}
+                {p.falVerified && <> <OfficialBadge mark="fal" size={16} /></>}
+              </p>
               {p.contactPhone && (
                 <p>
                   {COPY.contact}: <span dir="ltr">{p.contactPhone}</span>
                 </p>
               )}
-              {p.licence && <p>{p.licence.lapsed ? COPY.licenceLapsed : licenceLine(p.licence)}</p>}
+              {p.licence && (
+                <p className="flex items-center gap-1.5">
+                  {/* REGA's seal alone beside a live licence's number, as every viewer's number row has it. */}
+                  {queueAdLicenceLive(p) && <OfficialBadge mark="rega" size={18} labelled={false} />}
+                  <span>{p.licence.lapsed ? COPY.licenceLapsed : licenceLine(p.licence)}</span>
+                </p>
+              )}
               {p.fal && <p>فال: {p.fal}</p>}
+              {/* The licences' chips the advert's page draws, of what this row carries: «إعلان موثّق» on a live licence. */}
+              {drawLicenceBadges(queueLicenceBadges(p), "my-1.5")}
               {/* 0484: what was checked, and by whom — نفاذ, the ad licence at REGA, a broker's FAL. */}
               <ul className="my-1.5 flex flex-wrap gap-1.5" data-checks>
                 {p.checks.map((c) => (
