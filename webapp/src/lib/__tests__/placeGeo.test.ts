@@ -462,8 +462,10 @@ describe("WIRED: the picker takes every pin through the question (code only: a l
     expect(picker).toContain("void placePin(la, lo).then((taken) => {");
     // Nothing else calls the form's onChange with a pin before the question has been answered.
     expect(picker.match(/onChangeRef\.current\(/g)).toHaveLength(1);
-    // A refused pin is neither saved nor drawn.
-    expect(picker).toMatch(/if \(!taken\) \{\s*putMarkerBack\(\);\s*return false;/);
+    // A refused pin is neither saved nor drawn: the answer is the question's own, and a «no» puts the marker back.
+    expect(picker).toContain("const taken = await acceptPin(la, lo);");
+    expect(picker).toContain("return q === null ? true : ask(q);");
+    expect(picker).toMatch(/if \(!taken\) \{\s*putMarkerBack\(\);\s*return false;\s*\}\s*const m = map\.current;/);
   });
 
   it("the camera follows the district through the geocoder, the search leans on the place, and the project form's subject is passed", () => {
