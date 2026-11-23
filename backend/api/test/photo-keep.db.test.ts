@@ -235,9 +235,13 @@ describe('H4i: an edit keeps the photographs the migration carried over, over HT
       const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: me.headers,
         payload: { ...base, siteUploadIds: [s1], inspirationUploadIds: [] } });
       assert.equal(made.statusCode, 200, made.body);
+      // Only a project a moderator refused is edited (0511), and the edit is a replacement: the same refusal, by the same name.
+      await owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now() WHERE id = $1", [made.json().id]);
       const r = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${made.json().id}`, headers: me.headers,
         payload: { ...base, sitePhotos: [{ keep: await publicUrl(s1) }], inspirationUploadIds: [] } });
       assert.deepEqual(refusal(r), { status: 409, code: 'conflict', reason: 'photo_has_upload' });
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM requests WHERE replaces = $1', [made.json().id])).rows[0].n, 0,
+        'a refused replacement left a project behind');
     } finally { await app.close(); }
   });
 
@@ -380,7 +384,11 @@ describe('H4i: an edit keeps the photographs the migration carried over, over HT
       const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: me.headers,
         payload: { ...base, siteUploadIds: [s1], inspirationUploadIds: [i1] } });
       assert.equal(made.statusCode, 200, made.body);
-      const { id } = made.json() as { id: string };
+      // Only a project a moderator refused is edited (0511), and every successful save is a REPLACEMENT: a new project with a new
+      // id, which this test follows, refused again by a moderator before the next save.
+      let id = (made.json() as { id: string }).id;
+      const refuse = () => owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
+      await refuse();
       const oldSite = MIGRATED('site'), oldIdea = MIGRATED('idea');
       await owner!.query("INSERT INTO request_photos (request_id, kind, ordinal, url) VALUES ($1, 'site', 2, $2), ($1, 'inspiration', 2, $3)",
         [id, oldSite, oldIdea]);
@@ -389,8 +397,11 @@ describe('H4i: an edit keeps the photographs the migration carried over, over HT
         assert.equal(r.statusCode, 200, r.body);
         return r.json() as { sitePhotos: Photo[]; inspirationPhotos: Photo[] };
       };
-      const patch = (gallery: Record<string, unknown>) =>
-        app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: { ...base, ...gallery } });
+      const patch = async (gallery: Record<string, unknown>) => {
+        const r = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: { ...base, ...gallery } });
+        if (r.statusCode === 200) { id = r.json().id as string; await refuse(); }
+        return r;
+      };
       const d = await read();
       assert.deepEqual([d.sitePhotos.map((p) => p.uploadId), d.inspirationPhotos.map((p) => p.uploadId)], [[s1, null], [i1, null]]);
       // Each migrated one moved to the front of its own gallery.

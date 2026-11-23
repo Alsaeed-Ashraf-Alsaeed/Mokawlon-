@@ -6,15 +6,11 @@
 // It is the fourth write surface of this shape and the LEAST like the other three, in ways
 // that are all deliberate and all enforced by the schema rather than by this file:
 //
-//   * AN EDIT DOES NOT SEND IT BACK FOR REVIEW. A listing, a property advertisement and a
-//     sponsored announcement all return to `pending` when their content changes. A project
-//     does not, and Firebase's `ownerReviewOk` says the same thing: once a project is open,
-//     an edit must NOT set it back to pending or rejected. Contractors have already applied.
-//     Here it is stronger than a rule — `status` carries NO UPDATE GRANT for the app role, so
-//     this module cannot change it however it is written, and the lifecycle belongs entirely
-//     to `request_review` (D21) and `request_complete` (D6) — and to `request_resubmit`
-//     (0486), the one way back: a project a moderator REFUSED is on no board, and an edit of
-//     it goes back to the queue, as its card and its notice promise.
+//   * NOBODY EDITS A PROJECT (0511; the owner, 23 Nov 2026). A project a moderator refused or took down on a report is REPLACED:
+//     D4 creates a NEW pending project from the edited form and deletes the old one, in one transaction (`request_replace`),
+//     and every other project — open, closed by hand, waiting for its first review — is refused `edit_locked`. `status` carries
+//     NO UPDATE GRANT for the app role, so this module cannot change it however it is written: the lifecycle belongs
+//     entirely to `request_review` (D21) and `request_complete` (D6), and a customer's own edit never moves one.
 //   * THERE IS NO PUBLISH TRIGGER. `requests` has three triggers — touch, row arrival, slug —
 //     and none of them guards status. A project is born `pending` by the column's DEFAULT,
 //     and a moderator opens it.
@@ -73,7 +69,10 @@ export type Refusal =
   | 'unknown_photo' | 'too_many_photos' | 'duplicate_photo' | 'duplicate_request' | KeepRefusal;
 
 export type CreateOutcome = { outcome: 'created'; id: string; slug: string } | { outcome: Refusal | 'not_a_customer' };
-export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' | 'edit_hired' };
+/** D4's answer: the NEW project's id and status (0511), or a refusal. `edit_locked` and `replace_limit` are 0511's. */
+export type EditOutcome =
+  | { outcome: 'replaced'; id: string; status: string }
+  | { outcome: Refusal | 'unknown' | 'edit_hired' | 'edit_locked' | 'replace_limit' | 'not_a_customer' };
 
 const SLUG_ATTEMPTS = 3;
 const MAX_TRADES = 5;
@@ -150,11 +149,6 @@ async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refu
   return { cityId, regionId, tradeIds, specs };
 }
 
-const WRITTEN = `details = $2, city_id = $3, region_id = $4, district_id = $5,
-                 location = CASE WHEN $6::float8 IS NULL OR $7::float8 IS NULL THEN NULL
-                                 ELSE point($7::float8, $6::float8) END,
-                 location_url = $8, project_type_key = $9, contract_scope = $10,
-                 budget_min = $11, budget_max = $12, is_urgent = $13, specs = $14`;
 const values = (draft: RequestDraft, c: Checked): unknown[] => [
   draft.details, c.cityId, c.regionId, draft.districtId ?? null,
   draft.lat ?? null, draft.lng ?? null, draft.locationUrl ?? '',
@@ -297,80 +291,100 @@ export async function createRequest(
 }
 
 /**
- * D4. An edit replaces the project as it now stands.
+ * D4. «عدّل وأعد الإرسال»: a project a moderator refused or took down is REPLACED by a new one (0511; the owner, 23 Nov 2026,
+ * first-hand: «a user can't edit a project unless a moderator took it down … you will creae a fresh new project and delete the
+ * only one»). The answer is the NEW project's id and its status, `pending`: the old id is deleted and answers 404 from here on.
  *
- * AND IT DOES NOT TOUCH `status`, WHICH IS THE POINT. The other three boards send an edited
- * row back for review; a project does not, because contractors have already applied to it and
- * pulling it off the board would strand them. That is Firebase's `ownerReviewOk` and it is
- * enforced here by the GRANT rather than by this query: `status` is not in the app role's
- * UPDATE list, so no version of this statement could change it.
+ * NOBODY ELSE EDITS ANYTHING. A project that is open, closed by hand, or waiting for its first review is refused `edit_locked`
+ * before any write, and tells nobody; one hired (in progress, completed, or cancelled) is `edit_hired`, asked first so it keeps
+ * its own sentence; not yours and not there are one answer, `unknown`. The refusal is asked here by a read with no lock, so a
+ * locked project never reads the catalogue, and asked AGAIN by `request_replace` under the old project's lock, which is the one
+ * that counts (a moderator's put-back and this call take the same row, and the first commit wins).
  *
- * The one exception is a project a moderator REFUSED: it is on no board, and its customer was
- * told to edit it and send it again, so the edit sends it back to the queue through its own
- * door, `request_resubmit` (0486), in this transaction.
+ * THE DOOR IS ONE DEFINER, and atomic by itself: lock the old, meter, insert the new, trades, photographs, tell and end the
+ * old project's offers, delete the old (0511 2). It answers `already_replaced` with the first call's id when the project has a
+ * successor, so a double tap or a retry after a timeout is one new project and the same answer (200, the new id).
  *
- * The caller is told the status the edit leaves: unchanged, or `pending` for a refused one.
+ * WHAT STAYS HERE: `requireNafath` (0498) first, `check()` (every catalogue refusal by name), the address (minted from the first
+ * trade and the place as createRequest does, and tried again when taken), and the contractor-account refusal that a trigger
+ * (0369) would otherwise raise. The photographs reach the definer as D4 always sent them, one ordered list per gallery, an upload
+ * or a kept address each (H4i); the definer copies the kept migrated addresses across before the existing door lays the lists.
  *
- * NOT ONCE HIRED (E-a; the owner, 19 Nov 2026, first-hand: «E-a»): a project in progress, completed or cancelled is
- * refused `edit_hired` before any write, and tells nobody.
+ * `request_resubmit` and `request_edit_tells_applicants` have no caller any more: nothing moves a refused project back in place,
+ * and a quote needs an open project, so an edit has nobody to tell (a test pins that no source here calls either).
  */
-export async function editRequest(tx: Queryer, id: string, draft: RequestDraft): Promise<EditOutcome> {
+export async function editRequest(
+  tx: Queryer, id: string, draft: RequestDraft, mint: () => string = () => crypto.randomUUID(),
+): Promise<EditOutcome> {
   // 0498: Nafath first, before anything is read, metered or written (requireNafath).
   await requireNafath(tx);
-  const c = await check(tx, draft);
-  if ('refusal' in c) return { outcome: c.refusal };
 
-  // E-a: A PROJECT IS NOT EDITED ONCE HIRED. The contractor quoted on, and was hired for, the project as it then stood; an
-  // edit after the hire would change the job under it. In progress, completed, or cancelled (0390: `closed` with
-  // `cancelled_at`) is refused here, before the row, its trades or its photos are written. Open, closed by hand, waiting for
-  // review and refused (0486 sends it back) save as before. Read FOR UPDATE: a hire in flight holds this row
-  // (application_decide takes it FOR UPDATE first, 0479), so the read waits for the hire and sees what it decided; an edit
-  // that takes the row first is saved before the hire, as one made a minute earlier would be. Not yours and not there are
-  // one answer, as the UPDATE below gives it.
+  // THE PROJECT AS ITS CUSTOMER READS IT, a deleted one included (a takedown is one), and its successor if it has one. No lock:
+  // `request_replace` asks it all again under the row's lock.
   const { rows: [now] } = await tx.query(
-    `SELECT status::text AS status, cancelled_at IS NOT NULL AS cancelled FROM requests
-      WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL
-        FOR UPDATE`,
+    `SELECT r.status::text AS status, r.cancelled_at IS NOT NULL AS cancelled, r.deleted_at IS NOT NULL AS deleted,
+            r.deleted_at IS NOT NULL AND my_content_taken_down('askedService', r.id, r.deleted_at) AS taken_down,
+            s.id AS successor, s.status::text AS successor_status
+       FROM requests r LEFT JOIN requests s ON s.replaces = r.id
+      WHERE r.id = $1 AND r.customer_id = app_account_id()`,
     [id]);
   if (!now) return { outcome: 'unknown' };
-  if (now.status === 'inProgress' || now.status === 'completed' || now.cancelled === true) {
-    return { outcome: 'edit_hired' };
-  }
+  // Replaced already: the first call's answer again, whatever else is true of the old project now.
+  if (now.successor) return { outcome: 'replaced', id: String(now.successor), status: String(now.successor_status) };
+  // Deleted by its owner (no takedown standing) is not there; hired is its own sentence; the rest of the locked states are `edit_locked`.
+  if (now.deleted === true && now.taken_down !== true) return { outcome: 'unknown' };
+  if (now.status === 'inProgress' || now.status === 'completed' || now.cancelled === true) return { outcome: 'edit_hired' };
+  if (now.deleted !== true && now.status !== 'rejected') return { outcome: 'edit_locked' };
 
-  await tx.query('SAVEPOINT request_edit');
-  // The customer clause beside the policy, disclosed as redundant today on all four surfaces:
-  // `requests_own` refuses another account's row, and the ALL policy is the layer that grows.
-  // `services_unmapped = false` (0310): the edit replaces the trades wholesale, so the project
-  // now names exactly what the customer chose here — a loaded project's "had services, none
-  // mapped" mark describes a state this edit has just restated.
-  const { rows: [row] } = await tx.query(
-    `UPDATE requests SET ${WRITTEN}, services_unmapped = false
-      WHERE id = $1 AND customer_id = app_account_id() AND deleted_at IS NULL
-      RETURNING status::text AS status`,
-    [id, ...values(draft, c)]);
-  if (!row) {
-    await tx.query('ROLLBACK TO SAVEPOINT request_edit');
-    return { outcome: 'unknown' };
-  }
+  const c = await check(tx, draft);
+  if ('refusal' in c) return { outcome: c.refusal };
+  // A CONTRACTOR'S ACCOUNT POSTS NO PROJECT, and the replacement is a post (0369): asked before the door, as createRequest asks it.
+  const { rows: [who] } = await tx.query(
+    'SELECT EXISTS (SELECT 1 FROM contractor_profiles WHERE account_id = app_account_id()) AS contractor');
+  if (who?.contractor === true) return { outcome: 'not_a_customer' };
 
-  await setTrades(tx, id, c.tradeIds);
-  const refusal = await setPhotos(tx, id, draft);
-  if (refusal) {
-    await tx.query('ROLLBACK TO SAVEPOINT request_edit');
-    return { outcome: refusal };
+  // The address, as createRequest mints it (the first trade and the place, never the words), and the same retry when it is taken.
+  const { rows: [named] } = await tx.query(
+    `SELECT (SELECT label FROM trades WHERE id = $1) AS trade,
+            (SELECT name_ar FROM cities WHERE id = $2) AS city`,
+    [c.tradeIds[0] ?? null, c.cityId]);
+  const addressWords = [named?.trade, named?.city]
+    .filter((w): w is string => typeof w === 'string' && w !== '').join(' ') || 'مشروع';
+  const { site, inspiration } = galleries(draft);
+  const body = {
+    details: draft.details, cityId: c.cityId, regionId: c.regionId, districtId: draft.districtId ?? null,
+    lat: draft.lat ?? null, lng: draft.lng ?? null, locationUrl: draft.locationUrl ?? '',
+    projectTypeKey: draft.projectTypeKey ?? null, contractScope: draft.contractScope ?? null,
+    budgetMin: draft.budgetMin ?? 0, budgetMax: draft.budgetMax ?? 0, isUrgent: draft.isUrgent ?? false, specs: c.specs,
+  };
+
+  for (let attempt = 1; ; attempt++) {
+    await tx.query('SAVEPOINT request_replace_address');
+    try {
+      const { rows: [r] } = await tx.query(
+        `SELECT outcome, new_id FROM request_replace($1, $2, $3::jsonb, $4::smallint[], $5::jsonb, $6::jsonb)`,
+        [id, slugFor(addressWords, mint()), JSON.stringify(body), c.tradeIds, putJson(site), putJson(inspiration)]);
+      await tx.query('RELEASE SAVEPOINT request_replace_address');
+      switch (r?.outcome) {
+        case 'replaced': return { outcome: 'replaced', id: String(r.new_id), status: 'pending' };
+        case 'already_replaced': {
+          // The first call's row, read as it stands: it may have been approved since.
+          const { rows: [s] } = await tx.query('SELECT status::text AS status FROM requests WHERE id = $1', [r.new_id]);
+          return { outcome: 'replaced', id: String(r.new_id), status: String(s?.status ?? 'pending') };
+        }
+        case 'unknown': case 'edit_hired': case 'edit_locked': case 'replace_limit': case 'duplicate_request':
+        case 'unknown_photo': case 'too_many_photos': case 'duplicate_photo': case 'photo_gone': case 'photo_has_upload':
+          return { outcome: r.outcome };
+        default: throw new Error(`request_replace answered '${String(r?.outcome)}'`);
+      }
+    } catch (err) {
+      await tx.query('ROLLBACK TO SAVEPOINT request_replace_address');
+      const e = err as { message?: string; constraint?: string } | null;
+      if (e?.constraint === 'not_a_customer') return { outcome: 'not_a_customer' };
+      const taken = /requests_slug_key|legacy_slugs_reserved/.test(e?.message ?? '');
+      if (attempt >= SLUG_ATTEMPTS || !taken) throw err;
+    }
   }
-  await tx.query('RELEASE SAVEPOINT request_edit');
-  // The applicants with a stake are told by the door (0299) — in this transaction, so a refused
-  // edit tells nobody, and once per applicant per quarter hour, so three saves are one edit to
-  // them. Firebase's client did this from the phone (`_notifyApplicants`); the API's cannot.
-  await tx.query('SELECT request_edit_tells_applicants($1)', [id]);
-  // EXCEPT A REFUSED PROJECT, which an edit sends back to the moderators' queue (0486; the audit of 18 Nov, lane 1 F1): its
-  // card says «عدّل مشروعك وأعد إرساله» and the refusal's notice «يمكنك تعديله وإعادة إرساله», and no contractor can quote
-  // on a project off the board, so nobody is stranded. The door moves `rejected` alone, as the customer's, and answers the
-  // state it leaves; 0373's doorbell tells the moderators, each with a notice of its own naming the project (0507: a return to
-  // the queue never rides the quarter hour's digest, which a moderator may already have read).
-  const { rows: [back] } = await tx.query('SELECT request_resubmit($1) AS status', [id]);
-  return { outcome: 'saved', status: String(back?.status ?? row.status) };
 }
 
 /// A photograph beside the upload behind it (H4g-1): D4 replaces both galleries, so the edit form
@@ -487,7 +501,12 @@ export async function myRequests(
   const { rows } = await tx.query(
     `SELECT ${MY_COLUMNS}, r.deleted_at IS NOT NULL AS taken_down, r.posted_at::text AS sort_key FROM requests r
       WHERE r.customer_id = app_account_id()
-        AND (r.deleted_at IS NULL OR my_content_taken_down('askedService', r.id, r.deleted_at))
+        AND (r.deleted_at IS NULL
+             -- A takedown that stands stays in the list, read-only (0384), except one its customer REPLACED (0511): the
+             -- replacement is in the list, and the old row is deleted for good. One probe of requests_replaces_key, only
+             -- for a row a takedown hid.
+             OR (my_content_taken_down('askedService', r.id, r.deleted_at)
+                 AND NOT EXISTS (SELECT 1 FROM requests n WHERE n.replaces = r.id)))
         AND ($1::request_status IS NULL OR r.status = $1::request_status)
         AND ($3::uuid IS NULL OR (r.posted_at, r.id) < ($4::timestamptz, $3::uuid))
       ORDER BY r.posted_at DESC, r.id DESC
@@ -519,12 +538,39 @@ const HIRE_CHAT = `(SELECT c.id FROM engagements e
                                           AND c.party_high = greatest(e.customer_id, e.contractor_id)
                      WHERE e.request_id = r.id AND e.cancelled_at IS NULL) AS hire_chat_id`;
 
-/** D10. One of them, by id. `null` is "not yours or not there" — one answer. */
+/**
+ * D10. One of them, by id. `null` is "not yours or not there" — one answer.
+ *
+ * ONE HIDDEN BY A REPORT'S TAKEDOWN THAT STILL STANDS IS READ TOO (0511, M14): its customer may replace it, and the form opens
+ * prefilled from this read, so it answers its owner with `takenDown: true` (the list says the same, 0384). One its customer
+ * REPLACED is not read: it answers null, and [replacementOf] says where it went.
+ */
 export async function myRequestById(tx: Queryer, id: string): Promise<MyRequestDetail | null> {
   const { rows: [row] } = await tx.query(
-    `SELECT ${MY_COLUMNS}, ${HIRE_CHAT} FROM requests r
-      WHERE r.id = $1 AND r.customer_id = app_account_id() AND r.deleted_at IS NULL`, [id]);
+    `SELECT ${MY_COLUMNS}, r.deleted_at IS NOT NULL AS taken_down, ${HIRE_CHAT} FROM requests r
+      WHERE r.id = $1 AND r.customer_id = app_account_id()
+        AND (r.deleted_at IS NULL
+             OR (my_content_taken_down('askedService', r.id, r.deleted_at)
+                 AND NOT EXISTS (SELECT 1 FROM requests n WHERE n.replaces = r.id)))`, [id]);
   return row ? { ...myRequest(row), hireChatId: row.hire_chat_id === null || row.hire_chat_id === undefined ? null : String(row.hire_chat_id) } : null;
+}
+
+/**
+ * Where a REPLACED project went (0511, LOW-7): the id of the customer's own live replacement of [id] — the last of a chain when
+ * the replacement was itself replaced — or null. OWNER-ONLY: both rows must be the caller's, so a stranger learns nothing and a
+ * contractor's old link stays a plain 404. Asked only by D10's route, after its read answered null: one more key read on a miss.
+ */
+export async function replacementOf(tx: Queryer, id: string): Promise<string | null> {
+  const { rows: [row] } = await tx.query(
+    `WITH RECURSIVE chain(id, depth) AS (
+       SELECT n.id, 1 FROM requests n JOIN requests o ON o.id = n.replaces
+        WHERE o.id = $1 AND o.customer_id = app_account_id() AND n.customer_id = app_account_id()
+       UNION ALL
+       SELECT n.id, c.depth + 1 FROM chain c JOIN requests n ON n.replaces = c.id
+        WHERE c.depth < 10 AND n.customer_id = app_account_id())
+     SELECT c.id FROM chain c JOIN requests r ON r.id = c.id AND r.deleted_at IS NULL
+      ORDER BY c.depth DESC LIMIT 1`, [id]);
+  return row ? String(row.id) : null;
 }
 
 // ---------------------------------------------------------------------------------------

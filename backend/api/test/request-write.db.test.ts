@@ -270,53 +270,108 @@ describe('posting a project (D3)', () => {
 });
 
 describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
-  test('AN EDIT KEEPS THE STATUS — the difference from all three boards', async (t) => {
+  const refuseOwner = (id: string, note = 'اذكر المدينة') => owner!.query(
+    "UPDATE requests SET status = 'rejected', review_note = $2, reviewed_at = now() WHERE id = $1", [id, note]);
+
+  test('NOBODY EDITS A PROJECT BUT ONE A MODERATOR REFUSED (0511; API-EDIT-LOCKED): a project that is open, closed by hand or '
+    + 'waiting for its first review answers 409 `edit_locked`, and nothing is written, made or told', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
-    const { id } = (await post(app, draft({ details: 'إنشاء مجلس خارجي مع مدخل مستقل' }))).json();
-    // Opened by a moderator, the way D21 will.
-    await owner!.query(
-      `UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1`, [id]);
-    const site = [await uploaded(app)];
-    const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`,
-      headers: me.headers,
-      payload: draft({ details: 'إنشاء مجلس خارجي مع مدخل مستقل ودورة مياه',
-        siteUploadIds: site, tradeIds: [trades[3]] }) });
-    assert.equal(saved.statusCode, 200, JSON.stringify(saved.json()));
-    // STILL OPEN. A listing, a property or an announcement would be back at `pending` here;
-    // contractors have already applied to this, and `status` carries no UPDATE grant at all.
-    assert.equal(saved.json().status, 'open', 'an edit sent an open project back for review');
-    const row = (await owner!.query(
-      'SELECT details, status::text AS status FROM requests WHERE id = $1', [id])).rows[0];
-    assert.equal(row.status, 'open');
-    assert.match(row.details, /ودورة مياه$/);
-    assert.deepEqual((await owner!.query(
-      'SELECT trade_id FROM request_trades WHERE request_id = $1', [id])).rows.map((r) => Number(r.trade_id)),
-      [trades[3]], 'the trades were not replaced');
-    await app.close();
+    try {
+      const made = async (details: string, set: string) => {
+        const { id } = (await post(app, draft({ details }))).json();
+        if (set) await owner!.query(`UPDATE requests SET ${set} WHERE id = $1`, [id]);
+        return id as string;
+      };
+      const cases: Array<[string, string]> = [
+        ['waiting for its first review', await made('إنشاء مجلس خارجي مع مدخل مستقل للضيوف', '')],
+        ['open', await made('تركيب نظام ري آلي لحديقة المنزل الأمامية', "status = 'open', published_at = now(), reviewed_at = now()")],
+        ['closed by hand', await made('تغيير نوافذ الشقة بالكامل بنوافذ ألمنيوم', "status = 'closed', published_at = now(), reviewed_at = now()")],
+      ];
+      for (const [name, id] of cases) {
+        const was = (await owner!.query('SELECT details, status::text AS s, updated_at FROM requests WHERE id = $1', [id])).rows[0];
+        const total = Number((await owner!.query('SELECT count(*) FROM requests WHERE customer_id = $1', [me.id])).rows[0].count);
+        const res = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+          payload: draft({ details: 'نص جديد كامل لا علاقة له بالنص الأول إطلاقًا ويطلب عملاً آخر', tradeIds: [trades[3]] }) });
+        assert.deepEqual(refusal(res), { status: 409, code: 'conflict', reason: 'edit_locked' }, name);
+        assert.deepEqual((await owner!.query('SELECT details, status::text AS s, updated_at FROM requests WHERE id = $1', [id])).rows[0], was, `${name}: written`);
+        assert.equal(Number((await owner!.query('SELECT count(*) FROM requests WHERE customer_id = $1', [me.id])).rows[0].count), total, `${name}: a project was made`);
+        assert.deepEqual((await owner!.query('SELECT trade_id FROM request_trades WHERE request_id = $1', [id])).rows.map((r) => Number(r.trade_id)), [trades[0]], `${name}: trades written`);
+      }
+    } finally { await app.close(); }
   });
 
-  test('A REFUSED PROJECT\'S EDIT GOES BACK FOR REVIEW (0486; audit 18 Nov, lane 1 F1): D4 answers `pending`, the row waits in '
-    + 'the moderators\' queue with the refusal\'s note kept for their card, and an edit of a waiting one leaves it waiting', async (t) => {
+  test('A REFUSED PROJECT IS REPLACED (0511; API-OLDCALL-D4-REJECTED, API-REPLACE): D4 answers the NEW project\'s id and `pending`, the old '
+    + 'one is deleted and answers 404 with `replacedBy`, the list shows the new one alone, and a repeat of the call answers the same id', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
-    const { id } = (await post(app, draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار' }))).json();
-    // Refused by a moderator, the way D21 does.
-    await owner!.query(
-      `UPDATE requests SET status = 'rejected', review_note = 'اذكر المدينة', reviewed_at = now() WHERE id = $1`, [id]);
-    const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
-      payload: draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار في حي النرجس' }) });
-    assert.equal(saved.statusCode, 200, JSON.stringify(saved.json()));
-    assert.equal(saved.json().status, 'pending', 'the refused project\'s edit was not sent back for review');
-    const row = (await owner!.query(
-      'SELECT status::text AS status, review_note, deleted_at IS NULL AS live FROM requests WHERE id = $1', [id])).rows[0];
-    assert.deepEqual(row, { status: 'pending', review_note: 'اذكر المدينة', live: true });
-    // Edited again while it waits: still waiting.
-    const again = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
-      payload: draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار في حي النرجس بالرياض' }) });
-    assert.equal(again.statusCode, 200);
-    assert.equal(again.json().status, 'pending');
-    await app.close();
+    try {
+      const { id } = (await post(app, draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار' }))).json();
+      await refuseOwner(id);
+      const body = draft({ details: 'ترميم واجهة فيلا مع دهان خارجي للأسوار في حي النرجس' });
+      const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: body });
+      assert.equal(saved.statusCode, 200, JSON.stringify(saved.json()));
+      const nu = saved.json().id as string;
+      assert.deepEqual([saved.json().status, nu !== id], ['pending', true], 'the answer is not the new pending project');
+      const rows = (await owner!.query(
+        'SELECT id, status::text AS status, deleted_at IS NOT NULL AS deleted, replaces, review_note, published_at FROM requests WHERE id = ANY($1) ORDER BY deleted_at NULLS LAST', [[id, nu]])).rows;
+      assert.deepEqual(rows, [{ id, status: 'rejected', deleted: true, replaces: null, review_note: 'اذكر المدينة', published_at: null },
+        { id: nu, status: 'pending', deleted: false, replaces: id, review_note: '', published_at: null }], 'the old one is marked, the new one is a fresh pending project');
+      // The old id: 404, and to its customer alone where it went.
+      const old = await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: me.headers });
+      assert.deepEqual(refusal(old), { status: 404, code: 'not_found', replacedBy: nu });
+      assert.equal((await app.inject({ method: 'GET', url: `/api/v1/me/requests/${nu}`, headers: me.headers })).json().status, 'pending');
+      const list = (await app.inject({ method: 'GET', url: '/api/v1/me/requests', headers: me.headers })).json().items.map((i: { id: string }) => i.id);
+      assert.ok(list.includes(nu) && !list.includes(id), 'the list shows the old project, or not the new one');
+      // API-REPLACE-TWICE, sequential: the same id again, and nothing more made.
+      const again = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: body });
+      assert.deepEqual([again.statusCode, again.json().id], [200, nu]);
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM requests WHERE replaces = $1', [id])).rows[0].count), 1);
+      // The new one is `pending`, so nobody edits it (R1): edit_locked.
+      assert.deepEqual(refusal(await app.inject({ method: 'PATCH', url: `/api/v1/requests/${nu}`, headers: me.headers, payload: body })),
+        { status: 409, code: 'conflict', reason: 'edit_locked' });
+    } finally { await app.close(); }
+  });
+
+  test('API-REPLACE-TWICE: two calls released together are ONE new project and both answer its id', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const { id } = (await post(app, draft({ details: 'تجديد حمام رئيسي مع تغيير السباكة والبلاط بالكامل' }))).json();
+      await refuseOwner(id);
+      const call = () => app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+        payload: draft({ details: 'تجديد حمام رئيسي مع تغيير السباكة والبلاط بالكامل في الدور الثاني' }) });
+      const [a, b] = await Promise.all([call(), call()]);
+      assert.deepEqual([a.statusCode, b.statusCode], [200, 200], `${a.body} ${b.body}`);
+      assert.equal(a.json().id, b.json().id, 'two calls made two projects');
+      assert.equal(Number((await owner!.query('SELECT count(*) FROM requests WHERE replaces = $1', [id])).rows[0].count), 1);
+    } finally { await app.close(); }
+  });
+
+  test('API-REPLACE-LIMIT: a fifth replacement in an hour is 429 `replace_limit`, and the project stays refused', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'request_replace' AND key = $1", [me.id]);
+      const words = ['سباكة', 'كهرباء', 'دهان', 'تكييف', 'عزل'];
+      const made: string[] = [];
+      for (const w of words) {
+        const { id } = (await post(app, draft({ details: `أعمال ${w} كاملة لمبنى تجاري يحتاج تنفيذًا سريعًا ${w.repeat(3)}`, tradeIds: [trades[words.indexOf(w)]] }))).json();
+        await refuseOwner(id); made.push(id);
+      }
+      for (const id of made.slice(0, 4)) {
+        const r = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
+          payload: draft({ details: `${(await owner!.query('SELECT details FROM requests WHERE id = $1', [id])).rows[0].details} مع تعديل`, tradeIds: [trades[made.indexOf(id)]] }) });
+        assert.equal(r.statusCode, 200, r.body);
+      }
+      const fifth = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${made[4]}`, headers: me.headers,
+        payload: draft({ details: 'أعمال عزل كاملة لمبنى تجاري يحتاج تنفيذًا سريعًا عزلعزلعزل مع تعديل', tradeIds: [trades[4]] }) });
+      assert.deepEqual(refusal(fifth), { status: 429, code: 'replace_limit' });
+      assert.equal((await owner!.query('SELECT deleted_at IS NOT NULL AS d FROM requests WHERE id = $1', [made[4]])).rows[0].d, false);
+    } finally {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'request_replace' AND key = $1", [me.id]);
+      await app.close();
+    }
   });
 
   test('/me/requests shows what no board shows, and ONLY the caller\'s', async (t) => {
@@ -374,15 +429,22 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
       assert.deepEqual(d.sitePhotos.map((p: { uploadId: string | null }) => p.uploadId), site, 'the site uploads, in order');
       assert.deepEqual(d.inspirationPhotos.map((p: { uploadId: string | null }) => p.uploadId), inspiration);
       assert.ok([...d.sitePhotos, ...d.inspirationPhotos].every((p: { url: string }) => p.url.startsWith('https://files.mokawlon.com/public/images/')));
-      // SENT BACK UNCHANGED, THEY SAVE UNCHANGED: D4 takes exactly what this answers.
+      // SENT BACK UNCHANGED, THEY SAVE UNCHANGED: D4 takes exactly what this answers. Only a project a moderator refused is edited
+      // (0511), and the save is a REPLACEMENT: the NEW project holds the same photographs, by the same uploads.
+      await owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
       const patch = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
         payload: draft({ details: d.details, siteUploadIds: d.sitePhotos.map((p: { uploadId: string }) => p.uploadId),
           inspirationUploadIds: d.inspirationPhotos.map((p: { uploadId: string }) => p.uploadId) }) });
       assert.equal(patch.statusCode, 200, patch.body);
+      const nu = patch.json().id as string;
+      const detailOfNew = () => app.inject({ method: 'GET', url: `/api/v1/me/requests/${nu}`, headers: me.headers });
+      const dn = (await detailOfNew()).json();
+      assert.deepEqual(dn.sitePhotos.map((p: { uploadId: string | null }) => p.uploadId), site);
+      assert.deepEqual(dn.inspirationPhotos.map((p: { uploadId: string | null }) => p.uploadId), inspiration);
       // A photograph the migration carried over as an address has no upload, and says so.
       await owner!.query("INSERT INTO request_photos (request_id, kind, ordinal, url) VALUES ($1, 'site', 3, $2)",
-        [id, 'https://storage.googleapis.com/x/images/old.jpg']);
-      assert.deepEqual((await detail()).json().sitePhotos.map((p: { uploadId: string | null }) => p.uploadId), [...site, null]);
+        [nu, 'https://storage.googleapis.com/x/images/old.jpg']);
+      assert.deepEqual((await detailOfNew()).json().sitePhotos.map((p: { uploadId: string | null }) => p.uploadId), [...site, null]);
     } finally { await app.close(); }
   });
 
@@ -433,13 +495,21 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
       assert.deepEqual(asDraft(d).inspirationUploadIds, inspiration);
       // THE ROUND TRIP: what the read answers is a draft D4 accepts as it stands, and saving it
       // changes nothing — the whole detail, photographs included, reads the same afterwards.
+      // Only a refused project is edited (0511): the save is a replacement, and the NEW project reads as the old one did, but for what
+      // is its own — its address, its slug, its date, its status.
+      await owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
       const back = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: asDraft(d) });
       assert.equal(back.statusCode, 200, back.body);
-      assert.deepEqual(await detail(), d, 'a save of exactly what was read changed something');
+      const nu = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${back.json().id}`, headers: me.headers })).json();
+      const own = ['id', 'slug', 'status', 'postedAt', 'publishedAt', 'reviewNote', 'views', 'sitePhotos', 'inspirationPhotos'];
+      const strip = (x: Record<string, unknown>) => Object.fromEntries(Object.entries(x).filter(([k]) => !own.includes(k)));
+      assert.deepEqual(strip(nu), strip({ ...d, status: 'pending' }), 'a save of exactly what was read changed something');
+      assert.deepEqual([nu.sitePhotos.map((p: { uploadId: string }) => p.uploadId), nu.inspirationPhotos.map((p: { uploadId: string }) => p.uploadId)], [site, inspiration]);
     } finally { await app.close(); }
   });
 
-  test('an edit tells the applicant with a stake — through the door, once a quarter hour; a refused edit tells nobody (H4g-1c)', async (t) => {
+  test('a replacement tells the old project\'s contractor ONCE, by the deletion notice, and ends their offer; an edit of an open project tells '
+    + 'nobody (0511, replacing H4g-1c: nobody edits, so there is no edit notice)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
@@ -455,23 +525,29 @@ describe('editing a project, and the customer\'s own (D4, D9, D10)', () => {
       await owner!.query('INSERT INTO contractor_profiles (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [applicant]);
       await owner!.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 1000)", [id, applicant]);
       const told = async () => (await owner!.query(
-        "SELECT title, actor_id, by_system FROM notifications WHERE account_id = $1 AND target_id = $2 AND type = 'requestUpdate'",
-        [applicant, id])).rows;
+        "SELECT title, actor_id, by_system FROM notifications WHERE account_id = $1 AND type = 'requestUpdate' ORDER BY created_at, id",
+        [applicant])).rows;
       assert.deepEqual(await told(), [], 'the quote itself told the applicant something');
       const edit = (over: Record<string, unknown>) =>
         app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload: draft(over) });
-      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في أربع غرف وصالة كبيرة' })).statusCode, 200);
-      assert.deepEqual(await told(), [{ title: 'تم تعديل تفاصيل الطلب', actor_id: me.id, by_system: false }]);
-      // A second save within the quarter hour is the same edit to the contractor.
-      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في خمس غرف وصالة كبيرة' })).statusCode, 200);
-      assert.equal((await told()).length, 1, 'the applicant was told twice within a quarter hour');
-      // A refused edit tells nobody — the door is the last step, after the galleries: this refusal
-      // lands in `request_photos_set`, after the row was already written and rolled back.
-      await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [applicant, id]);
+      // OPEN: refused, nobody told.
+      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في أربع غرف وصالة كبيرة' })).statusCode, 409);
+      assert.deepEqual(await told(), [], 'a refused edit told the applicant');
+      // A refused replacement tells nobody either — the door is atomic: this one lands in the photograph door, after the new row
+      // was written.
+      await owner!.query("UPDATE requests SET status = 'rejected', reviewed_at = now() WHERE id = $1", [id]);
       const refused = await edit({ siteUploadIds: ['01890a5d-ac96-774b-bcce-b30209a00999'] });
       assert.equal(refused.statusCode, 409, refused.body);
       assert.equal(refused.json().error.reason, 'unknown_photo');
-      assert.equal((await told()).length, 1, 'a refused edit told the applicant');
+      assert.deepEqual(await told(), [], 'a refused replacement told the applicant');
+      assert.equal((await owner!.query('SELECT status::text AS s FROM applications WHERE request_id = $1', [id])).rows[0].s, 'pending',
+        'a refused replacement ended the offer');
+      // REFUSED then REPLACED: told once, the offer ended, and the notice is the deletion's.
+      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في خمس غرف وصالة كبيرة' })).statusCode, 200);
+      assert.deepEqual(await told(), [{ title: 'تم حذف الطلب', actor_id: me.id, by_system: false }]);
+      assert.equal((await owner!.query('SELECT status::text AS s FROM applications WHERE request_id = $1', [id])).rows[0].s, 'rejected');
+      assert.equal((await edit({ details: 'تركيب مكيفات سبليت في خمس غرف وصالة كبيرة' })).statusCode, 200, 'a repeat of the call');
+      assert.equal((await told()).length, 1, 'a repeat of the call told the contractor again');
     } finally { await app.close(); }
   });
 
@@ -554,62 +630,20 @@ describe('E-a: a project is not edited once hired', () => {
     } finally { await app.close(); }
   });
 
-  test('BEFORE THE HIRE IT SAVES AS TODAY: a project closed by hand (no hire, no cancel) saves and stays closed — the '
-    + 'cancelled one\'s control; open and waiting are the two tests above, and a refused one still goes back (0486)', async (t) => {
+  test('BEFORE THE HIRE IT IS LOCKED, NOT HIRED (0511): a project closed by hand (no hire, no cancel) is `edit_locked`, not `edit_hired` — each '
+    + 'refusal its own sentence — and the contractor with a quote is told nothing', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     try {
       const { id, applicant } = await openWithAQuote(app, 'تركيب أرضيات خشبية لغرفتين وممر');
       await owner!.query("UPDATE requests SET status = 'closed' WHERE id = $1", [id]);
+      const before = await snapshot(id, applicant);
       const res = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers,
         payload: await changed(app) });
-      assert.equal(res.statusCode, 200, res.body);
-      assert.equal(res.json().status, 'closed');
-      const after = await snapshot(id, applicant);
-      assert.equal(after.row.details, 'نص جديد بعد التعاقد يغيّر العمل المطلوب كله');
-      assert.deepEqual(after.trades, [trades[2], trades[4]]);
-      assert.equal(after.told, 1, 'the edit of a project closed by hand told the contractor with a quote nothing');
+      assert.deepEqual(refusal(res), { status: 409, code: 'conflict', reason: 'edit_locked' });
+      assert.deepEqual(await snapshot(id, applicant), before, 'a refused edit moved something');
+      assert.equal(before.told, 0);
     } finally { await app.close(); }
-  });
-
-  test('A HIRE IN FLIGHT: an edit sent while the hire holds the project waits for it, and is refused once it lands — '
-    + 'nothing of the edit is written', async (t) => {
-    if (needDb(t)) return;
-    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
-    const hire = new pg.Client({ connectionString: CONN });
-    await hire.connect();
-    try {
-      const { id, applicant } = await openWithAQuote(app, 'صيانة شبكة الكهرباء في شقة من ثلاث غرف');
-      const payload = await changed(app);
-      // The hire as application_decide makes it (0479): the project FOR UPDATE first, then in progress, then the hire row.
-      await hire.query('BEGIN');
-      const holder = Number((await hire.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
-      await hire.query('SELECT 1 FROM requests WHERE id = $1 FOR UPDATE', [id]);
-      await hire.query("UPDATE requests SET status = 'inProgress' WHERE id = $1", [id]);
-      const racing = app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: me.headers, payload });
-      let waited = false;
-      for (let i = 0; i < 250 && !waited; i++) {
-        waited = (await owner!.query(
-          'SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))) AS w', [holder])).rows[0].w;
-        if (!waited) await new Promise((r) => setTimeout(r, 20));
-      }
-      await hire.query('INSERT INTO engagements (request_id, customer_id, contractor_id) VALUES ($1, $2, $3)',
-        [id, me.id, applicant]);
-      await hire.query('COMMIT');
-      const res = await racing;
-      assert.ok(waited, 'the edit never waited on the hire, so this measured nothing');
-      assert.equal(res.statusCode, 409, res.body);
-      assert.equal(res.json().error.reason, 'edit_hired');
-      const after = await snapshot(id, applicant);
-      assert.equal(after.row.details, 'صيانة شبكة الكهرباء في شقة من ثلاث غرف', 'the edit was written under the hire');
-      assert.equal(after.row.status, 'inProgress');
-      assert.deepEqual(after.trades, [trades[0]]);
-      assert.equal(after.told, 0);
-    } finally {
-      await hire.query('ROLLBACK').catch(() => {});
-      await hire.end();
-      await app.close();
-    }
   });
 });
 

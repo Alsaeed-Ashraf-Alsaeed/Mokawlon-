@@ -115,11 +115,14 @@ describe('a refused project edited and sent again (pathwalk item 5)', () => {
       const refused = await app.inject({ method: 'POST', url: `/api/v1/admin/requests/${id}/decision`, headers: modA.headers,
         payload: { status: 'rejected', note: 'اذكر الحي' } });
       assert.equal(refused.statusCode, 200, JSON.stringify(refused.json()));
-      // D4: the customer edits it; the edit sends it back.
+      // D4: the customer edits it; the edit makes a new project and sends it.
       const saved = await app.inject({ method: 'PATCH', url: `/api/v1/requests/${id}`, headers: customer.headers,
         payload: draft('ترميم واجهة فيلا مع دهان خارجي للأسوار في حي النرجس') });
       assert.equal(saved.statusCode, 200, JSON.stringify(saved.json()));
       assert.equal(saved.json().status, 'pending');
+      // 0511: the edit made a NEW project (the answer names it) and deleted the old one.
+      const newId = saved.json().id as string;
+      assert.notEqual(newId, id, 'the edit answered the old project');
       // K1/K2: each moderator's own inbox, newest first.
       for (const m of [modA, modB]) {
         const items = await inbox(app, m);
@@ -135,7 +138,13 @@ describe('a refused project edited and sent again (pathwalk item 5)', () => {
       // D20: the project waits in «قيد المراجعة».
       const q = await app.inject({ method: 'GET', url: '/api/v1/admin/requests', headers: modA.headers });
       assert.equal(q.statusCode, 200, JSON.stringify(q.json()));
-      assert.ok((q.json().items as { id: string }[]).some((x) => x.id === id), 'the project sent back is not in the queue');
+      const queued = (q.json().items as { id: string; previous: { reviewNote: string; reviewedAt: string | null } | null }[]);
+      assert.ok(queued.some((x) => x.id === newId), 'the replacement is not in the queue');
+      assert.ok(!queued.some((x) => x.id === id), 'the deleted old project is still in the queue');
+      // API-MOD-QUEUE-PREVIOUS (M9): the card carries the refusal it answers, read through the link.
+      const card = queued.find((x) => x.id === newId)!;
+      assert.equal(card.previous?.reviewNote, 'اذكر الحي');
+      assert.ok(card.previous?.reviewedAt, 'the previous refusal has no time');
       assert.ok(!(await inbox(app, customer)).some((n) => n.title === BACK), 'the customer was told of their own resubmission');
     } finally { await app.close(); }
   });

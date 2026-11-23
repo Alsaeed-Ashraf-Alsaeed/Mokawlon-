@@ -2093,6 +2093,10 @@ export interface Requests {
   publishedAt: Timestamp | null;
   regionId: number | null;
   rejectReasonOrdinal: number | null;
+  /**
+   * The project this one replaces (0511; the owner, 23 Nov 2026): a customer's edit of a project a moderator refused or took down creates a NEW project and deletes the old one, and this is the link from the new to the old — for the record and the moderators' card (the previous refusal), never shown to contractors. Written by request_replace alone (no column grant). UNIQUE: a project is replaced once. NULL for every other project.
+   */
+  replaces: string | null;
   reviewedAt: Timestamp | null;
   reviewedBy: string | null;
   reviewNote: Generated<string>;

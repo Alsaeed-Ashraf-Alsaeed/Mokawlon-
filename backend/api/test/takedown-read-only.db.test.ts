@@ -200,12 +200,15 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
       await app.close();
     });
 
-    test(`${l.name}: the hidden row's own detail is still 404, so the list's row is all there is of it`, async (t) => {
+    test(`${l.name}: the hidden row's own detail is still 404 (a project's, 0511, is read by its owner, takenDown true)`, async (t) => {
       if (needDb(t)) return;
       const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
       const r = rows[l.name];
       assert.equal((await app.inject({ method: 'GET', url: `${l.url}/${r.live}`, headers: who.owner.headers })).statusCode, 200);
-      assert.equal((await app.inject({ method: 'GET', url: `${l.url}/${r.hidden}`, headers: who.owner.headers })).statusCode, 404);
+      // A PROJECT'S is read by its owner since 0511 (M14): the form opens prefilled from it, to replace it; `takenDown` says why.
+      const hidden = await app.inject({ method: 'GET', url: `${l.url}/${r.hidden}`, headers: who.owner.headers });
+      assert.equal(hidden.statusCode, l.url === '/api/v1/me/requests' ? 200 : 404);
+      if (l.url === '/api/v1/me/requests') assert.equal(hidden.json().takenDown, true);
       await app.close();
     });
   }

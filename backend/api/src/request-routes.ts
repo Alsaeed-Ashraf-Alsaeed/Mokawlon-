@@ -5,12 +5,12 @@
 // WHAT THIS SURFACE DOES DIFFERENTLY FROM THE THREE BOARDS, because a reader coming from
 // `listing-routes.ts` will expect otherwise:
 //
-//   * AN EDIT DOES NOT SEND THE PROJECT BACK FOR REVIEW. `status` is not in the app role's
-//     UPDATE grant at all, so no handler can move it — the lifecycle is `request_review` (D21)
-//     and `request_complete` (D6). Contractors have already applied; pulling an open project
-//     off the board would strand them, and Firebase's `ownerReviewOk` says the same. The one
-//     exception is a project a moderator refused: on no board, it goes back to the queue
-//     through its own door (`request_resubmit`, 0486), and D4 answers `pending`.
+//   * NOBODY EDITS A PROJECT (0511; the owner, 23 Nov 2026). D4 is the door of one thing only: a project a moderator refused
+//     or took down on a report is REPLACED by a new pending project, and the old one is deleted, in one transaction
+//     (`request_replace`); the answer is the NEW project's `{ id, status: 'pending' }`. Every other project is refused
+//     `edit_locked` (409), so a form opened before the project was approved, or an old build, is told why. `status` is not in
+//     the app role's UPDATE grant at all, so no handler can move it: the lifecycle is `request_review` (D21) and
+//     `request_complete` (D6).
 //   * NOT ONCE HIRED (E-a, owner 19 Nov 2026). A project in progress, completed or cancelled is
 //     refused `edit_hired` (409) before any write: the hire was made on the project as it stood.
 //   * TWO GALLERIES. `siteUploadIds` is what the place looks like now, `inspirationUploadIds`
@@ -22,7 +22,7 @@ import type { HistoryTab } from '../../core/src/queue-history.ts';
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, cancelRequest, completeRequest, createRequest, editRequest, myRequestById, myRequests, withdrawRequest,
+  BadCursorError, cancelRequest, completeRequest, createRequest, editRequest, myRequestById, myRequests, replacementOf, withdrawRequest,
   type RequestDraft,
 } from '../../core/src/request-write.ts';
 import {
@@ -64,6 +64,8 @@ const ERROR_WITH_FIELD = {
       type: 'object',
       properties: {
         code: { type: 'string' }, reason: { type: 'string' }, field: { type: 'string' },
+        // D10 only: a project its customer replaced answers 404 with the id of its replacement (0511).
+        replacedBy: { type: 'string' },
         issues: { type: 'array', items: { type: 'string' } },
       },
       required: ['code'],
@@ -127,6 +129,11 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // D4 only (E-a, owner 19 Nov 2026): a project in progress, completed or cancelled is not edited. No field: nothing in
       // the form is wrong, the project has moved on (a form opened before the hire and sent after it).
       case 'edit_hired': return fail(reply, 409, 'conflict', { reason: 'edit_hired' });
+      // D4 only (0511): nobody edits a project but one a moderator refused or took down, which is replaced. A form opened
+      // before the project was approved, or sent after it, or an old build: the project has not changed, the rule has.
+      case 'edit_locked': return fail(reply, 409, 'conflict', { reason: 'edit_locked' });
+      // D4 only (0511): four replacements an hour and twelve a day, a 429 by its own name (as `toggle_limit`).
+      case 'replace_limit': return fail(reply, 429, 'replace_limit');
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'unknown_trade': return fail(reply, 409, 'conflict', { reason: 'unknown_trade', field: 'tradeIds' });
       case 'unknown_project_type': return fail(reply, 409, 'conflict', { reason: 'unknown_project_type', field: 'projectTypeKey' });
@@ -206,9 +213,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     return draftRefusal(reply, out.outcome, req.body as RequestDraft);
   });
 
-  // D4 — edit. The whole project as it now stands, and it KEEPS its status — except a refused one, which goes back to the
-  // moderators' queue (0486): the answer's `status` says which. Not once hired (E-a): in progress, completed or cancelled
-  // answers 409 {reason: 'edit_hired'}, and nothing is written.
+  // D4 — «عدّل وأعد الإرسال» (0511). A project a moderator REFUSED (`rejected`, a first-review refusal or a takedown of an open
+  // one) or TOOK DOWN on a report is replaced: a new `pending` project is made from this body, sent to the moderators as new, and
+  // the old one is deleted, in one transaction. The answer is the NEW project's `{ id, status }` — `pending`, or what it has become
+  // when this is a repeat of an earlier call (a double tap, a retry after a timeout: the same new id again). Clients navigate by the
+  // answered id; an old build keeps its old id, re-reads its list, and finds the new row there.
+  //   409 {reason: 'edit_locked'}  any other project: open, closed by hand, waiting for its first review. Nothing is written.
+  //   409 {reason: 'edit_hired'}   in progress, completed, or cancelled after a hire (E-a, 19 Nov 2026), asked first.
+  //   404                          not yours, not there, or deleted by its owner: one answer.
+  //   429 {code: 'replace_limit'}  four replacements an hour, twelve a day.
   app.patch('/api/v1/requests/:id', {
     schema: {
       params: { type: 'object', required: ['id'],
@@ -225,10 +238,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editRequest(tx, id, req.body as RequestDraft));
-    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body as RequestDraft);
-    // The status is returned UNCHANGED, and saying so is the point: a client coming from the
-    // other three boards would reasonably expect an edit to have reset it.
-    return reply.code(200).send({ id, status: out.status });
+    if (out.outcome !== 'replaced') return draftRefusal(reply, out.outcome, req.body as RequestDraft);
+    return reply.code(200).send({ id: out.id, status: out.status });
   });
 
   // D9 — the customer's own projects, including the ones no board shows. The list's rows only: D10's one-row read
@@ -269,8 +280,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // there is none. Named here or the serializer drops it; the list (D9) does not carry it.
   const MY_REQUEST_ONE = {
     ...MY_REQUEST,
-    properties: { ...MY_REQUEST.properties, hireChatId: { type: ['string', 'null'] } },
-    required: [...MY_REQUEST.required, 'hireChatId'],
+    // `takenDown` (0511): a project a report's takedown hid is read by its owner, to be replaced; false for every other one.
+    properties: { ...MY_REQUEST.properties, hireChatId: { type: ['string', 'null'] }, takenDown: { type: 'boolean' } },
+    required: [...MY_REQUEST.required, 'hireChatId', 'takenDown'],
   } as const;
   app.get('/api/v1/me/requests/:id', {
     schema: {
@@ -281,9 +293,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const row = await withActor(r.tx, r.actor, (tx) => myRequestById(tx, id));
-    if (!row) return fail(reply, 404, 'not_found');
-    return reply.code(200).send(row);
+    // One transaction: the read, and on a miss the one more key read that says where a REPLACED project went (0511).
+    const read = await withActor(r.tx, r.actor, async (tx) => {
+      const row = await myRequestById(tx, id);
+      return row ? { row, replacedBy: null } : { row: null, replacedBy: await replacementOf(tx, id) };
+    });
+    if (read.row) return reply.code(200).send(read.row);
+    // A project its customer REPLACED answers 404 like any deleted one, and says where it went — to its customer alone:
+    // `error.replacedBy`, the id of the live replacement. A client that does not know the field reads a plain 404, as before.
+    return read.replacedBy ? fail(reply, 404, 'not_found', { replacedBy: read.replacedBy }) : fail(reply, 404, 'not_found');
   });
 
   // D6 — «تم إنجاز المشروع». The customer says the work is done.
@@ -743,6 +761,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       inspirationPhotos: { type: 'array', items: { type: 'string' } },
       customerId: { type: 'string' }, customerName: { type: 'string' }, customerImageUrl: { type: ['string', 'null'] },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
+      // 0511 (M9): when this project REPLACES a refused or taken-down one, what that one's refusal said and when; null otherwise.
+      previous: { type: ['object', 'null'],
+        properties: { reviewNote: { type: 'string' }, reviewedAt: { type: ['string', 'null'] } } },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos', 'customerId', 'postedAt', 'updatedAt'],
   } as const;

@@ -31,19 +31,25 @@ export interface QueuedRequest {
   customerImageUrl: string | null;
   postedAt: string;
   updatedAt: string;
+  /** 0511 (M9): when this project REPLACES a refused or taken-down one, what that one's refusal said (its `review_note`, '' when
+   *  it carried no reason) and when (`reviewedAt`, null for a takedown no moderator's review wrote); null for every other
+   *  project. Read through the link, one key read per card: the old project is deleted and in no tab. */
+  previous: { reviewNote: string; reviewedAt: string | null } | null;
 }
 
 /** The row every view of the queue reads (requestQueue, requestHistory): its columns and joins, before the WHERE. */
 const REQUEST_QUEUE_SELECT = `SELECT r.id, r.slug, r.details, r.status::text AS status, r.review_note, r.city_id,
             r.district_id, r.project_type_key, r.contract_scope, r.budget_min, r.budget_max,
-            r.is_urgent, r.posted_at, r.updated_at, a.id AS customer_id, a.name AS customer_name, nullif(app_trim(a.image_url), '') AS customer_image,
+            r.is_urgent, r.posted_at, r.updated_at, r.replaces IS NOT NULL AS is_replacement,
+            prev.review_note AS previous_note, prev.reviewed_at AS previous_reviewed_at, a.id AS customer_id, a.name AS customer_name, nullif(app_trim(a.image_url), '') AS customer_image,
             coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                         FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
             coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
                        WHERE p.request_id = r.id AND p.kind = 'site'), '{}') AS site_photos,
             coalesce((SELECT array_agg(p.url ORDER BY p.ordinal) FROM request_photos p
                        WHERE p.request_id = r.id AND p.kind = 'inspiration'), '{}') AS inspiration_photos
-       FROM requests r JOIN accounts a ON a.id = r.customer_id`;
+       FROM requests r JOIN accounts a ON a.id = r.customer_id
+       LEFT JOIN requests prev ON prev.id = r.replaces`;
 /** One queue row as the routes answer it. */
 const queuedRequest = (r: Record<string, unknown>): QueuedRequest => ({
     id: String(r.id),
@@ -66,6 +72,11 @@ const queuedRequest = (r: Record<string, unknown>): QueuedRequest => ({
     customerImageUrl: r.customer_image === null || r.customer_image === undefined ? null : String(r.customer_image),
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
+    previous: r.is_replacement === true
+      ? { reviewNote: String(r.previous_note ?? ''),
+          reviewedAt: r.previous_reviewed_at === null || r.previous_reviewed_at === undefined
+            ? null : new Date(r.previous_reviewed_at as string).toISOString() }
+      : null,
   });
 
 /**

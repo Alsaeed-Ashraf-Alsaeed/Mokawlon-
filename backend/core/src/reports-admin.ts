@@ -127,7 +127,7 @@ export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | 
 export type ResolveOutcome =
   | { outcome: 'resolved'; report: QueuedReport }
   | { outcome: 'unknown' }
-  | { outcome: 'refused'; code: 'report_routed' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'moderator_elevated' };
+  | { outcome: 'refused'; code: 'report_routed' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'restore_replaced' | 'moderator_elevated' };
 
 async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]): Promise<ResolveOutcome> {
   await tx.query('SAVEPOINT report_verdict');
@@ -138,7 +138,7 @@ async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]):
     await tx.query('ROLLBACK TO SAVEPOINT report_verdict');
     const c = (err as { constraint?: string } | null)?.constraint;
     if (c === 'report_missing') return { outcome: 'unknown' };
-    if (c === 'report_routed' || c === 'takedown_unavailable' || c === 'takedown_target_required' || c === 'takedown_not_theirs' || c === 'restore_nothing' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    if (c === 'report_routed' || c === 'takedown_unavailable' || c === 'takedown_target_required' || c === 'takedown_not_theirs' || c === 'restore_nothing' || c === 'restore_replaced' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
     throw err;
   }
   const report = await reportOf(tx, id);
