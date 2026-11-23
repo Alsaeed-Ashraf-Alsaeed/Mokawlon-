@@ -23,7 +23,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { Container } from "@/components/layout/Container";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
-import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import { ModeratorRead, ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { StartChatApi } from "@/components/chat/StartChatApi";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { signInFrom } from "@/lib/auth/signInMode";
@@ -406,9 +406,11 @@ export default async function ListingPage({ params }: Params) {
                   listing, where it would hide his own item from himself (the owner, 23 Nov 2026, item 19): drawn once the
                   owner-only read has said it is not his, or has been silent for 3 s. */}
               {signInFrom(process.env) === "api" && l.advertKey && (
-                <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
-                  <ModeratorTakedown kind="listing" id={l.advertKey} />
-                </HiddenFromOwner>
+                <ModeratorRead>
+                  <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
+                    <ModeratorTakedown kind="listing" id={l.advertKey} />
+                  </HiddenFromOwner>
+                </ModeratorRead>
               )}
             </div>
           </div>

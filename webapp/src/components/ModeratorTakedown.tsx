@@ -7,8 +7,14 @@
  * G3: «إخفاء المحتوى» on a live page, for a listed moderator only (B1's `isListedModerator`, asked once by the
  * visitor's browser and shared with every other "is this mine" on the page). The decision is the review's rejection
  * (`lib/models/moderatorTakedown.ts`): the route needs the step-up, and without it says so and links the admin page.
+ *
+ * On the four pages it is held back with the heart until the owner-only read has said the item is not the visitor's
+ * (`HiddenFromOwner waits`), and it is mounted only then, so asking B1 from the button would come AFTER that read: two round
+ * trips in series for a moderator. `ModeratorRead` stands above the wrapper and asks B1 when the page does, beside the owner-only
+ * read, and the button takes its answer from there (the Opus review of hG, L3). Where nothing stands above it (the moderators'
+ * own history rows) the button asks for itself.
  */
-import { useEffect, useState, useSyncExternalStore } from "react";
+import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
 import { apiPost } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
@@ -17,22 +23,45 @@ import {
   type TakedownKind,
 } from "@/lib/models/moderatorTakedown";
 
+/** What `ModeratorRead` has learned of the visitor: `undefined` where nothing asks for the button (it asks for itself), `null`
+ *  while B1's read is out, then whether the visitor is a listed moderator. */
+const ModeratorAnswer = createContext<boolean | null | undefined>(undefined);
+
+/** Asks B1 once, when the page does, for the takedown below it (a signed-in visitor's browser only: a guest is asked nothing).
+ *  Draws nothing of its own. The answer lives as long as this component does, so a sign-out takes it away. */
+export function ModeratorRead({ children }: { children: React.ReactNode }) {
+  const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  const [answer, setAnswer] = useState<boolean | null>(null);
+  useEffect(() => {
+    if (!marked) return;
+    let live = true;
+    void askIfMine({ accountId: "me" }).then((r) => { if (live) setAnswer(drawsTakedown(r)); });
+    // A sign-out takes the answer with it, so the next sign-in on this page is asked afresh and shows nothing of the last one.
+    return () => { live = false; setAnswer(null); };
+  }, [marked]);
+  return <ModeratorAnswer.Provider value={marked ? answer : undefined}>{children}</ModeratorAnswer.Provider>;
+}
+
 export function ModeratorTakedown({ kind, id }: { kind: TakedownKind; id: string }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   return marked ? <Asked kind={kind} id={id} /> : null;
 }
 
 function Asked({ kind, id }: { kind: TakedownKind; id: string }) {
-  const [moderator, setModerator] = useState(false);
+  const ahead = useContext(ModeratorAnswer);
+  const [asked, setAsked] = useState(false);
+  const moderator = ahead === undefined ? asked : ahead === true;
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [said, setSaid] = useState<"done" | "stepUp" | "failed" | null>(null);
+  const alone = ahead === undefined;
   useEffect(() => {
+    if (!alone) return;
     let live = true;
-    void askIfMine({ accountId: "me" }).then((r) => { if (live) setModerator(drawsTakedown(r)); });
+    void askIfMine({ accountId: "me" }).then((r) => { if (live) setAsked(drawsTakedown(r)); });
     return () => { live = false; };
-  }, []);
+  }, [alone]);
   if (!moderator) return null;
   const note = takedownNote(reason);
 

@@ -31,7 +31,7 @@ import { OfficialBadge } from "@/components/badges/OfficialBadge";
 import { BumpPropertyViews } from "@/components/BumpPropertyViews";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
-import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import { ModeratorRead, ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { ShareButton } from "@/components/ShareButton";
 import { PublisherLine } from "@/components/ratings/PublisherLine";
 import { adPublisherHref } from "@/lib/models/publicProfile";
@@ -447,9 +447,11 @@ export default async function PropertyPage({ params }: Params) {
                 advert, where it would hide his own ad from himself (the app's `!ownHeld && !_own`; the owner, 23 Nov 2026, item
                 19): drawn once the owner-only read has said it is not his, or has been silent for 3 s. */}
             {signIn === "api" && p.saveKey && (
-              <HiddenFromOwner owned={{ propertyId: p.saveKey }} waits>
-                <ModeratorTakedown kind="property" id={p.saveKey} />
-              </HiddenFromOwner>
+              <ModeratorRead>
+                <HiddenFromOwner owned={{ propertyId: p.saveKey }} waits>
+                  <ModeratorTakedown kind="property" id={p.saveKey} />
+                </HiddenFromOwner>
+              </ModeratorRead>
             )}
           </div>
         </div>

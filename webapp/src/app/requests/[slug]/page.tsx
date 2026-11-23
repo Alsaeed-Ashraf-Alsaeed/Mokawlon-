@@ -20,7 +20,7 @@ import { SaveToggle } from "@/components/SaveToggle";
 import { ownedItemId } from "@/lib/models/saved";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
-import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import { ModeratorRead, ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { ProjectGallery } from "@/components/project/ProjectGallery";
@@ -296,9 +296,11 @@ export default async function RequestPage({ params }: Params) {
             )}
             {/* G3: a listed moderator's «إخفاء المحتوى» — the review's rejection, the record kept while the project is open; a hired one is refused by request_review (owner, 6 Nov). Never on his OWN project (the app's `!ownHeld && !(_isOwner || _mineOnServer)`; the owner, 23 Nov 2026, item 19): drawn once the customer's own read has said it is not his, or has been silent for 3 s. */}
             {signIn === "api" && request.quoteKey && request.status === "open" && (
-              <HiddenFromOwner owned={{ requestId: request.quoteKey }} waits>
-                <ModeratorTakedown kind="request" id={request.quoteKey} />
-              </HiddenFromOwner>
+              <ModeratorRead>
+                <HiddenFromOwner owned={{ requestId: request.quoteKey }} waits>
+                  <ModeratorTakedown kind="request" id={request.quoteKey} />
+                </HiddenFromOwner>
+              </ModeratorRead>
             )}
           </aside>
         </div>

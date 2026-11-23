@@ -14,7 +14,7 @@ import { Breadcrumbs } from "@/components/layout/Breadcrumbs";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { ModerationMenu } from "@/components/ModerationMenu";
 import { ReportOrBlock } from "@/components/ReportOrBlock";
-import { ModeratorTakedown } from "@/components/ModeratorTakedown";
+import { ModeratorRead, ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
 import { OwnAdvertBanner, OwnAdvertBannerBox } from "@/components/marketplace/OwnAdvertBanner";
 import { AdOwnerDelete } from "@/components/AdOwnerDelete";
@@ -249,9 +249,11 @@ export default async function AdPage({ params }: Params) {
                 `!ownHeld && !_own`; the owner, 23 Nov 2026, pathwalk item 19): drawn once the owner-only read has said it is
                 not his, or has been silent for 3 s. */}
             {signInFrom(process.env) === "api" && ad.advertKey && (
-              <HiddenFromOwner owned={{ adId: ad.advertKey }} waits>
-                <ModeratorTakedown kind="ad" id={ad.advertKey} />
-              </HiddenFromOwner>
+              <ModeratorRead>
+                <HiddenFromOwner owned={{ adId: ad.advertKey }} waits>
+                  <ModeratorTakedown kind="ad" id={ad.advertKey} />
+                </HiddenFromOwner>
+              </ModeratorRead>
             )}
           </div>
           <div className="min-w-0 lg:col-start-1 lg:row-start-1">
