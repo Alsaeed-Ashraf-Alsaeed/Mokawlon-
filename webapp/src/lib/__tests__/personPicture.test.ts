@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — a person with no photo is drawn with their ROLE's picture on every page where the role is known (the app's
 // 242a6c549; the path walk of 22 Nov 2026, item 13, the owner's «13 -fix it»): a contractor with the worker holding plans, a customer
 // with the man in the white thobe, the same one on every page, so one contractor is never two photos. Where the role is unknown (a

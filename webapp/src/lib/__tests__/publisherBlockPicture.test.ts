@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — a project's poster with no photo is drawn with the CUSTOMER's picture (the app's 242a6c549, full_asked_service_page.dart:
 // fallbackAsset: kCustomerPictureAsset): the man in the white thobe, not the first letter of the name the block used to draw; their own
 // photo when they have one; never a contractor's picture for the one who posted a project.

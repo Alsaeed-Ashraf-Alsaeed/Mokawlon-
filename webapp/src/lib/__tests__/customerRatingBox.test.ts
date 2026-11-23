@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — «قيّم العميل»'s box is the same shape as «قيّم هذا المقاول»'s (the app's 00a3833af; the owner, 22 Nov 2026,
 // «14-fix it»): the stars, «تقييم تفصيلي (اختياري)» with the customer's four, «اكتب تجربتك (اختياري)», the note, the «أقر…»
 // confirmation and «أرسل التقييم». A tap with no star, or with no confirmation, sends nothing and says which inside the box over the

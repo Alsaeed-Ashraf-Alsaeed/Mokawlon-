@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — signing out forgets every offer draft kept in this browser, whoever's (the offer plan §14.8; the app's
 // `resetToGuest` → `QuoteDrafts.forgetAll`): the next person to sign in on the device finds none. «خروج», an account deleted
 // and a sign-in the API ended each end with it; a sign-out that failed (the person is still signed in) forgets nothing.

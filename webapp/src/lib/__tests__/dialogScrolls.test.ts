@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — a dialog whose text is taller than the screen leaves room for scrolls that text inside the panel, the title and the
 // answers where they are (the app's df21c3a70: the hire's question at the largest text size in a small window). The Dialog
 // draws nothing on the server, so its layout is read where it is written: a panel at most the viewport less the scrim's padding

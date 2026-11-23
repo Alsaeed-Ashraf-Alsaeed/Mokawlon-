@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — the customer's offers list draws a contractor with no photo as a CONTRACTOR (the app's 242a6c549, the path walk's
 // item 13: the offers card drew owner1.png, the customer's man in the white thobe, for every contractor, which read as an older
 // photo of the same man). Never a customer's picture for a contractor; his own photo when he has one.

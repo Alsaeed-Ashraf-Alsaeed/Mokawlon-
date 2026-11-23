@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — «عرضي الافتراضي» on /me/settings asks no materials answer any more: «شروط السعر» left the offer sheet (the owner,
 // 20 Nov 2026: «pricing constraints toggel now remove it»), and the app's 945127ae0 removed the «المواد» row, its stored answer
 // and the page's hint's old half. A value an older version saved is removed on the next save, as bid_defaults.dart removes its

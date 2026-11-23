@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — the offer sheet on the project page keeps its draft under the signed-in account and the project
 // (`quoteDraft|<account>|<project>`; quote_draft.dart), and opens with the budget and the start the page gave it (4c4af9409). The
 // public page is one cached render for everybody, so it cannot hand the form an account: the form learns it (B1, GET /me) when

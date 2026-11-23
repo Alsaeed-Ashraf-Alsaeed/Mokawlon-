@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — what the offer sheet is given of the project (the app's 4c4af9409; plan phone/PLAN-offer-form.md §1.4b items 3, 4,
 // 7): the customer's budget beside «السعر الإجمالي» and under it the verdict the customer reads on that offer's card, the start
 // they asked for over the period, and whose draft the sheet keeps in this browser. The project page and «عرضي على هذا المشروع»

@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — D12's quote as the site's offer carries the offer sheet's terms (0501), key for key as the app's
 // quoteJsonFromApi passes them: how it is priced, its own lines, the period, the warranty, each milestone's end day, and what
 // the offer was FILED at. «عرضي على هذا المشروع» reads its quote through applicationFromMine, so a term left out there is a term

@@ -1,3 +1,6 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 // منصة مقاولون — the offer sheet lets go of typing before a day's picker opens (the app's 1e18f6ba2, the offer walk's F2:
 // `_pickDay` unfocuses the field typed in last before `showDatePicker`, for the start, the end and a milestone's end). The
 // calendar hands the focus back to its own trigger on a pick, so on the site the typed field never takes it back — but a phone's
