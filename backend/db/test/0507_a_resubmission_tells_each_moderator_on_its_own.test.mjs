@@ -261,14 +261,17 @@ describe('0507 a verification request', () => {
     assert.equal(n.body, `أُعيد إرسال طلب التوثيق "${who}" وهو بانتظار المراجعة في قائمة التوثيق.`);
     assert.deepEqual([n.opens, n.read, n.actor_id], ['verificationQueue', false, null]);
     assert.deepEqual(box.contractor.filter((r) => r.type === 'system' && r.title === BACK.verification_requests), []);
-    // Sent again while it still waits: no decision since, so no return — it rides the digest of the quarter hour.
+    // Sent again while it still waits: no decision since, so no return — it goes the digest's way. The digest of this quarter
+    // hour was READ above, so since 0509 it stands for nothing new and the digest is written again, under the digest's title.
     await submit('3030303030');
-    assert.equal((await titles()).modB.length, 2, 'a resubmission while waiting was told on its own');
-    // Refused by the format check (no moderator's decision), then sent again: the digest, which this quarter hour already rang.
+    assert.deepEqual((await titles()).modB, [DIGEST.verification_requests, BACK.verification_requests, DIGEST.verification_requests],
+      'a resubmission while waiting was told on its own, or not the digest\'s way');
+    // Refused by the format check (no moderator's decision), then sent again: the digest's way, and that digest is unread now,
+    // so it rides it.
     assert.equal((await submit('123')).status, 'rejected');
     assert.equal((await submit('4040404040')).status, 'pending');
     box = await inbox();
-    assert.deepEqual(box.modB.map((r) => r.title), [DIGEST.verification_requests, BACK.verification_requests],
+    assert.deepEqual(box.modB.map((r) => r.title), [DIGEST.verification_requests, BACK.verification_requests, DIGEST.verification_requests],
       'a return after the format check\'s own refusal was told as a moderator\'s');
   });
 });

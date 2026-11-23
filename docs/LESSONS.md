@@ -3598,3 +3598,9 @@ The rule: a «told already» check is tested with the earlier notice READ and st
 to swallow, not only with an empty inbox; and before coalescing a notice, name what bounds its writer. If something
 other than the coalescing bounds it, the coalescing only hides news (backend/db/test/0507_*.test.mjs, «THE WALK»;
 backend/api/test/resubmission-tells-moderators.db.test.ts).
+
+The owner then took the other half the same way (23 Nov 2026, «alert again»; 0509): a NEW submission rides the quarter
+hour's digest only while that moderator has not read it. Read, the next arrival writes a fresh unread notice, which the
+ones after it ride. The bound is the moderator's own reading: at most one notice per kind per read. `read` is checked on
+the few rows the index finds, not added to the partial index's predicate, which would make every «mark read» of any
+notice a non-HOT update (backend/db/test/0509_*.test.mjs; backend/api/test/digest-read-tells-again.db.test.ts).
