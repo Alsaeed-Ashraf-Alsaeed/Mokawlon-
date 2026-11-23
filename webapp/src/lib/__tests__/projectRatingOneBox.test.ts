@@ -10,6 +10,8 @@
 // mobile-app/test/project_rating_one_box_test.dart, read through TypeScript's own parser (codeScan.ts): a comment may SAY «أرسل التقييم»
 // of the box a page opens, and is not a box. A star row, or the words «أرسل التقييم», anywhere but the boxes (and the property and goods
 // deal's sheet, a rating per deal that is not a project's) is a third box, and the next page to want one opens the two instead.
+// What is read is every WORD the code writes (a string, a template's pieces, and the text between JSX tags: a button's label is written
+// there on the site, which `names()` does not read), every spelling of a row of five stars, and who loads the rows of the four scores.
 import ts from "typescript";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -21,18 +23,56 @@ import { RATE_CONTRACTOR_TITLE } from "@/lib/models/reviewCompose";
 const SRC = join(__dirname, "..", "..");
 const ROOT = join(SRC, "..", "..");
 
-/** A row of five stars: `[1, 2, 3, 4, 5].map(…)`, the way every box on the site draws one (and each criterion's five). */
+function parse(path: string): ts.SourceFile {
+  return ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
+}
+
+/** Every word the file's code writes: a string literal, a template's pieces, and the text between JSX tags (`<button>أرسل التقييم</button>`).
+ *  A comment writes none. */
+function texts(path: string): string[] {
+  const found: string[] = [];
+  const walk = (node: ts.Node): void => {
+    if (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node) || ts.isTemplateHead(node) || ts.isTemplateMiddle(node) || ts.isTemplateTail(node)) found.push(node.text);
+    else if (ts.isJsxText(node)) found.push(node.text);
+    ts.forEachChild(node, walk);
+  };
+  walk(parse(path));
+  return found;
+}
+const writes = (words: string) => (path: string): boolean => texts(path).some((t) => t.includes(words));
+
+/** A row of five stars, however it is spelt: `[1, 2, 3, 4, 5].map(…)` (the boxes' own, and each criterion's five), `Array.from({ length: 5 }…)`
+ *  (what the profile's display row, Stars.tsx, uses), or `Array(5)` / `new Array(5)`. */
 function drawsFiveStars(path: string): boolean {
-  const file = ts.createSourceFile(path, readFileSync(path, "utf8"), ts.ScriptTarget.Latest, true, ts.ScriptKind.TSX);
   let found = false;
+  const five = (e: ts.Node | undefined): boolean => e !== undefined && ts.isNumericLiteral(e) && Number(e.text) === 5;
   const walk = (node: ts.Node): void => {
     if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && node.expression.name.text === "map") {
       const row = node.expression.expression;
       if (ts.isArrayLiteralExpression(row) && row.elements.length === 5 && row.elements.every((e, i) => ts.isNumericLiteral(e) && Number(e.text) === i + 1)) found = true;
     }
+    if (ts.isCallExpression(node) && ts.isPropertyAccessExpression(node.expression) && ts.isIdentifier(node.expression.expression)
+      && node.expression.expression.text === "Array" && node.expression.name.text === "from") {
+      const spec = node.arguments[0];
+      if (spec && ts.isObjectLiteralExpression(spec) && spec.properties.some((p) => ts.isPropertyAssignment(p) && ts.isIdentifier(p.name) && p.name.text === "length" && five(p.initializer))) found = true;
+    }
+    if ((ts.isCallExpression(node) || ts.isNewExpression(node)) && ts.isIdentifier(node.expression) && node.expression.text === "Array" && five(node.arguments?.[0])) found = true;
     ts.forEachChild(node, walk);
   };
-  walk(file);
+  walk(parse(path));
+  return found;
+}
+
+/** The import declarations in `path` of `module`, and whether each is type-only (erased: it loads nothing). */
+function importsOf(path: string, module: string): Array<{ typeOnly: boolean }> {
+  const found: Array<{ typeOnly: boolean }> = [];
+  for (const node of parse(path).statements) {
+    if (!ts.isImportDeclaration(node) || !ts.isStringLiteral(node.moduleSpecifier) || node.moduleSpecifier.text !== module) continue;
+    const clause = node.importClause;
+    const named = clause?.namedBindings;
+    const typeOnly = clause !== undefined && (clause.isTypeOnly || (!clause.name && named !== undefined && ts.isNamedImports(named) && named.elements.length > 0 && named.elements.every((e) => e.isTypeOnly)));
+    found.push({ typeOnly });
+  }
   return found;
 }
 
@@ -44,13 +84,18 @@ const loading = (module: string): string[] => {
 };
 
 describe("a star row, and «أرسل التقييم», are written by the boxes and the deal's sheet, and by nothing else", () => {
-  it("A STAR ROW is drawn by the two boxes, the four rows inside them, and the deal's sheet", () => {
+  it("A STAR ROW, spelt however it is, is drawn by the two boxes, the four rows inside them, the deal's sheet and the profile's display", () => {
     expect(filesWhere(SRC, drawsFiveStars)).toEqual([
       "components/RateCustomerCard.tsx", // the contractor's box, «قيّم العميل»
       "components/ReviewFormLive.tsx", // the customer's box, «قيّم هذا المقاول»
+      "components/Stars.tsx", // the stars a profile SHOWS (a display row, not a box: nothing in it is pressed)
       "components/deals/DealTasksBanner.tsx", // the property and goods deal's sheet
       "components/ratings/criteriaRows.tsx", // «تقييم تفصيلي (اختياري)»: the four rows each box draws
     ]);
+  });
+
+  it("THE FOUR ROWS (criteriaRows) are loaded by the two boxes and by nothing else: a third box with the four scores must import them", () => {
+    expect(loading("@/components/ratings/criteriaRows")).toEqual(["components/RateCustomerCard.tsx", "components/ReviewFormLive.tsx"]);
   });
 
   it("A STAR IS DRAWN (the glyph) by the stars a profile shows, the two boxes and the deal's sheet, and by nothing else", () => {
@@ -62,19 +107,44 @@ describe("a star row, and «أرسل التقييم», are written by the boxes 
     ]);
   });
 
-  it("«أرسل التقييم» is the words of the one box (REVIEW_COPY.send) and of the deal's sheet, and of nothing else", () => {
-    expect(filesWhere(SRC, (p) => names(p).includes("أرسل التقييم"))).toEqual(["lib/models/dealTasks.ts", "lib/models/reviewCompose.ts"]);
+  it("«أرسل التقييم» is WRITTEN (as a string, or as the text of a tag) by the one box's words (REVIEW_COPY.send) and the deal's sheet's, and by nothing else", () => {
+    expect(filesWhere(SRC, writes("أرسل التقييم"))).toEqual(["lib/models/dealTasks.ts", "lib/models/reviewCompose.ts"]);
   });
 
-  it("the finished payment plan's card holds no form of its own: no star, no field, no count, no confirmation, no send", () => {
+  it("the failure sentence of a rating, «تعذر إضافة التقييم، حاول مرة أخرى» (kRateSendFailed), is written by the three places that say it, each held to the Dart by its own test", () => {
+    expect(filesWhere(SRC, writes("تعذر إضافة التقييم، حاول مرة أخرى"))).toEqual([
+      "components/RateCustomerCard.tsx", // RATE_NOT_FILED: rateCustomer.test.ts
+      "components/ReviewFormLive.tsx", // NOT_FILED: planRatingBox.test.ts
+      "lib/models/chatAbout.ts", // RATE_SEND_FAILED: chatRoomRating.test.ts
+    ]);
+  });
+
+  it("the finished payment plan's card holds no form of its own: no star, no field, no count, no confirmation, no send — in a name, a string or the text of a tag", () => {
     const card = join(SRC, "components/me/PlanCompletionCard.tsx");
     const held = new Set(names(card));
-    for (const form of ["textarea", "input", "form", "STAR_PATH", "aria-pressed", "maxLength", "أرسل التقييم", "اكتب تجربتك (اختياري)", "يُنشر تقييمك ولا يمكن تعديله بعد الإرسال."]) {
+    for (const form of ["textarea", "input", "form", "STAR_PATH", "aria-pressed", "maxLength", "criteriaRows"]) {
       expect(held.has(form), form).toBe(false);
+    }
+    const said = texts(card).join("\n");
+    for (const words of ["أرسل التقييم", "اكتب تجربتك (اختياري)", "يُنشر تقييمك ولا يمكن تعديله بعد الإرسال.", "تقييم تفصيلي (اختياري)"]) {
+      expect(said.includes(words), words).toBe(false);
     }
     // What it holds is the button's words and the shell that opens the boxes.
     expect(held.has("rateButtonLabel")).toBe(true);
     expect(staticSpecifiers(card)).toContain("@/components/chat/RateInChat");
+  });
+
+  it("the card loads the box's shell only when the button is pressed: every import of it in the card is type-only (the code is next/dynamic's import(), behind `wanted`)", () => {
+    const card = join(SRC, "components/me/PlanCompletionCard.tsx");
+    const declared = importsOf(card, "@/components/chat/RateInChat");
+    // CONTROL: the check sees the card's one (type) import, so an empty list cannot pass for «none eager».
+    expect(declared).toEqual([{ typeOnly: true }]);
+    expect(declared.filter((i) => !i.typeOnly)).toEqual([]);
+    // The one road to the code is the dynamic loader, and it is drawn only once wanted.
+    const source = readFileSync(card, "utf8");
+    expect(source.match(/import\("@\/components\/chat\/RateInChat"\)/g)).toHaveLength(1);
+    expect(source).toContain('dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat")');
+    expect(source).toContain("{wanted && (");
   });
 });
 
