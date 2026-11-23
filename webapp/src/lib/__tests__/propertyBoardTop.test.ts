@@ -173,7 +173,7 @@ describe("the offer chips are smaller", () => {
     expect(app).toContain("showCheckmark: false,");
   });
 
-  it("the site's: 32px chips where the tabs are 48, 13px labels, each its own 44px band, unclipped by its scroller", () => {
+  it("the site's: 32px chips where the tabs are 46.5, 13px labels, each its own 44px band, unclipped by its scroller", () => {
     expect(chips.map((c) => c.inner.replace(/<[^>]+>/g, ""))).toEqual(TABS.map((t) => t.label));
     for (const { cls } of chips) {
       expect(px(cls, "h"), cls).toBe(32);

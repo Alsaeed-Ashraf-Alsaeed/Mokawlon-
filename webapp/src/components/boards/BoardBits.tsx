@@ -28,7 +28,7 @@ const plainClick = (e: React.MouseEvent) =>
  *
  * Two looks. `tabs` (the goods board): one underline that slides to the tab chosen. `chips` (the property board, the
  * app's a153f1b03; owner, 20 Nov 2026: «the selections for sale for rent required smaller too»): the app's smaller
- * chips, 32px where the tabs are 48, and no ✓ — the chosen one is its tint fill, which slides to it, and its bold accent
+ * chips, 32px where the tabs are 46.5 (measured), and no ✓ — the chosen one is its tint fill, which slides to it, and its bold accent
  * label, the others outlined in their own weight. Every chip keeps the same padding chosen or not, so choosing one never
  * widens it (the app's ✓ made the chosen chip half as wide again). Each answers a 44px finger through its band
  * (`TAP_BAND`), and the scroller keeps 6px above and below the chips so it does not clip the band it holds.
