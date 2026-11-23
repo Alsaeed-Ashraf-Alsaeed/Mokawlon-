@@ -168,15 +168,17 @@ describe("the project page's quote bar asks only its engine (243870b0: the quote
     expect(apply).toBeDefined();
     (apply.props.onClick as () => void)();
     expect(sheet(draw()).props).toMatchObject({ open: true, editing: false, mine: null, opening: 1 });
-    const { checkQuote, fieldsFor } = await import("@/components/quote/quoteSheetModel");
-    const c = checkQuote({ ...fieldsFor(null, { message: "", materials: "unspecified" }), message: "نستطيع البدء خلال أسبوع", price: "12500", duration: "10" }, null);
-    if (!c.ok) throw new Error(c.problem);
-    expect(await (sheet(draw()).props.send as (d: unknown) => Promise<unknown>)(c.draft)).toEqual({ ok: true });
+    // The new sheet (945127ae0) opens on the standing message and the two first lines' names, today in Riyadh, no lock.
+    const { initialValues, quoteDraftOf } = await import("@/components/quote/quoteSheetModel");
+    expect(sheet(draw()).props.initial).toEqual(initialValues(null, ""));
+    expect(sheet(draw()).props.context).toMatchObject({ lockLine: null, wasDays: 0, budget: { budgetMin: 0, budgetMax: 0 }, startWindow: null, draft: null });
+    const terms = quoteDraftOf({ ...initialValues(null, ""), message: "نستطيع البدء خلال أسبوع", total: 12500, startsOn: "2026-12-01", endsOn: "2026-12-10" }, null);
+    expect(await (sheet(draw()).props.send as (d: unknown) => Promise<unknown>)(terms)).toEqual({ ok: true });
     const [project, me, draft, existing] = engine.file.mock.calls[0];
     expect(project).toMatchObject({ id: P, projectSummary: "ترميم حمامين", projectLocation: "الرياض" });
     expect(me).toBe("");
     expect(existing).toBeNull();
-    expect(draft).toMatchObject({ message: "نستطيع البدء خلال أسبوع", price: 12500, durationDays: 10, validDays: 0, vat: "unspecified", proposedStages: [] });
+    expect(draft).toEqual({ message: "نستطيع البدء خلال أسبوع", price: 12500, priceMode: "total", priceLines: [], startsOn: "2026-12-01", endsOn: "2026-12-10", durationDays: 10, warranty: "", proposedStages: [] });
     (sheet(draw()).props.onSent as () => void)();
     expect(router.refresh).toHaveBeenCalledTimes(1);
     // The bar is the quote's standing now; the line waits for the sheet to close.

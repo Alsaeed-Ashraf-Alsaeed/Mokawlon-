@@ -24,6 +24,11 @@ vi.mock("react", async (original) => ({
   },
   useEffect: (fn: () => void) => { const k = hooks.e++; if (!hooks.effects.has(k)) { hooks.effects.add(k); fn(); } },
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+  useRef: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = { current: initial };
+    return hooks.states[k];
+  },
 }));
 
 const ROOT = join(__dirname, "../../../..");
@@ -58,13 +63,15 @@ beforeEach(() => {
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
 
-/** The sheet, open on an offer whose lines are the given ones, under a price of 950,000 (as «تعديل عرضك» opens it). */
-async function form(lines: { costLabour?: number; costMaterials?: number; costEquipment?: number; costOther?: number }, price = 950000) {
+/** The sheet, open on an offer whose own lines are the given amounts under a typed total (as «تعديل عرضك» opens it). */
+async function form(lines: { labour?: number; materials?: number }, price = 950000) {
   const { QuoteSheetBody } = await import("@/components/quote/QuoteSheet");
-  const { fieldsFor } = await import("@/components/quote/quoteSheetModel");
-  const mine = QUOTE({ price, ...lines });
+  const { initialValues } = await import("@/components/quote/quoteSheetModel");
+  const { applicationFromJson } = await import("@/lib/models/application");
+  const priceLines = [["المصنعية", lines.labour], ["المواد", lines.materials]].filter(([, n]) => n).map(([label, amount]) => ({ label, amount }));
+  const mine = applicationFromJson({ ...QUOTE({ price }), priceMode: "total", priceLines });
   const props = {
-    editing: true, mine, initial: fieldsFor(mine as never, { message: "", materials: "unspecified" }),
+    editing: true, mine, initial: initialValues(mine, ""), context: { today: "2026-11-23", lockLine: null, wasDays: 0 },
     send: async (d: unknown) => { sent.push(d); return { ok: true }; }, onSent: () => {}, onClose: () => {},
   };
   const draw = () => { hooks.i = 0; hooks.e = 0; return QuoteSheetBody(props as never); };
@@ -73,9 +80,10 @@ async function form(lines: { costLabour?: number; costMaterials?: number; costEq
 const submit = (tree: unknown) => (named(tree, "SendButton")[0].props.onPress as () => Promise<void>)();
 const button = (tree: unknown, words: string) => all(tree, (e) => e.type === "button" && text(e.props.children) === words)[0];
 const question = (tree: unknown) => all(tree, (e) => e.props.role === "alertdialog")[0];
-const redLine = (tree: unknown) => all(tree, (e) => e.props["data-breakdown"] !== undefined)[0];
-/** One cost line's box, by its hint («المواد» also names the materials choice, which is no box). */
-const costField = (tree: unknown, hint: string) => named(tree, "NumberBox").find((e) => e.props.hint === hint)!;
+/** An amount box by its field: «total», «line-0», «line-1». */
+const amountBox = (tree: unknown, field: string) => named(tree, "AmountBox").find((e) => e.props.field === field)!;
+/** The lines' sum under them, in «سعر إجمالي» (`مجموع البنود …`), or undefined. */
+const sumLine = (tree: unknown) => named(tree, "Caption").find((e) => text(e.props.children).startsWith("مجموع البنود"));
 const type = (el: El, value: string) => (el.props.onChange as (v: string) => void)(value);
 
 describe("the words and the rule are the app's", () => {
@@ -86,17 +94,15 @@ describe("the words and the rule are the app's", () => {
     expect(q).toContain(`const String kBreakdownSendAnyway = '${BREAKDOWN_SEND_ANYWAY}';`);
     expect(q).toContain(`const String kBreakdownEdit = '${BREAKDOWN_EDIT}';`);
     expect(q).toContain("'مجموع البنود ${formatAmount(parts)} ريال، والمبلغ المعلن ${formatAmount(stated)} ريال. سيرى العميل هذا الفرق في عرضك.';");
-    // The red line: the same rule, the same spelling of the numbers.
-    expect(q).toContain("final bool disagrees = breakdownDisagrees(sum, stated);");
-    expect(q).toMatch(/\? 'مجموع البنود \$\{formatAmount\(sum\)\} ريال، والمبلغ المعلن '\s+'\$\{formatAmount\(stated\)\} ريال'\s+: 'مجموع البنود \$\{formatAmount\(sum\)\} ريال',/);
+    // The lines' sum under them in «سعر إجمالي» (945127ae0: no red line any more), and the question asked in _submit.
+    expect(q).toContain("if (!parts && v.linesTotal > 0)\n          _caption('مجموع البنود ${formatRiyals(v.linesTotal)}'),");
     // formatAmount: rounded to whole riyals, «,» every three digits.
     const amounts = dart("ui/widgets/project_plan/plan_widgets.dart");
     expect(amounts).toContain("final int rounded = amount.round();");
     expect(amounts).toContain("if (i > 0 && (digits.length - i) % 3 == 0) buffer.write(',');");
     // The app asks before it sends, and «تعديل» sends nothing.
-    const sheet = dart("ui/widgets/applications_section.dart");
-    expect(sheet).toMatch(/if \(breakdownDisagrees\(parts, price\)\) \{\s+final bool send = await showConfirmDialog\(/);
-    expect(sheet).toContain("if (!send || !sheetContext.mounted) return;");
+    expect(q).toMatch(/if \(v\.mode == QuotePriceMode\.total && breakdownDisagrees\(v\.linesTotal, v\.total\)\) \{\s+final bool send = await showConfirmDialog\(/);
+    expect(q).toContain("if (!send || !mounted) return;");
   });
 
   it("written out: the title, the answers, the body with the numbers as the app's formatAmount writes them", () => {
@@ -123,7 +129,7 @@ describe("the words and the rule are the app's", () => {
 
 describe("the sheet asks before lines that do not add up go", () => {
   it("«إرسال العرض» asks, in the app's words, and nothing is sent; the browser's confirm box is not used", async () => {
-    const draw = await form({ costLabour: 600000, costMaterials: 310000 });
+    const draw = await form({ labour: 600000, materials: 310000 });
     expect(question(draw())).toBeUndefined();
     await submit(draw());
     expect(sent).toEqual([]);
@@ -143,22 +149,22 @@ describe("the sheet asks before lines that do not add up go", () => {
   });
 
   it("«إرسال كما هو» sends the offer as written, once", async () => {
-    const draw = await form({ costLabour: 600000, costMaterials: 310000 });
+    const draw = await form({ labour: 600000, materials: 310000 });
     await submit(draw());
     await (button(question(draw()), BREAKDOWN_SEND_ANYWAY).props.onClick as () => Promise<void>)();
     expect(sent).toHaveLength(1);
-    expect(sent[0]).toMatchObject({ price: 950000, costLabour: 600000, costMaterials: 310000 });
+    expect(sent[0]).toMatchObject({ price: 950000, priceMode: "total", priceLines: [{ label: "المصنعية", amount: 600000 }, { label: "المواد", amount: 310000 }] });
     expect(question(draw())).toBeUndefined();
     expect(named(draw(), "SendButton")[0].props.phase).toBe("sent");
   });
 
   it("«تعديل» sends nothing, puts the question away and the price in hand; Escape is «تعديل»", async () => {
-    const draw = await form({ costLabour: 600000, costMaterials: 310000 });
+    const draw = await form({ labour: 600000, materials: 310000 });
     await submit(draw());
     (button(question(draw()), BREAKDOWN_EDIT).props.onClick as () => void)();
     expect(sent).toEqual([]);
     expect(question(draw())).toBeUndefined();
-    expect(focused).toEqual(["offer-price"]);
+    expect(focused).toEqual(["quote-total"]);
     expect(named(draw(), "SendButton")).toHaveLength(1);
     await submit(draw());
     (question(draw()).props.onKeyDown as (e: unknown) => void)({ key: "Escape", stopPropagation: () => {} });
@@ -167,11 +173,12 @@ describe("the sheet asks before lines that do not add up go", () => {
   });
 
   it("lines that add up go without a question; so do no lines, and no price", async () => {
-    let draw = await form({ costLabour: 600000, costMaterials: 350000 });
+    let draw = await form({ labour: 600000, materials: 350000 });
     await submit(draw());
     expect(question(draw())).toBeUndefined();
     expect(sent).toHaveLength(1);
-    for (const [lines, price] of [[{ costLabour: 949999 }, 950000], [{}, 950000], [{ costLabour: 910000 }, 0]] as const) {
+    // No price with lines is refused (total_required) rather than asked: «سعر بالبنود» is the way to send the lines alone.
+    for (const [lines, price] of [[{ labour: 949999 }, 950000], [{}, 950000]] as const) {
       hooks.states = []; hooks.effects.clear(); sent.length = 0;
       draw = await form(lines, price);
       await submit(draw());
@@ -181,36 +188,40 @@ describe("the sheet asks before lines that do not add up go", () => {
   });
 
   it("the question stands for the numbers it asked about: a line changed puts it away, and the next press asks again", async () => {
-    const draw = await form({ costLabour: 600000, costMaterials: 310000 });
+    const draw = await form({ labour: 600000, materials: 310000 });
     await submit(draw());
-    // A line typed fills the total with the lines' sum (969f2cee), so the two agree and nothing is asked.
-    type(costField(draw(), "المواد"), "350000");
+    expect(question(draw())).toBeDefined();
+    // The new sheet never fills a typed total from the lines: the line brought to agree puts the question away.
+    type(amountBox(draw(), "line-1"), "350,000");
     expect(question(draw())).toBeUndefined();
     await submit(draw());
     expect(question(draw())).toBeUndefined();
     expect(sent).toHaveLength(1);
     hooks.states = []; hooks.effects.clear(); sent.length = 0;
-    const again = await form({ costLabour: 600000, costMaterials: 310000 });
+    const again = await form({ labour: 600000, materials: 310000 });
     await submit(again());
-    type(costField(again(), "المواد"), "300000");
-    // The total took the lines (900,000); rounded back by hand, the next press asks about the new numbers.
-    type(costField(again(), "اتركه فارغًا إذا كان السعر بعد المعاينة"), "950000");
+    type(amountBox(again(), "line-1"), "300,000");
     expect(question(again())).toBeUndefined();
     await submit(again());
     expect(text(all(question(again()), (e) => e.props.id === "offer-breakdown-body")[0].props.children)).toContain("مجموع البنود 900,000 ريال");
     expect(sent).toEqual([]);
   });
 
-  it("one rule for the red line and the question", async () => {
-    const draw = await form({ costLabour: 951 }, 950);
-    expect(redLine(draw()).props["data-breakdown"]).toBe("agrees");
-    expect(text(redLine(draw()).props.children)).toBe("مجموع البنود 951 ريال");
-    type(costField(draw(), "المصنعية"), "952");
-    // The total follows the line; the price rounded back by hand is what the red line and the question weigh.
-    type(costField(draw(), "اتركه فارغًا إذا كان السعر بعد المعاينة"), "950");
-    expect(redLine(draw()).props["data-breakdown"]).toBe("disagrees");
-    expect(text(redLine(draw()).props.children)).toBe("مجموع البنود 952 ريال، والمبلغ المعلن 950 ريال");
+  it("the lines' sum under them is said in «سعر إجمالي», and the question weighs it against the typed total", async () => {
+    const draw = await form({ labour: 951 }, 950);
+    expect(text(sumLine(draw())!.props.children)).toBe("مجموع البنود 951 ريال");
     await submit(draw());
-    expect(question(draw())).toBeDefined();
+    expect(question(draw())).toBeUndefined();
+    hooks.states = []; hooks.effects.clear(); sent.length = 0;
+    const off = await form({ labour: 952 }, 950);
+    expect(text(sumLine(off())!.props.children)).toBe("مجموع البنود 952 ريال");
+    await submit(off());
+    expect(question(off())).toBeDefined();
+    // «سعر بالبنود» is its lines' sum: nothing to ask, and no sum line under them.
+    (named(off(), "ChoiceRow")[0].props.onPick as (m: string) => void)("parts");
+    expect(sumLine(off())).toBeUndefined();
+    await submit(off());
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).toMatchObject({ price: 952, priceMode: "parts" });
   });
 });

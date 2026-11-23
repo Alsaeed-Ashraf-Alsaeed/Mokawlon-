@@ -1,30 +1,42 @@
-// منصة مقاولون — the contractor's quote sheet as rules (components/quote/quoteSheetModel.ts), held to the app's
-// quote_form.dart and to applications_section.dart's _openApplySheet: every word, the totals and days filled for the
-// contractor (969f2cee, 08bc3eff), no tax and no validity window asked or filed (36c9ebfd, 6ebdb435), the send's checks
-// in the app's order and sentences, and the body D13 is sent, through the build's engine as a browser sends it.
+// منصة مقاولون — the contractor's offer sheet as rules (components/quote/quoteSheetModel.ts), held to the app's
+// quote_form.dart (945127ae0, 4c4af9409, fc7315bbe) and to applications_section.dart's _openApplySheet: every word, the
+// checks in the app's order (quoteSheetProblem), the sheet's moves, the draft kept in the browser, and the body D13 is sent,
+// through the build's engine as a browser sends it.
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  MATERIALS_CHOICES,
-  MATERIALS_CHOICE_LABEL,
+  FIRST_LINE_NAMES,
+  QUICK_LINE_NAMES,
+  QUOTE_DRAFT_SAVE_AFTER_MS,
   QUOTE_SENT_HOLD_MS,
   SHEET,
-  SHEET_PROBLEM,
+  addLine,
   addStage,
-  breakdownLine,
-  checkQuote,
-  editStage,
-  fieldsFor,
-  linesTotal,
-  pickStaged,
-  removeStage,
-  setStages,
-  stagesDays,
-  stagesLine,
-  stagesTotal,
-  typeLine,
-  type QuoteFields,
+  canStage,
+  endWindow,
+  initialValues,
+  lockLineOf,
+  pickMode,
+  pickStageEnd,
+  pickStart,
+  quickNamesLeft,
+  quoteAmountOf,
+  quoteDraftBase,
+  quoteDraftOf,
+  quoteSheetProblem,
+  readQuoteDraft,
+  sheetLine,
+  sheetOf,
+  stageWindow,
+  stagesByEnd,
+  startWindow,
+  summaryLine,
+  valuesFromJson,
+  valuesJson,
+  valuesOf,
+  writeQuoteDraft,
+  type QuoteSheetValues,
 } from "@/components/quote/quoteSheetModel";
 import { BAR, myOfferHref, notPicked, quoteStanding } from "@/components/quote/myQuoteStanding";
 import { applicationFromJson, type Application, type ProposedStage } from "@/lib/models/application";
@@ -33,9 +45,10 @@ const ROOT = join(__dirname, "../../../..");
 const dart = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
 const repo = (p: string) => readFileSync(join(ROOT, p), "utf8");
 
-const st = (id: string, amount: number, durationDays: number, title = "مرحلة"): ProposedStage => ({ id, title, amount, durationDays, note: "" });
-const blank = (extra: Partial<QuoteFields> = {}): QuoteFields => ({
-  message: "", price: "", duration: "", materials: "unspecified", labour: "", materialsCost: "", equipment: "", other: "", stages: [], ...extra,
+const TODAY = "2026-11-23";
+const st = (id: string, amount: number, endsOn: string, title = "مرحلة"): ProposedStage => ({ id, title, amount, durationDays: 0, note: "", endsOn });
+const values = (extra: Partial<QuoteSheetValues> = {}): QuoteSheetValues => ({
+  message: "نستطيع البدء خلال أسبوع", total: 0, mode: "total", lines: [], startsOn: "", endsOn: "", stages: [], warranty: "", ...extra,
 });
 const quote = (extra: Record<string, unknown> = {}): Application =>
   applicationFromJson({ message: "نستطيع البدء خلال أسبوع", status: "pending", price: 15000, durationDays: 10, validDays: 14, materials: "included", vat: "excluded", vatRate: 15, ...extra });
@@ -43,44 +56,40 @@ const quote = (extra: Record<string, unknown> = {}): Application =>
 describe("the words are the app's (quote_form.dart, applications_section.dart)", () => {
   it("every word of the sheet, quoted as the Dart writes it", () => {
     const form = dart("ui/widgets/quotes/quote_form.dart");
-    const words = [
-      SHEET.titleNew, SHEET.titleEdit, SHEET.close, SHEET.intro, SHEET.priceSection, SHEET.termsSection, SHEET.costSection,
-      SHEET.costNote, SHEET.shapeSection, SHEET.messageSection, SHEET.totalLabel, SHEET.priceHint, SHEET.priceCaption,
-      SHEET.daysLabel, SHEET.daysHint, SHEET.materialsLabel, SHEET.labour, SHEET.materialsCost, SHEET.equipment, SHEET.other,
-      SHEET.lumpSum, SHEET.staged, SHEET.wholeLabel, SHEET.wholeHint, SHEET.wholeCaption, SHEET.stageTitleHint,
-      SHEET.stageAmountHint, SHEET.stageDaysHint, SHEET.stageNoteHint, SHEET.addStage, SHEET.stagedTotalEmpty,
-      SHEET.stagedTotalCaption, SHEET.stagedDaysEmpty, SHEET.stagedDaysCaption, SHEET.messageHint, SHEET.riyal, SHEET.day,
-      SHEET.send, SHEET.sent,
-    ];
-    for (const w of words) expect(form, w).toContain(`'${w}'`);
-    expect(form).toContain("isEditing ? 'تعديل عرضك' : 'تقديم عرض سعر'");
-    expect(form).toContain("Text('المرحلة ${i + 1}'");
-    expect(form).toContain("if (total > 0) 'المجموع ${formatRiyals(total)}',");
-    expect(form).toContain("if (days > 0) '$days يوم',");
-    expect(form).toContain("].join(' · '),");
+    const { lockMine, lockTheirs, told, ...own } = SHEET;
+    for (const [k, w] of Object.entries(own)) expect(form, k).toContain(`'${w}'`);
+    const sheet = dart("ui/widgets/applications_section.dart");
+    for (const w of [lockMine, lockTheirs, told]) expect(sheet).toContain(`'${w}'`);
+    expect(form).toContain(`const List<String> kQuickLineNames = <String>[${QUICK_LINE_NAMES.map((n) => `'${n}'`).join(", ")}];`);
+    expect(form).toContain(`const List<String> kFirstLineNames = <String>[${FIRST_LINE_NAMES.map((n) => `'${n}'`).join(", ")}];`);
     expect(form).toContain("const Duration kQuoteSentHold = Duration(milliseconds: 1300);");
     expect(QUOTE_SENT_HOLD_MS).toBe(1300);
-    // The caps the fields take.
-    expect(form).toMatch(/maxLines: 4,\s+maxLength: 500,/);
-    expect(form).toContain("maxLength: ProposedStage.maxTitleLength,");
-    expect(form).toContain("maxLength: ProposedStage.maxNoteLength,");
+    expect(form).toContain("const Duration kQuoteDraftSaveAfter = Duration(milliseconds: 600);");
+    expect(QUOTE_DRAFT_SAVE_AFTER_MS).toBe(600);
+    // The lines built round a number or a day, each the Dart's interpolation.
+    for (const pin of [
+      "_caption('مجموع البنود ${formatRiyals(v.linesTotal)}')", "'ميزانية العميل: $budget'", "'موعد البدء الذي طلبه العميل: $asked'",
+      "'المدة: ${quoteDaysLabel(quotePeriodDays(v.startsOn, v.endsOn))}'", "_caption('كانت المدة في عرضك ${quoteDaysLabel(widget.wasDays)}')",
+      "_caption('بدأت المدة في ${quoteDayLabel(v.startsOn, today: today)}')",
+      "'مجموع المراحل ${formatAmount(sum)} من ${formatAmount(v.price)} · المتبقي ${formatRiyals(left)}'",
+      "_caption('من ${quoteDayLabel(from, today: today)} إلى ${quoteDayLabel(s.endsOn, today: today)}')",
+      "_caption('كانت ${quoteDaysLabel(s.durationDays)} · اختر تاريخ الانتهاء')",
+    ]) expect(form).toContain(pin);
+    expect(sheetLine.linesSum(910000)).toBe("مجموع البنود 910,000 ريال");
+    expect(sheetLine.budget("من 20,000 إلى 40,000 ريال")).toBe("ميزانية العميل: من 20,000 إلى 40,000 ريال");
+    expect(sheetLine.periodDays(31)).toBe("المدة: 31 يومًا");
+    expect(sheetLine.wasDays(2)).toBe("كانت المدة في عرضك يومان");
+    expect(sheetLine.stagesSum(30000, 50000)).toBe("مجموع المراحل 30,000 من 50,000 · المتبقي 20,000 ريال");
+    expect(sheetLine.stagesSum(60000, 50000)).toBe("مجموع المراحل 60,000 من 50,000 · المتبقي -10,000 ريال");
+    expect(sheetLine.stageWas(7)).toBe("كانت 7 أيام · اختر تاريخ الانتهاء");
   });
 
-  it("the send's sentences, in _openApplySheet", () => {
-    const sheet = dart("ui/widgets/applications_section.dart");
-    for (const w of Object.values(SHEET_PROBLEM)) expect(sheet, w).toContain(`'${w}'`);
-    expect(sheet).toContain("if (text.length < 10) {");
-    expect(sheet).toContain("const SnackBar(content: Text('تم إرسال عرضك للعميل'))");
-    expect(SHEET.told).toBe("تم إرسال عرضك للعميل");
-  });
-
-  it("the materials answers in the enum's order and its `label` words", () => {
-    const model = dart("data/models/service_application_model.dart");
-    expect(model).toMatch(/enum QuoteMaterials \{\s+unspecified,\s+included,\s+excluded;/);
-    expect(MATERIALS_CHOICES).toEqual(["unspecified", "included", "excluded"]);
-    const label = model.slice(model.indexOf("enum QuoteMaterials"), model.indexOf("String get shortLabel"));
-    for (const m of MATERIALS_CHOICES) expect(label).toContain(`return '${MATERIALS_CHOICE_LABEL[m]}';`);
-    expect(dart("ui/widgets/quotes/quote_form.dart")).toContain("options: QuoteMaterials.values,");
+  it("nothing of «شروط السعر», tax, validity, materials or the four fixed cost fields is asked any more", () => {
+    const form = dart("ui/widgets/quotes/quote_form.dart");
+    // Named only in the header's «Gone:», never as words the sheet says.
+    for (const gone of ["'شروط السعر'", "'طريقة العرض'", "'السعر ساري لمدة'", "'الضريبة'", "QuoteMaterials.values", "costLabour"]) expect(form).not.toContain(gone);
+    const words = JSON.stringify(SHEET);
+    for (const gone of ["شروط السعر", "طريقة العرض", "الضريبة", "شامل المواد", "مصنعية فقط"]) expect(words).not.toContain(gone);
   });
 
   it("the bar's standing (myQuoteStatus) and its doors, word for word", () => {
@@ -96,14 +105,6 @@ describe("the words are the app's (quote_form.dart, applications_section.dart)",
     expect(mine).toContain(`label: Text(applied ? '${BAR.edit}' : '${BAR.apply}',`);
   });
 
-  it("nothing about tax or validity is asked: the Dart sheet carries neither", () => {
-    const form = dart("ui/widgets/quotes/quote_form.dart");
-    for (const gone of ["الضريبة", "سريان", "ساري", "validity", "onVatChanged"]) expect(form, gone).not.toContain(gone);
-    for (const w of Object.values(SHEET)) expect(w).not.toMatch(/ضريبة|سريان|ساري|صالح/);
-    const sheet = dart("ui/widgets/applications_section.dart");
-    expect(sheet).toContain("_vat = _mine?.vat ?? QuoteVat.unspecified;");
-    expect(sheet).not.toContain("validDays:");
-  });
 });
 
 describe("the standing on the bar", () => {
@@ -132,120 +133,168 @@ describe("the standing on the bar", () => {
   });
 });
 
-describe("the sheet opens on what was sent, or on the standing answers", () => {
-  it("an edit: every term as filed, numbers rounded, nothing from the defaults", () => {
-    const f = fieldsFor(quote({ price: 15000.4, costLabour: 9000, costMaterials: 6000, proposedStages: [{ id: "p1", title: "الهدم", amount: 5000, durationDays: 3 }] }), { message: "رسالتي الافتراضية للعملاء", materials: "excluded" });
-    expect(f).toMatchObject({ message: "نستطيع البدء خلال أسبوع", price: "15000", duration: "10", materials: "included", labour: "9000", materialsCost: "6000", equipment: "", other: "" });
-    expect(f.stages).toEqual([{ id: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "" }]);
+describe("the checks before sending, in the app's order (quoteSheetProblem)", () => {
+  it("each refusal in its sentence, word for word, the first that applies", () => {
+    const P = (v: Partial<QuoteSheetValues>, changed = true) => quoteSheetProblem(values(v), TODAY, changed);
+    const period = { startsOn: "2026-12-01", endsOn: "2026-12-31" };
+    const cases: [Partial<QuoteSheetValues>, string | null][] = [
+      [{ message: " قصير " }, "اكتب رسالة أوضح للعميل"],
+      [{ lines: [{ label: " ", amount: 5 }] }, "اكتب اسمًا لكل بند"],
+      [{ lines: [{ label: "المواد", amount: 100000001 }] }, "اكتب مبلغ كل بند بالأرقام"],
+      [{ mode: "parts", lines: [{ label: "المصنعية", amount: 0 }] }, "أضف بندًا واحدًا على الأقل بسعره"],
+      [{ lines: [{ label: "المصنعية", amount: 5000 }] }, "اكتب السعر الإجمالي، أو اختر سعر بالبنود"],
+      [{ total: 100000001 }, "اكتب سعرًا صحيحًا بالأرقام"],
+      [{ mode: "parts", lines: [{ label: "أ", amount: 60000000 }, { label: "ب", amount: 60000000 }] }, "مجموع البنود أكبر من الحد المسموح"],
+      [{ startsOn: "2026-12-01" }, "اختر تاريخ البدء وتاريخ الانتهاء معًا"],
+      [{ startsOn: "2026-11-22", endsOn: "2026-12-01" }, "تاريخ البدء مضى، اختر تاريخًا جديدًا"],
+      [{ startsOn: "2027-11-24", endsOn: "2027-12-01" }, "تاريخ البدء بعيد، اختر تاريخًا خلال سنة"],
+      [{ startsOn: "2026-12-05", endsOn: "2026-12-01" }, "تاريخ الانتهاء قبل تاريخ البدء"],
+      [{ startsOn: "2026-12-01", endsOn: "2036-12-01" }, "المدة أطول من الحد المسموح"],
+      [{ stages: [st("p1", 5000, "2026-12-10")], ...period }, "حدد السعر والمدة لتبقى المراحل، أو احذفها"],
+      [{ total: 5000, stages: [st("p1", 5000, "2026-12-10")] }, "حدد السعر والمدة لتبقى المراحل، أو احذفها"],
+      [{ total: 5000, ...period, stages: [st("p1", 5000, "2026-12-10", " ")] }, "اكتب اسمًا لكل مرحلة"],
+      [{ total: 5000, ...period, stages: [st("p1", 0, "2026-12-10")] }, "اكتب سعرًا لكل مرحلة"],
+      [{ total: 5000, ...period, stages: [st("p1", 5000, "")] }, "اختر تاريخ انتهاء كل مرحلة"],
+      [{ total: 5000, ...period, stages: [st("p1", 5000, "2027-01-02", " الهدم ")] }, "تاريخ انتهاء «الهدم» خارج مدة التنفيذ"],
+      [{ total: 5000, ...period, stages: [st("p1", 2500, "2026-12-10"), st("p2", 2500, "2026-12-10")] }, "لكل مرحلة تاريخ انتهاء مختلف"],
+      [{ total: 5000, ...period, stages: [st("p1", 2000, "2026-12-10")] }, "مجموع المراحل 2,000 ريال والسعر الإجمالي 5,000 ريال: يجب أن يتساويا"],
+      [{ total: 5000, ...period, stages: [st("p1", 2000, "2026-12-10"), st("p2", 3000, "2026-12-31")] }, null],
+      // An empty price is «after a site visit», and an empty period too.
+      [{}, null],
+      [{ mode: "parts", lines: [{ label: "المصنعية", amount: 9000 }, { label: "المواد", amount: 0 }] }, null],
+    ];
+    for (const [v, want] of cases) expect(P(v), JSON.stringify(v)).toBe(want);
+    // A start that has passed is refused only when this save set or moved the period (§14.9).
+    expect(P({ startsOn: "2026-11-01", endsOn: "2026-12-01" }, false)).toBeNull();
+    // The server's words for the same terms are the same sentences (api_messages.dart, 0501).
+    const messages = dart("data/api/api_messages.dart");
+    for (const w of ["اكتب اسمًا لكل بند", "أضف بندًا واحدًا على الأقل بسعره", "اختر تاريخ البدء وتاريخ الانتهاء معًا", "حدد السعر والمدة لتبقى المراحل، أو احذفها"]) {
+      expect(messages).toContain(`'${w}'`);
+    }
+    const form = dart("ui/widgets/quotes/quote_form.dart");
+    const rule = form.slice(form.indexOf("String? quoteSheetProblem("), form.indexOf("List<ProposedStage> stagesByEnd("));
+    const order = [...rule.matchAll(/return '([^'$]+)/g)].map((m) => m[1]);
+    expect(order.slice(0, 5)).toEqual(["اكتب رسالة أوضح للعميل", "اكتب اسمًا لكل بند", "اكتب مبلغ كل بند بالأرقام", "أضف بندًا واحدًا على الأقل بسعره", "اكتب السعر الإجمالي، أو اختر سعر بالبنود"]);
+    expect(order.slice(5)).toEqual(["اختر تاريخ البدء وتاريخ الانتهاء معًا", "تاريخ البدء مضى، اختر تاريخًا جديدًا", "تاريخ البدء بعيد، اختر تاريخًا خلال سنة", "تاريخ الانتهاء قبل تاريخ البدء", "المدة أطول من الحد المسموح", "حدد السعر والمدة لتبقى المراحل، أو احذفها", "اكتب اسمًا لكل مرحلة", "اكتب سعرًا لكل مرحلة", "اختر تاريخ انتهاء كل مرحلة", "تاريخ انتهاء «", "لكل مرحلة تاريخ انتهاء مختلف", "مجموع المراحل "]);
   });
-  it("a new one: the defaults' message and materials, the rest empty", () => {
-    expect(fieldsFor(null, { message: "رسالتي الافتراضية للعملاء", materials: "excluded" })).toEqual(blank({ message: "رسالتي الافتراضية للعملاء", materials: "excluded" }));
-    // An unpriced edit opens with no price (an empty price is «after a site visit», never 0).
-    expect(fieldsFor(quote({ price: 0, durationDays: 0 }), { message: "", materials: "unspecified" })).toMatchObject({ price: "", duration: "" });
+
+  it("the milestones in end-date order, an undated one last, ties as they were", () => {
+    const list = [st("a", 1, ""), st("b", 1, "2026-12-20"), st("c", 1, "2026-12-05"), st("d", 1, "2026-12-20"), st("e", 1, "")];
+    expect(stagesByEnd(list).map((s) => s.id)).toEqual(["c", "b", "d", "a", "e"]);
   });
 });
 
-describe("the total is filled for the contractor (969f2cee, 08bc3eff)", () => {
-  it("a cost line typed fills the total with the lines' sum; lines cleared leave a hand-typed price alone", () => {
-    let f = typeLine(blank({ price: "999" }), "labour", "600000");
-    expect(f.price).toBe("600000");
-    f = typeLine(f, "materialsCost", "٣١٠٠٠٠");
-    expect([f.materialsCost, f.price]).toEqual(["310000", "910000"]);
-    f = { ...f, price: "950000" };
-    expect(typeLine(f, "other", "")).toMatchObject({ price: "910000" });
-    const cleared = typeLine(typeLine(blank({ labour: "5", price: "5" }), "labour", ""), "labour", "");
-    expect(cleared.price).toBe("5");
-    expect(linesTotal(blank({ labour: "1", materialsCost: "2", equipment: "3", other: "4" }))).toBe(10);
+describe("the sheet's moves", () => {
+  it("amounts take Arabic digits and grouping; the mode switch keeps a typed total and takes the lines' sum into an empty one", () => {
+    expect(quoteAmountOf("١٥٠,٠٠٠")).toBe(150000);
+    expect(quoteAmountOf("")).toBe(0);
+    let s = sheetOf(values({ lines: [{ label: "المصنعية", amount: 9000 }, { label: "المواد", amount: 6000 }] }));
+    s = pickMode(s, "parts");
+    expect(valuesOf(s).mode).toBe("parts");
+    s = pickMode(s, "total");
+    expect(s.total).toBe("15,000");
+    s = pickMode(pickMode({ ...s, total: "20,000" }, "parts"), "total");
+    expect(s.total).toBe("20,000");
   });
-  it("a staged bid's total is its milestones', so the lines leave it alone", () => {
-    const f = typeLine(setStages(blank(), [st("p1", 5000, 3)]), "labour", "7000");
-    expect([f.labour, f.price]).toEqual(["7000", "5000"]);
+
+  it("lines up to twenty, the quick names not yet on a row", () => {
+    let s = sheetOf(initialValues(null, ""));
+    expect(s.lines.map((l) => l.label)).toEqual(["المصنعية", "المواد"]);
+    expect(quickNamesLeft(s)).toEqual(["المعدات", "النقل", "التصاريح"]);
+    s = addLine(s, "النقل");
+    expect(quickNamesLeft(s)).toEqual(["المعدات", "التصاريح"]);
+    for (let i = 0; i < 30; i++) s = addLine(s);
+    expect(s.lines).toHaveLength(20);
+    expect(new Set(s.lines.map((l) => l.key)).size).toBe(20);
   });
-  it("every change to the milestones syncs the total and «مدة التنفيذ» to their sums: added, edited, removed", () => {
-    let f = setStages(blank(), [st("p1", 5000, 3)]);
-    expect([f.price, f.duration]).toEqual(["5000", "3"]);
-    f = addStage(f);
-    expect(f.stages.map((s) => s.id)).toEqual(["p1", "p2"]);
-    expect([f.price, f.duration]).toEqual(["5000", "3"]);
-    f = editStage(f, 1, { amount: "12000", durationDays: "١٠" });
-    expect([f.price, f.duration, stagesTotal(f.stages), stagesDays(f.stages)]).toEqual(["17000", "13", 17000, 13]);
-    f = editStage(f, 0, { title: "الهدم", note: "مع الترحيل" });
-    expect(f.stages[0]).toMatchObject({ title: "الهدم", note: "مع الترحيل", amount: 5000 });
-    f = removeStage(f, 0);
-    expect([f.price, f.duration, f.stages.map((s) => s.id)]).toEqual(["12000", "10", ["p2"]]);
-    // The last one stays (the toggle is how a staged bid becomes a lump sum); milestones whose sums are 0 clear both.
-    expect(removeStage(f, 0)).toBe(f);
-    expect(editStage(f, 0, { amount: "", durationDays: "" })).toMatchObject({ price: "", duration: "" });
-    // A new id is minted past the largest in use, never from the count.
-    const three = addStage(addStage(setStages(blank(), [st("p1", 1, 1)])));
-    expect(addStage(removeStage(three, 1)).stages.map((s) => s.id)).toEqual(["p1", "p3", "p4"]);
+
+  it("the day windows: a start from today to a year on; an end within 3650 days of it; a milestone inside the period", () => {
+    let s = sheetOf(values());
+    expect(startWindow(s, TODAY)).toEqual({ initial: TODAY, first: TODAY, last: "2027-11-23" });
+    s = pickStart(s, "2026-12-01");
+    expect(endWindow(s, TODAY)).toEqual({ initial: "2026-12-01", first: "2026-12-01", last: "2036-11-27" });
+    s = { ...s, endsOn: "2026-12-31" };
+    // A start moved after the end clears the end.
+    expect(pickStart(s, "2027-01-05").endsOn).toBe("");
+    expect(pickStart(s, "2026-12-10").endsOn).toBe("2026-12-31");
   });
-  it("«عرض على مراحل» carries the typed price and days into the first milestone; back keeps the sums; the picked answer does nothing", () => {
-    const lump = blank({ price: "40000", duration: "20" });
-    const staged = pickStaged(lump, true);
-    expect(staged.stages).toEqual([{ id: "p1", title: "", amount: 40000, durationDays: 20, note: "" }]);
-    expect(pickStaged(staged, true)).toBe(staged);
-    const typed = editStage(addStage(staged), 1, { amount: "5000", durationDays: "4" });
-    const back = pickStaged(typed, false);
-    expect(back).toMatchObject({ stages: [], price: "45000", duration: "24" });
-    expect(pickStaged(lump, false)).toBe(lump);
-    // A typed price past the cap is not carried (the milestone would be refused); none typed, an empty first one.
-    expect(pickStaged(blank({ price: "999999999", duration: "4000" }), true).stages[0]).toMatchObject({ amount: 0, durationDays: 0 });
+
+  it("«أضف مرحلة» waits for a price and a period, stops at twelve; a picked end keeps the list in end-date order", () => {
+    let s = sheetOf(values());
+    expect(canStage(s)).toBe(false);
+    expect(addStage(s)).toBe(s);
+    s = sheetOf(values({ total: 30000, startsOn: "2026-12-01", endsOn: "2026-12-31" }));
+    for (let i = 0; i < 15; i++) s = addStage(s);
+    expect(s.stages).toHaveLength(12);
+    expect(s.stages.map((r) => r.stage.id).slice(0, 3)).toEqual(["p1", "p2", "p3"]);
+    s = { ...s, stages: s.stages.slice(0, 2) };
+    s = pickStageEnd(s, s.stages[1].key, "2026-12-10");
+    expect(s.stages.map((r) => r.stage.id)).toEqual(["p2", "p1"]);
+    expect(stageWindow(s, s.stages[1].key)).toEqual({ initial: "2026-12-11", first: "2026-12-01", last: "2026-12-31" });
   });
-  it("the milestones' line: «المجموع X ريال · N يوم», each half only when there is one; up to twelve", () => {
-    expect(stagesLine([st("p1", 30000, 0), st("p2", 0, 14)])).toBe("المجموع 30,000 ريال · 14 يوم");
-    expect(stagesLine([st("p1", 0, 5)])).toBe("5 يوم");
-    expect(stagesLine([st("p1", 0, 0)])).toBe("");
-    let f = setStages(blank(), [st("p1", 1, 1)]);
-    for (let i = 0; i < 15; i++) f = addStage(f);
-    expect(f.stages).toHaveLength(12);
-  });
-  it("the lines' line under them: the sum, red with the stated price when the two disagree by more than a riyal", () => {
-    expect(breakdownLine(blank({ price: "950" }))).toBeNull();
-    expect(breakdownLine(blank({ labour: "951", price: "950" }))).toEqual({ text: "مجموع البنود 951 ريال", disagrees: false });
-    expect(breakdownLine(blank({ labour: "952", price: "950" }))).toEqual({ text: "مجموع البنود 952 ريال، والمبلغ المعلن 950 ريال", disagrees: true });
-    expect(breakdownLine(blank({ labour: "600000", materialsCost: "310000", price: "950000" }))?.text).toBe("مجموع البنود 910,000 ريال، والمبلغ المعلن 950,000 ريال");
+
+  it("the summary over «إرسال العرض»: the price or «السعر بعد المعاينة», then the period", () => {
+    expect(summaryLine(values(), TODAY)).toBe("السعر بعد المعاينة");
+    expect(summaryLine(values({ total: 150000, startsOn: "2026-12-01", endsOn: "2027-01-31" }), TODAY)).toBe("150,000 ريال · من 1 ديسمبر إلى 31 يناير 2027");
   });
 });
 
-describe("the send's checks, in the app's order", () => {
-  const ok = (f: QuoteFields, mine: Application | null = null) => {
-    const c = checkQuote(f, mine);
-    if (!c.ok) throw new Error(c.problem);
-    return c;
-  };
-  const words = "نستطيع البدء خلال أسبوع";
-  it("each refusal in its sentence, the message first", () => {
-    expect(checkQuote(blank({ message: "  قصيرة   ", price: "x" }), null)).toEqual({ ok: false, problem: "اكتب رسالة أوضح للعميل" });
-    expect(checkQuote(blank({ message: words, stages: [st("p1", 5, 1, " ")] }), null)).toEqual({ ok: false, problem: "اكتب اسمًا لكل مرحلة في عرضك" });
-    expect(checkQuote(blank({ message: words, price: "1000000001" }), null)).toEqual({ ok: false, problem: "اكتب سعرًا صحيحًا بالأرقام" });
-    expect(checkQuote(blank({ message: words, stages: [st("p1", 60000000, 1), st("p2", 60000000, 1)] }), null)).toEqual({ ok: false, problem: "مجموع أسعار المراحل أكبر من الحد المسموح" });
-    expect(checkQuote(blank({ message: words, duration: "3651" }), null)).toEqual({ ok: false, problem: "اكتب مدة صحيحة بالأيام" });
-    expect(checkQuote(blank({ message: words, stages: [st("p1", 1, 2000), st("p2", 1, 2000)] }), null)).toEqual({ ok: false, problem: "مجموع أيام المراحل أكبر من الحد المسموح" });
-    expect(checkQuote(blank({ message: words, other: "100000001" }), null)).toEqual({ ok: false, problem: "اكتب بنود التكلفة بالأرقام" });
+describe("the sheet opens on what was sent, or on the standing message", () => {
+  it("a new offer: the standing message and the two first lines' names; an edit: its terms, an older offer's cost lines as lines", () => {
+    expect(initialValues(null, "رسالتي")).toEqual(values({ message: "رسالتي", lines: [{ label: "المصنعية", amount: 0 }, { label: "المواد", amount: 0 }] }));
+    const old = initialValues(quote({ costLabour: 9000, costMaterials: 6000 }), "x");
+    expect(old).toMatchObject({ total: 15000, mode: "total", lines: [{ label: "المصنعية", amount: 9000 }, { label: "المواد", amount: 6000 }] });
+    const mine = quote({ priceMode: "parts", priceLines: [{ label: "النقل", amount: 15000 }], startsOn: "2026-12-01", endsOn: "2026-12-10", warranty: "سنة" });
+    expect(initialValues(mine, "x")).toMatchObject({ mode: "parts", lines: [{ label: "النقل", amount: 15000 }], startsOn: "2026-12-01", endsOn: "2026-12-10", warranty: "سنة" });
   });
-  it("an empty price is «after a site visit»: filed as 0, never refused", () => {
-    expect(ok(blank({ message: words })).draft).toMatchObject({ price: 0, durationDays: 0 });
+
+  it("while a price round waits, the lock line says whose answer it waits for", () => {
+    expect(lockLineOf(quote(), "contractor")).toBeNull();
+    expect(lockLineOf(quote({ negotiation: "countered" }), "contractor")).toBe("ردّ على السعر المقترح أولًا من «مسار عرضك»");
+    expect(lockLineOf(quote({ negotiation: "countered" }), "customer")).toBe("بانتظار رد العميل على سعرك");
   });
-  it("a staged bid files its milestones' sums, never the fields — an edit opened on an older price cannot send two totals", () => {
-    const c = ok(blank({ message: words, price: "1", duration: "1", stages: [st("p1", 5000, 3, "الهدم"), st("p2", 10000, 7, "التمديدات")] }));
-    expect(c.draft).toMatchObject({ price: 15000, durationDays: 10 });
-    expect(c.draft.proposedStages.map((s) => s.id)).toEqual(["p1", "p2"]);
+
+  it("what is filed: the message trimmed, the period's days or an older offer's own, the priced lines alone", () => {
+    const v = values({ message: "  نستطيع البدء خلال أسبوع  ", mode: "parts", lines: [{ label: " المصنعية ", amount: 9000 }, { label: "المواد", amount: 0 }], startsOn: "2026-12-01", endsOn: "2026-12-10" });
+    expect(quoteDraftOf(v, null)).toEqual({
+      message: "نستطيع البدء خلال أسبوع", price: 9000, priceMode: "parts", priceLines: [{ label: "المصنعية", amount: 9000 }],
+      startsOn: "2026-12-01", endsOn: "2026-12-10", durationDays: 10, warranty: "", proposedStages: [],
+    });
+    expect(quoteDraftOf(values(), quote({ durationDays: 21 })).durationDays).toBe(21);
   });
-  it("no validity window and no tax: validDays 0 whatever the offer carried; vat the stored answer on an edit, «unspecified» on a new one", () => {
-    const edit = ok(blank({ message: words, price: "12500" }), quote({ validDays: 14, vat: "excluded" }));
-    expect(edit.draft).toMatchObject({ validDays: 0, vat: "excluded" });
-    const fresh = ok(blank({ message: words, price: "12500" }));
-    expect(fresh.draft).toMatchObject({ validDays: 0, vat: "unspecified" });
-    expect(Object.keys(fresh.draft).sort()).toEqual(["costEquipment", "costLabour", "costMaterials", "costOther", "durationDays", "materials", "message", "price", "proposedStages", "validDays", "vat"]);
+});
+
+describe("the draft kept in this browser (quote_draft.dart)", () => {
+  const box = new Map<string, string>();
+  beforeEach(() => {
+    box.clear();
+    vi.stubGlobal("window", { localStorage: {
+      get length() { return box.size; }, key: (i: number) => [...box.keys()][i] ?? null, getItem: (k: string) => box.get(k) ?? null,
+      setItem: (k: string, v: string) => void box.set(k, v), removeItem: (k: string) => void box.delete(k),
+    } });
   });
-  it("the terms as the cubit files them: the message trimmed, the lines and the materials as typed", () => {
-    const c = ok(blank({ message: `  ${words}  `, price: "950000", duration: "30", materials: "excluded", labour: "600000", materialsCost: "310000" }));
-    expect(c.draft).toMatchObject({ message: words, price: 950000, durationDays: 30, materials: "excluded", costLabour: 600000, costMaterials: 310000, costEquipment: 0, costOther: 0 });
-    // Lines that disagree with the price are asked about, not refused.
-    expect([c.asks, c.parts, c.price]).toEqual([true, 910000, 950000]);
-    expect(ok(blank({ message: words, price: "950000", labour: "949999" })).asks).toBe(false);
-    expect(ok(blank({ message: words, labour: "910000" })).asks).toBe(false);
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("read back whole, keyed by the account and the project, for seven days, and only over the offer it began on", () => {
+    const v = values({ total: 5000, lines: [{ label: "المصنعية", amount: 0 }], stages: [st("p1", 0, "", "")] });
+    expect(valuesFromJson(JSON.parse(JSON.stringify(valuesJson(v))))).toEqual(v);
+    expect(valuesFromJson({ ...valuesJson(v), mode: "x" })).toBeNull();
+    const now = Date.parse("2026-11-23T10:00:00Z");
+    writeQuoteDraft("acc", "p1", "", v, now);
+    expect([...box.keys()]).toEqual(["quoteDraft|acc|p1"]);
+    expect(readQuoteDraft("acc", "p1", "", now + 1000)).toEqual(v);
+    expect(readQuoteDraft("other", "p1", "", now)).toBeNull();
+    // Another base (the offer moved since): dropped.
+    expect(readQuoteDraft("acc", "p1", quoteDraftBase(quote()), now)).toBeNull();
+    expect(box.size).toBe(0);
+    writeQuoteDraft("acc", "p1", "", v, now);
+    expect(readQuoteDraft("acc", "p1", "", now + 7 * 24 * 3600 * 1000 + 1)).toBeNull();
+    // Nobody to key it by: neither kept nor read.
+    writeQuoteDraft("", "p1", "", v, now);
+    expect(box.size).toBe(0);
+    const keep = dart("ui/widgets/quotes/quote_draft.dart");
+    expect(keep).toContain("const String kQuoteDraftPrefix = 'quoteDraft|';");
+    expect(keep).toContain("const Duration kQuoteDraftKeptFor = Duration(days: 7);");
   });
 });
 
@@ -264,27 +313,28 @@ describe("the body D13 is sent: the app's quoteDraftToApi, through the build's e
   const PROJECT = { customerPhone: "", id: P, customerName: "", projectSummary: "", projectLocation: "" };
   const refusal = (status: number, code: string, reason?: string) => ({ status, body: { error: { code, ...(reason ? { reason } : {}) } } });
 
-  it("an edit of a quote filed with fourteen days and VAT excluded: validDays 0, vat kept, vatRate 0, the keys the route declares", async () => {
+  it("an edit of an older quote (fourteen days, VAT excluded): no tax, validity or cost lines sent, its days kept, the keys the route declares", async () => {
     const { apiQuoteEngine } = await import("@/components/offers/apiQuoteEngine");
-    const c = checkQuote(blank({ message: "نستطيع البدء خلال أسبوع", price: "12500", stages: [] }), quote({ validDays: 14, vat: "excluded", vatRate: 15 }));
-    if (!c.ok) throw new Error(c.problem);
+    const mine = quote({ validDays: 14, vat: "excluded", vatRate: 15 });
+    const draft = quoteDraftOf({ ...initialValues(mine, ""), total: 12500 }, mine);
+    expect(quoteSheetProblem({ ...initialValues(mine, ""), total: 12500 }, TODAY, false)).toBeNull();
     api.answers.push({ status: 200, body: { id: "q1", isNew: false, status: "pending" } }, refusal(500, "internal"));
-    expect(await apiQuoteEngine.file(PROJECT, "", c.draft, null)).toMatchObject({ ok: true, isNew: false });
+    expect(await apiQuoteEngine.file(PROJECT, "", draft, null)).toMatchObject({ ok: true, isNew: false });
     const body = api.sent[0].body as Record<string, unknown>;
     expect(api.sent[0]).toMatchObject({ method: "PUT", url: `/api/v1/requests/${P}/applications/me` });
-    expect(body).toMatchObject({ validDays: 0, vat: "excluded", vatRate: 0, price: 12500 });
+    expect(body).toMatchObject({ price: 12500, priceMode: "total", startsOn: null, endsOn: null, durationDays: 10, priceLines: [] });
+    for (const gone of ["validDays", "vat", "vatRate", "materials", "costLabour"]) expect(body).not.toHaveProperty(gone);
     const route = repo("backend/api/src/request-routes.ts");
     const d13 = route.slice(route.indexOf("// D13 — file it"), route.indexOf("// D14 — take it back"));
     const declared = [...d13.slice(d13.indexOf("body: {"), d13.indexOf("response: {")).matchAll(/^ {10}(\w+): /gm)].map((m) => m[1]);
-    expect(Object.keys(body).sort()).toEqual([...declared].sort());
+    expect(Object.keys(body).every((k) => declared.includes(k))).toBe(true);
   });
 
   it("re-filing an agreed quote at another price, and milestones that do not add up: refused in the app's sentences", async () => {
     const { apiQuoteEngine } = await import("@/components/offers/apiQuoteEngine");
-    const c = checkQuote(blank({ message: "نستطيع البدء خلال أسبوع", price: "12500" }), null);
-    if (!c.ok) throw new Error(c.problem);
+    const c = { draft: quoteDraftOf(values({ total: 12500 }), null) };
     const messages = dart("data/api/api_messages.dart");
-    for (const [reason, words] of [["already_agreed", "تم الاتفاق على السعر، ولا يمكن تغييره"], ["stages_mismatch", "مبالغ المراحل لا تساوي السعر، عدّلها أولًا"]] as const) {
+    for (const [reason, words] of [["already_agreed", "تم الاتفاق على السعر، ولا يمكن تغييره"], ["stages_mismatch", "مبالغ المراحل لا تساوي السعر، عدّلها أولًا"], ["round_open", "بانتظار الرد على السعر المقترح: لا يمكن تغيير السعر أو المبالغ الآن"]] as const) {
       api.answers.push(refusal(409, "conflict", reason));
       expect(await apiQuoteEngine.file(PROJECT, "", c.draft, null)).toEqual({ ok: false, message: words });
       expect(messages).toContain(`'${reason}': '${words}',`);

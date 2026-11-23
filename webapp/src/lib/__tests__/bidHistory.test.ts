@@ -27,14 +27,14 @@ beforeEach(() => rememberOffers([], true));
 describe("the app's words and rules", () => {
   it("the hint's lines, the two-offer minimum, the price and the acceptance it weighs, and its feed", () => {
     const form = dart("ui/widgets/quotes/quote_form.dart");
-    expect(form).toContain("'عروضك السابقة: من ${formatAmount(h.lowest)} '\n                  'إلى ${formatRiyals(h.highest)}',");
+    // The new sheet (945127ae0): each line one string, the hint under the price's choice and over «السعر الإجمالي».
+    expect(form).toContain("'عروضك السابقة: من ${formatAmount(h.lowest)} إلى ${formatRiyals(h.highest)}',");
     expect(form).toContain("? 'المقبولة منها: ${formatRiyals(h.wonLowest)}'");
-    expect(form).toContain(": 'المقبولة منها: من ${formatAmount(h.wonLowest)} '\n                            'إلى ${formatRiyals(h.wonHighest)}',");
+    expect(form).toContain(": 'المقبولة منها: من ${formatAmount(h.wonLowest)} إلى ${formatRiyals(h.wonHighest)}',");
     expect(form).toContain("if (h.hasWon) ...<Widget>[");
-    // Under «السعر الإجمالي», before the staged total or the price box.
-    const at = ["_label('السعر الإجمالي'),", "if (history != null && history!.isUseful) ...<Widget>[", "_stagedTotal()"]
+    const at = ["if (widget.history != null && widget.history!.isUseful) ...<Widget>[", "_historyHint(),", "_totalLabel(),", "_lockedTotal(v.linesTotal)"]
       .map((w) => form.indexOf(w));
-    expect(at.every((i) => i > 0) && at[0] < at[1] && at[1] < at[2]).toBe(true);
+    expect(at.every((i) => i > 0) && at[0] < at[1] && at[1] < at[2] && at[2] < at[3]).toBe(true);
     const model = dart("data/models/my_offer.dart");
     expect(model).toContain("bool get isUseful => pricedCount >= 2;");
     expect(model).toContain("if (!application.hasPrice) continue;");
@@ -103,27 +103,32 @@ describe("the tab's store", () => {
 });
 
 describe("the quote sheet", () => {
-  async function sheet(stages = false): Promise<string> {
+  async function sheet(parts = false): Promise<string> {
     const { QuoteSheetBody } = await import("@/components/quote/QuoteSheet");
-    const { fieldsFor, setStages } = await import("@/components/quote/quoteSheetModel");
-    const base = fieldsFor(null, { message: "", materials: "unspecified" });
-    const initial = stages ? setStages(base, [{ id: "p1", title: "الهدم", amount: 30000, durationDays: 14, note: "" }]) : base;
+    const { initialValues } = await import("@/components/quote/quoteSheetModel");
+    const base = initialValues(null, "");
+    const initial = parts ? { ...base, mode: "parts" as const, lines: [{ label: "المصنعية", amount: 30000 }] } : base;
     return renderToStaticMarkup(h(QuoteSheetBody, {
-      editing: false, mine: null, initial, send: async () => ({ ok: true as const }), onSent: () => {}, onClose: () => {},
+      editing: false, mine: null, initial, context: { today: "2026-11-23", lockLine: null, wasDays: 0 },
+      send: async () => ({ ok: true as const }), onSent: () => {}, onClose: () => {},
     }));
   }
 
-  it("draws the hint under «السعر الإجمالي», before the price box, with two priced offers or more", async () => {
+  // The new sheet (945127ae0): the hint under the price's choice, over «السعر الإجمالي» and its field, as quote_form.dart's
+  // _priceSection draws it (`if (widget.history != null && widget.history!.isUseful) ...[_historyHint(), …], _totalLabel()`).
+  it("draws the hint under «السعر», before «السعر الإجمالي» and its field, with two priced offers or more", async () => {
     rememberOffers([offer("a", 12000, true), offer("b", 30500)], true);
     const html = await sheet();
-    const at = ["السعر الإجمالي", "data-bid-history", "عروضك السابقة: من 12,000 إلى 30,500 ريال", "المقبولة منها: 12,000 ريال", 'id="offer-price"']
+    const at = ["سعر بالبنود", "data-bid-history", "عروضك السابقة: من 12,000 إلى 30,500 ريال", "المقبولة منها: 12,000 ريال", "السعر الإجمالي", 'id="quote-total"']
       .map((w) => html.indexOf(w));
     expect(at.every((i) => i > 0), JSON.stringify(at)).toBe(true);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
-    // Over the staged total too, as the app draws it before either.
-    const staged = await sheet(true);
-    expect(staged.indexOf("عروضك السابقة")).toBeGreaterThan(staged.indexOf("السعر الإجمالي"));
-    expect(staged.indexOf("عروضك السابقة")).toBeLessThan(staged.indexOf("يُحسب تلقائيًا من مجموع أسعار المراحل"));
+    // Over «سعر بالبنود»'s locked sum too.
+    const parts = await sheet(true);
+    expect(parts.indexOf("عروضك السابقة")).toBeGreaterThan(parts.indexOf("سعر بالبنود"));
+    expect(parts.indexOf("عروضك السابقة")).toBeLessThan(parts.indexOf("يُحسب تلقائيًا من مجموع البنود"));
+    const dart = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/widgets/quotes/quote_form.dart"), "utf8");
+    expect(dart.indexOf("_historyHint(),")).toBeLessThan(dart.indexOf("_totalLabel(),"));
   });
 
   it("draws none with fewer than two, nor an accepted line with none accepted", async () => {

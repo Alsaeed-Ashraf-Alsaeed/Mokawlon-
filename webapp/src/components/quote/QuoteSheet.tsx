@@ -370,12 +370,15 @@ export function QuoteSheetBody({
     const now = valuesOf(latest.current);
     onDraft(sameValues(now, initial) ? null : now);
   }
-  // Kept at once when the tab is hidden and when the sheet closes unsent.
+  // Kept at once when the page goes away (a tab closed, a reload: the browser's «the app leaves the screen», where a
+  // waiting timer would be lost; a hidden tab keeps its timer) and when the sheet closes unsent. A sheet that keeps no
+  // draft listens to nothing.
   useEffect(() => {
-    const hidden = () => { if (document.visibilityState === "hidden" && timer.current) keepNow(); };
-    document.addEventListener("visibilitychange", hidden);
+    if (!onDraft) return;
+    const leaving = () => { if (timer.current) keepNow(); };
+    window.addEventListener("pagehide", leaving);
     return () => {
-      document.removeEventListener("visibilitychange", hidden);
+      window.removeEventListener("pagehide", leaving);
       keepNow();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps

@@ -65,10 +65,12 @@ const MINE = (extra: Record<string, unknown> = {}) => ({
   proposedStages: [{ stageKey: "k-hadm", title: "الهدم", amount: 5000, durationDays: 3, note: "مع الترحيل" }],
   ...extra,
 });
+/** The sheet's terms as it sends them (945127ae0): no tax, validity, materials or fixed cost lines. */
 const DRAFT = () => ({
-  message: "نستطيع البدء خلال أسبوع", price: 15000, durationDays: 10, validDays: 14, materials: "included" as const,
-  vat: "excluded" as const, costLabour: 9000, costMaterials: 6000, costEquipment: 0, costOther: 0,
-  proposedStages: [{ id: "p1", title: "  الهدم  ", amount: 5000, durationDays: 3, note: "مع   الترحيل" }, { id: "p1", title: "التمديدات", amount: 10000, durationDays: 7, note: "" }],
+  message: "نستطيع البدء خلال أسبوع", price: 15000, priceMode: "parts" as const,
+  priceLines: [{ label: "المصنعية", amount: 9000 }, { label: "المواد", amount: 6000 }],
+  startsOn: "2026-12-01", endsOn: "2026-12-10", durationDays: 10, warranty: "سنة على السباكة",
+  proposedStages: [{ id: "p1", title: "  الهدم  ", amount: 5000, durationDays: 3, note: "مع   الترحيل", endsOn: "2026-12-03" }, { id: "p1", title: "التمديدات", amount: 10000, durationDays: 7, note: "", endsOn: "2026-12-10" }],
 });
 const PROJECT = { customerPhone: "", id: P, customerName: "", projectSummary: "", projectLocation: "" };
 
@@ -105,17 +107,43 @@ describe("D12's quote as the site's offer (applicationFromMine)", () => {
       .toMatchObject({ visitAt: "2026-10-30T07:00:00.000Z", visitStatus: "proposed", visitProposedByMe: true });
   });
 
-  it("the draft D13 takes is its schema's keys exactly — no standing, no contractor, no visit — each milestone by its key", async () => {
+  it("0501's terms read as the app's quoteJsonFromApi reads them: the mode, the lines, the period (both days or neither), the warranty, each milestone's end", async () => {
+    const { applicationFromMine } = await import("@/lib/api/quotes");
+    const a = applicationFromMine(MINE({
+      priceMode: "parts", priceLines: [{ label: "المصنعية", amount: 9000 }], startsOn: "2026-12-01", endsOn: "2026-12-10", warranty: " سنة ",
+      proposedStages: [{ stageKey: "k-hadm", title: "الهدم", amount: 5000, durationDays: 3, note: "", endsOn: "2026-12-03" }],
+    }));
+    expect(a).toMatchObject({ priceMode: "parts", priceLines: [{ label: "المصنعية", amount: 9000 }], startsOn: "2026-12-01", endsOn: "2026-12-10", warranty: "سنة" });
+    expect(a.proposedStages[0].endsOn).toBe("2026-12-03");
+    // One day alone is no period; an older quote is «سعر إجمالي» with no lines of its own.
+    expect(applicationFromMine(MINE({ startsOn: "2026-12-01", endsOn: null }))).toMatchObject({ startsOn: "", endsOn: "" });
+    expect(applicationFromMine(MINE())).toMatchObject({ priceMode: "total", priceLines: [], startsOn: "", endsOn: "", warranty: "" });
+    expect(repo("mobile-app/lib/data/api/quotes_api.dart")).toContain("'priceMode': q['priceMode'] ?? 'total',");
+  });
+
+  it("the body D13 takes is the app's quoteDraftToApi — the route's keys and no other, each milestone by its key, its end only when dated", async () => {
     const { quoteBody } = await import("@/lib/api/quotes");
-    const body = quoteBody({ ...DRAFT(), proposedStages: [{ id: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "" }] });
+    const body = quoteBody({ ...DRAFT(), proposedStages: [{ id: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "", endsOn: "2026-12-03" }, { id: "p2", title: "التشطيب", amount: 10000, durationDays: 7, note: "" }] });
     // The body is `additionalProperties: false`: a key more is a 400. Its keys read from the route itself.
     const route = repo("backend/api/src/request-routes.ts");
     const d13 = route.slice(route.indexOf("// D13 — file it"), route.indexOf("// D14 — take it back"));
     const declared = [...d13.slice(d13.indexOf("body: {"), d13.indexOf("response: {")).matchAll(/^ {10}(\w+): /gm)].map((m) => m[1]);
-    expect(declared.length).toBe(12);
-    expect(Object.keys(body).sort()).toEqual([...declared].sort());
-    expect(body).toMatchObject({ vatRate: 0, materials: "included", vat: "excluded" });
-    expect(body.proposedStages).toEqual([{ stageKey: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "" }]);
+    expect(declared.length).toBe(17);
+    expect(Object.keys(body).every((k) => declared.includes(k))).toBe(true);
+    // The app's keys, in its order: no days with a period; nothing of tax, validity, materials or the four cost lines.
+    expect(Object.keys(body)).toEqual(["message", "price", "priceMode", "priceLines", "startsOn", "endsOn", "warranty", "proposedStages"]);
+    expect(body).toMatchObject({ priceMode: "parts", priceLines: [{ label: "المصنعية", amount: 9000 }, { label: "المواد", amount: 6000 }], startsOn: "2026-12-01", endsOn: "2026-12-10", warranty: "سنة على السباكة" });
+    expect(body.proposedStages).toEqual([
+      { stageKey: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "", endsOn: "2026-12-03" },
+      { stageKey: "p2", title: "التشطيب", amount: 10000, durationDays: 7, note: "" },
+    ]);
+    // No period: null and null (a stored one cleared), and the days of an older offer sent as its length.
+    const none = quoteBody({ ...DRAFT(), startsOn: "", endsOn: "", durationDays: 14, proposedStages: [] });
+    expect(none).toMatchObject({ startsOn: null, endsOn: null, durationDays: 14 });
+    const dart = repo("mobile-app/lib/data/api/quotes_api.dart");
+    expect(dart).toContain("'startsOn': a.hasPeriod ? a.startsOn : null,");
+    expect(dart).toContain("if (!a.hasPeriod) 'durationDays': a.durationDays,");
+    expect(dart).toContain("if (s.hasEnd) 'endsOn': s.endsOn,");
     expect(repo("backend/api/src/quote-schema.ts")).toMatch(/required: \['stageKey', 'title'\]/);
   });
 });
@@ -151,8 +179,8 @@ describe("the new backend's engine, as the app's API build sends each", () => {
     expect(filed).toMatchObject({ ok: true, isNew: true, quote: { apiId: Q } });
     expect(api.sent.map((r) => `${r.method} ${r.url}`)).toEqual([`PUT /api/v1/requests/${P}/applications/me`, `GET /api/v1/requests/${P}/applications/me`]);
     expect((api.sent[0].body as { proposedStages: unknown[] }).proposedStages).toEqual([
-      { stageKey: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "مع الترحيل" },
-      { stageKey: "p2", title: "التمديدات", amount: 10000, durationDays: 7, note: "" },
+      { stageKey: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "مع الترحيل", endsOn: "2026-12-03" },
+      { stageKey: "p2", title: "التمديدات", amount: 10000, durationDays: 7, note: "", endsOn: "2026-12-10" },
     ]);
     api.answers.push({ status: 200, body: { id: Q, isNew: false, status: "pending" } }, { status: 200, body: MINE() });
     expect(await apiQuoteEngine.file(PROJECT, "", DRAFT(), null)).toMatchObject({ ok: true, isNew: false });
@@ -290,21 +318,6 @@ describe("Firebase's engine is the form's and the round actions' writes, moved",
     fb.fail = new Error("unavailable");
     expect(await firebaseQuoteEngine.withdraw(FB, "+966590008011", offer)).toEqual({ ok: false, message: "تعذر سحب العرض، حاول مرة أخرى" });
     expect(await firebaseQuoteEngine.respond(FB, offer, { kind: "accepted", price: 9000, durationDays: 0, note: "" })).toEqual({ ok: false, message: "تعذر إرسال ردك، حاول مرة أخرى." });
-  });
-});
-
-describe("a staged bid's milestones, checked as the app checks them (stageProblem)", () => {
-  it("a name, an amount and a duration within the quote's own bounds — the app's three sentences, word for word", async () => {
-    const { stageProblem } = await import("@/lib/models/application");
-    const st = (extra: Record<string, unknown>) => ({ id: "p1", title: "الهدم", amount: 5000, durationDays: 3, note: "", ...extra });
-    expect(stageProblem([st({})])).toBeNull();
-    expect(stageProblem([st({}), st({ title: "   " })])).toBe("اكتب اسمًا لكل مرحلة في عرضك");
-    expect(stageProblem([st({ amount: 100000001 })])).toBe("اكتب مبلغًا صحيحًا لكل مرحلة");
-    expect(stageProblem([st({ amount: 100000000 })])).toBeNull();
-    expect(stageProblem([st({ durationDays: 3651 })])).toBe("اكتب مدة صحيحة بالأيام لكل مرحلة");
-    expect(stageProblem([st({ durationDays: 3650 })])).toBeNull();
-    const dart = repo("mobile-app/lib/ui/widgets/quotes/quote_form.dart");
-    for (const words of ["اكتب اسمًا لكل مرحلة في عرضك", "اكتب مبلغًا صحيحًا لكل مرحلة", "اكتب مدة صحيحة بالأيام لكل مرحلة"]) expect(dart).toContain(`'${words}'`);
   });
 });
 
