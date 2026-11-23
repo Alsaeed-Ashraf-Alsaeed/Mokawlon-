@@ -20,6 +20,7 @@ import { REQUEST_PIN_COPY as PIN } from "@/lib/models/requestPin";
 import { OFFERS_BEFORE_EDIT_TITLE, offersBeforeEditLine } from "@/lib/models/offersBeforeEdit";
 import { hiddenFollowUp, validateProjectSpecs } from "@/lib/models/projectBrief";
 import { rejectionReason } from "@/lib/moderation/contentFilter";
+import { REJECTED_EDIT, rejectionText, requestSendLabel, resubmits } from "@/lib/models/requestRejectedEdit";
 import { EASE, FAST, MEDIUM, seconds, staggerDelay } from "@/lib/motion";
 import {
   cutDetails,
@@ -590,6 +591,9 @@ export function RequestForm({
 
       {/* ١ — what kind of work, and what the contract covers */}
       <section>
+        {/* An edit of a project the moderators refused opens on their reason, at the top of the first step and on no later
+            one (the app's `_rejectionReason`): what to change, before the questions that change it. */}
+        {resubmits(existing) && <RejectionReason note={existing?.reviewNote ?? ""} />}
         <StepHeading n={stepNo()} red={redSteps.has(0)}>نوع المشروع</StepHeading>
 
         <StepLabel className="mt-4" label={TYPE_STEP.question} hint={TYPE_STEP.questionHint} />
@@ -885,9 +889,9 @@ export function RequestForm({
       <div className="space-y-3">
         <SendButton
           phase={sendPhase({ sent: isSent, busy, uploading: wait.uploading > 0 })}
-          label={existing ? "حفظ التعديلات" : "أنشر طلبك"}
+          label={requestSendLabel(existing)}
           busyLabel="جارٍ الحفظ…"
-          doneLabel={existing ? SENT_FACE.saved : SENT_FACE.sent}
+          doneLabel={existing && !resubmits(existing) ? SENT_FACE.saved : SENT_FACE.sent}
         />
         <UploadWaitLine said={wait.said} taps={wait.taps}>{UPLOAD_WAIT.request}</UploadWaitLine>
       </div>
@@ -936,6 +940,30 @@ function StepHeading({ n, red = false, children }: { n: string; red?: boolean; c
 /** The line under a generated step's heading: what it asks and why (the app's `_sectionHint`, 572830dd). */
 function SectionHint({ section }: { section: SpecSection }) {
   return <p className="mt-2 text-sm leading-relaxed text-ink-faint">{section.hint}</p>;
+}
+
+/**
+ * The moderator's reason on the edit of a refused project (the app's `_rejectionReason`, key request-rejection-reason): a
+ * red box headed «سبب الرفض» with their note word for word, trimmed — or «رُفض هذا المشروع دون ذكر سبب.» when none is on
+ * record — and what to do next. It comes in with V's `.rise-in` (CSS, so it is drawn before the script arrives). The note
+ * is the moderator's own text: kept on its line breaks, never read as markup.
+ */
+function RejectionReason({ note }: { note: string }) {
+  return (
+    <div
+      data-rejection-reason=""
+      className="rise-in mb-6 rounded-2xl border border-danger/30 bg-danger/5 px-4 py-3.5"
+    >
+      <p className="flex items-center gap-2 text-sm font-bold text-danger">
+        <ProblemIcon />
+        {REJECTED_EDIT.title}
+      </p>
+      <p data-rejection-note="" className="mt-2 whitespace-pre-line break-words text-sm leading-relaxed text-ink">
+        {rejectionText(note)}
+      </p>
+      <p className="mt-2 text-xs leading-relaxed text-ink-muted">{REJECTED_EDIT.next}</p>
+    </div>
+  );
 }
 
 /** A follow-up question (`whenTrue`) comes in under the one it follows as that is answered «نعم»: faded and lifted in

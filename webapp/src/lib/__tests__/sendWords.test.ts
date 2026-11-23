@@ -116,8 +116,8 @@ describe("«انشر مشروعك» (request_form_page.dart)", () => {
     expect(form.match(/toast\(SENT_TOAST\./g)).toHaveLength(1);
   });
 
-  it("the ✓ says «تم الإرسال» for a new project and «تم الحفظ» for an edit", () => {
+  it("the ✓ says «تم الإرسال» for a new project and «تم الحفظ» for an edit — «تم الإرسال» again for a refused project's, which goes back to the moderators", () => {
     expect(SENT_FACE).toEqual({ sent: "تم الإرسال", saved: "تم الحفظ" });
-    expect(form).toContain("doneLabel={existing ? SENT_FACE.saved : SENT_FACE.sent}");
+    expect(form).toContain("doneLabel={existing && !resubmits(existing) ? SENT_FACE.saved : SENT_FACE.sent}");
   });
 });
