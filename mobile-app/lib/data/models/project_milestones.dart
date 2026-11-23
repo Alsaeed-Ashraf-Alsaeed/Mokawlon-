@@ -6,7 +6,10 @@
 // first-hand: design D, «sorted latest first», «edit should be accepted by both sides», «yes both sides should agree»). The page of
 // a project chat's hire as the server answers it, after a read and after every step. Read as sent, every name exactly: a state, a
 // kind or a role this build does not know is no milestone, no ask and no page, never a neighbour (LESSONS, «a parser's fallback is a
-// member of every set»). The ORDER is the server's (latest first: the start day, then the newest made); this file keeps it.
+// member of every set»). THE ORDER is the work's: by the start day, the earliest first, then the first made (the owner, 22 Nov
+// 2026, «9-fix it», of the path walk's «مراحل المشروع» listing «الأسقف والجدران» of January above «الأساسات والقواعد» of November:
+// the timeline read backwards). The server still sends the page latest first (core's threadMilestones), so this file sorts it, and
+// the chat's card of the offer's milestones the same way, whatever order either arrives in.
 //
 // 0503 (the owner, 20 Nov 2026: «these milstoones should be added to the chat», and an offer accepted after its start: «keep it
 // but add a hint beside it shifted to this date because the offer is accepted at this time»): a milestone from the offer whose
@@ -33,6 +36,19 @@ DateTime? milestoneDay(Object? wire) {
   final int y = int.parse(m[1]!), mo = int.parse(m[2]!), d = int.parse(m[3]!);
   final DateTime day = DateTime(y, mo, d);
   return day.year == y && day.month == mo && day.day == d ? day : null;
+}
+
+/// [items] by [startsOn], the earliest first, a tie by [then] (and, past that, as they came): the order the work runs in, for
+/// every list of a hire's milestones. A copy; [items] is left as it is.
+List<T> earliestFirst<T>(Iterable<T> items, DateTime Function(T) startsOn, [int Function(T a, T b)? then]) {
+  final List<(int, T)> indexed = <(int, T)>[for (final (int i, T item) in items.indexed) (i, item)];
+  indexed.sort(((int, T) a, (int, T) b) {
+    final int byDay = startsOn(a.$2).compareTo(startsOn(b.$2));
+    if (byDay != 0) return byDay;
+    final int byThen = then == null ? 0 : then(a.$2, b.$2);
+    return byThen != 0 ? byThen : a.$1.compareTo(b.$1);
+  });
+  return <T>[for (final (int, T) e in indexed) e.$2];
 }
 
 /// [day] as the wire writes it.
@@ -246,7 +262,8 @@ class ProjectMilestones {
   /// The caller may rate the other one now (the server's `can_review`).
   final bool canReview;
 
-  /// Latest first, as the server sends them.
+  /// Earliest first: by the start day, then the first made (the owner, 22 Nov 2026). The server sends them latest first; the
+  /// parse sorts them.
   final List<ProjectMilestone> milestones;
 
   /// The hire's day in Riyadh, `YYYY-MM-DD` (0503): the day a moved date's hint names. '' when none was sent.
@@ -265,8 +282,8 @@ class ProjectMilestones {
   /// there is none.
   ProjectMilestone? get atHand {
     ProjectMilestone? proposed;
-    // Latest first as sent: from the end is the earliest first.
-    for (final ProjectMilestone m in milestones.reversed) {
+    // Earliest first ([milestones]' order).
+    for (final ProjectMilestone m in milestones) {
       if (m.state == MilestoneState.active) return m;
       if (m.state == MilestoneState.proposed) proposed ??= m;
     }
@@ -311,7 +328,16 @@ class ProjectMilestones {
       otherGone: json['otherGone'] == true,
       closing: closing?.kind == ProjectAskKind.close ? closing : null,
       canReview: json['canReview'] == true,
-      milestones: List<ProjectMilestone>.unmodifiable(milestones),
+      // The work's order, whatever order the server sent: the start day, then the first made, then the id — the chat card's
+      // order on the server (core's offerCardSql).
+      milestones: List<ProjectMilestone>.unmodifiable(earliestFirst<ProjectMilestone>(
+        milestones,
+        (ProjectMilestone m) => m.values.startsOn,
+        (ProjectMilestone a, ProjectMilestone b) {
+          final int byMade = a.createdAt.compareTo(b.createdAt);
+          return byMade != 0 ? byMade : a.id.compareTo(b.id);
+        },
+      )),
       hiredOn: _wireDay(json['hiredOn']),
     );
   }
@@ -371,7 +397,7 @@ class OfferMilestones {
   /// The hire's day in Riyadh, `YYYY-MM-DD`; '' when none was sent.
   final String hiredOn;
 
-  /// Earliest first, as the server sends them.
+  /// Earliest first, by the start day: as the server sends them, and sorted so on the parse all the same.
   final List<OfferCardMilestone> milestones;
 
   /// The server's card, or null: none sent. A milestone this build cannot draw is left out, never the card.
@@ -387,7 +413,12 @@ class OfferMilestones {
         if (milestones.length == ProjectMilestones.maxMilestones) break;
       }
     }
-    return OfferMilestones(hiredOn: _wireDay(json['hiredOn']), milestones: List<OfferCardMilestone>.unmodifiable(milestones));
+    return OfferMilestones(
+      hiredOn: _wireDay(json['hiredOn']),
+      // A tie keeps the server's order (its created_at, then its id: core's offerCardSql).
+      milestones: List<OfferCardMilestone>.unmodifiable(
+          earliestFirst<OfferCardMilestone>(milestones, (OfferCardMilestone m) => m.startsOn)),
+    );
   }
 }
 

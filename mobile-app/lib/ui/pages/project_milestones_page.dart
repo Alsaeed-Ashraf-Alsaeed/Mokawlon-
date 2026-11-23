@@ -7,7 +7,9 @@
 // should agree» on a removal). Opened from the project chat's top card. One read (GET /chats/:id/milestones), again when the page
 // is shown again or a push is heard while it is on screen (ReadsAgainWhenShown: every step tells the other side, 0481), and every
 // step answers the page as it now stands, which is drawn as it comes. What waits on whom, and what each side may do, is read from
-// the page: the server decides, and a door that refuses says why in a line.
+// the page: the server decides, and a door that refuses says why in a line. The timeline runs the way the work does, the earliest
+// start first (the owner, 22 Nov 2026, «9-fix it», of the path walk's page read backwards; it was «sorted latest first»): the page's
+// model sorts it (`ProjectMilestones.milestones`).
 import 'dart:async';
 
 import 'package:flutter/material.dart';

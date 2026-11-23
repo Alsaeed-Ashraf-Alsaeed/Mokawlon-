@@ -457,6 +457,22 @@ void main() {
     expect(many.milestones.length, 50, reason: 'no more than the page holds (core\'s MILESTONES_MAX)');
   });
 
+  test('THE OFFER\'S CARD lists the earliest start first whatever order it arrives in (the owner, 22 Nov 2026, «9-fix it»); a tie '
+      'keeps the order sent', () {
+    List<String> ids(List<Object?> rows) => <String>[
+          for (final OfferCardMilestone m in OfferMilestones.tryParse(<String, dynamic>{'hiredOn': '', 'milestones': rows})!.milestones)
+            m.id,
+        ];
+    expect(
+        ids(<Object?>[
+          _offerOne('roof', starts: '2027-01-10', ends: '2027-02-20'),
+          _offerOne('base', starts: '2026-11-20', ends: '2026-12-31'),
+          _offerOne('walls-b', starts: '2026-12-01', ends: '2026-12-31'),
+          _offerOne('walls-a', starts: '2026-12-01', ends: '2026-12-31'),
+        ]),
+        <String>['base', 'walls-b', 'walls-a', 'roof']);
+  });
+
   testWidgets('THE OFFER\'S CARD IN THE ROOM (0503): the hire\'s card, not its sentence: each milestone\'s name, amount and when it '
       'ends, earliest first; beside a date the hire moved, why, and nowhere else; «حُذفت مراحل العرض كلها» once none is left; a tap '
       'opens the milestones page', (WidgetTester tester) async {

@@ -52,7 +52,7 @@ ProjectMilestones _page(List<Map<String, dynamic>> milestones,
       'closing': closing, 'canReview': false, 'milestones': milestones,
     })!;
 
-/// Every milestone a reader can meet, latest first (the server's order).
+/// Every milestone a reader can meet, latest first (the server's order; the page draws them earliest first).
 List<Map<String, dynamic>> _all() => <Map<String, dynamic>>[
       _m('mProposedTheirs', state: 'proposed', title: 'الدهانات', starts: '2027-02-01', ends: '2027-02-10', ask: _ask('aAdd', 'add')),
       _m('mProposedMine', state: 'proposed', title: 'الإنارة', starts: '2027-01-20', ends: '2027-01-25', mine: true,
@@ -167,19 +167,24 @@ List<String> _words(WidgetTester tester) => <String>[
 const List<String> _everyButton = <String>['Accept', 'Reject', 'Withdraw', 'Edit', 'Done', 'Remove'];
 
 void main() {
-  testWidgets('THE TIMELINE: latest first, as the server sent it, a plain dot each, and never a count or a numbered step',
+  testWidgets('THE TIMELINE: the earliest start first (the owner, 22 Nov 2026, «9-fix it»), though the server sent them latest '
+      'first; a plain dot each, and never a count or a numbered step',
       (WidgetTester tester) async {
     final _Store store = _Store(_page(_all()));
     await _pump(tester, store);
     expect(store.calls, <String>['page']);
     expect(find.text('مراحل المشروع'), findsOneWidget);
     expect(find.text('بخصوص المشروع: ترميم مطبخ كامل'), findsOneWidget);
+    // _all() is latest first, every start day its own: drawn, it runs the other way.
+    final List<Map<String, dynamic>> earliest = _all().reversed.toList();
     final List<double> tops = <double>[
-      for (final Map<String, dynamic> m in _all()) tester.getTopLeft(_key('milestone-${m['id']}')).dy,
+      for (final Map<String, dynamic> m in earliest) tester.getTopLeft(_key('milestone-${m['id']}')).dy,
     ];
     for (int i = 1; i < tops.length; i++) {
-      expect(tops[i], greaterThan(tops[i - 1]), reason: 'drawn in the order sent: ${_all()[i]['id']}');
+      expect(tops[i], greaterThan(tops[i - 1]), reason: 'drawn by the start day, earliest first: ${earliest[i]['id']}');
     }
+    expect(tops.first, lessThan(tester.getTopLeft(_key('milestone-mProposedTheirs')).dy),
+        reason: 'November\'s «التكسير والإزالة» above February\'s «الدهانات»');
     expect(find.byType(Stepper), findsNothing);
     for (final String w in _words(tester)) {
       expect(RegExp(r'[0-9٠-٩]+\s*(من|/|of)\s*[0-9٠-٩]+').hasMatch(w), isFalse, reason: 'a count: «$w»');
@@ -305,8 +310,8 @@ void main() {
           ],
         })!;
     expect(<Object?>[page('2026-12-08').hiredOn, page('2026-12-32').hiredOn, page('').hiredOn], <Object?>['2026-12-08', '', '']);
-    expect(<Object?>[for (final ProjectMilestone m in page('2026-12-08').milestones) m.offeredEndsOn],
-        <Object?>[DateTime(2026, 12, 12), null]);
+    expect(<Object?>[for (final ProjectMilestone m in page('2026-12-08').milestones) '${m.id} ${m.offeredEndsOn}'],
+        <Object?>['mStill null', 'mMoved ${DateTime(2026, 12, 12)}'], reason: 'earliest first: «التكسير» on the 1st, then the 10th');
     final _Store store = _Store(page('2026-12-08'));
     await _pump(tester, store);
     expect(_in('milestoneWhen-mMoved', '10 – 20 ديسمبر · 12,000 ريال'), findsOneWidget, reason: 'CONTROL: the milestone is drawn');

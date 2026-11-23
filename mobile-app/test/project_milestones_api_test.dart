@@ -150,14 +150,27 @@ void main() {
       expect(closing.closing!.revision, 5, reason: 'the close carries its own');
     });
 
-    test('THE ORDER is the server\'s (latest first), kept as sent: the page sorts nothing of its own', () {
-      // Out of date order on purpose: a client that sorted would move them.
-      final ProjectMilestones p = ProjectMilestones.tryParse(_page(milestones: <Map<String, dynamic>>[
-        _milestone(_m2, starts: '2026-11-01', ends: '2026-11-05'),
-        _milestone(_m1, starts: '2027-02-01', ends: '2027-02-05'),
-        _milestone(_m3, starts: '2026-12-01', ends: '2026-12-05'),
-      ]))!;
-      expect(p.milestones.map((ProjectMilestone m) => m.id), <String>[_m2, _m1, _m3]);
+    test('THE ORDER is the work\'s (the owner, 22 Nov 2026, «9-fix it»): by the start day, the earliest first, then the first '
+        'made, then the id — whatever order the server sent', () {
+      Map<String, dynamic> made(String id, String starts, String at) =>
+          <String, dynamic>{..._milestone(id, starts: starts, ends: '2027-03-01'), 'createdAt': at};
+      // The server's own order (latest first: the start day, then the newest made, then the id DESC), and a shuffle of it.
+      final List<Map<String, dynamic>> latestFirst = <Map<String, dynamic>>[
+        made(_m1, '2027-01-10', '2026-11-18T09:00:00.000Z'), // «الأسقف والجدران», January
+        made(_m2, '2026-12-01', '2026-11-19T09:00:00.000Z'), // the same day as _m3, made later: by the moment, not the id
+        made(_m3, '2026-12-01', '2026-11-18T09:00:00.000Z'),
+        made('m-b', '2026-11-20', '2026-11-18T09:00:00.000Z'), // the same day and moment as m-a: by the id
+        made('m-a', '2026-11-20', '2026-11-18T09:00:00.000Z'), // «الأساسات والقواعد», November
+      ];
+      const List<String> want = <String>['m-a', 'm-b', _m3, _m2, _m1];
+      for (final List<Map<String, dynamic>> sent in <List<Map<String, dynamic>>>[
+        latestFirst,
+        latestFirst.reversed.toList(),
+        <Map<String, dynamic>>[latestFirst[2], latestFirst[0], latestFirst[4], latestFirst[1], latestFirst[3]],
+      ]) {
+        final ProjectMilestones p = ProjectMilestones.tryParse(_page(milestones: sent))!;
+        expect(p.milestones.map((ProjectMilestone m) => m.id), want, reason: 'sent ${sent.map((Map<String, dynamic> m) => m['id'])}');
+      }
     });
 
     test('every state and every kind by its exact name; one this build does not know is no milestone and no ask', () {
