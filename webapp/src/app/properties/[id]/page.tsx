@@ -139,8 +139,9 @@ export default async function PropertyPage({ params }: Params) {
   // The counts and the area as the card reads them: no area of a type the form asks none (a bed, a parking bay).
   const counts = roomCountsOf({ propertyType: p.propertyType ?? "", specs: p.specs, area: p.area ?? 0 });
   const meta = formatMetaLine(counts);
-  // What the price row is made of beside the price: its unit, the area it is by the metre over, what that figure is by (a sale
-  // and a yearly rent only), and whether the amount is a seeker's budget. The island follows the price with them.
+  // What the price row is made of beside the price: its unit, the area it is by the metre over, what that figure is by (a sale,
+  // an off-plan sale and an auction: nothing; a yearly rent and an investment: «سنويًا»; no other offer has one), and whether the
+  // amount is a seeker's budget. The island follows the price with them.
   const frame: PriceFrame = {
     unit: priceUnitLabel(p),
     area: counts.area,

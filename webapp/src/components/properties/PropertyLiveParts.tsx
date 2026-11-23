@@ -152,8 +152,9 @@ export const BUDGET = "الميزانية";
 /**
  * What the price row is made of beside the price itself, none of which a read of the advert changes: its unit («ريال»,
  * «ريال / سنويًا»), the area the price is by the metre over (already none for a type the form asks no area of: a bed's price is
- * not priced by the metre), what that figure is by (`perMeterBy`: a sale and a yearly rent only), and whether the amount is a
- * seeker's budget (a «مطلوب» ad, property_page.dart's `_priceRow`).
+ * not priced by the metre), what that figure is by (`perMeterBy`: a sale, an off-plan sale and an auction by nothing; a yearly
+ * rent and an investment «سنويًا»; no other offer has one), and whether the amount is a seeker's budget (a «مطلوب» ad,
+ * property_page.dart's `_priceRow`).
  */
 export interface PriceFrame {
   unit: string;

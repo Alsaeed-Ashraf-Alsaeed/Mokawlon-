@@ -6,7 +6,8 @@
 // property_page_fields_test.dart; pathwalk F27 and F28, items 18 to 20; the owner, 23 Nov 2026: «anything the user adds to the
 // property has to be displayed — things that have to be seen by the customers»). The pure half of that test, ported:
 //   * the words: thousands grouped, «عمر العقار» of a new unit «جديد», the ground floor «الأرضي», the openings counted the
-//     Arabic way, the price by the metre for a sale and a yearly rent only;
+//     Arabic way, the price by the metre for a sale, an off-plan sale and an auction, and «سنويًا» for a yearly rent and an
+//     investment (no other offer has one);
 //   * the walk: every type under every offer it takes, each answered question a row of «المواصفات» in words, after the area,
 //     in the catalogue's order, with nothing held back but a licence's number.
 // The Dart is read here for the words it owns (the count forms, the offers the price by the metre stands on, the rows), so a
@@ -157,7 +158,7 @@ describe("the words", () => {
     expect(perMeterWords(850000, 180, null)).toBeNull();
   });
 
-  it("by the metre for a SALE and a YEARLY rent («ريال/م² سنويًا») — not a daily or monthly rent, a تقبيل, a partnership, or a «مطلوب»", () => {
+  it("by the metre for a SALE, an OFF-PLAN sale and an AUCTION, and by the year («ريال/م² سنويًا») for a YEARLY rent and an INVESTMENT — not a daily or monthly rent, a تقبيل, a partnership, or a «مطلوب»", () => {
     expect(FACTS_DART).toContain("PropertyOfferType.sale || PropertyOfferType.offPlanSale || PropertyOfferType.auction => '',");
     expect(FACTS_DART).toContain("PropertyOfferType.yearlyRent || PropertyOfferType.investment => ' سنويًا',");
     const at = (offer: string) => pricePerMeterWords(ad("shop", offer, { area: 100, price: 450000 }));
@@ -169,7 +170,8 @@ describe("the words", () => {
     for (const none of ["dailyRent", "monthlyRent", "keyMoney", "partnership", "wantedBuy", "wantedRent"]) {
       expect(at(none), none).toBeNull();
     }
-    // Every offer the catalogue has is one of the two, or none: a new offer is a decision the Dart's switch must make.
+    // Five offers of the catalogue have a figure (three by nothing, two by the year) and every other has none: a new offer is a decision
+    // the Dart's switch must make.
     expect(OFFER_TYPES.map((o) => perMeterBy(o.key, o.group)).filter((by) => by !== null).length).toBe(5);
   });
 
