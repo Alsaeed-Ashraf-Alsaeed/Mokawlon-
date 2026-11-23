@@ -9,6 +9,7 @@
  */
 import Image from "next/image";
 import { AppLink as Link } from "@/components/nav/AppLink";
+import { personPhoto } from "@/lib/personPicture";
 import { safeImageUrl } from "@/lib/safe";
 import { PROJECT_PAGE, referenceTitle, startLine } from "@/lib/models/projectPage";
 import type { RequestBrief } from "@/lib/models/requestDetail";
@@ -95,15 +96,12 @@ export function PublisherBlock({
   heading: string; picture: string | null; offers: string; views: number; start: string | null; posted: string | null;
   href?: string | null;
 }) {
-  const shown = picture ? safeImageUrl(picture, "") : "";
+  // The poster's own picture, or the customer's where they have none (the app's project page, kCustomerPictureAsset, 242a6c549).
+  const shown = personPhoto(picture, "customer");
   const who = (
     <>
         <span className="relative size-12 shrink-0 overflow-hidden rounded-full bg-tint ring-[3px] ring-tint/70">
-          {shown ? (
-            <Image src={shown} alt="" fill sizes="48px" className="object-cover" />
-          ) : (
-            <span className="grid size-full place-items-center text-lg font-extrabold text-accent">{heading.trim().charAt(0)}</span>
-          )}
+          <Image src={shown} alt="" fill sizes="48px" className="object-cover" />
         </span>
         <div className="min-w-0 flex-1">
           <p className="truncate text-base font-extrabold text-ink">{heading}</p>
