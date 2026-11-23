@@ -457,9 +457,12 @@ describe("the boundary is the Dart's `>`: a pin EXACTLY at the reach is in, the 
     }
     throw new Error(`no pin exactly ${km} km from ${from} found`);
   }
+  /** The site's own earth radius, read from its line (not retyped here), so the proof below is about the code that runs. */
+  const SITE_GEO = readFileSync(join(__dirname, "../mapbox/placeGeo.ts"), "utf8");
+  const earthKm = Number(/const earthKm = ([\d.]+);/.exec(SITE_GEO)![1]);
   /** Whether SOME double makes the haversine's last product `2 * earthKm * x` equal `km` exactly. */
   const reachable = (km: number): boolean => {
-    const c = 2 * 6371.0088;
+    const c = 2 * earthKm;
     for (let by = -24; by <= 24; by++) if (c * step(km / c, by) === km) return true;
     return false;
   };
@@ -483,7 +486,13 @@ describe("the boundary is the Dart's `>`: a pin EXACTLY at the reach is in, the 
   });
 
   it("7 km and 60 km can never be hit exactly (no double makes the haversine's last product equal them), so `>` against `>=` there is held as the line itself, the site's and the Dart's", () => {
+    // The earth radius is the Dart's, and the product the proof is about is the same on both sides: with 6371, 6371.0087 or
+    // 6378.137 exactly 7 and exactly 60 ARE reachable (review round 2, R3: a mutant that changed the site's to 6371 survived).
     expect(GEO).toContain("const double earthKm = 6371.0088;");
+    expect(SITE_GEO).toContain("const earthKm = 6371.0088;");
+    expect(earthKm).toBe(6371.0088);
+    expect(GEO).toContain("return 2 * earthKm * math.asin(math.min(1, math.sqrt(a)));");
+    expect(SITE_GEO).toContain("return 2 * earthKm * Math.asin(Math.min(1, Math.sqrt(a)));");
     expect(reachable(35), "the scan finds the reachable one").toBe(true);
     expect(reachable(250)).toBe(true);
     expect(reachable(DISTRICT_RADIUS_KM)).toBe(false);
