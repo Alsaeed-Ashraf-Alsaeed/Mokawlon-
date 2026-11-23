@@ -16,6 +16,8 @@ const hooks = vi.hoisted(() => ({
   refreshes: 0,
   toasts: [] as { message: string; options: unknown }[],
   places: null as unknown,
+  posts: [] as { path: string; body: unknown }[],
+  answer: null as unknown,
 }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
@@ -37,6 +39,10 @@ vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ useReadsAgainWhenShown:
 vi.mock("@/components/ui/toastStore", () => ({
   toast: (message: string, options: unknown) => { hooks.toasts.push({ message, options }); return 1; },
 }));
+vi.mock("@/lib/api/client", async (original) => ({
+  ...(await original<object>()),
+  apiPost: async (path: string, body: unknown) => { hooks.posts.push({ path, body }); return hooks.answer; },
+}));
 vi.mock("@/lib/api/placeNames", async (original) => ({
   ...(await original<object>()),
   loadPlaceNames: async () => hooks.places,
@@ -47,6 +53,7 @@ import { PropertyQueueFilterBar } from "@/components/admin/PropertyQueueFilterBa
 import { PropertyQueueFilterSheet } from "@/components/admin/PropertyQueueFilterSheet";
 import { apiMessage } from "@/lib/api/messages";
 import { placeNamesFrom } from "@/lib/api/placeNames";
+import { PROPERTY_QUEUE_COPY as COPY, type PropertyRowApi } from "@/lib/models/propertyQueueApi";
 import { QUEUE_PROBLEM_COPY, queueFilter, type PropertyQueueFilter } from "@/lib/models/propertyQueueFilter";
 
 type El = { type: unknown; props: Record<string, unknown> };
@@ -80,7 +87,7 @@ const sheet = (tree: unknown) => all(tree, (e) => e.type === PropertyQueueFilter
 const lastQuery = () => Object.fromEntries(new URLSearchParams(hooks.replaced.at(-1)!.href.split("?")[1] ?? ""));
 
 beforeEach(() => {
-  Object.assign(hooks, { states: [], i: 0, pending: false, replaced: [], refreshes: 0, toasts: [], places: null });
+  Object.assign(hooks, { states: [], i: 0, pending: false, replaced: [], refreshes: 0, toasts: [], places: null, posts: [], answer: null });
 });
 
 describe("one read per intent, as one navigation under G13's own names", () => {
@@ -197,7 +204,11 @@ describe("while the server answers, and when it has", () => {
     expect(dimmed).toContain('"on":true');
     // The same transition is a quiet re-read (a decision's, or the page shown again): no question was asked, so nothing dims.
     Object.assign(hooks, { states: [], pending: true });
-    expect(JSON.stringify(draw())).not.toContain("opacity-50");
+    const quiet = JSON.stringify(draw());
+    expect(quiet).not.toContain("opacity-50");
+    // ... nor does the site's progress bar run for it: that is a question changed, a navigation, and this is not.
+    expect(quiet).toContain('"on":false');
+    expect(quiet).not.toContain('"on":true');
     // Answered: the dimming ends with the transition.
     hooks.pending = false;
     expect(JSON.stringify(draw())).not.toContain("opacity-50");
@@ -215,5 +226,114 @@ describe("while the server answers, and when it has", () => {
     bar(draw()).onText("فيلا مع");
     const answered = settle({ initial: [], filter: queueFilter({ q: "فيلا" }) });
     expect(bar(answered).text).toBe("فيلا مع");
+  });
+});
+
+const ROW = (i: number): PropertyRowApi => ({
+  id: `01890a5d-ac96-774b-bcce-b302099d00${String(i).padStart(2, "0")}`, title: `فيلا ${i}`, description: "", photos: [],
+  typeLabel: "فيلا", offerLabel: "للبيع", city: "الرياض", district: null, price: "1,800,000", meta: "", advertiser: "مكتب",
+  contactPhone: null, pin: null, licence: null, fal: null, falVerified: false, dispute: null, checks: [],
+});
+const ROWS = (n: number) => Array.from({ length: n }, (_, i) => ROW(i));
+/** The count line as drawn, or null where none is. */
+const countLine = (tree: unknown): unknown => all(tree, (e) => "data-queue-count" in e.props)[0]?.props.children ?? null;
+const approves = (tree: unknown) => all(tree, (e) => e.type === "button" && e.props.children === COPY.approve);
+const press = async (el: El) => { await (el.props.onClick as () => Promise<void>)(); };
+
+describe("THE COUNT FALLS with each decision, where the page draws it", () => {
+  it("one fewer waiting after an approval, and after a row that was already gone, until the page's own re-read lands", async () => {
+    hooks.answer = { ok: true, status: 200, data: { status: "approved" } };
+    const props = { initial: ROWS(50), total: 120 };
+    let tree = draw(props);
+    expect(countLine(tree)).toBe("يظهر 50 من 120، ضيّق البحث");
+    await press(approves(tree)[0]);
+    expect(hooks.posts.map((p) => p.path)).toEqual([`/admin/properties/${ROW(0).id}/decision`]);
+    expect(hooks.refreshes).toBe(1);
+    tree = draw(props);
+    expect(countLine(tree)).toBe("يظهر 49 من 119، ضيّق البحث");
+    hooks.answer = { ok: false, status: 404, error: { code: "not_found" } };
+    await press(approves(tree)[0]);
+    tree = draw(props);
+    expect(countLine(tree)).toBe("يظهر 48 من 118، ضيّق البحث");
+  });
+
+  it("a narrowed queue that showed all says how many are left; the page's new read (another array) starts the count again", async () => {
+    hooks.answer = { ok: true, status: 200, data: { status: "approved" } };
+    const narrowed = queueFilter({ q: "فيلا" });
+    const same = { initial: ROWS(3), total: 3, filter: narrowed };
+    let tree = draw(same);
+    expect(countLine(tree)).toBe("عدد النتائج: 3");
+    await press(approves(tree)[0]);
+    expect(countLine(draw(same))).toBe("عدد النتائج: 2");
+    // The same three rows read again: the new read is drawn as it came, none decided on it yet.
+    tree = settle({ initial: ROWS(3), total: 3, filter: narrowed });
+    expect(countLine(tree)).toBe("عدد النتائج: 3");
+    const next = { initial: ROWS(3), total: 3, filter: narrowed };
+    await press(approves(settle(next))[0]);
+    await press(approves(draw(next))[0]);
+    expect(countLine(draw(next))).toBe("عدد النتائج: 1");
+  });
+});
+
+describe("THE DECIDED ROW's sentence ends with the list it was decided on", () => {
+  it("it stands through the page's re-read, and a changed question takes it away", async () => {
+    hooks.answer = { ok: true, status: 200, data: { status: "approved" } };
+    let tree = draw({ initial: ROWS(3), total: 3 });
+    await press(approves(tree)[0]);
+    tree = draw({ initial: ROWS(3), total: 3 });
+    expect(JSON.stringify(tree)).toContain(COPY.approved);
+    // The page read again (another array of rows, the same question): the sentence keeps its place.
+    tree = draw({ initial: ROWS(3), total: 3 });
+    expect(JSON.stringify(tree)).toContain(COPY.approved);
+    bar(tree).onSort("newest" as never);
+    tree = draw({ initial: ROWS(3), total: 3 });
+    expect(JSON.stringify(tree)).not.toContain(COPY.approved);
+  });
+
+  it("a question with a problem asks nothing, so it takes nothing away", async () => {
+    hooks.answer = { ok: true, status: 200, data: { status: "approved" } };
+    let tree = draw({ initial: ROWS(3), total: 3 });
+    await press(approves(tree)[0]);
+    tree = draw({ initial: ROWS(3), total: 3 });
+    bar(tree).onSearch(String.fromCharCode(0x640));
+    expect(hooks.replaced).toEqual([]);
+    expect(JSON.stringify(draw({ initial: ROWS(3), total: 3 }))).toContain(COPY.approved);
+  });
+});
+
+describe("THE CAPTIONS read the question the rows answer, not the one just put", () => {
+  it("while «فيلا» is asked of a queue that answered empty, the dimmed rows still say the plain queue is empty; answered, they say nothing matches", () => {
+    let tree = settle({ initial: [], total: 0 });
+    bar(tree).onSearch("فيلا");
+    hooks.pending = true;
+    tree = draw({ initial: [], total: 0 });
+    const reading = JSON.stringify(tree);
+    expect(reading).toContain("data-queue-empty");
+    expect(reading).not.toContain("data-queue-no-match");
+    hooks.pending = false;
+    tree = settle({ initial: [], total: 0, filter: queueFilter({ q: "فيلا" }) });
+    const answered = JSON.stringify(tree);
+    expect(answered).toContain("data-queue-no-match");
+    expect(answered).not.toContain("data-queue-empty");
+  });
+
+  it("the count line says «عدد النتائج» only for the question that was answered", () => {
+    let tree = settle({ initial: ROWS(3), total: 3 });
+    bar(tree).onSearch("فيلا");
+    hooks.pending = true;
+    expect(countLine(draw({ initial: ROWS(3), total: 3 }))).toBeNull();
+    hooks.pending = false;
+    tree = settle({ initial: ROWS(3), total: 3, filter: queueFilter({ q: "فيلا" }) });
+    expect(countLine(tree)).toBe("عدد النتائج: 3");
+  });
+
+  it("a refused address offers «مسح التصفية» for the question that was read, and the bar shows the question put", () => {
+    const tree = settle({ initial: [], refused: true, filter: queueFilter({ q: "فيلا" }) });
+    expect(JSON.stringify(tree)).toContain("data-queue-clear-filters");
+    expect(JSON.stringify(settle({ initial: [], refused: true }))).not.toContain("data-queue-clear-filters");
+    // A question just put while the refusal is still on screen is not the question that was refused.
+    bar(settle({ initial: [], refused: true })).onSearch("فيلا");
+    hooks.pending = true;
+    expect(JSON.stringify(draw({ initial: [], refused: true }))).not.toContain("data-queue-clear-filters");
   });
 });

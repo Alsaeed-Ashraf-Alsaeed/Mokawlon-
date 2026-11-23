@@ -146,6 +146,9 @@ export function PropertyQueueApi({
       toast(QUEUE_PROBLEM_COPY[problem], { tone: "error" });
       return;
     }
+    // The sentence of a decision stands where its row stood in the list it was decided on. The app's is a toast, which belongs to no
+    // list; here it would draw at the old row's place in the new one, so a changed question ends it.
+    setError(null);
     setWanted(next);
     setAsking(true);
     startReading(() => router.replace(queueFilterHref(next), { scroll: false }));
@@ -177,12 +180,15 @@ export function PropertyQueueApi({
   const left = error && error.id === "" ? { at: error.at ?? 0, message: error.message, done: error.done } : null;
   const above = left ? <p role={left.done ? "status" : "alert"} className={`mb-4 text-sm ${left.done ? "text-emerald-700" : "text-red-700"}`}>{left.message}</p> : null;
 
+  // The captions say what the rows below them answer: `asked` is the question the server answered (the address), where `wanted`
+  // is the one just put while its answer is on its way and the old rows are still drawn, dimmed. The app draws nothing but a
+  // spinner in that time, so its captions always read the question that was answered.
   // The count line (`_countNote`): G13's count less the rows decided since, fixed `full` from the read. The server's count is
   // always sent by this page; a read with none says only that a full page may have more.
   const decided = initial.length - rows.length;
   const counted = total === null ? null : Math.max(0, Math.min(total, total - decided));
   const countNote = queueCountNote({
-    shown: rows.length, total: counted, capped: totalCapped, narrows: narrows(wanted),
+    shown: rows.length, total: counted, capped: totalCapped, narrows: narrows(asked),
     full: moreThanShown({ shown: initial.length, total, capped: totalCapped }),
   });
 
@@ -244,7 +250,7 @@ export function PropertyQueueApi({
           action={
             <div className="flex flex-wrap items-center justify-center gap-2">
               <button type="button" onClick={readAgain} className="btn btn-quiet px-4 py-2 text-sm">إعادة المحاولة</button>
-              {narrows(wanted) && clearButton}
+              {narrows(asked) && clearButton}
             </div>
           }
         />
@@ -256,7 +262,7 @@ export function PropertyQueueApi({
     return shell(
       <>
         {above}
-        {narrows(wanted) ? (
+        {narrows(asked) ? (
           // A narrowed queue with nothing in it is not a queue with nothing waiting (the app's `search_off` state).
           <div className="mt-10" data-queue-no-match>
             <EmptyState
