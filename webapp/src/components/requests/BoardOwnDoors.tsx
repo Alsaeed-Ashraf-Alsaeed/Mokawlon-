@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useRef, useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { askFirst } from "@/components/askFirst";
@@ -186,6 +186,11 @@ export function OwnDoors({
   // the hire's name is being read or the cancel is out (the pill waits, as the app's card does while `busy`).
   const [cancel, setCancel] = useState<{ step: 0 | 1 | 2; steps: [CancelStep, CancelStep]; flow: CancelFlow } | null>(null);
   const [cancelling, setCancelling] = useState(false);
+  // The cancel's last «نعم» is answered ONCE. The dialog that closes on it keeps its button while it leaves, and that button's
+  // closure still holds the step it was drawn at, so a second tap of a double tap would send the cancel again (two toasts, and
+  // a refusal of the second after the first had gone through). Held until the question is asked again (`askCancel`), not only
+  // while the send is out, so an answer that lands before the dialog has gone is not answered a second time either.
+  const cancelSent = useRef(false);
 
   const withdraw = async () => {
     setDeleting(true);
@@ -209,6 +214,7 @@ export function OwnDoors({
    */
   const askCancel = async () => {
     if (cancelling) return;
+    cancelSent.current = false;
     setCancelling(true);
     try {
       const [{ hiredContractor }, flow] = await Promise.all([import("@/lib/api/offers"), import("@/components/me/CancelProject")]);
@@ -224,10 +230,11 @@ export function OwnDoors({
    *  the ground send nothing. A refusal says its own words and the card stays; once it lands the project is «ملغي» and «حذف»
    *  is back under the card, so the visitor's projects are read again with the board. */
   const answerCancel = async (at: 1 | 2, yes: boolean) => {
-    if (!cancel) return;
+    if (!cancel || cancelSent.current) return;
     const answer = cancel.flow.cancelAnswer(at, yes);
     setCancel({ ...cancel, step: answer.send ? 0 : answer.next });
     if (!answer.send) return;
+    cancelSent.current = true;
     setCancelling(true);
     try {
       const done = await cancel.flow.sendCancel(projectId);

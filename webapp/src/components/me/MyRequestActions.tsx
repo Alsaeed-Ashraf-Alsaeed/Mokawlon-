@@ -63,6 +63,11 @@ export function MyRequestActions({
   const [hired, setHired] = useState("");
   const [said, setSaid] = useState<{ text: string; ok: boolean } | null>(null);
   const box = useRef<HTMLDivElement>(null);
+  // The cancel's last «نعم» is answered ONCE. The sheet that closes on it keeps its button while it leaves (MEDIUM), and that
+  // button's closure still holds the step it was drawn at, so a second tap of a double tap would send the cancel again (and a
+  // refusal of the second would overwrite «تم إلغاء المشروع»). Held until the question is asked again (`askCancel`), not only
+  // while the send is out, so an answer that lands before the sheet has gone is not answered a second time either.
+  const cancelSent = useRef(false);
   const project = { phone, id: date };
   const closed = status === "closed";
   const locked = status === "inProgress" || status === "completed" || cancelled;
@@ -133,6 +138,7 @@ export function MyRequestActions({
 
   /** The tap on «إلغاء المشروع»: the hired contractor read once for the first step's warning, the card waiting meanwhile. */
   async function askCancel() {
+    cancelSent.current = false;
     setBusy(true);
     const name = await hiredContractor(date);
     setHired(name);
@@ -143,10 +149,11 @@ export function MyRequestActions({
   /** An answer at a step (`cancelAnswer`): the first's yes goes on to the second and sends nothing; only the second's yes sends
    *  the cancel; «تراجع» at either closes the sheet and sends nothing. */
   async function answerCancel(yes: boolean) {
-    if (cancelStep === 0) return;
+    if (cancelStep === 0 || cancelSent.current) return;
     const answer = cancelAnswer(cancelStep, yes);
     setCancelStep(answer.send ? 0 : answer.next);
     if (!answer.send) return;
+    cancelSent.current = true;
     setBusy(true);
     try {
       const done = await sendCancel(date);

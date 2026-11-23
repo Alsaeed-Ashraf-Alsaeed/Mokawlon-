@@ -31,6 +31,12 @@ vi.mock("react", async (original) => ({
       hooks.slots.set(k, typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.slots.get(k)) : v);
     }];
   },
+  // A ref keeps its object between draws, as React's does: a latch set by one tap is seen by the next.
+  useRef: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!hooks.slots.has(k)) hooks.slots.set(k, { current: initial });
+    return hooks.slots.get(k);
+  },
 }));
 const engine = vi.hoisted(() => ({
   asked: [] as string[],
@@ -606,6 +612,49 @@ describe("«إلغاء المشروع» under the card of a project under way (c
     } finally {
       (offers as { hiredContractor: unknown }).hiredContractor = real;
     }
+  });
+
+  // The dialog that closes on the last «نعم» keeps its button while it leaves, and that button's closure holds the step it was drawn
+  // at: a double tap reaches the same answer twice. The cancel is irreversible, so it goes once, and one toast says so (fix FX7,
+  // from the review of push #6, S1).
+  it("a double tap on the last step's yes sends the cancel ONCE, with ONE toast and one read again", async () => {
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    const yes = answer(cancelDialog(), CANCEL_PROJECT_CONFIRM).props.onClick as () => void;
+    yes();
+    yes();
+    await settle();
+    expect(engine.asked.filter((a) => a.startsWith("cancel"))).toEqual([`cancel ${ID}`]);
+    expect(said.toasts).toEqual([["done", CANCEL_PROJECT_DONE]]);
+    expect(said.refreshed).toBe(1);
+  });
+
+  it("a tap on that button after the cancel has landed, while the dialog is still leaving, sends nothing more", async () => {
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    const yes = answer(cancelDialog(), CANCEL_PROJECT_CONFIRM).props.onClick as () => void;
+    yes();
+    await settle();
+    expect(said.toasts).toEqual([["done", CANCEL_PROJECT_DONE]]);
+    yes();
+    await settle();
+    expect(engine.asked.filter((a) => a.startsWith("cancel"))).toEqual([`cancel ${ID}`]);
+    expect(said.toasts).toEqual([["done", CANCEL_PROJECT_DONE]]);
+    expect(said.refreshed).toBe(1);
+  });
+
+  it("the latch belongs to ONE question: after a refusal the cancel asked again is sent again", async () => {
+    engine.cancel = { ok: false, status: 409, error: { code: "conflict", reason: "not_cancellable" } };
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    await tap(CANCEL_PROJECT_CONFIRM);
+    expect(said.toasts).toEqual([["alert", SIGN_IN_CONFLICTS.not_cancellable]]);
+    engine.cancel = { ok: true, status: 200, data: { status: "closed" } };
+    await press();
+    await tap(CANCEL_PROJECT_CONTINUE);
+    await tap(CANCEL_PROJECT_CONFIRM);
+    expect(engine.asked.filter((a) => a.startsWith("cancel"))).toEqual([`cancel ${ID}`, `cancel ${ID}`]);
+    expect(said.toasts).toEqual([["alert", SIGN_IN_CONFLICTS.not_cancellable], ["done", CANCEL_PROJECT_DONE]]);
   });
 
   it("the project's own page words, loaded on the first tap only: the board never imports them up front", () => {

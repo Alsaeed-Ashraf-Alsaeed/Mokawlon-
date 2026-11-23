@@ -21,7 +21,12 @@ vi.mock("react", async (original) => {
       return [hooks.cells[i], (v: unknown) => { hooks.cells[i] = typeof v === "function" ? (v as (was: unknown) => unknown)(hooks.cells[i]) : v; }];
     },
     useEffect: () => {},
-    useRef: () => ({ current: null }),
+    // A ref keeps its object between draws, as React's does: a latch set by one tap is seen by the next.
+    useRef: (init: unknown) => {
+      const i = hooks.at++;
+      if (!(i in hooks.cells)) hooks.cells[i] = { current: init };
+      return hooks.cells[i];
+    },
   };
 });
 vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: () => { hooks.refreshed++; } }) }));
@@ -202,6 +207,55 @@ describe("the two steps, from the card", () => {
     expect(c.said()).not.toContain("تم إلغاء المشروع");
     expect(c.sheet()).toBeUndefined();
     expect(hooks.refreshed).toBe(0);
+  });
+
+  // The sheet that closes on the last «نعم» keeps its button while it leaves (MEDIUM, 260 ms), and that button's closure holds the
+  // step it was drawn at: a double tap reaches the same answer twice. The cancel is irreversible, so it goes once, and the
+  // refusal of a second one never overwrites «تم إلغاء المشروع» (fix FX7, from the review of push #6, S1).
+  it("a double tap on the last step's yes sends the cancel ONCE, and the card says it was cancelled", async () => {
+    const { c, calls } = await opened({ [LIST]: [200, HIRE], [CANCEL]: [200, { status: "closed" }] });
+    c.press(c.button("متابعة الإلغاء")!);
+    const yes = c.button("نعم، ألغِ المشروع")!;
+    c.press(yes);
+    c.press(yes);
+    await flush();
+    expect(calls.filter((x) => x === CANCEL)).toHaveLength(1);
+    expect(hooks.refreshed).toBe(1);
+    expect(c.said()).toContain("تم إلغاء المشروع");
+  });
+
+  it("a tap on that button after the cancel has landed, while the sheet is still leaving, sends nothing more (a fast answer does not reopen the door)", async () => {
+    const { c, calls } = await opened({ [LIST]: [200, HIRE], [CANCEL]: [200, { status: "closed" }] });
+    c.press(c.button("متابعة الإلغاء")!);
+    const yes = c.button("نعم، ألغِ المشروع")!;
+    c.press(yes);
+    await flush();
+    expect(c.said()).toContain("تم إلغاء المشروع");
+    c.press(yes);
+    await flush();
+    expect(calls.filter((x) => x === CANCEL)).toHaveLength(1);
+    expect(hooks.refreshed).toBe(1);
+    expect(c.said()).toContain("تم إلغاء المشروع");
+  });
+
+  it("the latch belongs to ONE question: after a refusal the cancel asked again is sent again", async () => {
+    const routes: Record<string, Answer> = { [LIST]: [200, HIRE], [CANCEL]: [409, { error: { code: "conflict", reason: "not_cancellable" } }] };
+    const { c, calls } = await opened(routes);
+    c.press(c.button("متابعة الإلغاء")!);
+    c.press(c.button("نعم، ألغِ المشروع")!);
+    await flush();
+    expect(c.said()).toContain("لا يمكن إلغاء المشروع: ليس قيد التنفيذ الآن");
+    // Asked again from the menu: the first step, the last word, and the second send goes.
+    routes[CANCEL] = [200, { status: "closed" }];
+    c.menu();
+    c.press(elements(c.draw()).find((e) => e.props.role === "menuitem" && texts(e).join("") === "إلغاء المشروع")!);
+    await flush();
+    c.press(c.button("متابعة الإلغاء")!);
+    c.press(c.button("نعم، ألغِ المشروع")!);
+    await flush();
+    expect(calls.filter((x) => x === CANCEL)).toHaveLength(2);
+    expect(c.said()).toContain("تم إلغاء المشروع");
+    expect(hooks.refreshed).toBe(1);
   });
 
   it("the page's own words and steps are the ones used: the project page's cancelSteps, and the same door (no second copy of either)", () => {
