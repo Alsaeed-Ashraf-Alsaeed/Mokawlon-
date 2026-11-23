@@ -209,3 +209,37 @@ describe("the draft is the signed-in account's, for this project", () => {
     expect([...kept.keys()]).toEqual([]);
   });
 });
+
+// «تعديل عرضك» (EditMyOffer) keeps the account's draft over the offer it began on, and forgets it once the offer is sent (the app's
+// `QuoteDrafts.forget` after a send; M16 of the review of push #6: keeping a sent offer's draft left every test green, and the
+// next press would have opened the offer already sent as an unsent draft).
+describe("«تعديل عرضك» forgets its draft once the offer is sent, and not before", () => {
+  const edit = async (props: Record<string, unknown> = {}) => {
+    const { EditMyOffer } = await import("@/components/quote/EditMyOffer");
+    return () => { hooks.i = 0; hooks.e = 0; return EditMyOffer({ requestId: P, filed: false, draftAccount: ACCOUNT, ...props } as never); };
+  };
+  const terms = () => quoteDraftOf({ ...DRAFT, startsOn: "2026-12-01", endsOn: "2026-12-10" }, null);
+
+  it("the draft kept for the account opens with the sheet (CONTROL: the harness reaches the draft)", async () => {
+    writeQuoteDraft(ACCOUNT, P, "", DRAFT);
+    const { context } = await press(await edit());
+    expect(context.draft).toEqual(DRAFT);
+  });
+
+  it("an offer sent keeps no draft", async () => {
+    writeQuoteDraft(ACCOUNT, P, "", DRAFT);
+    const props = await press(await edit());
+    expect([...kept.keys()]).toEqual([quoteDraftKey(ACCOUNT, P)]);
+    expect(await props.send(terms())).toEqual({ ok: true });
+    expect(engine.file).toHaveBeenCalledTimes(1);
+    expect([...kept.keys()]).toEqual([]);
+  });
+
+  it("an offer refused keeps its draft: nothing was sent", async () => {
+    engine.file.mockReset().mockImplementation(async () => ({ ok: false, message: "رفض الخادم" }));
+    writeQuoteDraft(ACCOUNT, P, "", DRAFT);
+    const props = await press(await edit());
+    expect(await props.send(terms())).toEqual({ ok: false, message: "رفض الخادم" });
+    expect([...kept.keys()]).toEqual([quoteDraftKey(ACCOUNT, P)]);
+  });
+});
