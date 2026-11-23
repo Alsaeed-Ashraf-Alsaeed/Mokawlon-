@@ -93,7 +93,8 @@ describe("each declared function runs when it is asked: its callers are pinned (
     const naming = (name: string) => filesWhere(SRC, (path) => names(path).includes(name));
     expect(naming("loadSignInEngine")).toEqual(["components/auth/PhoneOtpFlow.tsx", "components/auth/engine.ts"]);
     expect(naming("loadSignupEngine")).toEqual(["components/auth/SignupForm.tsx", "components/auth/signupChoice.ts"]);
-    expect(naming("PhoneOtpFlow")).toEqual(["app/login/page.tsx", "components/auth/PhoneOtpFlow.tsx"]);
+    // The sign-in form is drawn by /login and by the public funnel (the review's S2, B0 round 3: one sign-in, the app's wall words, role fixed to customer).
+    expect(naming("PhoneOtpFlow")).toEqual(["app/login/page.tsx", "components/QuoteRequestForm.tsx", "components/auth/PhoneOtpFlow.tsx"]);
     // The SMS half: named in the API engine alone, and called only from its two SMS branches.
     expect(naming("loadSmsSignIn")).toEqual(["components/auth/apiEngine.ts"]);
     const engine = readFileSync(join(SRC, "components/auth/apiEngine.ts"), "utf8");

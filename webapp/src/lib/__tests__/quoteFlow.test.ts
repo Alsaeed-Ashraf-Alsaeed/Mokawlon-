@@ -74,6 +74,7 @@ const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("fir
 /** The functions whose import()s run only when asked: the flow's fetch of its engine, the picker's of Firebase's upload. */
 const ON_DEMAND: Record<string, string[]> = {
   "components/quote/quoteChoice.ts": ["loadQuoteEngine"],
+  "components/auth/engine.ts": ["loadSignInEngine"],
   "components/me/requestChoice.ts": ["loadRequestEngine"],
   "components/ImagePicker.tsx": ["uploadToFirebase"],
 };
@@ -115,32 +116,13 @@ describe("the new backend's engine", () => {
     expect(await apiQuoteEngine.account("+966590008020")).toEqual({ name: "", exists: true, needsName: false });
   });
 
-  it("the code and a new number's account through the sign-in's own engine: a wall passed through, the account made as a customer", async () => {
+  it("carries no sign-in of its own (the review's S2): the code and a new number's account are `PhoneOtpFlow`'s, the site's one sign-in — no send, verify, register or sms here", async () => {
     const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    expect(await apiQuoteEngine.send("+966590008020")).toEqual({ ok: true });
-    expect(await apiQuoteEngine.verify("+966590008020", "123456")).toEqual({ ok: true, name: "", exists: true, needsName: false });
-    signin.verify = { ok: "wall", ticket: "t-1" };
-    expect(await apiQuoteEngine.verify("+966590008020", "123456")).toEqual({ ok: "wall", ticket: "t-1" });
-    signin.verify = { ok: false, message: "الكود الذي أدخلته خاطئ" };
-    expect(await apiQuoteEngine.verify("+966590008020", "000000")).toEqual({ ok: false, message: "الكود الذي أدخلته خاطئ" });
-    expect(await apiQuoteEngine.register("t-1", "عميل تجربة")).toEqual({ ok: true });
-    expect(signin.calls).toEqual([
-      ["send", "+966590008020", undefined], ["verify", "+966590008020", "123456", undefined], ["verify", "+966590008020", "123456", undefined],
-      ["verify", "+966590008020", "000000", undefined], ["register", "t-1", "عميل تجربة", "customer"],
-    ]);
-  });
-
-  it("by text message (FIREBASE-SMS): the channel picked goes to the sign-in's engine with the code, both ways, and a wall still passes through", async () => {
-    const { apiQuoteEngine } = await import("@/components/quote/apiQuoteEngine");
-    expect(apiQuoteEngine.sms).toBe(true);
-    expect(await apiQuoteEngine.send("+966590008020", "sms")).toEqual({ ok: true });
-    signin.verify = { ok: "wall", ticket: "t-2" };
-    expect(await apiQuoteEngine.verify("+966590008020", "123456", "sms")).toEqual({ ok: "wall", ticket: "t-2" });
-    signin.verify = { ok: true };
-    expect(await apiQuoteEngine.verify("+966590008020", "123456", "sms")).toEqual({ ok: true, name: "", exists: true, needsName: false });
-    expect(signin.calls).toEqual([
-      ["send", "+966590008020", "sms"], ["verify", "+966590008020", "123456", "sms"], ["verify", "+966590008020", "123456", "sms"],
-    ]);
+    for (const gone of ["send", "verify", "register", "sms"]) expect(gone in apiQuoteEngine, gone).toBe(false);
+    expect(Object.keys(apiQuoteEngine).sort()).toEqual(["account", "makeAccount", "watchSession"]);
+    expect(signin.calls).toEqual([]);
+    const source = read("components/quote/apiQuoteEngine.ts");
+    for (const gone of ["apiEngine", "register(", "PUBLISH_FAILED"]) expect(source, gone).not.toContain(gone);
   });
 
   it("writes NO project (0511): the funnel draws the project form after the sign-in, and that form's engine sends ONE D3 with the full brief — no `publish`, no `similarOpen`, no photographs here", async () => {
@@ -171,21 +153,15 @@ describe("Firebase's engine is the form's calls, moved", () => {
     expect(seen).toEqual(["+966590008020", null, null]);
   });
 
-  it("the account from users/{phone}; the code by the Cloud Functions, its token for the session, in the functions' words", async () => {
+  it("the account from users/{phone}: the name on file, whether it exists, whether a name must be asked; no code, no token, no sign-in here", async () => {
     const { firebaseQuoteEngine } = await import("@/components/quote/firebaseQuoteEngine");
     expect(await firebaseQuoteEngine.account("+966590008020")).toEqual({ name: "", exists: false, needsName: true });
     fb.users.set("users/+966590008020", { name: " عميل تجربة " });
     expect(await firebaseQuoteEngine.account("+966590008020")).toEqual({ name: "عميل تجربة", exists: true, needsName: false });
-    expect(await firebaseQuoteEngine.send("+966590008020")).toEqual({ ok: true });
-    fb.otp.sent = { success: false, message: "برجاء الانتظار" };
-    expect(await firebaseQuoteEngine.send("+966590008020")).toEqual({ ok: false, message: "برجاء الانتظار" });
-    expect(await firebaseQuoteEngine.verify("+966590008020", "1234")).toEqual({ ok: true, name: "عميل تجربة", exists: true, needsName: false });
-    fb.signedIn = false;
-    expect(await firebaseQuoteEngine.verify("+966590008020", "1234")).toEqual({ ok: false, message: "تعذر إتمام تسجيل الدخول، برجاء المحاولة مرة أخرى" });
-    fb.otp.verified = { success: false, message: "الكود خاطئ" };
-    expect(await firebaseQuoteEngine.verify("+966590008020", "1234")).toEqual({ ok: false, message: "الكود خاطئ" });
-    // Firebase's verify never answers a wall, and its account is written with the request: nothing to register.
-    expect(await firebaseQuoteEngine.register("t-1", "عميل تجربة")).toEqual({ ok: false, message: "تعذر إتمام الطلب، برجاء المحاولة مرة أخرى" });
+    for (const gone of ["send", "verify", "register", "sms"]) expect(gone in firebaseQuoteEngine, gone).toBe(false);
+    expect(Object.keys(firebaseQuoteEngine).sort()).toEqual(["account", "makeAccount", "watchSession"]);
+    const source = read("components/quote/firebaseQuoteEngine.ts");
+    for (const gone of ["@/lib/auth/otp", "@/lib/auth/session", "requestOtp", "verifyOtp"]) expect(source, gone).not.toContain(gone);
   });
 
   it("makes the account a project is filed under when there is none, and only then: `users/{phone}` with the name and no city yet; no project, no photograph", async () => {
@@ -209,19 +185,12 @@ describe("Firebase's engine is the form's calls, moved", () => {
 describe("the form", () => {
   const form = read("components/QuoteRequestForm.tsx");
 
-  it("asks only its engine for the sign-in — the session, the account, the code, a new number's account with the texts' acceptance — and the project form for the rest", () => {
+  it("asks its own engine only for the session, the account and the account's making — the sign-in itself is PhoneOtpFlow's (funnelSignIn.test.ts)", () => {
     expect(form).not.toMatch(/firebase\/firestore|firebase\/auth|@\/lib\/firebase\/client|@\/lib\/auth\/otp|@\/lib\/auth\/session|uploadPublicImage|setDoc|getDocs?\(/);
-    expect(form).toMatch(/if \(gone\) return;\s+off = engine\.watchSession\(sessionPhone, setAuthPhone\);\s+setSmsOffered\(engine\.sms === true\);/);
+    expect(form).toMatch(/if \(gone\) return;\s+off = engine\.watchSession\(sessionPhone, setAuthPhone\);/);
     expect(form).toContain(".then((engine) => engine.account(authPhone))");
-    // The code by the channel picked, as /login sends it (FIREBASE-SMS).
-    expect(form).toContain("const sent = await (await loadQuoteEngine()).send(phone, channel);");
-    expect(form).toContain("const verified = await (await loadQuoteEngine()).verify(phone, code, channel);");
-    expect(form).toMatch(/const refused = wallRefusal\(name, terms\);\s+if \(refused\) return setError\(refused\);/);
-    expect(form).toContain("const made = await engine.register(ticket, name.trim());");
-    expect(form).toContain("const made = await engine.makeAccount({ phone, name: name.trim(), hasAccount });");
-    // The wall's box, in the sign-in page's words, shown only on the wall.
-    expect(form).toMatch(/\{ticket && \(/);
-    expect(form).toContain('<a href="/terms" target="_blank" className="text-accent">');
+    expect(form).toContain("makeAccount({ phone, name: name.trim(), hasAccount: account?.exists ?? false })");
+    for (const gone of [".send(", ".verify(", ".register(", "wallRefusal", "OtpChannelPicker", "SmsAnchor", "sentToLine"]) expect(form, gone).not.toContain(gone);
   });
 
   it("sends NOTHING of its own: no `publish`, no done screen, no `enrich` link, no thin request, no «الصور يمكن إضافتها لاحقاً» — the project form is the one send (SITE-FUNNEL-ENRICH)", () => {

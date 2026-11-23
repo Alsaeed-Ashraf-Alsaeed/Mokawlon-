@@ -78,8 +78,8 @@ export default async function RequestQuotePage({
   return (
     <main>
       {/* A split, not a centred column.
-          The form is four steps long and a centred `max-w-xl` gave a desktop
-          visitor a phone-width column of chips in the middle of a blank page,
+          The funnel is the sign-in and then the one project form, and a centred `max-w-xl` gave a desktop
+          visitor a phone-width column in the middle of a blank page,
           with the reasons to fill it in nowhere at all. The reassurance rail
           beside it — free, no middleman, how it works — is what a landing page
           for a lead form has to carry, and it costs nothing on a phone where it
@@ -94,7 +94,7 @@ export default async function RequestQuotePage({
             <h1 className="rise-in text-balance text-h1 font-extrabold [--i:1]">اطلب عروض أسعار</h1>
             <p className="rise-in mt-4 max-w-xl text-lede text-pretty text-ink-muted [--i:2]">
               اشرح مشروعك مرة واحدة، ونوصله إلى مقاولين في مدينتك يعملون في نفس
-              التخصص. {sessionPhone ? "" : "أثبت رقمك أولاً، ثم "}اكتب كل ما يلزم لتسعيره قبل الإرسال، ودون أي رسوم.
+              التخصص، ودون أي رسوم. {sessionPhone ? "" : "أثبت رقمك أولاً، ثم "}اكتب كل ما يلزم لتسعيره قبل الإرسال.
             </p>
 
             <div className="rise-in mt-9 [--i:3]">

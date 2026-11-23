@@ -44,9 +44,20 @@ const rest = COUNTRIES.filter((c) => !PREFERRED_ISO.includes(c.iso));
 export function PhoneOtpFlow({
   onSignedIn,
   submitLabel = "تسجيل الدخول",
+  fixedRole,
+  onStage,
+  words,
 }: {
   onSignedIn: (phone: string) => void;
   submitLabel?: string;
+  /** An account made here is this role's, and the wall offers no choice (the public funnel posts a project, which only a customer's account does:
+   *  «مقاول» chosen there would be refused `not_a_customer` at the send, after the whole brief). */
+  fixedRole?: AccountRole;
+  /** The step the person is on, told when it changes: the public funnel names it in the app's words (welcome_screen.dart, otp_page.dart). */
+  onStage?: (stage: "phone" | "code" | "wall") => void;
+  /** Two words the flow says that the app words differently on its own screens (welcome_screen.dart's button, otp_page.dart's label); /login keeps
+   *  the site's. The public funnel passes the app's. */
+  words?: { send?: string; codeLabel?: string };
 }) {
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
@@ -54,7 +65,8 @@ export function PhoneOtpFlow({
   const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");
   const [ticket, setTicket] = useState("");
   const [name, setName] = useState("");
-  const [role, setRole] = useState<AccountRole>("customer");
+  const [chosenRole, setRole] = useState<AccountRole>("customer");
+  const role = fixedRole ?? chosenRole;
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   // FIREBASE-SMS (owner, 7 Nov): WhatsApp, preselected, or a text message, as the app's OtpChannelPicker offers them;
@@ -77,6 +89,10 @@ export function PhoneOtpFlow({
   }, []);
 
   const phone = composePhone(country, subscriber);
+
+  useEffect(() => {
+    onStage?.(stage);
+  }, [stage, onStage]);
 
   // Fetched on opening, so by the first tap the engine has usually arrived; a tap before it waits for it. A
   // failure here is left to the step that asks again, which says so.
@@ -256,7 +272,7 @@ export function PhoneOtpFlow({
           ) : stage === "code" ? (
             <div>
               <label htmlFor="code" className="block font-semibold">
-                كود التحقق
+                {words?.codeLabel ?? "كود التحقق"}
               </label>
               <input
                 id="code"
@@ -292,7 +308,7 @@ export function PhoneOtpFlow({
               />
               {/* SIGNUP-ROLES + SIGNUP-GUIDE (6 Nov): who each account is for, what it can and cannot do, and the
                   two side by side, where the wall offered two bare names. */}
-              <AccountChoiceCards role={role} onChange={setRole} />
+              {fixedRole === undefined && <AccountChoiceCards role={role} onChange={setRole} />}
               {/* /join's sentence, and the app's row (AuthTermsRow). The texts open in a new tab: the code is
                   already spent here, and leaving the page would take the signup ticket with it. */}
               <label className="mt-4 flex items-start gap-2">
@@ -335,7 +351,7 @@ export function PhoneOtpFlow({
         disabled={busy}
         className="btn btn-primary disabled:opacity-60"
       >
-        <BusyLabel busy={busy}>{stage === "phone" ? "إرسال الكود" : stage === "code" ? submitLabel : "إنشاء الحساب"}</BusyLabel>
+        <BusyLabel busy={busy}>{stage === "phone" ? (words?.send ?? "إرسال الكود") : stage === "code" ? submitLabel : "إنشاء الحساب"}</BusyLabel>
       </button>
 
       {stage === "code" && (

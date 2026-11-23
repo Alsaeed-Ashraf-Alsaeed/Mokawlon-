@@ -1,12 +1,9 @@
-// منصة مقاولون — Firebase's funnel sign-in: the form's own calls, moved word for word (W-2l). The WhatsApp code through the Cloud
-// Functions (`@/lib/auth/otp`), its custom token exchanged for the session (`@/lib/auth/session`), the account read from
-// `users/{phone}` and written when there is none yet. The project is not written here (0511): the funnel draws the one project form
-// after the sign-in, whose own request engine writes it.
+// منصة مقاولون — Firebase's funnel session: the account read from `users/{phone}` and written when there is none yet (W-2l). The sign-in is
+// `PhoneOtpFlow`'s (the site's one, whose Firebase engine sends the code through the Cloud Functions and exchanges its token), and the project is
+// not written here (0511): the funnel draws the one project form after the sign-in, whose own request engine writes it.
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth, db } from "@/lib/firebase/client";
-import { requestOtp, verifyOtp } from "@/lib/auth/otp";
-import { signIn } from "@/lib/auth/session";
 import { riyadhStamp } from "@/lib/models/askedService";
 import { keepDigits } from "@/lib/digits";
 import type { QuoteAccount, QuoteEngine } from "./quoteEngine";
@@ -33,34 +30,6 @@ export const firebaseQuoteEngine: QuoteEngine = {
   },
 
   account: accountOf,
-
-  async send(phone) {
-    try {
-      const result = await requestOtp(phone);
-      if (!result.success) return { ok: false, message: result.message };
-      return { ok: true };
-    } catch {
-      // `endpoint()` throws when the OTP URL is not configured. That is a
-      // deployment fault, not something the visitor did, so it gets the generic
-      // copy rather than the developer's message.
-      return { ok: false, message: "تعذر إرسال الكود، برجاء المحاولة لاحقاً" };
-    }
-  },
-
-  async verify(phone, code) {
-    const result = await verifyOtp(phone, code);
-    if (!result.success) return { ok: false, message: result.message };
-    // A verification with no credential is not a login — see `signIn`.
-    if (!(await signIn(result.token, phone))) {
-      return { ok: false, message: "تعذر إتمام تسجيل الدخول، برجاء المحاولة مرة أخرى" };
-    }
-    return { ok: true, ...(await accountOf(phone)) };
-  },
-
-  // Firebase's verify never answers a wall: the account is written with the request.
-  async register() {
-    return { ok: false, message: "تعذر إتمام الطلب، برجاء المحاولة مرة أخرى" };
-  },
 
   /**
    * The account a project is filed under, written when there is none yet. Only then: a contractor who posts a request from here

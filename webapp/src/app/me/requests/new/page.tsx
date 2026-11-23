@@ -64,10 +64,8 @@ async function apiCustomer(): Promise<Customer | null> {
 /**
  * Publishing a project from the browser, with the catalogue's questions.
  *
- * `/request-quote` is the other door and stays four questions long — it catches
- * visitors who have invested nothing yet, and its own header records the
- * completion cliff that makes lengthening it the wrong move. This door is for
- * somebody already signed in, who has.
+ * `/request-quote` is the other door since 0511 (SITE-FUNNEL-ENRICH): it signs a visitor in and then draws THIS form, the full brief and its one
+ * send, as the app's post form takes it; a project is not edited once it is sent. This door is for somebody already signed in.
  */
 /** What the form opens with, read only when it was reached from an idea or a book: the reader (and the idea pages'
  *  loader behind it) is loaded for that alone. On the new backend only; a Firebase build opens the form as ever. */

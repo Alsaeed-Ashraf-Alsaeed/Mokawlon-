@@ -22,7 +22,8 @@ function sources(dir = SRC): string[] {
     return /\.(ts|tsx)$/.test(name) ? [relative(SRC, path)] : [];
   });
 }
-const FORMS = ["components/QuoteRequestForm.tsx", "components/auth/PhoneOtpFlow.tsx", "components/auth/SignupForm.tsx"];
+// The public funnel (QuoteRequestForm) draws PhoneOtpFlow since the review's S2 (B0 round 3): it carries no sign-in screens of its own.
+const FORMS = ["components/auth/PhoneOtpFlow.tsx", "components/auth/SignupForm.tsx"];
 
 type El = ReactElement<Record<string, unknown>>;
 /** The elements a component returned, depth first. */
@@ -121,19 +122,16 @@ describe("every form that sends a code offers the choice", () => {
     // /join returns its form and its code screen separately: the anchor is in both, in the same place.
     const join_ = read("src/components/auth/SignupForm.tsx");
     expect(join_.match(/\{smsOffered && <SmsAnchor \/>\}/g)).toHaveLength(2);
-    // /request-quote draws its screens one at a time inside one panel: the anchor is after the last of them.
-    const quote = read("src/components/QuoteRequestForm.tsx");
-    expect(quote.indexOf("{smsOffered && <SmsAnchor />}")).toBeGreaterThan(quote.lastIndexOf('{step === "name" && ('));
+    // /request-quote draws PhoneOtpFlow (its anchor is /login's), and owns none.
+    expect(read("src/components/QuoteRequestForm.tsx")).not.toContain("SmsAnchor");
     // /login keeps it outside its stages, as before.
     const login = read("src/components/auth/PhoneOtpFlow.tsx");
     expect(login.indexOf("{smsOffered && <SmsAnchor />}")).toBeGreaterThan(login.indexOf("</AnimatePresence>"));
   });
 
-  it("the toast is the app's by channel on /login and /join; /join and /request-quote name the channel over the number", () => {
+  it("the toast is the app's by channel on /login and /join (and so on /request-quote, which draws /login's flow); /join names the channel over the number", () => {
     for (const f of ["components/auth/PhoneOtpFlow.tsx", "components/auth/SignupForm.tsx"]) expect(read(join("src", f)), f).toContain("setNotice(sendingNotice(channel));");
     expect(read("src/components/auth/SignupForm.tsx")).toContain('{sentToLine(channel)} <span dir="ltr">{phone}</span>');
-    const quote = read("src/components/QuoteRequestForm.tsx");
-    expect(quote).toContain('hint={`${sentToLine(channel)} ${phone}`}');
-    expect(quote).toContain('hint={`نرسل لك كود تأكيد ${channel === "sms" ? "برسالة نصية" : "على واتساب"}. لن يظهر رقمك في صفحة الطلب.`}');
+    expect(read("src/components/QuoteRequestForm.tsx")).toContain("<PhoneOtpFlow ");
   });
 });

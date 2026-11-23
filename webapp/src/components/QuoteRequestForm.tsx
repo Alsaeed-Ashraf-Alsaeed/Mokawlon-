@@ -16,14 +16,18 @@
  * there is no follow-on link, no query for it, and no second form: a second form is a second write path for one document, and two
  * write paths are how the phone and the browser come to disagree about what they are storing.
  *
- * ## Identity comes first, as it does in the app
+ * ## Identity comes first, as it does in the app, and it is the site's ONE sign-in
  *
- * There is no email and no password anywhere in this product. On Firebase, `requestOtp` sends a code over WhatsApp, `verifyOtp`
- * returns a custom token whose uid is the phone number, and exchanging it is what makes `isOwner(phone)` true in `firestore.rules`.
- * On the new backend the code is the sign-in's own (A1–A3, W-1), and a new number's account is made at the wall — a name and the
- * texts' acceptance — before the form is drawn. The brief takes photographs, and the bucket takes a photograph only from a session
+ * There is no email and no password anywhere in this product. The visitor signs in with `PhoneOtpFlow` — the very component `/login` draws, with
+ * the app's wall words (`signup_wall_page.dart`: «حساب جديد», «لا يوجد حساب على …، أنشئ حسابك الآن», «الاسم», «إنشاء الحساب») and its role
+ * FIXED to customer, since a project is a customer's and «مقاول» chosen at the wall would be refused `not_a_customer` only at the send, after the
+ * whole brief. On Firebase, `requestOtp` sends a code over WhatsApp, `verifyOtp` returns a custom token whose uid is the phone number, and
+ * exchanging it is what makes `isOwner(phone)` true in `firestore.rules`; on the new backend the code is the sign-in's own (A1–A3, W-1), and a new
+ * number's account is made at the wall — a name and the texts' acceptance — before the form is drawn. The brief takes photographs, and the bucket takes a photograph only from a session
  * (`storage.rules`; the API's uploads need the sign-in too), so the number is proven BEFORE the form, which then holds the session its
- * uploads and its one send need. The app cannot post without an account either.
+ * uploads and its one send need. The app cannot post without an account either. Once the number is proven the page reads again
+ * (`router.refresh()`), so a CONTRACTOR who signs in here is drawn the page's own notice before they fill anything in, not refused `not_a_customer`
+ * at the send of a whole brief.
  *
  * ## …but only once, and only for somebody the session does not already know
  *
@@ -44,18 +48,14 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
+import { useRouter } from "next/navigation";
 import { BusyLabel } from "@/components/Busy";
-import { validateName, validatePhone, composePhone, SAUDI } from "@/lib/phone";
-import { COUNTRIES, PREFERRED_ISO, type Country } from "@/lib/generated/geo";
+import { validateName } from "@/lib/phone";
 import { TRADES } from "@/lib/generated/services";
-import { keepDigits } from "@/lib/digits";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
-import { wallRefusal } from "@/components/auth/wallChecks";
 import { loadQuoteEngine } from "@/components/quote/quoteChoice";
 import type { QuoteAccount } from "@/components/quote/quoteEngine";
-import type { Channel } from "@/components/auth/signInEngine";
-import { OtpChannelPicker, SmsAnchor } from "@/components/auth/OtpChannelPicker";
-import { sentToLine } from "@/components/auth/otpChannel";
+import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
 import type { RequestOwner } from "@/components/me/requestEngine";
 import { ACCOUNT_UNREAD } from "@/lib/models/requestStart";
 import { PLACES } from "@/lib/cities";
@@ -66,16 +66,21 @@ const RequestForm = dynamic(() => import("@/components/me/RequestForm").then((m)
   loading: () => <div aria-busy="true" className="min-h-40" />,
 });
 
-const PREFERRED_COUNTRIES: Country[] = PREFERRED_ISO.map((iso) =>
-  COUNTRIES.find((c) => c.iso === iso),
-).filter((c): c is Country => Boolean(c));
+/** The visitor's way in, then the brief: the sign-in (`PhoneOtpFlow`: number, code, and a new number's wall), a name only where Firebase's account has none,
+ *  and the project form. */
+type Step = "signin" | "name" | "brief";
 
-/** The visitor's way in: a number, its code, and — for a new number, or an account with no name — a name; then the brief. */
-type Step = "phone" | "code" | "name" | "brief";
+/** The step titles, the app's: the welcome screen's (welcome_screen.dart) and the code page's (otp_page.dart). The wall carries its own «حساب جديد». */
+export const SIGN_IN_TITLES = { phone: "سجّل دخولك بالجوال للمتابعة", code: "التحقق من الرقم" } as const;
+/** The code step's button (otp_page.dart: «تأكيد»). */
+export const CODE_BUTTON = "تأكيد";
+/** The two words the app says on its own screens where the site's login says its own: the welcome screen's button (welcome_screen.dart) and the code
+ *  page's label (otp_page.dart). */
+export const SIGN_IN_WORDS = { send: "تسجيل الدخول", codeLabel: "أدخل رمز التحقق" } as const;
 
 /** The rail a visitor who arrives signed out sees: their number, then the project. A signed-in visitor has no rail: the form is the
- *  first thing they see. `code` and `name` share the phone step's dot — it is the same question, still being answered. */
-const DOTS: Step[] = ["phone", "brief"];
+ *  first thing they see. The code and the wall are the number's step: it is the same question, still being answered. */
+const DOTS = ["signin", "brief"] as const;
 
 /** The account a signed-in new-backend visitor files under: the API knows its name and needs none asked (apiQuoteEngine's). */
 const SIGNED_IN: QuoteAccount = { name: "", exists: true, needsName: false };
@@ -97,31 +102,26 @@ export function QuoteRequestForm({
    *  for a visitor the server does not recognise. */
   sessionPhone?: string | null;
 }) {
+  const router = useRouter();
   // The new backend's account of a signed-in visitor needs no read (its API knows the name), so its first paint is the form; on
   // Firebase the account is read once (below) before it is.
   const signedInAtOnce = sessionPhone !== null && builtSignIn === "api";
-  const [step, setStep] = useState<Step>(sessionPhone !== null ? "brief" : "phone");
+  const [step, setStep] = useState<Step>(sessionPhone !== null ? "brief" : "signin");
   /** The account the project is filed under, once known: a signed-in visitor's, or the one a proven number has. */
   const [account, setAccount] = useState<QuoteAccount | null>(signedInAtOnce ? SIGNED_IN : null);
-  /** Whether a number was proven in this visit (a code answered, or a new number's account made), as opposed to the cookie's word. */
-  const [proven, setProven] = useState(false);
-  /** On the new backend, a new number's wall: the ticket its account is made from, and the texts' acceptance asked beside its
-   *  name (W-2l). Firebase's account is made with the name, and never asks. */
-  const [ticket, setTicket] = useState<string | null>(null);
-  const [terms, setTerms] = useState(false);
+  /** The number proven in this visit (a code answered, or a new number's account made), as opposed to the cookie's word. */
+  const [proven, setProven] = useState<string | null>(null);
+  /** Which step of the sign-in the person is on, for its title. */
+  const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");
 
   /**
    * The number this browser can actually WRITE as, which is not always the one the cookie names — see the note at the top of the
    * file. Seeded from the cookie so the common case renders the form on the first paint, then corrected by Firebase within
    * milliseconds of mount: `onAuthStateChanged` fires with null when there is no client session, and that null demotes the visitor
-   * back to the phone step.
+   * back to the sign-in.
    */
   const [authPhone, setAuthPhone] = useState<string | null>(sessionPhone);
   const [error, setError] = useState<string | null>(null);
-  /** FIREBASE-SMS (owner, 7 Nov: "app sender for the whatsapp and firebase for sms"): the code by WhatsApp, preselected, or by a
-   *  text message, as /login offers them; the choice drawn only when this build can text. */
-  const [channel, setChannel] = useState<Channel>("whatsapp");
-  const [smsOffered, setSmsOffered] = useState(false);
   useEffect(() => {
     // The build's engine corrects it: Firebase from its own client session, the new backend not at all — its session is the cookie
     // the page verified (W-2l).
@@ -130,7 +130,6 @@ export function QuoteRequestForm({
     void loadQuoteEngine().then((engine) => {
       if (gone) return;
       off = engine.watchSession(sessionPhone, setAuthPhone);
-      setSmsOffered(engine.sms === true);
     });
     return () => {
       gone = true;
@@ -139,7 +138,7 @@ export function QuoteRequestForm({
   }, [sessionPhone]);
 
   // A visitor the session already knows, on Firebase: the account is read once, for the name the project is filed under (the new
-  // backend's needs none). An account with no name is asked for one, as a proven number's is.
+  // backend's needs none). An account with no name is asked for one.
   useEffect(() => {
     if (!authPhone || account !== null) return;
     let gone = false;
@@ -158,112 +157,59 @@ export function QuoteRequestForm({
     };
   }, [authPhone, account]);
 
-  const [busy, setBusy] = useState(false);
-  const [country, setCountry] = useState<Country>(SAUDI);
-  const [subscriber, setSubscriber] = useState("");
-  const [code, setCode] = useState("");
   const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
 
-  /** A signed-in customer never types a number, so there is nothing to compose: the session's own number is the one the project is
-   *  filed under. */
-  const phone = authPhone ?? composePhone(country, subscriber);
+  /** A signed-in customer never types a number, so there is nothing to compose: the session's own number (or the one just proven) is the one
+   *  the project is filed under, and the draft is kept by. */
+  const phone = authPhone ?? proven ?? "";
 
   /** The form is drawn once the visitor is in, with an account to file under that needs no name asked. */
-  const entered = (authPhone !== null || proven) && account !== null && !account.needsName && step === "brief";
+  const entered = (authPhone !== null || proven !== null) && account !== null && !account.needsName && step === "brief";
   // The step drawn: the brief only when the visitor is in; a "brief" before then (the cookie's word not yet confirmed by Firebase, or
-  // demoted by it) is the phone step, or nothing while the account is being read.
-  const view: Step | "reading" = entered ? "brief" : step === "brief" ? (authPhone !== null && account === null ? "reading" : "phone") : step;
+  // demoted by it) is the sign-in, or nothing while the account is being read.
+  const view: Step | "reading" = entered ? "brief" : step === "brief" ? (authPhone !== null && account === null ? "reading" : "signin") : step;
 
   const owner: RequestOwner | null =
     builtSignIn === "api" || account === null ? null : { phone, name: account.name, imageUrl: "" };
 
   /* ------------------------------------------------------------------ steps */
 
-  /** The visitor is in: their account is the project's, and the form is next. */
-  const enter = (read: QuoteAccount) => {
-    setAccount(read);
-    setProven(true);
-    setStep(read.needsName ? "name" : "brief");
-  };
-
-  const sendCode = async () => {
-    const invalid = validatePhone(subscriber, country);
-    if (invalid) return setError(invalid);
-
-    setBusy(true);
+  /** The sign-in answered (`PhoneOtpFlow`: the code was right, or the new number's account was made as a customer): the visitor is in. The page reads
+   *  again, so a contractor who signed in is drawn its notice (NOT_A_CUSTOMER) before they fill in a brief; a customer sees the form. */
+  const signedIn = async (number: string) => {
+    setProven(number);
     setError(null);
+    router.refresh();
+    if (builtSignIn === "api") {
+      setAccount(SIGNED_IN);
+      setStep("brief");
+      return;
+    }
+    // Firebase: the account behind the number, for the name the project is filed under.
     try {
-      const sent = await (await loadQuoteEngine()).send(phone, channel);
-      if (!sent.ok) {
-        setError(sent.message);
-        return;
-      }
-      setCode("");
-      setStep("code");
+      const read = await (await loadQuoteEngine()).account(number);
+      setAccount(read);
+      setStep(read.needsName ? "name" : "brief");
     } catch {
-      // The engine itself did not arrive: nothing was sent.
-      setError("تعذر إرسال الكود، برجاء المحاولة لاحقاً");
-    } finally {
-      setBusy(false);
+      setError(ACCOUNT_UNREAD);
     }
   };
 
-  const confirmCode = async () => {
-    if (code.trim().length < 4) return setError("برجاء إدخال الكود");
-
-    setBusy(true);
-    setError(null);
-    try {
-      const verified = await (await loadQuoteEngine()).verify(phone, code, channel);
-      if (verified.ok === "wall") {
-        // A new number on the new backend: its account is made from this ticket, with a name and the texts' acceptance, before the
-        // form is drawn.
-        setTicket(verified.ticket);
-        setTerms(false);
-        setStep("name");
-        return;
-      }
-      if (!verified.ok) {
-        setError(verified.message);
-        return;
-      }
-      enter(verified);
-    } catch {
-      setError("تعذر إتمام الطلب، برجاء المحاولة مرة أخرى");
-    } finally {
-      setBusy(false);
-    }
-  };
-
+  /** Firebase only: an account with no name is asked for one, and written with it (the new backend's name was asked at the wall). */
   const confirmName = async () => {
     const invalid = validateName(name);
     if (invalid) return setError(invalid);
     setBusy(true);
     setError(null);
     try {
-      const engine = await loadQuoteEngine();
-      if (ticket) {
-        // The wall's own checks and words (PhoneOtpFlow's): «الموافقة على الشروط», since the account is made with the acceptance of
-        // both texts on record (A3, owner 22 October 2026).
-        const refused = wallRefusal(name, terms);
-        if (refused) return setError(refused);
-        const made = await engine.register(ticket, name.trim());
-        if (!made.ok) {
-          setError(made.message);
-          return;
-        }
-        setTicket(null);
-        enter({ name: name.trim(), exists: true, needsName: false });
-        return;
-      }
-      // Firebase's account is written with the name, when there is none yet; a name on file is the one filed under.
-      const hasAccount = account?.exists ?? false;
-      const made = await engine.makeAccount({ phone, name: name.trim(), hasAccount });
+      const made = await (await loadQuoteEngine()).makeAccount({ phone, name: name.trim(), hasAccount: account?.exists ?? false });
       if (!made.ok) {
         setError(made.message);
         return;
       }
-      enter({ name: name.trim(), exists: true, needsName: false });
+      setAccount({ name: name.trim(), exists: true, needsName: false });
+      setStep("brief");
     } catch {
       setError("تعذر إتمام الطلب، برجاء المحاولة مرة أخرى");
     } finally {
@@ -273,8 +219,8 @@ export function QuoteRequestForm({
 
   /* ------------------------------------------------------------------- view */
 
-  // The rail: only for a visitor who arrived signed out. Their number is the first dot (the code and the name are the same
-  // question), the project the second.
+  // The rail: only for a visitor who arrived signed out. Their number is the first dot (the code and the wall are the same question), the
+  // project the second.
   const showRail = sessionPhone === null;
   const dotIndex = view === "brief" ? 1 : 0;
 
@@ -310,86 +256,17 @@ export function QuoteRequestForm({
           <RequestForm phone={phone} owner={owner} start={start} homeCity={opensOn} budget={budget} />
         )}
 
-        {view === "phone" && (
-          <Screen
-            title="رقم جوالك"
-            hint={`نرسل لك كود تأكيد ${channel === "sms" ? "برسالة نصية" : "على واتساب"}. لن يظهر رقمك في صفحة الطلب.`}
-          >
-            <div className="flex flex-row-reverse gap-2">
-              <select
-                value={country.iso}
-                onChange={(e) =>
-                  setCountry(
-                    PREFERRED_COUNTRIES.find((c) => c.iso === e.target.value) ??
-                      SAUDI,
-                  )
-                }
-                aria-label="الدولة"
-                className="rounded-2xl border border-line bg-surface px-2 py-3.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
-              >
-                {PREFERRED_COUNTRIES.map((c) => (
-                  <option key={c.iso} value={c.iso}>
-                    {c.flag} {c.dialCode}
-                  </option>
-                ))}
-              </select>
-              <input
-                value={subscriber}
-                onChange={(e) => {
-                  setError(null);
-                  setSubscriber(keepDigits(e.target.value));
-                }}
-                type="tel"
-                inputMode="numeric"
-                autoComplete="tel-national"
-                placeholder="5XXXXXXXX"
-                aria-label="رقم الجوال"
-                dir="ltr"
-                className="min-w-0 flex-1 rounded-2xl border border-line bg-surface p-3.5 text-start outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
-              />
-            </div>
-            {smsOffered && <OtpChannelPicker channel={channel} onChange={setChannel} disabled={busy} />}
-            <Actions onNext={sendCode} label="أرسل الكود" busy={busy} />
-          </Screen>
-        )}
-
-        {view === "code" && (
-          <Screen
-            title="أدخل كود التأكيد"
-            hint={`${sentToLine(channel)} ${phone}`}
-          >
-            <input
-              value={code}
-              onChange={(e) => {
-                setError(null);
-                setCode(keepDigits(e.target.value));
-              }}
-              inputMode="numeric"
-              autoComplete="one-time-code"
-              placeholder="••••"
-              aria-label="كود التأكيد"
-              dir="ltr"
-              className="w-full rounded-2xl border border-line bg-surface p-4 text-center text-xl font-bold tracking-[0.4em] outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
-            />
-            <button
-              type="button"
-              onClick={sendCode}
-              disabled={busy}
-              className="mt-3 text-sm text-accent underline disabled:opacity-50"
-            >
-              إعادة إرسال الكود
-            </button>
-            <Actions
-              onBack={() => setStep("phone")}
-              onNext={confirmCode}
-              label="تأكيد"
-              busy={busy}
-            />
-          </Screen>
+        {view === "signin" && (
+          <div className="rise-in">
+            {stage !== "wall" && <h2 className="mb-4 text-lg font-bold">{SIGN_IN_TITLES[stage]}</h2>}
+            <PhoneOtpFlow onSignedIn={(number) => void signedIn(number)} submitLabel={CODE_BUTTON} fixedRole="customer" onStage={setStage} words={SIGN_IN_WORDS} />
+          </div>
         )}
 
         {view === "name" && (
-          <Screen title="ما اسمك؟" hint="يظهر للمقاولين الذين يقدمون العروض">
+          <div className="rise-in">
+            <h2 className="text-lg font-bold">ما اسمك؟</h2>
+            <p className="mt-1 text-sm leading-relaxed text-ink-muted">يظهر للمقاولين الذين يقدمون العروض</p>
             <input
               value={name}
               onChange={(e) => {
@@ -399,35 +276,14 @@ export function QuoteRequestForm({
               autoComplete="name"
               placeholder="الاسم"
               aria-label="الاسم"
-              className="w-full rounded-2xl border border-line bg-surface p-3.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
+              className="mt-4 w-full rounded-2xl border border-line bg-surface p-3.5 outline-none transition-colors duration-fast hover:border-accent/50 focus:border-accent"
             />
-            {ticket && (
-              // /join's sentence, and the app's row (AuthTermsRow), as the sign-in page's wall asks it. The texts open
-              // in a new tab: the code is already spent here, and leaving the page would take the ticket with it.
-              <label className="mt-4 flex items-start gap-2">
-                <input
-                  type="checkbox"
-                  checked={terms}
-                  onChange={(e) => {
-                    setError(null);
-                    setTerms(e.target.checked);
-                  }}
-                  className="mt-1 size-4"
-                />
-                <span className="text-sm">
-                  أوافق على{" "}
-                  <a href="/terms" target="_blank" className="text-accent">
-                    الشروط والأحكام
-                  </a>{" "}
-                  و
-                  <a href="/privacy" target="_blank" className="text-accent">
-                    سياسة الخصوصية
-                  </a>
-                </span>
-              </label>
-            )}
-            <Actions onNext={confirmName} label="متابعة" busy={busy} />
-          </Screen>
+            <div className="mt-6 flex items-center gap-3">
+              <button type="button" onClick={confirmName} disabled={busy} className="btn btn-primary flex-1 disabled:opacity-60">
+                <BusyLabel busy={busy}>متابعة</BusyLabel>
+              </button>
+            </div>
+          </div>
         )}
 
         {error && view !== "brief" && (
@@ -435,68 +291,12 @@ export function QuoteRequestForm({
             {error}
           </p>
         )}
-        {/* Firebase's invisible reCAPTCHA renders here when a text message is asked for (smsEngine), outside the
-            screens, so «إعادة إرسال الكود» on the code screen finds it. */}
-        {smsOffered && <SmsAnchor />}
       </div>
 
       <p className="mt-4 text-center text-xs leading-relaxed text-ink-faint">
         بنشر الطلب فإنك توافق على أن يتواصل معك المقاولون المطابقون لتخصص
         مشروعك.
       </p>
-    </div>
-  );
-}
-
-function Screen({
-  title,
-  hint,
-  children,
-}: {
-  title: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <div className="rise-in">
-      <h2 className="text-lg font-bold">{title}</h2>
-      {hint && <p className="mt-1 text-sm leading-relaxed text-ink-muted">{hint}</p>}
-      <div className="mt-4">{children}</div>
-    </div>
-  );
-}
-
-function Actions({
-  onBack,
-  onNext,
-  label,
-  busy = false,
-}: {
-  onBack?: () => void;
-  onNext: () => void;
-  label: string;
-  busy?: boolean;
-}) {
-  return (
-    <div className="mt-6 flex items-center gap-3">
-      <button
-        type="button"
-        onClick={onNext}
-        disabled={busy}
-        className="btn btn-primary flex-1 disabled:opacity-60"
-      >
-        <BusyLabel busy={Boolean(busy)}>{label}</BusyLabel>
-      </button>
-      {onBack && (
-        <button
-          type="button"
-          onClick={onBack}
-          disabled={busy}
-          className="rounded-full px-5 py-3 font-medium text-ink-muted transition-colors duration-fast hover:text-ink disabled:opacity-50"
-        >
-          رجوع
-        </button>
-      )}
     </div>
   );
 }

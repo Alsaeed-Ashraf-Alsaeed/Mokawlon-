@@ -41,8 +41,8 @@ describe("a signed-in visitor sees the project form at once, with no rail and no
   it("on the new backend the first paint is the form: the session's number, the account needing no name, no phone field, no rail", async () => {
     const html = await draw({ sessionPhone: "+966590008020" });
     expect(brief(html)).toEqual({ phone: "+966590008020", owner: null, start: null, homeCity: null, budget: null });
-    expect(html).not.toContain('aria-label="رقم الجوال"');
-    expect(html).not.toContain("أرسل الكود");
+    expect(html).not.toContain("رقم الجوال");
+    expect(html).not.toContain("تسجيل الدخول");
     expect(html).not.toContain("<ol");
     // The note of a posted project is the form's, not the funnel's: the funnel carries only its consent line.
     expect(html).toContain("بنشر الطلب فإنك توافق على أن يتواصل معك المقاولون المطابقون لتخصص مشروعك.");
@@ -68,40 +68,39 @@ describe("a signed-in visitor sees the project form at once, with no rail and no
     const html = await draw({ sessionPhone: "+966590008020" });
     expect(brief(html)).toBeNull();
     expect(html).toContain('aria-busy="true"');
-    expect(html).not.toContain('aria-label="رقم الجوال"');
+    expect(html).not.toContain("رقم الجوال");
   });
 });
 
 describe("a visitor who arrives signed out proves their number first, as the app's account does, and is shown the form after", () => {
   it("the phone step is drawn, the project form is NOT (its photographs need the session), and the rail says one of two", async () => {
     const html = await draw({});
-    expect(html).toContain('aria-label="رقم الجوال"');
-    expect(html).toContain("أرسل الكود");
+    // The site's one sign-in (PhoneOtpFlow, /login's), under the app's welcome title (funnelSignIn.test.ts holds each word to the Dart).
+    expect(html).toContain("رقم الجوال");
+    expect(html).toContain("تسجيل الدخول");
+    expect(html).toContain("سجّل دخولك بالجوال للمتابعة");
     expect(html).toContain('aria-label="خطوة 1 من 2"');
     expect(brief(html)).toBeNull();
     // The code's step and the name's step are the same dot: the rail has two dots, never four.
     expect(html.match(/<li /g)).toHaveLength(2);
   });
 
-  it("the sign-in is unchanged and works as before: the code by WhatsApp or SMS, a new number's wall with the texts' acceptance, a name for an account with none", () => {
+  it("the sign-in is PhoneOtpFlow's — the code by WhatsApp or SMS, a new number's wall with the texts' acceptance — with its role fixed to customer; a name is asked here only for a Firebase account with none", () => {
     const form = read("components/QuoteRequestForm.tsx");
-    for (const kept of [
-      "const sent = await (await loadQuoteEngine()).send(phone, channel);",
-      "const verified = await (await loadQuoteEngine()).verify(phone, code, channel);",
-      "if (verified.ok === \"wall\") {",
-      "const refused = wallRefusal(name, terms);",
-      "const made = await engine.register(ticket, name.trim());",
-      "{smsOffered && <OtpChannelPicker channel={channel} onChange={setChannel} disabled={busy} />}",
-      "{smsOffered && <SmsAnchor />}",
-    ]) expect(form, kept).toContain(kept);
+    expect(form).toContain('<PhoneOtpFlow onSignedIn={(number) => void signedIn(number)} submitLabel={CODE_BUTTON} fixedRole="customer" onStage={setStage} words={SIGN_IN_WORDS} />');
+    const flow = read("components/auth/PhoneOtpFlow.tsx");
+    expect(flow).toContain("const role = fixedRole ?? chosenRole;");
+    expect(flow).toContain("const result = await engine.register(ticket, name, role);");
+    expect(flow).toContain("{fixedRole === undefined && <AccountChoiceCards role={role} onChange={setRole} />}");
+    for (const gone of ["wallRefusal", "OtpChannelPicker", "const sent = await", "const verified = await"]) expect(form, gone).not.toContain(gone);
   });
 
   it("a visitor the sign-in answers is IN: the account is kept, the form is next — a name asked first only where the account has none", () => {
     const form = read("components/QuoteRequestForm.tsx");
     expect(form).toContain("setStep(read.needsName ? \"name\" : \"brief\");");
-    expect(form).toContain("const entered = (authPhone !== null || proven) && account !== null && !account.needsName && step === \"brief\";");
-    // Demoted by Firebase's client session (the cookie says in, the SDK says not): the phone step, never the form with no session to write.
-    expect(form).toContain('step === "brief" ? (authPhone !== null && account === null ? "reading" : "phone") : step;');
+    expect(form).toContain("const entered = (authPhone !== null || proven !== null) && account !== null && !account.needsName && step === \"brief\";");
+    // Demoted by Firebase's client session (the cookie says in, the SDK says not): the sign-in, never the form with no session to write.
+    expect(form).toContain('step === "brief" ? (authPhone !== null && account === null ? "reading" : "signin") : step;');
   });
 });
 
