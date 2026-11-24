@@ -190,6 +190,10 @@ class UsersCubit extends Cubit<UserStates> {
   /// well when the failure was not the API's (a refusal of the cubit's own, nothing sent).
   QuoteFailure? lastQuoteFailureDetail;
 
+  /// The last refusal each offer door gave, by door and offer, so a sheet reopened over the same state with the same body does not
+  /// offer the send that was just refused (offrw B2, APP-RE-STUCK). Lives with the cubit: a session's memory, never stored.
+  final OfferRefusalMemory offerRefusals = OfferRefusalMemory();
+
   /// The public projects board (H5-0b): the API's D1/D2, built as the directory is.
   RequestsReads? requestsReads;
   RequestsReads? _requestsReadsChosen;
@@ -1976,12 +1980,15 @@ class UsersCubit extends Cubit<UserStates> {
       throw StateError('Only a pending offer can be withdrawn.');
     }
 
+    lastQuoteFailureDetail = null;
     try {
       await _quotes.withdrawOffer(offer);
     } on ApiException catch (e) {
       // The API's refusal by name — a quote the customer has decided on, or one withdrawn too often
-      // inside the hour (0307) — as the page shows the cubit's own refusals: a StateError's message.
-      throw StateError(apiMessage(e));
+      // inside the hour (0307) — as the page shows the cubit's own refusals: a StateError's message. Its status and reason are
+      // kept beside it (a 409 reads the page again, a 429 never does).
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      throw StateError(lastQuoteFailureDetail!.sentence);
     }
 
     // Mutated only after the server write landed.
@@ -2085,14 +2092,16 @@ class UsersCubit extends Cubit<UserStates> {
         ? me
         : application.visitProposedBy;
 
+    lastQuoteFailureDetail = null;
     try {
       // Through the seam (H5-1d): D17.
       await _negotiation.setVisit(askedService, application,
           status: status, visitAt: visitAt, proposedBy: proposedBy);
     } on ApiException catch (e) {
       // The API's refusal by name — the moment not ahead, nothing proposed to answer, one's own
-      // proposal, a quote no longer live — reaches the page as its sentence.
-      throw StateError(apiMessage(e));
+      // proposal, a quote no longer live — reaches the page as its sentence, with its status and reason beside it.
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      throw StateError(lastQuoteFailureDetail!.sentence);
     }
 
     // Only after the write lands.
@@ -2161,10 +2170,12 @@ class UsersCubit extends Cubit<UserStates> {
         if (!other.isSameQuoteAs(application) && other.isPending) other,
     ];
 
+    lastQuoteFailureDetail = null;
     try {
       await _customerQuotes.approve(askedService, application, losers: losers);
     } on ApiException catch (e) {
-      throw StateError(apiMessage(e));
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      throw StateError(lastQuoteFailureDetail!.sentence);
     }
 
     // Mutated only after the decision landed, exactly as it was made: the rivals were turned out by this hire, «لم يُختر»
@@ -2188,10 +2199,12 @@ class UsersCubit extends Cubit<UserStates> {
     required AskedService askedService,
     required ServiceApplication application,
   }) async {
+    lastQuoteFailureDetail = null;
     try {
       await _customerQuotes.reject(askedService, application);
     } on ApiException catch (e) {
-      throw StateError(apiMessage(e));
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      throw StateError(lastQuoteFailureDetail!.sentence);
     }
     application.status = ServiceApplicationStatus.rejected;
     // Refused on its own: «مرفوض», not «لم يُختر».
