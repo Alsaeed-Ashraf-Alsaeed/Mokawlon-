@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as GLMap } from "mapbox-gl";
 import { MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
 import { mapsConfigured } from "@/lib/maps";
+import { FILM_CORNERS } from "@/components/map/mapLayout";
 
 /**
  * The hero's film: the Kingdom, then a city, then a district, then *inside* a
@@ -126,8 +127,11 @@ export function PropertyFlyover() {
           // lost inside on the first screen of the site.
           interactive: false,
           attributionControl: false,
+          // Mapbox's wordmark and credit at the top left, the one corner nothing of ours is in (FILM_CORNERS): at the bottom left they
+          // were drawn across the listing card.
+          logoPosition: FILM_CORNERS.logo,
         });
-        m.addControl(new gl.AttributionControl({ compact: true }), "bottom-left");
+        m.addControl(new gl.AttributionControl({ compact: true }), FILM_CORNERS.credit);
         m.on("load", () => {
           if (cancelled) return;
           map.current = m;

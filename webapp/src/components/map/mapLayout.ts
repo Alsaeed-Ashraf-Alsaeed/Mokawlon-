@@ -40,6 +40,15 @@ export const BOARD_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom-
 export const PICKER_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom-right", logo: "bottom-right" };
 
 /**
+ * The landing page's film, which has no zoom control (nobody drives it). Mapbox's wordmark and credit are at the TOP LEFT: the one
+ * corner of its 2:1 frame that nothing of ours is in at any width. The listing card is at the bottom left (`end` on this RTL page)
+ * and the caption at the top right on a phone and the bottom right from `sm`; at the bottom left the wordmark and the «i» were
+ * drawn across the card (the app's fixE3 puts nothing of ours over them, and lifts them above an overlay along the foot; here
+ * they move to the free corner instead of lifting the card clear of a 73px stack, which would float it mid-frame at 180px).
+ */
+export const FILM_CORNERS: Pick<MapFurniture, "credit" | "logo"> = { credit: "top-left", logo: "top-left" };
+
+/**
  * How far a press may move, in px, before it is a drag and not a tap, or null
  * where the browser decides. A finger's tap is the browser's to judge: it sends
  * a click for a touch that moved less than its own allowance and none for a

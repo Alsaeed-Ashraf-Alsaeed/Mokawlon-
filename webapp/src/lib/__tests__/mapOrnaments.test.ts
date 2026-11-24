@@ -17,7 +17,8 @@
  *  - the board's map: the in-view sheet DOES have a z-index (10), so it is the one thing that would cover the controls, and they
  *    are lifted above it by its visible height (`--pm-lift`, written by mapLayout.test.ts's style-block pins), as the app does;
  *  - the saved location's map in its sheet: nothing of ours is over it but a loading cover that goes when the map has loaded;
- *  - the landing page's film: nothing in it has a z-index (its card paints under the controls);
+ *  - the landing page's film: Mapbox's wordmark and credit are at the TOP LEFT (`FILM_CORNERS`), the one corner nothing of ours is in
+ *    (its card is at the bottom left, its caption at the right), nothing in it has a z-index, and its map's own element makes no layer;
  *  - the saved location's PICTURE: Mapbox's wordmark and attribution are IN the image, at its foot, so nothing of ours is laid
  *    over its foot (its chips are at the top, as the app's) and the picture is asked for at its box's own proportions, so
  *    `object-cover` crops none of its corners (as saved_location_map.dart's `LayoutBuilder` does);
@@ -42,7 +43,8 @@ vi.mock("react", async (importOriginal) => {
 
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { SavedLocationMap } from "@/components/map/SavedLocationMap";
-import { PICKER_CORNERS } from "@/components/map/mapLayout";
+import { FILM_CORNERS, PICKER_CORNERS } from "@/components/map/mapLayout";
+import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
 import { STATIC_MAP_BOX, staticMapSize } from "@/lib/maps";
 
 const WEB = join(__dirname, "..", "..", "..");
@@ -187,17 +189,74 @@ describe("the saved location's map in its sheet: nothing of ours is over it but 
   });
 });
 
-describe("the landing page's film: nothing in it has a z-index, so its card paints under Mapbox's controls", () => {
+describe("the landing page's film: Mapbox's wordmark and credit are at the TOP LEFT, where nothing of ours is, and its map makes no layer of its own", () => {
   const film = site("components/properties/PropertyFlyover.tsx");
+  const markup = renderToStaticMarkup(createElement(PropertyFlyover));
 
   it("no class and no rule of its own sets a z-index", () => {
     expect(film.match(/(^|[\s"'`:])-?z-[\w[\]]+/g)).toBeNull();
     expect(film).not.toMatch(/z-index/);
   });
 
-  it("its map is not interactive and its attribution is in the corner the card is not stacked over", () => {
+  // The review of batch MP, L4 (the lead's decision, 24 Nov 2026): at the bottom left, where they were, the wordmark and the «i» were
+  // drawn across the listing card (end-3 is the LEFT on this RTL page). They paint on top, so nothing is covered, but it is the card
+  // that looked broken. Mapbox GL's own options move them to the top-left corner, which no element of the film is in at any width.
+  it("the options: both at the top left, from one table, with no corner spelled in the film; the map is not interactive", () => {
+    expect(FILM_CORNERS).toEqual({ credit: "top-left", logo: "top-left" });
+    expect(film).toContain("logoPosition: FILM_CORNERS.logo,");
+    expect(film).toContain("m.addControl(new gl.AttributionControl({ compact: true }), FILM_CORNERS.credit);");
+    expect(film).not.toMatch(/["'`](top|bottom)-(left|right)["'`]/);
     expect(film).toContain("interactive: false,");
-    expect(film).toContain('m.addControl(new gl.AttributionControl({ compact: true }), "bottom-left");');
+    expect(film).toContain("attributionControl: false,");
+  });
+
+  /** The corners the film's own elements are anchored in at a width, on this RTL page (`start` is the right, `end` the left). */
+  function occupied(bp: "base" | "sm"): string[] {
+    const corners = new Set<string>();
+    for (const [, classes] of markup.matchAll(/<[a-z0-9]+ [^>]*?class="([^"]*)"/g)) {
+      const tokens = classes.split(/\s+/).filter(Boolean);
+      if (!tokens.includes("absolute")) continue;
+      const set = new Map<string, string>();
+      // The width's own classes win over the base ones, whatever their order in the string: the media rule is written after.
+      for (const pass of bp === "sm" ? ["", "sm:"] : [""]) {
+        for (const t of tokens) {
+          const m = /^(top|bottom|start|end|left|right)-(.+)$/.exec(pass ? (t.startsWith(pass) ? t.slice(pass.length) : "") : t.includes(":") ? "" : t);
+          if (m) set.set(m[1], m[2]);
+        }
+      }
+      // A fraction (`left-1/2`), `full` or `auto` is a placement inside something, not a corner. An element anchored to both edges of an
+      // axis (`start-3` and `end-6`) spans it, and is in both of that axis's corners.
+      const at = (edge: string) => (/^(\d+(\.\d+)?|\[.+\])$/.test(set.get(edge) ?? "") ? edge : null);
+      const vs = ["top", "bottom"].filter(at);
+      const hs = [at("start") && "right", at("end") && "left", at("left") && "left", at("right") && "right"].filter(Boolean);
+      for (const v of vs) for (const h of hs) corners.add(`${v}-${h}`);
+    }
+    return [...corners].sort();
+  }
+
+  it("what is anchored in a corner: the card at the bottom left, the caption at the top right on a phone and the bottom right from sm; the top left is free at both", () => {
+    expect(occupied("base")).toEqual(["bottom-left", "top-right"]);
+    expect(occupied("sm")).toEqual(["bottom-left", "bottom-right"]);
+    for (const bp of ["base", "sm"] as const) expect(occupied(bp), bp).not.toContain(FILM_CORNERS.logo);
+    expect(FILM_CORNERS.credit).toBe(FILM_CORNERS.logo);
+  });
+
+  // L2 of the review: what keeps Mapbox's corners (z-index 2, inside the frame) above the vignette, the dimmer and the card, which come
+  // after the map in the frame, is that the map's own element is NOT a stacking context: one would hold the corners inside it at its own
+  // level and every later sibling would paint over them. The film is the one map whose element animates its opacity, so its resting
+  // opacity is held to exactly 100 once the map has drawn (and 0 before, which hides the map and its corners until it has).
+  it("the map's own element makes no layer of its own: no z-index and no stacking-context class, and its opacity is exactly 100 once drawn", () => {
+    const own = /ref=\{canvas\}\s+className=\{`([^`]*)`\}/.exec(film);
+    expect(own, "the map's element").not.toBeNull();
+    const [, template] = own!;
+    const ternary = /\$\{\s*([^}]*?)\s*\}/.exec(template);
+    expect(ternary?.[1]).toBe('mapReady ? "opacity-100" : "opacity-0"');
+    const fixed = template.replace(/\$\{[^}]*\}/, "").split(/\s+/).filter(Boolean);
+    expect(fixed).toEqual(["absolute", "inset-0", "transition-opacity", "duration-[1200ms]"]);
+    expect(fixed.filter((c) => Z_CLASS.test(c) || OWN_LEVEL.test(c))).toEqual([]);
+    // As drawn on the server (not yet ready): the same classes and `opacity-0`, which only hides it.
+    const drawn = /<div class="(absolute inset-0 transition-opacity duration-\[1200ms\][^"]*)"/.exec(markup);
+    expect(drawn?.[1].split(/\s+/).filter((c) => c !== "opacity-0" && (Z_CLASS.test(c) || OWN_LEVEL.test(c)))).toEqual([]);
   });
 });
 
