@@ -870,8 +870,10 @@ export function PropertiesMap({ filters }: { filters: BoardFilters }) {
            BOARD_CORNERS', and the test holds them to it. */
         .pm-board .mapboxgl-ctrl-top-right { top: var(--pm-top, 0px); }
         /* Only the controls read the two offsets. Reset at the canvas container, they stop there and the cards below
-           it are not re-styled with them. */
-        .pm-board .mapboxgl-canvas-container { --pm-top: initial; --pm-lift: initial; }
+           it are not re-styled with them. The container is also a stacking context of its own: the cards in it carry
+           z-indexes (the one last opened 3, the one under a pointer 4, MapCardStyles) which rank them against each other
+           only, so none rises over Mapbox's wordmark and credit (corner z-index 2) wherever the camera puts it. */
+        .pm-board .mapboxgl-canvas-container { --pm-top: initial; --pm-lift: initial; isolation: isolate; }
         .pm-board .mapboxgl-ctrl-bottom-left,
         .pm-board .mapboxgl-ctrl-bottom-right {
           transform: translateY(calc(-1 * var(--pm-lift, 0px)));

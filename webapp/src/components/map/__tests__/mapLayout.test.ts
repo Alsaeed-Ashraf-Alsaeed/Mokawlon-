@@ -204,6 +204,7 @@ describe("where Mapbox's furniture sits", () => {
           `${at(BOARD_CORNERS.zoom)} { top: var(--pm-top, 0px) }`,
           ".pm-board .mapboxgl-canvas-container { --pm-top: initial }",
           ".pm-board .mapboxgl-canvas-container { --pm-lift: initial }",
+          ".pm-board .mapboxgl-canvas-container { isolation: isolate }",
           ...bottom.flatMap((corner) => [
             `${at(corner)} { transform: translateY(calc(-1 * var(--pm-lift, 0px))) }`,
             `${at(corner)} { transition: transform var(--pm-ms) var(--pm-ease) }`,

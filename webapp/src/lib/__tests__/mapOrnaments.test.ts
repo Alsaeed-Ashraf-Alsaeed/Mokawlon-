@@ -164,6 +164,38 @@ describe("the board's map: the sheet covers the foot, so the controls are lifted
     expect(board).toContain(".pm-board .mapboxgl-ctrl-bottom-left,\n        .pm-board .mapboxgl-ctrl-bottom-right {");
   });
 
+  // L3 of the review of batch MP (its K10: `bg-white/60` on the loading cover, a z-[6] scrim over the z-2 corners while pins load). The
+  // layers with a z-index are listed, and each is held to its role: a layer that is over the map's foot needs a lift, and one that
+  // is over the whole map must paint nothing of its own.
+  it("the z-indexed layers outside the style block are these four, and each has its role", () => {
+    expect(outside.match(/(?<![\w-])-?z-[\w[\]]+/g)).toEqual(["z-[5]", "z-10", "z-[6]", "z-[6]"]);
+    const layers = [...outside.matchAll(/className="([^"]*(?<![\w-])z-[\w[\]]+[^"]*)"/g)].map((m) => m[1].split(/\s+/).filter(Boolean));
+    expect(layers).toHaveLength(4);
+    const [bar, sheet, loading, failed] = layers;
+    // The bar: along the TOP, over nothing at the foot, drawing nothing of its own (its children are the glass buttons).
+    expect(bar).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "top-3", "z-[5]"]));
+    expect(bar.map(bare).filter((c) => /^(bottom-|bg-|backdrop-|shadow|border|opacity-)/.test(c))).toEqual([]);
+    // The sheet: along the foot, above Mapbox's corners (10 over 2), which is why they are lifted by its visible height.
+    expect(sheet).toEqual(expect.arrayContaining(["absolute", "bottom-0", "z-10"]));
+    // The two covers (pins loading, pins failed): the whole map, pressed through, painting NOTHING: only the card and the spinner
+    // chip they centre draw, and a background, a blur or a shadow on a cover would lie over the corners.
+    for (const [name, cover] of [["loading", loading], ["failed", failed]] as const) {
+      expect(cover, name).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "inset-0", "z-[6]", "grid", "place-items-center"]));
+      expect(cover.map(bare).filter((c) => /^(bg-|backdrop-|shadow|border|opacity-|ring|outline-)/.test(c)), `${name}: a cover that paints`).toEqual([]);
+    }
+  });
+
+  // The cards on the map carry z-indexes (the one last opened 3, inline; the one under a pointer or with focus 4, MapCardStyles), above
+  // Mapbox's corners (2), and Mapbox puts a marker in the map's canvas container. Unless that container is a stacking context of its own, a
+  // card the camera has put over the wordmark or the «i» paints over it. The app's cards are annotations the SDK draws under its ornaments.
+  it("the cards' own z-indexes rank only against each other: the canvas container is a stacking context of its own", () => {
+    expect(board).toContain('if (id === selected.current) node.style.zIndex = "3";');
+    expect(site("components/map/MapCardStyles.tsx")).toMatch(/\.pm-pin:hover,\s*\.pm-pin:focus-within \{\s*z-index: 4;\s*\}/);
+    expect(mapboxRule(".mapboxgl-marker")).toContain("position:absolute");
+    // The rule, in the board's style block (held in full by mapLayout.test.ts): the container isolates.
+    expect(board).toMatch(/\.pm-board \.mapboxgl-canvas-container \{[^}]*\bisolation: isolate;[^}]*\}/);
+  });
+
   it("the filters sheet and the tapped pins' sheet are modals over the whole map, as the app's bottom sheets are: they have a scrim, and close", () => {
     const tapped = site("components/map/MapListSheet.tsx");
     expect(tapped).toContain('role="dialog"');
