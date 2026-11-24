@@ -51,6 +51,29 @@ export function insideKingdom(
 export const MAP_LANGUAGE = "ar";
 
 /**
+ * The box the saved location's picture fills, in the proportions the site draws it at every width: `SavedLocationMap`'s
+ * `aspect-[400/170] w-full` (the app's default, maps_config.dart's `staticMapUrl` 400x170). The picture is requested at these
+ * proportions (below), so `object-cover` crops none of it: Mapbox's own wordmark is IN the image at its bottom-left and its
+ * attribution at its bottom-right, and both must stay whole (Mapbox's terms; the app's fixE3).
+ */
+export const STATIC_MAP_BOX = { width: 400, height: 170 } as const;
+
+/**
+ * What the picture is asked for, from the box it fills: the app's rule, line for line (saved_location_map.dart, `LayoutBuilder`:
+ * `final double w = box.maxWidth.isFinite ? box.maxWidth : 640;`, `width: w.round().clamp(200, 640)`,
+ * `height: h.round().clamp(100, 640)`). A box with no width of its own asks for 640 (the app's horizontal scroller, which gives
+ * none). The site's box has one, `STATIC_MAP_BOX`, since its proportions are fixed by CSS and not measured: a measured width
+ * would change the picture's address after the page has hydrated, and ask Mapbox twice for one picture.
+ */
+export function staticMapSize(box: { width?: number | null; height: number }): { width: number; height: number } {
+  const w = typeof box.width === "number" && Number.isFinite(box.width) ? box.width : 640;
+  return {
+    width: Math.min(640, Math.max(200, Math.round(w))),
+    height: Math.min(640, Math.max(100, Math.round(box.height))),
+  };
+}
+
+/**
  * A rendered map of one pin, as an image URL, or "" when it cannot be drawn.
  *
  * SATELLITE, not the street style, on purpose (maps_config.dart's `staticMapUrl`, 23 Nov 2026): the Static Images API

@@ -15,7 +15,7 @@ vi.hoisted(() => {
   process.env.NEXT_PUBLIC_MAPBOX_TOKEN = "pk.test-token-not-real";
 });
 
-import { MAP_LANGUAGE, staticMapUrl } from "@/lib/maps";
+import { MAP_LANGUAGE, STATIC_MAP_BOX, staticMapSize, staticMapUrl } from "@/lib/maps";
 
 /** The Dart without its comment lines: a doc that says «language=ar» is not the code that sends it. */
 const DART = readFileSync(join(__dirname, "../../../../mobile-app/lib/data/properties/maps_config.dart"), "utf8")
@@ -52,6 +52,54 @@ describe("the saved-location picture", () => {
     for (const [lat, lng] of [[null, null], [24.8, null], [null, 46.6], [undefined, undefined], [30.0444, 31.2357]] as const) {
       expect(staticMapUrl({ lat, lng }), `${lat},${lng}`).toBe("");
     }
+  });
+});
+
+/** The app's saved-location widget, without its comment lines. */
+const PICTURE_DART = readFileSync(join(__dirname, "../../../../mobile-app/lib/ui/widgets/properties/saved_location_map.dart"), "utf8")
+  .split("\n")
+  .filter((l) => !l.trimStart().startsWith("//"))
+  .join("\n");
+
+describe("the picture is asked for at its box's own proportions, so `cover` crops none of its corners (the app's fixE3)", () => {
+  // Mapbox's own wordmark is IN the picture at its bottom-left and its attribution at its bottom-right: a crop that took a
+  // corner would take them (Mapbox's terms). The app asks for the box's width (200 to 640) and height (100 to 640), and 640
+  // for a box with no width of its own (a horizontal scroller); the site's box has fixed proportions, `STATIC_MAP_BOX`.
+  it("the app's numbers: the clamps, the unbounded width's 640 and the box's height", () => {
+    expect(PICTURE_DART).toContain("final double h = height ?? 160.h;");
+    expect(PICTURE_DART).toContain("final double w = box.maxWidth.isFinite ? box.maxWidth : 640;");
+    expect(PICTURE_DART).toContain("width: w.round().clamp(200, 640),");
+    expect(PICTURE_DART).toContain("height: h.round().clamp(100, 640),");
+    expect(PICTURE_DART).toContain("fit: BoxFit.cover,");
+  });
+
+  it("a box inside the clamps is asked for as it is; one outside them is held to 200 to 640 wide and 100 to 640 high", () => {
+    expect(staticMapSize({ width: 400, height: 170 })).toEqual({ width: 400, height: 170 });
+    expect(staticMapSize({ width: 200, height: 100 })).toEqual({ width: 200, height: 100 });
+    expect(staticMapSize({ width: 640, height: 640 })).toEqual({ width: 640, height: 640 });
+    expect(staticMapSize({ width: 199, height: 99 })).toEqual({ width: 200, height: 100 });
+    expect(staticMapSize({ width: 641, height: 641 })).toEqual({ width: 640, height: 640 });
+    expect(staticMapSize({ width: 5, height: 1 })).toEqual({ width: 200, height: 100 });
+    expect(staticMapSize({ width: 5000, height: 5000 })).toEqual({ width: 640, height: 640 });
+  });
+
+  it("rounds to whole pixels, as `.round()` does", () => {
+    expect(staticMapSize({ width: 399.6, height: 170.4 })).toEqual({ width: 400, height: 170 });
+    expect(staticMapSize({ width: 399.4, height: 169.5 })).toEqual({ width: 399, height: 170 });
+  });
+
+  it("a box with no width of its own asks for 640 wide, at its own height", () => {
+    for (const width of [undefined, null, NaN, Infinity, -Infinity]) {
+      expect(staticMapSize({ width, height: 160 }), String(width)).toEqual({ width: 640, height: 160 });
+    }
+    expect(staticMapSize({ height: 170 })).toEqual({ width: 640, height: 170 });
+  });
+
+  it("the site's box is the app's default size (maps_config.dart's 400x170), inside the clamps", () => {
+    expect(STATIC_MAP_BOX).toEqual({ width: 400, height: 170 });
+    expect(DART).toContain("int width = 400,");
+    expect(DART).toContain("int height = 170,");
+    expect(staticMapSize(STATIC_MAP_BOX)).toEqual(STATIC_MAP_BOX);
   });
 });
 

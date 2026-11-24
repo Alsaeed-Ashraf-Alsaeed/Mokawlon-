@@ -23,7 +23,7 @@ import { useEffect, useRef, useState, useSyncExternalStore, type MouseEvent } fr
 import type { Map as GLMap } from "mapbox-gl";
 import { MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
 import { BOARD_CORNERS } from "@/components/map/mapLayout";
-import { MAP_LANGUAGE, insideKingdom, mapsConfigured, staticMapUrl } from "@/lib/maps";
+import { MAP_LANGUAGE, STATIC_MAP_BOX, insideKingdom, mapsConfigured, staticMapSize, staticMapUrl } from "@/lib/maps";
 import { SAVED_LOCATION as WORDS, mapOpensAt, opensTheMap, savedLocationTitle } from "@/lib/models/savedLocation";
 import { Sheet } from "@/components/ui/Sheet";
 
@@ -102,10 +102,10 @@ export function SavedLocationMap({
     <>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={staticMapUrl({ lat: la, lng: lo, zoom })}
+        src={staticMapUrl({ lat: la, lng: lo, zoom, ...staticMapSize(STATIC_MAP_BOX) })}
         alt={alt ?? `${heading} على الخريطة`}
-        width={400}
-        height={170}
+        width={STATIC_MAP_BOX.width}
+        height={STATIC_MAP_BOX.height}
         loading="lazy"
         decoding="async"
         className="aspect-[400/170] w-full bg-tint object-cover"
@@ -118,8 +118,10 @@ export function SavedLocationMap({
           {title}
         </span>
       )}
+      {/* At the TOP, the title's row (the app's `PositionedDirectional(top: 8.h, end: 8.w)`): the picture carries Mapbox's own wordmark
+          at its bottom-left and its attribution at its bottom-right, INSIDE the image, and nothing of ours is laid over its foot. */}
       {live && (
-        <span className="pointer-events-none absolute bottom-3 start-3 inline-flex items-center gap-1.5 rounded-full bg-surface/95 px-3 py-1 text-xs font-bold text-accent shadow-soft">
+        <span className="pointer-events-none absolute end-3 top-3 inline-flex items-center gap-1.5 rounded-full bg-surface/95 px-3 py-1 text-xs font-bold text-accent shadow-soft">
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round">
             <path d="M3 9V3h6M21 15v6h-6M21 9V3h-6M3 15v6h6" />
           </svg>

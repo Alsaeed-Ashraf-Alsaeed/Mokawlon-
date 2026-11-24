@@ -18,6 +18,9 @@
  *    are lifted above it by its visible height (`--pm-lift`, written by mapLayout.test.ts's style-block pins), as the app does;
  *  - the saved location's map in its sheet: nothing of ours is over it but a loading cover that goes when the map has loaded;
  *  - the landing page's film: nothing in it has a z-index (its card paints under the controls);
+ *  - the saved location's PICTURE: Mapbox's wordmark and attribution are IN the image, at its foot, so nothing of ours is laid
+ *    over its foot (its chips are at the top, as the app's) and the picture is asked for at its box's own proportions, so
+ *    `object-cover` crops none of its corners (as saved_location_map.dart's `LayoutBuilder` does);
  *
  * Nothing here makes a request: markup rendered to a string, and sources read.
  */
@@ -38,7 +41,9 @@ vi.mock("react", async (importOriginal) => {
 });
 
 import { LocationPicker } from "@/components/map/LocationPicker";
+import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { PICKER_CORNERS } from "@/components/map/mapLayout";
+import { STATIC_MAP_BOX, staticMapSize } from "@/lib/maps";
 
 const WEB = join(__dirname, "..", "..", "..");
 const SRC = join(WEB, "src");
@@ -189,5 +194,70 @@ describe("the landing page's film: nothing in it has a z-index, so its card pain
   it("its map is not interactive and its attribution is in the corner the card is not stacked over", () => {
     expect(film).toContain("interactive: false,");
     expect(film).toContain('m.addControl(new gl.AttributionControl({ compact: true }), "bottom-left");');
+  });
+});
+
+describe("the saved location's picture: its chips are at the TOP, nothing of ours is laid over its foot (the app's)", () => {
+  const chips = (title: string | null) =>
+    renderToStaticMarkup(createElement(SavedLocationMap, { lat: 24.8075, lng: 46.6355, mapsUrl: "https://maps.example/x", title }));
+
+  it("the maps chip is at the top, at the end, and the title chip at the top, at the start; nothing is bottom-anchored or has a z-index", () => {
+    const html = chips("الموقع المطلوب");
+    const chip = /<span class="([^"]*)">(?:<svg[\s\S]*?<\/svg>)?عرض الخريطة<\/span>/.exec(html);
+    expect(chip, "the maps chip").not.toBeNull();
+    expect(chip![1].split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "top-3", "end-3"]));
+    const title = /<span data-saved-location-title="true" class="([^"]*)">/.exec(html);
+    expect(title, "the title chip").not.toBeNull();
+    expect(title![1].split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "top-3", "start-3"]));
+    expect(classTokens(html).filter((c) => /^bottom-/.test(c) || Z_CLASS.test(c))).toEqual([]);
+  });
+
+  it("the app's: the title at the top-start and «عرض الخريطة» at the top-end of the picture, under the comment that says why", () => {
+    const d = dart("ui/widgets/properties/saved_location_map.dart");
+    expect(d).toContain("          if (title != null)\n            PositionedDirectional(\n              top: 8.h,\n              start: 8.w,");
+    expect(d).toContain(
+      "          // At the TOP: the picture's own wordmark and attribution are on its bottom edge and nothing of ours covers them.\n" +
+        "          if (live)\n            PositionedDirectional(\n              top: 8.h,\n              end: 8.w,",
+    );
+  });
+});
+
+describe("the saved location's picture is asked for at its box's own proportions, so `cover` crops none of its corners", () => {
+  const html = renderToStaticMarkup(createElement(SavedLocationMap, { lat: 24.8075, lng: 46.6355, mapsUrl: "https://maps.example/x" }));
+  const img = /<img([^>]*)>/.exec(html)![1];
+  const attr = (name: string) => new RegExp(` ${name}="([^"]*)"`).exec(img)?.[1] ?? "";
+
+  it("the request, the image's own width and height and the CSS box (`aspect-[W/H] w-full`) are one proportion: the box's", () => {
+    const src = attr("src").replaceAll("&amp;", "&");
+    const [, w, h] = /\/(\d+)x(\d+)@2x/.exec(src) ?? [];
+    expect([Number(w), Number(h)]).toEqual([staticMapSize(STATIC_MAP_BOX).width, staticMapSize(STATIC_MAP_BOX).height]);
+    expect([Number(attr("width")), Number(attr("height"))]).toEqual([STATIC_MAP_BOX.width, STATIC_MAP_BOX.height]);
+    const classes = attr("class").split(/\s+/);
+    expect(classes).toContain(`aspect-[${STATIC_MAP_BOX.width}/${STATIC_MAP_BOX.height}]`);
+    expect(classes).toEqual(expect.arrayContaining(["w-full", "object-cover"]));
+    // Nothing else sizes the picture's box (a height, a cap, a width), so its proportions are the aspect class's alone.
+    expect(classes.filter((c) => /^(h-|min-h-|max-h-|max-w-|min-w-|size-)/.test(c) || /^w-(?!full$)/.test(c))).toEqual([]);
+  });
+
+  it("the box's own size is inside the app's clamps (200 to 640 wide, 100 to 640 high), so the request is the box, not a clamped version of it", () => {
+    expect(staticMapSize(STATIC_MAP_BOX)).toEqual({ width: STATIC_MAP_BOX.width, height: STATIC_MAP_BOX.height });
+  });
+
+  it("no caller sizes the picture's frame: they pass a margin or nothing", () => {
+    const files = [
+      "app/properties/[id]/page.tsx",
+      "components/admin/PropertyQueueApi.tsx",
+      "components/admin/QueueHistory.tsx",
+      "components/me/myQuote/SiteCard.tsx",
+    ];
+    for (const f of files) {
+      const text = site(f);
+      const uses = [...text.matchAll(/<SavedLocationMap\b[\s\S]*?\/>/g)].map((m) => m[0]);
+      expect(uses.length, f).toBeGreaterThan(0);
+      for (const use of uses) {
+        const given = /className="([^"]*)"/.exec(use)?.[1] ?? "";
+        expect(given.split(/\s+/).filter((c) => c && !/^m[tb]-\d+$/.test(c)), `${f}: ${given}`).toEqual([]);
+      }
+    }
   });
 });
