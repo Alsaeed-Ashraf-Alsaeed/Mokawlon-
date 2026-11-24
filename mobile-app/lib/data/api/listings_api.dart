@@ -59,14 +59,17 @@ class ListingsApi implements ListingsReads {
     // «الكل» sentinel and whitespace are "no place", never a name to look up.
     final String wanted = AllCities.placeOrNull(place) ?? '';
     // The picker speaks names; the API takes ids. A region's own row filters
-    // with `region=` (every city in it); a city with `city=`; a district only
-    // under its city.
+    // with `region=` (every city in it) while no district is picked; a city with
+    // `city=`; a district only under its city — a region's own row included,
+    // which is the seat city its districts hang on («الرياض» + «العليا»: `city=` and
+    // `district=`, never `region=` with the district dropped, which listed the whole
+    // province under a district's name; pathwalk F66, as the property board).
     final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);
     // A place the catalogue does not know matches NOTHING — what the Firestore
     // board did with an unknown tag — never the whole board with the clause dropped.
     if (wanted.isNotEmpty && cityId == null) return ListingsPage.end;
-    final bool region = cityId != null && names.isRegion(cityId);
-    final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
+    final int? districtId = cityId == null || district.isEmpty ? null : names.districtId(cityId, district);
+    final bool region = cityId != null && names.isRegion(cityId) && districtId == null;
     final Map<String, dynamic> json = await _client.getJson('/listings', authIfSignedIn: true, query: <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
