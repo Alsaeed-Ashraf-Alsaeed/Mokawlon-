@@ -113,24 +113,26 @@ void main() {
   group('the store, through its remote', () {
     setUp(() async => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
-    test('mirrors a save and an unsave for somebody signed in, and nothing for a guest', () async {
+    test('mirrors a save and an unsave for somebody signed in, and saves nothing, mirrors nothing, for a guest', () async {
       final _Remote remote = _Remote();
       final SavedIdStore store = SavedIdStore(prefsKey: 'k1', kind: 'request', remote: remote);
       await store.load();
       await store.save(_id, ownerPhone: '');
       await store.unsave(_id, ownerPhone: '');
       expect(remote.calls, isEmpty, reason: 'a guest\'s list mirrored');
+      expect(store.all, isEmpty, reason: 'a guest saves nothing (the owner, 24 Nov 2026)');
+      await store.load(owner: '+966500000001');
       await store.save(_id, ownerPhone: '+966500000001');
       await store.unsave(_id, ownerPhone: '+966500000001');
       expect(remote.calls, <String>['save +966500000001 $_id', 'unsave +966500000001 $_id']);
       expect(store.kind, 'request');
     });
 
-    test('a sign-in takes the server\'s list in as a union, so nothing saved on the device is lost', () async {
+    test('a sign-in takes the server\'s list in as a union, so nothing saved before the sync is lost', () async {
       final _Remote remote = _Remote()..server = <String>[_id2];
       final SavedIdStore store = SavedIdStore(prefsKey: 'k2', kind: 'request', remote: remote);
-      await store.load();
-      await store.save(_id, ownerPhone: '');
+      await store.load(owner: '+966500000001');
+      await store.save(_id, ownerPhone: '+966500000001');
       await store.syncFromServer('+966500000001', force: true);
       expect(store.all.toSet(), <String>{_id, _id2});
     });

@@ -5,8 +5,7 @@
 // A shortlist mirrored to a remote that keeps no unsent write (the API's L1–L3): a save or an unsave
 // the server did not take is kept, across a restart, and sent again at the next sync, before the
 // list is read, in the order made; an unsave not yet taken, or made while the list was read, is not
-// taken back in by the union; nothing is sent across a change of account; a guest's edit is kept
-// on the device and never sent, as before.
+// taken back in by the union; nothing is sent across a change of account; a guest saves nothing.
 import 'dart:async';
 
 import 'package:flutter_test/flutter_test.dart';
@@ -198,13 +197,15 @@ void main() {
       expect(server.list, <String>[_a, _b]);
     });
 
-    test("A GUEST'S SAVE is kept on the device and never sent, as before: there is nobody to send it for", () async {
+    test("A GUEST'S SAVE saves nothing (the owner, 24 Nov 2026): no list, no mark, nothing sent, nothing handed to the account that signs in", () async {
       await store.load();
       await store.save(_a, ownerPhone: '');
-      expect(store.all, <String>[_a]);
+      expect(store.all, isEmpty, reason: 'there is no account to file it under');
       await store.load(owner: _me);
+      expect(store.all, isEmpty, reason: "a guest's save is not the account's");
       await store.syncFromServer(_me, force: true);
-      expect(server.calls, <String>['GET'], reason: "a guest's edit is not handed to the account that signs in");
+      expect(server.calls, <String>['GET'], reason: 'nothing was marked, so nothing is sent at the sign-in');
+      expect(server.list, isEmpty);
     });
   });
 

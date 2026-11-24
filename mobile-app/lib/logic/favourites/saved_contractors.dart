@@ -45,11 +45,17 @@ Future<List<T?>> readInChunks<T>(List<String> ids, Future<T?> Function(String id
 /// * [contains] is **synchronous**, because cards decide whether to draw a
 ///   filled heart while the list is scrolling past. An async check per card
 ///   would cost a read each and flicker on every rebuild.
-/// * It works offline and for guests, who can browse the directory and so are
-///   exactly the people most likely to want to keep a name.
-/// * It is mirrored to the server — the API's L1–L3 — so a shortlist survives
-///   a new device, but a failed mirror
-///   never costs the save on this device.
+/// * It works offline: a save is kept on this device first, and mirrored to the
+///   server — the API's L1–L3 — so a shortlist survives a new device, and a
+///   failed mirror never costs the save on this device.
+/// * **It belongs to an account, and a guest has none** (the owner, 24 Nov 2026,
+///   first-hand: «the user can't save anything unless they are signed in»). With
+///   nobody signed in the store holds nothing, loads nothing and writes nothing:
+///   [save], [unsave] and [toggle] refuse an empty `ownerPhone`, and [load] with
+///   no owner reads nothing from the device. The door says why
+///   (`signedInOrToast`). A list a guest saved on this device before that rule is
+///   left where it is, unread: it is not shown, and not handed to the account at
+///   sign-in either (the old «inherits the device's unscoped one once» is gone).
 ///
 /// A singleton rather than a cubit: the directory, the carousels and the
 /// contractor profile all consult it, and some of them from widgets with no
@@ -82,6 +88,11 @@ class SavedIdStore extends ChangeNotifier {
   @visibleForTesting
   Map<String, Object> get chosenStores => <String, Object>{'remote': _remote, 'prefsKey': _base};
 
+  /// For a widget test of a screen that reads a shared store ([SavedContractors.instance] and its kin): the server it
+  /// mirrors to, or null for the API again (as `IdeabooksStore.remoteForTesting`).
+  @visibleForTesting
+  set remoteForTesting(SavedRemote? remote) => _chosenRemote = remote;
+
   /// How long a server sync is trusted before it is repeated. The list is a
   /// union that never removes, so a launch inside the window buys nothing —
   /// and every launch used to pay the query anyway.
@@ -109,9 +120,9 @@ class SavedIdStore extends ChangeNotifier {
   /// the server in either order and leave it holding the first.
   Future<void>? _sending;
 
-  /// Whose shortlist is in memory: a phone, or `''` for the device's guest
-  /// list. Keyed per account, as [BlockedUsers] is — one unscoped key meant a
-  /// shared handset's second user started with the first one's shortlist.
+  /// Whose shortlist is in memory: a phone, or `''` for a guest, whose list is
+  /// empty and stays so. Keyed per account, as [BlockedUsers] is — one unscoped
+  /// key meant a shared handset's second user started with the first one's shortlist.
   String _owner = '';
   String get _key => _owner.isEmpty ? _base : '$_base|$_owner';
   String get _syncedAtKey => '$_key|syncedAt';
@@ -139,27 +150,29 @@ class SavedIdStore extends ChangeNotifier {
   /// Loads from disk. Never throws: a device that cannot read its own
   /// preferences must still launch, and the cost is an empty shortlist until
   /// next time.
+  ///
+  /// With no [owner] — a guest — nothing is read: the list is empty. An account's list is its
+  /// own key's alone; the device's unscoped key (a guest's list before 24 Nov 2026) is never
+  /// handed to it.
   Future<void> load({String owner = ''}) async {
     _generation++;
     _sending = null;
+    _owner = owner;
+    _saved.clear();
+    _pending.clear();
+    _editedAt.clear();
+    if (owner.isEmpty) {
+      notifyListeners();
+      return;
+    }
     try {
-      _owner = owner;
       _prefs = await SharedPreferences.getInstance();
-      // An account with no scoped list yet inherits the device's unscoped
-      // one once — see [BlockedUsers.load].
-      final List<String> stored = _prefs?.getStringList(_key) ??
-          (_owner.isEmpty ? null : _prefs?.getStringList(_base)) ??
-          const <String>[];
+      final List<String> stored = _prefs?.getStringList(_key) ?? const <String>[];
       // The list holds the API's ids alone. A phone saved under the `.api` key by a build before
       // SV-2 names nothing the API serves and never syncs; it is dropped here, once (rev, SV-1/SV-2
       // NIT).
       final List<String> kept = stored.where(isApiId).toList();
-      _saved
-        ..clear()
-        ..addAll(kept);
-      _pending.clear();
-      _editedAt.clear();
-      // This account's own marks only: a guest's edits were never sent, and are not handed on.
+      _saved.addAll(kept);
       final String? raw = _prefs?.getString('$_key|pending');
       final Object? marks = raw == null ? null : jsonDecode(raw);
       if (marks is Map<String, dynamic>) {
@@ -216,9 +229,10 @@ class SavedIdStore extends ChangeNotifier {
   }
 
   /// Saves or unsaves, and reports which it did — so the caller can toast the
-  /// right sentence without re-deriving it.
+  /// right sentence without re-deriving it. Nobody signed in ([ownerPhone] empty): nothing is
+  /// changed and it says `false`; the door has already told the guest to sign in.
   Future<bool> toggle(String phone, {required String ownerPhone}) async {
-    if (phone.isEmpty) return false;
+    if (phone.isEmpty || ownerPhone.isEmpty) return false;
     if (_saved.contains(phone)) {
       await unsave(phone, ownerPhone: ownerPhone);
       return false;
@@ -228,26 +242,25 @@ class SavedIdStore extends ChangeNotifier {
   }
 
   Future<void> save(String phone, {required String ownerPhone}) async {
-    if (phone.isEmpty || !_saved.add(phone)) return;
-    if (ownerPhone.isNotEmpty) _mark(phone, saving: true);
+    // A guest saves nothing: no account to file it under.
+    if (phone.isEmpty || ownerPhone.isEmpty || !_saved.add(phone)) return;
+    _mark(phone, saving: true);
 
     // Persisted and announced first, so the heart fills immediately and the
     // save survives a failed mirror.
     await _persist();
     notifyListeners();
 
-    if (ownerPhone.isEmpty) return;
     return _enqueue(phone, ownerPhone);
   }
 
   Future<void> unsave(String phone, {required String ownerPhone}) async {
-    if (!_saved.remove(phone)) return;
-    if (ownerPhone.isNotEmpty) _mark(phone, saving: false);
+    if (ownerPhone.isEmpty || !_saved.remove(phone)) return;
+    _mark(phone, saving: false);
 
     await _persist();
     notifyListeners();
 
-    if (ownerPhone.isEmpty) return;
     return _enqueue(phone, ownerPhone);
   }
 
@@ -288,8 +301,8 @@ class SavedIdStore extends ChangeNotifier {
 
   /// Drops the in-memory list on sign-out.
   ///
-  /// The persisted copy stays: it is this *device's* shortlist and covers
-  /// guests too. Clearing it would mean signing out silently discards it.
+  /// The persisted copy stays: it is the account's own, under its own key, and the same account
+  /// signing in again finds it. Clearing it would mean signing out silently discards it.
   void clearInMemory() {
     _generation++;
     _sending = null;
@@ -300,6 +313,8 @@ class SavedIdStore extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
+    // A guest's list is nothing and stays nothing: not written, under the device's unscoped key or any other.
+    if (_owner.isEmpty) return;
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setStringList(_key, _saved.toList());

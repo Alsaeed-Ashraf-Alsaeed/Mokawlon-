@@ -20,8 +20,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/ideabooks_remote.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/idea_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
@@ -35,6 +37,8 @@ import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'signed_in_saved_stores_support.dart' show TakesEverything;
 
 /// Who is signed in: not a phone number, because nothing here dials or checks one.
 const String _myPhone = 'p-me';
@@ -158,6 +162,18 @@ void _expectRows(WidgetTester tester, List<String> rows, {Map<String, String> hi
   }
 }
 
+/// N1–N4 that take everything and hold nothing.
+class _TakesBooks implements IdeabooksRemote {
+  @override
+  Future<IdeabooksPull> pull(String ownerPhone, Map<String, String> mine) async => const IdeabooksPull();
+
+  @override
+  Future<String?> save({required String ownerPhone, required Ideabook book}) async => null;
+
+  @override
+  Future<void> delete({required String ownerPhone, required String bookId}) async {}
+}
+
 void main() {
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
@@ -207,11 +223,18 @@ void main() {
   });
 
   testWidgets('A ROW THAT COUNTS keeps its hint: the count comes after it, never instead of it', (WidgetTester tester) async {
+    // An account's lists: a guest saves nothing (the owner, 24 Nov 2026), and the mirrors take everything.
+    SavedRequests.instance.remoteForTesting = TakesEverything();
+    Ideabooks.instance.remoteForTesting = _TakesBooks();
+    addTearDown(() {
+      SavedRequests.instance.remoteForTesting = null;
+      Ideabooks.instance.remoteForTesting = null;
+    });
     await tester.runAsync(() async {
-      await SavedRequests.instance.load();
-      await SavedRequests.instance.save('r-1', ownerPhone: '');
-      await Ideabooks.instance.load();
-      await Ideabooks.instance.createBook('مطبخي', ownerPhone: '');
+      await SavedRequests.instance.load(owner: _myPhone);
+      await SavedRequests.instance.save('r-1', ownerPhone: _myPhone);
+      await Ideabooks.instance.load(owner: _myPhone);
+      await Ideabooks.instance.createBook('مطبخي', ownerPhone: _myPhone);
     });
     expect(SavedRequests.instance.count, 1, reason: 'CONTROL: one project saved');
     expect(Ideabooks.instance.bookCount, 1, reason: 'CONTROL: one book');

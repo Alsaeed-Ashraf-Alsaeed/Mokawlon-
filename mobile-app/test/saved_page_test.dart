@@ -23,9 +23,11 @@ import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'signed_in_saved_stores_support.dart';
 
 const String _flat = '01a0c1d2-0000-7000-8000-0000000000a1';
 const String _flatGone = '01a0c1d2-0000-7000-8000-0000000000a2';
@@ -93,21 +95,25 @@ class _Users extends UsersCubit {
   }
 }
 
+final List<SavedIdStore> _stores = <SavedIdStore>[SavedContractors.instance, SavedProperties.instance, SavedListings.instance];
+
 void main() {
   late bool wasGuest;
+  late String? wasPhone;
   setUp(() async {
     wasGuest = isGuestUser;
-    // A guest: the lists are the device's, and no remote is reached.
-    isGuestUser = true;
+    wasPhone = userPhone;
+    // Signed in: a guest saves nothing (the owner, 24 Nov 2026), so these are an account's lists; no remote is reached.
+    isGuestUser = false;
+    userPhone = kSavedTestAccount;
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    for (final SavedIdStore store in <SavedIdStore>[
-      SavedContractors.instance, SavedProperties.instance, SavedListings.instance,
-    ]) {
-      store.clearInMemory();
-      await store.load();
-    }
+    await signInSavedStores(_stores);
   });
-  tearDown(() => isGuestUser = wasGuest);
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+    forgetSavedTestRemotes(_stores);
+  });
 
   Future<(_PropertyReads, _ListingReads)> pumpSaved(WidgetTester tester, {UsersCubit? usersCubit}) async {
     tester.view.physicalSize = const Size(400, 1600);
@@ -150,9 +156,9 @@ void main() {
   testWidgets('«العقارات» reads each saved advert by its address, draws the one that answered, and KEEPS the '
       'heart of one gone or not read', (WidgetTester tester) async {
     for (final String id in <String>[_flat, _flatGone, _flatUnreachable]) {
-      await SavedProperties.instance.save(id, ownerPhone: '');
+      await SavedProperties.instance.save(id, ownerPhone: kSavedTestAccount);
     }
-    await SavedListings.instance.save(_mixer, ownerPhone: '');
+    await SavedListings.instance.save(_mixer, ownerPhone: kSavedTestAccount);
     final (_PropertyReads props, _ListingReads goods) = await pumpSaved(tester);
     await tester.tap(find.text(kSavedPropertiesTab));
     await tester.pumpAndSettle();
@@ -166,9 +172,9 @@ void main() {
   });
 
   testWidgets('«إعلانات السوق» the same, by H3', (WidgetTester tester) async {
-    await SavedListings.instance.save(_mixer, ownerPhone: '');
-    await SavedListings.instance.save(_mixerGone, ownerPhone: '');
-    await SavedProperties.instance.save(_flat, ownerPhone: '');
+    await SavedListings.instance.save(_mixer, ownerPhone: kSavedTestAccount);
+    await SavedListings.instance.save(_mixerGone, ownerPhone: kSavedTestAccount);
+    await SavedProperties.instance.save(_flat, ownerPhone: kSavedTestAccount);
     final (_PropertyReads props, _ListingReads goods) = await pumpSaved(tester);
     await tester.tap(find.text(kSavedListingsTab));
     await tester.pumpAndSettle();
@@ -181,9 +187,9 @@ void main() {
   });
 
   testWidgets('a tab is read once: swiping away and back reads nothing again, on every tab', (WidgetTester tester) async {
-    await SavedContractors.instance.save(_contractor, ownerPhone: '');
-    await SavedProperties.instance.save(_flat, ownerPhone: '');
-    await SavedListings.instance.save(_mixer, ownerPhone: '');
+    await SavedContractors.instance.save(_contractor, ownerPhone: kSavedTestAccount);
+    await SavedProperties.instance.save(_flat, ownerPhone: kSavedTestAccount);
+    await SavedListings.instance.save(_mixer, ownerPhone: kSavedTestAccount);
     final _Users users = _Users();
     final (_PropertyReads props, _ListingReads goods) = await pumpSaved(tester, usersCubit: users);
     for (final String tab in <String>[kSavedPropertiesTab, kSavedListingsTab, kSavedContractorsTab, kSavedPropertiesTab,
@@ -199,14 +205,14 @@ void main() {
 
   testWidgets('a heart taken off drops the row with nothing read again; an empty tab says so',
       (WidgetTester tester) async {
-    await SavedProperties.instance.save(_flat, ownerPhone: '');
+    await SavedProperties.instance.save(_flat, ownerPhone: kSavedTestAccount);
     final (_PropertyReads props, _) = await pumpSaved(tester);
     await tester.tap(find.text(kSavedPropertiesTab));
     await tester.pumpAndSettle();
     expect(find.text(_flatTitle), findsOneWidget, reason: 'drawn before the heart is taken off, or this proves nothing');
     final int reads = props.asked.length;
 
-    await SavedProperties.instance.unsave(_flat, ownerPhone: '');
+    await SavedProperties.instance.unsave(_flat, ownerPhone: kSavedTestAccount);
     await tester.pumpAndSettle();
     expect(find.text(_flatTitle), findsNothing);
     expect(props.asked.length, reads);

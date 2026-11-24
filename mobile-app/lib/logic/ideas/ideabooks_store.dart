@@ -12,18 +12,22 @@ import '../../data/models/idea_model.dart';
 
 /// The دفاتر أفكار on this device.
 ///
-/// Local-first, exactly like [SavedIdStore], and for three reasons that all
+/// Local-first, exactly like [SavedIdStore], and for two reasons that both
 /// apply more strongly here than they do to a shortlist:
 ///
 ///  * [isSaved] is **synchronous**, because every tile in the gallery decides
 ///    whether to draw a filled bookmark while the grid is scrolling past. An
 ///    async check per tile would cost a read each and flicker on every rebuild.
-///  * It works for guests. Collecting pictures is the first thing somebody does
-///    on this kind of app and the last thing they should need an account for —
-///    the whole feature would be gated behind sign-in otherwise, which is
-///    backwards: the book is what gives them a reason to sign in.
 ///  * It works offline, and a save that has not reached the server is still a
 ///    save.
+///
+/// **It belongs to an account, and a guest has none** (the owner, 24 Nov 2026,
+/// first-hand: «the user can't save anything unless they are signed in»). With
+/// nobody signed in the shelf is empty and stays so: every write here refuses an
+/// empty `ownerPhone`, [load] with no owner reads nothing, and nothing is written
+/// to the device. The door says why (`signedInOrToast`). A shelf a guest built on
+/// this device before that rule is left where it is, unread: it is not shown and
+/// not handed to the account at sign-in.
 ///
 /// A singleton rather than a cubit, again for the same reason: the gallery,
 /// the photo viewer, the contractor profile and the request sheet all consult
@@ -64,8 +68,8 @@ class IdeabooksStore extends ChangeNotifier {
   /// phone on a shelf loaded since.
   int _generation = 0;
 
-  /// Whose shelf is in memory: a phone, or `''` for the device's guest shelf.
-  /// Keyed per account, as [BlockedUsers] is: a book is a plan for somebody's
+  /// Whose shelf is in memory: a phone, or `''` for a guest, whose shelf is
+  /// empty. Keyed per account, as [BlockedUsers] is: a book is a plan for somebody's
   /// own home, and the next person to sign in on the handset must not open it.
   String _owner = '';
   String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
@@ -118,17 +122,22 @@ class IdeabooksStore extends ChangeNotifier {
   /// Loads from disk. Never throws: a device that cannot read its own
   /// preferences must still launch, and the cost is an empty shelf until next
   /// time.
+  ///
+  /// With no [owner] — a guest — nothing is read: the shelf is empty. An account's shelf is its
+  /// own key's alone; the device's unscoped key (a guest's shelf before 24 Nov 2026) is never
+  /// handed to it.
   Future<void> load({String owner = ''}) async {
     _generation++;
+    _owner = owner;
+    _books.clear();
+    if (owner.isEmpty) {
+      _reindex();
+      notifyListeners();
+      return;
+    }
     try {
-      _owner = owner;
       _prefs = await SharedPreferences.getInstance();
-      // An account with no scoped shelf yet inherits the device's unscoped
-      // one once — see [BlockedUsers.load].
-      final List<String> raw = _prefs?.getStringList(_key) ??
-          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
-          const <String>[];
-      _books.clear();
+      final List<String> raw = _prefs?.getStringList(_key) ?? const <String>[];
       for (final String encoded in raw) {
         final Ideabook? book = Ideabook.decode(encoded);
         if (book != null) _books.add(book);
@@ -250,7 +259,8 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
     IdeaPhoto? photo,
   }) async {
-    if (isFull) return null;
+    // A guest saves nothing: no account to file the book under.
+    if (ownerPhone.isEmpty || isFull) return null;
 
     final String now = clock().toString();
     final Ideabook book = Ideabook(
@@ -272,7 +282,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final Ideabook? book = bookById(bookId);
-    if (book == null) return;
+    if (ownerPhone.isEmpty || book == null) return;
     final String next = Ideabook.cleanTitle(title);
     if (next == book.title) return;
     book.title = next;
@@ -284,7 +294,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final int index = _books.indexWhere((Ideabook book) => book.id == bookId);
-    if (index < 0) return;
+    if (ownerPhone.isEmpty || index < 0) return;
     _books.removeAt(index);
 
     _reindex();
@@ -308,7 +318,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final Ideabook? book = bookById(bookId);
-    if (book == null) return false;
+    if (ownerPhone.isEmpty || book == null) return false;
     if (book.contains(photo.id)) return true;
     if (book.isFull) return false;
 
@@ -328,7 +338,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final Ideabook? book = bookById(bookId);
-    if (book == null) return;
+    if (ownerPhone.isEmpty || book == null) return;
     final int before = book.items.length;
     book.items.removeWhere((IdeaItem item) => item.id == photoId);
     if (book.items.length == before) return;
@@ -354,7 +364,7 @@ class IdeabooksStore extends ChangeNotifier {
   }) async {
     final Ideabook? book = bookById(bookId);
     final IdeaItem? item = book?.itemFor(photoId);
-    if (book == null || item == null) return;
+    if (ownerPhone.isEmpty || book == null || item == null) return;
     final String next = Ideabook.cleanNote(note);
     if (next == item.note) return;
     item.note = next;
@@ -364,7 +374,7 @@ class IdeabooksStore extends ChangeNotifier {
   /// Drops the in-memory shelf on sign-out.
   ///
   /// The persisted copy stays, for the same reason [SavedIdStore] keeps its
-  /// own: these books belong to this *device*, cover guests, and clearing them
+  /// own: these books are the account's, under its own key, and clearing them
   /// would mean signing out silently destroys work the server may never have
   /// seen.
   void clearInMemory() {
@@ -385,7 +395,6 @@ class IdeabooksStore extends ChangeNotifier {
     await _persist();
     notifyListeners();
 
-    if (ownerPhone.isEmpty) return;
     await _send(book, ownerPhone);
   }
 
@@ -416,8 +425,8 @@ class IdeabooksStore extends ChangeNotifier {
     try {
       await _mirror(book, ownerPhone);
     } on IdeabookIdTaken {
-      // Another account holds this id on the server: a guest shelf two accounts
-      // on this handset each inherited (see [load]). This account's copy takes
+      // Another account holds this id on the server (a shelf two accounts on this handset each inherited,
+      // before the unscoped shelf stopped being handed on: see [load]). This account's copy takes
       // an id of its own, once, kept here before it is sent.
       final int index = _books.indexOf(book);
       if (index < 0) return;
@@ -468,6 +477,8 @@ class IdeabooksStore extends ChangeNotifier {
   }
 
   Future<void> _persist() async {
+    // A guest's shelf is nothing and stays nothing: not written, under the device's unscoped key or any other.
+    if (_owner.isEmpty) return;
     try {
       _prefs ??= await SharedPreferences.getInstance();
       await _prefs?.setStringList(

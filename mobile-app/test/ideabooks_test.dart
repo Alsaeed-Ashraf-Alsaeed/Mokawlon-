@@ -119,9 +119,13 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    // An account's shelf: a guest saves nothing (the owner, 24 Nov 2026), so the tests of the shelf are signed in, and its
+    // mirror is one the test owns — no network is reached.
+    Ideabooks.instance.remoteForTesting = _Mirror();
     Ideabooks.instance.clearInMemory();
-    await Ideabooks.instance.load();
+    await Ideabooks.instance.load(owner: _owner);
   });
+  tearDown(() => Ideabooks.instance.remoteForTesting = null);
 
   group('IdeaPhoto identity', () {
     test('is the stored object name, not the contractor and a timestamp', () {
@@ -253,9 +257,9 @@ void main() {
   group('Ideabook', () {
     test('the cover is the most recent save', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('مطبخي', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
-      await Ideabooks.instance.save(photo('b'), book.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('مطبخي', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('b'), book.id, ownerPhone: _owner);
       expect(book.coverUrl, storageUrl('t2_b.webp'));
     });
 
@@ -296,9 +300,9 @@ void main() {
 
     test('references are capped at what a request document accepts', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('كثير', ownerPhone: '');
+          await Ideabooks.instance.createBook('كثير', ownerPhone: _owner);
       for (int i = 0; i < 9; i++) {
-        await Ideabooks.instance.save(photo('$i'), book!.id, ownerPhone: '');
+        await Ideabooks.instance.save(photo('$i'), book!.id, ownerPhone: _owner);
       }
       expect(book!.count, 9);
       expect(book.referenceImages.length, kMaxIdeaReferenceImages);
@@ -306,9 +310,9 @@ void main() {
 
     test('contractorPhones has no repeats', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
-      await Ideabooks.instance.save(photo('b'), book.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('b'), book.id, ownerPhone: _owner);
       expect(book.contractorPhones, <String>['+966500000001']);
     });
 
@@ -388,35 +392,82 @@ void main() {
       expect(Ideabooks.instance.isSaved(null), isFalse);
     });
 
-    test('works with no owner phone, which is what a guest is', () async {
+    test('saves under the account it is signed in as', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('أفكاري', ownerPhone: '');
+          await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner);
       expect(book, isNotNull);
       expect(
-        await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: ''),
+        await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner),
         isTrue,
       );
       expect(Ideabooks.instance.isSaved(photo('a').id), isTrue);
     });
 
+    // A GUEST SAVES NOTHING (the owner, 24 Nov 2026, first-hand: «the user can't save anything unless they are signed in»).
+    group('a guest\'s shelf', () {
+      test('every write with no account changes nothing, tells nobody and persists nothing', () async {
+        final Ideabook? mine = await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner);
+        Ideabooks.instance.clearInMemory();
+        await Ideabooks.instance.load();
+        expect(Ideabooks.instance.isEmpty, isTrue, reason: 'a guest sees no shelf, not the account\'s');
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        int told = 0;
+        void listener() => told++;
+        Ideabooks.instance.addListener(listener);
+
+        expect(await Ideabooks.instance.createBook('ضيف', ownerPhone: '', photo: photo('a')), isNull);
+        expect(await Ideabooks.instance.save(photo('a'), mine!.id, ownerPhone: ''), isFalse);
+        await Ideabooks.instance.renameBook(mine.id, 'اسم', ownerPhone: '');
+        await Ideabooks.instance.setNote(photo('a').id, mine.id, 'ملاحظة', ownerPhone: '');
+        await Ideabooks.instance.remove(photo('a').id, mine.id, ownerPhone: '');
+        await Ideabooks.instance.removeEverywhere(photo('a').id, ownerPhone: '');
+        await Ideabooks.instance.deleteBook(mine.id, ownerPhone: '');
+        Ideabooks.instance.removeListener(listener);
+
+        expect(Ideabooks.instance.isEmpty, isTrue);
+        expect(Ideabooks.instance.isSaved(photo('a').id), isFalse);
+        expect(told, 0, reason: 'nothing changed, so no bookmark is told');
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty, reason: 'nothing written, under the device\'s key or any other');
+      });
+
+      test('a shelf this device kept for a guest before the rule is not loaded, and not handed to the account at sign-in', () async {
+        SharedPreferences.setMockInitialValues(<String, Object>{
+          'ideabooks': <String>[_book('old', '2026-10-25T01:00:00.000Z', title: 'قديم').encode()],
+        });
+        Ideabooks.instance.clearInMemory();
+        await Ideabooks.instance.load();
+        expect(Ideabooks.instance.isEmpty, isTrue, reason: 'a guest sees nothing, not the old local shelf');
+        await Ideabooks.instance.load(owner: _owner);
+        expect(Ideabooks.instance.isEmpty, isTrue, reason: 'the account did not inherit the device\'s unscoped shelf');
+        expect((await SharedPreferences.getInstance()).getStringList('ideabooks'), isNotEmpty, reason: 'left where it is, unread');
+      });
+
+      test('CONTROL: the same writes, signed in, change the shelf and write it', () async {
+        final Ideabook? book = await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner, photo: photo('a'));
+        expect(book, isNotNull);
+        expect(Ideabooks.instance.isSaved(photo('a').id), isTrue);
+        expect((await SharedPreferences.getInstance()).getStringList('ideabooks|$_owner'), isNotEmpty);
+      });
+    });
+
     test('saving the same photo twice is idempotent', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book.id, ownerPhone: _owner);
       expect(book.count, 1);
     });
 
     test('a full book refuses the next save rather than dropping it', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
       for (int i = 0; i < kMaxIdeabookItems; i++) {
-        await Ideabooks.instance.save(photo('p$i'), book!.id, ownerPhone: '');
+        await Ideabooks.instance.save(photo('p$i'), book!.id, ownerPhone: _owner);
       }
       expect(book!.isFull, isTrue);
       // Reported, so the sheet can say so instead of silently doing nothing.
       expect(
-        await Ideabooks.instance.save(photo('extra'), book.id, ownerPhone: ''),
+        await Ideabooks.instance.save(photo('extra'), book.id, ownerPhone: _owner),
         isFalse,
       );
       expect(book.count, kMaxIdeabookItems);
@@ -425,22 +476,22 @@ void main() {
     test('the shelf is capped', () async {
       for (int i = 0; i < kMaxIdeabooks; i++) {
         expect(
-          await Ideabooks.instance.createBook('book $i', ownerPhone: ''),
+          await Ideabooks.instance.createBook('book $i', ownerPhone: _owner),
           isNotNull,
         );
       }
       expect(Ideabooks.instance.isFull, isTrue);
-      expect(await Ideabooks.instance.createBook('extra', ownerPhone: ''),
+      expect(await Ideabooks.instance.createBook('extra', ownerPhone: _owner),
           isNull);
     });
 
     test('one photo in two books is saved once by isSaved', () async {
       final Ideabook? a =
-          await Ideabooks.instance.createBook('a', ownerPhone: '');
+          await Ideabooks.instance.createBook('a', ownerPhone: _owner);
       final Ideabook? b =
-          await Ideabooks.instance.createBook('b', ownerPhone: '');
-      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: '');
-      await Ideabooks.instance.save(photo('x'), b!.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('b', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('x'), b!.id, ownerPhone: _owner);
 
       expect(Ideabooks.instance.photoCount, 1);
       expect(Ideabooks.instance.booksContaining(photo('x').id).length, 2);
@@ -448,13 +499,13 @@ void main() {
 
     test('removeEverywhere clears it from both', () async {
       final Ideabook? a =
-          await Ideabooks.instance.createBook('a', ownerPhone: '');
+          await Ideabooks.instance.createBook('a', ownerPhone: _owner);
       final Ideabook? b =
-          await Ideabooks.instance.createBook('b', ownerPhone: '');
-      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: '');
-      await Ideabooks.instance.save(photo('x'), b!.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('b', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('x'), b!.id, ownerPhone: _owner);
 
-      await Ideabooks.instance.removeEverywhere(photo('x').id, ownerPhone: '');
+      await Ideabooks.instance.removeEverywhere(photo('x').id, ownerPhone: _owner);
       expect(Ideabooks.instance.isSaved(photo('x').id), isFalse);
       expect(a.isEmpty, isTrue);
       expect(b.isEmpty, isTrue);
@@ -473,33 +524,33 @@ void main() {
       IdeabooksStore.clock = () => steps.moveNext() ? steps.current.toLocal() : t.add(const Duration(seconds: 1)).toLocal();
       addTearDown(() => IdeabooksStore.clock = DateTime.now);
 
-      final Ideabook? a = await Ideabooks.instance.createBook('a', ownerPhone: '');
-      await Ideabooks.instance.createBook('b', ownerPhone: '');
-      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: '');
+      final Ideabook? a = await Ideabooks.instance.createBook('a', ownerPhone: _owner);
+      await Ideabooks.instance.createBook('b', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: _owner);
       expect(Ideabooks.instance.books.first.id, a.id);
     });
 
     test('books are ordered most recently touched first', () async {
       final Ideabook? a =
-          await Ideabooks.instance.createBook('a', ownerPhone: '');
-      await Ideabooks.instance.createBook('b', ownerPhone: '');
+          await Ideabooks.instance.createBook('a', ownerPhone: _owner);
+      await Ideabooks.instance.createBook('b', ownerPhone: _owner);
       // A book you just saved into should be at the top of the save sheet next
       // time.
-      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: '');
+      await Ideabooks.instance.save(photo('x'), a!.id, ownerPhone: _owner);
       expect(Ideabooks.instance.books.first.id, a.id);
     });
 
     test('survives a restart through preferences', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('مطبخي', ownerPhone: '');
+          await Ideabooks.instance.createBook('مطبخي', ownerPhone: _owner);
       await Ideabooks.instance
-          .save(photo('a'), book!.id, ownerPhone: '');
+          .save(photo('a'), book!.id, ownerPhone: _owner);
       await Ideabooks.instance.setNote(
-          photo('a').id, book.id, 'رخام أفتح', ownerPhone: '');
+          photo('a').id, book.id, 'رخام أفتح', ownerPhone: _owner);
 
       // Same store, reloaded from disk — what a cold launch does.
       Ideabooks.instance.clearInMemory();
-      await Ideabooks.instance.load();
+      await Ideabooks.instance.load(owner: _owner);
 
       expect(Ideabooks.instance.bookCount, 1);
       final Ideabook reloaded = Ideabooks.instance.books.single;
@@ -510,29 +561,29 @@ void main() {
 
     test('deleting a book un-saves its photos', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
-      await Ideabooks.instance.deleteBook(book.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
+      await Ideabooks.instance.deleteBook(book.id, ownerPhone: _owner);
       expect(Ideabooks.instance.isEmpty, isTrue);
       expect(Ideabooks.instance.isSaved(photo('a').id), isFalse);
     });
 
     test('renaming keeps the contents', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
       await Ideabooks.instance
-          .renameBook(book.id, '  الدور   الأرضي ', ownerPhone: '');
+          .renameBook(book.id, '  الدور   الأرضي ', ownerPhone: _owner);
       expect(Ideabooks.instance.books.single.title, 'الدور الأرضي');
       expect(Ideabooks.instance.books.single.count, 1);
     });
 
     test('a note is trimmed and capped', () async {
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
       await Ideabooks.instance.setNote(
-          photo('a').id, book.id, 'ا' * 500, ownerPhone: '');
+          photo('a').id, book.id, 'ا' * 500, ownerPhone: _owner);
       expect(book.items.single.note.length, kMaxIdeaNoteLength);
     });
 
@@ -549,14 +600,14 @@ void main() {
 
       // The shelf's order, after a restart, is the times' order.
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'ideabooks': <String>[
+        'ideabooks|$_owner': <String>[
           Ideabook(id: 'served', title: 'من الخادم', createdAt: '', updatedAt: apis).encode(),
           Ideabook(id: 'local', title: 'من هنا', createdAt: '', updatedAt: mine).encode(),
         ],
       });
       Ideabooks.instance.clearInMemory();
-      await Ideabooks.instance.load();
-      await Ideabooks.instance.createBook('جديد', ownerPhone: '');
+      await Ideabooks.instance.load(owner: _owner);
+      await Ideabooks.instance.createBook('جديد', ownerPhone: _owner);
       expect(Ideabooks.instance.books.map((Ideabook b) => b.title).toList(),
           <String>['جديد', 'من هنا', 'من الخادم']);
     });
@@ -565,8 +616,8 @@ void main() {
       // The whole difference between a shortlist and a mood board: a contractor
       // deleting a project must not silently empty the customer's book.
       final Ideabook? book =
-          await Ideabooks.instance.createBook('x', ownerPhone: '');
-      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: '');
+          await Ideabooks.instance.createBook('x', ownerPhone: _owner);
+      await Ideabooks.instance.save(photo('a'), book!.id, ownerPhone: _owner);
       expect(book.items.single.photo.contractorName, 'مقاول');
       expect(book.items.single.photo.imageUrl, storageUrl('t2_a.webp'));
     });
@@ -836,7 +887,7 @@ void main() {
 
     test("A NEW BOOK's id is the API's: N3 creates the book under the id it is sent", () async {
       final IdeabooksStore api = await _shelf(_Mirror(), <Ideabook>[]);
-      expect(isApiId((await api.createBook('أ', ownerPhone: ''))!.id), isTrue);
+      expect(isApiId((await api.createBook('أ', ownerPhone: _owner))!.id), isTrue);
     });
   });
 }

@@ -17,10 +17,12 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/saved_contractors_page.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'signed_in_saved_stores_support.dart';
 
 const String _shown = '01a0c1d2-0000-7000-8000-00000000cc01';
 const String _gone = '01a0c1d2-0000-7000-8000-00000000cc02';
@@ -71,17 +73,23 @@ Future<void> _pump(WidgetTester tester, Widget child, UsersCubit cubit) async {
 
 void main() {
   late bool wasGuest;
+  late String? wasPhone;
   setUp(() async {
     wasGuest = isGuestUser;
-    // A guest: the list is device-local, and nothing is mirrored — no remote is reached.
-    isGuestUser = true;
+    wasPhone = userPhone;
+    // Signed in: a guest saves nothing (the owner, 24 Nov 2026); the mirror takes everything, so no network is reached.
+    isGuestUser = false;
+    userPhone = kSavedTestAccount;
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    SavedContractors.instance.clearInMemory();
-    await SavedContractors.instance.load();
+    await signInSavedStores(<SavedIdStore>[SavedContractors.instance]);
     BlockedUsers.instance.clearInMemory();
     await BlockedUsers.instance.load();
   });
-  tearDown(() => isGuestUser = wasGuest);
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+    forgetSavedTestRemotes(<SavedIdStore>[SavedContractors.instance]);
+  });
 
   test('THE ID: the API\'s own on an API card or profile, the phone on a Firestore row, and nothing without either (API)', () {
     expect(SavedContractors.idOf(_contractor(apiId: _shown, name: 'x')), _shown);
@@ -109,7 +117,7 @@ void main() {
   testWidgets('«المفضلة» READS EACH API ID through C2, at once: shows the shown, skips the blocked, and KEEPS the heart of one not shown or not read', (WidgetTester tester) async {
     await BlockedUsers.instance.block(_blocked, ownerPhone: '');
     for (final String id in <String>[_shown, _gone, _blocked, _unreachable]) {
-      await SavedContractors.instance.save(id, ownerPhone: '');
+      await SavedContractors.instance.save(id, ownerPhone: kSavedTestAccount);
     }
     final _Cubit cubit = _Cubit(
       <String, UserModel>{
@@ -135,7 +143,7 @@ void main() {
     await BlockedUsers.instance.block(_blocked, ownerPhone: '');
     expect(BlockedUsers.instance.contains(_blocked), isTrue, reason: 'the block is held by account, or this proves nothing');
     for (final String id in <String>[_shown, _blocked]) {
-      await SavedContractors.instance.save(id, ownerPhone: '');
+      await SavedContractors.instance.save(id, ownerPhone: kSavedTestAccount);
     }
     final _Cubit cubit = _Cubit(
       <String, UserModel>{
@@ -155,7 +163,7 @@ void main() {
     addTearDown(() => BlockedUsers.instance.remoteForTesting = null);
     await BlockedUsers.instance.load();
     for (final String id in <String>[_shown, _blocked]) {
-      await SavedContractors.instance.save(id, ownerPhone: '');
+      await SavedContractors.instance.save(id, ownerPhone: kSavedTestAccount);
     }
     final _Cubit cubit = _Cubit(
       <String, UserModel>{

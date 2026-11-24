@@ -1,7 +1,23 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/saved_remote.dart';
 import 'package:real_state/data/models/good_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String _me = '+966552160053';
+
+/// L1–L3 that take everything, so the signed-in save below reaches for no network.
+class _Takes implements SavedRemote {
+  @override
+  Future<List<String>> fetchSaved(String ownerPhone) async => const <String>[];
+
+  @override
+  Future<void> save({required String ownerPhone, required String itemId}) async {}
+
+  @override
+  Future<void> unsave({required String ownerPhone, required String itemId}) async {}
+}
 
 GoodModel _good({
   String name = 'حفارة كوماتسو',
@@ -26,15 +42,18 @@ void main() {
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
+    SavedContractors.instance.remoteForTesting = _Takes();
     SavedContractors.instance.clearInMemory();
     SavedGoods.instance.clearInMemory();
-    await SavedContractors.instance.load();
-    await SavedGoods.instance.load();
+    await SavedContractors.instance.load(owner: _me);
+    await SavedGoods.instance.load(owner: _me);
   });
+  tearDown(() => SavedContractors.instance.remoteForTesting = null);
 
   group('the two shortlists share code but not storage', () {
     test('saving a contractor does not touch the listings shortlist', () async {
-      await SavedContractors.instance.save('+966500000001', ownerPhone: '');
+      await SavedContractors.instance.save('01a0c1d2-0000-7000-8000-0000000000d1', ownerPhone: _me);
+      expect(SavedContractors.instance.isEmpty, isFalse, reason: 'CONTROL: it saved');
       expect(SavedGoods.instance.isEmpty, isTrue);
     });
   });

@@ -39,7 +39,7 @@ import 'package:real_state/logic/project_plan_cubit/project_plan_states.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/ratings_cubit/ratings_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/contractor_works_page.dart';
 import 'package:real_state/ui/pages/project_plan_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
@@ -47,6 +47,8 @@ import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:real_state/ui/pages/saved_requests_page.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'signed_in_saved_stores_support.dart';
 
 const String _contractorPhone = '+966552160050', _customerPhone = '+966552160053';
 
@@ -262,27 +264,33 @@ class _Ratings implements MyRatingsStore {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
+final List<SavedIdStore> _savedStores = <SavedIdStore>[
+  SavedContractors.instance, SavedProperties.instance, SavedListings.instance, SavedRequests.instance,
+];
+
 void main() {
   late bool wasGuest;
+  late String? wasPhone;
   setUp(() async {
     wasGuest = isGuestUser;
-    // A guest: the saved lists are the device's, and no remote is reached.
-    isGuestUser = true;
+    wasPhone = userPhone;
+    // Signed in: a guest saves nothing (the owner, 24 Nov 2026), so these are an account's lists; no remote is reached.
+    isGuestUser = false;
+    userPhone = kSavedTestAccount;
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    for (final SavedIdStore store in <SavedIdStore>[
-      SavedContractors.instance, SavedProperties.instance, SavedListings.instance, SavedRequests.instance,
-    ]) {
-      store.clearInMemory();
-      await store.load();
-    }
+    await signInSavedStores(_savedStores);
   });
-  tearDown(() => isGuestUser = wasGuest);
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+    forgetSavedTestRemotes(_savedStores);
+  });
 
   group('«المفضلة»', () {
     testWidgets('a pop reads the tab in view again, and only it; a tab out of view reads when chosen next, once',
         (WidgetTester tester) async {
-      await SavedContractors.instance.save(_contractor, ownerPhone: '');
-      await SavedProperties.instance.save(_flat, ownerPhone: '');
+      await SavedContractors.instance.save(_contractor, ownerPhone: kSavedTestAccount);
+      await SavedProperties.instance.save(_flat, ownerPhone: kSavedTestAccount);
       final (_PropertyReads props, _Users users) = await _saved(tester);
       expect(users.asked, <String>[_contractor], reason: 'the contractors\' tab opened first and read once');
       await _chooseTab(tester, kSavedPropertiesTab);
@@ -306,8 +314,8 @@ void main() {
 
     testWidgets('the rows stay drawn while the read runs, with no spinner; a drawn advert that answers nothing keeps '
         'its row, one not drawn stays out', (WidgetTester tester) async {
-      await SavedProperties.instance.save(_flat, ownerPhone: '');
-      await SavedProperties.instance.save(_flatTwo, ownerPhone: '');
+      await SavedProperties.instance.save(_flat, ownerPhone: kSavedTestAccount);
+      await SavedProperties.instance.save(_flatTwo, ownerPhone: kSavedTestAccount);
       final (_PropertyReads props, _Users _) = await _saved(tester);
       props.gone.add(_flatTwo);
       await _chooseTab(tester, kSavedPropertiesTab);
@@ -334,8 +342,8 @@ void main() {
 
     testWidgets('«الطلبات المحفوظة» reads again on a pop; a drawn project that answers nothing keeps its card',
         (WidgetTester tester) async {
-      await SavedRequests.instance.save(_project, ownerPhone: '');
-      await SavedRequests.instance.save(_projectTwo, ownerPhone: '');
+      await SavedRequests.instance.save(_project, ownerPhone: kSavedTestAccount);
+      await SavedRequests.instance.save(_projectTwo, ownerPhone: kSavedTestAccount);
       final _Users users = _Users()..goneProjects.add(_projectTwo);
       addTearDown(users.close);
       await _app(tester, BlocProvider<UsersCubit>.value(value: users, child: const SavedRequestsPage()));

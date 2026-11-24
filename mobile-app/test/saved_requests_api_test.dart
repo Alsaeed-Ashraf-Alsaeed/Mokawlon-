@@ -14,10 +14,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/saved_requests_page.dart';
 import 'package:real_state/ui/widgets/request/save_request_button.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+import 'signed_in_saved_stores_support.dart';
 
 const String _shown = '01a0c1d2-0000-7000-8000-00000000ee01';
 const String _gone = '01a0c1d2-0000-7000-8000-00000000ee02';
@@ -68,15 +70,21 @@ Future<void> _pump(WidgetTester tester, Widget child, UsersCubit cubit) async {
 
 void main() {
   late bool wasGuest;
+  late String? wasPhone;
   setUp(() async {
     wasGuest = isGuestUser;
-    // A guest: the list is device-local, and nothing is mirrored — no remote is reached.
-    isGuestUser = true;
+    wasPhone = userPhone;
+    // Signed in: a guest saves nothing (the owner, 24 Nov 2026); the mirror takes everything, so no network is reached.
+    isGuestUser = false;
+    userPhone = kSavedTestAccount;
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    SavedRequests.instance.clearInMemory();
-    await SavedRequests.instance.load();
+    await signInSavedStores(<SavedIdStore>[SavedRequests.instance]);
   });
-  tearDown(() => isGuestUser = wasGuest);
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+    forgetSavedTestRemotes(<SavedIdStore>[SavedRequests.instance]);
+  });
 
   testWidgets('THE BOOKMARK ON AN API ROW saves under the API\'s id, and unsaves it', (WidgetTester tester) async {
     expect(SavedRequests.idOf(_row(_shown, 'x')), _shown);
@@ -91,9 +99,9 @@ void main() {
   });
 
   testWidgets('«الطلبات المحفوظة» READS EACH API ID through D2, at once, shows what is shown, and KEEPS the bookmark of one not shown or not read', (WidgetTester tester) async {
-    await SavedRequests.instance.save(_shown, ownerPhone: '');
-    await SavedRequests.instance.save(_gone, ownerPhone: '');
-    await SavedRequests.instance.save(_unreachable, ownerPhone: '');
+    await SavedRequests.instance.save(_shown, ownerPhone: kSavedTestAccount);
+    await SavedRequests.instance.save(_gone, ownerPhone: kSavedTestAccount);
+    await SavedRequests.instance.save(_unreachable, ownerPhone: kSavedTestAccount);
     final _Cubit cubit = _Cubit(<String, AskedService>{_shown: _row(_shown, 'تسريب في المطبخ')});
     await _pump(tester, const SavedRequestsPage(), cubit);
     expect(cubit.read.toSet(), <String>{_shown, _gone, _unreachable}, reason: 'every saved id is one D2 read');
@@ -107,8 +115,8 @@ void main() {
 
   testWidgets("A PROJECT WHOSE CUSTOMER THE CALLER BLOCKED — D2 signed says so (W-8g) — is not drawn, and the bookmark is KEPT", (WidgetTester tester) async {
     const String blocked = '01a0c1d2-0000-7000-8000-00000000ee04';
-    await SavedRequests.instance.save(_shown, ownerPhone: '');
-    await SavedRequests.instance.save(blocked, ownerPhone: '');
+    await SavedRequests.instance.save(_shown, ownerPhone: kSavedTestAccount);
+    await SavedRequests.instance.save(blocked, ownerPhone: kSavedTestAccount);
     final AskedService ofBlocked = _row(blocked, 'مشروع عميل محظور')..customerBlockedByCaller = true;
     final _Cubit cubit = _Cubit(<String, AskedService>{_shown: _row(_shown, 'تسريب في المطبخ'), blocked: ofBlocked});
     await _pump(tester, const SavedRequestsPage(), cubit);
