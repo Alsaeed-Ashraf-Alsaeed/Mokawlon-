@@ -27,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/quote_failure.dart';
 import '../../../data/arabic_amount_words.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
@@ -36,6 +37,7 @@ import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
 import '../project_plan/plan_widgets.dart' show formatAmount, formatRiyals;
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
+import 'offer_door_run.dart';
 import 'offer_standing.dart';
 import 'quote_form.dart'
     show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountOf, quoteAmountText;
@@ -96,6 +98,11 @@ bool acceptNeedsResplit(ServiceApplication a) {
 /// What a sheet hands back when the price typed already crosses the other side's: the acceptance, instead.
 enum _Handover { accept }
 
+/// The page's own read of the offer a sheet is over: the offer as the server now holds it, or null when it is gone. A sheet calls
+/// it ONLY when its write got no answer (a timeout), to see whether the write landed before it says anything (APP-FAIL-TIMEOUT).
+/// A sheet opened with none cannot check, and says the failed line.
+typedef ReadOffer = Future<ServiceApplication?> Function();
+
 /// «سعر جديد» for either side. [asContractor]: the contractor's own sheet, which carries the milestones and parts of an offer
 /// that has them. A price the sheet found already crossing the other side's, and that its person chose to accept, goes on to
 /// [showAcceptPriceSheet] at the other side's price.
@@ -105,6 +112,7 @@ Future<bool> showNewPriceSheet(
   required AskedService askedService,
   required ServiceApplication application,
   required bool asContractor,
+  ReadOffer? readAgain,
 }) async {
   final Object? out = await _sheet<Object?>(
     context,
@@ -114,12 +122,17 @@ Future<bool> showNewPriceSheet(
       application: application,
       asContractor: asContractor,
       accepting: false,
+      readAgain: readAgain,
     ),
   );
   if (out == _Handover.accept) {
     if (!context.mounted) return false;
     return showAcceptPriceSheet(context,
-        usersCubit: usersCubit, askedService: askedService, application: application, asContractor: asContractor);
+        usersCubit: usersCubit,
+        askedService: askedService,
+        application: application,
+        asContractor: asContractor,
+        readAgain: readAgain);
   }
   return out == true;
 }
@@ -132,6 +145,7 @@ Future<bool> showAcceptPriceSheet(
   required AskedService askedService,
   required ServiceApplication application,
   required bool asContractor,
+  ReadOffer? readAgain,
 }) async =>
     await _sheet<bool>(
           context,
@@ -142,8 +156,14 @@ Future<bool> showAcceptPriceSheet(
                   application: application,
                   asContractor: true,
                   accepting: true,
+                  readAgain: readAgain,
                 )
-              : _AcceptSheet(usersCubit: usersCubit, askedService: askedService, application: application),
+              : _AcceptSheet(
+                  usersCubit: usersCubit,
+                  askedService: askedService,
+                  application: application,
+                  asContractor: asContractor,
+                  readAgain: readAgain),
         ) ??
         false;
 
@@ -153,11 +173,17 @@ Future<bool> showDeclinePriceSheet(
   required UsersCubit usersCubit,
   required AskedService askedService,
   required ServiceApplication application,
+  bool asContractor = false,
+  ReadOffer? readAgain,
 }) async =>
     await _sheet<bool>(
       context,
-      (BuildContext _) =>
-          _DeclineSheet(usersCubit: usersCubit, askedService: askedService, application: application),
+      (BuildContext _) => _DeclineSheet(
+          usersCubit: usersCubit,
+          askedService: askedService,
+          application: application,
+          asContractor: asContractor,
+          readAgain: readAgain),
     ) ??
     false;
 
@@ -193,6 +219,7 @@ Widget _frame(
   String? line,
   required List<Widget> children,
   String? error,
+  bool stuck = false,
   required Widget button,
 }) {
   return Padding(
@@ -220,6 +247,10 @@ Widget _frame(
               if (error != null) ...<Widget>[
                 SizedBox(height: 6.h),
                 Text(error, key: const ValueKey<String>('priceSheetError'), style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
+              ],
+              if (stuck) ...<Widget>[
+                SizedBox(height: 6.h),
+                Text(kStuckLine, key: const ValueKey<String>('offerStuckLine'), style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
               ],
               SizedBox(height: 10.h),
               button,
@@ -407,6 +438,7 @@ class _AmountsSheet extends StatefulWidget {
     required this.application,
     required this.asContractor,
     required this.accepting,
+    this.readAgain,
   });
 
   final UsersCubit usersCubit;
@@ -414,12 +446,13 @@ class _AmountsSheet extends StatefulWidget {
   final ServiceApplication application;
   final bool asContractor;
   final bool accepting;
+  final ReadOffer? readAgain;
 
   @override
   State<_AmountsSheet> createState() => _AmountsSheetState();
 }
 
-class _AmountsSheetState extends State<_AmountsSheet> {
+class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_AmountsSheet> {
   final TextEditingController _price = TextEditingController();
   final TextEditingController _note = TextEditingController();
   // The rounds this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile. Read in
@@ -475,7 +508,17 @@ class _AmountsSheetState extends State<_AmountsSheet> {
 
   bool get _partsDiffer => _parts != null && !_partsMode && breakdownDisagrees(_parts.sum, _atPrice);
 
-  bool get _canSend => !_sending && _stagesOk && _partsOk;
+  /// The very send this door was just refused, over the very same offer (APP-RE-STUCK): not offered again.
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, widget.application.quoteKey,
+      body: _bodyFingerprint(), state: offerStateFingerprint(widget.application));
+
+  String get _door => widget.accepting ? 'accept' : 'counter';
+
+  /// What this sheet would send, as a string: the price, the message and the amounts of each list.
+  String _bodyFingerprint() =>
+      '$_atPrice|${_note.text.trim()}|${_stages?.amounts.join(',')}|${_parts?.amounts.join(',')}';
+
+  bool get _canSend => !_sending && !metered && !_stuck && _stagesOk && _partsOk;
 
   Future<bool> _confirm(num price) async {
     final bool far = priceJumpsFar(price, _standing);
@@ -564,25 +607,47 @@ class _AmountsSheetState extends State<_AmountsSheet> {
       _sending = true;
       _error = null;
     });
-    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
-      askedService: widget.askedService,
-      application: widget.application,
-      kind: widget.accepting ? RoundKind.accepted : RoundKind.counter,
-      price: price,
-      note: _note.text,
-      stages: _stages == null ? null : _typedStages(widget.application.proposedStages, _stages.amounts),
-      lineAmounts: _parts?.amounts,
-      seenRounds: _opened,
+    final String body = _bodyFingerprint();
+    final String state = offerStateFingerprint(widget.application);
+    final RoundKind kind = widget.accepting ? RoundKind.accepted : RoundKind.counter;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async =>
+          await widget.usersCubit.fileQuoteRound(
+            askedService: widget.askedService,
+            application: widget.application,
+            kind: kind,
+            price: price,
+            note: _note.text,
+            stages: _stages == null ? null : _typedStages(widget.application.proposedStages, _stages.amounts),
+            lineAmounts: _parts?.amounts,
+            seenRounds: _opened,
+          ) !=
+          null,
+      failure: () => widget.usersCubit.lastQuoteFailureDetail,
+      readFresh: widget.readAgain ?? () async => null,
+      sentEvidence: (ServiceApplication fresh) => roundSentEvidence(fresh,
+          opened: _opened,
+          by: widget.asContractor ? RoundBy.contractor : RoundBy.customer,
+          kind: kind,
+          price: widget.accepting ? null : price),
+      otherwise: widget.accepting ? kOfferSendFailedLine : 'تعذر إرسال السعر، حاول مرة أخرى',
     );
     if (!mounted) return;
-    if (filed == null) {
-      setState(() {
-        _sending = false;
-        _error = widget.usersCubit.lastQuoteFailure ?? (widget.accepting ? 'تعذر إرسال ردك، حاول مرة أخرى' : 'تعذر إرسال السعر، حاول مرة أخرى');
-      });
+    _settle(r, body: body, state: state);
+  }
+
+  /// What the sheet does with the door's answer (plan §13.1 items 6-8): closes on a send or on an offer that moved (the sentence
+  /// said first, the opener reads once after it), stays on any other refusal, and waits after a 429.
+  void _settle(OfferDoorResult r, {required String body, required String state}) {
+    if (settleOfferSheet(context, r,
+        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
       return;
     }
-    Navigator.of(context).pop(true);
+    setState(() {
+      _sending = false;
+      _error = r.sentence;
+    });
+    if (r.wait) startMeterWait();
   }
 
   /// A price that already crosses the other side's waits (§13.1 item 3): the contractor's at or under the customer's, the
@@ -654,6 +719,7 @@ class _AmountsSheetState extends State<_AmountsSheet> {
           ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
           : (standing > 0 ? 'السعر الحالي ${formatRiyals(standing)}' : null),
       error: _error,
+      stuck: _stuck,
       children: <Widget>[
         if (!accepting) ...<Widget>[
           TextField(
@@ -725,17 +791,25 @@ class _AmountsSheetState extends State<_AmountsSheet> {
 /// The compact acceptance: «قبول السعر X ريال» with an optional message. Nothing to re-split (a customer's acceptance never is,
 /// and a contractor's whose lists already add up to the price).
 class _AcceptSheet extends StatefulWidget {
-  const _AcceptSheet({required this.usersCubit, required this.askedService, required this.application});
+  const _AcceptSheet({
+    required this.usersCubit,
+    required this.askedService,
+    required this.application,
+    required this.asContractor,
+    this.readAgain,
+  });
 
   final UsersCubit usersCubit;
   final AskedService askedService;
   final ServiceApplication application;
+  final bool asContractor;
+  final ReadOffer? readAgain;
 
   @override
   State<_AcceptSheet> createState() => _AcceptSheetState();
 }
 
-class _AcceptSheetState extends State<_AcceptSheet> {
+class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptSheet> {
   final TextEditingController _note = TextEditingController();
   late final int _opened;
   String? _error;
@@ -762,24 +836,42 @@ class _AcceptSheetState extends State<_AcceptSheet> {
       _sending = true;
       _error = null;
     });
-    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
-      askedService: widget.askedService,
-      application: widget.application,
-      kind: RoundKind.accepted,
-      price: widget.application.standingPrice,
-      note: _note.text,
-      seenRounds: _opened,
+    final String body = _bodyFingerprint();
+    final String state = offerStateFingerprint(widget.application);
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async =>
+          await widget.usersCubit.fileQuoteRound(
+            askedService: widget.askedService,
+            application: widget.application,
+            kind: RoundKind.accepted,
+            price: widget.application.standingPrice,
+            note: _note.text,
+            seenRounds: _opened,
+          ) !=
+          null,
+      failure: () => widget.usersCubit.lastQuoteFailureDetail,
+      readFresh: widget.readAgain ?? () async => null,
+      sentEvidence: (ServiceApplication fresh) => roundSentEvidence(fresh,
+          opened: _opened, by: widget.asContractor ? RoundBy.contractor : RoundBy.customer, kind: RoundKind.accepted),
     );
     if (!mounted) return;
-    if (filed == null) {
-      setState(() {
-        _sending = false;
-        _error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى';
-      });
+    if (settleOfferSheet(context, r,
+        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
       return;
     }
-    Navigator.of(context).pop(true);
+    setState(() {
+      _sending = false;
+      _error = r.sentence;
+    });
+    if (r.wait) startMeterWait();
   }
+
+  static const String _door = 'accept';
+
+  String _bodyFingerprint() => _note.text.trim();
+
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, widget.application.quoteKey,
+      body: _bodyFingerprint(), state: offerStateFingerprint(widget.application));
 
   @override
   Widget build(BuildContext context) {
@@ -787,6 +879,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
       context,
       title: acceptPriceLabel(widget.application.standingPrice),
       error: _error,
+      stuck: _stuck,
       children: <Widget>[
         // Room for the field's floating label under the title (drawn in the phone's face: it sat on the title's line).
         SizedBox(height: 8.h),
@@ -797,6 +890,7 @@ class _AcceptSheetState extends State<_AcceptSheet> {
         text: kAcceptSend,
         icon: Icons.check,
         busy: _sending,
+        enabled: !metered && !_stuck,
         onTap: _send,
       ),
     );
@@ -804,17 +898,25 @@ class _AcceptSheetState extends State<_AcceptSheet> {
 }
 
 class _DeclineSheet extends StatefulWidget {
-  const _DeclineSheet({required this.usersCubit, required this.askedService, required this.application});
+  const _DeclineSheet({
+    required this.usersCubit,
+    required this.askedService,
+    required this.application,
+    required this.asContractor,
+    this.readAgain,
+  });
 
   final UsersCubit usersCubit;
   final AskedService askedService;
   final ServiceApplication application;
+  final bool asContractor;
+  final ReadOffer? readAgain;
 
   @override
   State<_DeclineSheet> createState() => _DeclineSheetState();
 }
 
-class _DeclineSheetState extends State<_DeclineSheet> {
+class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_DeclineSheet> {
   final TextEditingController _note = TextEditingController();
   late final int _opened;
   String? _error;
@@ -841,23 +943,41 @@ class _DeclineSheetState extends State<_DeclineSheet> {
       _sending = true;
       _error = null;
     });
-    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
-      askedService: widget.askedService,
-      application: widget.application,
-      kind: RoundKind.declined,
-      note: _note.text,
-      seenRounds: _opened,
+    final String body = _bodyFingerprint();
+    final String state = offerStateFingerprint(widget.application);
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async =>
+          await widget.usersCubit.fileQuoteRound(
+            askedService: widget.askedService,
+            application: widget.application,
+            kind: RoundKind.declined,
+            note: _note.text,
+            seenRounds: _opened,
+          ) !=
+          null,
+      failure: () => widget.usersCubit.lastQuoteFailureDetail,
+      readFresh: widget.readAgain ?? () async => null,
+      sentEvidence: (ServiceApplication fresh) => roundSentEvidence(fresh,
+          opened: _opened, by: widget.asContractor ? RoundBy.contractor : RoundBy.customer, kind: RoundKind.declined),
     );
     if (!mounted) return;
-    if (filed == null) {
-      setState(() {
-        _sending = false;
-        _error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى';
-      });
+    if (settleOfferSheet(context, r,
+        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
       return;
     }
-    Navigator.of(context).pop(true);
+    setState(() {
+      _sending = false;
+      _error = r.sentence;
+    });
+    if (r.wait) startMeterWait();
   }
+
+  static const String _door = 'decline';
+
+  String _bodyFingerprint() => _note.text.trim();
+
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, widget.application.quoteKey,
+      body: _bodyFingerprint(), state: offerStateFingerprint(widget.application));
 
   @override
   Widget build(BuildContext context) {
@@ -866,6 +986,7 @@ class _DeclineSheetState extends State<_DeclineSheet> {
       title: kDeclinePriceLabel,
       line: 'رفض السعر المقترح ${formatRiyals(widget.application.standingPrice)}',
       error: _error,
+      stuck: _stuck,
       children: <Widget>[
         _MessageField(controller: _note, hint: kDeclineReasonField, onChanged: () => setState(() {})),
       ],
@@ -875,6 +996,7 @@ class _DeclineSheetState extends State<_DeclineSheet> {
         icon: Icons.close,
         color: _errorRed,
         busy: _sending,
+        enabled: !metered && !_stuck,
         onTap: _send,
       ),
     );

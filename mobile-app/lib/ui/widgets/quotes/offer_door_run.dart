@@ -148,6 +148,37 @@ bool roundSentEvidence(
 }) =>
     fresh.rounds.skip(opened).any((QuoteRound r) => r.by == by && r.kind == kind && (price == null || r.price == price));
 
+/// What a sheet does with a door's answer once it has it: on a send it forgets the last refusal and closes with `true` (saying
+/// [kSentLine] when the send was learned by reading); on an offer that moved it remembers the refusal ([body] over [state], so the
+/// very same send is not offered again), says the sentence and closes with `false`, and the opener reads once. Returns true when
+/// it closed the sheet; false when the sheet stays, and the caller then shows `r.sentence` and, when `r.wait`, waits
+/// ([OfferMeterWait]).
+bool settleOfferSheet(
+  BuildContext context,
+  OfferDoorResult r, {
+  required OfferRefusalMemory memory,
+  required String door,
+  required String quote,
+  required String body,
+  required String state,
+}) {
+  switch (r.outcome) {
+    case OfferDoorOutcome.sent:
+      memory.forget(door, quote);
+      if (r.recovered) sayOfferLine(context, kSentLine);
+      Navigator.of(context).pop(true);
+      return true;
+    case OfferDoorOutcome.refusedReadAgain:
+      memory.remember(door, quote, body: body, state: state);
+      sayOfferLine(context, r.sentence ?? kOfferSendFailedLine);
+      Navigator.of(context).pop(false);
+      return true;
+    case OfferDoorOutcome.refusedStay:
+    case OfferDoorOutcome.silentNotSent:
+      return false;
+  }
+}
+
 /// The sentence a refused write is said in: a snack bar on the page's own messenger, which survives the sheet that closes
 /// beside it. A plain function so every door says a refusal the same way.
 void sayOfferLine(BuildContext context, String line) {

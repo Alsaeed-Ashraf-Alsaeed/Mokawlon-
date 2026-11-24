@@ -781,6 +781,18 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     super.dispose();
   }
 
+  /// The page's own read, answering [application] as the server now holds it (null when it is gone, or the read did not bring it).
+  /// The one read a door's silence needs: it updates the page as every read does, and the door judges what it shows (offrw B2,
+  /// APP-FAIL-TIMEOUT). A read that fails leaves the old list, in which the old offer shows no write: it is no evidence.
+  Future<ServiceApplication?> _readOffer(ServiceApplication application) async {
+    await _load();
+    if (!mounted) return null;
+    for (final ServiceApplication a in _isOwner ? _applications : <ServiceApplication>[if (_mine != null) _mine!]) {
+      if (a.isSameQuoteAs(application)) return a;
+    }
+    return null;
+  }
+
   /// «قبول السعر» (0489; the owner, 18 Nov 2026: «1-accept 2-reject 3-or send another price … and so on till one agrees»), from
   /// either side: the other side's latest price accepted, with a message if the person writes one, the agreement ending the
   /// talk. The contractor whose milestones or parts do not add up to the price re-splits first, in the same sheet (the owner:
@@ -791,7 +803,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
     await showAcceptPriceSheet(context,
-        usersCubit: _usersCubit, askedService: widget.askedService, application: application, asContractor: !_isOwner);
+        usersCubit: _usersCubit,
+        askedService: widget.askedService,
+        application: application,
+        asContractor: !_isOwner,
+        readAgain: () => _readOffer(application));
     if (!mounted) return;
     setState(() => _roundBusyFor = null);
     await _load();
@@ -801,7 +817,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Future<void> _declinePrice(ServiceApplication application) async {
     if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
-    await showDeclinePriceSheet(context, usersCubit: _usersCubit, askedService: widget.askedService, application: application);
+    await showDeclinePriceSheet(context,
+        usersCubit: _usersCubit,
+        askedService: widget.askedService,
+        application: application,
+        asContractor: !_isOwner,
+        readAgain: () => _readOffer(application));
     if (!mounted) return;
     setState(() => _roundBusyFor = null);
     await _load();
@@ -817,7 +838,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
     await showNewPriceSheet(context,
-        usersCubit: _usersCubit, askedService: widget.askedService, application: application, asContractor: !_isOwner);
+        usersCubit: _usersCubit,
+        askedService: widget.askedService,
+        application: application,
+        asContractor: !_isOwner,
+        readAgain: () => _readOffer(application));
     if (!mounted) return;
     // Re-read so the thread shows the round that was just filed. One document
     // read, on an explicit action, rather than a listener on every offer.
