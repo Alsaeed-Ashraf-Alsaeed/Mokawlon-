@@ -29,6 +29,7 @@ import '../project_card.dart' show projectPriceSentence, projectStartWindow;
 import '../project_plan/plan_widgets.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
+import 'quote_message_limit.dart';
 import 'quote_terms.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
@@ -200,7 +201,9 @@ const String kQuoteDraftDiscard = 'تجاهل';
 /// [datesChanged]: whether this save set or moved the period; a start that has passed is refused only then (§14.9), so an
 /// offer whose work already began can still have its message or warranty edited.
 String? quoteSheetProblem(QuoteSheetValues v, {required String today, required bool datesChanged}) {
-  if (v.message.trim().length < 10) return 'اكتب رسالة أوضح للعميل';
+  // The message in CODE POINTS, as the server counts it (500 at most, 10 at least): quote_message_limit.dart.
+  final String? messageProblem = quoteMessageProblem(v.message);
+  if (messageProblem != null) return messageProblem;
   for (final QuotePriceLine l in v.lines) {
     if (l.amount > 0 && l.label.trim().isEmpty) return 'اكتب اسمًا لكل بند';
     if (l.amount < 0 || l.amount > kMaxQuotePrice) return 'اكتب مبلغ كل بند بالأرقام';
@@ -703,9 +706,10 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                           key: const ValueKey<String>('quote-message'),
                           controller: _message,
                           hint: 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر وما لا يشمله',
-                          maxLength: 500,
+                          formatters: const <TextInputFormatter>[QuoteMessageLimit()],
                           maxLines: 4,
                         ),
+                        QuoteMessageCounter(controller: _message),
                       ],
                     ),
                   ],
@@ -1536,7 +1540,8 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     required Key key,
     required TextEditingController controller,
     required String hint,
-    required int maxLength,
+    int? maxLength,
+    List<TextInputFormatter>? formatters,
     required int maxLines,
   }) {
     return TextField(
@@ -1545,7 +1550,9 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
       enabled: !_busy,
       onChanged: (_) => _changed(),
       maxLines: maxLines,
+      // The message is bounded in code points by [formatters] and counted under the field; the others by the field's own count.
       maxLength: maxLength,
+      inputFormatters: formatters,
       textAlign: TextAlign.right,
       style: TextStyle(fontSize: 13.r, color: Colors.black87, height: 1.5),
       decoration: InputDecoration(
