@@ -112,7 +112,8 @@ describe("the app's `_mine` and `ideabookOwner` rules have no twin gap on the si
 
   it("the one place the browser names an account is a kept press's key: the id of the account the page holds, or, with none, the session's own (`GET /me`)", () => {
     const pending = site("lib/savedPending.ts");
-    expect(pending).toContain("account: async () => known() ?? withinTime(deps.account(), SEND_TIMEOUT_MS, null),");
+    expect(pending).toContain("account: async () => known() ?? deps.account(),");
+    expect(pending).toContain("account: () => withinTime(askMyAccountId(), SEND_TIMEOUT_MS, null),");
     expect(pending).toContain("export const pendingKey = (listKey: string, account: string): string => `${listKey}|${account}|pending`;");
     // And a resend sends only the marks of the account the SESSION names now, as the app's store is loaded for one.
     expect(pending).toContain("const account = await deps.account();\n    if (!account) return {};\n    const store = deps.store;\n    // Whose sign-in these marks are sent under: if it changes hands while they wait, they are not sent as the next account.\n    const born = signInHands();\n    for (const id of Object.keys(readMarks(store, listKey, account))) {");

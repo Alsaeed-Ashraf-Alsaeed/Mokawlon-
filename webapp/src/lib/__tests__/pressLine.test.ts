@@ -127,18 +127,22 @@ function world(opts: { hold?: string[]; never?: string[]; fail?: string[]; holdR
 }
 type World = ReturnType<typeof world>;
 
-/** The page as the heart draws it, with the live stores and a watch the test can fire (the page shown again). */
-async function page() {
+/** The page as the heart draws it, with the live stores and a watch the test can fire (the page shown again). With `own: false` the store is the
+ *  module's own, as the hearts draw it (`signedInContractors()`, no deps handed), and the page is shown again through the document's own event. */
+async function page(w?: World, own = true) {
   const m = await import("@/components/contractors/savedContractors");
   const p = await import("@/lib/savedPending");
   const { savedIds } = await import("@/lib/api/saved");
   let shown: () => void = () => {};
-  const ids = m.signedInContractors({
-    resend: () => p.resendMarks(KEY, (id, on) => m.sendRaw(id, on)),
-    line: () => p.lineEnd(KEY),
-    read: () => savedIds("contractor"),
-    watch: (again) => { shown = again; return () => {}; },
-  });
+  const ids = own
+    ? m.signedInContractors({
+      resend: () => p.resendMarks(KEY, (id, on) => m.sendRaw(id, on)),
+      line: () => p.lineEnd(KEY),
+      read: () => savedIds("contractor"),
+      watch: (again) => { shown = again; return () => {}; },
+    })
+    : m.signedInContractors();
+  if (!own) shown = () => w!.shownAgain();
   const stops = [ids.subscribe(() => {}), m.viewerAccount.subscribe(() => {})];
   const said: string[] = [];
   const press = (id: string, on: boolean) =>
@@ -171,6 +175,25 @@ describe("B1: a read of the list waits for the presses already in the line, as t
     expect(said).toEqual(["A true", "B true"]);
     expect(w.calls.filter((c) => c !== "GET /me").map((c) => c.replace(A, "A").replace(B, "B")))
       .toEqual(["GET /me/saved/contractor", "PUT /me/saved/contractor/A", "PUT /me/saved/contractor/B", "GET /me/saved/contractor"]);
+    leave();
+  });
+
+  it("the page's own stores, as the hearts draw them (no deps handed), wait the same: the wiring is the production's", async () => {
+    const w = world({ hold: [putA] });
+    const { press, has, shown, leave } = await page(w, false);
+    await settle();
+    const a = press(A, true);
+    await settle();
+    const b = press(B, true);
+    await settle();
+    shown();
+    await settle();
+    expect([has(A), has(B), w.listReads()], "the second read has not gone out").toEqual([true, true, 1]);
+    w.release(putA);
+    await a;
+    await b;
+    await settle();
+    expect([has(A), has(B), w.listReads()]).toEqual([true, true, 2]);
     leave();
   });
 

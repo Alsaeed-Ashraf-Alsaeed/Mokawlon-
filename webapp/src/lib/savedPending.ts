@@ -85,7 +85,7 @@ export function knownFirst(known: () => string | null, deps: PendingDeps = live)
     get store() {
       return deps.store;
     },
-    account: async () => known() ?? withinTime(deps.account(), SEND_TIMEOUT_MS, null),
+    account: async () => known() ?? deps.account(),
   };
 }
 
