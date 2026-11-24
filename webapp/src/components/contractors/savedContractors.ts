@@ -21,6 +21,7 @@
  * browser, asks afresh and never draws the last one's list (the W-2u review's lesson, `apiSaveEngine`).
  */
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
+import type { ApiResult } from "@/lib/api/client";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
 import {
   GUEST_CONTRACTORS_KEY,
@@ -30,6 +31,7 @@ import {
   toggledGuest,
   writeGuestSaved,
 } from "@/lib/guestSaved";
+import { applyMarks, clearMark, keepMark, resendMarks, type Marks } from "@/lib/savedPending";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 
@@ -75,6 +77,9 @@ export interface IdsStore {
 export interface SignedInDeps {
   /** The guest list's hand-over to the account, before the one read (its count is not needed here). */
   hand: () => Promise<number>;
+  /** The presses the list did not take (H-L2), sent again after the hand-over and before the one read; what is still unsent comes
+   *  back and is laid over the list the server answers, as the app's device list holds it until it is taken. Absent: none. */
+  resend?: () => Promise<Marks>;
   read: () => ReturnType<typeof savedIds>;
   /** Calls `again` each time the page is shown again; returns the stop. */
   watch: (again: () => void) => () => void;
@@ -89,6 +94,7 @@ const liveWatch = (again: () => void): (() => void) =>
  */
 export function signedInContractors(deps: SignedInDeps = {
   hand: () => handGuestContractorsOnce(),
+  resend: () => resendMarks(GUEST_CONTRACTORS_KEY, (id, on) => sendRaw(id, on)),
   read: () => savedIds("contractor"),
   watch: liveWatch,
 }): IdsStore {
@@ -101,13 +107,15 @@ export function signedInContractors(deps: SignedInDeps = {
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
     const mine = epoch;
-    // A guest who has just signed in: their hearts join the account's first, once, so the one read holds them.
+    // A guest who has just signed in: their hearts join the account's first, once, so the one read holds them. Then what the last
+    // visit pressed and the list did not take, sent again (the app's «what is still to send goes first»), and laid over the answer.
     inflight ??= deps.hand()
       .catch(() => 0)
-      .then(() => deps.read())
-      .then((r) => {
+      .then(() => (deps.resend ? deps.resend().catch((): Marks => ({})) : ({} as Marks)))
+      .then((marks) => deps.read().then((r) => ({ r, marks })))
+      .then(({ r, marks }) => {
         if (mine !== epoch) return;
-        if (r.ok) ids = new Set(r.data.ids);
+        if (r.ok) ids = applyMarks(r.data.ids, marks);
         else if (r.status === 401) ids = null;
       })
       .catch(() => {})
@@ -298,20 +306,50 @@ export const viewerAccount = viewerAccountStore();
 /** What the list answered to a signed-in press: taken, refused as the visitor's own profile (409 `self`), or refused. */
 export type Sent = "taken" | "self" | "refused";
 
-/** A signed-in visitor's press, sent to L2/L3 by the contractor's own id. L2's 404 (the contractor is gone) and any other
- *  refusal leave the list as it was, unsaid: a failed save is not worth an error surface on somebody's card. */
+/**
+ * What an answer to L2/L3 means to a press, as the app's `SavedApi` reads it: «A thing that is gone (404) or is yourself (409) keeps
+ * the save on this device and mirrors nothing», so both are TAKEN (done), and anything else is kept for the next time. The site
+ * tells one's own profile (`self`) from any other 409, which the app cannot (it hides the heart on one's own card): the heart
+ * leaves there (`pressHeart`).
+ */
+export function sentOf(r: ApiResult<unknown>): Sent {
+  if (r.ok || r.status === 404) return "taken";
+  if (r.status === 409) return r.error.reason === "self" ? "self" : "taken";
+  return "refused";
+}
+
+/** What a send asks of the API: L2 and L3 by the contractor's own id. */
+export interface Senders { save: typeof saveItem; unsave: typeof unsaveItem }
+const liveSenders: Senders = { save: saveItem, unsave: unsaveItem };
+
+/** One press, sent and read (`sentOf`), nothing kept: what a resend uses, for the mark it is sending is already kept. */
+export async function sendRaw(id: string, on: boolean, send: Senders = liveSenders): Promise<Sent> {
+  return sentOf(on ? await send.save("contractor", id) : await send.unsave("contractor", id));
+}
+
+/**
+ * A signed-in visitor's press, sent to L2/L3 by the contractor's own id, and what the list did not take KEPT (H-L2): the app marks a
+ * press as still to send and keeps the mark when the send fails; here it is kept under the account's own key (`@/lib/savedPending`)
+ * and sent again at the next read of the list. A press the list took drops an older mark of the same contractor. The word is
+ * `pressHeart`'s, said whatever the list answered.
+ */
 export async function sendContractor(
-  id: string, on: boolean, send: { save: typeof saveItem; unsave: typeof unsaveItem } = { save: saveItem, unsave: unsaveItem },
+  id: string, on: boolean, send: Senders = liveSenders,
+  pending: { keep: typeof keepMark; clear: typeof clearMark } = { keep: keepMark, clear: clearMark },
 ): Promise<Sent> {
-  const r = on ? await send.save("contractor", id) : await send.unsave("contractor", id);
-  if (r.ok) return "taken";
-  return r.status === 409 && r.error.reason === "self" ? "self" : "refused";
+  const out = await sendRaw(id, on, send);
+  if (out === "refused") await pending.keep(GUEST_CONTRACTORS_KEY, id, on);
+  else await pending.clear(GUEST_CONTRACTORS_KEY, id);
+  return out;
 }
 
 /**
  * What a press does, in the app's order (`onPressed`): the heart changes at once; the signed-in visitor's is sent (a guest's
- * is this browser's alone: nothing to send); a press the list did not take puts the heart back, and a refusal as the visitor's
- * own profile also learns the account, so the heart leaves; the word is said only for a press that was kept.
+ * is this browser's alone: nothing to send); and the word is said, ALWAYS, as the app's SnackBar is: the app never puts the heart back
+ * (its `SavedIdStore` keeps the save on the device and sends it again), so a press the list did not take is kept
+ * (`sendContractor`) and the heart stays as pressed. The one exception is a press refused as the visitor's own profile (409 `self`),
+ * which the site can tell and the app cannot: nothing is kept for it, the heart leaves with the page's account learned, and nothing is
+ * said.
  */
 export async function pressHeart(
   id: string,
@@ -325,11 +363,11 @@ export async function pressHeart(
 ): Promise<Sent> {
   store.set(id, on);
   const out: Sent = send ? await send(id, on) : "taken";
-  if (out === "taken") {
-    say(on);
+  if (out === "self") {
+    store.set(id, !on);
+    viewer.learn(id);
     return out;
   }
-  store.set(id, !on);
-  if (out === "self") viewer.learn(id);
+  say(on);
   return out;
 }

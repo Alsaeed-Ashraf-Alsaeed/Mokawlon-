@@ -1,0 +1,152 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+/**
+ * A PRESS THE LIST HAS NOT TAKEN, KEPT TO BE SENT AGAIN (round 16's review of batch H, L2; round 17).
+ *
+ * The app's heart never puts itself back. `SavedIdStore.save` keeps the save on the device first, marks it as still to send
+ * (`_pending`, `'$_key|pending'` in its preferences, per account), and a send that fails keeps the mark: «Taken — including a thing
+ * gone or yourself, which SavedApi takes as done — the mark goes; anything else keeps it for the next sync», and what is still to
+ * send goes first at the next sync. The SnackBar says «تمت الإضافة إلى المفضلة» either way.
+ *
+ * The site's list IS the server's (L1–L3), not a copy of the device's, so the nearest a browser comes is this: a press that is
+ * neither taken nor taken as done is kept under the account's own key here, the heart stays as the press made it, the word is said,
+ * and the next time the list is read (the next page of hearts, the next return to the tab, «المفضلة» opened) what is still to send
+ * goes first, one after another, and the list that is drawn is the server's with those presses laid on it.
+ *
+ * Scoped by the account's id, as the app scopes by the account's phone: one account's press must never be sent as another's on a
+ * shared browser. The id is asked (`askMyAccountId`, the page's one `GET /me` while it is in flight) only when a press has to be
+ * KEPT or when this browser holds a mark; a visitor with nothing to resend costs no request. Where the account cannot be learned
+ * either (no network at all), the press stays in the page's copy and is not kept past it: a limit of a browser, said in the report.
+ *
+ * Every access to the browser's storage is in a try: a private window or blocked site data keeps nothing, and a press is then the
+ * page's alone.
+ */
+import { askMyAccountId } from "@/lib/api/ownAdvert";
+import { browserStorage, isApiId } from "@/lib/guestSaved";
+
+/** What this account has pressed and the list has not taken: `true` a save, `false` an unsave, by the thing's id. */
+export type Marks = Readonly<Record<string, boolean>>;
+
+/** The app's `'$_key|pending'`, under the key of the list and the account whose it is. */
+export const pendingKey = (listKey: string, account: string): string => `${listKey}|${account}|pending`;
+
+/** What the marks ask of the world, so a test hands it stand-ins. */
+export interface PendingDeps {
+  store: Storage | null;
+  /** The signed-in account's id, or null where nothing says it. */
+  account: () => Promise<string | null>;
+}
+
+const live: PendingDeps = {
+  get store() {
+    return browserStorage();
+  },
+  account: () => askMyAccountId(),
+};
+
+/** This account's marks for a list; an unreadable or foreign value is none. */
+export function readMarks(store: Storage | null, listKey: string, account: string): Marks {
+  try {
+    const raw = store?.getItem(pendingKey(listKey, account));
+    const parsed: unknown = raw ? JSON.parse(raw) : {};
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return {};
+    const out: Record<string, boolean> = {};
+    for (const [id, saving] of Object.entries(parsed)) if (isApiId(id) && typeof saving === "boolean") out[id] = saving;
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/** Kept, or not: a refused write costs this browser the mark and nothing else. */
+export function writeMarks(store: Storage | null, listKey: string, account: string, marks: Marks): void {
+  try {
+    if (Object.keys(marks).length === 0) store?.removeItem(pendingKey(listKey, account));
+    else store?.setItem(pendingKey(listKey, account), JSON.stringify(marks));
+  } catch {
+    // Nothing else to do: the press simply does not survive the page.
+  }
+}
+
+/** Whether this browser holds ANY account's marks for a list: a scan of the keys, never a request. */
+export function holdsMarks(store: Storage | null, listKey: string): boolean {
+  try {
+    if (!store || typeof store.key !== "function") return false;
+    const prefix = `${listKey}|`;
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (k && k.startsWith(prefix) && k.endsWith("|pending") && (store.getItem(k) ?? "{}") !== "{}") return true;
+    }
+    return false;
+  } catch {
+    return false;
+  }
+}
+
+/** The list the server answered, with the presses it has not taken laid over it: a save is in, an unsave is out. */
+export function applyMarks(ids: readonly string[], marks: Marks): Set<string> {
+  const next = new Set(ids);
+  for (const [id, saving] of Object.entries(marks)) {
+    if (saving) next.add(id);
+    else next.delete(id);
+  }
+  return next;
+}
+
+/** A press the list did not take: kept for the next read, under the account's own key. Never throws. */
+export async function keepMark(listKey: string, id: string, saving: boolean, deps: PendingDeps = live): Promise<void> {
+  try {
+    if (!deps.store || !isApiId(id)) return;
+    const account = await deps.account();
+    if (!account) return;
+    writeMarks(deps.store, listKey, account, { ...readMarks(deps.store, listKey, account), [id]: saving });
+  } catch {
+    // Not kept: the press is the page's alone.
+  }
+}
+
+/** A press the list took: an older mark of the same thing is out of date and goes (the later press is the one that counts). Asks
+ *  nothing when this browser holds no mark. Never throws. */
+export async function clearMark(listKey: string, id: string, deps: PendingDeps = live): Promise<void> {
+  try {
+    if (!deps.store || !holdsMarks(deps.store, listKey)) return;
+    const account = await deps.account();
+    if (!account) return;
+    const marks = { ...readMarks(deps.store, listKey, account) };
+    if (!(id in marks)) return;
+    delete marks[id];
+    writeMarks(deps.store, listKey, account, marks);
+  } catch {
+    // Left as it was: the next send of it is the same state.
+  }
+}
+
+/**
+ * What is still to send, sent, one after another, in the order pressed (the app's `_enqueue`: a save and its undo at once could reach
+ * the server in either order). `send` answers whether the list took it: `"taken"` (including a thing gone, which the app takes as
+ * done) and `"self"` drop the mark, `"refused"` keeps it. The marks still held come back, to be laid over the list the server
+ * answers. Nothing is asked when this browser holds none. Never throws.
+ */
+export async function resendMarks(
+  listKey: string,
+  send: (id: string, saving: boolean) => Promise<"taken" | "self" | "refused">,
+  deps: PendingDeps = live,
+): Promise<Marks> {
+  try {
+    if (!deps.store || !holdsMarks(deps.store, listKey)) return {};
+    const account = await deps.account();
+    if (!account) return {};
+    for (const [id, saving] of Object.entries(readMarks(deps.store, listKey, account))) {
+      if ((await send(id, saving)) === "refused") continue;
+      // Read again before dropping it: a press made while this one was out is a newer mark, and stays.
+      const now = { ...readMarks(deps.store, listKey, account) };
+      if (now[id] !== saving) continue;
+      delete now[id];
+      writeMarks(deps.store, listKey, account, now);
+    }
+    return readMarks(deps.store, listKey, account);
+  } catch {
+    return {};
+  }
+}

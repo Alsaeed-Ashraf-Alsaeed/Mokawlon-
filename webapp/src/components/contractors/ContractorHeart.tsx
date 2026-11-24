@@ -33,7 +33,9 @@ import {
  *    with no account id of its own («a row with none offers no heart»), nor on a Firebase build (a card there is addressed by
  *    a phone, which names nothing the API serves).
  *  - WHAT A PRESS DOES: the heart changes at once, and a signed-in visitor's is sent (PUT or DELETE /me/saved/contractor/:id);
- *    a refusal puts it back, unsaid; the word shows for two seconds, as the app's SnackBar. The save tells the CONTRACTOR
+ *    the heart STAYS as pressed, whatever the list answers, and the word shows for two seconds, as the app's SnackBar always
+ *    does; a press the list did not take is kept in this browser and sent again at the next read (`savedPending.ts`, the app's
+ *    `_pending`). The save tells the CONTRACTOR
  *    («أُضيف ملفك إلى المفضلة», once per saver, from the database's own trigger, never who) and nobody else.
  *  - ONE COPY PER PAGE (`savedContractors.ts`): every heart on a page reads the same list, so saving from the profile fills the
  *    card behind it, and one read serves them all — never one per card.

@@ -381,15 +381,16 @@ describe("what a press does", () => {
     expect(p.ids().has(C2)).toBe(true);
   });
 
-  it("a refusal puts the heart back and says nothing; a refusal as one's own profile also teaches the page whose it is", async () => {
+  it("a refusal keeps the heart as pressed and the word is said, as the app's SnackBar always is; only a refusal as one's own profile takes the heart away, teaches the page whose it is, and says nothing (H-L2: kept-press.test.ts holds the rest)", async () => {
     const refused = parts("refused");
     expect(await refused.run(C2, true)).toBe("refused");
-    expect(refused.ids().has(C2)).toBe(false);
-    expect(refused.said).toEqual([]);
+    expect(refused.ids().has(C2)).toBe(true);
+    expect(refused.said).toEqual([true]);
     expect(refused.learned).toEqual([]);
     const unsave = parts("refused", [C1]);
     await unsave.run(C1, false);
-    expect(unsave.ids().has(C1)).toBe(true);
+    expect(unsave.ids().has(C1)).toBe(false);
+    expect(unsave.said).toEqual([false]);
     const own = parts("self");
     expect(await own.run(C2, true)).toBe("self");
     expect(own.ids().has(C2)).toBe(false);
@@ -397,18 +398,23 @@ describe("what a press does", () => {
     expect(own.learned).toEqual([C2]);
   });
 
-  it("L2 saves by the account's id and L3 unsaves it; 409 `self` is the visitor's own profile, 404 and any failure leave the list as it was", async () => {
+  it("L2 saves by the account's id and L3 unsaves it; 409 `self` is the visitor's own profile; 404 and any other 409 are taken as done, as the app takes them; anything else is refused (and kept)", async () => {
     const calls: string[] = [];
     const answer = (r: unknown) => async (kind: string, id: string) => (calls.push(`${kind} ${id}`), r as never);
     const send = (save: unknown, unsave: unknown) => ({ save: answer(save) as never, unsave: answer(unsave) as never });
-    expect(await sendContractor(C1, true, send({ ok: true, status: 204, data: null }, null))).toBe("taken");
-    expect(await sendContractor(C1, false, send(null, { ok: true, status: 204, data: null }))).toBe("taken");
+    const kept: Array<[string, string, boolean]> = [];
+    const pending = { keep: (async (l: string, id: string, on: boolean) => { kept.push([l, id, on]); }) as never, clear: (async () => {}) as never };
+    expect(await sendContractor(C1, true, send({ ok: true, status: 204, data: null }, null), pending)).toBe("taken");
+    expect(await sendContractor(C1, false, send(null, { ok: true, status: 204, data: null }), pending)).toBe("taken");
     expect(calls).toEqual([`contractor ${C1}`, `contractor ${C1}`]);
     const self = { ok: false, status: 409, error: { code: "conflict", reason: "self" } };
-    expect(await sendContractor(C1, true, send(self, null))).toBe("self");
-    expect(await sendContractor(C1, true, send({ ok: false, status: 409, error: { code: "conflict", reason: "other" } }, null))).toBe("refused");
-    expect(await sendContractor(C1, true, send({ ok: false, status: 404, error: { code: "not_found" } }, null))).toBe("refused");
-    expect(await sendContractor(C1, false, send(null, { ok: false, status: 500, error: { code: "internal" } }))).toBe("refused");
+    expect(await sendContractor(C1, true, send(self, null), pending)).toBe("self");
+    expect(await sendContractor(C1, true, send({ ok: false, status: 409, error: { code: "conflict", reason: "other" } }, null), pending)).toBe("taken");
+    expect(await sendContractor(C1, true, send({ ok: false, status: 404, error: { code: "not_found" } }, null), pending)).toBe("taken");
+    expect(kept, "nothing taken, and nothing taken as done, is kept").toEqual([]);
+    expect(await sendContractor(C1, false, send(null, { ok: false, status: 500, error: { code: "internal" } }), pending)).toBe("refused");
+    expect(await sendContractor(C2, true, send({ ok: false, status: 0, error: { code: "network" } }, null), pending)).toBe("refused");
+    expect(kept).toEqual([["savedContractors.api", C1, false], ["savedContractors.api", C2, true]]);
   });
 
   it("the live press goes to PUT and DELETE /me/saved/contractor/:id, by the API's own id", async () => {
