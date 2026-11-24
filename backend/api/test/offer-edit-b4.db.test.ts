@@ -206,6 +206,26 @@ describe('«حدد السعر» — POST /requests/:id/applications/me/price (05
     } finally { await app.close(); }
   });
 
+  test('API-PS, the review\'s HIGH-2: where the price stands «حدد السعر» never changes the money split — a different split is 409 `stages_changed` naming `proposedStages`; the offer\'s own milestones with only their dates are a 200 whose step says `stages`', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await project(); const q = await quote(req, contractor, 150000, [90000, 60000]);
+      const d = await day(5), m = await day(15), e = await day(30);
+      const own = [stage('s1', 'المرحلة 1', 90000, m), stage('s2', 'المرحلة 2', 60000, e)];
+      const before_ = JSON.stringify([await stagesOf(q), await offerRow(q), await changesRows(q)]);
+      for (const [what, bad] of [['a key short', [own[0]]], ['the amounts re-split', [stage('s1', 'المرحلة 1', 140000, m), stage('s2', 'المرحلة 2', 10000, e)]],
+                                 ['the amounts swapped between the keys', [stage('s1', 'المرحلة 1', 60000, m), stage('s2', 'المرحلة 2', 90000, e)]],
+                                 ['a renamed milestone', [stage('s1', 'دفعة مقدمة', 90000, m), own[1]]]] as const)
+        assert.deepEqual(refusal(await price(app, contractor, req, { startsOn: d, endsOn: e, proposedStages: bad })), CONFLICT('stages_changed', 'proposedStages'), what);
+      assert.equal(JSON.stringify([await stagesOf(q), await offerRow(q), await changesRows(q)]), before_, 'a refused call wrote something');
+      const ok = await price(app, contractor, req, { startsOn: d, endsOn: e, proposedStages: own });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual(ok.json().changes.map((c: any) => [c.ordinal, c.kind, c.changed, c.price, c.startsOn, c.endsOn]), [[1, 'priced', ['period', 'stages'], null, d, e]]);
+      assert.deepEqual((await stagesOf(q)).map((s: any) => [s.k, s.title, s.amount, s.ends]), [['s1', 'المرحلة 1', 90000, m], ['s2', 'المرحلة 2', 60000, e]], 'the offer\'s own split, dated');
+      assert.equal((await offerRow(q)).price, 150000);
+    } finally { await app.close(); }
+  });
+
   test('API-PS: the offer\'s state — a project that takes no offers, a block, a counter waiting, and the four ways an offer is closed, each its own reason', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
@@ -297,6 +317,12 @@ describe('«تحديث التفاصيل» — PATCH /requests/:id/applications/m
         await etl(`INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, message, before) VALUES ($1, $2, 'details', ARRAY['message'], now() - interval '2 hours', $3, '{}'::jsonb)`, [qf, i, A_MESSAGE(i)]);
       assert.deepEqual(refusal(await details(app, contractor, full, { message: A_MESSAGE(99) })), CONFLICT('details_full'));
       assert.equal((await changesRows(qf)).length, 20);
+      // The log's ordinal CHECK is out of reach through the doors (20 + 1 + 1 = 22, every step once by its row; the review's MEDIUM-3). A row loaded outside them at ordinal 22
+      // puts the next at 23: the table's own CHECK answers, and core says the cap's answer, a 409 `details_full`, never a 500.
+      const odd = await project(); const qo = await quote(odd, contractor, 150000);
+      await etl("INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price) VALUES ($1, 22, 'resplit', ARRAY['stages'], now() - interval '1 day', 150000)", [qo]);
+      assert.deepEqual(refusal(await details(app, contractor, odd, { message: A_MESSAGE(1) })), CONFLICT('details_full'));
+      assert.equal((await changesRows(qo)).length, 1, 'nothing was written');
     } finally { await app.close(); }
   });
 
@@ -383,6 +409,36 @@ describe('what every reader of an offer carries (0513)', () => {
     } finally { await app.close(); }
   });
 
+  test('API-READ, the review\'s HIGH-1: a change and a change back leaves NO step on any reader the parties use (D11, the approved quote, D12, D18, «عروضي», the save\'s own answer) and the text it carried is in none of their bodies; a moderator reads the step and every message', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const req = await project(); const q = await quote(req, contractor, 150000);
+      const A = 'عرض بسعر مناسب وتنفيذ متقن', B = 'نص مسيء للعميل كان ظاهرا عشر دقائق ثم أعيد';
+      assert.equal((await details(app, contractor, req, { message: B })).statusCode, 200);
+      const back = await details(app, contractor, req, { message: A });
+      assert.equal(back.statusCode, 200, back.body);
+      assert.deepEqual(back.json().changes, [], 'the answer of the save that cancelled the step carries none');
+      const get = async (who: Who, url: string) => (await app.inject({ method: 'GET', url, headers: who.headers })).json();
+      const d11 = await get(customer, `/api/v1/requests/${req}/applications`), d12 = await get(contractor, `/api/v1/requests/${req}/applications/me`);
+      const d18 = await get(customer, `/api/v1/requests/${req}/applications/${q}`), d19 = await get(contractor, '/api/v1/me/offers');
+      assert.deepEqual([d11.items[0].changes, d12.changes, d18.changes, d19.items.find((x: any) => x.id === q).changes], [[], [], [], []]);
+      assert.equal((await decide(app, req, q, 'approved')).statusCode, 200);
+      const hired = await get(customer, `/api/v1/requests/${req}/applications`);
+      assert.deepEqual(hired.approved.changes, []);
+      for (const body of [d11, d12, d18, d19, hired]) assert.equal(JSON.stringify(body).includes(B), false, 'the withdrawn text is in a party\'s answer');
+      // The moderator: the void step (marked) and every message, in order.
+      await elevate();
+      const mod = (await app.inject({ method: 'GET', url: `/api/v1/admin/applications/${q}`, headers: moderator.headers })).json();
+      assert.deepEqual(mod.changes.map((c: any) => [c.ordinal, c.void, c.message, c.before]), [[1, true, B, { message: A }]]);
+      assert.deepEqual(mod.messages.map((m: any) => [m.ordinal, m.message]), [[1, B], [2, A]]);
+      assert.deepEqual(KEYS(mod.messages[0]), ['at', 'message', 'ordinal']);
+    } finally {
+      // The step-up ends with the test: the moderator\'s own test below starts un-elevated.
+      await owner!.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1 AND revoked_at IS NULL', [moderator.id]);
+      await app.close();
+    }
+  });
+
   test('API-READ, case 2.7: the old four-way cost lines of an offer with no line rows are `legacy: true` on every reader; a real line carries no flag', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
@@ -435,6 +491,18 @@ describe('what every reader of an offer carries (0513)', () => {
       assert.deepEqual(list.filter((x) => x.id === hidden).map((x) => [x.takenDown, x.pendingOffersCount]), [[true, 0]], 'the list: hidden by a takedown, nothing waiting');
       const one = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${hidden}`, headers: customer.headers })).json() as { takenDown: boolean; pendingOffersCount: number };
       assert.deepEqual([one.takenDown, one.pendingOffersCount], [true, 0], 'the one-row read');
+      // The review's LOW-5: a CLOSED project waits for nothing (its offers cannot be decided), like a taken-down one; reopened, they count again.
+      const shut = await project(); await quote(shut, contractor, 100000); await quote(shut, rival, 90000);
+      const waitingOn = async (id: string): Promise<[number, number]> => {
+        const row = ((await app.inject({ method: 'GET', url: '/api/v1/me/requests?limit=50', headers: customer.headers })).json().items as { id: string; pendingOffersCount: number }[]).find((x) => x.id === id)!;
+        const solo = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: customer.headers })).json() as { pendingOffersCount: number };
+        return [row.pendingOffersCount, solo.pendingOffersCount];
+      };
+      assert.deepEqual(await waitingOn(shut), [2, 2]);
+      await etl("UPDATE requests SET status = 'closed' WHERE id = $1", [shut]);
+      assert.deepEqual(await waitingOn(shut), [0, 0], 'closed: nothing waits, in the list and in the one-row read');
+      await etl("UPDATE requests SET status = 'open' WHERE id = $1", [shut]);
+      assert.deepEqual(await waitingOn(shut), [2, 2], 'reopened: the two counted again');
     } finally { await app.close(); }
   });
 });
@@ -457,7 +525,10 @@ describe('the moderator\'s read of an offer\'s path — GET /admin/applications/
       const res = await app.inject({ method: 'GET', url, headers: moderator.headers });
       assert.equal(res.statusCode, 200, res.body);
       const body = res.json();
-      assert.deepEqual(KEYS(body), ['changes', 'quote', 'request', 'rounds']);
+      assert.deepEqual(KEYS(body), ['changes', 'messages', 'quote', 'request', 'rounds']);
+      assert.deepEqual(body.messages.map((m: any) => [m.ordinal, m.message]), [[1, A_MESSAGE(1)]], 'the record of what the contractor wrote'
+        + ' (the first send\'s message is the step\'s `before`)');
+      assert.equal(body.changes[0].void, false);
       assert.equal(body.quote.id, q);
       assert.equal(body.quote.message, A_MESSAGE(1));
       assert.deepEqual(body.rounds.map((r: any) => [r.byRole, r.kind, r.price]), [['customer', 'counter', 140000]]);

@@ -17,7 +17,7 @@ import type { Queryer } from './properties.ts';
 import { decodeCursor, decodeOrder, cursorFor, BadCursorError, type OrderKey } from './cursor.ts';
 import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage, QuotePriceMode, PriceLine } from './application-write.ts';
 import { PROPOSED_STAGES_SQL, stagesOf, QUOTE_TERMS_SQL, quoteTermsOf } from './application-write.ts';
-import { threadsOf, changesOf, moderatorChangesOf, type QuoteRound, type OfferChange, type ModeratorOfferChange } from './quote-rounds.ts';
+import { threadsOf, changesOf, moderatorChangesOf, moderatorMessagesOf, type QuoteRound, type OfferChange, type ModeratorOfferChange, type ModeratorOfferMessage } from './quote-rounds.ts';
 import { cutText } from './text.ts';
 import type { RatingTally } from './ratings.ts';
 
@@ -233,11 +233,17 @@ export async function withChanges<T extends { id: string }>(tx: Queryer, items: 
 }
 
 /**
- * HOW MANY OFFERS WAIT for the customer's decision on each of the projects in [requestIds] (0513, case 1.4): the offers still `pending`, one grouped query for the page,
- * served by `applications_for_request (request_id, status, …)`. The owner's card says «N عروض بانتظار قرارك» from it; `applicationsCount` counts every quote ever filed,
- * withdrawn and refused ones too, and 0510 keeps a refused one for good, so that number only grows. COUNTED, not kept in a column: a counter on the project's row written by a
- * trigger on the offers' status is a 40P01 against every door that takes the project first (a withdrawal and an account's deletion hold only the quote: 0513's header,
- * docs/LESSONS.md). A project with none waiting is 0; one the caller does not own reads 0 too (row security hides its offers).
+ * HOW MANY OFFERS WAIT for the customer's decision on each of the projects in [requestIds] (0513, case 1.4): the offers still `pending` on a project that is still
+ * OPEN, one grouped query for the page. The owner's card says «N عروض بانتظار قرارك» from it; `applicationsCount` counts every quote ever filed, withdrawn and refused ones too,
+ * and 0510 keeps a refused one for good, so that number only grows. A project that is CLOSED reads 0, like a taken-down one: its pending offers are not waiting for anything (the
+ * customer cannot accept them: `application_decide` answers `not_open`), and a reopened project counts them again (the review's LOW-5). COUNTED, not kept in a column: a counter on
+ * the project's row written by a trigger on the offers' status is a 40P01 against every door that takes the project first (a withdrawal and an account's deletion hold only the
+ * quote: 0513's header, docs/LESSONS.md). A project with none waiting is 0; one the caller does not own reads 0 too (row security hides its offers).
+ *
+ * THE PLAN IS MEASURED, NOT ASSUMED (the review's NIT-8): as the app's role (row security on) a 50-project page with 200 pending offers each, 60,000 offers in the table, read
+ * `applications_request_id_contractor_id_key` through a Bitmap Heap Scan and filtered the status on the heap: 6.9–8.7 ms, 482 buffers. The owner's plan, with no row security, is an
+ * Index Only Scan on `applications_for_request (request_id, status, …)`: 1.7 ms. Bounded by the page (at most 50 projects, one statement) and measured, and not worth a
+ * maintained counter's deadlock; if a page ever needs better, the fix is an index the app's plan can use under row security, not a column.
  *
  * A FUNCTION OF ITS OWN, composed by the owner's two routes (D9, D10) beside their readers, and not a column in the readers' statement: the site's tests fake core's statements by
  * their text, and one of them holds a taken-down project's read to «no `FROM applications` statement» (`takenDownRead.test.ts`, the review's R10), so the owner's reads stay
@@ -247,8 +253,9 @@ export async function pendingOffersOf(tx: Queryer, requestIds: string[]): Promis
   const out = new Map<string, number>(requestIds.map((id) => [id, 0]));
   if (requestIds.length === 0) return out;
   const { rows } = await tx.query(
-    `SELECT request_id, count(*)::int AS n FROM applications
-      WHERE request_id = ANY($1::uuid[]) AND status = 'pending' GROUP BY request_id`, [requestIds]);
+    `SELECT a.request_id, count(*)::int AS n
+       FROM applications a JOIN requests r ON r.id = a.request_id AND r.status = 'open'
+      WHERE a.request_id = ANY($1::uuid[]) AND a.status = 'pending' GROUP BY a.request_id`, [requestIds]);
   for (const r of rows) out.set(String(r.request_id), Number(r.n));
   return out;
 }
@@ -267,6 +274,8 @@ export interface ModeratorOffer {
   quote: QuoteRow;
   rounds: QuoteRound[];
   changes: ModeratorOfferChange[];
+  /** Every message the contractor wrote through «تحديث التفاصيل», in order (0513's offer_message_log). */
+  messages: ModeratorOfferMessage[];
   request: { id: string; slug: string; status: string; deleted: boolean; customerId: string; customerName: string };
 }
 export async function moderatorOffer(tx: Queryer, applicationId: string): Promise<ModeratorOffer | null> {
@@ -284,6 +293,7 @@ export async function moderatorOffer(tx: Queryer, applicationId: string): Promis
     quote: quoteRow(r),
     rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [],
     changes: await moderatorChangesOf(tx, applicationId),
+    messages: await moderatorMessagesOf(tx, applicationId),
     request: { id: String(r.request_id), slug: String(r.request_slug), status: String(r.request_status), deleted: r.request_deleted === true,
                customerId: String(r.customer_id), customerName: String(r.customer_name ?? '') },
   };

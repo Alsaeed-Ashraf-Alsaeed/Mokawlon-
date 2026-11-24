@@ -829,6 +829,9 @@ const OFFER_EDIT_NAMES: Readonly<Record<string, OfferEditRefusal>> = {
   not_agreed: 'not_agreed', nothing_to_resplit: 'nothing_to_resplit', already_resplit: 'already_resplit',
   duplicate_stage: 'duplicate_stage', too_many_stages: 'too_many_stages', too_many_lines: 'too_many_lines', line_amount: 'line_amount',
   period_incomplete: 'period_incomplete',
+  // The ordinal CHECK is unreachable (a details step counts void ones, `priced` and `resplit` are once by their rows: 20 + 1 + 1 = 22), and if a row loaded outside the
+  // doors ever filled the table it is the cap's own answer, never a 500 (the review's MEDIUM-3).
+  offer_changes_ordinal_check: 'details_full',
 };
 
 /**

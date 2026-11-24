@@ -19,7 +19,7 @@ import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { TALLY_SCHEMA } from '../../core/src/ratings.ts';
-import { PROPOSED_STAGES_OUT, ROUND_OUT, CHANGES_OUT, MODERATOR_CHANGE_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
+import { PROPOSED_STAGES_OUT, ROUND_OUT, CHANGES_OUT, MODERATOR_CHANGE_OUT, MODERATOR_MESSAGE_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -213,7 +213,8 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
     }
   });
   // The moderator's read of ONE offer's whole path (0513, case 4.1): opened from the report card of an offer. The offer, its rounds, and every
-  // step its contractor took outside the talk with what each was before (so every message the offer ever carried is read). Offers have no
+  // step its contractor took outside the talk with what each was before (so every message the offer ever carried is read), the steps a change back left
+  // VOID for the parties too (`void: true`), and `messages`: every message the contractor wrote, in order (offer_message_log; the review's HIGH-1). Offers have no
   // takedown (`report_targets` 'offer' has no hide columns, 0120): this READS, and the moderator acts on the account.
   // THE GUARD IS ELEVATION, answered before any row is looked up (auth-routes.ts: a 404 from an authorisation guard is an oracle), so a
   // non-moderator, a party to the offer included, gets the 403 every /admin read gives and learns nothing about the id. A moderator
@@ -223,12 +224,13 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
     type: 'object',
     properties: {
       quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: { type: 'array', items: MODERATOR_CHANGE_OUT },
+      messages: { type: 'array', items: MODERATOR_MESSAGE_OUT },
       request: { type: 'object',
         properties: { id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' }, deleted: { type: 'boolean' },
                       customerId: { type: 'string' }, customerName: { type: 'string' } },
         required: ['id', 'slug', 'status', 'deleted', 'customerId', 'customerName'] },
     },
-    required: ['quote', 'rounds', 'changes', 'request'],
+    required: ['quote', 'rounds', 'changes', 'messages', 'request'],
   } as const;
   app.get('/api/v1/admin/applications/:appId', {
     schema: {

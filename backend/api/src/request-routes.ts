@@ -611,12 +611,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => setOfferPrice(tx, id, (req.body ?? {}) as OfferPriceDraft));
-    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome);
+    // Where the price stands the milestones sent are the offer's own with their dates (the review's HIGH-2): a different list is `stages_changed`, about THIS body's `proposedStages`.
+    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome, out.outcome === 'stages_changed' ? 'proposedStages' : undefined);
     return reply.code(200).send({ id: out.id, changes: out.changes });
   });
 
   // «تحديث التفاصيل»: the offer's message, warranty, and the milestones' and the parts' names. Never an amount, a date or a price (none is a field: the
   // body is closed). Each field is checked only when sent. A save that changes nothing, a twenty-first row, a fifth save in an hour: refused by name.
+  // THE MESSAGE'S LIMIT IS D13's TODAY (500 code points; the door's `message_long` is the same number, counted trimmed): the plan's message_long work is B2+B5's, and
+  // this route keeps D13's number until that batch decides it (the review's NIT-9). The limit is pinned by offer-edit-b4.db.test.ts («the limit L», case 2.8), not changed.
   // A save merges into the latest step under the door's rules (0513) and EVERY save tells the customer. 200 `{ id, changes }`.
   app.patch('/api/v1/requests/:id/applications/me/details', {
     schema: {

@@ -9,8 +9,11 @@
 //   R  every door that publishes or contacts answers an unverified caller 403 {code: 'forbidden', reason: 'nafath_required'}
 //      while the switch is on: projects, goods, property adverts and sponsored ads (create, edit, switch back on, reopen,
 //      renew), chats (by account, by advert, by hire), messages, quotes, price rounds, site visits, hires, invitations,
-//      «تواصل». The same answer when it is the database's guard that refuses (a good taken back from sold, which core
+//      «تواصل», and the offer card's three doors («حدد السعر», «تحديث التفاصيل», the one re-split: each tells the customer, 0513).
+//      The same answer when it is the database's guard that refuses (a good taken back from sold, which core
 //      cannot tell from a plain «available»), so no route has to remember it.
+//   D  the same three offer doors called straight at the database by an unverified contractor, the switch on: 42501 nafath_required
+//      from `offer_edit_lock`, before the offer is read, whatever core did (the review's MEDIUM-4).
 //   M  a chat by advert refused for Nafath spends nothing of the caller's daily walk (its meter is taken after the question).
 //   V  a verified caller is not refused for Nafath at any of those doors.
 //   T  taking something down is never asked: closing a project, switching a good off, declining a visit, turning a quote down.
@@ -171,6 +174,12 @@ before(async () => {
       F.sureHiring = await openProject(sure);
       F.quoteOnPlain = await quoteRow(sureBuilder, F.plainProject);
       F.builderQuote = await quoteRow(builder, F.sureHiring);
+      // The offer card's three doors (0513): each contractor's own PENDING offer, sent with no price, on a project that is open, so that a refusal that is not
+      // Nafath's would be a state's, and a pass is the door's.
+      F.offerProject = await openProject(sure);
+      F.builderOffer = await quoteRow(builder, F.offerProject);
+      F.sureOffer = await quoteRow(sureBuilder, F.offerProject);
+      await owner.query('UPDATE applications SET price = 0, filed_price = 0 WHERE id = ANY($1)', [[F.builderOffer, F.sureOffer]]);
       const hired = await first.inject({ method: 'POST', url: `/api/v1/requests/${F.sureHiring}/applications/${F.builderQuote}/decision`,
         headers: sure.headers, payload: { decision: 'approved' } });
       assert.equal(hired.statusCode, 200, `the fixture hire: ${hired.body}`);
@@ -208,6 +217,8 @@ const advertDraft = () => ({ title: 'فيلا واسعة في حي النرجس'
 const adDraft = () => ({ title: 'مؤسسة الإنشاءات الحديثة', details: 'خدمات مقاولات عامة في الرياض', kind: 'offering',
   contactPhone: '+966552170098', cityId: city, priceText: '١٢٥٠ ريال', tradeIds: trades, uploadIds: [] });
 const soon = () => new Date(Date.now() + 3 * 86400e3).toISOString();
+/** A calendar day `k` days from today, `YYYY-MM-DD` (a start three days away is never «in the past» in Riyadh, east of UTC). */
+const isoDay = (k: number) => new Date(Date.now() + k * 86400e3).toISOString().slice(0, 10);
 
 /** Every door, as [what, who knocks, the call]. `who` is the unverified side; `twin` the verified one, at the twin's own row. */
 type Door = { what: string; call: (app: Server, who: Who) => Promise<Res>; twin: Who; twinCall?: (app: Server, who: Who) => Promise<Res> };
@@ -266,6 +277,15 @@ const doors = (): Door[] => [
   { what: 'a site visit proposed', twin: sureBuilder,
     call: (app, who) => app.inject({ method: 'PUT', url: `/api/v1/requests/${F.plainProject}/applications/${F.quoteOnPlain}/visit`,
       headers: who.headers, payload: { status: 'proposed', visitAt: soon() } }) },
+  { what: 'an offer\'s price set («حدد السعر»)', twin: sureBuilder,
+    call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/requests/${F.offerProject}/applications/me/price`, headers: who.headers,
+      payload: { price: 15000, startsOn: isoDay(3), endsOn: isoDay(30) } }) },
+  { what: 'an offer\'s details updated («تحديث التفاصيل»)', twin: sureBuilder,
+    call: (app, who) => app.inject({ method: 'PATCH', url: `/api/v1/requests/${F.offerProject}/applications/me/details`, headers: who.headers,
+      payload: { message: 'رسالة محدثة للعميل عن العرض', warranty: 'ضمان سنة' } }) },
+  { what: 'an offer\'s amounts re-split', twin: sureBuilder,
+    call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/requests/${F.offerProject}/applications/me/amounts`, headers: who.headers,
+      payload: { stageAmounts: [{ stageKey: 's1', amount: 1000 }] } }) },
   { what: 'a hire', twin: sure,
     call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/requests/${F.plainProject}/applications/${F.quoteOnPlain}/decision`,
       headers: who.headers, payload: { decision: 'approved' } }) },
@@ -273,7 +293,7 @@ const doors = (): Door[] => [
     call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/contractors/${sureBuilder.id}/contacted`, headers: who.headers }) },
 ];
 /** The unverified caller each door belongs to: the contractor for a quote, the hired contractor's chat; the customer else. */
-const knocker = (d: Door): Who => (d.what === 'a quote filed' || d.what === 'a chat opened by the hired contractor') ? builder : plain;
+const knocker = (d: Door): Who => (d.what === 'a quote filed' || d.what === 'a chat opened by the hired contractor' || d.what.startsWith('an offer\'s ')) ? builder : plain;
 
 describe('0498 over HTTP: nobody publishes anything or contacts anyone without Nafath', () => {
   test('R: every door answers an unverified caller 403 forbidden, nafath_required, and changes nothing', async (t) => {
@@ -304,7 +324,44 @@ describe('0498 over HTTP: nobody publishes anything or contacts anyone without N
       assert.deepEqual((await owner!.query(
         'SELECT is_active, deal_status::text AS deal FROM listings WHERE id = ANY($1) ORDER BY id', [[F.plainGoodOff, F.plainGoodSold]])).rows
         .map((r) => [r.is_active, r.deal]).sort(), [[false, 'available'], [true, 'sold']].sort());
+      // The offer card's three doors wrote nothing and told nobody: the offer is as it was sent (no price), no step, no notice to its customer, nothing charged.
+      assert.deepEqual((await owner!.query(
+        `SELECT (SELECT price::float FROM applications WHERE id = $1) AS price,
+                (SELECT count(*) FROM offer_changes WHERE application_id = $1)::int AS steps,
+                (SELECT count(*) FROM offer_message_log WHERE application_id = $1)::int AS said,
+                (SELECT count(*) FROM notifications WHERE application_id = $1)::int AS told,
+                (SELECT count(*) FROM rate_limits WHERE scope = 'offer_details' AND key = $1::text)::int AS meter`, [F.builderOffer])).rows[0],
+        { price: 0, steps: 0, said: 0, told: 0, meter: 0 }, 'a refused offer door wrote something');
     } finally { await app.close(); }
+  });
+
+  test('D: the database says it too — each offer door, called straight at the database by an unverified contractor with the switch on, is 42501 nafath_required before the offer is read; a verified one gets past it', async (t) => {
+    if (needDb(t)) return;
+    await switchTo(ON);
+    const asDb = async (who: Who, sql: string, params: unknown[]): Promise<{ code?: string; constraint?: string } | null> => {
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id;
+        await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)", [who.id, session]);
+        try { await c.query(sql, params); return null; } catch (e) { const x = e as { code?: string; constraint?: string }; return { code: x.code, constraint: x.constraint }; }
+      } finally { await c.query('ROLLBACK').catch(() => {}); c.release(); }
+    };
+    const calls: [string, string, unknown[]][] = [
+      ['«حدد السعر»', "SELECT quote_price_set($1, 100000, 'total', NULL, $2::date, $3::date, NULL)", [F.offerProject, isoDay(3), isoDay(30)]],
+      ['«تحديث التفاصيل»', 'SELECT quote_details_set($1, $2, NULL, NULL, NULL)', [F.offerProject, 'رسالة محدثة للعميل عن العرض']],
+      ['the re-split', "SELECT quote_amounts_resplit($1, '[{\"stageKey\": \"s1\", \"amount\": 1000}]'::jsonb, NULL)", [F.offerProject]],
+    ];
+    for (const [what, sql, params] of calls) {
+      assert.deepEqual(await asDb(builder, sql, params), { code: '42501', constraint: 'nafath_required' }, `${what}: an unverified contractor, straight at the database`);
+      const verified = await asDb(sureBuilder, sql, params);
+      assert.notEqual(verified?.constraint, 'nafath_required', `${what}: a verified contractor was refused for Nafath`);
+    }
+    // And with the switch off nobody is asked, the unverified contractor included.
+    await switchTo(null);
+    assert.notEqual((await asDb(builder, calls[1][1], calls[1][2]))?.constraint, 'nafath_required', 'the switch is off');
+    assert.deepEqual((await owner!.query('SELECT count(*)::int AS n FROM offer_changes WHERE application_id = ANY($1)', [[F.builderOffer, F.sureOffer]])).rows[0], { n: 0 },
+      'every call above was rolled back');
   });
 
   test('M: a chat by advert refused for Nafath spends nothing of the daily walk', async (t) => {

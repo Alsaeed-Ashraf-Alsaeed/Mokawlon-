@@ -59,7 +59,14 @@ export interface OfferChange {
   at: string;
 }
 /** A moderator's read of a step (4.1): the same, plus `before` — what each field a details row changed was before the row's first save. */
-export interface ModeratorOfferChange extends OfferChange { before: Record<string, unknown> | null }
+export interface ModeratorOfferChange extends OfferChange {
+  before: Record<string, unknown> | null;
+  /** 0513 (the review's HIGH-1): a details step a change and a change back left empty for the parties. It is kept and hidden from them; a moderator reads it
+   *  (it holds what the step last said and what the fields were before it). */
+  void: boolean;
+}
+/** One message the offer's contractor wrote through «تحديث التفاصيل», in the order they were written (0513's offer_message_log: moderators only). */
+export interface ModeratorOfferMessage { ordinal: number; message: string; at: string }
 
 const orNull = <T>(v: T | null | undefined): T | null => (v === null || v === undefined ? null : v);
 const changeOf = (x: Record<string, unknown>): OfferChange => ({
@@ -81,15 +88,23 @@ export async function changesOf(tx: Queryer, ids: string[]): Promise<Map<string,
   if (ids.length === 0) return out;
   const { rows } = await tx.query(
     `SELECT application_id, ordinal, kind, changed, price, starts_on::text AS starts_on, ends_on::text AS ends_on, message, warranty, at
-       FROM offer_changes WHERE application_id = ANY($1::uuid[]) ORDER BY application_id, ordinal`, [ids]);
+       FROM offer_changes WHERE application_id = ANY($1::uuid[]) AND NOT void ORDER BY application_id, ordinal`, [ids]);
   for (const x of rows) out.get(String(x.application_id))?.push(changeOf(x));
   return out;
 }
 
-/** One offer's steps for a MODERATOR, with `before` (the moderator's route is the one reader that publishes it). */
+/** One offer's steps for a MODERATOR, with `before` and the VOID steps too (the moderator's route is the one reader that publishes either). */
 export async function moderatorChangesOf(tx: Queryer, id: string): Promise<ModeratorOfferChange[]> {
   const { rows } = await tx.query(
-    `SELECT ordinal, kind, changed, price, starts_on::text AS starts_on, ends_on::text AS ends_on, message, warranty, at, before
+    `SELECT ordinal, kind, changed, price, starts_on::text AS starts_on, ends_on::text AS ends_on, message, warranty, at, before, void
        FROM offer_changes WHERE application_id = $1 ORDER BY ordinal`, [id]);
-  return rows.map((x) => ({ ...changeOf(x), before: (x.before as Record<string, unknown> | null) ?? null }));
+  return rows.map((x) => ({ ...changeOf(x), before: (x.before as Record<string, unknown> | null) ?? null, void: x.void === true }));
+}
+
+/** Every message the offer's contractor wrote through «تحديث التفاصيل», in order: a moderator's evidence, whatever a change back did to the step the parties see.
+ *  Read as the caller: the table's one policy admits a moderator, so anybody else reads none of it, whatever they ask. */
+export async function moderatorMessagesOf(tx: Queryer, id: string): Promise<ModeratorOfferMessage[]> {
+  const { rows } = await tx.query(
+    'SELECT ordinal, message, at FROM offer_message_log WHERE application_id = $1 ORDER BY ordinal', [id]);
+  return rows.map((x) => ({ ordinal: Number(x.ordinal), message: String(x.message), at: new Date(x.at as string).toISOString() }));
 }

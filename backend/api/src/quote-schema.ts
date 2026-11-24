@@ -144,11 +144,18 @@ export const CHANGE_OUT = {
   required: ['ordinal', 'kind', 'changed', 'price', 'startsOn', 'endsOn', 'message', 'warranty', 'at'],
 } as const;
 export const CHANGES_OUT = { type: 'array', items: CHANGE_OUT } as const;
-/** A moderator's read of a step: the same, plus what each field of a details row was before the row's first save. */
+/** A moderator's read of a step: the same, plus what each field of a details row was before the row's first save, and `void` (true: the step a change and a change back
+ *  left empty, which neither party is shown; it is here for the evidence it holds, 0513's HIGH-1 fix). */
 export const MODERATOR_CHANGE_OUT = {
   type: 'object',
-  properties: { ...CHANGE_OUT.properties, before: { type: ['object', 'null'], additionalProperties: true } },
-  required: [...CHANGE_OUT.required, 'before'],
+  properties: { ...CHANGE_OUT.properties, before: { type: ['object', 'null'], additionalProperties: true }, void: { type: 'boolean' } },
+  required: [...CHANGE_OUT.required, 'before', 'void'],
+} as const;
+/** One message the offer's contractor wrote, in the order written (0513's offer_message_log). A moderator reads it; nobody else is ever sent it. */
+export const MODERATOR_MESSAGE_OUT = {
+  type: 'object',
+  properties: { ordinal: { type: 'integer' }, message: { type: 'string' }, at: { type: 'string' } },
+  required: ['ordinal', 'message', 'at'],
 } as const;
 
 /**
@@ -172,6 +179,10 @@ export const OFFER_PRICE_BODY = {
  * 0513: «تحديث التفاصيل»'s body. The message is at most 500 CODE POINTS (ajv counts code points, not UTF-16 units) and at least ten after the
  * client's own trim, which the door counts (the route's `minLength` cannot see a trim, so it asks only that something was sent). The names are
  * the offer's whole key set, a key and a name each; no amount and no date is a field here, and `additionalProperties: false` says so.
+ *
+ * THE MESSAGE'S UPPER BOUND IS D13's TODAY (the review's NIT-9): `message` here is 500 code points and the door's `message_long` is the same 500, counted TRIMMED where this
+ * schema counts untrimmed, so a message with spaces at an end is refused by the schema (400) a little before the door would have trimmed it to fit. Whether the two counts
+ * should be one number, and what the limit should be, is the message_long work B2+B5 owns (the plan's D13 line): not changed here.
  */
 export const OFFER_DETAILS_BODY = {
   type: 'object', additionalProperties: false,
