@@ -50,8 +50,14 @@ describe("THE APP: the page a tile opens is drawn from the queue's own row, and 
     expect(APP("ui/widgets/properties/property_strip.dart")).toContain("child: PropertyPage(property: property, reviewBar: reviewBar),");
     const listing = APP("ui/pages/listing_page.dart");
     expect(listing).toContain("final Listing? whole = widget.listing.isCard");
-    expect(APP("ui/pages/ad_queue_api_page.dart")).toContain("child: SponsoredAdPage(ad: ad),");
-    expect(APP("ui/pages/request_queue_api_page.dart")).toContain("child: FullAskedServcePoge(askedService: project),");
+    /** A Dart member, from its head to the line that closes it at the class's own indent: the pin is the opener's own, not another's. */
+    const member = (src: string, head: string) => {
+      const at = src.indexOf(head);
+      expect(at, head).toBeGreaterThan(-1);
+      return src.slice(at, src.indexOf("\n  }\n", at));
+    };
+    expect(member(APP("ui/pages/ad_queue_api_page.dart"), "void _openPublished(SponsoredAd ad) {")).toContain("child: SponsoredAdPage(ad: ad),");
+    expect(member(APP("ui/pages/request_queue_api_page.dart"), "void _openRequest(AskedService project) {")).toContain("child: FullAskedServcePoge(askedService: project),");
   });
 
   it("the property page's own read keeps what is drawn when nothing answers, and a queue row is a whole advert, not a card", () => {
