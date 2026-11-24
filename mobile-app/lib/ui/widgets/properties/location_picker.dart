@@ -484,14 +484,17 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             _emit();
           },
         ),
-        if (widget.showPlaceField && _followedTo != null && _followedTo == widget.value.district) _followLine(_followedTo!),
+        // A slot that is always there: Flutter matches an unkeyed child by its place in the list, so a line that came and
+        // went above the map moved everything below it (R9).
+        if (widget.showPlaceField)
+          _followedTo != null && _followedTo == widget.value.district ? _followLine(_followedTo!) : const SizedBox.shrink(),
         if (MapsConfig.placesConfigured) ...<Widget>[
           if (widget.showPlaceField) SizedBox(height: 16.h),
           _label('البحث عن الموقع', 'اكتب العنوان واختر من الاقتراحات لتحديد '
               'الموقع على الخريطة'),
           SizedBox(height: 8.h),
           _searchBox(),
-          if (_suggestions.isNotEmpty) _suggestionsList(),
+          _suggestions.isNotEmpty ? _suggestionsList() : const SizedBox.shrink(),
         ],
         if (MapsConfig.canRenderMaps) ...<Widget>[
           SizedBox(height: 12.h),
@@ -503,6 +506,10 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           ),
           SizedBox(height: 8.h),
           PinMap(
+            // KEYED. The map is a platform view: when its element is thrown away and made again the new view does not apply
+            // the opening camera, and on Android it sat on the whole world (R9). Without a key it is matched by its place in
+            // the list, and anything inserted above it — the line under the district, the suggestions — moved it.
+            key: const ValueKey<String>('locationPickerPinMap'),
             lat: widget.value.lat,
             lng: widget.value.lng,
             // The camera follows the place picked above. Without it the map

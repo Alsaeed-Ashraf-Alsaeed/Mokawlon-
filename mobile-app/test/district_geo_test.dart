@@ -19,6 +19,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
+import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' show MapWidget;
 import 'package:real_state/data/api/properties_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/property_model.dart';
@@ -612,6 +613,80 @@ void main() {
       expect(outlines.last, DistrictGeo.loaded!.of('الرياض', 'الملقا')!.geoJson, reason: 'and the outline drawn');
     });
 
+    group('the map survives what comes and goes above it (R9: on Android it came back as the whole world)', () {
+      http.Client search() => MockClient((http.Request r) async => http.Response(
+            jsonEncode(<String, dynamic>{
+              'features': <dynamic>[
+                <String, dynamic>{
+                  'place_name': 'حي النرجس، الرياض، السعودية',
+                  'text': 'النرجس',
+                  'place_type': <String>['locality'],
+                  'center': <double>[46.65, 24.85],
+                },
+              ],
+            }),
+            200,
+            headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+          ));
+
+      /// Types in the search box (the suggestions appear above the map) or clears it (they go).
+      Future<void> type(WidgetTester tester, String text) async {
+        await tester.enterText(find.byType(TextField).last, text);
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.pumpAndSettle();
+      }
+
+      testWidgets('property form: a pin that follows (the line comes), the suggestions, a pin that follows nothing (the line goes), «إزالة»', (WidgetTester tester) async {
+        await http.runWithClient(() async {
+          final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+          await _pump(tester, v);
+          final State<StatefulWidget> state = tester.state(find.byType(PinMap));
+          final Element platformView = tester.element(find.byType(MapWidget));
+          void sameMap(String when) {
+            expect(identical(tester.state(find.byType(PinMap)), state), isTrue, reason: 'the map\'s State was thrown away: $when');
+            expect(identical(tester.element(find.byType(MapWidget)), platformView), isTrue, reason: 'a second MapWidget was made: $when');
+            expect(find.byType(MapWidget), findsOneWidget, reason: when);
+          }
+
+          await _tapNoQuestion(tester, 24.65, 46.65); // follows الملقا: the line comes, and so does the pin row
+          expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsOneWidget);
+          sameMap('a pin that follows');
+          await type(tester, 'النرجس');
+          expect(find.text('حي النرجس، الرياض، السعودية'), findsOneWidget, reason: 'the suggestions are above the map');
+          sameMap('the suggestions came');
+          await type(tester, '');
+          expect(find.text('حي النرجس، الرياض، السعودية'), findsNothing);
+          sameMap('the suggestions went');
+          await _tapNoQuestion(tester, 24.705, 46.66); // follows nothing: the line goes (R4)
+          expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+          sameMap('a pin that follows nothing');
+          await _tapNoQuestion(tester, 24.77, 46.62); // follows again: the line comes back
+          expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsOneWidget);
+          sameMap('a pin that follows again');
+          await tester.tap(find.widgetWithText(TextButton, 'إزالة'));
+          await tester.pumpAndSettle();
+          expect(v.hasPin, isFalse);
+          sameMap('the pin removed');
+        }, search);
+      });
+
+      testWidgets('project form (no district field): the suggestions come and go above the same map', (WidgetTester tester) async {
+        await http.runWithClient(() async {
+          await _pump(tester, PropertyLocation(city: 'الرياض'), showPlaceField: false);
+          final State<StatefulWidget> state = tester.state(find.byType(PinMap));
+          final Element platformView = tester.element(find.byType(MapWidget));
+          await type(tester, 'النرجس');
+          expect(find.text('حي النرجس، الرياض، السعودية'), findsOneWidget);
+          expect(identical(tester.state(find.byType(PinMap)), state), isTrue, reason: 'the suggestions came');
+          await _tapNoQuestion(tester, 24.65, 46.65);
+          expect(identical(tester.state(find.byType(PinMap)), state), isTrue, reason: 'a pin');
+          await type(tester, '');
+          expect(identical(tester.state(find.byType(PinMap)), state), isTrue, reason: 'the suggestions went');
+          expect(identical(tester.element(find.byType(MapWidget)), platformView), isTrue);
+        }, search);
+      });
+    });
+
     testWidgets('the credit names the source of the outline DRAWN: OpenStreetMap (and Kontur, cut from it), Who\'s On First by name', (WidgetTester tester) async {
       final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
       final GlobalKey<_HostState> host = await _pump(tester, v);
@@ -845,6 +920,28 @@ void main() {
         'lib/ui/widgets/properties/location_picker.dart',
         'lib/ui/widgets/properties/pin_map.dart',
       ]);
+    });
+
+    test('the picker\'s map is KEYED, and the slots above it are constant: nothing that comes or goes above moves it (R9)', () {
+      final String picker = code('lib/ui/widgets/properties/location_picker.dart');
+      expect(picker, contains("key: const ValueKey<String>('locationPickerPinMap'),"));
+      // The only PinMap in a Column of conditional children is this one (the others are a page's whole body).
+      final List<String> users = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File f) => f.path.endsWith('.dart') && RegExp(r'\bPinMap\(').hasMatch(code(f.path)))
+          .map((File f) => f.path.replaceAll('\\', '/'))
+          .toList()
+        ..sort();
+      expect(users, <String>[
+        'lib/ui/widgets/properties/location_picker.dart',
+        'lib/ui/widgets/properties/pin_map.dart',
+        'lib/ui/widgets/properties/saved_location_map.dart',
+      ]);
+      // The two things that come and go above the map take a slot each time, shown or not.
+      expect(picker, contains(': const SizedBox.shrink(),\n'));
+      expect(picker, isNot(contains('if (_suggestions.isNotEmpty) _suggestionsList()')));
+      expect(picker, isNot(contains('_followedTo == widget.value.district) _followLine(_followedTo!),')));
     });
 
     test('the outline draw asks the style what is there and keeps no «added» flag that a style reload can leave true over nothing (R6)', () {
