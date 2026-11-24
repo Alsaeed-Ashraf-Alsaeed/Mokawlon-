@@ -683,6 +683,16 @@ describe('0513 DT-MERGE fifteen minutes, the latest step, a change and a change 
     await setDetails(v, { titles: [{ stageKey: 'a', title: 'أعمال الأساسات' }] });
     await setDetails(v, { titles: [{ stageKey: 'a', title: 'الأساسات' }] });
     assert.equal((await changesOf(v.q)).length, 0);
+    // A warranty set and cleared again, and a part's name changed and changed back: the same.
+    const x = await talk(150000);
+    await putLines(x.q, [{ label: 'مواد', amount: 150000 }]);
+    await setDetails(x, { warranty: 'ضمان سنة' });
+    await setDetails(x, { warranty: '' });
+    assert.equal((await changesOf(x.q)).length, 0, 'a warranty set and cleared');
+    await setDetails(x, { labels: [{ ordinal: 1, label: 'مواد البناء' }] });
+    assert.deepEqual((await changesOf(x.q)).map((c) => c.changed), [['line_labels']]);
+    await setDetails(x, { labels: [{ ordinal: 1, label: 'مواد' }] });
+    assert.equal((await changesOf(x.q)).length, 0, 'a part\'s name changed and changed back');
     // A change back OUTSIDE the window is a change like any other: a second row.
     const w = await talk(150000);
     const first = (await offerOf(w.q)).message;
@@ -991,6 +1001,10 @@ describe('0513 LEG rows as the loader writes them are driven through the doors a
     assert.deepEqual((await stagesOf(u.q)).reduce((s, x) => s + x.amount, 0), 180000);
     // And the hire still passes on a re-split offer.
     assert.equal((await asApp(u.customer, "SELECT application_decide($1, 'approved') AS v", [u.q])).rows[0].v, 'approved');
+    // DB-LEGACY-AGREED-HIRE: an agreed offer nobody re-split is hired as it is: nothing in this batch refuses the hire of a loaded offer.
+    const w = await agreedMismatch();
+    assert.equal((await asApp(w.customer, "SELECT application_decide($1, 'approved') AS v", [w.q])).rows[0].v, 'approved');
+    assert.equal((await changesOf(w.q)).length, 0);
   });
 });
 
@@ -1010,6 +1024,9 @@ describe('0513 G signatures, grants, the helper', () => {
     assert.deepEqual(lock, [{ f: 'offer_edit_lock(uuid)', definer: false }]);
     for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro', 'public'])
       assert.equal((await db.query("SELECT has_function_privilege($1, 'offer_edit_lock(uuid)', 'EXECUTE') AS p", [role])).rows[0].p, false, `${role} may call the lock helper`);
+    // DB-DT-NO-START (the owner, 23 Nov 2026: the start date is the schedule's, not a detail): «تحديث التفاصيل» has no date parameter at all.
+    const dt = (await db.query("SELECT proargtypes::oid[]::regtype[]::text AS types FROM pg_proc WHERE proname = 'quote_details_set'")).rows[0].types;
+    assert.equal(/date|timestamp|numeric/.test(dt), false, `quote_details_set takes ${dt}: a date, an instant or an amount is not a detail`);
     // The app role cannot reach it, even by name.
     const t = await talk(0);
     assert.equal((await refusal(() => asApp(t.contractor, 'SELECT offer_edit_lock($1)', [t.req])))?.code, '42501');
