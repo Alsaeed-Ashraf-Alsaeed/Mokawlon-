@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { QueueAdvertView } from "@/components/admin/QueueAdvertView";
 import { QueueHistory, QueueTabs } from "@/components/admin/QueueHistory";
 import { queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
 import { queueHref, queueTab } from "@/lib/models/queueHistory";
@@ -42,7 +43,7 @@ const LEDE = "قبل الاعتماد: الصور تطابق الوصف، الك
  * them — and the client's own writes are still refused by the rules for
  * anyone else.
  */
-export default async function AdminListingsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; cursor?: string | string[] }> }) {
+export default async function AdminListingsPage({ searchParams }: { searchParams: Promise<{ tab?: string | string[]; cursor?: string | string[]; view?: string | string[] }> }) {
   const gate = await adminGate();
   if (gate.state === "signedOut") redirect("/login?next=%2Fadmin%2Flistings");
   if (gate.state === "notAllowed") return <NotAllowed />;
@@ -55,17 +56,27 @@ export default async function AdminListingsPage({ searchParams }: { searchParams
     // G5: «الكل» «المنشورة» «المكتملة» «المرفوضة» are the history (the fifth tab, «المكتملة», is this queue's: its adverts have a deal),
     // newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
-    const { tab: asked, cursor } = await searchParams;
+    const { tab: asked, cursor, view } = await searchParams;
     const tab = queueTab(asked, "listing");
     if (tab !== "pending") {
       const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
-      const page = await queueHistoryPostgres("listing", tab, after);
+      // `?view=` opens an advert from the page's own row (round 18, batch T): the same one bounded read, and the row drawn whole.
+      const viewing = typeof view === "string" && view !== "" ? view : null;
+      const page = await queueHistoryPostgres("listing", tab, after, viewing);
       if (!page) redirect(`/login?next=${encodeURIComponent(queueHref("listing", tab))}`);
+      const here = after !== null && !page.stale ? after : null;
+      if (page.sheet) {
+        return (
+          <AdminShell title="مراجعة السوق">
+            <QueueAdvertView kind="listing" sheet={page.sheet} back={queueHref("listing", tab, here)} />
+          </AdminShell>
+        );
+      }
       return (
         <AdminShell title="مراجعة السوق" lede={LEDE}>
           <QueueTabs kind="listing" active={tab} />
           {/* Keyed by what was read: a tab or a page is a new list. */}
-          <QueueHistory key={`${tab}:${after ?? ""}`} kind="listing" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} />
+          <QueueHistory key={`${tab}:${after ?? ""}`} kind="listing" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} current={here} viewGone={viewing !== null} />
         </AdminShell>
       );
     }

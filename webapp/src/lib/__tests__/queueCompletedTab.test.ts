@@ -6,9 +6,9 @@
 // المنشورة، المكتملة، المرفوضة; the two queues whose adverts have a deal (`QueueTab.withDeal`) draw all five, the sponsored adverts and the
 // projects four (`withoutDeal`). An approved advert whose deal is done (a property `closed`, a good `sold`) is filed under «المكتملة» and no
 // longer under «المنشورة», and its badge says so, wherever it is listed («الكل» too): «تم البيع / التأجير», «تم البيع». The rest of a
-// row is every history row's: the advertiser's name, the badge, «إخفاء المحتوى» on an approved one, the reason on a rejected one. «عرض» is
-// the one difference, and it is the site's, not the app's: the app opens the advert from the queue's own row, where the site's public page
-// reads only the live views, which hold no done deal: a done deal's row has no «عرض» here (queueViewLink.test.ts).
+// row is every history row's: the advertiser's name, the badge, «عرض» and «إخفاء المحتوى» on an approved one, the reason on a rejected one.
+// A done deal opens, as the app's does (round 18, batch T): the advert is drawn from the queue's own row, so the site's public page, which
+// reads only the live views and holds no done deal, is not where «عرض» goes (queueTilesDrawn.test.ts, queueAdvertView.test.ts).
 // Held in four layers: the app (the pins read the Dart), core (the pins read `queue-history.ts`), the site's model and its drawn tabs, and
 // the four pages' walk.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -22,9 +22,24 @@ import {
   HISTORY_COPY, QUEUE_TABS, historyRow, queueHref, queueTab, queueTabsOf, statusBadge, type QueueKind, type QueueTab,
 } from "@/lib/models/queueHistory";
 import { filterQuery, queueFilter } from "@/lib/models/propertyQueueFilter";
+import { NAMES, queuedListing, queuedProperty } from "./queueRows";
 
 // The Firebase halves the pages still import initialise the client on import; nothing here reaches it.
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
+// The cards' links, the page's reads-again island and the person line's link are the router's; this draws rows, and says where they would be.
+vi.mock("@/components/nav/CardLink", async () => {
+  const react = await import("react");
+  return { CardLink: ({ href, className, children }: { href: string; className?: string; children?: React.ReactNode }) => react.createElement("a", { href, className }, children) };
+});
+vi.mock("@/components/nav/AppLink", async () => {
+  const react = await import("react");
+  return { AppLink: ({ href, className, children }: { href: string; className?: string; children?: React.ReactNode }) => react.createElement("a", { href, className }, children) };
+});
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ ReadsAgainWhenShown: function Island() { return null; } }));
+vi.mock("next/image", async () => {
+  const react = await import("react");
+  return { default: ({ src, alt }: { src: string; alt: string }) => react.createElement("img", { src, alt }) };
+});
 // A published row's hide is a client component with its own reads; this draws rows, and says where the hide would be.
 vi.mock("@/components/ModeratorTakedown", async () => {
   const { createElement } = await import("react");
@@ -173,24 +188,26 @@ describe("THE ROW: a done deal says so, wherever it is listed", () => {
     expect(statusBadge("request", "closed", "sold")).toBe("مغلق");
   });
 
-  it("a row under «المكتملة» is an approved row: its badge says the deal and it keeps the takedown, but its public page is not there to open, so no «عرض»", () => {
-    expect(historyRow("property", { id: ID, status: "approved", reviewNote: "", title: "فيلا", dealStatus: "closed", licenceLapsed: false }))
-      .toMatchObject({ badge: "تم البيع / التأجير", href: null, hide: true, reason: "" });
-    expect(historyRow("listing", { id: ID, status: "approved", reviewNote: "", title: "أسمنت", dealStatus: "sold" }))
-      .toMatchObject({ badge: "تم البيع", href: null, hide: true });
+  it("a row under «المكتملة» is an approved row: its badge says the deal, it keeps «عرض» and the takedown, and the advert opens from the row", () => {
+    expect(historyRow("property", queuedProperty({ status: "approved", dealStatus: "closed", title: "فيلا" }), NAMES))
+      .toMatchObject({ badge: "تم البيع / التأجير", hide: true, reason: "" });
+    expect(historyRow("listing", queuedListing({ status: "approved", dealStatus: "sold", title: "أسمنت" }), NAMES))
+      .toMatchObject({ badge: "تم البيع", hide: true });
     // Under «الكل» the same advert says the same; a rejected one with a done deal has its reason, and no hide.
-    expect(historyRow("property", { id: ID, status: "rejected", reviewNote: " صور ", title: "فيلا", dealStatus: "closed" }))
-      .toMatchObject({ badge: "مرفوض", reason: "صور", href: null, hide: false });
+    expect(historyRow("property", queuedProperty({ status: "rejected", reviewNote: " صور ", title: "فيلا", dealStatus: "closed" }), NAMES))
+      .toMatchObject({ badge: "مرفوض", reason: "صور", hide: false });
   });
 
-  it("drawn: the done deal's word on the row and the takedown, and no «عرض» (its page would answer 404); the empty line when the tab has nothing", () => {
-    const rows = [historyRow("property", { id: ID, status: "approved", reviewNote: "", title: "فيلا", dealStatus: "closed", licenceLapsed: false })];
+  it("drawn: the done deal's word on the row, «عرض» and the takedown, both of them (and the tile) the advert's view, never the public page that answers 404; the empty line when the tab has nothing", () => {
+    const rows = [historyRow("property", queuedProperty({ status: "approved", dealStatus: "closed", title: "فيلا" }), NAMES)];
     const html = renderToStaticMarkup(createElement(QueueHistory, { kind: "property", tab: "completed", rows, next: null, paged: false }));
     expect(html).toContain("تم البيع / التأجير");
     expect(html).not.toContain(">منشور<");
     expect(html).toContain("data-takedown");
-    expect(html).not.toContain(`href="/properties/${ID}"`);
-    expect(html).not.toContain(">عرض</a>");
+    const view = `/admin/properties?tab=completed&amp;view=${queuedProperty().id}`;
+    expect(html).toContain(`<a href="${view}" data-queue-row-view="" class="text-sm text-accent underline underline-offset-4">عرض</a>`);
+    expect(html).toContain(`<a href="${view}" class="panel lift`);
+    expect(html).not.toContain(`href="/properties/`);
     expect(renderToStaticMarkup(createElement(QueueHistory, { kind: "property", tab: "completed", rows: [], next: null, paged: false })))
       .toContain(HISTORY_COPY.empty);
   });
@@ -240,7 +257,7 @@ describe("THE PAGES", () => {
     reaches = true;
     vi.doMock("@/lib/auth/adminGate", () => ({ adminGate: async () => ({ state: gate }) }));
     vi.doMock("@/lib/data/queueHistoryPostgres", () => ({
-      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return reaches ? { rows: [], next: "NEXT", stale: false } : null; },
+      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return reaches ? { rows: [], next: "NEXT", stale: false, sheet: null } : null; },
     }));
     vi.doMock("@/lib/data/listingQueuePostgres", () => ({ listingQueuePostgres: async () => [], LISTING_PAGE: 50 }));
     vi.doMock("@/lib/data/propertyQueuePostgres", () => ({ propertyQueuePostgres: async () => ({ rows: [], total: 0, totalCapped: false }), PROPERTY_PAGE: 50 }));
@@ -273,7 +290,7 @@ describe("THE PAGES", () => {
 
   it.each([["properties", "property"], ["listings", "listing"]] as const)("%s: «المكتملة» is a history tab, read as such by its kind and cursor", async (dir, kind) => {
     const tree = await render(dir, { tab: "completed", cursor: "C1" });
-    expect(asked).toEqual([[kind, "completed", "C1"]]);
+    expect(asked).toEqual([[kind, "completed", "C1", null]]);
     expect(tabsOf(tree)).toMatchObject({ kind, active: "completed" });
     expect(listOf(tree)).toMatchObject({ kind, tab: "completed", next: "NEXT", paged: true });
   });
@@ -303,13 +320,13 @@ describe("THE PAGES", () => {
     await expect(render(dir, { tab: "completed" })).rejects.toMatchObject({
       digest: expect.stringContaining(`/login?next=${encodeURIComponent(queueHref(kind, "completed"))}`),
     });
-    expect(asked).toEqual([[kind, "completed", null]]);
+    expect(asked).toEqual([[kind, "completed", null, null]]);
   });
 
   it("the properties queue's question rides on «المكتملة» as on the other tabs: it is read out of the address, carried by the tabs and the paging, and not asked of the history", async () => {
     const f = queueFilter({ q: "فيلا", licence: "lapsed", sort: "priceAsc" });
     const tree = await render("properties", { tab: "completed", cursor: "C1", ...filterQuery(f) });
-    expect(asked).toEqual([["property", "completed", "C1"]]);
+    expect(asked).toEqual([["property", "completed", "C1", null]]);
     expect(tabsOf(tree)).toEqual({ kind: "property", active: "completed", question: filterQuery(f) });
     expect(listOf(tree)!.question).toEqual(filterQuery(f));
     // The goods' queue has no question to carry.

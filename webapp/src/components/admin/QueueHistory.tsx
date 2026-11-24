@@ -1,11 +1,17 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import { AdCard } from "@/components/AdCard";
+import { ListingCard } from "@/components/ListingCard";
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
-import { SavedLocationMap } from "@/components/map/SavedLocationMap";
+import { PropertyCard } from "@/components/PropertyCard";
+import { RequestCard } from "@/components/RequestCard";
+import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import {
   HISTORY_COPY, queueHref, queueTabsOf, type HistoryRow, type QueueKind, type QueueTab,
 } from "@/lib/models/queueHistory";
+import type { HistoryTile } from "@/lib/models/queueTile";
+import { QueuePersonLine } from "./QueuePersonLine";
 
 /**
  * G5: the tabs above a moderator's queue, the report queue's shape — four, and a fifth, «المكتملة», on the queues whose adverts have a
@@ -32,50 +38,63 @@ export function QueueTabs({ kind, active, question }: { kind: QueueKind; active:
   );
 }
 
+/** The queue's own card, as its board draws it, opening `href`: the advert's view (the app's tile opens the advert's page from the row). */
+function Tile({ tile, href, index }: { tile: HistoryTile; href: string; index: number }) {
+  switch (tile.kind) {
+    case "property": return <PropertyCard property={{ ...tile.card, href }} index={index} />;
+    case "listing": return <ListingCard listing={{ ...tile.card, href }} index={index} />;
+    case "ad": return <AdCard ad={{ ...tile.card, href }} index={index} />;
+    case "request": return <RequestCard request={{ ...tile.card, href }} index={index} />;
+  }
+}
+
 /**
- * G5's history tab: newest changed first, a page at a time. G4: a published row carries G3's «إخفاء المحتوى» and a
- * link to its page; a rejected row its reason; a pending row its badge alone — decisions stay on «قيد المراجعة».
+ * G5's history tab, as the app draws it (queue_history.dart): each row is the queue's own TILE, the card its board draws, with the footer
+ * under it as the tile's trailing — the publisher's name line (their picture, and a tap to their profile), the badge, the reason on a
+ * refused one, and on a live one «عرض» and G3's «إخفاء المحتوى». The whole tile opens the advert, from the row the page was read with
+ * (`queueHref`'s `view`: the same page of the same tab, one bounded read, nothing per card): every row opens, whatever state it is in
+ * (a done deal, a paused, an expired, a licence-lapsed, a hidden or a refused advert), as the app's `PropertyPage(property: p)` does.
+ * Decisions stay on «قيد المراجعة».
+ *
+ * `current` is the page's own cursor (null on the first page): a tile's address carries it, so the view reads the page the row was on.
+ * Shown again (Back from a view, the tab in view again) the page reads itself again, quietly, as the app's list does
+ * (`ReadsAgainWhenShown`): the tiles' links are the router's, whose Back restores the page as it was.
  */
-export function QueueHistory({ kind, tab, rows, next, paged, question }: {
+export function QueueHistory({ kind, tab, rows, next, paged, question, current = null, viewGone = false }: {
   kind: QueueKind; tab: QueueTab; rows: HistoryRow[]; next: string | null; paged: boolean;
   /** The question «قيد المراجعة» is asking, carried by the page's own links so that the way back to it keeps it (see QueueTabs). */
   question?: Readonly<Record<string, string>>;
+  current?: string | null;
+  /** The address asked to open an advert that is no longer on this page: said above the list. */
+  viewGone?: boolean;
 }) {
+  const view = (id: string) => queueHref(kind, tab, current, question, id);
   return (
     <div>
+      <ReadsAgainWhenShown />
+      {viewGone && <p role="status" data-queue-view-gone="" className="mb-5 text-sm text-red-700">{HISTORY_COPY.viewGone}</p>}
       {rows.length === 0 && !next ? (
         <p className="mt-10 text-center text-ink-faint">{HISTORY_COPY.empty}</p>
       ) : (
-        <ul className="flex flex-col gap-3">
-          {rows.map((r) => (
-            <li key={r.id} className="rounded-2xl border border-line bg-card p-4">
-              <div className="flex flex-wrap items-center justify-between gap-3">
-                <p className="font-semibold text-ink">{r.title}</p>
-                <span className="rounded-full bg-tint px-3 py-1 text-xs font-semibold text-ink-muted">{r.badge}</span>
+        <ul className="grid grid-cols-1 gap-x-6 gap-y-8 sm:grid-cols-2 lg:grid-cols-3">
+          {rows.map((r, i) => (
+            <li key={r.id} data-queue-row={r.id} className="flex min-w-0 flex-col gap-3">
+              <ul className="flex flex-1 flex-col [&>li]:flex-1">
+                <Tile tile={r.tile} href={view(r.id)} index={Math.min(i, 8)} />
+              </ul>
+              <div data-queue-footer="" className="flex flex-col gap-2 rounded-2xl border border-line bg-card px-4 py-3">
+                <QueuePersonLine person={r.person} />
+                <span data-queue-row-badge="" className="self-start rounded-full bg-tint px-3 py-1 text-xs font-semibold text-accent">{r.badge}</span>
+                {r.reason !== "" && (
+                  <p className="text-sm text-red-700"><span className="font-medium">{HISTORY_COPY.reason}</span> {r.reason}</p>
+                )}
+                {r.hide && (
+                  <div className="mt-1 flex flex-wrap items-start gap-4">
+                    <a href={view(r.id)} data-queue-row-view="" className="text-sm text-accent underline underline-offset-4">{HISTORY_COPY.view}</a>
+                    <ModeratorTakedown kind={kind} id={r.id} />
+                  </div>
+                )}
               </div>
-              {r.reason !== "" && (
-                <p className="mt-2 text-sm text-ink-muted"><span className="font-medium">{HISTORY_COPY.reason}</span> {r.reason}</p>
-              )}
-              {/* Where the advertisement is, on a property's row, as the queue's own rows draw it: the picture of its pin, and a press
-                  that opens the map, read-only, in Arabic (the app's history row opens the advert's page, which draws the same widget).
-                  A rejected advert has no public page to open, so this is where its pin is seen. */}
-              {r.pin && (
-                <SavedLocationMap
-                  lat={r.pin.lat}
-                  lng={r.pin.lng}
-                  mapsUrl={r.pin.mapsUrl}
-                  title={r.pin.title}
-                  zoom={r.pin.zoom}
-                  alt={`موقع ${r.title} على الخريطة`}
-                  className="mt-3"
-                />
-              )}
-              {(r.href || r.hide) && (
-                <div className="mt-3 flex flex-wrap items-start gap-4">
-                  {r.href && <a href={r.href} className="text-sm text-accent underline underline-offset-4">{HISTORY_COPY.view}</a>}
-                  {r.hide && <ModeratorTakedown kind={kind} id={r.id} />}
-                </div>
-              )}
             </li>
           ))}
         </ul>

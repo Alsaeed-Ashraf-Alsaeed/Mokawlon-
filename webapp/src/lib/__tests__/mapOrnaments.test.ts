@@ -367,7 +367,7 @@ describe("the saved location's picture is asked for at its box's own proportions
     const files = [
       "app/properties/[id]/page.tsx",
       "components/admin/PropertyQueueApi.tsx",
-      "components/admin/QueueHistory.tsx",
+      "components/admin/QueueAdvertView.tsx",
       "components/me/myQuote/SiteCard.tsx",
     ];
     for (const f of files) {

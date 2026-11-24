@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { QueueAdvertView } from "@/components/admin/QueueAdvertView";
 import { QueueHistory, QueueTabs } from "@/components/admin/QueueHistory";
 import { queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
 import { queueHref, queueTab } from "@/lib/models/queueHistory";
@@ -43,7 +44,7 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
     // G5: «الكل» «المنشورة» «المكتملة» «المرفوضة» are the history (the fifth tab, «المكتملة», is this queue's: its adverts have a deal),
     // newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
-    const { tab: asked, cursor, ...narrowing } = await searchParams;
+    const { tab: asked, cursor, view, ...narrowing } = await searchParams;
     const tab = queueTab(asked, "property");
     // The question the address asks, kept across a tab switch as the app keeps its filter (`_selectTab` never touches `_filter` and
     // reads it again on the way back to «قيد المراجعة»): every tab's link and the history's own carry it, a history read takes none
@@ -52,13 +53,24 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
     const question = asks.refused ? {} : filterQuery(asks.filter);
     if (tab !== "pending") {
       const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
-      const page = await queueHistoryPostgres("property", tab, after);
+      // `?view=` opens an advert from the page's own row (round 18, batch T): the same one bounded read, and the row drawn whole. It is
+      // read out of the address here, so the question's reader never takes it for a filter.
+      const viewing = typeof view === "string" && view !== "" ? view : null;
+      const page = await queueHistoryPostgres("property", tab, after, viewing);
       if (!page) redirect(`/login?next=${encodeURIComponent(queueHref("property", tab))}`);
+      const here = after !== null && !page.stale ? after : null;
+      if (page.sheet) {
+        return (
+          <AdminShell title="مراجعة العقارات">
+            <QueueAdvertView kind="property" sheet={page.sheet} back={queueHref("property", tab, here, question)} />
+          </AdminShell>
+        );
+      }
       return (
         <AdminShell title="مراجعة العقارات" lede={LEDE}>
           <QueueTabs kind="property" active={tab} question={question} />
           {/* Keyed by what was read: a tab or a page is a new list. */}
-          <QueueHistory key={`${tab}:${after ?? ""}`} kind="property" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} question={question} />
+          <QueueHistory key={`${tab}:${after ?? ""}`} kind="property" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} question={question} current={here} viewGone={viewing !== null} />
         </AdminShell>
       );
     }

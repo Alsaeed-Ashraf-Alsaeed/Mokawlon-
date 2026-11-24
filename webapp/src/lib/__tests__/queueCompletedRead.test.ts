@@ -39,14 +39,19 @@ vi.mock("../../../../backend/core/src/listing-write.ts", async () => {
   };
 });
 vi.mock("../../../../backend/core/src/ad-write.ts", () => ({ adHistory: async () => ({ items: [], nextCursor: null }) }));
+// The catalogues name a row's city and district (the pending queues' own: a lookup in memory, no read of its own).
+vi.mock("@/lib/data/placeCatalogue", () => ({
+  places: () => ({ cardPlaceNames: async () => ({ city: "الرياض", district: "النرجس" }) }),
+}));
+vi.mock("@/lib/data/tradeCatalogue", () => ({ trades: () => ({ tradeNames: async () => [] }) }));
 vi.mock("../../../../backend/core/src/request-admin.ts", () => ({ requestHistory: async () => ({ items: [], nextCursor: null }) }));
 
 import { HISTORY_PAGE, queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
 import { queueTab } from "@/lib/models/queueHistory";
+import { queuedListing, queuedProperty } from "./queueRows";
 
-const ID = "01890a5d-ac96-774b-bcce-b302099e0001";
-const property = (over: Record<string, unknown> = {}) => ({ id: ID, status: "approved", dealStatus: "closed", reviewNote: "", title: "فيلا", offerGroup: "sale", lat: null, lng: null, ...over });
-const listing = (over: Record<string, unknown> = {}) => ({ id: ID, status: "approved", dealStatus: "sold", reviewNote: "", title: "أسمنت", ...over });
+const property = (over: Parameters<typeof queuedProperty>[0] = {}) => queuedProperty({ status: "approved", dealStatus: "closed", title: "فيلا", ...over });
+const listing = (over: Parameters<typeof queuedListing>[0] = {}) => queuedListing({ status: "approved", dealStatus: "sold", title: "أسمنت", ...over });
 
 beforeEach(() => {
   Object.assign(core, { asked: [], items: { property: [], listing: [] }, next: null, badCursorOnce: false, visitor: true });

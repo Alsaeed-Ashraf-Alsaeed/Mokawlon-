@@ -20,6 +20,8 @@ import { filterQuery, queueFilter, queueFilterHref, queueFilterOfParams, type Pr
 
 // The Firebase halves the pages still import initialise the client on import; nothing here reaches it.
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
+// The history list is drawn here with no rows: its reads-again island is the router's, and stands aside.
+vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ ReadsAgainWhenShown: function Island() { return null; } }));
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const DART = readFileSync(join(ROOT, "mobile-app/lib/ui/pages/property_queue_api_page.dart"), "utf8");
@@ -73,7 +75,9 @@ describe("THE APP: what its tab switch keeps", () => {
     expect(page).toContain("const asks = queueFilterOfParams(narrowing);");
     expect(page).toContain("const question = asks.refused ? {} : filterQuery(asks.filter);");
     expect(page.match(/<QueueTabs [^>]*question=\{question\} \/>/g)).toHaveLength(2);
-    expect(page).toContain("paged={after !== null && !page.stale} question={question} />");
+    expect(page).toContain("paged={after !== null && !page.stale} question={question} current={here} viewGone={viewing !== null} />");
+    // The way back from an advert's view carries it too (round 18, batch T): the page's own list, the question and the cursor it was read under.
+    expect(page).toContain('back={queueHref("property", tab, here, question)}');
   });
 });
 
@@ -136,7 +140,7 @@ describe("THE PAGE: the question in its address is in every link it draws, on ev
     asked.length = 0;
     vi.doMock("@/lib/auth/adminGate", () => ({ adminGate: async () => ({ state: "api" }) }));
     vi.doMock("@/lib/data/queueHistoryPostgres", () => ({
-      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return { rows: [], next: "NEXT", stale: false }; },
+      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return { rows: [], next: "NEXT", stale: false, sheet: null }; },
     }));
     vi.doMock("@/lib/data/listingQueuePostgres", () => ({ listingQueuePostgres: async () => [], LISTING_PAGE: 50 }));
     vi.doMock("@/lib/data/propertyQueuePostgres", () => ({
@@ -197,7 +201,7 @@ describe("THE PAGE: the question in its address is in every link it draws, on ev
     const published = queueHref("property", "published", "C1", filterQuery(f));
     const tree = await render("properties", paramsOf(published));
     // The history read is asked its tab and its cursor and nothing of the question (G13 refuses a filter there).
-    expect(asked).toEqual([["property", "published", "C1"]]);
+    expect(asked).toEqual([["property", "published", "C1", null]]);
     expect(read).toEqual([]);
     expect(tabsOf(tree)).toEqual({ kind: "property", active: "published", question: filterQuery(f) });
     expect(historyOf(tree)!.question).toEqual(filterQuery(f));
@@ -243,7 +247,7 @@ describe("THE PAGE: the question in its address is in every link it draws, on ev
 
     it("a history tab: its tabs and its own links carry the same question, and the way back is the canonical address", async () => {
       const tree = await render("properties", { ...paramsOf(HAND), tab: "published", cursor: "C1" });
-      expect(asked).toEqual([["property", "published", "C1"]]);
+      expect(asked).toEqual([["property", "published", "C1", null]]);
       expect(tabsOf(tree)).toEqual({ kind: "property", active: "published", question: ASKED });
       expect(historyOf(tree)!.question).toEqual(ASKED);
       expect(linksOf(tree).pending).toBe(CANONICAL);
@@ -267,7 +271,7 @@ describe("THE PAGE: the question in its address is in every link it draws, on ev
     const history = await render("properties", { ...refusedParams, tab: "rejected" });
     expect(tabsOf(history).question).toEqual({});
     expect(historyOf(history)!.question).toEqual({});
-    expect(asked, "the history is read, without the question").toEqual([["property", "rejected", null]]);
+    expect(asked, "the history is read, without the question").toEqual([["property", "rejected", null, null]]);
   });
 
   it("the other three queues have no question: their tabs and history carry none", async () => {

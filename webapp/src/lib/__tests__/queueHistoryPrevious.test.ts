@@ -11,8 +11,9 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HISTORY_COPY, historyRow } from "@/lib/models/queueHistory";
+import { HISTORY_COPY, advertSheet, historyRow } from "@/lib/models/queueHistory";
 import { RESENT_AFTER_REFUSAL } from "@/lib/models/projectQueueApi";
+import { NAMES, queuedRequest } from "./queueRows";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const read = (p: string) => readFileSync(join(ROOT, p), "utf8");
@@ -44,23 +45,26 @@ describe("the site's history rows", () => {
     expect(HISTORY).toContain(`'reason': '${HISTORY_COPY.reason}',`);
     expect(HISTORY_COPY.reason).toBe("سبب الرفض:");
     // A replacement's own row (D20 carries `previous` on it): no line, and a rejected one's reason is its own note, trimmed.
-    const replacement = { id: "a", status: "rejected", reviewNote: "  صور غير واضحة ", details: "ترميم حمام", previous: { reviewNote: "الصور لا تخص الموقع", reviewedAt: null } };
-    const row = historyRow("request", replacement);
+    const replacement = queuedRequest({ status: "rejected", reviewNote: "  صور غير واضحة ", details: "ترميم حمام", previous: { reviewNote: "الصور لا تخص الموقع", reviewedAt: null } });
+    const row = historyRow("request", replacement, NAMES);
     expect(row.reason).toBe("صور غير واضحة");
     expect(JSON.stringify(row)).not.toContain(RESENT_AFTER_REFUSAL);
     expect(JSON.stringify(row)).not.toContain("الصور لا تخص الموقع");
-    // `pin` is the property rows' saved-location map (round 16): a project's row carries none.
-    expect(Object.keys(row).sort()).toEqual(["badge", "hide", "href", "id", "pin", "reason", "status", "title"]);
-    expect(row.pin).toBeNull();
-    const live = historyRow("request", { id: "b", status: "open", reviewNote: "", details: "ترميم", previous: { reviewNote: "", reviewedAt: null } } as never);
+    // The advert a tap opens says none either: the app's page for a project, like its history footer, has no such line.
+    expect(JSON.stringify(advertSheet("request", replacement, NAMES))).not.toContain("الصور لا تخص الموقع");
+    // The row is the tile and its footer's facts: the tile, the person line, the badge, the reason, the hide.
+    expect(Object.keys(row).sort()).toEqual(["badge", "hide", "id", "person", "reason", "status", "tile", "title"]);
+    const live = historyRow("request", queuedRequest({ status: "open", reviewNote: "", details: "ترميم", previous: { reviewNote: "", reviewedAt: null } }), NAMES);
     expect(live.reason).toBe("");
     expect(live.hide).toBe(true);
   });
 
   it("and the component that draws them reads no `previous`", () => {
-    const src = read("webapp/src/components/admin/QueueHistory.tsx");
-    expect(src).not.toContain("previous");
-    expect(src).not.toContain(RESENT_AFTER_REFUSAL);
+    for (const file of ["QueueHistory.tsx", "QueueAdvertView.tsx"]) {
+      const src = read(`webapp/src/components/admin/${file}`);
+      expect(src, file).not.toContain("previous");
+      expect(src, file).not.toContain(RESENT_AFTER_REFUSAL);
+    }
     expect(read("webapp/src/lib/models/queueHistory.ts")).not.toContain("previous");
   });
 });

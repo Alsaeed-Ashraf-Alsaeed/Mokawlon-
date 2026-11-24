@@ -11,11 +11,15 @@
 // sold properties as published … add completed section»), between «المنشورة» and «المرفوضة», as the app's `QueueTab` has it: an
 // approved advert whose deal is done is filed there and not under «المنشورة». The sponsored adverts and the projects have no deal,
 // and so no such tab.
+//
+// A history row is the queue's own TILE with the footer under it, and the whole tile and «عرض» open the advert's view from the row
+// (round 18, batch T; `queueTile.ts`): the app opens the advert from the queue's own row, so every state of advert opens, which the site's
+// public page, read through the live views, never did.
 import { STATUS_LABEL } from "./askedService";
 import { DEAL_STATUS_LABEL as LISTING_DEAL_LABEL } from "./listing";
 import { DEAL_STATUS_LABEL as PROPERTY_DEAL_LABEL } from "./property";
 import type { TakedownKind } from "./moderatorTakedown";
-import { savedPinOf, type SavedPin } from "./savedLocation";
+import { bodyOf, personOf, tileOf, type AdvertSheet, type HistoryPerson, type HistoryTile, type QueuedRow, type RowNames } from "./queueTile";
 
 export type QueueTab = "all" | "pending" | "published" | "completed" | "rejected";
 export type HistoryTab = Exclude<QueueTab, "pending">;
@@ -50,6 +54,10 @@ export const HISTORY_COPY = {
   first: "أول القائمة",
   reason: "سبب الرفض:",
   view: "عرض",
+  // This site's own (the app holds the row it opens in memory and so has neither): the way back from an advert's view, and what a view says
+  // when its row is no longer on the page the address names (the advert changed since the list was read, so it moved to the top).
+  back: "العودة إلى القائمة",
+  viewGone: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة",
 } as const;
 
 /**
@@ -71,15 +79,20 @@ export const QUEUE_PAGE: Record<QueueKind, string> = {
  * `question` is the query of what «قيد المراجعة» is narrowed to and in what order (G13's own names, `filterQuery`), which the
  * properties queue keeps across a tab switch as the app does (`_selectTab` leaves `_filter` alone and reads it again on the way
  * back): every link carries it, the open tab's included, and a history page ignores it. Another queue has none and passes none. A
- * name that is the address's own (`tab`, `cursor`) is never taken from it.
+ * name that is the address's own (`tab`, `cursor`, `view`) is never taken from it.
+ *
+ * `view` is the advert the page is to open (round 18, batch T): the page is read as it was (the same tab, the same cursor, the same
+ * one bounded read) and draws that row's advert in its place, as the app opens the advert from the queue's own row. It is written
+ * last, after the cursor the row was read under.
  */
 export function queueHref(
-  kind: QueueKind, tab: QueueTab, cursor: string | null = null, question: Readonly<Record<string, string>> = {},
+  kind: QueueKind, tab: QueueTab, cursor: string | null = null, question: Readonly<Record<string, string>> = {}, view: string | null = null,
 ): string {
   const q = new URLSearchParams();
   if (tab !== "pending") q.set("tab", tab);
-  for (const [name, value] of Object.entries(question)) if (name !== "tab" && name !== "cursor") q.set(name, value);
+  for (const [name, value] of Object.entries(question)) if (name !== "tab" && name !== "cursor" && name !== "view") q.set(name, value);
   if (cursor) q.set("cursor", cursor);
+  if (view) q.set("view", view);
   const query = q.toString();
   return query === "" ? QUEUE_PAGE[kind] : `${QUEUE_PAGE[kind]}?${query}`;
 }
@@ -108,31 +121,6 @@ export function isPublished(kind: QueueKind, status: string): boolean {
   return kind === "request" ? status === "open" : status === "approved";
 }
 
-/** The deal states a public page shows: the views' own list (`deal_status IN ('available', 'reserved')`, 0207), never «not the done one». */
-const OPEN_DEALS: readonly string[] = ["available", "reserved"];
-
-/**
- * Whether the advert's PUBLIC page can open, which is what «عرض» leads to: the site's page for an advert is read through
- * `properties_live` / `listings_live` (0207), which hold an advert that is approved, with its deal still open — and, for a property,
- * with a licence that has not lapsed (`licenceLapsed` is that rule's own negation, `LICENCE_LAPSED_SQL`, a «مطلوب» having none). A done
- * deal, and an approved advert whose licence has run out, are in neither view, so their page answers 404: no link is drawn to it.
- * (The app opens the advert from the queue's own row; a moderator's view of any advert by id is a later batch.)
- *
- * NOT HELD HERE, because core's queue row does not carry it: an advert its owner paused (`is_active`) or hid (`owner_visible`), and one
- * past its `expires_at`, are out of the views too and keep their link. A row that does not say its deal, or its licence, has no link: a
- * missing fact hides, as a value added later does (0207).
- *
- * The sponsored adverts and the projects keep what they had: a link on an approved advert and on an open project.
- */
-export function hasPublicPage(
-  kind: QueueKind, r: { status: string; dealStatus?: string; licenceLapsed?: boolean },
-): boolean {
-  if (!isPublished(kind, r.status)) return false;
-  if (kind !== "property" && kind !== "listing") return true;
-  if (r.dealStatus === undefined || !OPEN_DEALS.includes(r.dealStatus)) return false;
-  return kind === "listing" || r.licenceLapsed === false;
-}
-
 export interface HistoryRow {
   id: string;
   title: string;
@@ -140,19 +128,13 @@ export interface HistoryRow {
   badge: string;
   /** The reason the owner was given, shown on a rejected row; empty otherwise. */
   reason: string;
-  /** The advert's public page, for a row it can open (`hasPublicPage`); null otherwise. */
-  href: string | null;
-  /** G3's hide, on a published row only. */
+  /** G3's hide, and «عرض», on a published row only (the app's `isPublished`: `propertyIsLive`, `listingIsLive`, `adIsLive`, `requestIsLive`). */
   hide: boolean;
-  /** Where the advertisement is, on a property's row (the app's history row opens the advert's page, which draws its
-   *  saved-location map, a rejected advert's included); null where none was placed, and on every other queue's. */
-  pin: SavedPin | null;
+  /** The queue's own card (the app's list tile), which a tap opens the advert from. */
+  tile: HistoryTile;
+  /** The publisher's name line, under the tile. */
+  person: HistoryPerson;
 }
-
-const PUBLIC: Record<QueueKind, (id: string) => string> = {
-  listing: (id) => `/marketplace/${encodeURIComponent(id)}`, property: (id) => `/properties/${encodeURIComponent(id)}`,
-  ad: (id) => `/ads/${encodeURIComponent(id)}`, request: (id) => `/requests/${encodeURIComponent(id)}`,
-};
 
 /** A project has no title: its first line, cut at seventy, as the site's request cards title one. */
 function projectTitle(details: string): string {
@@ -160,20 +142,28 @@ function projectTitle(details: string): string {
   return first.length > 70 ? `${first.slice(0, 70)}…` : first;
 }
 
+/** The row's own title, as the list names it. */
+function titleOf(kind: QueueKind, r: QueuedRow): string {
+  return kind === "request" ? projectTitle((r as { details: string }).details) : ((r as { title: string }).title ?? "");
+}
+
 /** One row of core's history (listingHistory, propertyHistory, adHistory, requestHistory) as the list draws it. */
-export function historyRow(
-  kind: QueueKind,
-  r: { id: string; status: string; reviewNote: string; title?: string; details?: string; lat?: number | null; lng?: number | null; offerGroup?: string; dealStatus?: string; licenceLapsed?: boolean },
-): HistoryRow {
-  const live = isPublished(kind, r.status);
+export function historyRow(kind: QueueKind, r: QueuedRow, names: RowNames): HistoryRow {
+  const dealStatus = (r as { dealStatus?: string }).dealStatus;
   return {
     id: r.id,
-    title: kind === "request" ? projectTitle(r.details ?? "") : (r.title ?? ""),
+    title: titleOf(kind, r),
     status: r.status,
-    badge: statusBadge(kind, r.status, r.dealStatus),
+    badge: statusBadge(kind, r.status, dealStatus),
     reason: r.status === "rejected" ? r.reviewNote.trim() : "",
-    href: hasPublicPage(kind, r) ? PUBLIC[kind](r.id) : null,
-    hide: live,
-    pin: kind === "property" ? savedPinOf(r.lat, r.lng, r.offerGroup) : null,
+    hide: isPublished(kind, r.status),
+    tile: tileOf(kind, r, names),
+    person: personOf(kind, r, names),
   };
+}
+
+/** The advert a tap on the row opens (`PropertyPage(property: p)` and its three kin): the row's own sheet, with its footer's facts. */
+export function advertSheet(kind: QueueKind, r: QueuedRow, names: RowNames): AdvertSheet {
+  const row = historyRow(kind, r, names);
+  return { id: r.id, badge: row.badge, reason: row.reason, hide: row.hide, person: row.person, body: bodyOf(kind, r, names) };
 }

@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
   HISTORY_COPY, QUEUE_TABS, historyRow, isPublished, queueHref, queueTab, statusBadge, type HistoryRow,
 } from "@/lib/models/queueHistory";
+import { NAMES, queuedAd, queuedListing, queuedProperty, queuedRequest } from "./queueRows";
 
 // The Firebase halves the pages still import initialise the client on import; nothing here reaches it.
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
@@ -13,7 +14,10 @@ describe("the tabs and a row", () => {
     expect(QUEUE_TABS.map((t) => [t.key, t.label])).toEqual([["all", "الكل"], ["pending", "قيد المراجعة"], ["published", "المنشورة"], ["completed", "المكتملة"], ["rejected", "المرفوضة"]]);
     expect([queueTab("all", "ad"), queueTab("published", "ad"), queueTab("rejected", "ad"), queueTab(undefined, "ad"), queueTab("approved", "ad"), queueTab(["all"], "ad")])
       .toEqual(["all", "published", "rejected", "pending", "pending", "pending"]);
-    expect(HISTORY_COPY).toEqual({ empty: "لا يوجد شيء في هذا التبويب", next: "الصفحة التالية", first: "أول القائمة", reason: "سبب الرفض:", view: "عرض" });
+    expect(HISTORY_COPY).toEqual({
+      empty: "لا يوجد شيء في هذا التبويب", next: "الصفحة التالية", first: "أول القائمة", reason: "سبب الرفض:", view: "عرض",
+      back: "العودة إلى القائمة", viewGone: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة",
+    });
   });
   it("each queue's page; «قيد المراجعة» is the page itself; a page after a cursor", () => {
     expect(queueHref("listing", "pending")).toBe("/admin/listings");
@@ -21,23 +25,28 @@ describe("the tabs and a row", () => {
     expect(queueHref("ad", "all", "a b")).toBe("/admin/ads?tab=all&cursor=a+b");
     expect(queueHref("property", "published")).toBe("/admin/properties?tab=published");
   });
+  it("a view: the advert's id after the cursor the row was read under, and never taken from the question", () => {
+    expect(queueHref("property", "published", null, {}, "ID-1")).toBe("/admin/properties?tab=published&view=ID-1");
+    expect(queueHref("listing", "completed", "C 1", { q: "x" }, "ID-1")).toBe("/admin/listings?tab=completed&q=x&cursor=C+1&view=ID-1");
+    expect(queueHref("property", "all", null, { view: "OTHER", tab: "x", cursor: "y" }, "ID-1")).toBe("/admin/properties?tab=all&view=ID-1");
+    expect(queueHref("property", "published", "C", {}, null)).toBe("/admin/properties?tab=published&cursor=C");
+  });
   it("badges: the moderation words for an advert, the app's words for a project", () => {
     expect(["pending", "approved", "rejected"].map((s) => statusBadge("listing", s))).toEqual(["قيد المراجعة", "منشور", "مرفوض"]);
     expect(["pending", "open", "inProgress", "completed", "closed", "rejected"].map((s) => statusBadge("request", s)))
       .toEqual(["قيد المراجعة", "مفتوح", "قيد التنفيذ", "مكتمل", "مغلق", "مرفوض"]);
     expect([isPublished("ad", "approved"), isPublished("request", "open"), isPublished("request", "approved"), isPublished("listing", "open")]).toEqual([true, true, false, false]);
   });
-  it("a published row links its page and carries the hide; a rejected one its reason and nothing to do; a pending one its badge", () => {
-    const ID = "01890a5d-ac96-774b-bcce-b302099e0001";
-    expect(historyRow("listing", { id: ID, status: "approved", reviewNote: "قديم", title: "أسمنت", dealStatus: "available" }))
-      .toEqual({ id: ID, title: "أسمنت", status: "approved", badge: "منشور", reason: "", href: `/marketplace/${ID}`, hide: true, pin: null });
-    expect(historyRow("property", { id: ID, status: "rejected", reviewNote: "  الصور غير واضحة ", title: "فيلا" }))
-      .toEqual({ id: ID, title: "فيلا", status: "rejected", badge: "مرفوض", reason: "الصور غير واضحة", href: null, hide: false, pin: null });
-    expect(historyRow("ad", { id: ID, status: "pending", reviewNote: "", title: "خصم" })).toMatchObject({ badge: "قيد المراجعة", reason: "", href: null, hide: false });
+  it("a published row carries the hide and «عرض»; a rejected one its reason and nothing to do; a pending one its badge", () => {
+    const published = historyRow("listing", queuedListing({ status: "approved", reviewNote: "قديم", title: "أسمنت" }), NAMES);
+    expect(published).toMatchObject({ id: queuedListing().id, title: "أسمنت", status: "approved", badge: "منشور", reason: "", hide: true });
+    expect(historyRow("property", queuedProperty({ status: "rejected", reviewNote: "  الصور غير واضحة ", title: "فيلا" }), NAMES))
+      .toMatchObject({ title: "فيلا", status: "rejected", badge: "مرفوض", reason: "الصور غير واضحة", hide: false });
+    expect(historyRow("ad", queuedAd({ status: "pending", reviewNote: "x" }), NAMES)).toMatchObject({ badge: "قيد المراجعة", reason: "", hide: false });
     const long = "ت".repeat(80);
-    expect(historyRow("request", { id: ID, status: "open", reviewNote: "", details: `${long}\nسطر ثان` }))
-      .toMatchObject({ title: `${"ت".repeat(70)}…`, badge: "مفتوح", href: `/requests/${ID}`, hide: true });
-    expect(historyRow("request", { id: ID, status: "closed", reviewNote: "", details: "قصير" })).toMatchObject({ title: "قصير", badge: "مغلق", hide: false, href: null });
+    expect(historyRow("request", queuedRequest({ status: "open", details: `${long}\nسطر ثان` }), NAMES))
+      .toMatchObject({ title: `${"ت".repeat(70)}…`, badge: "مفتوح", hide: true });
+    expect(historyRow("request", queuedRequest({ status: "closed", details: "قصير" }), NAMES)).toMatchObject({ title: "قصير", badge: "مغلق", hide: false });
   });
 });
 
@@ -56,13 +65,13 @@ describe("the four pages draw the tab asked for", () => {
   const PAGES = [["listings", "listing"], ["properties", "property"], ["ads", "ad"], ["projects", "request"]] as const;
   /** The one row the stand-in read answers, its own for each queue, so a page that hands the list another queue's rows, or none, is seen. */
   const rowOf = (kind: string): HistoryRow => ({
-    id: `row-${kind}`, title: `صف ${kind}`, status: "approved", badge: "منشور", reason: "", href: `/x/${kind}`, hide: true, pin: null,
+    ...historyRow("listing", queuedListing(), NAMES), id: `row-${kind}`, title: `صف ${kind}`,
   });
   beforeEach(() => {
     asked.length = 0;
     vi.doMock("@/lib/auth/adminGate", () => ({ adminGate: async () => ({ state: "api" }) }));
     vi.doMock("@/lib/data/queueHistoryPostgres", () => ({
-      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return { rows: [rowOf(String(a[0]))], next: "NEXT", stale: false }; },
+      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return { rows: [rowOf(String(a[0]))], next: "NEXT", stale: false, sheet: null }; },
     }));
     // Every data module the four pages import, stood in: the real ones are server-only.
     vi.doMock("@/lib/data/listingQueuePostgres", () => ({ listingQueuePostgres: async () => [], LISTING_PAGE: 50 }));
@@ -90,7 +99,7 @@ describe("the four pages draw the tab asked for", () => {
       expect(all(tree, (e) => e.type === QueueHistory).map((e) => [e.props.kind, e.props.tab, e.props.next, e.props.paged]), dir)
         .toEqual([[kind, "rejected", "NEXT", true]]);
     }
-    expect(asked).toEqual(PAGES.map(([, kind]) => [kind, "rejected", "C1"]));
+    expect(asked).toEqual(PAGES.map(([, kind]) => [kind, "rejected", "C1", null]));
   });
   it("INT-L1: a history tab hands the list the rows the read answered, on each of the four pages", async () => {
     const { QueueHistory } = await import("@/components/admin/QueueHistory");

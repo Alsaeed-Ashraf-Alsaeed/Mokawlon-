@@ -268,10 +268,14 @@ describe("the four pages stand the reader above the wrapper, and the history row
     });
   }
 
-  it("the moderators' own history rows draw the button without it", () => {
+  it("the moderators' own history rows, and the advert's view they open, draw the button without it", () => {
     const rows = readFileSync(join(SRC, "components/admin/QueueHistory.tsx"), "utf8");
-    expect(rows).toContain("{r.hide && <ModeratorTakedown kind={kind} id={r.id} />}");
+    expect(rows).toContain("{r.hide && (");
+    expect(rows).toContain("<ModeratorTakedown kind={kind} id={r.id} />");
     expect(rows).not.toContain("ModeratorRead");
+    const view = readFileSync(join(SRC, "components/admin/QueueAdvertView.tsx"), "utf8");
+    expect(view).toContain("{sheet.hide && <div className=\"mt-1\"><ModeratorTakedown kind={kind} id={sheet.id} /></div>}");
+    expect(view).not.toContain("ModeratorRead");
   });
 
   it("the reader asks B1 in an effect on the sign-in mark, and the button reads it from the context, asking for itself only where there is none", () => {
