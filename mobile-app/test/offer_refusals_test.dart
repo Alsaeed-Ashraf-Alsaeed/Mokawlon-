@@ -334,6 +334,25 @@ void main() {
       });
     }
 
+    // APP-SUSP-CTR (offrw B2, Q14 a, case CU31): the contractor's account is suspended, so the customer's counter and acceptance are
+    // refused `contractor_away` («المقاول غير متاح حاليًا»). No reader says it beforehand (D11 carries no flag for it: the notes of F4),
+    // so the refusal is how the card learns it: the sentence, the sheet gone, one read.
+    testWidgets('A SUSPENDED CONTRACTOR (Q14 a): the customer\'s «سعر مقابل» and acceptance are refused «المقاول غير متاح حاليًا», '
+        'the sheet closes and the card reads once', (WidgetTester tester) async {
+      for (final _Door door in <_Door>[_doors[3], _doors[4]]) {
+        final ({_Store store, _Cubit cubit}) w = await _open(tester, door);
+        w.store.refusal = _conflict('contractor_away');
+        await door.open(tester);
+        final int before = w.store.reads;
+        await door.send(tester);
+        expect(find.text('المقاول غير متاح حاليًا'), findsOneWidget, reason: '${door.name}: the sentence');
+        expect(_sheetTitle, findsNothing, reason: '${door.name}: the sheet is gone');
+        expect(w.store.reads - before, 1, reason: '${door.name}: one read');
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      }
+    });
+
     testWidgets('THE SENTENCE DOES NOT WAIT FOR THE READ: with the read still on its way the person already sees why, and the sheet is gone',
         (WidgetTester tester) async {
       for (final _Door door in <_Door>[_doors[0], _doors[4]]) {
