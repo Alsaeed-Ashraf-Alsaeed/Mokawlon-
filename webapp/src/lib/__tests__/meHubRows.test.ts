@@ -251,6 +251,17 @@ describe("the hints are the app's, word for word", () => {
     expect(railSections("listings", false).map((s) => s.href)).toContain(SAVED_REQUESTS);
   });
 
+  it("a DECISION RECORD (round 17, round 2): the hub draws no row's count, so the app's `_hintAndCount` count is on neither of its two rows here", () => {
+    // The app counts on exactly two rows: «الطلبات المحفوظة» (`savedProjectsCount`) and «دفاتر أفكاري» (its books and photos).
+    const counted = [...PROFILE.matchAll(/title: '([^']+)',\s+value: _hintAndCount\(/g)].map((m) => m[1]);
+    expect(counted).toEqual(["الطلبات المحفوظة", "دفاتر أفكاري"]);
+    // The hub draws a row's hint and nothing after it, and reads no list of saved or books for any row: a count would be a NEW read
+    // in the hub's server render (the lead: build it only if the hub already counts a row from a read it makes).
+    const hub = repo("webapp/src/app/me/page.tsx");
+    expect(hub).toContain("{s.body}");
+    expect(hub).not.toMatch(/savedIds|ideabook|bookCount|photoCount|savedProjectsCount|·/);
+  });
+
   it("each site row with a twin says what the app's says under it", () => {
     const app = new Map(appRows().map((r) => [r.title, r.hint]));
     const site = [ASK_SECTION, ...ME_SECTIONS];
