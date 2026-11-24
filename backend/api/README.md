@@ -647,6 +647,22 @@ party included). The owner's `pendingOffersCount` is of OPEN projects only (a cl
 projects to core's `pendingOffersOf`, whose statement is a plain lookup of the page's own ids (a `JOIN requests` for the status makes the app role's plan scan
 the whole open board: 29-33 ms and 47-62k buffers a page against 7 ms and 483, the re-check's R-1).
 
+**An offer's schedule is talked over by both sides, in one door** (0514, offrw B4b; the owner, 23 Nov 2026: «customer and contractor both can suggest a starting and
+ending time and the other side should approve it»). `POST /api/v1/requests/:id/applications/:appId/schedule` is the PARTIES' door (the customer's and the
+contractor's, as D15 is the price talk's; a stranger or a rival is 404). It asks Nafath first (403 `nafath_required`, also for an offer that does not exist),
+locks the project and then the quote, and takes `{ kind: 'proposed' | 'accepted' | 'refused', startsOn?, endsOn?, stageDates?, note?, seenRounds? }`. A proposal
+names a start AND an end and a message (422 `period_incomplete`, `schedule_note_required`, `note_too_long`); a CONTRACTOR's also dates every milestone of the
+offer (`stageDates`: 422 `stages_undated`, 409 `stages_changed` for another key set), and is checked by the SAME rules as the offer itself (the door applies the
+proposal, calls `quote_terms_check` for the dates, and unwinds); a CUSTOMER's carries none and meets only the period's rules and 422 `period_too_short`. The other
+side answers `accepted` (applies the proposal in one transaction: the offer's dates, every milestone's date and days; a start that has PASSED is moved forward by
+the delay, the length kept, `shiftDays` on the row; only the date rules are asked, never the sums), `refused`, or proposes back. Final once accepted (409
+`schedule_agreed`); ten rows, the tenth an answer (`schedule_rounds_full`); a side waits for the other's answer (`schedule_not_your_turn`); an answer needs a
+waiting proposal of the OTHER side (`schedule_nothing_waiting`); proposals only are metered, four an hour per side and offer (429 `schedule_limit`); the offer has no
+price or no dates (`schedule_needs_terms`) or is over (`schedule_ended`); the page read another talk (`schedule_moved`). `200 { id, schedule }`. Every reader of an offer
+(D11 and its `approved`, D12, D18, D19, the moderator's read) carries `schedule`, the rows in order with no ids and no names, every date `YYYY-MM-DD`. A closing of a
+waiting proposal (a refusal, a withdrawal, a hire elsewhere, the project taken down) is DERIVED: no row, no notice, the door answers by the offer's state. The customer
+is named to a contractor by his FIRST name in the notices of this door (`notice_first_name`, «أم خالد» is one first name).
+
 **The hire lays the offer's milestones on its dates, and lists them in the chat** (0503; the owner, 20 Nov 2026:
 «these milstoones should be added to the chat», and for an offer accepted after its start, «keep it but add a hint
 beside it shifted to this date because the offer is accepted at this time»). D16's hire seeds a dated offer's
