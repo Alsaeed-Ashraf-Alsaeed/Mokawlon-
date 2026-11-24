@@ -224,6 +224,40 @@ describe("THE PAGE: the question in its address is in every link it draws, on ev
     }
   });
 
+  describe("an address NOT built by `queueFilterHref` (a hand-written link, a bookmark, a tracking tag) carries the question it asks, canonical, and nothing else", () => {
+    // Spaces round the search, the default order spelled out, a tracking tag, and a narrowing: none of it canonical.
+    const HAND = "/admin/properties?q=%20%20%D9%81%D9%8A%D9%84%D8%A7%20%20&sort=oldest&utm_source=newsletter&licence=valid";
+    const ASKED = { q: "فيلا", licence: "valid" };
+    const CANONICAL = `/admin/properties?q=${encodeURIComponent("فيلا")}&licence=valid`;
+
+    it("«قيد المراجعة»: the tabs carry the trimmed search and the narrowing, not the default order and not the tag; the open tab's link is the canonical address", async () => {
+      const tree = await render("properties", paramsOf(HAND));
+      expect(read).toEqual([[queueFilterOfParams(paramsOf(HAND)).filter]]);
+      expect(tabsOf(tree)).toEqual({ kind: "property", active: "pending", question: ASKED });
+      const links = linksOf(tree);
+      expect(links.pending).toBe(CANONICAL);
+      expect(links.published).toBe(`/admin/properties?tab=published&q=${encodeURIComponent("فيلا")}&licence=valid`);
+      expect(JSON.stringify(links)).not.toContain("utm_source");
+      expect(JSON.stringify(links)).not.toContain("sort=");
+    });
+
+    it("a history tab: its tabs and its own links carry the same question, and the way back is the canonical address", async () => {
+      const tree = await render("properties", { ...paramsOf(HAND), tab: "published", cursor: "C1" });
+      expect(asked).toEqual([["property", "published", "C1"]]);
+      expect(tabsOf(tree)).toEqual({ kind: "property", active: "published", question: ASKED });
+      expect(historyOf(tree)!.question).toEqual(ASKED);
+      expect(linksOf(tree).pending).toBe(CANONICAL);
+    });
+
+    it("the way back from a history tab opened by the hand-written link asks the question once, as the page's own address says it", async () => {
+      const there = await render("properties", { ...paramsOf(HAND), tab: "rejected" });
+      read.length = 0;
+      await render("properties", paramsOf(linksOf(there).pending));
+      expect(read).toEqual([[queueFilterOfParams(paramsOf(CANONICAL)).filter]]);
+      expect((read[0][0] as { q: string }).q, "the search is asked as the canonical address says it").toBe("فيلا");
+    });
+  });
+
   it("an address G13 would refuse carries nothing into the tabs, on «قيد المراجعة» or on a history tab, and asks nothing", async () => {
     const refusedParams: Params = { q: "فيلا", sort: "Newest", priceMin: "9", priceMax: "1" };
     const pending = await render("properties", refusedParams);
