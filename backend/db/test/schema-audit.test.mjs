@@ -1277,8 +1277,11 @@ describe('every table can be addressed and secured', () => {
     // `mokawlon_app` 113 -> 114: `offer_changes` (0513), the log of what a contractor did to a sent offer («حدد السعر», «تحديث التفاصيل», the
     // one re-split of an agreed offer), read under its policies (the offer's contractor, its project's customer, a moderator); the other two
     // roles read none.
+    // `mokawlon_app` 114 -> 115: `offer_message_log` (0513, the review's HIGH-1), every message a contractor wrote through «تحديث التفاصيل», in order. Granted
+    // SELECT under ONE policy, `app_is_moderator()`: a party to the offer is a `mokawlon_app` connection too and reads none of it (column grants cannot tell a
+    // moderator from a party, so the record is a table of its own); the other two roles read none.
     const EXPECTED_READABLE = {
-      mokawlon_app: 114, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 115, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};

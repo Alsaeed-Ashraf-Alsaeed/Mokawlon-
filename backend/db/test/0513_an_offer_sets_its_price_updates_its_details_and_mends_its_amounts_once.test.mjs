@@ -16,6 +16,12 @@
 //   DT        «تحديث التفاصيل»: each field, by key and by place; never an amount; the message 10..500 code points, only when sent (2.8).
 //   DT-MERGE  fifteen minutes, the latest step of any kind, no round or booked visit after it; a change and a change back cancel (5.5).
 //   DT-CAP / DT-METER  twenty rows, four an hour, a refused save charges nothing.
+//   OL        the moderators' record of every message (offer_message_log) and the VOID row a change back leaves: a moderator reads both, no party reads either, by
+//             any door or a direct SELECT; sixty messages an offer; void rows count toward the twenty; the meter counts every save (the review's HIGH-1).
+//   PS-STANDING  where the price stands «حدد السعر» never changes the money split: the offer's own milestones with only their dates are accepted, anything else is
+//             refused by name, `stages` is in the step and «مع المراحل» in the notice (the review's HIGH-2).
+//   PS-ONCE   the price is set once by its `priced` row, and the log's ordinal CHECK is out of reach through the doors (the review's MEDIUM-3).
+//   DT-TRIM   the stored values are compared trimmed, as the sent ones are (the review's LOW-7).
 //   RS        the one re-split of an agreed offer: by key, the agreed price, once.
 //   NT        the customer's notice by value, with the offer's id; none to the actor, none in ETL mode, none to a deleted account.
 //   AT        each door's step is dated after the locks.
@@ -108,9 +114,16 @@ const resplitArgs = (req, o = {}) => [req, o.stages === undefined ? null : JSON.
 const resplit = (t, o = {}) => asApp(t.contractor, RESPLIT, resplitArgs(t.req, o)).then((r) => r.rows[0].id);
 const resplitRefused = (t, o = {}, who = t.contractor) => refusal(() => asApp(who, RESPLIT, resplitArgs(t.req, o)));
 
+/** The steps the PARTIES read: a VOID row (a details step a change and a change back left empty) is no step to them, so every assertion below about what an offer's
+ *  path shows reads without it. The owner's connection sees every row, so the filter is the reader's own, as core's `changesOf` is. */
 const changesOf = async (q) => (await db.query(
   `SELECT ordinal, kind, changed, price::float AS price, starts_on::text AS starts, ends_on::text AS ends, message, warranty, before, at
-     FROM offer_changes WHERE application_id = $1 ORDER BY ordinal`, [q])).rows;
+     FROM offer_changes WHERE application_id = $1 AND NOT void ORDER BY ordinal`, [q])).rows;
+/** Every row, void ones too, with `void`: what a moderator reads. */
+const allChangesOf = async (q) => (await db.query(
+  `SELECT ordinal, kind, changed, message, warranty, before, void FROM offer_changes WHERE application_id = $1 ORDER BY ordinal`, [q])).rows;
+/** The moderators' record of every message written through «تحديث التفاصيل». */
+const saidOf = async (q) => (await db.query('SELECT ordinal, message FROM offer_message_log WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
 const offerOf = async (q) => (await db.query(
   `SELECT price::float AS price, filed_price::float AS filed, price_mode AS mode, starts_on::text AS starts, ends_on::text AS ends,
           duration_days AS days, negotiation::text AS negotiation, message, warranty, status::text AS status FROM applications WHERE id = $1`, [q])).rows[0];
@@ -653,50 +666,66 @@ describe('0513 DT-MERGE fifteen minutes, the latest step, a change and a change 
     assert.deepEqual((await changesOf(u.q)).map((c) => [c.ordinal, c.kind]), [[1, 'priced'], [2, 'details']]);
   });
 
-  test('DT-MERGE-AFTER-VISIT (9.4): a booked visit that sorts after the row means a new row, not a merge that would leap over it; no visit, a visit of none: a merge', async () => {
+  test('DT-MERGE-AFTER-VISIT (9.4, the review\'s LOW-6): a visit whose moment falls BETWEEN the row\'s and now blocks a merge (the merge would leap over it); a visit still to come, a visit before the row, a visit of none: a merge', async () => {
+    const visit = (q, who, status, when) => inEtl(
+      `UPDATE applications SET visit_status = '${status}', visit_at = now() ${when}, visit_proposed_by = $2 WHERE id = $1`, [q, who]);
+    // BETWEEN: the row is ten minutes old and the visit five minutes ago, so the path reads row, visit, now: a merge would move the row to now, over the visit.
     const t = await talk(150000);
     await setDetails(t, { message: A_MESSAGE(1) });
-    // A visit proposed AFTER the row, for a moment still to come: it sorts after the row on the path (by its own moment).
-    await inEtl("UPDATE applications SET visit_status = 'proposed', visit_at = now() + interval '1 day', visit_proposed_by = $2 WHERE id = $1", [t.q, t.customer]);
+    await db.query("UPDATE offer_changes SET at = now() - interval '10 minutes' WHERE application_id = $1", [t.q]);
+    await visit(t.q, t.customer, 'confirmed', "- interval '5 minutes'");
     await setDetails(t, { warranty: 'ضمان سنة' });
-    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.changed]), [[1, ['message']], [2, ['warranty']]], 'the visit sorts after the row');
-    // A visit that sorts BEFORE the row (in the past, before the row\'s moment) does not stop a merge.
+    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.changed]), [[1, ['message']], [2, ['warranty']]], 'a visit between the row and now: a new row');
+    // STILL TO COME: a visit proposed for tomorrow sorts after now, and a merge leaps over nothing. (The first rule blocked it: a row that could have been merged was a new row.)
+    const s = await talk(150000);
+    await setDetails(s, { message: A_MESSAGE(1) });
+    await visit(s.q, s.customer, 'proposed', "+ interval '1 day'");
+    await setDetails(s, { warranty: 'ضمان سنة' });
+    assert.deepEqual((await changesOf(s.q)).map((c) => [c.ordinal, c.changed]), [[1, ['message', 'warranty']]], 'a visit still to come sorts after now: a merge');
+    // BEFORE THE ROW: a visit that sorts before the row\'s moment does not stop a merge either.
     const u = await talk(150000);
-    await inEtl("UPDATE applications SET visit_status = 'confirmed', visit_at = now() - interval '2 days', visit_proposed_by = $2 WHERE id = $1", [u.q, u.customer]);
+    await visit(u.q, u.customer, 'confirmed', "- interval '2 days'");
     await setDetails(u, { message: A_MESSAGE(1) });
     await setDetails(u, { warranty: 'ضمان سنة' });
     assert.equal((await changesOf(u.q)).length, 1, 'a visit before the row leaves the merge alone');
-    // A visit that came to nothing (status none) is not a step.
+    // A visit that came to nothing (status none) is not a step, whatever its moment.
     const w = await talk(150000);
     await setDetails(w, { message: A_MESSAGE(1) });
+    await db.query("UPDATE offer_changes SET at = now() - interval '10 minutes' WHERE application_id = $1", [w.q]);
+    await inEtl("UPDATE applications SET visit_status = 'none', visit_at = now() - interval '5 minutes' WHERE id = $1", [w.q]);
     await setDetails(w, { warranty: 'ضمان سنة' });
     assert.equal((await changesOf(w.q)).length, 1);
   });
 
-  test('DT-REVERT (5.5): a change and a change back inside the window cancel: the field is dropped, an empty row is deleted, the notices already sent stand', async () => {
+  test('DT-REVERT (5.5; the review\'s HIGH-1): a change and a change back inside the window cancel for the PARTIES — the field is dropped, an emptied row is made VOID and hidden, the notices already sent stand — and the row is KEPT, with what it said, for a moderator', async () => {
     const t = await talk(150000);
     const original = (await offerOf(t.q)).message;
     await setDetails(t, { message: A_MESSAGE(1) });
     assert.equal((await changesOf(t.q)).length, 1);
     await setDetails(t, { message: original });                       // back to what it was before the row's first save
-    assert.equal((await changesOf(t.q)).length, 0, 'an emptied row is deleted');
+    assert.equal((await changesOf(t.q)).length, 0, 'the parties read no step: the emptied row is hidden');
+    assert.deepEqual((await allChangesOf(t.q)).map((c) => [c.ordinal, c.void, c.changed, c.message, c.before]), [[1, true, ['message'], A_MESSAGE(1), { message: original }]],
+      'the row is kept, void, holding what it last said and what the message was before it');
     assert.equal((await offerOf(t.q)).message, original);
     assert.equal((await inbox(t.customer)).length, 2, 'both saves told the customer: the notice already sent stands, and the second says what it changed');
-    // The next change is a fresh row 1 (the deleted row was the latest: no gap).
+    // The next change is a NEW row, past the void one (a void row is no step to merge into, and its ordinal is spent).
     await setDetails(t, { warranty: 'ضمان سنة' });
-    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.changed]), [[1, ['warranty']]]);
-    // Two fields, one reverted: the row keeps the other, with its own `before`.
+    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.changed]), [[2, ['warranty']]]);
+    assert.deepEqual((await allChangesOf(t.q)).map((c) => [c.ordinal, c.void]), [[1, true], [2, false]]);
+    // Two fields, one reverted: the row keeps the other, with its own `before`, and is not void.
     const u = await talk(150000);
     await setDetails(u, { message: A_MESSAGE(1), warranty: 'ضمان سنة' });
     await setDetails(u, { message: 'عرض بسعر مناسب وتنفيذ متقن' });
     const ch = await changesOf(u.q);
     assert.deepEqual([ch.length, ch[0].changed, ch[0].message, ch[0].warranty, ch[0].before], [1, ['warranty'], null, 'ضمان سنة', { warranty: '' }]);
+    assert.deepEqual((await allChangesOf(u.q)).map((c) => c.void), [false]);
     // Names that go and come back cancel the same way; a changed name that stays is kept.
     const v = await talk(150000);
     await putStages(v.q, [{ k: 'a', title: 'الأساسات', amount: 150000, d: 15, note: '', ends: null }]);
     await setDetails(v, { titles: [{ stageKey: 'a', title: 'أعمال الأساسات' }] });
     await setDetails(v, { titles: [{ stageKey: 'a', title: 'الأساسات' }] });
     assert.equal((await changesOf(v.q)).length, 0);
+    assert.deepEqual((await allChangesOf(v.q)).map((c) => [c.void, c.changed]), [[true, ['stage_titles']]], 'void, and kept');
     // A warranty set and cleared again, and a part's name changed and changed back: the same.
     const x = await talk(150000);
     await putLines(x.q, [{ label: 'مواد', amount: 150000 }]);
@@ -707,13 +736,297 @@ describe('0513 DT-MERGE fifteen minutes, the latest step, a change and a change 
     assert.deepEqual((await changesOf(x.q)).map((c) => c.changed), [['line_labels']]);
     await setDetails(x, { labels: [{ ordinal: 1, label: 'مواد' }] });
     assert.equal((await changesOf(x.q)).length, 0, 'a part\'s name changed and changed back');
-    // A change back OUTSIDE the window is a change like any other: a second row.
+    assert.deepEqual((await allChangesOf(x.q)).map((c) => c.void), [true, true]);
+    // A change back OUTSIDE the window is a change like any other: a second row, and neither is void.
     const w = await talk(150000);
     const first = (await offerOf(w.q)).message;
     await setDetails(w, { message: A_MESSAGE(1) });
     await age(w.q);
     await setDetails(w, { message: first });
     assert.deepEqual((await changesOf(w.q)).map((c) => [c.ordinal, c.changed, c.message]), [[1, ['message'], A_MESSAGE(1)], [2, ['message'], first]]);
+    assert.deepEqual((await allChangesOf(w.q)).map((c) => c.void), [false, false]);
+  });
+});
+
+/** An elevated moderator, signed in on a session of its own (the fixture OC-RLS builds). */
+const mkModerator = async () => {
+  const mod = await mk('مشرف', false);
+  session[mod] = (await db.query(`INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
+    VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`, [mod])).rows[0].id;
+  await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [mod]);
+  await db.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')", [mod, session[mod]]);
+  return mod;
+};
+
+describe('0513 OL the moderators\' record of what an offer said (the review\'s HIGH-1)', () => {
+  const B = 'نص مسيء للعميل كان ظاهرا عشر دقائق ثم أعيد', C = 'رسالة ثالثة مهذبة ومختلفة تماما عن الأولى';
+
+  test('OL: A→B→A and A→B→C are read back by a moderator (the record and the void row) and refused to every party under row security: customer, contractor, a rival, a stranger, a deleted party', async () => {
+    const t = await talk(150000);
+    const A = (await offerOf(t.q)).message;
+    await setDetails(t, { message: B });
+    await setDetails(t, { message: A });                                          // A -> B -> A, inside the window
+    const u = await talk(150000);
+    await setDetails(u, { message: B });
+    await setDetails(u, { message: C });                                          // A -> B -> C
+    // What the PARTIES' path shows: nothing for A→B→A, and only C (with A before it) for A→B→C. B is in neither.
+    assert.deepEqual(await changesOf(t.q), []);
+    assert.deepEqual((await changesOf(u.q)).map((c) => [c.changed, c.message, c.before]), [[['message'], C, { message: A }]]);
+    // What a MODERATOR reads: every message that was written, in order, and the void row with what it said.
+    assert.deepEqual((await saidOf(t.q)).map((x) => [x.ordinal, x.message]), [[1, B], [2, A]], 'A→B→A');
+    assert.deepEqual((await saidOf(u.q)).map((x) => [x.ordinal, x.message]), [[1, B], [2, C]], 'A→B→C: B was never on the path the parties read');
+    assert.deepEqual((await allChangesOf(t.q)).map((c) => [c.void, c.message, c.before]), [[true, B, { message: A }]]);
+    // A save that changes no message writes no record.
+    await setDetails(t, { warranty: 'ضمان سنة' });
+    assert.equal((await saidOf(t.q)).length, 2);
+
+    // THE MATRIX, direct SELECT as each role: the record and the void rows, whatever they ask and however they filter.
+    const rival = await mk('مقاول منافس'), stranger = await mk('شخص غريب', false), mod = await mkModerator();
+    await inEtl("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض منافس', 120000)", [t.req, rival]);
+    const v = await talk(150000);
+    const vA = (await offerOf(v.q)).message;
+    await setDetails(v, { message: B }); await setDetails(v, { message: vA });
+    await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = ANY($1::uuid[])', [[v.customer, v.contractor]]);
+    const count = async (who, sql, p) => Number((await asApp(who, sql, p)).rows[0].n);
+    const log = (who, q) => count(who, 'SELECT count(*) AS n FROM offer_message_log WHERE application_id = $1', [q]);
+    const everyLog = (who) => count(who, 'SELECT count(*) AS n FROM offer_message_log', []);
+    const voids = (who, q) => count(who, 'SELECT count(*) AS n FROM offer_changes WHERE application_id = $1 AND void', [q]);
+    const rows = (who, q) => count(who, 'SELECT count(*) AS n FROM offer_changes WHERE application_id = $1', [q]);
+    for (const [who, what] of [[t.customer, 'the offer\'s customer'], [t.contractor, 'the offer\'s own contractor'], [rival, 'a rival on the same project'], [stranger, 'a stranger'],
+                               [v.customer, 'a deleted customer'], [v.contractor, 'a deleted contractor']]) {
+      const q = who === v.customer || who === v.contractor ? v.q : t.q;
+      assert.equal(await log(who, q), 0, `${what}: the record, by offer`);
+      assert.equal(await everyLog(who), 0, `${what}: the record, the whole table`);
+      assert.equal(await voids(who, q), 0, `${what}: a void row, asked for by name`);
+    }
+    // The parties' own path: t has one visible step (the warranty), the void one is not among the rows they read.
+    assert.deepEqual([await rows(t.customer, t.q), await rows(t.contractor, t.q), await rows(rival, t.q)], [1, 1, 0], 'the void row is no row to a party');
+    assert.equal(await rows(t.customer, u.q) + await rows(rival, u.q), 0, 'and another offer\'s rows are not theirs');
+    // A moderator reads all of it.
+    assert.deepEqual([await log(mod, t.q), await log(mod, u.q), await voids(mod, t.q), await rows(mod, t.q)], [2, 2, 1, 2]);
+    // No party touches the record or the void flag: the app role holds SELECT only.
+    for (const sql of ["INSERT INTO offer_message_log (application_id, ordinal, message, at) VALUES ($1, 9, 'x', now())", 'UPDATE offer_message_log SET message = $2 WHERE application_id = $1',
+      'DELETE FROM offer_message_log WHERE application_id = $1', 'UPDATE offer_changes SET void = false WHERE application_id = $1'])
+      for (const who of [t.contractor, t.customer, rival, mod])
+        assert.equal((await refusal(() => asApp(who, sql, sql.includes('$2') ? [t.q, 'x'] : [t.q])))?.code, '42501', `${sql} as ${who}`);
+    // The notices say a message was changed, never what it said.
+    assert.equal((await inbox(t.customer)).filter((x) => x.body.includes(B)).length, 0, 'the customer\'s inbox does not carry the withdrawn text');
+    assert.equal(JSON.stringify(await offerOf(t.q)).includes(B), false, 'nor does the offer');
+  });
+
+  test('OL-REACH: nothing but the details door reads or writes the record, no view carries it, and the three doors are the only functions that name offer_changes', async () => {
+    const procs = async (name) => (await db.query('SELECT proname FROM pg_proc WHERE pronamespace = $1::regnamespace AND prosrc ILIKE $2 ORDER BY 1', ['public', `%${name}%`])).rows.map((r) => r.proname);
+    const views = async (name) => (await db.query('SELECT viewname FROM pg_views WHERE schemaname = $1 AND definition ILIKE $2 ORDER BY 1', ['public', `%${name}%`])).rows.map((r) => r.viewname);
+    assert.deepEqual(await procs('offer_message_log'), ['quote_details_set'], 'the record is written by one door and read by no function');
+    assert.deepEqual(await views('offer_message_log'), [], 'no view carries the record');
+    assert.deepEqual(await views('offer_changes'), [], 'no view carries the log of steps, so none can show a void row');
+    assert.deepEqual(await procs('offer_changes'), ['quote_amounts_resplit', 'quote_details_set', 'quote_price_set'], 'only the three doors name the table');
+    // The record is a table of its own with one SELECT policy, a moderator\'s, a key, and nothing else indexed.
+    assert.deepEqual((await db.query("SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'offer_message_log'")).rows.map((r) => r.indexname), ['offer_message_log_pkey']);
+    const c = (await db.query("SELECT relrowsecurity AS rls FROM pg_class WHERE oid = 'offer_message_log'::regclass")).rows[0];
+    assert.equal(c.rls, true);
+    assert.deepEqual((await db.query("SELECT polname, polcmd FROM pg_policy WHERE polrelid = 'offer_message_log'::regclass")).rows.map((p) => [p.polname, p.polcmd]), [['offer_message_log_moderator', 'r']]);
+    for (const role of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro', 'public']) {
+      for (const priv of ['INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER'])
+        assert.equal((await db.query('SELECT has_table_privilege($1, $2, $3) AS p', [role, 'offer_message_log', priv])).rows[0].p, false, `${role} ${priv}`);
+      assert.equal((await db.query('SELECT has_table_privilege($1, $2, $3) AS p', [role, 'offer_message_log', 'SELECT'])).rows[0].p, role === 'mokawlon_app', `${role} SELECT`);
+    }
+    // The shape: a key per (offer, ordinal), 1..60, a message of 1..500 code points, the cascade, and the void flag only on a details row.
+    const t = await talk(0);
+    const ins = (ordinal, message) => refusal(() => db.query('INSERT INTO offer_message_log (application_id, ordinal, message, at) VALUES ($1, $2, $3, now())', [t.q, ordinal, message]));
+    assert.equal(await ins(1, 'رسالة'), null);
+    assert.deepEqual(await ins(1, 'مكررة'), named('23505', 'offer_message_log_pkey'));
+    assert.deepEqual(await ins(0, 'رسالة'), named('23514', 'offer_message_log_ordinal_check'));
+    assert.deepEqual(await ins(61, 'رسالة'), named('23514', 'offer_message_log_ordinal_check'));
+    assert.deepEqual(await ins(2, ''), named('23514', 'offer_message_log_message_check'));
+    assert.deepEqual(await ins(2, 'ب'.repeat(501)), named('23514', 'offer_message_log_message_check'));
+    assert.equal(await ins(2, '😀'.repeat(500)), null, '500 code points: the unit is the code point');
+    assert.deepEqual(await refusal(() => db.query(
+      "INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price, void) VALUES ($1, 1, 'resplit', ARRAY['stages'], now(), 1, true)", [t.q])),
+      named('23514', 'offer_changes_void_details'), 'only a details row can be void');
+    await inEtl('DELETE FROM applications WHERE id = $1', [t.q]);
+    assert.equal((await saidOf(t.q)).length, 0, 'the record goes with its offer');
+  });
+
+  test('OL-BOUND: sixty messages an offer, the sixty-first message change is details_full (charged nothing, told to nobody); a save that changes no message still goes; void rows count toward the twenty', async () => {
+    const t = await talk(150000);
+    await inEtl(`INSERT INTO offer_message_log (application_id, ordinal, message, at)
+                 SELECT $1, g, 'رسالة رقم ' || g, now() FROM generate_series(1, 60) g`, [t.q]);
+    const before_ = await told(t);
+    assert.deepEqual(await detailsRefused(t, { message: A_MESSAGE(1) }), FULL, 'the sixty-first message');
+    assert.equal((await saidOf(t.q)).length, 60, 'nothing was written over');
+    assert.deepEqual(await told(t), before_);
+    assert.equal(Number((await db.query("SELECT count(*) FROM rate_limits WHERE scope = 'offer_details' AND key = $1", [t.q])).rows[0].count), 0, 'a refused save charged the meter');
+    await setDetails(t, { warranty: 'ضمان سنة' });                                 // not a message: no record, and it goes
+    assert.deepEqual((await changesOf(t.q)).map((c) => c.changed), [['warranty']]);
+    assert.equal((await saidOf(t.q)).length, 60);
+
+    // VOID ROWS COUNT TOWARD THE TWENTY: twenty changes and changes back leave nothing for the parties and fill the cap.
+    const u = await talk(150000);
+    const A = (await offerOf(u.q)).message;
+    for (let i = 1; i <= 20; i++) { await age(u.q); await setDetails(u, { message: A_MESSAGE(i) }); await setDetails(u, { message: A }); }
+    assert.equal((await changesOf(u.q)).length, 0, 'twenty cycles, nothing for the parties');
+    assert.deepEqual([(await allChangesOf(u.q)).length, (await allChangesOf(u.q)).every((c) => c.void), (await saidOf(u.q)).length], [20, true, 40]);
+    await age(u.q);
+    const beforeU = await told(u);
+    assert.deepEqual(await detailsRefused(u, { message: A_MESSAGE(99) }), FULL, 'the twenty-first row, though the parties read none: a hidden row is a row');
+    assert.deepEqual(await told(u), beforeU);
+  });
+
+  test('OL-METER: the meter counts EVERY save, a change back included — four an hour, the fifth is details_limit', async () => {
+    const t = await talk(150000);
+    const A = (await offerOf(t.q)).message;
+    for (let i = 1; i <= 2; i++) { await setDetails(t, { message: A_MESSAGE(i) }); await setDetails(t, { message: A }); }      // four saves, nothing left on the path
+    assert.equal((await changesOf(t.q)).length, 0);
+    assert.deepEqual(await detailsRefused(t, { message: A_MESSAGE(3) }), LIMIT, 'the fifth save in the hour');
+    assert.equal((await saidOf(t.q)).length, 4, 'the refused save wrote no record');
+  });
+});
+
+describe('0513 PS-STANDING where the price stands the money split stands (the review\'s HIGH-2)', () => {
+  const OWN = (m, e) => [stage('a', 'الأساسات', 120000, m), stage('b', 'التشطيب', 80000, e)];
+  async function standing() {
+    const t = await talk(200000);
+    await putStages(t.q, [{ k: 'a', title: 'الأساسات', amount: 120000, d: 20, note: 'حفر وصب', ends: null }, { k: 'b', title: 'التشطيب', amount: 80000, d: 30, note: 'دهان', ends: null }]);
+    return t;
+  }
+  const kept = async (t) => JSON.stringify([await stagesOf(t.q), await offerOf(t.q), await changesOf(t.q), await told(t)]);
+
+  test('PS-STANDING: «حدد السعر» on an offer that has its price never changes the money split — a different key set, a different amount (per key), a name or a note: refused by name, nothing written, nobody told', async () => {
+    const d = await day(5), m = await day(15), e = await day(30);
+    const t = await standing();
+    const before_ = await kept(t);
+    const refused = async (what, stages, code) => {
+      assert.deepEqual(await priceRefused(t.contractor, t, { start: d, end: e, stages }), code, what);
+      assert.equal(await kept(t), before_, `${what}: something was written or told`);
+    };
+    await refused('an empty list would delete them', [], STAGES_CHANGED);
+    await refused('a key short', [stage('a', 'الأساسات', 120000, m)], STAGES_CHANGED);
+    await refused('a key that is not the offer\'s', [...OWN(m, e), stage('z', 'آخر', 1, e)], STAGES_CHANGED);
+    await refused('a different key set of the same size', [stage('a', 'الأساسات', 120000, m), stage('z', 'التشطيب', 80000, e)], STAGES_CHANGED);
+    await refused('the amounts re-split, the same keys', [stage('a', 'الأساسات', 199000, m), stage('b', 'التشطيب', 1000, e)], STAGES_CHANGED);
+    await refused('the amounts SWAPPED between the keys (the same multiset: a check on the sorted amounts passes it)', [stage('a', 'الأساسات', 80000, m), stage('b', 'التشطيب', 120000, e)], STAGES_CHANGED);
+    await refused('a renamed milestone is «تحديث التفاصيل»\'s', [stage('a', 'دفعة مقدمة', 120000, m), stage('b', 'التشطيب', 80000, e)], STAGES_CHANGED);
+    await refused('a changed note', [{ ...stage('a', 'الأساسات', 120000, m), note: 'غير ذلك' }, stage('b', 'التشطيب', 80000, e)], STAGES_CHANGED);
+    // An agreed offer keeps its split just the same (the amounts are the talk's and the re-split's).
+    const g = await standing();
+    await inEtl(`INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note)
+                 VALUES ($1, 1, $2, 'customer', 'counter', 200000, 0, 'ميزانيتي'), ($1, 2, $3, 'contractor', 'accepted', 200000, 0, '')`, [g.q, g.customer, g.contractor]);
+    await inEtl("UPDATE applications SET negotiation = 'agreed' WHERE id = $1", [g.q]);
+    const gBefore = await kept(g);
+    assert.deepEqual(await priceRefused(g.contractor, g, { start: d, end: e, stages: [stage('a', 'دفعة مقدمة', 199000, m), stage('z', 'آخر دفعة', 1000, e)] }), STAGES_CHANGED);
+    assert.deepEqual(await priceRefused(g.contractor, g, { start: d, end: e, stages: [stage('a', 'الأساسات', 199000, m), stage('b', 'التشطيب', 1000, e)] }), STAGES_CHANGED);
+    assert.equal(await kept(g), gBefore);
+    assert.equal((await offerOf(g.q)).negotiation, 'agreed');
+    // A counter WAITING holds the amounts: a different amount is round_open, a different key set is still stages_changed.
+    const w = await standing();
+    await inEtl(`INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note)
+                 VALUES ($1, 1, $2, 'customer', 'counter', 190000, 0, 'ميزانيتي')`, [w.q, w.customer]);
+    await inEtl("UPDATE applications SET negotiation = 'countered' WHERE id = $1", [w.q]);
+    const wBefore = await kept(w);
+    assert.deepEqual(await priceRefused(w.contractor, w, { start: d, end: e, stages: [stage('a', 'الأساسات', 80000, m), stage('b', 'التشطيب', 120000, e)] }), ROUND_OPEN, 'amounts swapped while a counter waits');
+    assert.deepEqual(await priceRefused(w.contractor, w, { start: d, end: e, stages: [stage('a', 'الأساسات', 120000, m), stage('z', 'التشطيب', 80000, e)] }), STAGES_CHANGED, 'a key set that is not the offer\'s while a counter waits');
+    assert.equal(await kept(w), wBefore);
+  });
+
+  test('PS-STANDING: the offer\'s own milestones with only their end dates new are accepted: the stored split is rewritten with the dates, `stages` is in the step, and the customer is told «مع المراحل»; without a list the step is the period alone', async () => {
+    const d = await day(5), m = await day(15), e = await day(30);
+    const t = await standing();
+    // The names are compared trimmed, both sides: a padded title is the same title (and what is stored is the offer's own, not the caller's).
+    assert.equal(await setPrice(t, { start: d, end: e, stages: [stage('a', 'الأساسات ', 120000, m), stage('b', ' التشطيب', 80000, e)] }), t.q);
+    assert.deepEqual((await stagesOf(t.q)).map((s) => [s.k, s.title, s.amount, s.note, s.ends]), [['a', 'الأساسات', 120000, 'حفر وصب', m], ['b', 'التشطيب', 80000, 'دهان', e]],
+      'the offer\'s own milestones, each with its own amount, name and note, and the date it was sent');
+    assert.deepEqual([(await offerOf(t.q)).price, (await offerOf(t.q)).filed, (await offerOf(t.q)).negotiation, await rounds(t.q)], [200000, 200000, 'none', 0], 'the price stands, no round');
+    const ch = await changesOf(t.q);
+    assert.deepEqual([ch.length, ch[0].kind, ch[0].changed, ch[0].price, ch[0].starts, ch[0].ends], [1, 'priced', ['period', 'stages'], null, d, e], 'the step says the milestones were dated too');
+    assert.deepEqual((await inbox(t.customer)).map((x) => [x.title, x.body]),
+      [['تم تحديد مدة العرض', `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}، مع المراحل`]]);
+    // No list sent (the milestones already dated, inside the period): the period alone, no `stages` and no suffix. An empty list on an offer with NO milestones is the same.
+    const u = await talk(200000);
+    await putStages(u.q, [{ k: 'a', title: 'الأساسات', amount: 120000, d: 20, note: '', ends: m }, { k: 'b', title: 'التشطيب', amount: 80000, d: 30, note: '', ends: e }]);
+    await setPrice(u, { start: d, end: e });
+    assert.deepEqual([(await changesOf(u.q))[0].changed, (await inbox(u.customer))[0].body], [['period'], `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}`]);
+    assert.deepEqual((await stagesOf(u.q)).map((s) => s.ends), [m, e], 'the milestones are as they were');
+    const v = await talk(200000);
+    await setPrice(v, { start: d, end: e, stages: [] });
+    assert.deepEqual([(await changesOf(v.q))[0].changed, (await inbox(v.customer))[0].body], [['period'], `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}`]);
+  });
+
+  test('PS-STANDING: where the price was blank the caller\'s list IS the split: an empty list written over stored milestones is `stages` in the step and in the notice', async () => {
+    const d = await day(5), e = await day(30);
+    const t = await talk(0);
+    await putStages(t.q, [{ k: 'a', title: 'الأساسات', amount: 0, d: 20, note: '', ends: null }, { k: 'b', title: 'التشطيب', amount: 0, d: 30, note: '', ends: null }]);
+    await setPrice(t, { price: 100000, start: d, end: e, stages: [] });
+    assert.deepEqual(await stagesOf(t.q), [], 'the list the caller wrote replaced the stored one');
+    assert.deepEqual((await changesOf(t.q))[0].changed, ['price', 'period', 'stages'], 'an empty list is a list written');
+    assert.equal((await inbox(t.customer))[0].body, `حدّد ${NAMES.contractor} سعر عرضه: 100,000 ريال، ومدة التنفيذ من ${label(d)} إلى ${label(e)}، مع المراحل`);
+    // No list sent at all: no `stages`. An empty list sent where nothing was stored is a list written all the same: `stages` is named.
+    const u = await talk(0);
+    await setPrice(u, { price: 100000, start: d, end: e });
+    assert.deepEqual((await changesOf(u.q))[0].changed, ['price', 'period']);
+    const w = await talk(0);
+    await setPrice(w, { price: 100000, start: d, end: e, stages: [] });
+    assert.deepEqual([(await changesOf(w.q))[0].changed, (await inbox(w.customer))[0].body.endsWith('، مع المراحل')], [['price', 'period', 'stages'], true]);
+  });
+});
+
+describe('0513 PS-ONCE the price is set once by its row, and the log\'s ordinal can never be the answer (the review\'s MEDIUM-3)', () => {
+  test('PS-ONCE: after the offer is re-filed at no price again, «حدد السعر» is already_priced by the step that exists; one priced row; the re-split is still ordinal 22 with twenty details', async () => {
+    const d = await day(3), e = await day(20);
+    const t = await talk(0);
+    await putStages(t.q, [{ k: 'a', title: 'الأساسات', amount: 0, d: 5, note: '', ends: null }, { k: 'b', title: 'التشطيب', amount: 0, d: 5, note: '', ends: null }]);
+    await inEtl(`INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, warranty, before)
+                 SELECT $1, g, 'details', ARRAY['warranty'], now() - interval '2 days' + g * interval '1 minute', 'ضمان ' || g, '{"warranty": ""}'::jsonb FROM generate_series(1, 20) g`, [t.q]);
+    await setPrice(t, { price: 60000, start: d, end: e, stages: [stage('a', 'الأساسات', 30000, await day(10)), stage('b', 'التشطيب', 30000, e)] });
+    // The live re-file writes the offer's columns as the contractor (applications_own): price 0 is «السعر بعد المعاينة» again, and the door sees a blank price.
+    await asApp(t.contractor, 'UPDATE applications SET price = 0 WHERE id = $1', [t.q]);
+    assert.deepEqual(await priceRefused(t.contractor, t, { price: 60000 }), PRICED, 'a priced step exists: once, whatever the columns read');
+    assert.deepEqual((await changesOf(t.q)).filter((c) => c.kind === 'priced').length, 1);
+    await inEtl(`INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note)
+                 VALUES ($1, 1, $2, 'customer', 'counter', 55000, 0, 'ميزانيتي'), ($1, 2, $3, 'contractor', 'accepted', 55000, 0, '')`, [t.q, t.customer, t.contractor]);
+    await inEtl("UPDATE applications SET price = 55000, negotiation = 'agreed' WHERE id = $1", [t.q]);
+    await resplit(t, { stages: [{ stageKey: 'a', amount: 25000 }, { stageKey: 'b', amount: 30000 }] });
+    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.kind]).slice(-2), [[21, 'priced'], [22, 'resplit']], '20 + 1 + 1 = 22: the ordinal CHECK is out of reach through the doors');
+  });
+
+  test('PS-ONCE: a row loaded outside the doors at ordinal 22 makes the details door\'s next ordinal 23 — the table\'s own CHECK answers, by name (core maps it to details_full)', async () => {
+    const t = await talk(150000);
+    await inEtl("INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price) VALUES ($1, 22, 'resplit', ARRAY['stages'], now() - interval '1 day', 150000)", [t.q]);
+    assert.deepEqual(await detailsRefused(t, { message: A_MESSAGE(1) }), named('23514', 'offer_changes_ordinal_check'));
+    assert.deepEqual(await told(t), [0, 0]);
+    assert.equal((await changesOf(t.q)).length, 1, 'nothing was written');
+  });
+});
+
+describe('0513 DT-TRIM the stored values are compared trimmed, as the sent ones are (the review\'s LOW-7)', () => {
+  test('DT-TRIM: a stored warranty, milestone name or part name with a trailing space and the same words sent again is nothing_changed — no step, no notice, no charge; a real change beside them is named alone', async () => {
+    const t = await talk(100000);
+    await inEtl("UPDATE applications SET warranty = 'ضمان سنة ' WHERE id = $1", [t.q]);
+    await putStages(t.q, [{ k: 'a', title: 'الأساسات ', amount: 100000, d: 10, note: '', ends: null }]);
+    await putLines(t.q, [{ label: 'مواد ', amount: 100000 }]);
+    assert.deepEqual(await detailsRefused(t, { warranty: 'ضمان سنة' }), NOTHING, 'the warranty');
+    assert.deepEqual(await detailsRefused(t, { titles: [{ stageKey: 'a', title: 'الأساسات' }] }), NOTHING, 'the milestone\'s name');
+    assert.deepEqual(await detailsRefused(t, { labels: [{ ordinal: 1, label: 'مواد' }] }), NOTHING, 'the part\'s name');
+    assert.deepEqual(await told(t), [0, 0]);
+    assert.equal((await changesOf(t.q)).length, 0);
+    assert.equal(Number((await db.query("SELECT count(*) FROM rate_limits WHERE scope = 'offer_details' AND key = $1", [t.q])).rows[0].count), 0, 'the refused saves charged the meter');
+    // Beside a real change they are not named.
+    await setDetails(t, { message: A_MESSAGE(1), warranty: 'ضمان سنة', titles: [{ stageKey: 'a', title: 'الأساسات' }], labels: [{ ordinal: 1, label: 'مواد' }] });
+    assert.deepEqual((await changesOf(t.q)).map((c) => c.changed), [['message']]);
+    assert.equal((await inbox(t.customer))[0].body, `عدّل ${NAMES.contractor} رسالة عرضه`);
+    // The message too: a legacy message stored with a space, changed, and sent back trimmed, is back (the step is void, not a second row).
+    const m = await talk(100000, { message: 'عرض بسعر مناسب وتنفيذ متقن ' });
+    await setDetails(m, { message: A_MESSAGE(1) });
+    await setDetails(m, { message: 'عرض بسعر مناسب وتنفيذ متقن' });
+    assert.deepEqual([(await changesOf(m.q)).length, (await allChangesOf(m.q)).map((c) => c.void)], [0, [true]]);
+    // A change back compares trimmed too: the warranty stored with a space, changed, and sent back without it, is back.
+    const u = await talk(100000);
+    await inEtl("UPDATE applications SET warranty = 'ضمان سنة ' WHERE id = $1", [u.q]);
+    await setDetails(u, { warranty: 'ضمان سنتين' });
+    assert.deepEqual((await changesOf(u.q)).map((c) => [c.changed, c.before]), [[['warranty'], { warranty: 'ضمان سنة' }]]);
+    await setDetails(u, { warranty: 'ضمان سنة' });
+    assert.equal((await changesOf(u.q)).length, 0, 'back at the value it had, spaces aside: the step cancels');
+    assert.deepEqual((await allChangesOf(u.q)).map((c) => c.void), [true]);
   });
 });
 

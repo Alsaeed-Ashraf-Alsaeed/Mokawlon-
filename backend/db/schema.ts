@@ -1527,12 +1527,23 @@ export interface OfferChanges {
   ordinal: number;
   price: Numeric | null;
   startsOn: Timestamp | null;
+  /**
+   * 0513 (the review's HIGH-1): a details row whose every field a change back cancelled. It keeps what it said at its last save (the message the customer read, and `before`) for a moderator, is hidden from the parties by the policy and by changesOf, is never merged into, and counts toward the cap of twenty details rows and toward the ordinals.
+   */
+  void: Generated<boolean>;
   warranty: string | null;
 }
 
 export interface OfferGroups {
   key: string;
   label: string;
+  ordinal: number;
+}
+
+export interface OfferMessageLog {
+  applicationId: string;
+  at: Timestamp;
+  message: string;
   ordinal: number;
 }
 
@@ -2581,6 +2592,7 @@ export interface DB {
   notifications: Notifications;
   offerChanges: OfferChanges;
   offerGroups: OfferGroups;
+  offerMessageLog: OfferMessageLog;
   otpRequests: OtpRequests;
   outbox: Outbox;
   placeAliases: PlaceAliases;
