@@ -1,0 +1,155 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// WHAT AN OFFER DOOR DOES WHEN IT IS REFUSED, AND WHEN IT NEVER ANSWERS (offrw B2; the plan §13.1 items 6, 7 and 8, DECISIONS
+// A.8 and A.9; cases RR7, RR8, RR9, FL3, FL13, L15). One piece for every door that writes an offer: the first send, the three
+// rounds, «حدد السعر», «تحديث التفاصيل», the re-split, the withdrawal, the customer's hire and refusal, the visit. A sheet or a page
+// calls [runOfferDoor] and maps its answer; nothing is decided twice.
+//
+//   409 (or 404)  the offer is not what the page showed: the SENTENCE is said (the wire's words, never a constraint name), the sheet
+//                 closes, and the page reads ONCE (the opener's own read after its sheet: no second read here). [refusedReadAgain]
+//   429           a meter said «not so often»: the sentence, the sheet stays, NO read, and the send waits [kMeterWait] before it can
+//                 be pressed again; there is no automatic retry. [refusedStay] with [OfferDoorResult.wait]
+//   no answer     a timeout, a dropped connection or the server's own fault: the write may have landed, so the page READS BEFORE IT
+//                 SPEAKS. If the fresh offer shows what was sent ([sentEvidence]) the door says «تم الإرسال» and closes [sent,
+//                 recovered]; otherwise the failed sentence, the sheet stays [silentNotSent].
+//   any other     (400, 403, 422 …) today's behaviour: the sentence, the sheet stays. [refusedStay]
+//
+// F3's sheets («حدد السعر», «تحديث التفاصيل», the re-split) call the same function with their own door and their own evidence.
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+
+import '../../../data/api/quote_failure.dart';
+import '../../../data/models/service_application_model.dart';
+
+/// What a door says when a send turns out to have landed although no answer came: a plain UI string, not an API message.
+const String kSentLine = 'تم الإرسال';
+
+/// The line under a send that would be the very one just refused, against the very same offer (APP-RE-STUCK).
+const String kStuckLine = 'تعذر حفظ هذا التعديل';
+
+/// How long a send waits after a 429 before it can be pressed again. The meters are hourly (four an hour), so ten seconds does not
+/// pretend to outwait one: it is a pause against double taps, never a retry. Said in the notes; changing it is one number.
+const Duration kMeterWait = Duration(seconds: 10);
+
+/// What a door says when it failed and nothing named why (no sentence from the wire).
+const String kOfferSendFailedLine = 'تعذر إرسال ردك، حاول مرة أخرى';
+
+enum OfferDoorOutcome {
+  /// The write landed (the door's own answer, or the fresh read after no answer showed it).
+  sent,
+
+  /// A 409 or a 404: say the sentence, close the sheet, read once.
+  refusedReadAgain,
+
+  /// Any refusal that leaves the state alone (a 429, a 422, a 403 …): the sentence, the sheet stays.
+  refusedStay,
+
+  /// No answer, and the read after it shows nothing was written: the failed sentence, the sheet stays.
+  silentNotSent,
+}
+
+class OfferDoorResult {
+  const OfferDoorResult(this.outcome, {this.sentence, this.failure, this.recovered = false, this.readDone = false});
+
+  final OfferDoorOutcome outcome;
+
+  /// What the person is told: null when [outcome] is [OfferDoorOutcome.sent].
+  final String? sentence;
+
+  /// The refusal as the wire gave it (null for a door that threw nothing the cubit could name).
+  final QuoteFailure? failure;
+
+  /// `sent` learned by READING after no answer: the page then says [kSentLine].
+  final bool recovered;
+
+  /// The helper read the offer itself (the no-answer path): the opener need not read again at once.
+  final bool readDone;
+
+  /// A 429: the send waits [kMeterWait].
+  bool get wait => failure?.isMeter ?? false;
+
+  /// The sheet closes: it sent, or the offer moved under it.
+  bool get closes => outcome == OfferDoorOutcome.sent || outcome == OfferDoorOutcome.refusedReadAgain;
+}
+
+/// Runs one write of an offer and says what came of it.
+///
+/// [door] files the write and answers whether it landed; a refusal is read from [failure] (the cubit's `lastQuoteFailureDetail`,
+/// cleared when a write starts, null for an error nobody named). [readFresh] is the page's own read of the offer (the one read
+/// the page has: it updates the page too) and answers the offer as the server now holds it, or null when it is gone or could not
+/// be read; it is called ONLY when no answer came. [sentEvidence] judges, on that fresh offer, whether the write is in it. A read
+/// that fails is no evidence.
+Future<OfferDoorResult> runOfferDoor({
+  required Future<bool> Function() door,
+  required QuoteFailure? Function() failure,
+  required Future<ServiceApplication?> Function() readFresh,
+  required bool Function(ServiceApplication fresh) sentEvidence,
+  String otherwise = kOfferSendFailedLine,
+}) async {
+  final bool landed = await door();
+  if (landed) return const OfferDoorResult(OfferDoorOutcome.sent);
+  final QuoteFailure? f = failure();
+  if (f != null && f.isMeter) {
+    return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: f.sentence, failure: f);
+  }
+  if (f != null && f.readsAgain) {
+    return OfferDoorResult(OfferDoorOutcome.refusedReadAgain, sentence: f.sentence, failure: f);
+  }
+  if (f == null || f.mayHaveLanded) {
+    // No answer: read BEFORE speaking. Only what the fresh offer shows is believed.
+    ServiceApplication? fresh;
+    try {
+      fresh = await readFresh();
+    } catch (_) {
+      fresh = null;
+    }
+    if (fresh != null && sentEvidence(fresh)) {
+      return OfferDoorResult(OfferDoorOutcome.sent, failure: f, recovered: true, readDone: true);
+    }
+    return OfferDoorResult(OfferDoorOutcome.silentNotSent, sentence: f?.sentence ?? otherwise, failure: f, readDone: true);
+  }
+  return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: f.sentence, failure: f);
+}
+
+/// A sheet's State mixes this in to make its send wait after a 429 ([kMeterWait]); [metered] is part of the send's enabled test.
+/// The wait is one timer, cancelled with the sheet; there is no retry behind it.
+mixin OfferMeterWait<T extends StatefulWidget> on State<T> {
+  Timer? _meterTimer;
+  bool _metered = false;
+
+  bool get metered => _metered;
+
+  void startMeterWait() {
+    _meterTimer?.cancel();
+    setState(() => _metered = true);
+    _meterTimer = Timer(kMeterWait, () {
+      if (mounted) setState(() => _metered = false);
+    });
+  }
+
+  @override
+  void dispose() {
+    _meterTimer?.cancel();
+    super.dispose();
+  }
+}
+
+/// A round of [kind] by [by] now stands beyond the [opened] the sheet opened on (and, for a counter, at [price]): the fresh offer
+/// shows the write. For the three round doors.
+bool roundSentEvidence(
+  ServiceApplication fresh, {
+  required int opened,
+  required RoundBy by,
+  required RoundKind kind,
+  num? price,
+}) =>
+    fresh.rounds.skip(opened).any((QuoteRound r) => r.by == by && r.kind == kind && (price == null || r.price == price));
+
+/// The sentence a refused write is said in: a snack bar on the page's own messenger, which survives the sheet that closes
+/// beside it. A plain function so every door says a refusal the same way.
+void sayOfferLine(BuildContext context, String line) {
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(line, textDirection: TextDirection.rtl)));
+}

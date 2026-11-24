@@ -101,6 +101,7 @@ class ProfileActionButton extends StatelessWidget {
     required this.icon,
     required this.onTap,
     this.busy = false,
+    this.enabled = true,
     this.color,
   });
 
@@ -108,6 +109,10 @@ class ProfileActionButton extends StatelessWidget {
   final IconData icon;
   final VoidCallback onTap;
   final bool busy;
+
+  /// False while the button must wait without drawing a spinner (a send that waits after a 429, or that would be the very one just
+  /// refused): disabled and quiet, where [busy] says «a write is on its way».
+  final bool enabled;
   final Color? color;
 
   @override
@@ -122,7 +127,7 @@ class ProfileActionButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(10.r),
           ),
         ),
-        onPressed: busy ? null : onTap,
+        onPressed: busy || !enabled ? null : onTap,
         child: busy
             ? SizedBox(
                 width: 18.r,
