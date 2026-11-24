@@ -27,7 +27,7 @@ class _Negotiation implements QuoteNegotiation {
 
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
-      {List<ProposedStage>? stages}) async {
+      {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async {
     if (refusal != null) throw refusal!;
     rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}|${round.price}|${next.name}');
     stagesSent.add(stages);

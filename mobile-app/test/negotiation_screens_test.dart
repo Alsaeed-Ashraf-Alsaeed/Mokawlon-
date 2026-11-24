@@ -52,7 +52,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
-          {List<ProposedStage>? stages}) async =>
+          {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async =>
       rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}');
   @override
   Future<void> setVisit(AskedService project, ServiceApplication quote,

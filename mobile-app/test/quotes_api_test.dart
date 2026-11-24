@@ -13,11 +13,13 @@ import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/offer_edits.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/offer_change_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -435,7 +437,8 @@ void main() {
         <Object?>['01a0c1d2-0000-7000-8000-00000000ef01', true, true, 'contractor'], reason: 'D12\'s id is the address a round is filed by');
   });
 
-  test('D15, SIGNED, by the quote\'s address: a counter sends its numbers and note; an acceptance sends its KIND ALONE — a number of its own is refused (0263) — and a refusal sends no number', () async {
+  test('D15, SIGNED, by the quote\'s address: a counter sends its PRICE and note — never days (the door writes none, 0512); an acceptance '
+      'sends its KIND (and its optional note) — a number of its own is refused (0263); a refusal sends no number', () async {
     final List<Map<String, dynamic>> bodies = <Map<String, dynamic>>[];
     final _Server s = _Server(answer: (http.Request req) {
       bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
@@ -447,20 +450,22 @@ void main() {
         QuoteRound(by: RoundBy.customer, kind: kind, price: price, durationDays: days, note: note, at: 'x');
     await api.fileRound(_project(), q, round(RoundKind.counter, price: 38000, days: 25, note: 'أقل قليلًا'), NegotiationStatus.countered);
     await api.fileRound(_project(), q, round(RoundKind.accepted, price: 38000, days: 25), NegotiationStatus.agreed);
-    await api.fileRound(_project(), q, round(RoundKind.declined, note: 'لا يناسبني'), NegotiationStatus.declined);
+    await api.fileRound(_project(), q, round(RoundKind.accepted, note: 'موافق'), NegotiationStatus.agreed);
+    await api.fileRound(_project(), q, round(RoundKind.declined, price: 5, days: 9, note: 'لا يناسبني'), NegotiationStatus.declined);
     final http.Request req = s.requests.first;
     expect(<Object?>[req.method, req.url.path, req.headers['authorization']],
         <Object?>['POST', '/api/v1/requests/$_p1/applications/$q1/rounds', 'Bearer acc']);
     expect(bodies, <Map<String, dynamic>>[
-      <String, dynamic>{'kind': 'counter', 'price': 38000, 'durationDays': 25, 'note': 'أقل قليلًا'},
+      <String, dynamic>{'kind': 'counter', 'price': 38000, 'note': 'أقل قليلًا'},
       <String, dynamic>{'kind': 'accepted'},
+      <String, dynamic>{'kind': 'accepted', 'note': 'موافق'},
       <String, dynamic>{'kind': 'declined', 'note': 'لا يناسبني'},
     ]);
   });
 
-  test('D15 WITH THE MILESTONES (0489; the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): the '
-      'contractor\'s counter and acceptance carry their re-split milestones by stageKey, in D13\'s shape; a refusal never does, '
-      'and a round given none sends none', () async {
+  test('D15 WITH THE AMOUNTS (0512; the owner, 18 Nov 2026): the contractor\'s counter and acceptance carry each milestone\'s KEY and AMOUNT '
+      'and nothing else — a title, a date, a note or a day count could never be overwritten by a re-split from a stale page — and '
+      'their parts by 1-based place; a refusal never does; a round given none sends none', () async {
     final List<Map<String, dynamic>> bodies = <Map<String, dynamic>>[];
     final _Server s = _Server(answer: (http.Request req) {
       bodies.add(jsonDecode(req.body) as Map<String, dynamic>);
@@ -469,26 +474,140 @@ void main() {
     final QuotesApi api = s.api();
     final ServiceApplication q = quote(q1);
     final List<ProposedStage> split = <ProposedStage>[
-      ProposedStage(id: 'k1', title: 'الحفر', amount: 12000, durationDays: 5, note: 'حفر وصب'),
+      ProposedStage(id: 'k1', title: 'الحفر', amount: 12000, durationDays: 5, note: 'حفر وصب', endsOn: '2026-12-10'),
       ProposedStage(id: 'k2', title: 'التشطيب', amount: 26000),
     ];
     QuoteRound round(RoundKind kind, {num price = 0, String note = ''}) =>
         QuoteRound(by: RoundBy.contractor, kind: kind, price: price, note: note, at: 'x');
     await api.fileRound(_project(), q, round(RoundKind.counter, price: 38000, note: 'بعد المعاينة'), NegotiationStatus.countered,
-        stages: split);
-    await api.fileRound(_project(), q, round(RoundKind.accepted, price: 38000), NegotiationStatus.agreed, stages: split);
-    await api.fileRound(_project(), q, round(RoundKind.declined), NegotiationStatus.declined, stages: split);
+        stages: split, lineAmounts: <num>[20000, 18000], seenRounds: 3);
+    await api.fileRound(_project(), q, round(RoundKind.accepted, price: 38000), NegotiationStatus.agreed, stages: split, seenRounds: 4);
+    await api.fileRound(_project(), q, round(RoundKind.declined), NegotiationStatus.declined, stages: split, lineAmounts: <num>[1], seenRounds: 5);
     await api.fileRound(_project(), q, round(RoundKind.counter, price: 39000, note: 'أخيرًا'), NegotiationStatus.countered);
-    final List<Map<String, dynamic>> sent = <Map<String, dynamic>>[
-      <String, dynamic>{'stageKey': 'k1', 'title': 'الحفر', 'amount': 12000, 'durationDays': 5, 'note': 'حفر وصب'},
-      <String, dynamic>{'stageKey': 'k2', 'title': 'التشطيب', 'amount': 26000, 'durationDays': 0, 'note': ''},
+    final List<Map<String, dynamic>> amounts = <Map<String, dynamic>>[
+      <String, dynamic>{'stageKey': 'k1', 'amount': 12000},
+      <String, dynamic>{'stageKey': 'k2', 'amount': 26000},
     ];
     expect(bodies, <Map<String, dynamic>>[
-      <String, dynamic>{'kind': 'counter', 'price': 38000, 'note': 'بعد المعاينة', 'proposedStages': sent},
-      <String, dynamic>{'kind': 'accepted', 'proposedStages': sent},
-      <String, dynamic>{'kind': 'declined'},
+      <String, dynamic>{
+        'kind': 'counter', 'price': 38000, 'note': 'بعد المعاينة', 'stageAmounts': amounts, 'seenRounds': 3,
+        'lineAmounts': <Map<String, dynamic>>[
+          <String, dynamic>{'ordinal': 1, 'amount': 20000},
+          <String, dynamic>{'ordinal': 2, 'amount': 18000},
+        ],
+      },
+      <String, dynamic>{'kind': 'accepted', 'stageAmounts': amounts, 'seenRounds': 4},
+      <String, dynamic>{'kind': 'declined', 'seenRounds': 5},
       <String, dynamic>{'kind': 'counter', 'price': 39000, 'note': 'أخيرًا'},
     ]);
+    for (final Map<String, dynamic> b in bodies) {
+      expect(b.containsKey('proposedStages'), isFalse, reason: 'the old whole-list body is not the app\'s any more');
+      expect(b.containsKey('durationDays'), isFalse);
+    }
+  });
+
+  group('«حدد السعر», «تحديث التفاصيل» and the re-split (0513)', () {
+    const Map<String, dynamic> priced = <String, dynamic>{
+      'ordinal': 1, 'kind': 'priced', 'changed': <String>['price', 'period'], 'price': 42000, 'startsOn': '2026-12-01',
+      'endsOn': '2026-12-31', 'message': null, 'warranty': null, 'at': '2026-11-24T09:00:00.000Z',
+    };
+    http.Response ok(http.Request _) =>
+        http.Response(jsonEncode(<String, dynamic>{'id': 'q', 'changes': <Map<String, dynamic>>[priced]}), 200, headers: _json);
+
+    test('POST …/me/price carries only what the draft names, in D13\'s own item shapes; the answer is the offer\'s whole list of steps', () async {
+      final _Server s = _Server(answer: ok);
+      final List<OfferChange> changes = await s.api().setPrice(
+          _project(),
+          OfferPriceDraft(
+            price: 42000, priceMode: QuotePriceMode.parts,
+            priceLines: const <QuotePriceLine>[QuotePriceLine(label: 'المصنعية', amount: 30000), QuotePriceLine(label: 'المواد', amount: 12000)],
+            startsOn: '2026-12-01', endsOn: '2026-12-31',
+            stages: <ProposedStage>[ProposedStage(id: 'k1', title: 'الحفر', amount: 42000, endsOn: '2026-12-31')],
+          ));
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path, req.headers['authorization']],
+          <Object?>['POST', '/api/v1/requests/$_p1/applications/me/price', 'Bearer acc']);
+      final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body.keys.toSet(), <String>{'price', 'priceMode', 'priceLines', 'startsOn', 'endsOn', 'proposedStages'});
+      expect(body['priceMode'], 'parts');
+      expect(body['priceLines'], <Map<String, dynamic>>[
+        <String, dynamic>{'label': 'المصنعية', 'amount': 30000},
+        <String, dynamic>{'label': 'المواد', 'amount': 12000},
+      ]);
+      expect((body['proposedStages'] as List<dynamic>).single,
+          <String, dynamic>{'stageKey': 'k1', 'title': 'الحفر', 'amount': 42000, 'durationDays': 0, 'note': '', 'endsOn': '2026-12-31'});
+      expect(changes.single.kind, OfferChangeKind.priced);
+      expect(changes.single.startsOn, DateTime.utc(2026, 12, 1));
+      // A period alone sends no price, no lines, no mode.
+      await s.api().setPrice(_project(), const OfferPriceDraft(startsOn: '2026-12-01', endsOn: '2026-12-31'));
+      expect((jsonDecode(s.requests.last.body) as Map<String, dynamic>).keys.toSet(), <String>{'startsOn', 'endsOn'});
+    });
+
+    test('PATCH …/me/details carries only what changed — never a start date, an amount or a price — and \'\' clears a warranty', () async {
+      final _Server s = _Server(answer: ok);
+      await s.api().setDetails(
+          _project(),
+          const OfferDetailsDraft(
+            message: 'أنفذ العمل بمواد من الدرجة الأولى', warranty: '',
+            stageTitles: <({String stageKey, String title})>[(stageKey: 'k1', title: 'الأساسات')],
+            lineLabels: <({int ordinal, String label})>[(ordinal: 1, label: 'المواد')],
+          ));
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path], <Object?>['PATCH', '/api/v1/requests/$_p1/applications/me/details']);
+      final Map<String, dynamic> body = jsonDecode(req.body) as Map<String, dynamic>;
+      expect(body, <String, dynamic>{
+        'message': 'أنفذ العمل بمواد من الدرجة الأولى', 'warranty': '',
+        'stageTitles': <Map<String, dynamic>>[<String, dynamic>{'stageKey': 'k1', 'title': 'الأساسات'}],
+        'lineLabels': <Map<String, dynamic>>[<String, dynamic>{'ordinal': 1, 'label': 'المواد'}],
+      });
+      for (final String forbidden in <String>['startsOn', 'endsOn', 'price', 'amount', 'stageAmounts', 'lineAmounts']) {
+        expect(body.containsKey(forbidden), isFalse, reason: forbidden);
+      }
+      await s.api().setDetails(_project(), const OfferDetailsDraft(warranty: 'سنة'));
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'warranty': 'سنة'});
+    });
+
+    test('POST …/me/amounts carries the milestones\' amounts by key and the parts\' by place, and nothing else', () async {
+      final _Server s = _Server(answer: ok);
+      await s.api().resplit(_project(),
+          stageAmounts: <StageAmount>[(stageKey: 'k1', amount: 10), (stageKey: 'k2', amount: 29)], lineAmounts: <num>[15, 24]);
+      final http.Request req = s.requests.single;
+      expect(<Object?>[req.method, req.url.path], <Object?>['POST', '/api/v1/requests/$_p1/applications/me/amounts']);
+      expect(jsonDecode(req.body), <String, dynamic>{
+        'stageAmounts': <Map<String, dynamic>>[
+          <String, dynamic>{'stageKey': 'k1', 'amount': 10},
+          <String, dynamic>{'stageKey': 'k2', 'amount': 29},
+        ],
+        'lineAmounts': <Map<String, dynamic>>[
+          <String, dynamic>{'ordinal': 1, 'amount': 15},
+          <String, dynamic>{'ordinal': 2, 'amount': 24},
+        ],
+      });
+      await s.api().resplit(_project(), stageAmounts: <StageAmount>[(stageKey: 'k1', amount: 39)]);
+      expect((jsonDecode(s.requests.last.body) as Map<String, dynamic>).keys, <String>['stageAmounts']);
+    });
+
+    test('A REFUSAL is the server\'s, left as it named it — the status and the reason a page decides by (a 409 and a 429 differ)', () async {
+      Future<ApiException> refused(int status, String code, {String? reason, bool details = false}) async {
+        final _Server s = _Server(answer: (_) => http.Response(
+            jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status, headers: _json));
+        try {
+          if (details) {
+            await s.api().setDetails(_project(), const OfferDetailsDraft(warranty: 'x'));
+          } else {
+            await s.api().setPrice(_project(), const OfferPriceDraft(price: 1));
+          }
+        } on ApiException catch (e) {
+          return e;
+        }
+        throw StateError('not refused');
+      }
+
+      final ApiException moved = await refused(409, 'conflict', reason: 'already_priced');
+      expect(<Object?>[moved.status, moved.code, moved.reason], <Object?>[409, 'conflict', 'already_priced']);
+      final ApiException meter = await refused(429, 'details_limit', details: true);
+      expect(<Object?>[meter.status, meter.code], <Object?>[429, 'details_limit']);
+    });
   });
 
   test('D17, SIGNED: a proposal sends its moment as UTC; an answer sends the move alone — the moment is the proposal\'s', () async {

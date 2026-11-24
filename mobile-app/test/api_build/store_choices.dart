@@ -200,7 +200,7 @@ void main() {
       }
     }
   });
-  test('USERS: every store is the API\'s — one QuotesApi for all three quote seams, one ReviewsApi for both review seams', () {
+  test('USERS: every store is the API\'s — one QuotesApi for all four quote seams, one ReviewsApi for both review seams', () {
     final UsersCubit cubit = UsersCubit();
     final Map<String, Object> chosen = cubit.chosenStores;
     _expectStores(chosen, <String, Matcher>{
@@ -213,6 +213,7 @@ void main() {
       'contractorQuotes': isA<QuotesApi>(),
       'customerQuotes': same(chosen['contractorQuotes']),
       'quoteNegotiation': same(chosen['contractorQuotes']),
+      'offerEdits': same(chosen['contractorQuotes']),
       'projectReviews': isA<ReviewsApi>(),
       'contractorReviews': same(chosen['projectReviews']),
       'partyReviews': same(chosen['projectReviews']),

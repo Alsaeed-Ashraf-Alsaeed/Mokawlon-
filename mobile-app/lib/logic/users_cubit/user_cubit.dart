@@ -14,6 +14,8 @@ import 'package:real_state/data/api/ideas_reads.dart';
 import 'package:real_state/data/api/own_advert.dart';
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/offer_edits.dart';
+import 'package:real_state/data/api/quote_failure.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quotes_api.dart';
@@ -35,6 +37,7 @@ import 'package:real_state/data/api/verification_api.dart';
 import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/offer_change_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
 
@@ -170,10 +173,22 @@ class UsersCubit extends Cubit<UserStates> {
   QuoteNegotiation? _negotiationChosen;
   QuoteNegotiation get _negotiation => _negotiationChosen ??= quoteNegotiation ?? _quotesApi;
 
+  /// The offer's other doors (0513): «حدد السعر», «تحديث التفاصيل» and the re-split — the same one store as the quote seams.
+  OfferEdits? offerEdits;
+  OfferEdits? _offerEditsChosen;
+  OfferEdits get _offerEdits => _offerEditsChosen ??= offerEdits ?? _quotesApi;
+
   /// Why the last round was refused, as its sentence — set by [fileQuoteRound] when it answers
   /// null for a refusal the store named (the API's: a full negotiation, nothing to accept, a quote
-  /// no longer undecided). Null when the refusal named nothing.
+  /// no longer undecided). Null when the refusal named nothing. The same for the offer's other doors
+  /// ([setOfferPrice], [setOfferDetails], [resplitOffer]).
   String? lastQuoteFailure;
+
+  /// The last refusal of any write on an offer, as [lastQuoteFailure]'s sentence AND the status, code and reason it came with
+  /// (a 409: the offer moved under the page, so the page reads again; a 429: a meter, so it never does; status 0: no answer, so
+  /// the write may have landed). Set together with [lastQuoteFailure], and null together with it when a write starts. Null as
+  /// well when the failure was not the API's (a refusal of the cubit's own, nothing sent).
+  QuoteFailure? lastQuoteFailureDetail;
 
   /// The public projects board (H5-0b): the API's D1/D2, built as the directory is.
   RequestsReads? requestsReads;
@@ -267,6 +282,7 @@ class UsersCubit extends Cubit<UserStates> {
         'contractorQuotes': _quotes,
         'customerQuotes': _customerQuotes,
         'quoteNegotiation': _negotiation,
+        'offerEdits': _offerEdits,
         'projectReviews': _projectReviews,
         'contractorReviews': _contractorReviews,
         'partyReviews': _partyReviews,
@@ -2693,18 +2709,26 @@ class UsersCubit extends Cubit<UserStates> {
   /// Returns the round that was filed, or null when the write failed.
   ///
   /// [stages] (0489; the owner, 18 Nov 2026): the contractor's milestones re-split to the round's price, filed WITH the
-  /// round. Sent only on the contractor's own counter or acceptance; a customer's are never sent (the door answers 404).
+  /// round — each one's key and amount only (0512). Sent only on the contractor's own counter or acceptance; a customer's are
+  /// never sent (the door answers 404). [lineAmounts]: the same for the offer's parts, by 1-based place.
+  ///
+  /// [seenRounds]: how many rounds the page that is sending had read — the door's stale-page check (`talk_moved`, 0512). Left
+  /// out, it is the number [application] carries now, which is what that page last read: the card's own answers file with the
+  /// object the page drew. A sheet that stays open while the page reads again hands the number it OPENED on.
+  ///
+  /// A round carries no days (the door writes none, 0512): the offer's days follow its dates.
   ///
   /// Once the server took the round, [application] is brought to what the door made of it: the round on its thread, and
-  /// the price and days the door moves — the contractor's own new price, or any price agreed — and the milestones sent.
+  /// the price the door moves — the contractor's own new price, or any price agreed — and the milestones and parts sent.
   Future<QuoteRound?> fileQuoteRound({
     required AskedService askedService,
     required ServiceApplication application,
     required RoundKind kind,
     num price = 0,
-    int durationDays = 0,
     String note = '',
     List<ProposedStage>? stages,
+    List<num>? lineAmounts,
+    int? seenRounds,
   }) async {
     final UserModel? me = currentUserModel;
     if (me == null) return null;
@@ -2725,11 +2749,12 @@ class UsersCubit extends Cubit<UserStates> {
       case RoundKind.counter:
         mayFile = application.canCounterAs(side);
         break;
+      // The 20th round can only be an answer (0512): an answer is asked by `canAnswer`, never by `canCounter`.
       case RoundKind.accepted:
-        mayFile = application.canCounter && application.awaitingRoundFrom == side;
+        mayFile = application.canAnswer && application.awaitingRoundFrom == side;
         break;
       case RoundKind.declined:
-        mayFile = application.canCounter && application.awaitingRoundFrom == side;
+        mayFile = application.canAnswer && application.awaitingRoundFrom == side;
         break;
     }
     if (!mayFile) return null;
@@ -2738,11 +2763,6 @@ class UsersCubit extends Cubit<UserStates> {
       by: side,
       kind: kind,
       price: _safeMoney(price),
-      durationDays: durationDays <= 0
-          ? 0
-          : (durationDays > kMaxQuoteDurationDays
-              ? kMaxQuoteDurationDays
-              : durationDays),
       note: clampRoundNote(note),
       at: DateTime.now().toString(),
     );
@@ -2760,18 +2780,23 @@ class UsersCubit extends Cubit<UserStates> {
         break;
     }
 
-    final List<ProposedStage>? sentStages =
-        side == RoundBy.contractor && kind != RoundKind.declined && stages != null ? <ProposedStage>[...stages] : null;
-    // The counter an acceptance answers, read before the round joins the thread: its price and days are what is agreed.
+    final bool carriesLists = side == RoundBy.contractor && kind != RoundKind.declined;
+    final List<ProposedStage>? sentStages = carriesLists && stages != null ? <ProposedStage>[...stages] : null;
+    final List<num>? sentLines = carriesLists && lineAmounts != null ? <num>[...lineAmounts] : null;
+    // The counter an acceptance answers, read before the round joins the thread: its price is what is agreed.
     final QuoteRound? answered = application.latestRound;
+    final int read = seenRounds ?? application.rounds.length;
 
     lastQuoteFailure = null;
+    lastQuoteFailureDetail = null;
     try {
       // Through the seam (H5-1d): D15.
-      await _negotiation.fileRound(askedService, application, round, next, stages: sentStages);
+      await _negotiation.fileRound(askedService, application, round, next,
+          stages: sentStages, lineAmounts: sentLines, seenRounds: read);
     } on ApiException catch (e, s) {
       _logError('fileQuoteRound', e, s);
-      lastQuoteFailure = apiMessage(e);
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      lastQuoteFailure = lastQuoteFailureDetail!.sentence;
       return null;
     } catch (e, s) {
       _logError('fileQuoteRound', e, s);
@@ -2786,14 +2811,86 @@ class UsersCubit extends Cubit<UserStates> {
         ? answered
         : (kind == RoundKind.counter && side == RoundBy.contractor ? round : null);
     if (moves != null && moves.price > 0) application.price = moves.price;
-    if (moves != null && moves.durationDays > 0) application.durationDays = moves.durationDays;
     if (sentStages != null) {
       application.proposedStages
         ..clear()
         ..addAll(sentStages);
     }
+    if (sentLines != null && sentLines.length == application.priceLines.length) {
+      final List<QuotePriceLine> before = <QuotePriceLine>[...application.priceLines];
+      application.priceLines
+        ..clear()
+        ..addAll(<QuotePriceLine>[
+          for (int i = 0; i < before.length; i++) QuotePriceLine(label: before[i].label, amount: sentLines[i], legacy: before[i].legacy),
+        ]);
+    }
     return round;
   }
+
+  /// Runs one write of the offer's other doors for [application] (the caller's own quote on [askedService]): the cubit's own
+  /// guards first (it is the contractor's own quote, and still pending), then the store; on the API's refusal the sentence is
+  /// kept in [lastQuoteFailure] and the status, code and reason in [lastQuoteFailureDetail]. Null on a refusal. On success the
+  /// offer's steps are brought to what the door answered; the rest of the offer is the server's to say, and the page reads it
+  /// again.
+  Future<List<OfferChange>?> _editOffer(AskedService askedService, ServiceApplication application, String door,
+      Future<List<OfferChange>> Function() write, void Function() mirror) async {
+    final UserModel? me = currentUserModel;
+    if (me == null) return null;
+    if (me.phone != application.contractorPhone || application.status != ServiceApplicationStatus.pending) return null;
+    lastQuoteFailure = null;
+    lastQuoteFailureDetail = null;
+    final List<OfferChange> changes;
+    try {
+      changes = await write();
+    } on ApiException catch (e, s) {
+      _logError(door, e, s);
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      lastQuoteFailure = lastQuoteFailureDetail!.sentence;
+      return null;
+    } catch (e, s) {
+      _logError(door, e, s);
+      return null;
+    }
+    application.changes
+      ..clear()
+      ..addAll(changes);
+    mirror();
+    return changes;
+  }
+
+  /// «حدد السعر» (0513): the contractor gives the offer the price, the period, the milestones or the parts it was sent without,
+  /// in one call, after the site visit. NOT a round: the talk keeps its twenty and its turn. Returns the offer's whole list of
+  /// steps, or null on a refusal ([lastQuoteFailure], [lastQuoteFailureDetail]). A price the call set is mirrored onto
+  /// [application].
+  Future<List<OfferChange>?> setOfferPrice({
+    required AskedService askedService,
+    required ServiceApplication application,
+    required OfferPriceDraft draft,
+  }) =>
+      _editOffer(askedService, application, 'setOfferPrice', () => _offerEdits.setPrice(askedService, draft), () {
+        if (draft.price != null && draft.price! > 0) application.price = draft.price!;
+      });
+
+  /// «تحديث التفاصيل» (0513): the offer's message, warranty, milestone names or part names, changed after it was sent; each save
+  /// is a step the customer is told of. NO start date and NO amount: the draft cannot carry them. Returns the offer's steps, or
+  /// null on a refusal.
+  Future<List<OfferChange>?> setOfferDetails({
+    required AskedService askedService,
+    required ServiceApplication application,
+    required OfferDetailsDraft draft,
+  }) =>
+      _editOffer(askedService, application, 'setOfferDetails', () => _offerEdits.setDetails(askedService, draft), () {});
+
+  /// The one amounts-only re-split of an AGREED offer whose milestones (or parts) do not add up to the agreed price (0513): the
+  /// amounts by key and by place, no round, no new price. Returns the offer's steps, or null on a refusal.
+  Future<List<OfferChange>?> resplitOffer({
+    required AskedService askedService,
+    required ServiceApplication application,
+    List<StageAmount>? stageAmounts,
+    List<num>? lineAmounts,
+  }) =>
+      _editOffer(askedService, application, 'resplitOffer',
+          () => _offerEdits.resplit(askedService, stageAmounts: stageAmounts, lineAmounts: lineAmounts), () {});
 
   /// The NEW project the last [updateAskedServiceFromCubit] made, as the server holds it (pending, its own address and date), for the
   /// page that saved to open; null before any save, and after one whose new project could not be read (the list then drops the

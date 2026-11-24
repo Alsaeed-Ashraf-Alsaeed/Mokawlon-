@@ -54,7 +54,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
-      {List<ProposedStage>? stages}) async {
+      {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async {
     rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}|${round.price}|${round.durationDays}');
     notes.add(round.note);
     // A milestone's end date, where it has one, after «@»: a round moves none (0501).
@@ -274,13 +274,17 @@ void main() {
           <bool>[false, true, true]);
     });
 
-    test('TWENTY ROUNDS (0489 rounds_full): at nineteen a round may still be filed, at twenty none', () {
+    test('TWENTY ROUNDS (0512 rounds_full): the twentieth round is an answer only — a counter may be filed while fewer than nineteen '
+        'are, an answer while fewer than twenty are, and at twenty none', () {
       List<QuoteRound> rounds(int n) => <QuoteRound>[
             for (int i = 0; i < n; i++)
               round(i.isEven ? RoundBy.customer : RoundBy.contractor, RoundKind.counter, price: 30000 + i),
           ];
-      expect(kMaxQuoteRounds, 20);
-      expect(offer(rounds(19)).canCounter, isTrue);
+      expect(<int>[kMaxQuoteRounds, kMaxCounters], <int>[20, 19]);
+      expect(offer(rounds(18)).canCounter, isTrue);
+      expect(offer(rounds(19)).canCounter, isFalse, reason: 'the twentieth round is an answer only');
+      expect(offer(rounds(19)).canAnswer, isTrue, reason: 'the nineteenth round is a counter and waits');
+      expect(offer(rounds(20)).canAnswer, isFalse);
       expect(offer(rounds(20)).canCounter, isFalse);
       expect(offer(rounds(25)).rounds.length, 20, reason: 'the list is capped at twenty on construction');
     });
@@ -294,9 +298,9 @@ void main() {
   });
 
   group('the cubit', () {
-    test('THE MIRROR (0489): an acceptance makes the agreed counter\'s price and days the offer\'s; the customer\'s own counter '
-        'moves nothing but the thread; the contractor\'s counter moves the price and the milestones it sent; a customer\'s '
-        'milestones are never sent', () async {
+    test('THE MIRROR (0489, 0512): an acceptance makes the agreed counter\'s price the offer\'s and moves NO days (the door writes none: '
+        'the days follow the dates); the customer\'s own counter moves nothing but the thread; the contractor\'s counter moves the '
+        'price and the milestones it sent; a customer\'s milestones are never sent', () async {
       final _Store store = _Store();
       final ServiceApplication a = _mine(rounds: <Map<String, dynamic>>[
         <String, dynamic>{..._r('customer', 'counter', price: 38000), 'durationDays': 25},
@@ -305,7 +309,7 @@ void main() {
               askedService: _publicApiRow(), application: a, kind: RoundKind.accepted, price: 38000),
           isNotNull);
       expect(<Object?>[a.price, a.durationDays, a.rounds.length, a.negotiation, a.isAgreed],
-          <Object?>[38000, 25, 2, NegotiationStatus.agreed, true]);
+          <Object?>[38000, 0, 2, NegotiationStatus.agreed, true], reason: 'a legacy round that carried 25 days moves none');
 
       final ServiceApplication b = _mine();
       await _Cubit(store, _customer).fileQuoteRound(
@@ -316,10 +320,10 @@ void main() {
 
       final ServiceApplication c = _mine(stages: _stages(20000, 20000));
       await _Cubit(store, _contractor).fileQuoteRound(
-          askedService: _publicApiRow(), application: c, kind: RoundKind.counter, price: 42000, durationDays: 30, note: 'بعد المعاينة',
+          askedService: _publicApiRow(), application: c, kind: RoundKind.counter, price: 42000, note: 'بعد المعاينة',
           stages: <ProposedStage>[ProposedStage(id: 'k1', title: 'الحفر', amount: 20000), ProposedStage(id: 'k2', title: 'التشطيب', amount: 22000)]);
       expect(<Object?>[c.price, c.durationDays, c.proposedStages.map((ProposedStage s) => s.amount).toList()],
-          <Object?>[42000, 30, <num>[20000, 22000]]);
+          <Object?>[42000, 0, <num>[20000, 22000]]);
       expect(store.stages.last, 'k1=20000,k2=22000');
     });
   });

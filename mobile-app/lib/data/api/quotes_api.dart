@@ -3,10 +3,12 @@
 // المؤلف: السيد بدير
 import '../models/asked_service_model.dart';
 import '../models/my_offer.dart';
+import '../models/offer_change_model.dart';
 import '../models/service_application_model.dart';
 import 'api_client.dart';
 import 'contractor_quotes.dart';
 import 'customer_quotes.dart';
+import 'offer_edits.dart';
 import 'quote_negotiation.dart';
 import 'page.dart';
 import 'places_api.dart';
@@ -17,7 +19,7 @@ import 'secure_token_store.dart';
 /// caller's, and the API knows the caller from the bearer, never from a phone in a path. Every quote
 /// passes through [quoteJsonFromApi], every offer through [offerJsonFromApi] and every draft
 /// through [quoteDraftToApi]; the three tables there are the whole contract.
-class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
+class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, OfferEdits {
   QuotesApi(this._client, this._places);
 
   factory QuotesApi.fromEnvironment() {
@@ -108,9 +110,29 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
 
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
-      {List<ProposedStage>? stages}) async {
-    await _client.postJson('${_quotePath(project, quote)}/rounds', roundToApi(round, stages: stages), auth: true);
+      {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async {
+    await _client.postJson('${_quotePath(project, quote)}/rounds',
+        roundToApi(round, stages: stages, lineAmounts: lineAmounts, seenRounds: seenRounds), auth: true);
   }
+
+  // ---- The offer's other doors (OfferEdits): «حدد السعر», «تحديث التفاصيل» and the re-split, 0513. The quote is the CALLER'S
+  // OWN on the project, so each is addressed by the project alone, as D12 and D13 are.
+
+  @override
+  Future<List<OfferChange>> setPrice(AskedService project, OfferPriceDraft draft) async =>
+      _changesOf(await _client.postJson('${_path(project)}/price', priceDraftToApi(draft), auth: true));
+
+  @override
+  Future<List<OfferChange>> setDetails(AskedService project, OfferDetailsDraft draft) async =>
+      _changesOf(await _client.sendJson('PATCH', '${_path(project)}/details', detailsDraftToApi(draft), auth: true));
+
+  @override
+  Future<List<OfferChange>> resplit(AskedService project, {List<StageAmount>? stageAmounts, List<num>? lineAmounts}) async =>
+      _changesOf(await _client.postJson('${_path(project)}/amounts', amountsToApi(stageAmounts: stageAmounts, lineAmounts: lineAmounts),
+          auth: true));
+
+  /// The offer's whole list of steps after a write: `{ id, changes }`.
+  static List<OfferChange> _changesOf(Map<String, dynamic> answer) => offerChangesFrom(answer['changes']);
 
   @override
   Future<void> setVisit(AskedService project, ServiceApplication quote,
@@ -207,18 +229,70 @@ List<Map<String, dynamic>> threadFromApi(Object? thread) => <Map<String, dynamic
           },
     ];
 
-/// A round as D15 takes it. A counter carries its numbers when it states them; an acceptance
-/// carries NONE — it accepts the counter it answers, and a number of its own is refused (0263) —
-/// and neither does a refusal. The note rides with any of them.
+/// A round as D15 takes it. A counter carries its price when it states one; an acceptance carries NO number — it accepts the
+/// counter it answers, and a number of its own is refused (0263) — and neither does a refusal. The note rides with any of them.
+/// NO `durationDays` on any kind: the door writes no days (the offer's days follow its dates, 0512), and a round that carried
+/// them was drawn as «اقترح مدة جديدة» for a change nothing made.
 ///
-/// [stages] (0489): the contractor's milestones re-split to the round's price, in D13's milestone shape
-/// ([stagesToApi]), on a counter or an acceptance only — the door saves them with the round, in its savepoint.
-Map<String, dynamic> roundToApi(QuoteRound r, {List<ProposedStage>? stages}) => <String, dynamic>{
+/// [stages] (0489, 0512): the contractor's milestones re-split to the round's price, on a counter or an acceptance only, as
+/// `stageAmounts` — each milestone's KEY and its new AMOUNT, and nothing else: the door writes the amount by key, so a title, a
+/// date or a note could never be overwritten by a re-split from a stale page. [lineAmounts] (0512): the parts' new amounts, by
+/// 1-based place, in the order every reader publishes `priceLines` in; the same two kinds only. A refusal sends neither, and
+/// no number. [seenRounds] (0512, case 1.2): how many rounds the sending page had read; the door answers `talk_moved` when the
+/// talk is not at that number under its locks.
+Map<String, dynamic> roundToApi(QuoteRound r, {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) =>
+    <String, dynamic>{
       'kind': r.kind.name,
       if (r.kind == RoundKind.counter && r.price > 0) 'price': r.price,
-      if (r.kind == RoundKind.counter && r.durationDays > 0) 'durationDays': r.durationDays,
       if (r.note.isNotEmpty) 'note': r.note,
-      if (stages != null && r.kind != RoundKind.declined) 'proposedStages': stagesToApi(stages),
+      if (stages != null && r.kind != RoundKind.declined)
+        'stageAmounts': <Map<String, dynamic>>[
+          for (final ProposedStage s in stages) <String, dynamic>{'stageKey': s.id, 'amount': s.amount},
+        ],
+      if (lineAmounts != null && r.kind != RoundKind.declined)
+        'lineAmounts': <Map<String, dynamic>>[
+          for (int i = 0; i < lineAmounts.length; i++) <String, dynamic>{'ordinal': i + 1, 'amount': lineAmounts[i]},
+        ],
+      if (seenRounds != null) 'seenRounds': seenRounds,
+    };
+
+/// «حدد السعر» as `POST …/me/price` takes it (0513): each field the draft carries, in D13's own item shapes. Nothing the offer
+/// already has: that is `already_priced`.
+Map<String, dynamic> priceDraftToApi(OfferPriceDraft d) => <String, dynamic>{
+      if (d.price != null) 'price': d.price,
+      if (d.priceMode != null) 'priceMode': d.priceMode!.name,
+      if (d.priceLines != null) 'priceLines': <Map<String, dynamic>>[for (final QuotePriceLine l in d.priceLines!) l.toJson()],
+      if (d.startsOn != null) 'startsOn': d.startsOn,
+      if (d.endsOn != null) 'endsOn': d.endsOn,
+      if (d.stages != null) 'proposedStages': stagesToApi(d.stages!),
+    };
+
+/// «تحديث التفاصيل» as `PATCH …/me/details` takes it (0513, `additionalProperties: false`): only what changed. A body with a
+/// start date, an amount or a price is a 400, so none is ever built here.
+Map<String, dynamic> detailsDraftToApi(OfferDetailsDraft d) => <String, dynamic>{
+      if (d.message != null) 'message': d.message,
+      if (d.warranty != null) 'warranty': d.warranty,
+      if (d.stageTitles != null)
+        'stageTitles': <Map<String, dynamic>>[
+          for (final ({String stageKey, String title}) t in d.stageTitles!) <String, dynamic>{'stageKey': t.stageKey, 'title': t.title},
+        ],
+      if (d.lineLabels != null)
+        'lineLabels': <Map<String, dynamic>>[
+          for (final ({int ordinal, String label}) l in d.lineLabels!) <String, dynamic>{'ordinal': l.ordinal, 'label': l.label},
+        ],
+    };
+
+/// The re-split of an agreed offer as `POST …/me/amounts` takes it (0513): the milestones' amounts by key and the parts' by place,
+/// and nothing else. The door wants at least one list.
+Map<String, dynamic> amountsToApi({List<StageAmount>? stageAmounts, List<num>? lineAmounts}) => <String, dynamic>{
+      if (stageAmounts != null)
+        'stageAmounts': <Map<String, dynamic>>[
+          for (final StageAmount a in stageAmounts) <String, dynamic>{'stageKey': a.stageKey, 'amount': a.amount},
+        ],
+      if (lineAmounts != null)
+        'lineAmounts': <Map<String, dynamic>>[
+          for (int i = 0; i < lineAmounts.length; i++) <String, dynamic>{'ordinal': i + 1, 'amount': lineAmounts[i]},
+        ],
     };
 
 /// Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey`. Its end date only when it has one
