@@ -61,8 +61,22 @@ const Z_CLASS = /(^|:)-?z-/;
 const OWN_LEVEL = /(^|:)(isolate|transform|filter|blur-|backdrop-|opacity-|translate-|scale-|rotate-|skew-|will-change-|mix-blend-|perspective-|contain-)/;
 
 const classTokens = (markup: string) => [...markup.matchAll(/ class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean);
-/** A class without its breakpoint or state prefix: `sm:bottom-3` is `bottom-3` from sm up, and must not slip past a filter that reads the bare class. */
-const bare = (c: string) => c.split(":").pop() ?? c;
+/** A class without its breakpoint or state prefix: `sm:bottom-3` is `bottom-3` from sm up, and must not slip past a filter that reads the bare class.
+ *  The prefixes end at a colon OUTSIDE brackets: a colon inside `[...]` is the arbitrary value's or the arbitrary property's own (`[background:red]`,
+ *  `bg-[url(data:image/png)]`), and cutting there read `red]` and `image/png)]`, which no filter refuses (the review of round 17, R2-L1: N9). */
+const bare = (c: string) => {
+  let depth = 0;
+  let cut = 0;
+  for (let i = 0; i < c.length; i++) {
+    if (c[i] === "[" || c[i] === "(") depth++;
+    else if (c[i] === "]" || c[i] === ")") depth--;
+    else if (c[i] === ":" && depth === 0) cut = i + 1;
+  }
+  return c.slice(cut);
+};
+/** An arbitrary property (`[background:rgba(...)]`, with or without a variant in front): it paints or places whatever it names, so a layer that must paint
+ *  nothing and sit nowhere of its own refuses it outright, whatever the property. */
+const isArbitraryProperty = (c: string) => bare(c).startsWith("[");
 /** A class that sizes a box (a height, a width, a cap, an aspect ratio), whatever its prefix. */
 const SIZING = /^(h|min-h|max-h|w|min-w|max-w|size|aspect)-/;
 
@@ -73,6 +87,32 @@ function mapboxRule(selector: string): string {
     .filter(([selectors, body]) => body !== undefined && selectors.split(",").some((s) => s.trim() === selector))
     .map(([, body]) => body)
     .join(";");
+}
+
+/** The site's own stylesheet (`globals.css`) compiled with Tailwind for these utilities, with no network and no plugin: the CSS the browser would be given for them. */
+async function compiled(utilities: string[]): Promise<string> {
+  const globals = read(join(SRC, "app/globals.css"));
+  expect(globals).not.toMatch(/\bhtml\s*\{[^}]*font-size/);
+  const { compile } = await import("tailwindcss");
+  const load = async (id: string, base: string) => {
+    const path = id === "tailwindcss" ? join(WEB, "node_modules/tailwindcss/index.css") : join(base, id);
+    return { path, base: join(path, ".."), content: read(path) };
+  };
+  return (await compile(globals, { base: join(SRC, "app"), loadStylesheet: load, loadModule: async () => { throw new Error("no plugin"); } })).build(utilities);
+}
+/** The radius, in px, a compiled `border-radius` has: a length, or a theme variable (`var(--radius-xl)`) the same CSS defines (the theme's rem is 16 px). The
+ *  rule is found by its selector with Tailwind's escapes taken out (`.rounded-\[48px\]` is `.rounded-[48px]`). */
+function radiusPx(css: string, utility: string): number {
+  const rule = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].find((m) => m[1].trim().replaceAll("\\", "") === `.${utility}`);
+  expect(rule, `${utility}: its rule in the compiled stylesheet`).toBeDefined();
+  const value = /border-radius:\s*([^;]+);/.exec(rule![2])?.[1]?.trim();
+  expect(value, `${utility}: its border-radius`).toBeDefined();
+  const variable = /^var\((--[\w-]+)\)$/.exec(value!)?.[1];
+  const resolved = variable ? new RegExp(`${variable}:\\s*([^;]+);`).exec(css)?.[1]?.trim() : value;
+  expect(resolved, `${utility}: the value of ${value}`).toBeDefined();
+  const m = /^([\d.]+)(px|rem)$/.exec(resolved!);
+  expect(m, `${utility}: a length in px or rem, not ${resolved}`).not.toBeNull();
+  return Math.round(Number(m![1]) * (m![2] === "rem" ? 16 : 1));
 }
 
 describe("Mapbox's own corners paint above anything of ours that has no z-index", () => {
@@ -174,14 +214,14 @@ describe("the board's map: the sheet covers the foot, so the controls are lifted
     const [bar, sheet, loading, failed] = layers;
     // The bar: along the TOP, over nothing at the foot, drawing nothing of its own (its children are the glass buttons).
     expect(bar).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "top-3", "z-[5]"]));
-    expect(bar.map(bare).filter((c) => /^(bottom-|bg-|backdrop-|shadow|border|opacity-)/.test(c))).toEqual([]);
+    expect(bar.filter((c) => isArbitraryProperty(c) || /^(bottom-|bg-|backdrop-|shadow|border|opacity-)/.test(bare(c)))).toEqual([]);
     // The sheet: along the foot, above Mapbox's corners (10 over 2), which is why they are lifted by its visible height.
     expect(sheet).toEqual(expect.arrayContaining(["absolute", "bottom-0", "z-10"]));
     // The two covers (pins loading, pins failed): the whole map, pressed through, painting NOTHING: only the card and the spinner
     // chip they centre draw, and a background, a blur or a shadow on a cover would lie over the corners.
     for (const [name, cover] of [["loading", loading], ["failed", failed]] as const) {
       expect(cover, name).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "inset-0", "z-[6]", "grid", "place-items-center"]));
-      expect(cover.map(bare).filter((c) => /^(bg-|backdrop-|shadow|border|opacity-|ring|outline-)/.test(c)), `${name}: a cover that paints`).toEqual([]);
+      expect(cover.filter((c) => isArbitraryProperty(c) || /^(bg-|backdrop-|shadow|border|opacity-|ring|outline-)/.test(bare(c))), `${name}: a cover that paints`).toEqual([]);
     }
   });
 
@@ -242,25 +282,41 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
     expect(film).toContain("attributionControl: false,");
   });
 
-  /** The corners the film's own elements are anchored in at a width, on this RTL page (`start` is the right, `end` the left). */
+  /**
+   * The corners the film's own elements are anchored in at a width, on this RTL page (`start` is the right, `end` the left).
+   *
+   * An element's edges are read the way Tailwind lays them: `inset-N` sets all four, `inset-x-N` the two sides, `inset-y-N` top and bottom, and
+   * `top-`, `bottom-`, `start-`, `end-`, `left-`, `right-` one each, written after the shorthands whatever their order in the class string; the
+   * width's own (`sm:`) classes win over the base ones. An element anchored to both edges of an axis spans it, and is in both of that axis's
+   * corners. A layer anchored to all four edges at `0` (`inset-0`) is the frame's own fill (the poster, the map, the vignette, the dimmer): it is
+   * under the corner furniture and in no corner of its own, so it is left out; anything else anchored at all four is in all four corners.
+   */
   function occupied(bp: "base" | "sm"): string[] {
     const corners = new Set<string>();
+    const SIDES = ["top", "bottom", "start", "end", "left", "right"] as const;
     for (const [, classes] of markup.matchAll(/<[a-z0-9]+ [^>]*?class="([^"]*)"/g)) {
       const tokens = classes.split(/\s+/).filter(Boolean);
       if (!tokens.includes("absolute")) continue;
       const set = new Map<string, string>();
       // The width's own classes win over the base ones, whatever their order in the string: the media rule is written after.
       for (const pass of bp === "sm" ? ["", "sm:"] : [""]) {
-        for (const t of tokens) {
-          const m = /^(top|bottom|start|end|left|right)-(.+)$/.exec(pass ? (t.startsWith(pass) ? t.slice(pass.length) : "") : t.includes(":") ? "" : t);
-          if (m) set.set(m[1], m[2]);
+        const own = tokens.flatMap((t) => (pass ? (t.startsWith(pass) ? [t.slice(pass.length)] : []) : t.includes(":") ? [] : [t]));
+        // The shorthands first, then the single edges: Tailwind writes `inset` before `inset-x` and `inset-y`, and those before `top` and the rest.
+        for (const rule of [/^(inset)-(.+)$/, /^(inset-x)-(.+)$/, /^(inset-y)-(.+)$/, /^(top|bottom|start|end|left|right)-(.+)$/]) {
+          for (const t of own) {
+            const m = rule.exec(t);
+            if (!m) continue;
+            const sides = m[1] === "inset" ? SIDES : m[1] === "inset-x" ? (["start", "end", "left", "right"] as const) : m[1] === "inset-y" ? (["top", "bottom"] as const) : [m[1] as (typeof SIDES)[number]];
+            for (const side of sides) set.set(side, m[2]);
+          }
         }
       }
-      // A fraction (`left-1/2`), `full` or `auto` is a placement inside something, not a corner. An element anchored to both edges of an
-      // axis (`start-3` and `end-6`) spans it, and is in both of that axis's corners.
+      // A fraction (`left-1/2`), `full` or `auto` is a placement inside something, not a corner.
       const at = (edge: string) => (/^(\d+(\.\d+)?|\[.+\])$/.test(set.get(edge) ?? "") ? edge : null);
       const vs = ["top", "bottom"].filter(at);
       const hs = [at("start") && "right", at("end") && "left", at("left") && "left", at("right") && "right"].filter(Boolean);
+      const fill = ["top", "bottom", "start", "end"].every((e) => set.get(e) === "0") || ["top", "bottom", "left", "right"].every((e) => set.get(e) === "0");
+      if (fill) continue;
       for (const v of vs) for (const h of hs) corners.add(`${v}-${h}`);
     }
     return [...corners].sort();
@@ -271,6 +327,21 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
     expect(occupied("sm")).toEqual(["bottom-left", "bottom-right"]);
     for (const bp of ["base", "sm"] as const) expect(occupied(bp), bp).not.toContain(FILM_CORNERS.logo);
     expect(FILM_CORNERS.credit).toBe(FILM_CORNERS.logo);
+  });
+
+  // The wordmark and the «i» are now at the frame's top-left corner, a few pixels from its arc, and the frame clips to it (`overflow-hidden`). The review of round 17
+  // (R2-L2) sampled the emblem's disk against the arc: nothing is cut up to a radius of 40 px, the faint outline is first nicked at 44 and the fill at 46 (48 cuts 1.2 px
+  // of the fill and 2.7 of the outline). The frame is `rounded-panel`, 24 px. Its radius is held under the largest one the probe proved clear, whichever class gives it.
+  it("the frame has ONE rounded class, with no breakpoint or state, and the stylesheet makes it at most 40 px: the arc never nicks the wordmark or the «i» (N10)", async () => {
+    const frame = (/<div class="(pf [^"]*)"/.exec(markup)?.[1] ?? "").split(/\s+/).filter(Boolean);
+    expect(frame, "the film's frame").toEqual(expect.arrayContaining(["relative", "isolate", "overflow-hidden"]));
+    const rounded = frame.filter((c) => /(^|:)-?rounded/.test(c) || /(^|:)\[border-radius:/.test(c));
+    expect(rounded).toHaveLength(1);
+    expect(rounded[0], "a radius said at one width only").not.toContain(":");
+    const px = radiusPx(await compiled(rounded), rounded[0]);
+    expect(px).toBeGreaterThan(0);
+    expect(px).toBeLessThanOrEqual(40);
+    // The value is the site's own, read from the compiled stylesheet, so a theme that makes `rounded-panel` bigger shows here as well.
   });
 
   // L2 of the review: what keeps Mapbox's corners (z-index 2, inside the frame) above the vignette, the dimmer and the card, which come
@@ -400,14 +471,7 @@ describe("the saved picture's frame has the app's corner, 12 px, so its rounded 
       const frame = (/data-saved-location="true"[^>]*? class="([^"]*)"/.exec(out)?.[1] ?? "").split(/\s+/);
       expect(frame.filter((c) => /(^|:)rounded/.test(c))).toEqual(["rounded-xl"]);
       // The value is the site's own: its globals.css compiled with Tailwind (no network; the theme's rem is 16 px, the root has no font-size).
-      const globals = read(join(SRC, "app/globals.css"));
-      expect(globals).not.toMatch(/\bhtml\s*\{[^}]*font-size/);
-      const { compile } = await import("tailwindcss");
-      const load = async (id: string, base: string) => {
-        const path = id === "tailwindcss" ? join(WEB, "node_modules/tailwindcss/index.css") : join(base, id);
-        return { path, base: join(path, ".."), content: read(path) };
-      };
-      const css = (await compile(globals, { base: join(SRC, "app"), loadStylesheet: load, loadModule: async () => { throw new Error("no plugin"); } })).build(["rounded-xl"]);
+      const css = await compiled(["rounded-xl"]);
       expect(css).toMatch(/\.rounded-xl \{\s*border-radius: var\(--radius-xl\);\s*\}/);
       const rem = /--radius-xl:\s*([\d.]+)rem;/.exec(css)?.[1];
       expect(rem, "the theme's xl radius, in rem").toBeDefined();
