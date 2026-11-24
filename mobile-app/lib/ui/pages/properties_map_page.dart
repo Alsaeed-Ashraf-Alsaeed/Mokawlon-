@@ -896,8 +896,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                   // read once the camera settles.
                   // Street names are drawn late unless the map is asked to repaint once it has settled (see [MapLabelsWake]).
                   // `_settled()` still runs on EVERY idle, a burst's own repaints included: skipping those would leave the sheet's
-                  // count and the cards stale for the length of a burst if the reader moved the camera meanwhile, and the idle
-                  // that ends a burst could not be relied on from here to catch it up (review of 0be51054c, SF1).
+                  // count and the cards stale for the length of a burst if the reader moved the camera meanwhile. The burst rule
+                  // itself relies on the idle that its 6th repaint raises (it is how a camera that moved during the burst gets
+                  // its own), so this handler must keep hearing every idle (review of 0be51054c, SF1).
                   onMapIdleListener: (MapIdleEventData _) {
                     unawaited(labelsIdle());
                     unawaited(_settled());

@@ -37,28 +37,44 @@ Future<void> localizeMapLabels(MapboxMap map) async {
 /// buy nothing (an earlier rule that started a burst on every idle spent its whole budget in about 11 s at the Kingdom zoom
 /// and left the district fly-to, the zoom-15 fly-to-pin and every later pan with none). [idle] therefore ignores an idle while
 /// a burst runs, and an idle at the camera the last burst was started for; a camera that has moved gets its own burst.
-/// A burst ends WITH its last repaint, so the idle that repaint raises is heard and is judged like any other.
-/// [maxBursts] is only a safety net against a camera that never stops changing, not the mechanism.
+/// A burst ends WITH its last repaint, so the idle that repaint raises is heard and is judged like any other: it is how a camera
+/// that moved during the burst gets its own.
+///
+/// [maxBursts] guards against a RUNAWAY chain only (a camera that moves by itself on every read, which would otherwise repaint
+/// for ever). It counts bursts that start within [chainGap] of the previous burst's end; a burst that starts after a quieter
+/// gap starts the count again, so a reader who keeps exploring is never starved.
 /// It reads and writes nothing: a repaint is all it is.
 class MapLabelsWake {
-  /// A burst is [repaintsPerBurst] repaints [spacing] apart (1.5 s of drawing); [maxBursts] bursts at most per map.
-  static const int maxBursts = 40;
+  /// A burst is [repaintsPerBurst] repaints [spacing] apart (1.5 s of drawing).
   static const int repaintsPerBurst = 6;
   static const Duration spacing = Duration(milliseconds: 250);
 
-  int _bursts = 0;
+  /// The longest chain of bursts, each starting within [chainGap] of the last one's end, that a map gets.
+  static const int maxBursts = 40;
+
+  /// A quiet gap this long after a burst ends the chain.
+  static const Duration chainGap = Duration(seconds: 1);
+
+  /// Below this zoom there is nothing to wake: the Standard style's `road-label` layer starts at zoom 10 (its style JSON,
+  /// 24 Nov 2026), so a burst at a country or region zoom repaints a map that has no street names to show.
+  static const double minZoom = 10;
+
+  int _chain = 0;
   Timer? _timer;
+  Timer? _quiet;
   Object? _wokenFor;
 
   /// A burst is in progress.
   bool get running => _timer != null;
 
   /// The map reports idle at [camera]. Starts a burst of [repaint] calls unless one is running, the map is still at the
-  /// camera the last burst was for, or the map has had [maxBursts].
+  /// camera the last burst was for, or a runaway chain of [maxBursts] has not had a quiet gap yet.
   void idle(Future<void> Function() repaint, Object camera) {
-    if (_timer != null || camera == _wokenFor || _bursts >= maxBursts) return;
+    if (_timer != null || camera == _wokenFor || _chain >= maxBursts) return;
+    _quiet?.cancel();
+    _quiet = null;
     _wokenFor = camera;
-    _bursts++;
+    _chain++;
     int sent = 0;
     _timer = Timer.periodic(spacing, (Timer t) {
       // A repaint that fails (the map is gone) is not worth anyone's attention.
@@ -66,6 +82,10 @@ class MapLabelsWake {
       if (++sent >= repaintsPerBurst) {
         t.cancel();
         _timer = null;
+        _quiet = Timer(chainGap, () {
+          _chain = 0;
+          _quiet = null;
+        });
       }
     });
   }
@@ -73,6 +93,8 @@ class MapLabelsWake {
   void dispose() {
     _timer?.cancel();
     _timer = null;
+    _quiet?.cancel();
+    _quiet = null;
   }
 }
 
@@ -100,15 +122,23 @@ mixin MapLabelsWokenWhenIdle<T extends StatefulWidget> on State<T> {
     }
     // The screen may have gone, or the map been replaced, while the camera was being read.
     if (!mounted || !identical(labelsMap, map)) return;
+    // Nothing to wake below the zoom where the style starts to draw street names.
+    if (camera.zoom < MapLabelsWake.minZoom) return;
     _labelsWake.idle(map.triggerRepaint, _cameraKey(camera));
   }
 
   /// Where the camera stands, to a precision that a settled map holds and a pan does not: the centre to 5 decimals (about
-  /// a metre), the zoom to 2, the pitch and the bearing to 1.
+  /// a metre), the zoom to 2, the pitch and the bearing to 1. Rounding must not make two spellings of one camera: `-0.0` is
+  /// `0.0`, and a bearing that rounds to `360.0` is north.
   static String _cameraKey(CameraState c) {
     final Position at = c.center.coordinates;
-    return '${at.lat.toStringAsFixed(5)},${at.lng.toStringAsFixed(5)},${c.zoom.toStringAsFixed(2)},'
-        '${c.pitch.toStringAsFixed(1)},${c.bearing.toStringAsFixed(1)}';
+    final String bearing = _fixed(c.bearing, 1);
+    return '${_fixed(at.lat, 5)},${_fixed(at.lng, 5)},${_fixed(c.zoom, 2)},${_fixed(c.pitch, 1)},${bearing == '360.0' ? '0.0' : bearing}';
+  }
+
+  static String _fixed(num v, int digits) {
+    final String s = v.toStringAsFixed(digits);
+    return s.startsWith('-') && double.parse(s) == 0 ? s.substring(1) : s;
   }
 
   @override
