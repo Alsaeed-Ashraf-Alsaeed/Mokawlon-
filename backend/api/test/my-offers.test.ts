@@ -32,7 +32,8 @@ describe('«عروضي» carries the project\'s description as a string since 03
     const { items } = await myOffers(answering([offer({ request_details: 'ترميم دورة مياه' })]));
     const app = Fastify({ logger: false });
     app.get('/x', { schema: { response: { 200: MY_OFFERS_PAGE } } },
-      async () => ({ items: [{ ...items[0], request: { ...items[0].request!, details: null } }], nextCursor: null, counts: null }));
+      // `changes` is composed by the route beside `myOffers` (0513, withChanges): the stand-in route here composes it too.
+      async () => ({ items: [{ ...items[0], changes: [], request: { ...items[0].request!, details: null } }], nextCursor: null, counts: null }));
     const res = await app.inject({ method: 'GET', url: '/x' });
     assert.equal(res.statusCode, 200);
     assert.equal(res.json().items[0].request.details, '', 'the schema let a null through');
