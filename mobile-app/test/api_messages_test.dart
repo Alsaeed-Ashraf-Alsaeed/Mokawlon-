@@ -246,6 +246,34 @@ void main() {
     expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'restore_replaced'})), restored);
   });
 
+  // 0512 (offrw B1), written out — not read from the table under test: D15's new 409 reasons, each a sentence of its own, the plan's
+  // §6.10 words for the two lists and the draft for the stale talk and the suspended contractor (the owner sees them on the phones).
+  test('0512: D15\'s new 409 reasons say what they mean: the milestones or the lines changed, the talk moved, the contractor is away', () {
+    String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    final Map<String, String> said = <String, String>{
+      'stages_changed': conflict('stages_changed'),
+      'lines_changed': conflict('lines_changed'),
+      'talk_moved': conflict('talk_moved'),
+      'contractor_away': conflict('contractor_away'),
+    };
+    expect(said, <String, String>{
+      'stages_changed': 'تغيّرت مراحل العرض، أعد فتح الصفحة ثم حاول مرة أخرى',
+      'lines_changed': 'تغيّرت بنود السعر، أعد فتح الصفحة ثم حاول مرة أخرى',
+      'talk_moved': 'تغيّر التفاوض على هذا العرض قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى',
+      'contractor_away': 'المقاول غير متاح حاليًا',
+    });
+    expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
+    for (final String reason in said.keys) {
+      expect(kApiConflictMessages[reason], said[reason], reason: '$reason is a conflict reason: apiMessage reads kApiConflictMessages for a 409');
+      expect(kApiMessages.containsKey(reason), isFalse, reason: '$reason is a 409 reason only: no code of that name in the main table');
+    }
+    // The four closed-state reasons D15 now answers by the quote's status are sentences already (D13's), not the generic «not_pending».
+    for (final String reason in <String>['quote_refused', 'quote_withdrawn', 'not_picked', 'already_approved']) {
+      expect(conflict(reason), isNot(kApiGenericMessage), reason: reason);
+      expect(conflict(reason), isNot(conflict('not_pending')), reason: reason);
+    }
+  });
+
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
     final String a = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_registered'}));
     final String b = apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_a_contractor'}));
