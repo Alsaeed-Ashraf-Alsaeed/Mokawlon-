@@ -36,6 +36,7 @@ import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:real_state/ui/pages/saved_requests_page.dart';
+import 'package:real_state/ui/pages/district_data_sources_page.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
 import 'package:real_state/ui/widgets/require_sign_in.dart' show kSignInToUseAccount;
@@ -673,6 +674,14 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           icon: Icons.description_outlined,
           onTap: _openTerms,
         ),
+        // The district outlines are open data and their licences ask for the credit: a row beside the legal ones, for
+        // guests too, because the credit is owed to whoever sees the map.
+        ProfileTile(
+          title: 'مصادر بيانات الأحياء',
+          value: 'حدود الأحياء من بيانات مفتوحة وتراخيصها',
+          icon: Icons.map_outlined,
+          onTap: _openDistrictSources,
+        ),
         // The Saudi Business Center's seal, which the owner must show (13 October 2026): on the site a
         // frame fixed to every page, here a row to the same page of the centre's (`data/sbc_seal.dart`).
         ProfileTile(
@@ -728,6 +737,13 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
   /// the verification page itself, directly (owner, 12 Nov 2026), as the band under every screen does.
   Future<void> _openSbcSeal() async {
     await openSbcVerification(context);
+  }
+
+  /// The sources and licences of the district data: guests too (the credit is owed to whoever sees the map).
+  void _openDistrictSources() {
+    Navigator.of(context).push(
+      MaterialPageRoute<void>(builder: (_) => const DistrictDataSourcesPage()),
+    );
   }
 
   /// Reachable for guests too, for the same reason as the block list: a guest
