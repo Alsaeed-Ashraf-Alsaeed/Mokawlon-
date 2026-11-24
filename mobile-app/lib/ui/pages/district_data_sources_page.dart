@@ -2,10 +2,11 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show Clipboard, ClipboardData;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/properties/district_geo.dart';
-import '../../shared.dart' show openExternalUri;
+import '../../shared.dart' show openExternalUri, showSnackBar;
 import '../../styles/app_theme.dart';
 
 /// Where the district outlines and centres come from, and under which licence: one row per source, as the asset names
@@ -44,8 +45,25 @@ class DistrictDataSourcesPage extends StatelessWidget {
                   key: const ValueKey<String>('districtDataOdbl'),
                   style: TextStyle(fontSize: 13.r, height: 1.7, color: AppTheme.textSecondary),
                 ),
+                _link(context, 'نص الرخصة', odblUrl, key: const ValueKey<String>('districtLicenceLink')),
                 SizedBox(height: 4.h),
-                _link(context, 'نص الرخصة', odblUrl),
+                // ODbL 4.6: whoever is shown the data is offered a copy of it in a form a machine reads. The app ships the
+                // file itself; this hands the same text over, to paste into a mail, a note or a file.
+                Text(
+                  'يمكنك الحصول على نسخة كاملة من البيانات بصيغة JSON لحفظها أو إرسالها.',
+                  style: TextStyle(fontSize: 13.r, height: 1.7, color: AppTheme.textSecondary),
+                ),
+                SizedBox(height: 4.h),
+                Align(
+                  alignment: AlignmentDirectional.centerStart,
+                  child: OutlinedButton.icon(
+                    key: const ValueKey<String>('districtDataCopy'),
+                    style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+                    onPressed: () => _copy(context),
+                    icon: Icon(Icons.copy_all_outlined, size: 18.r),
+                    label: const Text('نسخة من بيانات الأحياء'),
+                  ),
+                ),
                 SizedBox(height: 12.h),
                 if (sources.isEmpty && snap.connectionState != ConnectionState.waiting)
                   Text('تعذّر عرض قائمة المصادر', style: TextStyle(fontSize: 13.r, color: AppTheme.textFaint)),
@@ -76,22 +94,46 @@ class DistrictDataSourcesPage extends StatelessWidget {
           Text('الترخيص: ${s.licence}', style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary)),
           SizedBox(height: 2.h),
           Text(s.credit, style: TextStyle(fontSize: 12.5.r, color: AppTheme.textSecondary)),
-          _link(context, s.url, s.url),
+          _link(context, s.url, s.url, latin: true),
         ],
       ),
     );
   }
 
-  Widget _link(BuildContext context, String label, String url) {
-    return Directionality(
-      textDirection: TextDirection.ltr,
-      child: Align(
-        alignment: AlignmentDirectional.centerStart,
-        child: TextButton(
-          style: TextButton.styleFrom(padding: EdgeInsets.zero, minimumSize: Size(0, 32.h), alignment: Alignment.centerLeft),
-          onPressed: () => openExternalUri(context, Uri.parse(url), failureMessage: 'تعذر فتح الرابط على هذا الجهاز'),
-          child: Text(label, style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
+  /// The bundled file's text onto the clipboard, whole. The app has no share sheet for a file (`shared.dart`: its share is
+  /// a WhatsApp text, and the data is far longer than a message), and a package for one was not added for this.
+  Future<void> _copy(BuildContext context) async {
+    String? text;
+    try {
+      text = await DistrictGeo.assetText();
+    } catch (_) {
+      text = null;
+    }
+    if (!context.mounted) return;
+    if (text == null) {
+      showSnackBar('تعذّر نسخ بيانات الأحياء', context);
+      return;
+    }
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!context.mounted) return;
+    showSnackBar('تم نسخ بيانات الأحياء بصيغة JSON', context);
+  }
+
+  /// A link at the START edge of the page (the right, in Arabic), a thumb's height tall. A web address is laid out
+  /// left-to-right inside its own box; the box stays at the page's start.
+  Widget _link(BuildContext context, String label, String url, {Key? key, bool latin = false}) {
+    final Text text = Text(label, style: TextStyle(fontSize: 12.r, color: AppTheme.accent));
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: TextButton(
+        key: key,
+        style: TextButton.styleFrom(
+          minimumSize: const Size(48, 48),
+          padding: EdgeInsets.symmetric(horizontal: 4.w),
+          tapTargetSize: MaterialTapTargetSize.padded,
         ),
+        onPressed: () => openExternalUri(context, Uri.parse(url), failureMessage: 'تعذر فتح الرابط على هذا الجهاز'),
+        child: latin ? Directionality(textDirection: TextDirection.ltr, child: text) : text,
       ),
     );
   }

@@ -27,7 +27,7 @@ import '../places.dart';
 /// ## Not read at start-up
 ///
 /// Nothing here runs until a map that needs it opens ([ensureLoaded]): the first pin dropped on a picker whose city is
-/// known, or a picker opened over a chosen district. About 100 KB of JSON, read once per run and kept.
+/// known, or a picker opened over a chosen district. About 180 KB of JSON (53 KB gzipped, which is what the package carries), read once per run and kept.
 class DistrictGeo {
   DistrictGeo._();
 
@@ -66,6 +66,9 @@ class DistrictGeo {
     _loaded = data;
     return data;
   }
+
+  /// The asset's own text, exactly as bundled: the copy of the data the sources page offers under the ODbL.
+  static Future<String> assetText() => bundle.loadString(assetPath);
 
   /// Puts [data] in place of the asset; for tests.
   @visibleForTesting

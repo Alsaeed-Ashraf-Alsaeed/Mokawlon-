@@ -133,6 +133,19 @@ void main() {
     expect(data.sources.firstWhere((DistrictSource s) => s.id == 'o').licence, contains('ODbL'));
   });
 
+  test('every outline is credited on the map by a line the map has: OpenStreetMap\'s (also Kontur\'s, cut from it) or Who\'s On First\'s', () {
+    final Set<String> seen = <String>{};
+    for (final Map<String, DistrictShape> c in data.cities.values) {
+      for (final DistrictShape s in c.values) {
+        if (!s.hasOutline) continue;
+        seen.add(s.source);
+        expect(<String>{'o', 'k', 'w'}, contains(s.source), reason: 'an outline from a source with no credit line');
+        expect(PinMap.creditFor(s.source), s.source == 'w' ? 'حدود الأحياء © Who\'s On First' : 'حدود الأحياء © مساهمو OpenStreetMap');
+      }
+    }
+    expect(seen, <String>{'o', 'k', 'w'});
+  });
+
   test('numbers are written as decimal degrees of at most five places, and no run of seven digits stands alone (the push scan)', () {
     expect(RegExp(r'\d+\.\d{6,}').hasMatch(text), isFalse, reason: 'a coordinate with more than 5 decimals');
     expect(RegExp(r'(?<![\d.])\d{7,}').hasMatch(text), isFalse, reason: 'integer micro-degrees or an id');

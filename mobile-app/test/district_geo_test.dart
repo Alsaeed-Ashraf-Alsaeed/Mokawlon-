@@ -38,13 +38,13 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 List<double> _ring(double s, double w, double n, double e) => <double>[s, w, s, e, n, e, n, w];
 
-Map<String, dynamic> _square(double s, double w, double n, double e, {List<double>? hole}) => <String, dynamic>{
+Map<String, dynamic> _square(double s, double w, double n, double e, {List<double>? hole, String source = 'o'}) => <String, dynamic>{
       'p': <double>[(s + n) / 2, (w + e) / 2],
       'b': <double>[s, w, n, e],
       'o': <dynamic>[
         <dynamic>[_ring(s, w, n, e), if (hole != null) hole],
       ],
-      's': 'o',
+      's': source,
     };
 
 /// Riyadh, five districts of the catalogue: العليا (a big square) with الملقا nested in it, حطين apart, الملز and
@@ -64,6 +64,8 @@ final String _fixture = jsonEncode(<String, dynamic>{
       'المربع': _square(24.90, 46.60, 24.92, 46.62),
       'السليمانية': _square(24.30, 46.30, 24.40, 46.40, hole: _ring(24.34, 46.34, 24.36, 46.36)),
       'النرجس': <String, dynamic>{'p': <double>[24.85, 46.65], 's': 'o'},
+      'الغدير': _square(24.95, 46.70, 24.97, 46.72, source: 'w'),
+      'الربيع': _square(24.95, 46.60, 24.97, 46.62, source: 'k'),
     },
   },
 });
@@ -151,8 +153,8 @@ void main() {
   group('the asset, parsed', () {
     test('keyed city then district; counts; the credit and the sources travel with it', () {
       final DistrictGeoData d = _data();
-      expect(d.districtCount, 7);
-      expect(d.outlineCount, 6);
+      expect(d.districtCount, 9);
+      expect(d.outlineCount, 8);
       expect(d.of('الرياض', 'النرجس')!.hasOutline, isFalse);
       expect(d.of('الرياض', 'الملقا')!.hasOutline, isTrue);
       expect(d.of('جدة', 'الملقا'), isNull, reason: 'a district of ANOTHER city is not this one');
@@ -255,7 +257,7 @@ void main() {
       expect(identical(got[0], got[1]), isTrue);
       expect(DistrictGeo.loads, 1);
       expect(bundle.reads, 1);
-      expect(DistrictGeo.loaded!.districtCount, 7);
+      expect(DistrictGeo.loaded!.districtCount, 9);
 
       DistrictGeo.forget();
       DistrictGeo.bundle = _Bundle(null);
@@ -408,8 +410,8 @@ void main() {
     testWidgets('a pin in NO outline keeps the old rule: the district does not move; far from the place, the author is asked', (WidgetTester tester) async {
       final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
       await _pump(tester, v);
-      // 24.72,46.75 is in the city and within 7 km of العليا's centre but in no outline.
-      expect(PlaceGeo.distanceKm(24.65, 46.65, 24.72, 46.75), greaterThan(PlaceGeo.districtRadiusKm), reason: 'the premise: 7 km');
+      // 24.72,46.75 is in the city, about 13 km from العليا's centre (more than the 7 km a district reaches), and in no outline.
+      expect(PlaceGeo.distanceKm(24.65, 46.65, 24.72, 46.75), greaterThan(PlaceGeo.districtRadiusKm), reason: 'the premise: farther than 7 km');
       final Future<bool> asked = _tap(tester)(24.72, 46.75);
       await tester.pumpAndSettle();
       expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget);
@@ -610,6 +612,27 @@ void main() {
       expect(outlines.last, DistrictGeo.loaded!.of('الرياض', 'الملقا')!.geoJson, reason: 'and the outline drawn');
     });
 
+    testWidgets('the credit names the source of the outline DRAWN: OpenStreetMap (and Kontur, cut from it), Who\'s On First by name', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      await tester.pumpAndSettle();
+      String chip() => tester.widget<Text>(find.descendant(of: find.byKey(const ValueKey<String>('districtCredit')), matching: find.byType(Text))).data!;
+      expect(chip(), 'حدود الأحياء © مساهمو OpenStreetMap');
+      v.district = 'الغدير';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(chip(), 'حدود الأحياء © Who\'s On First');
+      expect(chip(), PinMap.districtCreditWof);
+      v.district = 'الربيع';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(chip(), 'حدود الأحياء © مساهمو OpenStreetMap', reason: 'Kontur\'s boundaries are OpenStreetMap\'s own');
+      v.district = 'النرجس';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('districtCredit')), findsNothing);
+    });
+
     testWidgets('a map opened over a district reads the asset ONCE and never before a map needs it', (WidgetTester tester) async {
       DistrictGeo.forget();
       final _Bundle bundle = _Bundle(_fixture);
@@ -748,6 +771,42 @@ void main() {
       expect(find.text('https://www.openstreetmap.org/copyright'), findsOneWidget);
     });
 
+    testWidgets('the links sit at the page\'s START (the right) and are a thumb tall; «نسخة من بيانات الأحياء» hands over the whole file', (WidgetTester tester) async {
+      DistrictGeo.bundle = _Bundle(_fixture);
+      final List<MethodCall> platform = <MethodCall>[];
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (MethodCall c) async {
+        platform.add(c);
+        return null;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => const MaterialApp(
+          locale: Locale('ar'),
+          home: Directionality(textDirection: TextDirection.rtl, child: DistrictDataSourcesPage()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      final double pageWidth = tester.view.physicalSize.width / tester.view.devicePixelRatio;
+      for (final Finder f in <Finder>[
+        find.byKey(const ValueKey<String>('districtLicenceLink')),
+        find.descendant(of: find.byKey(const ValueKey<String>('districtSource-o')), matching: find.byType(TextButton)),
+        find.byKey(const ValueKey<String>('districtDataCopy')),
+      ]) {
+        final Rect r = tester.getRect(f);
+        expect(r.height, greaterThanOrEqualTo(48), reason: 'a tap target under 48 high');
+        expect(r.center.dx, greaterThan(pageWidth / 2), reason: 'it sits on the LEFT of a right-to-left page');
+      }
+      expect(find.text('يمكنك الحصول على نسخة كاملة من البيانات بصيغة JSON لحفظها أو إرسالها.'), findsOneWidget);
+      expect(find.text('نسخة من بيانات الأحياء'), findsOneWidget);
+      expect(platform.where((MethodCall c) => c.method == 'Clipboard.setData'), isEmpty, reason: 'copied before it was asked');
+      await tester.tap(find.byKey(const ValueKey<String>('districtDataCopy')));
+      await tester.pumpAndSettle();
+      final MethodCall copied = platform.singleWhere((MethodCall c) => c.method == 'Clipboard.setData');
+      expect((copied.arguments as Map<dynamic, dynamic>)['text'], _fixture, reason: 'the whole file, as bundled');
+      expect(find.text('تم نسخ بيانات الأحياء بصيغة JSON'), findsOneWidget);
+    });
+
     testWidgets('an asset that could not be read says so, and still states the licence of the data', (WidgetTester tester) async {
       DistrictGeo.debugSet(DistrictGeoData.empty());
       await tester.pumpWidget(ScreenUtilInit(
@@ -786,6 +845,17 @@ void main() {
         'lib/ui/widgets/properties/location_picker.dart',
         'lib/ui/widgets/properties/pin_map.dart',
       ]);
+    });
+
+    test('the outline draw asks the style what is there and keeps no «added» flag that a style reload can leave true over nothing (R6)', () {
+      final String map = code('lib/ui/widgets/properties/pin_map.dart');
+      expect(map, isNot(contains('_outlineAdded')));
+      final int from = map.indexOf('Future<void> _drawNow(String json) async {');
+      expect(from, isNonNegative);
+      final String draw = map.substring(from, map.indexOf('void _measureHint()'));
+      for (final String ask in <String>['styleSourceExists(_outlineSource)', 'styleLayerExists(_outlineFill)', 'styleLayerExists(_outlineLine)']) {
+        expect(draw, contains(ask), reason: ask);
+      }
     });
 
     test('the asset is declared, and the legal rows of «حسابي» say where the data comes from', () {

@@ -100,8 +100,16 @@ class PinMap extends StatefulWidget {
   @visibleForTesting
   static void Function(String geoJson)? debugOutline;
 
-  /// The line a map that draws the district data carries (open data: its licence asks for the credit on the map).
+  /// The line a map that draws the district data carries (open data: its licence asks for the credit on the map): the
+  /// outline's own source, as the entry says it (`DistrictShape.source`). OpenStreetMap's, and Kontur's, which is cut
+  /// from OpenStreetMap's own boundaries (ODbL, so the same credit).
   static const String districtCredit = 'حدود الأحياء © مساهمو OpenStreetMap';
+
+  /// Who's On First asks to be credited by name, with a link to its licence (the sources page has the link).
+  static const String districtCreditWof = 'حدود الأحياء © Who\'s On First';
+
+  /// The credit for an outline whose source code is [source] (`o` OpenStreetMap, `k` Kontur, `w` Who's On First).
+  static String creditFor(String source) => source == 'w' ? districtCreditWof : districtCredit;
 
   /// The place picked above. The camera follows it whenever the author has not
   /// already placed a pin — see [_followPlace].
@@ -157,11 +165,11 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   PointAnnotation? _pin;
   Uint8List? _icon;
 
-  /// The outline's source and layers are in the style (a style loaded again takes them with it), and whether the map
-  /// says «حدود الأحياء ©» now (an outline is drawn).
+  /// The style is loaded (a style loaded again takes the outline's source and layers with it: [_drawNow] puts back what is
+  /// missing), and what the map says
+  /// about the outline drawn now («حدود الأحياء ©», its source's name); null when none is drawn.
   bool _styleReady = false;
-  bool _outlineAdded = false;
-  bool _credit = false;
+  String? _creditText;
 
   static const String _outlineSource = 'district-outline';
   static const String _outlineFill = 'district-outline-fill';
@@ -213,7 +221,8 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   @override
   MapboxMap? get labelsMap => _map;
 
-  /// Flies to the place picked above: the DISTRICT's own spot when the geocoder names it ([PlaceGeo.centreFor], one
+  /// Flies to the place picked above ([PlaceGeo.centreFor]): the DISTRICT's own frame — its box, fitted — when the
+  /// open data holds it (read once, here, the first time a map needs it), else the spot the geocoder names for it (one
   /// request per district, cached), else the city's frame (pathwalk F25: it used to be the city's centre at a
   /// district's zoom, which is the middle of the city, not the district).
   ///
@@ -255,7 +264,8 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
     // The author may have picked another place, or left, while the data was read.
     if (!mounted || widget.city != city || widget.district != district) return;
     final bool draws = shape != null && shape.hasOutline;
-    if (draws != _credit) setState(() => _credit = draws);
+    final String? credit = draws ? PinMap.creditFor(shape.source) : null;
+    if (credit != _creditText) setState(() => _creditText = credit);
     final String json = DistrictShape.outlineGeoJson(draws ? shape : null);
     PinMap.debugOutline?.call(json);
     await _drawOutline(json);
@@ -267,35 +277,45 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
 
   Future<void> _drawOutline(String json) => _drawing = _drawing.then((_) => _drawNow(json));
 
+  /// Puts [json] on the map, whatever state the style is in.
+  ///
+  /// It asks the style, every time, whether the source and the two layers are there, and adds only what is missing: there
+  /// is no «added» flag to go stale. A flag set after the last `await` of a draw was wrong when the style was loaded again
+  /// DURING that draw (the reload empties the style, resets the flag, and the draw then sets it true over nothing: every
+  /// later draw «updated» a source that does not exist, and the outline was gone for good); a draw that failed halfway
+  /// (the source added, a layer not) could never be repeated either. Now the next draw completes whatever the last left.
   Future<void> _drawNow(String json) async {
     final MapboxMap? map = _map;
     if (map == null || !_styleReady) return;
     try {
-      if (_outlineAdded) {
+      if (await map.style.styleSourceExists(_outlineSource)) {
         await map.style.setStyleSourceProperty(_outlineSource, 'data', json);
-        return;
+      } else {
+        await map.style.addSource(GeoJsonSource(id: _outlineSource, data: json));
       }
-      await map.style.addSource(GeoJsonSource(id: _outlineSource, data: json));
       // Light, and above the style's own labels and buildings (`slot: 'top'`, as the board's pins are): the author
       // aims at the map, so the outline must not hide it.
-      await map.style.addLayer(FillLayer(
-        id: _outlineFill,
-        sourceId: _outlineSource,
-        slot: 'top',
-        fillColor: AppTheme.accent.toARGB32(),
-        fillOpacity: .10,
-      ));
-      await map.style.addLayer(LineLayer(
-        id: _outlineLine,
-        sourceId: _outlineSource,
-        slot: 'top',
-        lineColor: AppTheme.accent.toARGB32(),
-        lineWidth: 2.0,
-        lineOpacity: .75,
-      ));
-      _outlineAdded = true;
+      if (!await map.style.styleLayerExists(_outlineFill)) {
+        await map.style.addLayer(FillLayer(
+          id: _outlineFill,
+          sourceId: _outlineSource,
+          slot: 'top',
+          fillColor: AppTheme.accent.toARGB32(),
+          fillOpacity: .10,
+        ));
+      }
+      if (!await map.style.styleLayerExists(_outlineLine)) {
+        await map.style.addLayer(LineLayer(
+          id: _outlineLine,
+          sourceId: _outlineSource,
+          slot: 'top',
+          lineColor: AppTheme.accent.toARGB32(),
+          lineWidth: 2.0,
+          lineOpacity: .75,
+        ));
+      }
     } catch (_) {
-      // No outline is the map as it was: the district is still framed and the pin still placed.
+      // No outline is the map as it was: the district is still framed and the pin still placed. The next draw tries again.
     }
   }
 
@@ -367,7 +387,6 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
     await _syncPin(recentre: false);
     // A style loaded again took the outline's source and layers with it.
     _styleReady = true;
-    _outlineAdded = false;
     unawaited(_syncOutline());
     // A place picked while the map was still being made had nobody to fly it there; the map OPENS on it.
     if (!_hasPin && !widget.readOnly) unawaited(_followPlace(animate: false));
@@ -522,7 +541,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
           viewport: _opening,
         ),
         if (!widget.fullScreen) _sizeControls(),
-        if (_credit) _creditChip(),
+        if (_creditText != null) _creditChip(_creditText!),
         if (!widget.readOnly)
         Positioned(
           bottom: 8.h,
@@ -568,7 +587,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   }
 
   /// The credit the district outline's licence asks for (ODbL: «© OpenStreetMap contributors»), on the map that draws it.
-  Widget _creditChip() {
+  Widget _creditChip(String text) {
     return Positioned(
       top: 8.h,
       right: 8.w,
@@ -581,7 +600,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
             borderRadius: BorderRadius.circular(8.r),
           ),
           child: Text(
-            PinMap.districtCredit,
+            text,
             style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
           ),
         ),
