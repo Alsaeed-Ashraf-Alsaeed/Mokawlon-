@@ -295,6 +295,27 @@ void main() {
       expect(store.stages, <String?>[null]);
     });
 
+    testWidgets('A PART AT ZERO NEVER GOES, even where the parts add up to the price: the door refuses a line at or under zero',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(lines: _parts(25000, 15000), mode: 'parts', rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      await tester.enterText(_priceField, '38000');
+      await tester.enterText(_messageField, 'بعد المعاينة');
+      await tester.enterText(find.byKey(_k('priceSheetPart-1')), '38,000');
+      await tester.enterText(find.byKey(_k('priceSheetPart-2')), '');
+      await tester.pump();
+      expect(_text(tester, 'priceSheetPartsSum'), 'المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال', reason: 'CONTROL: they add up');
+      expect(find.byKey(_k('priceSheetPartsAmount')), findsOneWidget);
+      expect(_sendEnabled(tester), isFalse, reason: 'a part left at zero: line_amount');
+      await tester.enterText(find.byKey(_k('priceSheetPart-1')), '23,750');
+      await tester.enterText(find.byKey(_k('priceSheetPart-2')), '14,250');
+      await tester.pump();
+      expect(find.byKey(_k('priceSheetPartsAmount')), findsNothing);
+      expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: every part above zero');
+    });
+
     testWidgets('«سعر إجمالي» WITH PARTS THAT DIFFER: an amber line in the sheet, the send stays on, and ONE confirm says «إرسال كما هو» '
         'each time it goes; parts that add up are confirmed as «إرسال»', (WidgetTester tester) async {
       userPhone = _contractor;
@@ -660,6 +681,13 @@ void main() {
     test('the model: only the customer\'s refusal of the contractor\'s counter that is still the offer\'s price', () {
       expect(refused().customerRefusedStandingPrice, isTrue);
       expect(_quote(asCustomer: true).customerRefusedStandingPrice, isFalse, reason: 'no round');
+      expect(
+          _quote(asCustomer: true, price: 39000, rounds: <Map<String, dynamic>>[
+            _r('contractor', 'counter', price: 39000, hoursAgo: 3),
+            _r('contractor', 'declined', hoursAgo: 2),
+          ]).customerRefusedStandingPrice,
+          isFalse,
+          reason: 'only the CUSTOMER\'s refusal: a decline by the contractor\'s own hand is not the customer turning the price down');
       expect(_quote(asCustomer: true, price: 39000, rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000)]).customerRefusedStandingPrice,
           isFalse, reason: 'waiting, not refused');
       expect(
