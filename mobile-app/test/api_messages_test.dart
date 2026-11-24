@@ -58,6 +58,8 @@ const List<String> _wireCodes = <String>[
   'job_not_ended',
   // 0489 (owner, 18 Nov): a price talk's 422s — a new price with no message, no price, a message past 280 code points.
   'note_required', 'price_required', 'note_too_long',
+  // 0513 (offrw B4a): «حدد السعر»'s and «تحديث التفاصيل»'s own 422s and 429 (their 409 reasons are CONFLICT reasons, below).
+  'set_price_required', 'message_short', 'message_long', 'stage_unnamed', 'details_limit',
   // 0501 (the offer sheet, owner 20-21 Nov): D13's terms by name. Its 409 `round_open` is a CONFLICT reason (below).
   'line_unnamed', 'line_amount', 'too_many_lines', 'lines_required', 'lines_mismatch', 'total_required',
   'period_incomplete', 'period_backwards', 'period_too_long', 'start_in_past', 'start_too_far', 'warranty_too_long',
@@ -272,6 +274,45 @@ void main() {
       expect(conflict(reason), isNot(kApiGenericMessage), reason: reason);
       expect(conflict(reason), isNot(conflict('not_pending')), reason: reason);
     }
+  });
+
+  // 0513 (offrw B4a), written out — not read from the table under test: the offer card's three doors. The plan's §6.10 words where it wrote
+  // them, the drafts where it did not (the owner sees every one on the phones). A 409 reason is read from kApiConflictMessages; the 422s and the
+  // 429 from kApiMessages by their code.
+  test('0513: «حدد السعر», «تحديث التفاصيل» and the re-split say what they mean, each its own sentence, in the table apiMessage reads for its status', () {
+    String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    final Map<String, String> reasons = <String, String>{
+      'already_priced': 'تم تحديد السعر والمدة من قبل. أي سعر جديد يكون من «سعر جديد»',
+      'nothing_changed': 'لم تغيّر شيئًا في تفاصيل العرض',
+      'details_full': 'بلغ عرضك الحد الأقصى من تحديثات التفاصيل',
+      'already_resplit': 'أعدتَ توزيع المبالغ على السعر المتفق عليه من قبل',
+      'not_agreed': 'لم يُتفق على سعر هذا العرض بعد',
+      'nothing_to_resplit': 'مبالغ العرض تساوي السعر المتفق عليه، فلا حاجة لإعادة توزيعها',
+    };
+    for (final MapEntry<String, String> e in reasons.entries) {
+      expect(conflict(e.key), e.value, reason: e.key);
+      expect(kApiConflictMessages[e.key], e.value, reason: '${e.key} is a conflict reason: apiMessage reads kApiConflictMessages for a 409');
+      expect(kApiMessages.containsKey(e.key), isFalse, reason: '${e.key} is a 409 reason only: no code of that name in the main table');
+    }
+    final Map<String, String> codes = <String, String>{
+      'set_price_required': 'اكتب السعر الذي تحدده لهذا العرض',
+      'message_short': 'اكتب رسالة أوضح للعميل',
+      'message_long': 'الرسالة أطول من 500 حرف',
+      'stage_unnamed': 'اكتب اسمًا لكل مرحلة',
+      'details_limit': 'حدّثت تفاصيل عرضك مرات كثيرة. حاول مرة أخرى بعد قليل',
+    };
+    for (final MapEntry<String, String> e in codes.entries) {
+      expect(kApiMessages[e.key], e.value, reason: e.key);
+      expect(kApiConflictMessages.containsKey(e.key), isFalse, reason: '${e.key} is a code of its own, not a 409 reason');
+    }
+    expect(apiMessage(const ApiException(429, 'details_limit')), codes['details_limit']);
+    expect(apiMessage(const ApiException(422, 'set_price_required', extra: <String, dynamic>{'field': 'price'})), codes['set_price_required']);
+    // Two refusals, two sentences: «حدد السعر»'s price is not the talk's, and the details' own bound is not the withdrawal's.
+    expect(kApiMessages['set_price_required'], isNot(kApiMessages['price_required']));
+    expect(kApiMessages['details_limit'], isNot(kApiMessages['withdraw_limit']));
+    expect(<String>{...reasons.values, ...codes.values}.length, reasons.length + codes.length, reason: 'two refusals read the same');
+    // The words the door was handed before this batch still read as they did: the parts' name is the existing `line_unnamed`.
+    expect(kApiMessages['line_unnamed'], 'اكتب اسمًا لكل بند');
   });
 
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {
