@@ -21,6 +21,14 @@ export type Verified = { kind: "signed-in"; accountId: string } | { kind: "new";
  */
 const post = <T>(path: string, body: unknown, fetcher?: typeof fetch) => sendOnce<T>("POST", path, body, fetcher);
 
+/**
+ * A sign-in is being made: whose browser this is may change hands (`signInHands`), so what waits in a line of sends as the last account is not sent as this
+ * one. Moved BEFORE the request, not after its answer is read: the new session's cookies are set the moment the API answers, and a queued send that starts in
+ * the gap before the counter moved would go out under them with the old count (the round 18 review's R2-L4). A try that fails (a wrong code) has moved it
+ * too: what waited for the last account does not wait for the next.
+ */
+const signInBegins = signInChangedHands;
+
 const unexpected = (status: number): Failed => ({ ok: false, status, error: { code: "internal" } });
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
 
@@ -37,16 +45,13 @@ export async function requestCode(phone: string, fetcher?: typeof fetch): Promis
 
 /** A2: check the code. Only now may the browser learn whether the number has an account. Under the lock (`refresh`). */
 export async function verifyCode(phone: string, code: string, fetcher?: typeof fetch): Promise<{ ok: true; verified: Verified } | Failed> {
+  signInBegins();
   const r = await underLock((bounded) => post<{ accountId?: unknown; isNew?: unknown; signupToken?: unknown }>(
     "/auth/otp/verify", { phone, code: code.trim() }, bounded), fetcher);
   if (!r.ok) return r;
   const d = r.data;
   if (d?.isNew === true && isId(d.signupToken)) return { ok: true, verified: { kind: "new", signupToken: d.signupToken } };
-  if (d?.isNew === false && isId(d.accountId)) {
-    // A sign-in: whose browser this is may have changed hands (`signInHands`): what waits in a line of sends as the last account is not sent as this one.
-    signInChangedHands();
-    return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
-  }
+  if (d?.isNew === false && isId(d.accountId)) return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
   return unexpected(r.status);
 }
 
@@ -61,28 +66,24 @@ export async function verifyCode(phone: string, code: string, fetcher?: typeof f
  * number the token's own. No phone goes with it: the API reads none but the token's.
  */
 export async function verifyFirebase(idToken: string, fetcher?: typeof fetch): Promise<{ ok: true; verified: Verified } | Failed> {
+  signInBegins();
   const r = await underLock((bounded) => post<{ accountId?: unknown; isNew?: unknown; signupToken?: unknown }>(
     "/auth/firebase", { idToken }, bounded), fetcher);
   if (!r.ok) return r;
   const d = r.data;
   if (d?.isNew === true && isId(d.signupToken)) return { ok: true, verified: { kind: "new", signupToken: d.signupToken } };
-  if (d?.isNew === false && isId(d.accountId)) {
-    // A sign-in: whose browser this is may have changed hands (`signInHands`): what waits in a line of sends as the last account is not sent as this one.
-    signInChangedHands();
-    return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
-  }
+  if (d?.isNew === false && isId(d.accountId)) return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
   return unexpected(r.status);
 }
 
 export async function register(
   signupToken: string, name: string, role: "customer" | "contractor", consents: LegalVersions, fetcher?: typeof fetch,
 ): Promise<{ ok: true; accountId: string } | Failed> {
+  signInBegins();
   const r = await underLock((bounded) => post<{ accountId?: unknown }>(
     "/auth/register", { signupToken, name: name.trim(), role, consents: { terms: consents.terms, privacy: consents.privacy } }, bounded), fetcher);
   if (!r.ok) return r;
-  if (!isId(r.data?.accountId)) return unexpected(r.status);
-  signInChangedHands();
-  return { ok: true, accountId: r.data.accountId };
+  return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
 }
 
 type Refreshed = { ok: true; accountId: string } | Failed;

@@ -440,19 +440,31 @@ describe("whose sign-in a press is made under moves when the person leaves or an
     fetcher: (async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } })) as typeof fetch,
   });
 
-  it("a sign-in by code, by Firebase's token, and a registration move it; a new number's ticket, a wrong code and a refusal do not", async () => {
+  it("a sign-in moves it BEFORE its request goes out, not after the answer is read: the new session's cookies are set when the API answers, and a queued send that started in the gap would go out under them with the old count (the review's R2-L4)", async () => {
+    const auth = await import("@/lib/api/auth");
+    const seen: number[] = [];
+    // The counter as it stands the moment the API is asked.
+    const asked = (body: unknown, status = 200) => (async () => {
+      seen.push(await hands());
+      return new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+    }) as typeof fetch;
+    const start = await hands();
+    await auth.verifyCode("p", "1", asked({ accountId: "a-1", isNew: false }));
+    await auth.verifyFirebase("t", asked({ accountId: "a-1", isNew: false }));
+    await auth.register("t".repeat(40), "حساب", "customer", { terms: "terms-x", privacy: "privacy-x" }, asked({ accountId: "a-2" }));
+    expect(seen, "each request already found the counter moved").toEqual([start + 1, start + 2, start + 3]);
+    expect(await hands()).toBe(start + 3);
+  });
+
+  it("a try that does not sign in has moved it too (a wrong code, a refusal, a new number's ticket): what waited for the last account does not wait for the next; asking for a code is no sign-in", async () => {
     const auth = await import("@/lib/api/auth");
     const start = await hands();
-    await auth.verifyCode("p", "1", answer({ accountId: "a-1", isNew: false }).fetcher);
-    expect(await hands()).toBe(start + 1);
-    await auth.verifyFirebase("t", answer({ accountId: "a-1", isNew: false }).fetcher);
-    expect(await hands()).toBe(start + 2);
-    await auth.register("t".repeat(40), "حساب", "customer", { terms: "terms-x", privacy: "privacy-x" }, answer({ accountId: "a-2" }).fetcher);
-    expect(await hands()).toBe(start + 3);
-    await auth.verifyCode("p", "1", answer({ isNew: true, signupToken: "t".repeat(40), signupValidUntil: "z" }).fetcher);
     await auth.verifyCode("p", "1", answer({ error: { code: "wrong_code" } }, 400).fetcher);
     await auth.register("t", "n", "customer", { terms: "x", privacy: "y" }, answer({ error: { code: "conflict" } }, 409).fetcher);
-    expect(await hands(), "no sign-in happened").toBe(start + 3);
+    await auth.verifyCode("p", "1", answer({ isNew: true, signupToken: "t".repeat(40), signupValidUntil: "z" }).fetcher);
+    expect(await hands()).toBe(start + 3);
+    await auth.requestCode("+966500000001", answer({ expiresInSeconds: 300 }).fetcher);
+    expect(await hands(), "A1 sends a code and signs nobody in").toBe(start + 3);
   });
 
   it("the person's own leaving moves it; a session the API ended does not (the same account signs in again and what it left is sent then)", async () => {
