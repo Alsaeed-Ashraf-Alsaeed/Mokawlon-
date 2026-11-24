@@ -72,6 +72,22 @@ describe("the foot hint is drawn over the INLINE map, with the app's sentences",
     expect(html).not.toMatch(/<p class="mt-2[^>]*>[^<]*لنقل الدبوس/);
   });
 
+  // LM5 (the Opus review of batch M, round 2; fixE3 on the app, 23 Nov 2026: the app's own hint sat over Mapbox's wordmark and
+  // «i», and the owner's pathwalk found it). Mapbox's terms want both on screen and pressed. The site's pill leaves them
+  // visible by where it stands in the paint order: Mapbox's corner containers are `position:absolute; z-index:2` (read from the
+  // installed mapbox-gl.css by mapOrnaments.test.ts) and the pill has NO z-index, so wherever the two meet the controls paint
+  // OVER it. The owner kept it that way (no lift, as the app has). Held here by the two things that decide it: a z- class would
+  // lift the pill over the controls; a lower offset would put it over the grow/shrink pair and the corner it was raised above.
+  it("LM5: the pill stands 3.75rem up and has no z- class, so Mapbox's wordmark and «i» paint over it, never under it", () => {
+    for (const full of [false, true]) {
+      const [pill] = pills(draw({ ...PIN }, full));
+      const classes = /class="([^"]*)"/.exec(pill.attrs)![1].split(/\s+/);
+      expect(classes, `full screen: ${full}`).toContain("bottom-[3.75rem]");
+      expect(classes.filter((c) => /(^|:)-?z-/.test(c)), `full screen: ${full}`).toEqual([]);
+    }
+    expect(PICKER).toContain('className="pointer-events-none absolute inset-x-2 bottom-[3.75rem] ');
+  });
+
   it("the words are the same function's, held to the Dart by placeGeo.test.ts", () => {
     expect(pinHint("العقار", false)).toBe(NO_PIN);
     expect(pinHint("العقار", true)).toBe(MOVE);
