@@ -6,6 +6,8 @@
 //
 // Every race here MAKES its overlap and PROVES it: a third connection holds the project's row, each request is started and seen WAITING on a lock
 // (pg_locks, not granted, in THIS database) before the holder lets go, so a pass is the order of the locks and not the luck of the timing.
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';

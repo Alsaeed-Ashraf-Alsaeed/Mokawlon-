@@ -171,8 +171,9 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
       const req = await openProject(app);
       assert.equal((await file(app, req, { message: 'عرض', price: 9000, durationDays: 12, costLabour: 6000, costMaterials: 3000 })).statusCode, 200);
       const q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
+      // 0513 (case 2.7): the old four-way columns read as lines carry `legacy: true`, so a sheet draws them read only and sends nothing for them.
       assert.deepEqual(termsOf(q), { priceMode: 'total', startsOn: null, endsOn: null,
-        priceLines: [{ label: 'المصنعية', amount: 6000 }, { label: 'المواد', amount: 3000 }], filedPrice: 9000, warranty: '',
+        priceLines: [{ label: 'المصنعية', amount: 6000, legacy: true }, { label: 'المواد', amount: 3000, legacy: true }], filedPrice: 9000, warranty: '',
         price: 9000, durationDays: 12, stages: [] });
     } finally { await app.close(); }
   });

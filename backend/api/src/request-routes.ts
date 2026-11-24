@@ -25,6 +25,7 @@ import {
   BadCursorError, cancelRequest, completeRequest, createRequest, editRequest, myRequestOrTakedownById, myRequests, replacementOf, withdrawRequest,
   type RequestDraft,
 } from '../../core/src/request-write.ts';
+import { pendingOffersOf } from '../../core/src/application-read.ts';
 import {
   fileQuote, myQuote, withdrawQuote, setOfferPrice, setOfferDetails, resplitOffer,
   type QuoteDraft, type OfferPriceDraft, type OfferDetailsDraft, type OfferAmountsDraft,
@@ -272,7 +273,12 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const { status, cursor, limit } = req.query as { status?: string; cursor?: string; limit?: number };
     try {
-      return reply.code(200).send(await withActor(r.tx, r.actor, (tx) => myRequests(tx, { status, cursor, limit })));
+      return reply.code(200).send(await withActor(r.tx, r.actor, async (tx) => {
+        const page = await myRequests(tx, { status, cursor, limit });
+        // 0513 (case 1.4): the offers still waiting for the customer's decision, one grouped query for the page; a project a takedown hid shows none.
+        const waiting = await pendingOffersOf(tx, page.items.filter((x) => !x.takenDown).map((x) => x.id));
+        return { ...page, items: page.items.map((x) => ({ ...x, pendingOffersCount: waiting.get(x.id) ?? 0 })) };
+      }));
     } catch (err) {
       // A cursor this route did not mint is the caller's typo, 400 by name, as on every paged route (cursor.ts).
       if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
@@ -299,7 +305,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const { id } = req.params as { id: string };
     // One transaction: the read, and on a miss the one more key read that says where a REPLACED project went (0511).
     const read = await withActor(r.tx, r.actor, async (tx) => {
-      const row = await myRequestOrTakedownById(tx, id);
+      const found = await myRequestOrTakedownById(tx, id);
+      const row = found && { ...found, pendingOffersCount: found.takenDown ? 0 : (await pendingOffersOf(tx, [found.id])).get(found.id) ?? 0 };
       return row ? { row, replacedBy: null } : { row: null, replacedBy: await replacementOf(tx, id) };
     });
     if (read.row) return reply.code(200).send(read.row);

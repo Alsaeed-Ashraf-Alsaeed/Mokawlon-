@@ -13,7 +13,7 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { approvedQuote, listQuotes, quoteWithRounds, myOffers, moderatorOffer, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
+import { approvedQuote, listQuotes, quoteWithRounds, myOffers, moderatorOffer, withChanges, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
 import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
@@ -198,7 +198,11 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
     const { status, filter, sort, cursor, limit } = req.query as {
       status?: string; filter?: string; sort?: string; cursor?: string; limit?: number };
     try {
-      const out = await withActor(r.tx, r.actor, (tx) => myOffers(tx, { status, filter, sort, cursor, limit }));
+      // 0513: each offer carries what its contractor did to it outside the talk, composed beside the reader (withChanges says why).
+      const out = await withActor(r.tx, r.actor, async (tx) => {
+        const page = await myOffers(tx, { status, filter, sort, cursor, limit });
+        return { ...page, items: await withChanges(tx, page.items) };
+      });
       return reply.code(200).send(out);
     } catch (err) {
       // A MANGLED CURSOR IS 400 AND NAMES ITSELF, never a silent first page — the same

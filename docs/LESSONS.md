@@ -3736,3 +3736,25 @@ an outcome after writing; `application_round` raises, and its amounts are writte
 (4) A test that proves «written after the lock» needs the lock held, a sleep, and the release instant read from the clock, then `at >= release`: with `now()` in the INSERT the transaction's start is earlier than the release and the
 test fails, which is how the mutant is shown to fire (0512 AT). (5) Core's belt-and-braces drop of a decline's price and lists before the call is an EQUIVALENT mutant (the door ignores them too): the test of the rule is at the
 door (H2), and the core line is only the second layer; do not count a mutant there as a kill.
+
+## 2026-11-24 — A counter kept on the project's row by a trigger on the offers' status deadlocks every door that takes the project first, because two writers of that status take only the quote (offrw B4a, 0513)
+
+The plan asked for `requests.pending_offers_count`, «maintained by a trigger on every `applications` status change (+1 on pending, −1 when it leaves pending), backfilled, the loader sets it after load», and said to
+check what the counter's UPDATE on `requests` wakes (none may write `applications`). That check was the wrong half. **The trigger's UPDATE takes the PROJECT's row lock, and it fires inside whatever statement changed the
+status, so it takes the project AFTER the quote.** Two writers of the status hold only the quote: `application_withdraw` (0307: «never waits for a project while holding the quote, so no cycle», the sweep B1's review made)
+and `account_delete`'s one statement over every pending quote of the leaver (0428 … 0454, six hundred lines restated five times). Every door built in the last two batches takes the project, then the quote (the round, the hire,
+the refusal, the three of 0513). A withdrawal holds its quote and waits for the project; a refusal holds the project and waits for the quote: 40P01, a 500 (measured, `offrw-plan/b4/probe-pending-count-deadlock.out`: with the
+trigger the withdrawal is done and the refusal dies of `deadlock detected`; the control, the same fixtures without the trigger, ends in a named refusal). A DEFERRED trigger does not cure it (the project row is still taken at
+commit while the other door holds it and waits for the quote); only a counter on a row nobody locks first, updated last, or every writer taking the project first, does.
+
+What 0513 did instead: **`pendingOffersCount` is counted** by `pendingOffersOf` (core/src/application-read.ts: `SELECT request_id, count(*) FROM applications WHERE request_id = ANY($1) AND status = 'pending' GROUP BY request_id`, one query
+for the page, which D9 and D10 call beside their readers), served by the index the question already has (`applications_for_request (request_id, status, …)`: a scan of the page's projects' pending rows). Nothing to maintain, backfill,
+load, or go stale, and no writer's lock order changes. It is a function of its own and the route composes it, NOT a column in `MY_COLUMNS`: the site's tests fake core's statements by their text and one of them asserts that no
+`FROM applications` statement is made for a taken-down project (`takenDownRead.test.ts`) and the owner's one-row read carries a typed `MyRequest` the site's fixtures build. The offers' steps (`changes`) ARE in the readers
+(the plan's L-5, and `quote-read.db.test.ts` holds core and the route to one shape), so the two site tests that count a page's statements move with it (offrw-plan/B4A-SITE-HALF.md); the count is the one new field with a lighter touch.
+The site adopts it beside its «مشاريعي» (B2+B5). The house habit «counters are maintained, never counted» is about not counting a collection to learn its size on a hot path; here the question is one project's pending offers, bounded by the offers a
+project gets, and the maintained form costs a lock order the schema does not have. If the count ever matters, restate `application_withdraw` and `account_delete` to take the project first (one test per writer, both orders),
+then keep it.
+
+The rule: **before a trigger UPDATEs a parent row, list every writer of the column it watches and the lock each takes first; a writer that holds only the child is a cycle with every door that takes the parent first.**
+The probe is twenty lines (a scratch database from the template, a trigger with a `pg_sleep` to widen the window, two sessions in the two orders); make it before building the counter, not after the review.

@@ -222,6 +222,38 @@ export async function quoteWithRounds(
 }
 
 /**
+ * THE STEPS OF EACH OFFER of a page, for «عروضي»'s answer (0513, offrw B4a): every item given what its contractor did to it outside the price talk, in order, in ONE query for
+ * the page ([changesOf]). D11, D12 and D18 carry `changes` inside their readers (`quote-read.db.test.ts` holds core and the route to one shape); «عروضي»'s is composed by the ROUTE
+ * beside `myOffers`, because the site's tests fake core's statements by their text and COUNT them (`myOffersList.test.ts` holds that page to its list and its rounds), so a statement
+ * `myOffers` did not make before would be a change to what the site's in-process page costs, decided by the batch that gives the site its path (B2+B5), not by this one.
+ */
+export async function withChanges<T extends { id: string }>(tx: Queryer, items: T[]): Promise<(T & { changes: OfferChange[] })[]> {
+  const changes = await changesOf(tx, items.map((x) => x.id));
+  return items.map((x) => ({ ...x, changes: changes.get(x.id) ?? [] }));
+}
+
+/**
+ * HOW MANY OFFERS WAIT for the customer's decision on each of the projects in [requestIds] (0513, case 1.4): the offers still `pending`, one grouped query for the page,
+ * served by `applications_for_request (request_id, status, …)`. The owner's card says «N عروض بانتظار قرارك» from it; `applicationsCount` counts every quote ever filed,
+ * withdrawn and refused ones too, and 0510 keeps a refused one for good, so that number only grows. COUNTED, not kept in a column: a counter on the project's row written by a
+ * trigger on the offers' status is a 40P01 against every door that takes the project first (a withdrawal and an account's deletion hold only the quote: 0513's header,
+ * docs/LESSONS.md). A project with none waiting is 0; one the caller does not own reads 0 too (row security hides its offers).
+ *
+ * A FUNCTION OF ITS OWN, composed by the owner's two routes (D9, D10) beside their readers, and not a column in the readers' statement: the site's tests fake core's statements by
+ * their text, and one of them holds a taken-down project's read to «no `FROM applications` statement» (`takenDownRead.test.ts`, the review's R10), so the owner's reads stay
+ * the statements they were, and a project a takedown hid is not asked at all. The site adopts it beside them with its «مشاريعي» (B2+B5).
+ */
+export async function pendingOffersOf(tx: Queryer, requestIds: string[]): Promise<Map<string, number>> {
+  const out = new Map<string, number>(requestIds.map((id) => [id, 0]));
+  if (requestIds.length === 0) return out;
+  const { rows } = await tx.query(
+    `SELECT request_id, count(*)::int AS n FROM applications
+      WHERE request_id = ANY($1::uuid[]) AND status = 'pending' GROUP BY request_id`, [requestIds]);
+  for (const r of rows) out.set(String(r.request_id), Number(r.n));
+  return out;
+}
+
+/**
  * A moderator's read of ONE offer's whole path (0513, case 4.1): the offer, its rounds, and every step its contractor took outside the
  * talk, each with what it was before (a details row's `before`, so every message the offer ever carried is read), opened from the report
  * card of an offer. Offers have no takedown (`report_targets` 'offer' has no hide columns, 0120), so this READS and a moderator acts on
@@ -269,8 +301,6 @@ export interface MyOffer extends QuoteRow {
   /** The negotiation inline, as D11 carries it (the owner, 18 Nov 2026: what the customer did — a new price, a visit — is
    *  on the offer's card in «عروضي», not only on its own page). Read for the whole page in ONE query ([threadsOf]). */
   thread: QuoteRound[];
-  /** 0513: what the contractor did to the offer outside the talk (the path merges these with `thread` by `at`), one query for the page. */
-  changes: OfferChange[];
 }
 
 /**
@@ -439,7 +469,6 @@ export async function myOffers(
   const page = rows.slice(0, limit);
   // The page's negotiations in one query on `UNIQUE (application_id, ordinal)`: at most eight rounds an offer (0262).
   const threads = await threadsOf(tx, page.map((r) => String(r.id)));
-  const changes = await changesOf(tx, page.map((r) => String(r.id)));
   const items: MyOffer[] = page.map((r) => ({
     ...quoteRow(r),
     request: r.request_id_seen === null || r.request_id_seen === undefined ? null : {
@@ -450,7 +479,6 @@ export async function myOffers(
     },
     chip: (MY_OFFER_CHIPS as readonly unknown[]).includes(r.chip) ? r.chip as MyOfferChip : null,
     thread: threads.get(String(r.id)) ?? [],
-    changes: changes.get(String(r.id)) ?? [],
   }));
   const last = page[page.length - 1];
   return { items, nextCursor: rows.length > limit && last ? cursorFor(last, OFFER_CURSOR[sort]) : null, counts };

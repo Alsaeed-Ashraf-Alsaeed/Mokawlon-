@@ -405,13 +405,6 @@ export interface MyRequest {
   budgetMax: number;
   isUrgent: boolean;
   applicationsCount: number;
-  /** 0513 (case 1.4): the offers still WAITING for the customer's decision (`pending`), where `applicationsCount` counts every quote ever
-   *  filed (a withdrawn, a refused and a passed-over one too, and 0510 keeps a refused one for good, so that number only grows). The owner's
-   *  card says «N عروض بانتظار قرارك» from this. COUNTED here, from the index the question already has (`applications_for_request`:
-   *  request_id, status, …), not kept in a column: a kept counter is an UPDATE of the project from every writer of an offer's status, two
-   *  of which (a withdrawal, an account's deletion) hold only the quote, and that is a deadlock with the round door (offrw-plan/b4/probe-
-   *  pending-count-deadlock.out, 0513's header). The customer's own projects only: a stranger reads `applicationsCount`, as before. */
-  pendingOffersCount: number;
   /** VIEW-COUNTS: D8's counter (`content_view_counts`, as the boards read it, 0340), 0 when nobody has counted one. */
   views: number;
   tradeIds: number[];
@@ -441,7 +434,6 @@ export interface MyRequest {
 const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_note,
         r.city_id, r.district_id, r.project_type_key, r.contract_scope, r.budget_min,
         r.budget_max, r.is_urgent, r.applications_count,
-        (SELECT count(*)::int FROM applications pa WHERE pa.request_id = r.id AND pa.status = 'pending') AS pending_offers_count,
         COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
         r.posted_at, r.published_at,
         r.completed_at, r.cancelled_at, r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
@@ -472,7 +464,6 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
   budgetMax: Number(r.budget_max ?? 0),
   isUrgent: r.is_urgent === true,
   applicationsCount: Number(r.applications_count ?? 0),
-  pendingOffersCount: Number(r.pending_offers_count ?? 0),
   views: Number(r.views ?? 0),
   tradeIds: ((r.trade_ids as number[] | null) ?? []).map(Number),
   sitePhotos: photosOf(r.site_photos),
