@@ -934,12 +934,19 @@ class ServiceApplication {
   /// Whether the contractor broke the price down at all.
   bool get hasBreakdown => breakdownTotal > 0;
 
-  /// Whether a price talk moved the price since the offer was sent (0501's `filedPrice` beside the price that stands): the
-  /// lines then explain the price as sent, not this one, and the cards say so («تفصيل السعر كما أُرسل», plan §6). A round
-  /// never re-splits the lines (they go nowhere after the hire, unlike the milestones).
-  bool get priceMovedSinceSent => filedPrice > 0 && hasPrice && filedPrice != price;
+  /// Whether the lines are the split of the price that STANDS, within one riyal: they sum to it. A contractor's own new price
+  /// re-splits the parts to it in the same call (0512), so a new offer's lines always do; an older offer's, or one a talk never
+  /// re-split, do not.
+  bool get _linesMakeThePrice => hasBreakdown && hasPrice && (breakdownTotal - price).abs() <= 1;
 
-  /// The price the lines were sent for: the price as sent where a talk moved it, else the price.
+  /// Whether the lines still explain the price AS SENT and not the one that stands (offrw B2, M-6; 0501's `filedPrice` beside
+  /// the price that stands): a talk moved the price and the lines were not re-split to it, so the cards say «تفصيل السعر كما
+  /// أُرسل» (plan §6). Where the lines sum to the price that stands — re-split by a round, or a talk that landed on their very
+  /// sum — they are the current split, and nothing is «as sent»: no wrong header, no false amber warning.
+  bool get priceMovedSinceSent => filedPrice > 0 && hasPrice && filedPrice != price && !_linesMakeThePrice;
+
+  /// The price the lines explain: the price as sent where they are still its split ([priceMovedSinceSent]), else the price that
+  /// stands.
   num get linesPrice => priceMovedSinceSent ? filedPrice : price;
 
   /// Whether the lines add up to the price they were sent for, within one riyal.

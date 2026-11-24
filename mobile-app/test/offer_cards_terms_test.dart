@@ -154,9 +154,10 @@ void main() {
       final ServiceApplication anyway = _offer(price: 160000, lines: _lines150, filedPrice: 160000);
       expect(<Object>[anyway.priceMovedSinceSent, anyway.breakdownMatchesPrice], <Object>[false, false]);
 
-      // ... and a talk then moved the price to the lines' very sum: still against the price they were sent for.
+      // ... and a talk then moved the price to the lines' very sum: the lines are the split of the price that stands (offrw B2,
+      // M-6), so they are not «as sent» and no sum is said against the new price.
       final ServiceApplication landed = _offer(price: 150000, lines: _lines150, filedPrice: 160000);
-      expect(<Object>[landed.priceMovedSinceSent, landed.linesPrice, landed.breakdownMatchesPrice], <Object>[true, 160000, false]);
+      expect(<Object>[landed.priceMovedSinceSent, landed.linesPrice, landed.breakdownMatchesPrice], <Object>[false, 150000, true]);
 
       // A server that says nothing of the price as sent: the price that stands.
       final ServiceApplication unsaid = _offer(price: 140000, lines: _lines150);
@@ -164,6 +165,62 @@ void main() {
 
       // No price yet (after the visit): nothing for the lines to differ from.
       expect(_offer(price: 0, lines: _lines150).breakdownMatchesPrice, isTrue);
+    });
+  });
+
+  // APP-LINES-LABEL (offrw B2, §13.1 item 9, M-6, DECISIONS A.15): a round re-splits the parts to the new price, so the lines'
+  // header and its amber sum read the CURRENT split — «كما أُرسل» only where the lines still explain the price as sent, the amber
+  // only where they explain neither price.
+  group('APP-LINES-LABEL: the lines against the price they explain', () {
+    // 140,000 = 56,000 + 65,333 + 18,667: the 150,000 lines re-split to a price the contractor moved to.
+    final List<Map<String, dynamic>> resplit = <Map<String, dynamic>>[
+      _line('المصنعية', 56000), _line('المواد', 65333), _line('التصاريح', 18667),
+    ];
+    final List<Map<String, dynamic>> moved = <Map<String, dynamic>>[_r('contractor', 'counter', 3, price: 140000)];
+    ServiceApplication resplitOffer() => _offer(price: 140000, mode: 'parts', lines: resplit, filedPrice: 150000, rounds: moved);
+    ServiceApplication asSentOffer() => _offer(price: 140000, mode: 'parts', lines: _lines150, filedPrice: 150000, rounds: moved);
+    ServiceApplication neitherOffer() => _offer(price: 140000, lines: _lines150, filedPrice: 160000, rounds: moved);
+
+    test('THE THREE CASES: lines that sum to the price that stands are the current split; lines that sum to the price as sent are '
+        '«as sent»; lines that sum to neither differ from the price they were sent for', () {
+      final ServiceApplication re = resplitOffer();
+      expect(<Object>[re.breakdownTotal, re.priceMovedSinceSent, re.linesPrice, re.breakdownMatchesPrice], <Object>[140000, false, 140000, true]);
+      final ServiceApplication sent = asSentOffer();
+      expect(<Object>[sent.breakdownTotal, sent.priceMovedSinceSent, sent.linesPrice, sent.breakdownMatchesPrice], <Object>[150000, true, 150000, true]);
+      final ServiceApplication neither = neitherOffer();
+      expect(<Object>[neither.breakdownTotal, neither.priceMovedSinceSent, neither.linesPrice, neither.breakdownMatchesPrice],
+          <Object>[150000, true, 160000, false]);
+      // A riyal of rounding is not a difference, in either arm.
+      expect(_offer(price: 140001, mode: 'parts', lines: resplit, filedPrice: 150000).priceMovedSinceSent, isFalse);
+    });
+
+    testWidgets('THE OFFER CARD: re-split lines are titled «تفصيل السعر» with no sum said; lines still on the price as sent say so, '
+        'with no sum said; lines on neither say «كما أُرسل» and the amber sum', (WidgetTester tester) async {
+      await _pumpLine(tester, resplitOffer(), priceEnd: const SizedBox.shrink());
+      expect(_text(tester, 'offerPriceLinesTitle'), 'تفصيل السعر');
+      expect(_texts(tester, 'offerPriceLines'), contains('56,000 ريال'), reason: 'CONTROL: the re-split lines are the ones drawn');
+      expect(find.textContaining('كما أُرسل'), findsNothing);
+      expect(find.textContaining('مجموع البنود'), findsNothing, reason: 'no false amber against the new price');
+
+      await _pumpLine(tester, asSentOffer(), priceEnd: const SizedBox.shrink());
+      expect(_text(tester, 'offerPriceLinesTitle'), 'تفصيل السعر كما أُرسل: 150,000 ريال');
+      expect(find.textContaining('مجموع البنود'), findsNothing);
+
+      await _pumpLine(tester, neitherOffer(), priceEnd: const SizedBox.shrink());
+      expect(_text(tester, 'offerPriceLinesTitle'), 'تفصيل السعر كما أُرسل: 160,000 ريال');
+      expect(_texts(tester, 'offerPriceLines').last, 'مجموع البنود 150,000 ريال ويختلف عن المبلغ المعلن');
+    });
+
+    testWidgets('THE CONTRACTOR\'S PAGE says the same: the amber «لا يساوي السعر» only where the lines make neither price',
+        (WidgetTester tester) async {
+      await _pumpJourney(tester, resplitOffer());
+      expect(find.byKey(const ValueKey<String>('quoteBreakdown')), findsOneWidget, reason: 'CONTROL: the breakdown is drawn');
+      expect(find.textContaining('لا يساوي السعر'), findsNothing);
+      await _pumpJourney(tester, asSentOffer());
+      expect(find.byKey(const ValueKey<String>('quoteBreakdown')), findsOneWidget);
+      expect(find.textContaining('لا يساوي السعر'), findsNothing);
+      await _pumpJourney(tester, neitherOffer());
+      expect(find.text('مجموع البنود 150,000 ريال لا يساوي السعر'), findsOneWidget);
     });
   });
 
