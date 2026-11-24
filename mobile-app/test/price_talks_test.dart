@@ -33,6 +33,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/styles/my_style.dart' show MyStyles;
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/quotes/path_step.dart' show PathStep;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteDayPlus, riyadhToday;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -133,9 +134,10 @@ List<Map<String, dynamic>> _stages(num a, num b) => <Map<String, dynamic>>[
     ];
 
 /// The contractor's own quote at 40,000 (D12).
-ServiceApplication _mine({List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[], List<Map<String, dynamic>>? stages}) =>
+ServiceApplication _mine(
+        {List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[], List<Map<String, dynamic>>? stages, num price = 40000}) =>
     ServiceApplication.fromJson(<String, dynamic>{
-      'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': 40000, 'message': 'عرض',
+      'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': price, 'message': 'عرض',
       'date': _hoursAgo(5), 'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
       if (stages != null) 'proposedStages': stages,
     });
@@ -475,6 +477,43 @@ void main() {
       ]);
       expect(_answers(), <int>[0, 0, 0], reason: 'agreed');
       expect(newPrice, findsNothing);
+    });
+
+    testWidgets('«سعر جديد» FROM THE START (plan §6.4, CO10): a priced offer nobody has talked over draws it, in the step that '
+        'waits, and it opens the sheet; not on a priceless offer, not at nineteen rounds, not while the contractor\'s own price waits',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      Future<void> page(ServiceApplication mine) => _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine), _contractor));
+      final Finder newPrice = find.byKey(const ValueKey<String>('priceNewAfterDecline'));
+      // [n] rounds ending in the customer's refusal of the contractor's last price: the contractor's move again.
+      List<Map<String, dynamic>> talk(int n) => <Map<String, dynamic>>[
+            for (int i = 0; i < n - 1; i++)
+              _r(i.isEven ? 'customer' : 'contractor', 'counter', price: 30000 + i * 100, note: 'جولة $i', hoursAgo: 40 - i),
+            _r('customer', 'declined', hoursAgo: 1),
+          ];
+
+      await page(_mine());
+      expect(newPrice, findsOneWidget, reason: 'S1: priced, nothing said yet');
+      expect(
+          find.descendant(
+              of: find.ancestor(of: find.text('قرار العميل'), matching: find.byType(PathStep)), matching: newPrice),
+          findsOneWidget,
+          reason: 'in «قرار العميل», the step that waits');
+      await _tap(tester, newPrice);
+      expect(find.byKey(const ValueKey<String>('priceSheetTitle')), findsOneWidget, reason: 'the F2b counter sheet opens');
+      expect(find.text('السعر الحالي 40,000 ريال'), findsWidgets, reason: 'on the price that stands');
+
+      await page(_mine(price: 0));
+      expect(newPrice, findsNothing, reason: 'a priceless offer has no price to move: «حدد السعر» is its door');
+      await page(_mine(rounds: talk(17)));
+      expect(newPrice, findsOneWidget, reason: 'CONTROL at seventeen rounds');
+      await page(_mine(rounds: talk(19)));
+      expect(newPrice, findsNothing, reason: 'nineteen rounds: a counter would be rounds_full');
+      await page(_mine(rounds: <Map<String, dynamic>>[
+        _r('customer', 'counter', price: 36000, note: 'ميزانيتي', hoursAgo: 2),
+        _r('contractor', 'counter', price: 38000, note: 'أقل ما يمكن'),
+      ]));
+      expect(newPrice, findsNothing, reason: 'their own price waits on the customer');
     });
 
     testWidgets('«رفض السعر» asks for an optional reason: sent with none, and sent with one', (WidgetTester tester) async {
