@@ -9,6 +9,7 @@ import '../../../logic/ideas/ideabooks_store.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../home/remote_image.dart';
+import '../require_sign_in.dart';
 
 /// "احفظ في دفتر" — the sheet that puts one photo into one or more books.
 ///
@@ -22,16 +23,24 @@ import '../home/remote_image.dart';
 /// an empty shelf is not shown an empty list and a "create" button. They are
 /// shown a name field with a sensible default already in it and one green
 /// button, and the book is created and filled by the same tap.
+///
+/// THE ONE DOOR INTO A BOOK, for the gallery's tiles, the photo's page, a contractor's portfolio and the home carousel: a guest
+/// is not shown the sheet. The bookmark stays, drawn as not saved, and the tap says «سجل الدخول لاستخدام حسابك» and saves
+/// nothing — a دفتر belongs to an account (the owner, 24 Nov 2026, first-hand: «the user can't save anything unless they are
+/// signed in»). [ownerPhone] is the cubit's phone; it is the account's own whenever somebody is signed in, and a session that
+/// has not told the cubit yet files under [SignedIn.account].
 Future<void> showSaveToIdeabookSheet(
   BuildContext context, {
   required IdeaPhoto photo,
   required String ownerPhone,
-}) {
-  return showModalBottomSheet<void>(
+}) async {
+  final String? account = signedInOrToast(context);
+  if (account == null) return;
+  await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _SaveSheet(photo: photo, ownerPhone: ownerPhone),
+    builder: (_) => _SaveSheet(photo: photo, ownerPhone: ownerPhone.isNotEmpty ? ownerPhone : account),
   );
 }
 
@@ -40,9 +49,8 @@ class _SaveSheet extends StatefulWidget {
 
   final IdeaPhoto photo;
 
-  /// `''` for a guest, which the store reads as "local only". Collecting
-  /// pictures is the first thing somebody does here and the last thing that
-  /// should need an account — see [IdeabooksStore].
+  /// The signed-in account the book is filed under, and mirrored to. Never `''`: a guest is not shown this sheet
+  /// ([showSaveToIdeabookSheet]), and the store refuses an empty owner — see [IdeabooksStore].
   final String ownerPhone;
 
   @override

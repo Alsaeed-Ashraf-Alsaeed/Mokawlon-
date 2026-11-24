@@ -38,6 +38,7 @@ import 'package:real_state/ui/pages/saved_page.dart';
 import 'package:real_state/ui/pages/saved_requests_page.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
+import 'package:real_state/ui/widgets/require_sign_in.dart' show kSignInToUseAccount;
 import 'package:real_state/ui/widgets/support_sheet.dart';
 import 'package:real_state/ui/pages/verification_page.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
@@ -580,9 +581,8 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           icon: Icons.inventory_2_outlined,
           onTap: _openMyListings,
         ),
-        // Open to everyone, including guests: the shortlist is device-local,
-        // and a guest browsing the directory is the person most likely to want
-        // to keep a name before deciding to sign up.
+        // Signed-in only, like the rest of «نشاطي» (this group is drawn for an account alone): the shortlist
+        // belongs to an account, and a guest saves nothing (the owner, 24 Nov 2026).
         ProfileTile(
           title: 'المفضلة',
           value: kSavedTileValue,
@@ -610,13 +610,9 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             );
           },
         ),
-        // The books themselves are device-local and a guest can build them —
-        // collecting pictures is what somebody does *before* they are ready to
-        // sign up. This row is not their way in, though: the whole "نشاطي"
-        // group sits behind `_isSignedIn` in `build`, which is a decision that
-        // predates this feature. A guest reaches the same shelf from the badged
-        // icon in معرض الأفكار's app bar, and the services tab's banner leads
-        // there in one tap.
+        // The shelf belongs to an account: a guest builds no book (the owner, 24 Nov 2026, first-hand: «the user can't
+        // save anything unless they are signed in»). This row is drawn for an account alone, as the whole "نشاطي"
+        // group is. A guest reaches the same page from the badged icon in معرض الأفكار's app bar, and it asks him to sign in.
         AnimatedBuilder(
           animation: Ideabooks.instance,
           builder: (BuildContext context, Widget? child) => ProfileTile(
@@ -1104,7 +1100,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
   }
 
   void _requireSignIn() {
-    showAlertToast('سجل الدخول لاستخدام حسابك', context);
+    showAlertToast(kSignInToUseAccount, context);
   }
 
   /// Re-issues the profile read that failed on launch.

@@ -6,8 +6,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/company_model.dart';
 import '../../../logic/favourites/saved_contractors.dart';
-import '../../../main.dart';
 import '../../../styles/app_theme.dart';
+import '../require_sign_in.dart';
 import '../viewer_is.dart';
 
 /// The heart on a contractor.
@@ -17,9 +17,9 @@ import '../viewer_is.dart';
 /// shortlist screen updates every other copy of that contractor on screen at
 /// once. A local `bool` would leave three stale hearts behind.
 ///
-/// Works for guests: the shortlist is device-local first, and a guest browsing
-/// the directory is exactly the person most likely to want to keep a name
-/// before deciding to sign up.
+/// A guest sees the heart, drawn as not saved, and a tap saves nothing and says «سجل الدخول لاستخدام حسابك»
+/// ([signedInOrToast]): the shortlist belongs to an account (the owner, 24 Nov 2026, first-hand: «the user can't save anything
+/// unless they are signed in»).
 class SaveContractorButton extends StatelessWidget {
   const SaveContractorButton({
     Key? key,
@@ -58,10 +58,12 @@ class SaveContractorButton extends StatelessWidget {
           ),
           padding: EdgeInsets.zero,
           onPressed: () async {
+            // A guest saves nothing: the heart stays, drawn as not saved, and the tap says why (the owner, 24 Nov 2026).
+            final String? owner = signedInOrToast(context);
+            if (owner == null) return;
             final bool nowSaved = await SavedContractors.instance.toggle(
               id,
-              // Guests save locally only; there is no account to mirror onto.
-              ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
+              ownerPhone: owner,
             );
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(

@@ -6,15 +6,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/property_model.dart';
 import '../../../logic/favourites/saved_contractors.dart';
-import '../../../main.dart';
 import '../../../styles/app_theme.dart';
+import '../require_sign_in.dart';
 
 /// The heart on a property listing — same design and same store family as
 /// [SaveListingButton], keyed by the property's id ([SavedProperties]).
 ///
-/// Works for guests: the shortlist is device-local first, and somebody
-/// comparing three apartments before deciding to sign up is exactly who
-/// needs it.
+/// A guest sees the heart, drawn as not saved, and a tap saves nothing and says «سجل الدخول لاستخدام حسابك»
+/// ([signedInOrToast]): the shortlist belongs to an account (the owner, 24 Nov 2026).
 class SavePropertyButton extends StatelessWidget {
   const SavePropertyButton({
     super.key,
@@ -46,9 +45,12 @@ class SavePropertyButton extends StatelessWidget {
           ),
           padding: EdgeInsets.zero,
           onPressed: () async {
+            // A guest saves nothing: the heart stays, drawn as not saved, and the tap says why (the owner, 24 Nov 2026).
+            final String? owner = signedInOrToast(context);
+            if (owner == null) return;
             final bool nowSaved = await SavedProperties.instance.toggle(
               property.id,
-              ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
+              ownerPhone: owner,
             );
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(

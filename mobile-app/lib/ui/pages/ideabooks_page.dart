@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/idea_model.dart';
 import '../../logic/ideas/ideabooks_store.dart';
+import '../../logic/session/signed_in.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -15,18 +16,17 @@ import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/require_sign_in.dart';
 import 'idea_gallery_page.dart';
 import 'ideabook_page.dart';
 
 /// "دفاتر أفكاري" — the shelf.
 ///
-/// Device-local and open to guests, exactly like the contractor shortlist and
-/// for a stronger version of the same reason: collecting pictures is the first
-/// thing somebody does on an app like this, and gating it behind sign-in would
-/// mean asking for a phone number before the app has shown what it is for.
+/// A guest can open it from معرض الأفكار's app bar, and finds no shelf: the books belong to an account (the owner, 24 Nov
+/// 2026, first-hand: «the user can't save anything unless they are signed in»), so it asks him to sign in, and «+» saves nothing
+/// and says the same.
 ///
-/// Signed in, the shelf is the server's too: it is drawn from this device's
-/// copy at once and the server's is read behind it when the page opens and
+/// Signed in, the shelf is this device's copy drawn at once and the server's read behind it when the page opens and
 /// each time it is shown again ([ReadsAgainWhenShown]), so a book made,
 /// renamed or filled on the site or on another phone is here (the owner, 12
 /// Nov 2026: «update any page you navigate to it»). Each read is one N1, and
@@ -53,13 +53,16 @@ class _IdeabooksPageState extends State<IdeabooksPage> with ReadsAgainWhenShown<
   Future<void> readAgain() => Ideabooks.instance.syncFromServer(_cubit.phone, force: true);
 
   Future<void> _create() async {
+    // A guest saves nothing: «سجل الدخول لاستخدام حسابك», and no dialog.
+    final String? owner = signedInOrToast(context);
+    if (owner == null) return;
     if (Ideabooks.instance.isFull) {
       showAlertToast('وصلت إلى الحد الأقصى $kMaxIdeabooks دفاتر', context);
       return;
     }
     final String? title = await showIdeabookTitleDialog(context);
     if (title == null || !mounted) return;
-    await Ideabooks.instance.createBook(title, ownerPhone: _cubit.phone);
+    await Ideabooks.instance.createBook(title, ownerPhone: _cubit.phone.isNotEmpty ? _cubit.phone : owner);
   }
 
   void _open(Ideabook book) {
@@ -108,9 +111,11 @@ class _IdeabooksPageState extends State<IdeabooksPage> with ReadsAgainWhenShown<
             builder: (BuildContext context, Widget? child) {
               final List<Ideabook> books = Ideabooks.instance.books;
               if (books.isEmpty) {
+                // A guest has no shelf to be empty: he is asked to sign in, and can still browse the gallery.
+                final bool guest = !SignedIn.isIn;
                 return AppEmptyState(
-                  icon: Icons.collections_bookmark_outlined,
-                  title: 'لا توجد دفاتر بعد',
+                  icon: guest ? Icons.lock_outline : Icons.collections_bookmark_outlined,
+                  title: guest ? kSignInToUseAccount : 'لا توجد دفاتر بعد',
                   message: 'احفظ صور الأعمال التي تعجبك من معرض الأفكار، '
                       'ثم أرسل الدفتر كله في طلب واحد.',
                   actionLabel: 'تصفح معرض الأفكار',

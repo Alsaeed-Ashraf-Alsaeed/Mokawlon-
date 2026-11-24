@@ -9,6 +9,7 @@ import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
+import 'package:real_state/ui/widgets/require_sign_in.dart' show kSignInToUseAccount;
 
 // Presentation primitives for "حسابي".
 //
@@ -474,7 +475,7 @@ class ProfileGuestCard extends StatelessWidget {
           Icon(Icons.lock_outline, size: 34.r, color: MyStyles.c2),
           SizedBox(height: 10.h),
           Text(
-            'سجل الدخول لاستخدام حسابك',
+            kSignInToUseAccount,
             textAlign: TextAlign.center,
             textDirection: TextDirection.rtl,
             style: MyStyles.textMedium.copyWith(

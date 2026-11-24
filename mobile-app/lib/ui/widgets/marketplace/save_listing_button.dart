@@ -6,8 +6,8 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/listing_model.dart';
 import '../../../logic/favourites/saved_contractors.dart';
-import '../../../main.dart';
 import '../../../styles/app_theme.dart';
+import '../require_sign_in.dart';
 
 /// The heart on a marketplace listing.
 ///
@@ -15,9 +15,8 @@ import '../../../styles/app_theme.dart';
 /// the detail page updates the card behind it and unsaving anywhere updates
 /// every copy on screen at once.
 ///
-/// Works for guests: the shortlist is device-local first, and somebody
-/// comparing three excavators before deciding to sign up is exactly who needs
-/// it.
+/// A guest sees the heart, drawn as not saved, and a tap saves nothing and says «سجل الدخول لاستخدام حسابك»
+/// ([signedInOrToast]): the shortlist belongs to an account (the owner, 24 Nov 2026).
 ///
 /// Keyed by the bare document id — see [SavedListings] for why that changed
 /// and what happened to the ids saved before the migration.
@@ -52,9 +51,12 @@ class SaveListingButton extends StatelessWidget {
           ),
           padding: EdgeInsets.zero,
           onPressed: () async {
+            // A guest saves nothing: the heart stays, drawn as not saved, and the tap says why (the owner, 24 Nov 2026).
+            final String? owner = signedInOrToast(context);
+            if (owner == null) return;
             final bool nowSaved = await SavedListings.instance.toggle(
               listing.id,
-              ownerPhone: isGuestUser ? '' : (userPhone ?? ''),
+              ownerPhone: owner,
             );
             if (!context.mounted) return;
             ScaffoldMessenger.of(context).showSnackBar(

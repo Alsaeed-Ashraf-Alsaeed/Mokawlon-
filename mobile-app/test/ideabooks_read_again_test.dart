@@ -18,6 +18,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/ideabook_page.dart';
 import 'package:real_state/ui/pages/ideabooks_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:real_state/ui/widgets/require_sign_in.dart' show kSignInToUseAccount;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -140,7 +141,8 @@ void main() {
     expect(server.asked, hasLength(3), reason: 'a push heard while the book is shown reads it again');
   });
 
-  testWidgets('a guest\'s shelf reads nothing, opened or shown again: there is no server copy', (WidgetTester tester) async {
+  testWidgets('a guest\'s page reads nothing, opened or shown again: there is no server copy, and no shelf — the old local one is not drawn, he is asked to sign in',
+      (WidgetTester tester) async {
     final (_Shelf server, GlobalKey<NavigatorState> navigator) = await pumpApp(tester, owner: '');
     open(navigator, const IdeabooksPage());
     await _settle(tester);
@@ -151,6 +153,8 @@ void main() {
     ShownPageNudge.pushHeard();
     await _settle(tester);
     expect(server.asked, isEmpty);
-    expect(find.text('قبل'), findsOneWidget, reason: 'the control: the guest\'s shelf is drawn');
+    expect(find.text('قبل'), findsNothing, reason: 'a shelf this device kept for a guest before 24 Nov 2026 is not shown');
+    expect(find.text(kSignInToUseAccount), findsOneWidget, reason: 'he is asked to sign in, not told the shelf is empty');
+    expect(find.text('لا توجد دفاتر بعد'), findsNothing);
   });
 }
