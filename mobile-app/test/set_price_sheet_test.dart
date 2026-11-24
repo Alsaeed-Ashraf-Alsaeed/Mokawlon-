@@ -417,6 +417,17 @@ void main() {
         ProposedStage(id: 'k2', title: 'ب', amount: 0, endsOn: '2026-11-05'),
       ]);
       expect(problem(same, periodOnly, standing: 40000), 'لكل مرحلة تاريخ انتهاء مختلف');
+      final QuoteSheetValues outside = QuoteSheetValues(startsOn: '2026-11-02', endsOn: '2026-11-09', stages: <ProposedStage>[
+        ProposedStage(id: 'k1', title: 'أ', amount: 1, endsOn: '2026-11-05'),
+        ProposedStage(id: 'k2', title: 'ب', amount: 1, endsOn: '2026-11-12'),
+      ]);
+      expect(problem(outside, periodOnly, standing: 40000), 'تاريخ انتهاء «ب» خارج مدة التنفيذ');
+      final QuoteSheetValues valid = QuoteSheetValues(startsOn: '2026-11-02', endsOn: '2026-11-09', stages: <ProposedStage>[
+        ProposedStage(id: 'k1', title: 'أ', amount: 1, endsOn: '2026-11-05'),
+        ProposedStage(id: 'k2', title: 'ب', amount: 0, endsOn: '2026-11-09'),
+      ]);
+      expect(problem(valid, periodOnly, standing: 40000), isNull,
+          reason: 'milestones that never added up to a standing price are given their days all the same');
       // Where the price is being set the milestones are the sheet's: they must add up.
       final QuoteSheetValues split = QuoteSheetValues(total: 100, startsOn: '2026-11-02', endsOn: '2026-11-09', stages: <ProposedStage>[
         ProposedStage(id: 'k1', title: 'أ', amount: 30, endsOn: '2026-11-05'),
