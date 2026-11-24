@@ -13,7 +13,8 @@ import '../../shared.dart';
 /// signed in»). One place, so the site's tests read one line.
 const String kSignInToUseAccount = 'سجل الدخول لاستخدام حسابك';
 
-/// The word on a guest's way in: the home header's chip, the guest's «دخول» tab, and the ideabooks page's button.
+/// The word on a guest's way in: the home header's chip and the ideabooks page's button. (The guest's bar tab reads «دخول», its own
+/// shorter word, and takes the same door by `home_page.dart`'s own `openSignIn`.)
 const String kSignInLabel = 'تسجيل الدخول';
 
 /// A guest's way in, one action: the home header's «تسجيل الدخول» chip does it, and so does the ideabooks page's button. The guest

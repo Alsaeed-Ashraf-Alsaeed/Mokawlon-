@@ -27,7 +27,8 @@ import '../require_sign_in.dart';
 /// THE ONE DOOR INTO A BOOK, for the gallery's tiles, the photo's page, a contractor's portfolio and the home carousel: a guest
 /// is not shown the sheet. The bookmark stays, drawn as not saved, and the tap says «سجل الدخول لاستخدام حسابك» and saves
 /// nothing — a دفتر belongs to an account (the owner, 24 Nov 2026, first-hand: «the user can't save anything unless they are
-/// signed in»). [ownerPhone] is the cubit's phone; the account it files under is [ideabookOwner]'s, one way for every door.
+/// signed in»). [ownerPhone] is what the door resolved through [ideabookOwner] (the cubit's phone, else the session's account);
+/// the sheet resolves it once more, which changes nothing for a phone and gives a bare empty one the session's, one way for every door.
 Future<void> showSaveToIdeabookSheet(
   BuildContext context, {
   required IdeaPhoto photo,
@@ -88,7 +89,10 @@ class _SaveSheetState extends State<_SaveSheet> {
     } else {
       final bool saved = await Ideabooks.instance
           .save(widget.photo, book.id, ownerPhone: widget.ownerPhone);
-      if (!saved && mounted) {
+      // «Full» only when the book is full: a save is also refused where the shelf is not this account's (it answers `false` for
+      // that too, since 24 Nov 2026), and a toast that says the book is full over a book that is not is a false one (the second
+      // review of fixI). A refusal that is not a full book says nothing: the door already told a guest to sign in.
+      if (!saved && mounted && book.isFull) {
         showAlertToast('الدفتر ممتلئ — الحد $kMaxIdeabookItems صورة', context);
       }
     }
