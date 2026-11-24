@@ -4,6 +4,7 @@
 import 'package:flutter/widgets.dart';
 
 import '../../logic/session/signed_in.dart';
+import '../../main.dart' show isGuestUser, restartApp, userPhone;
 import '../../shared.dart';
 
 /// What a guest is told at a door that needs an account: «حسابي»'s own sentence (the profile page's `_requireSignIn` and the
@@ -11,6 +12,18 @@ import '../../shared.dart';
 /// project, and the save into a دفتر أفكار (the owner, 24 Nov 2026, first-hand: «the user can't save anything unless they are
 /// signed in»). One place, so the site's tests read one line.
 const String kSignInToUseAccount = 'سجل الدخول لاستخدام حسابك';
+
+/// The word on a guest's way in: the home header's chip, the guest's «دخول» tab, and the ideabooks page's button.
+const String kSignInLabel = 'تسجيل الدخول';
+
+/// A guest's way in, one action: the home header's «تسجيل الدخول» chip does it, and so does the ideabooks page's button. The guest
+/// flag and the phone are dropped and the app restarts into the welcome screen, which offers both «تسجيل الدخول» and «إنشاء حساب»
+/// (the in-memory globals outlive a `Phoenix.rebirth`, so clearing them is what lands the rebirth there and not back on the feed).
+void signInFromGuest(BuildContext context) {
+  isGuestUser = false;
+  userPhone = null;
+  restartApp(context);
+}
 
 /// The signed-in account a save door files under, or null after saying [kSignInToUseAccount] when nobody is signed in — the door
 /// then saves nothing. The heart stays on screen for a guest, drawn as not saved; the tap is what is answered here.

@@ -13,6 +13,7 @@ import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/home/home_style.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/notifications/notifications_bell.dart';
+import 'package:real_state/ui/widgets/require_sign_in.dart' show kSignInLabel, signInFromGuest;
 
 /// The feed's hero: who you are and what is waiting for you.
 ///
@@ -188,11 +189,7 @@ class _SignInChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return PressableCard(
-      onTap: () {
-        isGuestUser = false;
-        userPhone = null;
-        restartApp(context);
-      },
+      onTap: () => signInFromGuest(context),
       scale: 0.94,
       child: Container(
         padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 8.h),
@@ -202,7 +199,7 @@ class _SignInChip extends StatelessWidget {
           boxShadow: HomeStyle.softShadow,
         ),
         child: Text(
-          'تسجيل الدخول',
+          kSignInLabel,
           style: TextStyle(
             fontSize: 12.r,
             color: Colors.white,

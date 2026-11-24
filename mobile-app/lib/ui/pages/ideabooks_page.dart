@@ -110,11 +110,20 @@ class _IdeabooksPageState extends State<IdeabooksPage> with ReadsAgainWhenShown<
             builder: (BuildContext context, Widget? child) {
               final List<Ideabook> books = Ideabooks.instance.books;
               if (books.isEmpty) {
-                // A guest has no shelf to be empty: he is asked to sign in, and can still browse the gallery.
-                final bool guest = !SignedIn.isIn;
+                // A guest has no shelf to be empty, and nothing here he can do but sign in: the one sentence and the one button, the
+                // home header's «تسجيل الدخول» ([signInFromGuest]). No «احفظ صور…» to invite a save the door refuses, and no
+                // «تصفح معرض الأفكار» to send him back to the gallery he came from (the review of fixI, 24 Nov 2026).
+                if (!SignedIn.isIn) {
+                  return AppEmptyState(
+                    icon: Icons.lock_outline,
+                    title: kSignInToUseAccount,
+                    actionLabel: kSignInLabel,
+                    onAction: () => signInFromGuest(context),
+                  );
+                }
                 return AppEmptyState(
-                  icon: guest ? Icons.lock_outline : Icons.collections_bookmark_outlined,
-                  title: guest ? kSignInToUseAccount : 'لا توجد دفاتر بعد',
+                  icon: Icons.collections_bookmark_outlined,
+                  title: 'لا توجد دفاتر بعد',
                   message: 'احفظ صور الأعمال التي تعجبك من معرض الأفكار، '
                       'ثم أرسل الدفتر كله في طلب واحد.',
                   actionLabel: 'تصفح معرض الأفكار',
