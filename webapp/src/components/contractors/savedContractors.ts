@@ -91,7 +91,7 @@ export function signedInContractors(deps: SignedInDeps = {
 }): IdsStore {
   let ids: Ids = null;
   let inflight: Promise<void> | null = null;
-  // What the visitor pressed while the read was out, laid over its answer as the unsent marks are: the answer may have been written before the
+  // What the visitor pressed while the read was out (emptied when the next read starts; a press with none out is only the copy's), laid over its answer as the unsent marks are: the answer may have been written before the
   // press was sent (the line of sends, `inOrder`, sends the press after a resend still out), and a heart must not go back to what the list said
   // at the moment (the app: `_edits` / `_editedAt`, «an unsave … made while the list was read, is not taken back in by the union»).
   let pressed: Record<string, boolean> = {};
@@ -133,7 +133,6 @@ export function signedInContractors(deps: SignedInDeps = {
         stop = null;
         ids = null;
         inflight = null;
-        pressed = {};
         epoch += 1;
       };
     },
@@ -149,7 +148,6 @@ export function signedInContractors(deps: SignedInDeps = {
     reset() {
       ids = null;
       inflight = null;
-      pressed = {};
       epoch += 1;
       stop?.();
       stop = null;

@@ -98,6 +98,29 @@ describe("a press made while the list is being read is not taken back by the ans
     offNext();
   });
 
+  it("what was pressed during one read is laid over THAT read's answer only: the page shown again takes the server's list, which another device may have changed", async () => {
+    const { signedInContractors } = await import("@/components/contractors/savedContractors");
+    const answers: Array<(ids: string[]) => void> = [];
+    let shown: () => void = () => {};
+    const store = signedInContractors({
+      read: () => new Promise((r) => { answers.push((ids) => r({ ok: true, status: 200, data: { ids } })); }),
+      watch: (again) => { shown = again; return () => {}; },
+    });
+    const off = store.subscribe(() => {});
+    await settle();
+    store.set(A, true);
+    answers[0]([]);
+    await settle();
+    expect([...(store.snapshot() ?? [])], "laid over the read it was made during").toEqual([A]);
+    // The press was taken. Another device then unsaved A, and the page is shown again: the second read's answer is the server's.
+    shown();
+    await settle();
+    answers[1]([B]);
+    await settle();
+    expect([...(store.snapshot() ?? [])], "the first read's presses are not carried into the second").toEqual([B]);
+    off();
+  });
+
   it("a press made when no read is out is only the copy's: the next read's answer is the server's list", async () => {
     const { signedInContractors } = await import("@/components/contractors/savedContractors");
     const lists = [[B], [B]];
