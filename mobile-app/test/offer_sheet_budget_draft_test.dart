@@ -16,6 +16,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -42,11 +43,15 @@ class _Quotes implements ContractorQuotes {
   ServiceApplication? mine;
   int filed = 0;
   Completer<bool>? gate;
+
+  /// What the server refuses the send with, when it does.
+  ApiException? failWith;
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => mine;
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) async {
     filed++;
+    if (failWith != null) throw failWith!;
     if (gate == null) return true;
     return gate!.future;
   }
@@ -528,6 +533,71 @@ void main() {
       await _pump(tester, _row(), _Quotes());
       await _openSheet(tester);
       expect(_inSheet(find.text(_restored)), findsOneWidget);
+    });
+
+    // An offer is sent once (the owner, 23 Nov 2026): a draft of the first send over a project the page READS an offer on is an
+    // orphan, and the read is what forgets it — not the opening of a sheet, which an offer never has.
+    testWidgets('THE PAGE\'S READ FORGETS A DRAFT OVER AN OFFER: with no sheet opened the stored draft is gone, and no other project\'s '
+        'or account\'s is touched; a read that finds none leaves it', (WidgetTester tester) async {
+      Map<String, Object> drafts() => <String, Object>{
+            'quoteDraft|$_me|$_p1': _stored(total: 111000),
+            'quoteDraft|$_me|$_p2': _stored(total: 222000),
+            'quoteDraft|$_other|$_p1': _stored(total: 333000),
+          };
+      // The control: the read finds no offer, and the draft stays.
+      SharedPreferences.setMockInitialValues(drafts());
+      await _pump(tester, _row(), _Quotes());
+      await _frames(tester);
+      expect(find.byType(QuoteFormSheet), findsNothing, reason: 'no sheet was opened in this test');
+      expect(await _draftKeys(), <String>{'quoteDraft|$_me|$_p1', 'quoteDraft|$_me|$_p2', 'quoteDraft|$_other|$_p1'},
+          reason: 'CONTROL: a read that finds no offer forgets nothing');
+
+      // The read finds an offer: this account\'s draft of THIS project goes.
+      SharedPreferences.setMockInitialValues(drafts());
+      await _pump(tester, _row(), _Quotes()..mine = _filed());
+      await _frames(tester);
+      expect(find.byType(QuoteFormSheet), findsNothing, reason: 'no sheet was opened in this test');
+      expect(await _draftKeys(), <String>{'quoteDraft|$_me|$_p2', 'quoteDraft|$_other|$_p1'});
+
+      // And it is gone, not hidden: were the offer not there to be read, the sheet would open on nothing.
+      await _pump(tester, _row(), _Quotes());
+      await _openSheet(tester);
+      expect(_inSheet(find.text(_restored)), findsNothing);
+      expect(_textOf(tester, _keyed('quote-total')), '');
+    });
+
+    testWidgets('«أرسلت عرضك من قبل» (`quote_sent_once`, B3\'s refusal) FORGETS THE DRAFT, and the sheet closing unsent keeps '
+        'nothing back: the offer is on the server', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes()
+        ..failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'quote_sent_once'});
+      await _pump(tester, _row(), quotes);
+      await _openSheet(tester);
+      await _typeIn(tester, _hinted(_messageHint), _message);
+      await _typeIn(tester, _keyed('quote-total'), '150000');
+      await _frames(tester);
+      expect(await _kept(_me, _p1), isNotNull, reason: 'CONTROL: kept while typed');
+      await tester.tap(find.text('إرسال العرض'));
+      await _frames(tester, 6);
+      expect(quotes.filed, 1);
+      expect(find.byIcon(Icons.error_outline), findsOneWidget, reason: 'CONTROL: the refusal is said, the sheet stays');
+      expect(await _draftKeys(), isEmpty, reason: 'the offer exists: no draft of it');
+      await _close(tester);
+      expect(await _draftKeys(), isEmpty, reason: 'the closing sheet hands over what it holds, and none of it is kept');
+    });
+
+    testWidgets('ANOTHER REFUSAL KEEPS THE DRAFT, as it did: only a refusal that says the offer exists forgets it',
+        (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes()..failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'});
+      await _pump(tester, _row(), quotes);
+      await _openSheet(tester);
+      await _typeIn(tester, _hinted(_messageHint), _message);
+      await _typeIn(tester, _keyed('quote-total'), '150000');
+      await tester.tap(find.text('إرسال العرض'));
+      await _frames(tester, 6);
+      expect(quotes.filed, 1);
+      expect((await _kept(_me, _p1))?['values']['total'], 150000);
+      await _close(tester);
+      expect((await _kept(_me, _p1))?['values']['message'], _message);
     });
 
     testWidgets('«تجاهل» goes back to the offer as it is, and keeps no draft', (WidgetTester tester) async {

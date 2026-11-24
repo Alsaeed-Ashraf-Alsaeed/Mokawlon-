@@ -646,6 +646,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       } else if (_isContractor) {
         final mine = await _usersCubit.loadMyApplication(widget.askedService);
         if (!mounted) return;
+        // An offer is sent once, so a draft of this project's first send that the READ finds an offer over is an orphan (one
+        // begun on another phone, or kept by a sheet that was closed as the send landed): forgotten here, where the page
+        // reads, not where a sheet happens to open (offrw B2, L-10).
+        if (mine != null) unawaited(QuoteDrafts.forget(account: SignedIn.phone, project: widget.askedService.apiId));
         setState(() {
           _mine = mine;
           _loading = false;
@@ -873,6 +877,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       lines: <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
     );
     bool submitted = false;
+    // The offer is on the server already (`quote_sent_once`): nothing the sheet hands over after that is kept as a draft of it.
+    bool alreadySent = false;
     final String account = SignedIn.phone;
     final String project = widget.askedService.apiId;
     final QuoteSheetValues? draft = await QuoteDrafts.read(account: account, project: project);
@@ -898,9 +904,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           history: BidHistory.of(_usersCubit.myOffers),
           project: widget.askedService,
           draft: draft,
-          onDraft: (QuoteSheetValues? v) => unawaited(v == null
-              ? QuoteDrafts.forget(account: account, project: project)
-              : QuoteDrafts.write(account: account, project: project, values: v)),
+          onDraft: (QuoteSheetValues? v) {
+            if (alreadySent && v != null) return;
+            unawaited(v == null
+                ? QuoteDrafts.forget(account: account, project: project)
+                : QuoteDrafts.write(account: account, project: project, values: v));
+          },
           onSend: (QuoteSheetValues v) async {
             try {
               await _usersCubit.applyToAskedServiceFromCubit(
@@ -919,6 +928,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               // «أرسلت عرضك من قبل» (B3's `quote_sent_once`): the offer is on the server, so no draft of it is kept. The
               // sentence is the sheet's to show; the draft is not.
               if (_usersCubit.lastQuoteFailureDetail?.reason == 'quote_sent_once') {
+                alreadySent = true;
                 await QuoteDrafts.forget(account: account, project: project);
               }
               rethrow;
