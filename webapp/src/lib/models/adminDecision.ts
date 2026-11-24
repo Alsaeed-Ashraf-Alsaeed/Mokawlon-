@@ -18,6 +18,12 @@ export function decisionNote(note: string, max: number = NOTE_MAX): string | nul
   return cut === "" ? null : cut;
 }
 
+/**
+ * A failed decision's words: one line, or one for an approval and one for a refusal as the app's queues say them
+ * (`approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان'`); `approve` is told to {@link decisionAnswered}.
+ */
+export type DecisionFailed = string | { approve: string; reject: string };
+
 export type Decided =
   | { kind: "decided" }
   | { kind: "gone"; message: string }
@@ -35,11 +41,12 @@ export type Decided =
  * row stays. By code, never by status alone.
  */
 export function decisionAnswered(
-  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed?: string },
+  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed?: DecisionFailed }, approve = true,
 ): Decided {
   if (r.ok) return { kind: "decided" };
   const { code } = r.error;
   if ((copy.goneCodes ?? ["not_found"]).includes(code)) return { kind: "gone", message: copy.gone };
   if (code === "forbidden") return { kind: "stepUp" };
-  return { kind: "failed", message: copy.failed ?? DECISION_FAILED };
+  const failed = copy.failed ?? DECISION_FAILED;
+  return { kind: "failed", message: typeof failed === "string" ? failed : approve ? failed.approve : failed.reject };
 }

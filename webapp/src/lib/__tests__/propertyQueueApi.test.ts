@@ -193,12 +193,19 @@ describe("a decision: G14, in the Firebase half's words", () => {
     for (const d of RUN_OPTIONS) expect(d >= 1 && d <= 365, String(d)).toBe(true);
   });
 
-  it("404 alone is gone; the step-up read again; the rest the Firebase halves' line", () => {
-    expect(propertyDecisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: PROPERTY_QUEUE_COPY.gone });
-    expect(propertyDecisionAnswered(no(409, "conflict"))).toEqual({ kind: "failed", message: DECISION_FAILED });
-    expect(propertyDecisionAnswered(no(422, "licence_expired"))).toEqual({ kind: "failed", message: DECISION_FAILED });
-    expect(propertyDecisionAnswered(no(403, "forbidden"))).toEqual({ kind: "stepUp" });
-    expect(propertyDecisionAnswered({ ok: true, status: 200, data: { status: "approved" } })).toEqual({ kind: "decided" });
+  it("404 alone is gone; the step-up read again; the rest the app's words for the decision taken", () => {
+    for (const status of ["approved", "rejected"] as const) {
+      expect(propertyDecisionAnswered(no(404, "not_found"), status)).toEqual({ kind: "gone", message: PROPERTY_QUEUE_COPY.gone });
+      expect(propertyDecisionAnswered(no(403, "forbidden"), status)).toEqual({ kind: "stepUp" });
+      expect(propertyDecisionAnswered({ ok: true, status: 200, data: { status } }, status)).toEqual({ kind: "decided" });
+    }
+    for (const refused of [no(409, "conflict"), no(422, "licence_expired"), no(500, "internal"), no(0, "network")]) {
+      expect(propertyDecisionAnswered(refused, "approved")).toEqual({ kind: "failed", message: "تعذر اعتماد الإعلان" });
+      expect(propertyDecisionAnswered(refused, "rejected")).toEqual({ kind: "failed", message: "تعذر رفض الإعلان" });
+    }
+    // The app's line, word for word, and the site's copy of it.
+    expect(APP("lib/ui/pages/property_queue_api_page.dart")).toContain("showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);");
+    expect([PROPERTY_QUEUE_COPY.approveFailed, PROPERTY_QUEUE_COPY.rejectFailed]).toEqual(["تعذر اعتماد الإعلان", "تعذر رفض الإعلان"]);
   });
 
   it("the Firebase half's words, each whole, and its runs", () => {

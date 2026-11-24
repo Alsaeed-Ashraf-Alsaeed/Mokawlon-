@@ -59,7 +59,6 @@ import { PropertyQueueFilterBar } from "@/components/admin/PropertyQueueFilterBa
 import { PropertyQueueFilterSheet } from "@/components/admin/PropertyQueueFilterSheet";
 import { apiMessage } from "@/lib/api/messages";
 import { placeNamesFrom } from "@/lib/api/placeNames";
-import { DECISION_FAILED } from "@/lib/models/adminDecision";
 import { PROPERTY_QUEUE_COPY as COPY, type PropertyRowApi } from "@/lib/models/propertyQueueApi";
 import { QUEUE_PROBLEM_COPY, queueFilter, type PropertyQueueFilter } from "@/lib/models/propertyQueueFilter";
 
@@ -308,53 +307,93 @@ describe("THE DECIDED ROW's sentence ends with the list it was decided on", () =
   });
 });
 
-describe("Q-L8: a decision still out when a question is put draws its sentence into no list", () => {
+describe("Q-L8: a decision still out when a question is put draws its sentence into no list, and says it as the app does, a toast", () => {
   const NOASK = (): void => {};
+  const rejects = (tree: unknown) => all(tree, (e) => e.type === "button" && e.props.children === COPY.reject);
   /** Press the decision and let it be out (its POST not answered yet); then put a question; then let the decision land. */
-  async function decisionOutWhenAsked(answer: unknown, put: (tree: unknown) => void) {
+  async function decisionOutWhenAsked(answer: unknown, put: (tree: unknown) => void, which: "approve" | "reject" = "approve") {
     hooks.answer = answer;
     const props = { initial: ROWS(3), total: 3 };
-    const out = press(approves(draw(props))[0]);
+    const out = press((which === "approve" ? approves : rejects)(draw(props))[0]);
     if (put !== NOASK) put(draw(props));
     await out;
     return props;
   }
   const asksNewest = (tree: unknown) => bar(tree).onSort("newest" as never);
   const NEWEST = { initial: ROWS(3), total: 3, filter: queueFilter({ sort: "newest" }) };
+  /** The new answer when the row pressed on (row 0) is not in it. */
+  const WITHOUT_FIRST = { initial: ROWS(3).slice(1), total: 2, filter: queueFilter({ sort: "newest" }) };
+  const cardsOf = (tree: unknown) => all(tree, (e) => e.type === "li" && String(e.props.className ?? "").includes("card"));
+  const OK = { ok: true, status: 200, data: { status: "approved" } };
 
-  it("an approval that lands after the question was put leaves its sentence out of the answer to that question", async () => {
-    await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "approved" } }, asksNewest);
+  it("an approval that lands after the question was put leaves its sentence out of the answer to that question, and toasts it", async () => {
+    await decisionOutWhenAsked(OK, asksNewest);
     expect(hooks.replaced).toHaveLength(1);
     expect(JSON.stringify(settle(NEWEST))).not.toContain(COPY.approved);
+    // The app's: showDoneToast, which belongs to no list.
+    expect(hooks.toasts).toEqual([{ message: COPY.approved, options: { tone: "success" } }]);
     // The row did leave: the decision was taken, and the page reads again (the new list says what it holds).
     expect(hooks.refreshes).toBe(1);
   });
 
-  it("CONTROL: the same approval with no question put draws its sentence where the row stood", async () => {
-    const props = await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "approved" } }, NOASK);
-    expect(hooks.replaced).toEqual([]);
-    expect(JSON.stringify(draw(props))).toContain(COPY.approved);
+  it("a refusal that lands after the question was put toasts the refusal's sentence", async () => {
+    await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "rejected" } }, asksNewest, "reject");
+    expect(hooks.toasts).toEqual([{ message: COPY.rejected, options: { tone: "success" } }]);
+    expect(JSON.stringify(settle(NEWEST))).not.toContain(COPY.rejected);
   });
 
-  it("a row already gone (404), found after the question was put, says nothing into the new list; with none put it does", async () => {
+  it("CONTROL: the same approval with no question put draws its sentence where the row stood, and toasts nothing", async () => {
+    const props = await decisionOutWhenAsked(OK, NOASK);
+    expect(hooks.replaced).toEqual([]);
+    expect(JSON.stringify(draw(props))).toContain(COPY.approved);
+    expect(hooks.toasts).toEqual([]);
+  });
+
+  it("a row already gone (404), found after the question was put, is toasted as the app does (showAlertToast) and not drawn into the new list; with none put it is drawn and not toasted", async () => {
     await decisionOutWhenAsked({ ok: false, status: 404, error: { code: "not_found" } }, asksNewest);
     expect(JSON.stringify(settle(NEWEST))).not.toContain(COPY.gone);
-    Object.assign(hooks, { states: [], replaced: [], refreshes: 0 });
+    expect(hooks.toasts).toEqual([{ message: COPY.gone, options: { tone: "error" } }]);
+    Object.assign(hooks, { states: [], replaced: [], refreshes: 0, toasts: [] });
     const props = await decisionOutWhenAsked({ ok: false, status: 404, error: { code: "not_found" } }, NOASK);
     expect(JSON.stringify(draw(props))).toContain(COPY.gone);
+    expect(hooks.toasts).toEqual([]);
   });
 
-  it("a decision that FAILED keeps its sentence beside its own row, put or not: it is drawn by the row's id, never at another row's place", async () => {
-    await decisionOutWhenAsked({ ok: false, status: 500, error: { code: "server_error" } }, asksNewest);
-    // ... on the row it was pressed on, which the new list still holds, and on no other: its alert is a child of that row's card.
-    const cards = all(settle(NEWEST), (e) => e.type === "li" && String(e.props.className ?? "").includes("card"));
-    expect(cards.map((c) => JSON.stringify(c).includes(DECISION_FAILED))).toEqual([true, false, false]);
+  describe("SHOULD-1: a decision that FAILS while a question is out is said, whatever the new answer holds", () => {
+    const REFUSED = { ok: false, status: 500, error: { code: "server_error" } };
+    const LOST = { ok: false, status: 0, error: { code: "network" } };
+
+    it.each([["a refusal of the door", REFUSED], ["a lost connection", LOST]])("%s, the new answer without the row: the app's words are toasted, and nothing is left unsaid", async (_name, answer) => {
+      await decisionOutWhenAsked(answer, asksNewest);
+      const tree = settle(WITHOUT_FIRST);
+      expect(hooks.toasts).toEqual([{ message: "تعذر اعتماد الإعلان", options: { tone: "error" } }]);
+      expect(JSON.stringify(tree)).not.toContain("تعذر اعتماد الإعلان");
+      expect(cardsOf(tree)).toHaveLength(2);
+    });
+
+    it("a refusal pressed is a refusal's words", async () => {
+      await decisionOutWhenAsked(REFUSED, asksNewest, "reject");
+      expect(hooks.toasts).toEqual([{ message: "تعذر رفض الإعلان", options: { tone: "error" } }]);
+    });
+
+    it("the new answer still holds the row: the failure is toasted AND drawn beside its own row, and on no other", async () => {
+      await decisionOutWhenAsked(REFUSED, asksNewest);
+      expect(hooks.toasts).toEqual([{ message: "تعذر اعتماد الإعلان", options: { tone: "error" } }]);
+      expect(cardsOf(settle(NEWEST)).map((c) => JSON.stringify(c).includes("تعذر اعتماد الإعلان"))).toEqual([true, false, false]);
+    });
+
+    it("CONTROL: with no question put the failure is drawn beside its row and not toasted", async () => {
+      const props = await decisionOutWhenAsked(REFUSED, NOASK);
+      expect(hooks.toasts).toEqual([]);
+      expect(cardsOf(draw(props)).map((c) => JSON.stringify(c).includes("تعذر اعتماد الإعلان"))).toEqual([true, false, false]);
+    });
   });
 
-  it("a question with a PROBLEM asks nothing, so the decision still out draws its sentence", async () => {
-    const props = await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "approved" } }, (tree) => bar(tree).onSearch(String.fromCharCode(0x640)));
+  it("a question with a PROBLEM asks nothing, so the decision still out draws its sentence, and the only toast is the question's own", async () => {
+    const props = await decisionOutWhenAsked(OK, (tree) => bar(tree).onSearch(String.fromCharCode(0x640)));
     expect(hooks.replaced).toEqual([]);
     expect(JSON.stringify(draw(props))).toContain(COPY.approved);
+    expect(hooks.toasts.map((t) => t.message)).toEqual([QUEUE_PROBLEM_COPY.emptyQuery]);
   });
 });
 

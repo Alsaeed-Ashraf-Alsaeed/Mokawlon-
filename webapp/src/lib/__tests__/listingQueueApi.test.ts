@@ -86,11 +86,18 @@ describe("a decision: H11, in the Firebase half's words", () => {
     for (const d of RUN_OPTIONS) expect(d >= 1 && d <= 365, String(d)).toBe(true);
   });
 
-  it("404 alone is gone; the rest the Firebase half's own line, with its full stop", () => {
-    expect(listingDecisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: LISTING_QUEUE_COPY.gone });
-    expect(listingDecisionAnswered(no(409, "conflict"))).toEqual({ kind: "failed", message: LISTING_QUEUE_COPY.failed });
+  it("404 alone is gone; the rest the app's words for the decision taken (the Firebase half keeps its own line, with its full stop)", () => {
+    for (const status of ["approved", "rejected"] as const) {
+      expect(listingDecisionAnswered(no(404, "not_found"), status)).toEqual({ kind: "gone", message: LISTING_QUEUE_COPY.gone });
+      expect(listingDecisionAnswered(no(403, "forbidden"), status)).toEqual({ kind: "stepUp" });
+    }
+    for (const refused of [no(409, "conflict"), no(500, "internal"), no(0, "network")]) {
+      expect(listingDecisionAnswered(refused, "approved")).toEqual({ kind: "failed", message: "تعذر اعتماد العرض" });
+      expect(listingDecisionAnswered(refused, "rejected")).toEqual({ kind: "failed", message: "تعذر رفض العرض" });
+    }
+    expect(APP("lib/ui/pages/listing_queue_api_page.dart")).toContain("showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);");
+    expect([LISTING_QUEUE_COPY.approveFailed, LISTING_QUEUE_COPY.rejectFailed]).toEqual(["تعذر اعتماد العرض", "تعذر رفض العرض"]);
     expect(LISTING_QUEUE_COPY.failed).toBe(`${DECISION_FAILED}.`);
-    expect(listingDecisionAnswered(no(403, "forbidden"))).toEqual({ kind: "stepUp" });
   });
 
   it("the Firebase half's words, each whole, and its runs", () => {

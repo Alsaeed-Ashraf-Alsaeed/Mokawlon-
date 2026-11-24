@@ -55,7 +55,7 @@ export function ListingQueueApi({ initial }: { initial: ListingRowApi[] }) {
     setBusy(id);
     setError(null);
     try {
-      const out = listingDecisionAnswered(await apiPost(`/admin/listings/${encodeURIComponent(id)}/decision`, asked.body));
+      const out = listingDecisionAnswered(await apiPost(`/admin/listings/${encodeURIComponent(id)}/decision`, asked.body), status);
       if (out.kind === "stepUp") {
         router.refresh();
         return;

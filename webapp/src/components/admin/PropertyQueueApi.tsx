@@ -123,7 +123,7 @@ export function PropertyQueueApi({
     const putBefore = questionsPut.current;
     try {
       const body = propertyDecisionBody(status, notes[id] ?? "", runDays[id] ?? PROPERTY_DURATION_DAYS);
-      const out = propertyDecisionAnswered(await apiPost(`/admin/properties/${encodeURIComponent(id)}/decision`, body));
+      const out = propertyDecisionAnswered(await apiPost(`/admin/properties/${encodeURIComponent(id)}/decision`, body), status);
       if (out.kind === "stepUp") {
         router.refresh();
         return;
@@ -132,17 +132,21 @@ export function PropertyQueueApi({
         setRows((r) => r.filter((x) => x.id !== id));
         readAgain();
       }
-      // The app's confirmations are toasts, which belong to no list; the site draws them where the decided card stood, so they belong to
-      // the list the decision was made on. A question put since the press has another list coming, and the old answer's sentence is
-      // dropped with its list: the row left either way (above), and the new list says what it holds. A failure is drawn beside its own
-      // row, by id, so it can never land on another row's place, and it stays.
+      // The app says every outcome of a decision as a toast, which belongs to no list (`_decide`: showDoneToast, showAlertToast for a row
+      // already gone and for a failure); the site draws it where the decided card stood, so it belongs to the list the decision was made
+      // on. A question put since the press has another list coming, and a sentence at the old row's place would land in the wrong one:
+      // it is said as the app says it, a toast, so a decision that failed is never unsaid because its row is not in the new answer. A
+      // failure is also drawn beside its own row, by id, which can never land on another row's place, for the day the row is there.
       const sameList = questionsPut.current === putBefore;
       if (out.kind !== "decided") {
-        if (out.kind !== "gone") setError({ id, message: out.message });
+        if (out.kind === "failed") setError({ id, message: out.message });
         else if (sameList) setError({ id: "", message: out.message, at: rows.findIndex((x) => x.id === id) });
+        if (!sameList) toast(out.message, { tone: "error" });
       } else if (sameList) {
         // MODERATOR-IN-ADVERT: the app's confirmation, where the decided card stood.
         setError({ id: "", message: status === "approved" ? COPY.approved : COPY.rejected, done: true, at: rows.findIndex((x) => x.id === id) });
+      } else {
+        toast(status === "approved" ? COPY.approved : COPY.rejected, { tone: "success" });
       }
     } finally {
       setBusy(null);

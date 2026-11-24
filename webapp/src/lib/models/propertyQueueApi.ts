@@ -168,6 +168,9 @@ export const PROPERTY_QUEUE_COPY = {
   // This half's own: an advertisement no longer there for G14 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا الإعلان بانتظار المراجعة",
+  // The app's words for a decision that could not be taken (property_queue_api_page.dart's `_decide`): `approve ? … : …`.
+  approveFailed: "تعذر اعتماد الإعلان",
+  rejectFailed: "تعذر رفض الإعلان",
   checkNafath: "نفاذ",
   checkAdLicence: "ترخيص الإعلان لدى الهيئة",
   checkFal: "فال",
@@ -188,7 +191,10 @@ export function propertyDecisionBody(
   return status === "approved" ? { status, runDays } : { status, note: decisionNote(reason) };
 }
 
-/** G14's answer (`adminDecision`): not waiting any more on 404 alone; the Firebase halves' failure line. */
-export function propertyDecisionAnswered(r: ApiResult<unknown>): Decided {
-  return answered(r, { gone: PROPERTY_QUEUE_COPY.gone });
+/** G14's answer (`adminDecision`): not waiting any more on 404 alone; a failure in the app's words for the decision taken. */
+export function propertyDecisionAnswered(r: ApiResult<unknown>, status: "approved" | "rejected"): Decided {
+  return answered(
+    r, { gone: PROPERTY_QUEUE_COPY.gone, failed: { approve: PROPERTY_QUEUE_COPY.approveFailed, reject: PROPERTY_QUEUE_COPY.rejectFailed } },
+    status === "approved",
+  );
 }

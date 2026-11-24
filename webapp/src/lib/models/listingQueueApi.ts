@@ -85,7 +85,11 @@ export const LISTING_QUEUE_COPY = {
   // write in, up to 300, with this hint (the parity sweep of 9 Nov found the site's chips with no field).
   noteLabel: "سبب الرفض",
   notePlaceholder: "يصل هذا النص لصاحب العرض — اشرح ما يجب تعديله",
+  // The Firebase half's line (ListingQueue.tsx), which that half still draws; the API half says the app's words below.
   failed: "تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.",
+  // The app's words for a decision that could not be taken (listing_queue_api_page.dart's `_decide`): `approve ? … : …`.
+  approveFailed: "تعذر اعتماد العرض",
+  rejectFailed: "تعذر رفض العرض",
   // This half's own: a listing no longer there for H11 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا العرض بانتظار المراجعة",
@@ -103,7 +107,10 @@ export function listingDecisionBody(
   return note === null ? { ok: false, message: LISTING_QUEUE_COPY.needsReason } : { ok: true, body: { status, note } };
 }
 
-/** H11's answer (`adminDecision`): not waiting any more on 404 alone; the Firebase half's own spelling of the line. */
-export function listingDecisionAnswered(r: ApiResult<unknown>): Decided {
-  return answered(r, { gone: LISTING_QUEUE_COPY.gone, failed: LISTING_QUEUE_COPY.failed });
+/** H11's answer (`adminDecision`): not waiting any more on 404 alone; a failure in the app's words for the decision taken. */
+export function listingDecisionAnswered(r: ApiResult<unknown>, status: "approved" | "rejected"): Decided {
+  return answered(
+    r, { gone: LISTING_QUEUE_COPY.gone, failed: { approve: LISTING_QUEUE_COPY.approveFailed, reject: LISTING_QUEUE_COPY.rejectFailed } },
+    status === "approved",
+  );
 }

@@ -45,7 +45,11 @@ export const AD_QUEUE_COPY = {
   // asked for on a refusal only, and may be left empty, as there.
   noteLabel: "سبب الرفض",
   notePlaceholder: "يصل هذا النص لصاحب الإعلان — اشرح ما يجب تعديله",
+  // The Firebase half's line (AdQueue.tsx), which that half still draws; the API half says the app's words below.
   failed: DECISION_FAILED,
+  // The app's words for a decision that could not be taken (ad_queue_api_page.dart's `_decide`): `approve ? … : …`.
+  approveFailed: "تعذر اعتماد الإعلان",
+  rejectFailed: "تعذر رفض الإعلان",
   // This half's own: an ad no longer there for I11 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا الإعلان بانتظار المراجعة",
@@ -60,7 +64,9 @@ export function adDecisionBody(status: "approved" | "rejected", note: string): {
   return { status, note: status === "rejected" ? decisionNote(note) : null };
 }
 
-/** I11's answer (`adminDecision`): not waiting any more on 404 alone — I11 refuses nothing else by name. */
-export function adDecisionAnswered(r: ApiResult<unknown>): Decided {
-  return answered(r, { gone: AD_QUEUE_COPY.gone });
+/** I11's answer (`adminDecision`): not waiting any more on 404 alone — I11 refuses nothing else by name; a failure in the app's words. */
+export function adDecisionAnswered(r: ApiResult<unknown>, status: "approved" | "rejected"): Decided {
+  return answered(
+    r, { gone: AD_QUEUE_COPY.gone, failed: { approve: AD_QUEUE_COPY.approveFailed, reject: AD_QUEUE_COPY.rejectFailed } }, status === "approved",
+  );
 }

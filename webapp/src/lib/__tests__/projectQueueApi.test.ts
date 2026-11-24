@@ -90,7 +90,12 @@ describe("a decision: D21, in the Firebase half's words", () => {
 
   it("404 alone is gone; the step-up read again; the rest the Firebase half's line", () => {
     expect(projectDecisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: PROJECT_QUEUE_COPY.gone });
-    expect(projectDecisionAnswered(no(409, "conflict"))).toEqual({ kind: "failed", message: DECISION_FAILED });
+    // A failure is the app's one line, publishing or refusing (the Firebase half keeps `DECISION_FAILED`, below).
+    for (const refused of [no(409, "conflict"), no(500, "internal"), no(0, "network")]) {
+      expect(projectDecisionAnswered(refused)).toEqual({ kind: "failed", message: "تعذر حفظ القرار، حاول مرة أخرى" });
+    }
+    expect(readFileSync(join(REPO, "mobile-app/lib/ui/pages/request_queue_api_page.dart"), "utf8")).toContain("showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);");
+    expect(PROJECT_QUEUE_COPY.failed).toBe("تعذر حفظ القرار، حاول مرة أخرى");
     expect(projectDecisionAnswered(no(403, "forbidden"))).toEqual({ kind: "stepUp" });
     expect(projectDecisionAnswered({ ok: true, status: 200, data: { status: "open", announced: 3 } })).toEqual({ kind: "decided" });
   });

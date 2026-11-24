@@ -93,8 +93,17 @@ describe("a decision: I11, in the Firebase half's words", () => {
     const route = readFileSync(join(REPO, "backend/api/src/ad-routes.ts"), "utf8");
     expect(route).toMatch(/app\.post\('\/api\/v1\/admin\/ads\/:id\/decision'[\s\S]*?status: \{ type: 'string', enum: \['approved', 'rejected'\] \}/);
     expect(route).toContain("decideAd(tx, id, body.status, body.note, body.runDays ?? 30)");
-    expect(adDecisionAnswered(no(404, "not_found"))).toEqual({ kind: "gone", message: AD_QUEUE_COPY.gone });
-    expect(adDecisionAnswered(no(409, "conflict"))).toEqual({ kind: "failed", message: DECISION_FAILED });
+    for (const status of ["approved", "rejected"] as const) {
+      expect(adDecisionAnswered(no(404, "not_found"), status)).toEqual({ kind: "gone", message: AD_QUEUE_COPY.gone });
+      expect(adDecisionAnswered(no(403, "forbidden"), status)).toEqual({ kind: "stepUp" });
+    }
+    // A failure is said in the app's words for the decision taken (the Firebase half keeps `DECISION_FAILED`, below).
+    for (const refused of [no(409, "conflict"), no(500, "internal"), no(0, "network")]) {
+      expect(adDecisionAnswered(refused, "approved")).toEqual({ kind: "failed", message: "تعذر اعتماد الإعلان" });
+      expect(adDecisionAnswered(refused, "rejected")).toEqual({ kind: "failed", message: "تعذر رفض الإعلان" });
+    }
+    expect(APP("lib/ui/pages/ad_queue_api_page.dart")).toContain("showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);");
+    expect([AD_QUEUE_COPY.approveFailed, AD_QUEUE_COPY.rejectFailed]).toEqual(["تعذر اعتماد الإعلان", "تعذر رفض الإعلان"]);
   });
 
   it("the Firebase half's words, each whole", () => {

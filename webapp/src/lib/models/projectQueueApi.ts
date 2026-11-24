@@ -113,6 +113,8 @@ export const PROJECT_QUEUE_COPY = {
   // This half's own: a project no longer there for D21 to decide — withdrawn — on its 404. One another moderator
   // decided meanwhile is not refused; the door decides it again (adminDecision, W-12 F1).
   gone: "لم يعد هذا المشروع بانتظار المراجعة",
+  // The app's one line for a decision that could not be taken, publishing or refusing (request_queue_api_page.dart's `_decide`).
+  failed: "تعذر حفظ القرار، حاول مرة أخرى",
 } as const;
 
 /** The budget line's words, the Firebase half's: an end not stated is a dash. */
@@ -130,7 +132,7 @@ export function projectDecisionBody(
   return note === null ? { ok: false, message: PROJECT_QUEUE_COPY.needsReason } : { ok: true, body: { status, note } };
 }
 
-/** D21's answer (`adminDecision`): not waiting any more on 404 alone; the Firebase halves' failure line. */
+/** D21's answer (`adminDecision`): not waiting any more on 404 alone; a failure in the app's line. */
 export function projectDecisionAnswered(r: ApiResult<unknown>): Decided {
-  return answered(r, { gone: PROJECT_QUEUE_COPY.gone });
+  return answered(r, { gone: PROJECT_QUEUE_COPY.gone, failed: PROJECT_QUEUE_COPY.failed });
 }

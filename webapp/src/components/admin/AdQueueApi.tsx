@@ -46,7 +46,7 @@ export function AdQueueApi({ initial }: { initial: AdRowApi[] }) {
     setBusy(id);
     setError(null);
     try {
-      const out = adDecisionAnswered(await apiPost(`/admin/ads/${encodeURIComponent(id)}/decision`, adDecisionBody(status, notes[id] ?? "")));
+      const out = adDecisionAnswered(await apiPost(`/admin/ads/${encodeURIComponent(id)}/decision`, adDecisionBody(status, notes[id] ?? "")), status);
       if (out.kind === "stepUp") {
         router.refresh();
         return;
