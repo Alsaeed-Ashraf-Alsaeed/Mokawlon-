@@ -11,7 +11,9 @@
  *  - The PROMPT is the app's (`showIdeabookTitleDialog`): titled «دفتر جديد», the name «أفكاري» already in the field, the hint «مثلا:
  *    تشطيب الدور الأرضي», at most 60 units, «حفظ» (and the return key) or «إلغاء»; dismissing it makes nothing. An empty name is not
  *    refused: it is «أفكاري» (`Ideabook.cleanTitle`, `cleanBookTitle`).
- *  - THE BOOK is made empty, through the build's engine (N3 with no photos on the new backend), and lands at the top of the shelf, the most
+ *  - THE BOOK is made empty, through the build's engine (N3 with no photos on the new backend) at an id minted ONCE when the prompt opens (the
+ *    app mints one in `createBook`): a «حفظ» again after an answer was lost re-sends the same id, which replaces the same book and never makes a
+ *    second one (the round 18 review's R2-L2). It lands at the top of the shelf, the most
  *    recently touched first: the page is read again (`router.refresh()`), so it appears with no reload. The app says nothing when it is
  *    made. A twenty-first the server refuses (the page's count was stale) says the same toast; a book that was not made says its line
  *    inside the prompt, which stays open (the app's books are on the phone first, so it has no such failure; a failed write must never
@@ -31,16 +33,23 @@ import { NOT_CREATED } from "./ideabooks/ideabookEngine";
 
 const FORM = "new-ideabook-form";
 
-export function NewIdeabook({ owner, count, say = sayAlert }: {
+/** The prompt's two answers are ONE size: a fixed 3rem and no padding of their own. The outline's border (1.5px a side) made it 48 px beside the
+ *  primary's 46, a step between the two (the round 18 review's R2-L6); a height that is stated is the same whatever the look draws around it. */
+const ANSWER = "btn h-12 flex-1 rounded-full px-6 py-0 text-sm";
+
+export function NewIdeabook({ owner, count, say = sayAlert, mint = () => crypto.randomUUID() }: {
   /** The Firestore path's phone in a Firebase build; the new backend's engine ignores it. */
   owner: string;
   /** How many books the page was drawn with. */
   count: number;
   say?: (message: string) => unknown;
+  /** The new book's id, minted once for each opening of the prompt. */
+  mint?: () => string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [name, setName] = useState(DEFAULT_BOOK_TITLE);
+  const [bookId, setBookId] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -52,6 +61,7 @@ export function NewIdeabook({ owner, count, say = sayAlert }: {
     }
     setName(DEFAULT_BOOK_TITLE);
     setError(null);
+    setBookId(mint());
     setOpen(true);
   }
 
@@ -67,7 +77,7 @@ export function NewIdeabook({ owner, count, say = sayAlert }: {
     setBusy(true);
     setError(null);
     try {
-      const done = await (await loadIdeabookEngine()).create(owner, cleanBookTitle(name));
+      const done = await (await loadIdeabookEngine()).create(owner, cleanBookTitle(name), bookId);
       if (done.ok) {
         setOpen(false);
         router.refresh();
@@ -104,10 +114,10 @@ export function NewIdeabook({ owner, count, say = sayAlert }: {
         title={NEW_BOOK_WORDS.title}
         actions={
           <>
-            <button type="submit" form={FORM} disabled={busy} className="btn btn-primary min-h-11 flex-1 rounded-full px-6 text-sm font-extrabold disabled:opacity-60">
+            <button type="submit" form={FORM} disabled={busy} className={`${ANSWER} btn-primary font-extrabold disabled:opacity-60`}>
               {NEW_BOOK_WORDS.save}
             </button>
-            <button type="button" onClick={dismiss} disabled={busy} className="btn btn-outline min-h-11 flex-1 rounded-full px-6 text-sm font-bold">
+            <button type="button" onClick={dismiss} disabled={busy} className={`${ANSWER} btn-outline font-bold`}>
               {NEW_BOOK_WORDS.cancel}
             </button>
           </>

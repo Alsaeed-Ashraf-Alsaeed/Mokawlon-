@@ -35,8 +35,8 @@ vi.mock("@/components/me/ideabooks/ideabookChoice", () => ({
   loadIdeabookEngine: async () => {
     if (engine.broken) throw new Error("chunk failed");
     return {
-      create: async (owner: string, title: string) => {
-        engine.calls.push(`create ${owner}|${title}`);
+      create: async (owner: string, title: string, id: string) => {
+        engine.calls.push(`create ${owner}|${title}|${id}`);
         if (engine.hold) await engine.hold;
         return engine.answer;
       },
@@ -51,6 +51,7 @@ const dart = (p: string) => readFileSync(join(REPO, "mobile-app", "lib", p), "ut
 const settle = () => new Promise((r) => setTimeout(r, 0));
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 
+const BOOK_ID = (n: number) => `01a16901-2c3d-4e4f-8a9b-0c1d2e3f4a${String(n).padStart(2, "0")}`;
 const SHELF_FULL = "وصلت إلى الحد الأقصى 20 دفاتر";
 const NOT_CREATED = "تعذر إنشاء الدفتر";
 
@@ -156,7 +157,9 @@ describe("the button and its prompt (NewIdeabook)", () => {
   async function mount(count: number, owner = "") {
     const { NewIdeabook } = await import("@/components/me/NewIdeabook");
     const said: string[] = [];
-    const draw = () => { hooks.i = 0; return NewIdeabook({ owner, count, say: (m) => said.push(m) }) as unknown; };
+    // A new id for each opening of the prompt, by a counter, so a test names it.
+    let minted = 0;
+    const draw = () => { hooks.i = 0; return NewIdeabook({ owner, count, say: (m) => said.push(m), mint: () => BOOK_ID(++minted) }) as unknown; };
     const dialog = () => all(draw(), named("Dialog"))[0];
     const button = () => all(draw(), (e) => e.type === "button" && text(e) === "دفتر جديد")[0];
     const input = () => all(draw(), (e) => e.type === "input")[0];
@@ -220,8 +223,58 @@ describe("the button and its prompt (NewIdeabook)", () => {
     m.press();
     m.type("  مجلس   الضيوف ");
     await m.submit();
-    expect(engine.calls).toEqual(["create +966500000001|مجلس الضيوف"]);
+    expect(engine.calls).toEqual([`create +966500000001|مجلس الضيوف|${BOOK_ID(1)}`]);
     expect([m.open(), nav.refreshed, m.said, m.alert()]).toEqual([false, 1, [], []]);
+  });
+
+  it("the book's id is minted ONCE for each opening of the prompt: a «حفظ» again after a lost answer is the same book (the same id), and the next opening is a new one (the review's R2-L2)", async () => {
+    const m = await mount(0);
+    m.press();
+    engine.answer = { ok: false, message: NOT_CREATED };
+    await m.submit();
+    await m.submit();
+    expect(engine.calls, "the retry sends the same id").toEqual([`create |أفكاري|${BOOK_ID(1)}`, `create |أفكاري|${BOOK_ID(1)}`]);
+    // The retry lands: the prompt closes. The next «دفتر جديد» is another book.
+    engine.answer = { ok: true };
+    await m.submit();
+    m.press();
+    await m.submit();
+    expect(engine.calls.slice(2)).toEqual([`create |أفكاري|${BOOK_ID(1)}`, `create |أفكاري|${BOOK_ID(2)}`]);
+    // The name may be changed between a failure and its retry: still the same book, now named.
+    hooks.states = [];
+    engine.calls = [];
+    const n = await mount(0);
+    n.press();
+    engine.answer = { ok: false, message: NOT_CREATED };
+    await n.submit();
+    n.type("مطبخ");
+    await n.submit();
+    expect(engine.calls).toEqual([`create |أفكاري|${BOOK_ID(1)}`, `create |مطبخ|${BOOK_ID(1)}`]);
+  });
+
+  it("an old failure line does not come back: a failed save, «إلغاء», then «دفتر جديد» again opens a prompt with no line in it (the review's R2-L1)", async () => {
+    const m = await mount(0);
+    m.press();
+    engine.answer = { ok: false, message: NOT_CREATED };
+    await m.submit();
+    expect(m.alert()).toEqual([NOT_CREATED]);
+    (m.answers()[1].props.onClick as () => void)();
+    m.press();
+    expect([m.open(), m.alert()]).toEqual([true, []]);
+  });
+
+  it("«حفظ» and «إلغاء» are the same height: one size for both answers (`h-12`, 3rem, with no padding of their own), the looks alone differ (the review's R2-L6: 46 and 48 px)", async () => {
+    const m = await mount(0);
+    m.press();
+    const [save, cancel] = m.answers();
+    const cls = (e: El) => String(e.props.className).split(/\s+/).filter(Boolean);
+    const LOOKS = ["btn-primary", "btn-outline", "font-extrabold", "font-bold", "disabled:opacity-60"];
+    const size = (e: El) => cls(e).filter((c) => !LOOKS.includes(c)).sort();
+    expect(size(save)).toEqual(size(cancel));
+    expect(size(save)).toEqual(["btn", "flex-1", "h-12", "px-6", "py-0", "rounded-full", "text-sm"]);
+    // The looks: the outline answer has a border the primary has not, which is why the same height is stated, not left to the padding.
+    expect([cls(save).includes("btn-primary"), cls(cancel).includes("btn-outline")]).toEqual([true, true]);
+    expect(site("components/me/NewIdeabook.tsx")).toContain('const ANSWER = "btn h-12 flex-1 rounded-full px-6 py-0 text-sm";');
   });
 
   it("an empty name is not refused: the book is «أفكاري»", async () => {
@@ -229,7 +282,7 @@ describe("the button and its prompt (NewIdeabook)", () => {
     m.press();
     m.type("   ");
     await m.submit();
-    expect(engine.calls).toEqual(["create |أفكاري"]);
+    expect(engine.calls).toEqual([`create |أفكاري|${BOOK_ID(1)}`]);
     expect(nav.refreshed).toBe(1);
   });
 
@@ -299,25 +352,26 @@ describe("the engines make the book empty", () => {
     return sent;
   }
 
-  it("the new backend's: N3 at an id minted here (a uuid, new each time), the cleaned title and NO photos; the twenty-first (422) is the app's sentence; anything else is not made", async () => {
+  it("the new backend's: N3 at the id it is given (the prompt minted it: a uuid), the cleaned title and NO photos; the same id again is the same PUT; the twenty-first (422) is the app's sentence; anything else is not made", async () => {
     const { apiIdeabookEngine } = await import("@/components/me/ideabooks/apiIdeabookEngine");
+    const id = crypto.randomUUID();
+    expect(id).toMatch(UUID4);
     let sent = api({ status: 200, body: {} });
-    expect(await apiIdeabookEngine.create("", "مجالس")).toEqual({ ok: true });
-    const m = /^PUT \/api\/v1\/me\/ideabooks\/([^ ]+) (.*)$/.exec(sent[0])!;
-    expect(m[1]).toMatch(UUID4);
-    expect(JSON.parse(m[2])).toEqual({ title: "مجالس", items: [] });
+    expect(await apiIdeabookEngine.create("", "مجالس", id)).toEqual({ ok: true });
+    expect(sent).toEqual([`PUT /api/v1/me/ideabooks/${id} ${JSON.stringify({ title: "مجالس", items: [] })}`]);
+    // A retry after an answer was lost: the same request at the same id (N3 at one id replaces: one book, never two).
     sent = api({ status: 200, body: {} });
-    await apiIdeabookEngine.create("", "مجالس");
-    expect(sent[0]).not.toContain(m[1]);
+    await apiIdeabookEngine.create("", "مجالس", id);
+    expect(sent).toEqual([`PUT /api/v1/me/ideabooks/${id} ${JSON.stringify({ title: "مجالس", items: [] })}`]);
     api({ status: 422, body: { error: { code: "shelf_full", reason: "twenty" } } });
-    expect(await apiIdeabookEngine.create("", "x")).toEqual({ ok: false, message: SHELF_FULL });
+    expect(await apiIdeabookEngine.create("", "x", id)).toEqual({ ok: false, message: SHELF_FULL });
     for (const answer of [{ status: 500 }, { status: 409, body: { error: { code: "conflict", reason: "unknown_subject" } } }, { status: 404 }, "no answer"] as const) {
       api(answer);
-      expect(await apiIdeabookEngine.create("", "x"), JSON.stringify(answer)).toEqual({ ok: false, message: NOT_CREATED });
+      expect(await apiIdeabookEngine.create("", "x", id), JSON.stringify(answer)).toEqual({ ok: false, message: NOT_CREATED });
     }
   });
 
-  it("Firebase's: a fresh document at users/{owner}/ideabooks/{id}, both stamps one moment, items none; a refusal is not made", async () => {
+  it("Firebase's: a document at users/{owner}/ideabooks/{the given id}, both stamps one moment, items none; the same id again writes the same document; a refusal is not made", async () => {
     const writes: Array<{ path: string; data: Record<string, unknown> }> = [];
     let fail = false;
     vi.doMock("firebase/firestore", () => ({
@@ -329,10 +383,12 @@ describe("the engines make the book empty", () => {
     vi.doMock("@/lib/firebase/client", () => ({ db: "the-db" }));
     vi.doMock("@/lib/models/askedService", () => ({ riyadhStamp: () => "2026-10-25 20:00:00" }));
     const { firebaseIdeabookEngine } = await import("@/components/me/ideabooks/firebaseIdeabookEngine");
-    expect(await firebaseIdeabookEngine.create("+966500000001", "مجالس")).toEqual({ ok: true });
+    expect(await firebaseIdeabookEngine.create("+966500000001", "مجالس", "fs-new")).toEqual({ ok: true });
     expect(writes).toEqual([{ path: "users/+966500000001/ideabooks/fs-new", data: { title: "مجالس", createdAt: "2026-10-25 20:00:00", updatedAt: "2026-10-25 20:00:00", items: [] } }]);
+    expect(await firebaseIdeabookEngine.create("+966500000001", "مجالس", "fs-new")).toEqual({ ok: true });
+    expect(writes.map((w) => w.path), "the same document twice").toEqual(["users/+966500000001/ideabooks/fs-new", "users/+966500000001/ideabooks/fs-new"]);
     fail = true;
-    expect(await firebaseIdeabookEngine.create("+966500000001", "x")).toEqual({ ok: false, message: NOT_CREATED });
+    expect(await firebaseIdeabookEngine.create("+966500000001", "x", "fs-new")).toEqual({ ok: false, message: NOT_CREATED });
     vi.doUnmock("firebase/firestore");
     vi.doUnmock("@/lib/firebase/client");
     vi.doUnmock("@/lib/models/askedService");

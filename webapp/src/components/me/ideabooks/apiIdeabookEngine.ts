@@ -25,10 +25,10 @@ export const apiIdeabookEngine: IdeabookEngine = {
     return r.ok || r.status === 404 ? OK : { ok: false, message: NOT_DROPPED };
   },
 
-  // N3 at an id minted here, with no photos (`items: []`): the app's `createBook` with no photo. The server's twenty-first (422 `shelf_full`)
-  // is the app's sentence; anything else is not made.
-  async create(_owner, title) {
-    const made = await putIdeabook(crypto.randomUUID(), title, []);
+  // N3 at the id the prompt minted, with no photos (`items: []`): the app's `createBook` with no photo. The server's twenty-first (422 `shelf_full`)
+  // is the app's sentence; anything else is not made. The same id again (a retry after a lost answer) replaces the same book.
+  async create(_owner, title, id) {
+    const made = await putIdeabook(id, title, []);
     if (made.ok) return OK;
     return { ok: false, message: made.status === 422 ? SHELF_FULL_SAID : NOT_CREATED };
   },
