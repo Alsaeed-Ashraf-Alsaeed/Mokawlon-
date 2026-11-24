@@ -115,6 +115,6 @@ describe("the app's `_mine` and `ideabookOwner` rules have no twin gap on the si
     expect(pending).toContain("account: async () => known() ?? deps.account(),");
     expect(pending).toContain("export const pendingKey = (listKey: string, account: string): string => `${listKey}|${account}|pending`;");
     // And a resend sends only the marks of the account the SESSION names now, as the app's store is loaded for one.
-    expect(pending).toContain("const account = await deps.account();\n    if (!account) return {};\n    for (const [id, saving] of Object.entries(readMarks(deps.store, listKey, account))) {");
+    expect(pending).toContain("const account = await deps.account();\n    if (!account) return {};\n    const store = deps.store;\n    for (const id of Object.keys(readMarks(store, listKey, account))) {");
   });
 });
