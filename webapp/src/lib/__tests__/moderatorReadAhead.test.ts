@@ -47,6 +47,9 @@ vi.mock("react", async (original) => ({
   useContext: () => rt.ahead,
   useSyncExternalStore: () => rt.marked,
 }));
+// The button now goes to the router after a takedown on the moderators' own pages (round 18, batch T, round 2); this reads no takedown, and the
+// router's own hooks need the real React this file stands in.
+vi.mock("next/navigation", async (original) => ({ ...(await original<object>()), useRouter: () => ({ refresh() {}, replace() {}, push() {}, prefetch() {}, back() {} }) }));
 vi.mock("@/lib/api/ownAdvert", async (original) => ({
   ...(await original<object>()),
   askIfMine: (o: Owned) => new Promise((resolve) => { rt.asks.push({ path: ownerReadPath(o), resolve }); }),
@@ -271,10 +274,10 @@ describe("the four pages stand the reader above the wrapper, and the history row
   it("the moderators' own history rows, and the advert's view they open, draw the button without it", () => {
     const rows = readFileSync(join(SRC, "components/admin/QueueHistory.tsx"), "utf8");
     expect(rows).toContain("{r.hide && (");
-    expect(rows).toContain("<ModeratorTakedown kind={kind} id={r.id} />");
+    expect(rows).toContain('<ModeratorTakedown kind={kind} id={r.id} after="refresh" />');
     expect(rows).not.toContain("ModeratorRead");
     const view = readFileSync(join(SRC, "components/admin/QueueAdvertView.tsx"), "utf8");
-    expect(view).toContain("{sheet.hide && <div className=\"mt-1\"><ModeratorTakedown kind={kind} id={sheet.id} /></div>}");
+    expect(view).toContain("{sheet.hide && <div className=\"mt-1\"><ModeratorTakedown kind={kind} id={sheet.id} after={{ leave: back }} /></div>}");
     expect(view).not.toContain("ModeratorRead");
   });
 

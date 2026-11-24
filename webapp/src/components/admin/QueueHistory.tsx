@@ -91,7 +91,7 @@ export function QueueHistory({ kind, tab, rows, next, paged, question, current =
                 {r.hide && (
                   <div className="mt-1 flex flex-wrap items-start gap-4">
                     <a href={view(r.id)} data-queue-row-view="" className="text-sm text-accent underline underline-offset-4">{HISTORY_COPY.view}</a>
-                    <ModeratorTakedown kind={kind} id={r.id} />
+                    <ModeratorTakedown kind={kind} id={r.id} after="refresh" />
                   </div>
                 )}
               </div>

@@ -28,7 +28,7 @@ vi.mock("next/image", async () => {
 });
 vi.mock("@/components/ModeratorTakedown", async () => {
   const react = await import("react");
-  return { ModeratorTakedown: ({ kind, id }: { kind: string; id: string }) => react.createElement("i", { "data-takedown": `${kind}:${id}` }) };
+  return { ModeratorTakedown: ({ kind, id, after }: { kind: string; id: string; after?: unknown }) => react.createElement("i", { "data-takedown": `${kind}:${id}`, "data-after": JSON.stringify(after) }) };
 });
 
 import { QueueHistory } from "@/components/admin/QueueHistory";
@@ -123,6 +123,8 @@ describe.each(QUEUES)("the $kind queue's history, drawn", ({ kind, page, rows })
       if (LIVE.has(r.id)) {
         expect(decode(footer), r.id).toContain(`<a href="${view(r.id)}" data-queue-row-view="" class="text-sm text-accent underline underline-offset-4">${HISTORY_COPY.view}</a>`);
         expect(footer, r.id).toContain(`data-takedown="${kind}:${r.id}"`);
+        // The takedown on the list reads the page again from where it stood (LATER-1): the app's `_hide` ends in `_load(_cursor)`.
+        expect(footer, r.id).toContain('data-after="&quot;refresh&quot;"');
         expect(at("data-queue-row-view"), r.id).toBeLessThan(at("data-takedown"));
         expect(at(`>${r.badge}</span>`), r.id).toBeLessThan(at("data-queue-row-view"));
       } else {

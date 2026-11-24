@@ -31,7 +31,7 @@ vi.mock("next/image", async () => {
 });
 vi.mock("@/components/ModeratorTakedown", async () => {
   const react = await import("react");
-  return { ModeratorTakedown: ({ kind, id }: { kind: string; id: string }) => react.createElement("i", { "data-takedown": `${kind}:${id}` }) };
+  return { ModeratorTakedown: ({ kind, id, after }: { kind: string; id: string; after?: unknown }) => react.createElement("i", { "data-takedown": `${kind}:${id}`, "data-after": JSON.stringify(after) }) };
 });
 // The Firebase halves the pages still import initialise the client on import; nothing here reaches it.
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
@@ -156,6 +156,15 @@ describe("THE VIEW, drawn", () => {
     const fal = (falVerified: boolean) => view("property", advertSheet("property", queuedProperty({ checks: { adLicenceChecked: true, falVerified, nafathVerified: true, falHidden: false } }), NAMES));
     expect(fal(true)).toContain("/official/fal.png");
     expect(fal(false)).not.toContain("/official/fal.png");
+  });
+
+  it("the view's takedown leaves for the list the view came from, with its cursor and its question (LATER-1): the app leaves the advert's page on success", () => {
+    const html = view("property", advertSheet("property", queuedProperty({ status: "approved" }), NAMES));
+    const after = /data-after="([^"]*)"/.exec(html)?.[1] ?? "";
+    expect(JSON.parse(decode(after).replaceAll("&quot;", '"'))).toEqual({ leave: queueHref("property", "published", "C 1") });
+    expect(queueHref("property", "published", "C 1")).toBe("/admin/properties?tab=published&cursor=C+1");
+    // The way back and the way left are one address.
+    expect(decode(html)).toContain('<a href="/admin/properties?tab=published&cursor=C+1" data-advert-view-back=""');
   });
 
   it("a property whose licence lapsed says so, and carries no verified mark; one with no photographs, no pin and no description draws none of them", () => {

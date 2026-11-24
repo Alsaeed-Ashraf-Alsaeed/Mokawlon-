@@ -187,7 +187,7 @@ export function QueueAdvertView({ kind, sheet, back }: { kind: QueueKind; sheet:
         {sheet.reason !== "" && (
           <p className="text-sm text-red-700"><span className="font-medium">{HISTORY_COPY.reason}</span> {sheet.reason}</p>
         )}
-        {sheet.hide && <div className="mt-1"><ModeratorTakedown kind={kind} id={sheet.id} /></div>}
+        {sheet.hide && <div className="mt-1"><ModeratorTakedown kind={kind} id={sheet.id} after={{ leave: back }} /></div>}
       </div>
     </article>
   );

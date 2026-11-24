@@ -13,11 +13,23 @@
  * trips in series for a moderator. `ModeratorRead` stands above the wrapper and asks B1 when the page does, beside the owner-only
  * read, and the button takes its answer from there (the Opus review of hG, L3). Where nothing stands above it (the moderators'
  * own history rows) the button asks for itself.
+ *
+ * WHAT HAPPENS AFTER A TAKEDOWN depends on the page the button is on, as the app's does:
+ *  - on a LIVE advert's own page (no `after`), the page now answers 404 for everyone, the moderator too, so it is not read again (it
+ *    would take the sentence with it): the sentence stands under the button until the moderator leaves;
+ *  - on a moderator's history list (`after="refresh"`) the row's status moved, so the page is read again from where it stood, as the
+ *    app's history footer does (queue_history.dart `_hide`: `showDoneToast`, then `_load(_cursor)`): the row's badge and «عرض» change, and
+ *    a toast says it, since the row's button leaves with its footer;
+ *  - on the advert's VIEW from that list (`after={{ leave: <the list's address> }}`) the page is left for the list, as the app leaves the
+ *    advert's page on success (moderator_takedown.dart: `showDoneToast`, then `maybePop`).
+ * Both are the owner's rule, «every action updates the page that shows it» (12 Nov 2026).
  */
 import { createContext, useContext, useEffect, useState, useSyncExternalStore } from "react";
+import { useRouter } from "next/navigation";
 import { apiPost } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
+import { toast } from "@/components/ui/toastStore";
 import {
   TAKEDOWN_COPY, TAKEDOWN_NOTE_MAX, drawsTakedown, takedownAnswer, takedownBody, takedownNote, takedownPath,
   type TakedownKind,
@@ -42,12 +54,17 @@ export function ModeratorRead({ children }: { children: React.ReactNode }) {
   return <ModeratorAnswer.Provider value={marked ? answer : undefined}>{children}</ModeratorAnswer.Provider>;
 }
 
-export function ModeratorTakedown({ kind, id }: { kind: TakedownKind; id: string }) {
+/** What the page does once the takedown is done: read itself again (a list), or leave for an address (an advert's view). Plain data, since the
+ *  button's callers are server components. */
+export type TakedownAfter = "refresh" | { leave: string };
+
+export function ModeratorTakedown({ kind, id, after }: { kind: TakedownKind; id: string; after?: TakedownAfter }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  return marked ? <Asked kind={kind} id={id} /> : null;
+  return marked ? <Asked kind={kind} id={id} after={after} /> : null;
 }
 
-function Asked({ kind, id }: { kind: TakedownKind; id: string }) {
+function Asked({ kind, id, after }: { kind: TakedownKind; id: string; after?: TakedownAfter }) {
+  const router = useRouter();
   const ahead = useContext(ModeratorAnswer);
   const [asked, setAsked] = useState(false);
   const moderator = ahead === undefined ? asked : ahead === true;
@@ -71,9 +88,15 @@ function Asked({ kind, id }: { kind: TakedownKind; id: string }) {
     const answer = takedownAnswer(await apiPost(takedownPath(kind, id), takedownBody(note)));
     setBusy(false);
     setSaid(answer);
-    // No refresh: the page it is on now answers 404 for everyone, the moderator too, and would take this sentence
-    // with it. It stays until the moderator leaves.
-    if (answer === "done") setOpen(false);
+    if (answer !== "done") return;
+    setOpen(false);
+    // The moderators' own pages (`after`): said as the app says it, a toast (`showDoneToast`), since the row's button and this sentence leave
+    // with the row's footer; then the list is read again from where it stood, or the view is left for it. A live advert's own page (no
+    // `after`) does neither: it answers 404 now, and a read would take this sentence with it.
+    if (after === undefined) return;
+    toast(TAKEDOWN_COPY.done, { tone: "success" });
+    if (after === "refresh") router.refresh();
+    else router.replace(after.leave);
   }
 
   return (
