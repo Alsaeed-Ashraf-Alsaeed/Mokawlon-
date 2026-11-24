@@ -19,6 +19,7 @@ import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
 import { moderatorOffer } from '../../core/src/application-read.ts';
+import { changesOf } from '../../core/src/quote-rounds.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -426,6 +427,10 @@ describe('what every reader of an offer carries (0513)', () => {
       const hired = await get(customer, `/api/v1/requests/${req}/applications`);
       assert.deepEqual(hired.approved.changes, []);
       for (const body of [d11, d12, d18, d19, hired]) assert.equal(JSON.stringify(body).includes(B), false, 'the withdrawn text is in a party\'s answer');
+      // TWO LAYERS, EACH PROVED ALONE: row security hides the void step from the app role (the db suite's matrix), and core's reader hides it too. As the table's owner
+      // row security does not apply, so this holds the reader's own filter: the step is there for the owner, and the reader still does not answer it.
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM offer_changes WHERE application_id = $1 AND void', [q])).rows[0].n, 1, 'the void step exists');
+      assert.deepEqual((await changesOf(owner!, [q])).get(q) ?? [], [], 'core\'s reader answered a void step');
       // The moderator: the void step (marked) and every message, in order.
       await elevate();
       const mod = (await app.inject({ method: 'GET', url: `/api/v1/admin/applications/${q}`, headers: moderator.headers })).json();

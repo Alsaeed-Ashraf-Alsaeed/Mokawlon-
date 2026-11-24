@@ -627,17 +627,21 @@ is in the offer card only). All three are the CONTRACTOR'S OWN offer on the proj
 ask Nafath first, lock the project and then the quote, check what they write inside the one transaction, write a step in the offer's log and tell
 the customer. `POST …/applications/me/price` («حدد السعر») takes `price`, `priceMode`, `priceLines`, `startsOn`, `endsOn`, `proposedStages` and sets
 EVERYTHING the offer was sent without (the price; the dates) in one call, once: 409 `already_priced` for a value that exists, 422 `set_price_required` /
-`period_incomplete` for what is missing, the 0501 date and sum rules only of what the call set, 409 `round_open` while a counter waits.
+`period_incomplete` for what is missing, the 0501 date and sum rules only of what the call set, 409 `round_open` while a counter waits. WHERE THE PRICE
+STANDS the money split stands: `proposedStages` must be the offer's own milestones (same keys, each its current amount, name and note) with only
+`endsOn` new, else 409 `stages_changed` (field `proposedStages`), and it is written back as the stored list with the dates (the step says `stages`).
 `PATCH …/applications/me/details` («تحديث التفاصيل») takes `message` (10 to 500 code points, checked only when sent), `warranty`, `stageTitles`,
 `lineLabels`: never an amount, a date or a price (the body is closed); 409 `nothing_changed` / `details_full`, 422 `message_short` / `message_long` /
-`stage_unnamed` / `line_unnamed`, 429 `details_limit` (four an hour); a save merges into the latest step under fifteen minutes old with no round and no
-booked visit after it, and a field changed and changed back drops out. `POST …/applications/me/amounts` is the one amounts-only re-split of an AGREED
+`stage_unnamed` / `line_unnamed`, 429 `details_limit` (four an hour); a save merges into the latest visible step under fifteen minutes old with no round
+after it and no visit between it and now, and a field changed and changed back drops out; a step left empty is VOID (kept, hidden from both parties,
+counted toward the twenty) and every message written is kept for a moderator, sixty an offer (61st: `details_full`). `POST …/applications/me/amounts` is the one amounts-only re-split of an AGREED
 offer whose milestones or parts do not add up to the agreed price (`stageAmounts`, `lineAmounts`, as D15's): 409 `already_resplit` / `not_agreed` /
 `nothing_to_resplit`. Each answers `200 { id, changes }`. Every reader of an offer (D11 and its `approved`, D12, D18, D19) now carries `changes`, the
 log's steps in order, no ids, no names, the two dates as `YYYY-MM-DD`; a line read from an old quote's `cost_*` columns carries `legacy: true`; the
 owner's project reads (D9, D10) carry `pendingOffersCount`, the offers still waiting for a decision (counted, not kept: a counter on the project's row
 deadlocks the round door against a withdrawal, docs/LESSONS.md). `GET /api/v1/admin/applications/:appId` is an elevated moderator's read of one offer's
-path with what each detail step was before (403 `not_elevated` for anybody else, a party included).
+path with what each detail step was before, its void steps, and `messages`, every message its contractor wrote (403 `not_elevated` for anybody else, a
+party included). The owner's `pendingOffersCount` is of OPEN projects only (a closed project reads 0).
 
 **The hire lays the offer's milestones on its dates, and lists them in the chat** (0503; the owner, 20 Nov 2026:
 «these milstoones should be added to the chat», and for an offer accepted after its start, «keep it but add a hint

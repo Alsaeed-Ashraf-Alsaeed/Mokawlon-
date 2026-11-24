@@ -3747,8 +3747,9 @@ the refusal, the three of 0513). A withdrawal holds its quote and waits for the 
 trigger the withdrawal is done and the refusal dies of `deadlock detected`; the control, the same fixtures without the trigger, ends in a named refusal). A DEFERRED trigger does not cure it (the project row is still taken at
 commit while the other door holds it and waits for the quote); only a counter on a row nobody locks first, updated last, or every writer taking the project first, does.
 
-What 0513 did instead: **`pendingOffersCount` is counted** by `pendingOffersOf` (core/src/application-read.ts: `SELECT request_id, count(*) FROM applications WHERE request_id = ANY($1) AND status = 'pending' GROUP BY request_id`, one query
-for the page, which D9 and D10 call beside their readers), served by the index the question already has (`applications_for_request (request_id, status, …)`: a scan of the page's projects' pending rows). Nothing to maintain, backfill,
+What 0513 did instead: **`pendingOffersCount` is counted** by `pendingOffersOf` (core/src/application-read.ts: `SELECT a.request_id, count(*) FROM applications a JOIN requests r ON r.id = a.request_id AND r.status = 'open' WHERE a.request_id = ANY($1) AND a.status = 'pending' GROUP BY a.request_id`, one query
+for the page, which D9 and D10 call beside their readers; a CLOSED project reads 0, the review's LOW-5). The plan is MEASURED, not the one a comment once claimed: as the app's role (row security on) a 50-project page with 200 pending offers each reads
+`applications_request_id_contractor_id_key` through a Bitmap Heap Scan and filters the status on the heap (6.9-8.7 ms, 482 buffers, 60,000 offers); the owner's plan, with no row security, is an Index Only Scan on `applications_for_request` (1.7 ms). Read the plan the ROLE gets. Nothing to maintain, backfill,
 load, or go stale, and no writer's lock order changes. It is a function of its own and the route composes it, NOT a column in `MY_COLUMNS`: the site's tests fake core's statements by their text and one of them asserts that no
 `FROM applications` statement is made for a taken-down project (`takenDownRead.test.ts`) and the owner's one-row read carries a typed `MyRequest` the site's fixtures build. The offers' steps (`changes`) ARE in the readers
 (the plan's L-5, and `quote-read.db.test.ts` holds core and the route to one shape), so the two site tests that count a page's statements move with it (offrw-plan/B4A-SITE-HALF.md); the count is the one new field with a lighter touch.
@@ -3758,3 +3759,17 @@ then keep it.
 
 The rule: **before a trigger UPDATEs a parent row, list every writer of the column it watches and the lock each takes first; a writer that holds only the child is a cycle with every door that takes the parent first.**
 The probe is twenty lines (a scratch database from the template, a trigger with a `pg_sleep` to widen the window, two sessions in the two orders); make it before building the counter, not after the review.
+
+## 2026-11-24 — A merge that DELETES the row it empties destroys the evidence it was keeping; the bound on a log counts the hidden rows too; and a check on the SET of amounts passes a swap (offrw B4a, 0513 review)
+
+Three defects in one door, found by running the three probes the review wrote (`offrw-plan/b4-review/`, re-run as red controls in `offrw-plan/b4fix/`):
+
+1. **«A→B→A» deleted the step that carried B.** A details save that merges into the latest step and cancels its last field «deleted the emptied row» (case 5.5), and with it the only copy of B: a message the customer had read for ten minutes, withdrawn before a report
+   could be filed. The notice says «عدّل … رسالة عرضه» and never says what. **When a merge may drop a row a person could have read, the row is HIDDEN, never deleted** (`offer_changes.void`, a row policy `NOT void` for the parties, `AND NOT void` in the party-facing reader), **and every message written is
+   appended to a record of its own** (`offer_message_log`, one SELECT policy, `app_is_moderator()`): column grants cannot tell a moderator from a party, because both are `mokawlon_app`. A test names every role (customer, contractor, a rival, a stranger, a deleted party) and asks each for the rows by name, the whole table, and by filter; and a
+   catalogue test pins that no view and no function but the writing door names the record.
+2. **A hidden row is still a row.** The twenty-details cap counts the void ones (otherwise six change-and-change-back cycles a day grow the log without bound), the ordinals skip, and the new record has its own bound (60: five days of the meter's twelve a day), **refusing the next write rather than overwriting the evidence**. The meter still counts every save.
+3. **«The same multiset of amounts» is a check that passes a swap.** Where the price stands the milestones' amounts are the talk's; comparing the sorted lists lets 120000/80000 become 80000/120000. Compare **per key**, and write the STORED list with only the new dates, so nothing else the caller sent can ride in. A call that does no more than its name says should hand back the stored rows, not the caller's.
+
+Also from the same review: a once-door is once by its ROW, not by the columns it looks at (a re-file put the price back to zero and the door ran twice, spending an ordinal the cap's arithmetic did not have); a CHECK that is meant to be unreachable still gets a name core maps; a Nafath question belongs in the database helper too (core's check alone is a door that a second caller does not have); and a comment that names an index must name the plan the ROLE gets under row security.
+
