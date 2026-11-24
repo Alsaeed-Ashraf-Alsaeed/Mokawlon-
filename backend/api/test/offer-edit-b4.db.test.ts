@@ -530,7 +530,7 @@ describe('the moderator\'s read of an offer\'s path — GET /admin/applications/
       const res = await app.inject({ method: 'GET', url, headers: moderator.headers });
       assert.equal(res.statusCode, 200, res.body);
       const body = res.json();
-      assert.deepEqual(KEYS(body), ['changes', 'messages', 'quote', 'request', 'rounds']);
+      assert.deepEqual(KEYS(body), ['changes', 'messages', 'quote', 'request', 'rounds', 'schedule']);   // 0514: the offer's schedule talk, beside its rounds and steps
       assert.deepEqual(body.messages.map((m: any) => [m.ordinal, m.message]), [[1, A_MESSAGE(1)]], 'the record of what the contractor wrote'
         + ' (the first send\'s message is the step\'s `before`)');
       assert.equal(body.changes[0].void, false);
