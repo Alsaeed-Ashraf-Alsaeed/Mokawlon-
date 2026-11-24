@@ -268,6 +268,8 @@ describe("THE VIEW'S LAYOUT (LATER-6): two columns from lg, as the advert's own 
     expect(html).not.toContain("max-w-3xl");
     expect(html).toContain('<div data-advert-grid="" class="mt-6 grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]">');
     expect(html).toContain('<aside data-advert-side="" class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">');
+    // `min-w-0` on the column is what lets the photo strip scroll inside it and not push the page wider than the screen.
+    expect(html).toContain('<div data-advert-main="" class="min-w-0">');
     const order = ["data-advert-view-back", 'data-advert-main=""', "data-advert-title", 'data-advert-side=""', 'data-queue-footer=""'].map(at);
     expect(order.every((i) => i > -1)).toBe(true);
     expect(order).toEqual([...order].sort((a, b) => a - b));
