@@ -59,6 +59,7 @@ class PinMap extends StatefulWidget {
     this.subject = 'العقار',
     this.readOnly = false,
     this.pinZoom = 15,
+    this.districtFollowsPin = false,
   });
 
   final double? lat;
@@ -80,6 +81,10 @@ class PinMap extends StatefulWidget {
   /// How close the camera is on the pin: a street (15) for a property that stands somewhere, a district (13) for a
   /// «مطلوب» advert, whose pin says where the author is LOOKING, not a plot.
   final double pinZoom;
+
+  /// The form this map belongs to lets the district follow the pin (the property form's), so the full-screen map, which
+  /// takes the pin itself, redraws the outline of the district the pin is in. False on the project form (no district).
+  final bool districtFollowsPin;
 
   /// Test hook: the bottom margin the wordmark and the «i» were given, as the hint's own measured position puts it.
   @visibleForTesting
@@ -256,7 +261,13 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
     await _drawOutline(json);
   }
 
-  Future<void> _drawOutline(String json) async {
+  /// One draw after another, in the order asked: two overlapping draws (the map opening and the place changing) would
+  /// each add the source, and the older answer could land last.
+  Future<void> _drawing = Future<void>.value();
+
+  Future<void> _drawOutline(String json) => _drawing = _drawing.then((_) => _drawNow(json));
+
+  Future<void> _drawNow(String json) async {
     final MapboxMap? map = _map;
     if (map == null || !_styleReady) return;
     try {
@@ -670,11 +681,12 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
   late double? _lat = widget.source.lat;
   late double? _lng = widget.source.lng;
 
+  /// The district as the pin has made it out here (the form's own follows the same pin, through [PinMap.onPinned]).
+  late String _district = widget.source.district;
+
   @override
   Widget build(BuildContext context) {
-    final String where = widget.source.district.trim().isNotEmpty
-        ? '${widget.source.district} — ${widget.source.city}'
-        : widget.source.city;
+    final String where = _district.trim().isNotEmpty ? '$_district — ${widget.source.city}' : widget.source.city;
 
     return Scaffold(
       backgroundColor: AppTheme.surface,
@@ -706,7 +718,8 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
         lat: _lat,
         lng: _lng,
         city: widget.source.city,
-        district: widget.source.district,
+        district: _district,
+        districtFollowsPin: widget.source.districtFollowsPin,
         enabled: widget.source.enabled,
         fullScreen: true,
         mapKey: '${widget.source.mapKey}-full',
@@ -716,9 +729,14 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
           // took it, so this map redraws its own marker; one the form refused is not drawn.
           final bool taken = await widget.source.onPinned(lat, lng);
           if (taken && mounted) {
+            // The form follows the pin to the district whose outline holds it; so does this map's outline and title.
+            final String? under = widget.source.districtFollowsPin
+                ? DistrictGeo.loaded?.districtAt(widget.source.city, lat, lng)
+                : null;
             setState(() {
               _lat = lat;
               _lng = lng;
+              if (under != null) _district = under;
             });
           }
           return taken;

@@ -487,6 +487,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             district: _district,
             enabled: widget.enabled,
             subject: widget.subject,
+            districtFollowsPin: widget.showPlaceField,
             onPinned: _acceptPin,
           ),
           if (widget.showPlaceField && (DistrictGeo.loaded?.cityHasOutlines(widget.value.city) ?? false)) _followHint(),

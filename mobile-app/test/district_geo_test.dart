@@ -9,7 +9,6 @@
 // (the smallest of two, the first name of two alike) and says so; a pin in no outline is judged by distance as before;
 // the picker opens framed on the district's box, re-frames when the district changes, draws the outline and carries the
 // credit. The real asset's own checks are in `district_geo_asset_test.dart`.
-import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -203,6 +202,17 @@ void main() {
       expect(f.lat, closeTo(24.65, 1e-9));
       expect(f.lng, closeTo(46.65, 1e-9));
       expect(d.of('الرياض', 'النرجس')!.frame.zoom, 13.4, reason: 'a point only: a street-readable zoom over it');
+    });
+
+    test('a map built once the data is read opens ON the district\'s frame; before that, on the city', () {
+      final PlaceCentre now = PlaceGeo.frameNow('الرياض', 'الملقا')!;
+      expect(now.lat, closeTo(24.65, 1e-9));
+      expect(now.zoom, DistrictGeo.loaded!.of('الرياض', 'الملقا')!.frame.zoom);
+      expect(now.zoom, greaterThan(PlaceCentres.of('الرياض')!.zoom + 2), reason: 'a district, not the city');
+      expect(PlaceGeo.frameNow('الرياض', 'الرابية')!.zoom, PlaceCentres.forCityDistrict('الرياض', 'الرابية')!.zoom,
+          reason: 'a district the data lacks: the city\'s frame');
+      expect(PlaceGeo.frameNow('الرياض', '')!.lat, PlaceCentres.of('الرياض')!.lat);
+      expect(PlaceGeo.frameNow('', ''), isNull);
     });
 
     test('the outline is GeoJSON, longitude first, every ring closed; none for a point', () {
@@ -435,6 +445,25 @@ void main() {
       host.currentState!.rebuild();
       await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey<String>('districtCredit')), findsNothing);
+    });
+
+    testWidgets('the FULL-SCREEN map follows the pin to its district too: title and outline, and the form\'s district with them', (WidgetTester tester) async {
+      final List<String> outlines = <String>[];
+      PinMap.debugOutline = outlines.add;
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      await _pump(tester, v);
+      await tester.tap(find.byTooltip('ملء الشاشة'));
+      await tester.pumpAndSettle();
+      expect(find.byType(PinMap, skipOffstage: false), findsNWidgets(2), reason: 'the form\'s map under the full-screen one');
+      expect(find.text('موقع العقار في حطين — الرياض'), findsOneWidget);
+      final PinMap full = tester.widgetList<PinMap>(find.byType(PinMap)).single;
+      expect(full.fullScreen, isTrue);
+      final Future<bool> taken = Future<bool>.value(full.onPinned(24.65, 46.65));
+      await tester.pumpAndSettle();
+      expect(await taken, isTrue);
+      expect(v.district, 'الملقا', reason: 'the form\'s district followed the pin from out here');
+      expect(find.text('موقع العقار في الملقا — الرياض'), findsOneWidget, reason: 'the full-screen title follows it');
+      expect(outlines.last, DistrictGeo.loaded!.of('الرياض', 'الملقا')!.geoJson, reason: 'and the outline drawn');
     });
 
     testWidgets('a map opened over a district reads the asset ONCE and never before a map needs it', (WidgetTester tester) async {

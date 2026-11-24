@@ -953,9 +953,9 @@ class PlaceCentres {
   ///
   /// It used to be the city's centre at a district's zoom (13.2), which looked like «here is the district» and was the
   /// middle of the city: pathwalk F25 (23 Nov 2026), «after choosing «الرياض / حي الملقا» the map opens over
-  /// Al-Wurud/Olaya». There is still no per-district table here and there should not be (1,300 hand-entered centres
-  /// would rot): a district's own spot is asked of the geocoder, once, by `PlaceGeo.centreFor`, which falls back to
-  /// this.
+  /// Al-Wurud/Olaya». There is still no per-district table HERE (1,300 hand-entered centres would rot): a district's
+  /// own box comes from the open-data asset (`DistrictGeo`, read once, the first time a map needs it), and the
+  /// districts that asset lacks are asked of the geocoder, once, by `PlaceGeo.centreFor`, which falls back to this.
   static PlaceCentre? forCityDistrict(String? city, String? district) {
     final PlaceCentre? centre = of(city);
     if (centre == null) return null;
