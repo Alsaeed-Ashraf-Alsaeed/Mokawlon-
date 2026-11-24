@@ -2,7 +2,7 @@
 // tab asked for. The words are agreed with phone (7 Nov); the core reads and their order are the API suite's.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
 import {
-  HISTORY_COPY, QUEUE_TABS, historyRow, isPublished, queueHref, queueTab, statusBadge,
+  HISTORY_COPY, QUEUE_TABS, historyRow, isPublished, queueHref, queueTab, statusBadge, type HistoryRow,
 } from "@/lib/models/queueHistory";
 
 // The Firebase halves the pages still import initialise the client on import; nothing here reaches it.
@@ -54,11 +54,15 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
 describe("the four pages draw the tab asked for", () => {
   const asked: unknown[][] = [];
   const PAGES = [["listings", "listing"], ["properties", "property"], ["ads", "ad"], ["projects", "request"]] as const;
+  /** The one row the stand-in read answers, its own for each queue, so a page that hands the list another queue's rows, or none, is seen. */
+  const rowOf = (kind: string): HistoryRow => ({
+    id: `row-${kind}`, title: `صف ${kind}`, status: "approved", badge: "منشور", reason: "", href: `/x/${kind}`, hide: true, pin: null,
+  });
   beforeEach(() => {
     asked.length = 0;
     vi.doMock("@/lib/auth/adminGate", () => ({ adminGate: async () => ({ state: "api" }) }));
     vi.doMock("@/lib/data/queueHistoryPostgres", () => ({
-      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return { rows: [], next: "NEXT", stale: false }; },
+      queueHistoryPostgres: async (...a: unknown[]) => { asked.push(a); return { rows: [rowOf(String(a[0]))], next: "NEXT", stale: false }; },
     }));
     // Every data module the four pages import, stood in: the real ones are server-only.
     vi.doMock("@/lib/data/listingQueuePostgres", () => ({ listingQueuePostgres: async () => [], LISTING_PAGE: 50 }));
@@ -85,6 +89,16 @@ describe("the four pages draw the tab asked for", () => {
         .toEqual([[kind, "rejected", "NEXT", true]]);
     }
     expect(asked).toEqual(PAGES.map(([, kind]) => [kind, "rejected", "C1"]));
+  });
+  it("INT-L1: a history tab hands the list the rows the read answered, on each of the four pages", async () => {
+    const { QueueHistory } = await import("@/components/admin/QueueHistory");
+    for (const [dir, kind] of PAGES) {
+      const tree = await render(dir, { tab: "published" });
+      const lists = all(tree, (e) => e.type === QueueHistory);
+      expect(lists, dir).toHaveLength(1);
+      // The rows the read gave, and not an empty list: the list is what a moderator sees and hides from.
+      expect(lists[0].props.rows, dir).toEqual([rowOf(kind)]);
+    }
   });
   it("«قيد المراجعة», asked or not: the tabs with it current over the queue as it was, and no history read", async () => {
     const { QueueHistory, QueueTabs } = await import("@/components/admin/QueueHistory");
