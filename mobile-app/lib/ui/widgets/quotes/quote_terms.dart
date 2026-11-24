@@ -23,8 +23,12 @@ DateTime quoteDate(String day) => DateTime.utc(int.parse(day.substring(0, 4)), i
 String quoteDayOf(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-${d.month.toString().padLeft(2, '0')}-${d.day.toString().padLeft(2, '0')}';
 
-/// Today in Riyadh (UTC+3 all year), YYYY-MM-DD: the day the server's checks count from.
-String riyadhToday([DateTime? now]) => quoteDayOf((now ?? DateTime.now()).toUtc().add(const Duration(hours: 3)));
+/// The phone's clock, in one place a test can set (a phone on UTC at 23:30 is already tomorrow in Riyadh: LY11). Production never
+/// changes it.
+DateTime Function() quoteNow = DateTime.now;
+
+/// Today in Riyadh (UTC+3 all year), YYYY-MM-DD: the day the server's checks count from, whatever zone the phone is set to.
+String riyadhToday([DateTime? now]) => quoteDayOf((now ?? quoteNow()).toUtc().add(const Duration(hours: 3)));
 
 /// [day] moved by [days].
 String quoteDayPlus(String day, int days) => quoteDayOf(quoteDate(day).add(Duration(days: days)));
