@@ -80,12 +80,13 @@ describe("the app's rule, line by line (the Dart this holds the site to)", () =>
     expect(api).toContain("if (e.status == 404 || e.status == 409) return;\n      rethrow;");
   });
 
-  it("the SnackBar is said for the toggle's own result (the device's), whatever the mirror answered: the toast does not wait on, or depend on, the send", () => {
+  it("the SnackBar is said AFTER the send completes and for the toggle's own result (the device's), whatever the mirror answered: the answer is never read by the button", () => {
     expect(button).toContain("final bool nowSaved = await SavedContractors.instance.toggle(");
     expect(button).toContain("if (!context.mounted) return;\n            ScaffoldMessenger.of(context).showSnackBar(");
     expect(button).toContain("nowSaved ? 'تمت الإضافة إلى المفضلة' : 'تمت الإزالة من المفضلة',");
-    // And the store's toggle returns after the mirror was ENQUEUED, never gated on its answer (`save` ends `return _enqueue(...)`
-    // inside a try-less chain whose `_send` never throws): the answer is never read by the button.
+    // The store's `save` and `unsave` END with `return _enqueue(...)`, so the button's `await toggle` returns once the send is DONE (the
+    // review's L2: it is not before it): after it, the SnackBar, whatever `_send` answered (it never throws; a failure keeps the mark).
+    expect(store).toContain("    if (ownerPhone.isEmpty) return;\n    return _enqueue(phone, ownerPhone);");
     expect(store).toContain("/// Never throws. Taken — including a thing gone or yourself, which SavedApi takes as done — the");
   });
 });
