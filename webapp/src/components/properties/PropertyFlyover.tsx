@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from "react";
 import type { Map as GLMap } from "mapbox-gl";
 import { MAP_STYLE, loadMapboxGL } from "@/lib/mapbox/gl";
 import { mapsConfigured } from "@/lib/maps";
+import { keepOutOfTabOrder } from "@/lib/mapbox/tabOrder";
 import { FILM_CORNERS } from "@/components/map/mapLayout";
 
 /**
@@ -109,6 +110,7 @@ export function PropertyFlyover() {
   useEffect(() => {
     if (!playing || !mapsConfigured() || map.current) return;
     let cancelled = false;
+    let untab: (() => void) | undefined;
 
     const build = () => {
       if (cancelled || !canvas.current || map.current) return;
@@ -132,6 +134,9 @@ export function PropertyFlyover() {
           logoPosition: FILM_CORNERS.logo,
         });
         m.addControl(new gl.AttributionControl({ compact: true }), FILM_CORNERS.credit);
+        // The frame is aria-hidden, and Mapbox's wordmark (a link) and credit (a button, then links) are reachable by Tab inside it: out of the tab order,
+        // and still drawn, uncovered and pressable (tabOrder.ts says why it is not `inert`). Mapbox rewrites the credit's links later; the observer follows.
+        untab = keepOutOfTabOrder(canvas.current);
         m.on("load", () => {
           if (cancelled) return;
           map.current = m;
@@ -162,6 +167,7 @@ export function PropertyFlyover() {
 
     return () => {
       cancelled = true;
+      untab?.();
       ro.disconnect();
       if (idle) window.cancelIdleCallback(handle);
       else window.clearTimeout(handle);
