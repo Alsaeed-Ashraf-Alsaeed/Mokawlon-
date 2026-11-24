@@ -4120,6 +4120,9 @@ describe('a grant cannot be talked into anything', () => {
         // 0513: the three doors that edit a SENT offer — «حدد السعر», «تحديث التفاصيل», the one re-split of an agreed offer — write the offer's own
         // rows and its change row and answer the offer's id, which core reads once to read the steps back; nothing keeps the answer.
         'quote_price_set', 'quote_details_set', 'quote_amounts_resplit',
+        // 0514: one move in an offer's schedule talk: it writes the talk's own row and the offer's dates and answers the row's ordinal, which core reads once to read
+        // the rows back; nothing keeps the answer. (Declared once core calls it: the scan reads core's files, and an earlier run without the call said the opposite.)
+        'application_schedule',
         // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
         // the caller acts on once (0268).
         'plan_stage_photos_set',

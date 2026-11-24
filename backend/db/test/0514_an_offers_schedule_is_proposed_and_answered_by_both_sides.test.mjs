@@ -508,6 +508,19 @@ describe('0514 SC the door', () => {
     }
   });
 
+  test('SC-LEGACY (OD17): offers as the loader writes them — a length of days and no dates, the old cost_* columns, a message of 900 characters — have no schedule talk until «حدد السعر» gives them dates; no row exists for them', async () => {
+    const t = await talk({ dates: false });
+    await inEtl("UPDATE applications SET duration_days = 30, cost_labour = 60000, cost_materials = 40000, message = $2 WHERE id = $1", [t.q, 'ب'.repeat(900)]);
+    assert.deepEqual((await offerOf(t.q)).s, null);
+    for (const [who, kind] of [[t.customer, 'proposed'], [t.contractor, 'proposed'], [t.customer, 'refused']]) {
+      assert.deepEqual(await schedRefused(who, t, kind, { start: await day(12), end: await day(42), note: 'x' }), NEEDS, `${kind}: a length with no dates is no period`);
+    }
+    assert.equal((await rowsOf(t.q)).length, 0, 'the loader writes no schedule row and the door wrote none');
+    // «حدد السعر» gives it dates (B4a's door), and the talk exists from then on.
+    await asApp(t.contractor, 'SELECT quote_price_set($1, NULL, NULL, NULL, $2::date, $3::date, NULL)', [t.req, await day(10), await day(40)]);
+    assert.equal(await propose(t.customer, t, await day(12), await day(42)), 1);
+  });
+
   test('SC-STATE: the offer\'s and the project\'s state, each by name; nothing written, nobody told', async () => {
     const mkp = async (o) => { const t = await talk(o); await propose(t.customer, t, await day(12), await day(42)); await db.query("DELETE FROM rate_limits WHERE scope = 'schedule' AND key LIKE '%' || $1::text", [t.q]); return t; };
     const probe = async (t, c, kinds = [['proposed', t.contractor], ['proposed', t.customer], ['accepted', t.contractor], ['refused', t.contractor]]) => {
