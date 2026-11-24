@@ -68,6 +68,13 @@ export function MeNavIcon({ icon, size = 17 }: { icon: string; size?: number }) 
           <path d="M20.5 12a7.9 7.9 0 0 1-8.5 7.9L6 21.5l1.5-4.4A7.9 7.9 0 1 1 20.5 12z" />
         </svg>
       );
+    // The bookmark, the app's mark for a project saved (Icons.bookmark_border), the same glyph the project card's bookmark draws.
+    case "bookmark":
+      return (
+        <svg {...c}>
+          <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" />
+        </svg>
+      );
     case "heart":
       return (
         <svg {...c}>

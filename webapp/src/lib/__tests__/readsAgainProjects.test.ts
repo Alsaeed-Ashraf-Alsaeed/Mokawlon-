@@ -14,7 +14,8 @@ const site = (path: string) => readFileSync(join(SRC, path), "utf8");
 const PAGES: [site: string, app: string[]][] = [
   ["app/me/requests/page.tsx", ["my_requests_page"]],
   ["app/me/page.tsx", ["profile_page"]],
-  ["app/me/saved/page.tsx", ["saved_page", "saved_requests_page", "saved_contractors_page"]],
+  ["app/me/saved/page.tsx", ["saved_page", "saved_contractors_page"]],
+  ["app/me/saved-requests/page.tsx", ["saved_requests_page"]],
   ["app/requests/(board)/page.tsx", ["asked_services_page"]],
   ["app/me/goods/page.tsx", ["my_listings_page"]],
   ["app/me/ads/page.tsx", ["my_sponsored_ads_page"]],

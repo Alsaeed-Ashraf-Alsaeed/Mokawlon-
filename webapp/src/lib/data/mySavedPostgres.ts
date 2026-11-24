@@ -2,7 +2,8 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 /**
- * «المحفوظات» on the new backend (W-2w): the visitor's four saved lists as cards.
+ * «المفضلة» and «الطلبات المحفوظة» on the new backend (W-2w): the visitor's four saved lists as cards (the first three the app's «المفضلة», the
+ * projects its own page).
  *
  * The ids are the visitor's own, read in their transaction (core's savedIds, the API's L1, newest save first — what the
  * save toggle writes since W-2u and W-2v, and the app's API build through SavedApi). The cards are read with the public

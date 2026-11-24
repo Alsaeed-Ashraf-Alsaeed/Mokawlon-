@@ -206,7 +206,7 @@ export default async function PropertyPage({ params }: Params) {
 
         <PropertyLiveIsland key={p.canonicalPath} initial={live} target={target} mine={p.hidden !== null}>
         {/* The gallery first: a property is decided on its pictures (PropertyLiveParts' drawGallery). Its first photo is
-            where a property card lands from a board, the home, «المحفوظات» or a profile (`Morph`, by the address both
+            where a property card lands from a board, the home, «المفضلة» or a profile (`Morph`, by the address both
             draw: the card's href is this page's canonical path). */}
         <LiveGallery title={p.title} address={p.canonicalPath}>{drawGallery(live.images, p.title, p.canonicalPath)}</LiveGallery>
 

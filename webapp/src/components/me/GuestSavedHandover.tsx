@@ -8,7 +8,7 @@ import { useRouter } from "next/navigation";
 import { handGuestContractorsOnce, handGuestSavedOnce } from "@/lib/guestSaved";
 
 /**
- * «المحفوظات», opened straight after a sign-in: the projects and the contractors this browser saved as a guest join the
+ * «المفضلة» and «الطلبات المحفوظة», opened straight after a sign-in: the projects and the contractors this browser saved as a guest join the
  * account first (`handGuestSavedOnce` and `handGuestContractorsOnce`, once per account per browser, as the app's stores
  * inherit the device's lists), and the page, drawn from the server's lists, is read again when any did. Draws nothing;
  * asks nothing when there is no guest list.

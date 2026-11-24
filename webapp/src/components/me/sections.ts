@@ -15,7 +15,7 @@
  * component keeps this module free of JSX so a server page can import it
  * without pulling anything into the client bundle.
  */
-import { SAVED_TILE_VALUE, SAVED_TITLE } from "@/lib/models/savedList";
+import { SAVED_REQUESTS_TILE_VALUE, SAVED_REQUESTS_TITLE, SAVED_TILE_VALUE, SAVED_TITLE } from "@/lib/models/savedList";
 
 export interface MeSection {
   href: string;
@@ -26,6 +26,9 @@ export interface MeSection {
   group: "listings" | "advertise" | "account";
   /** Whose row it is on the hub: a contractor's («عروضي»), a customer's («مشاريعي»), or everyone's when absent. */
   role?: "contractor" | "customer";
+  /** A row drawn for everyone BUT a customer, and in no role's wide look: «الطلبات المحفوظة», behind the app's `seesProjectsBoard` (a guest's
+   *  and a contractor's, never a customer's). A build that cannot say who the account is (`null`) lists it, so it is never out of reach. */
+  notForCustomers?: boolean;
 }
 
 /** The hint under a contractor's «عروضي», the first row of «حسابي» (the app's `kMyOffersRowHint`, b7a9814c; the owner,
@@ -53,6 +56,10 @@ export const ME_SECTIONS: MeSection[] = [
   { href: "/me/goods", title: "عروضي في السوق", body: "عروضك من مواد البناء والمعدات: تابع مراجعتها وعدّلها، وأضف عرضًا جديدًا", icon: "box", group: "listings" },
   // The app's «المفضلة» row, word for word (profile_page.dart, kSavedTileValue): the page the heart on a contractor says it saves to.
   { href: "/me/saved", title: SAVED_TITLE, body: SAVED_TILE_VALUE, icon: "heart", group: "listings" },
+  // The app's «الطلبات المحفوظة» row, on its own page after «المفضلة» (profile_page.dart): the hint word for word; a contractor's row only
+  // (`seesProjectsBoard`: the owner, 12 Nov 2026: «projects listing should not appear to the normal user»). The app adds the count after the
+  // hint when the list holds any; the hub reads no saved list, so it says the hint alone.
+  { href: "/me/saved-requests", title: SAVED_REQUESTS_TITLE, body: SAVED_REQUESTS_TILE_VALUE, icon: "bookmark", group: "listings", notForCustomers: true },
   { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "صور أعمال المقاولين التي حفظتها لتعود إليها", icon: "image", group: "listings" },
 
   { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك", icon: "user", group: "account" },
@@ -113,8 +120,7 @@ export function hubSections(group: MeSection["group"], wasCustomer: boolean | nu
   if (group === "advertise") return [ADVERTISE_SECTION];
   const rows = ME_SECTIONS.filter((s) => s.group === group);
   if (group !== "listings") return rows;
-  const mine = rows.filter((s) =>
-    s.role === undefined || wasCustomer === null || (s.role === "customer") === wasCustomer);
+  const mine = rows.filter((s) => shownTo(s, wasCustomer));
   return wasCustomer === true ? [ASK_SECTION, ...mine] : mine;
 }
 
@@ -125,6 +131,11 @@ export function hubSections(group: MeSection["group"], wasCustomer: boolean | nu
  * alone. A build that cannot say which the account is (`null`) lists both roles' places, so neither is out of reach.
  */
 export function railSections(group: MeSection["group"], wasCustomer: boolean | null): MeSection[] {
-  return ME_SECTIONS.filter((s) =>
-    s.group === group && (s.role === undefined || wasCustomer === null || (s.role === "customer") === wasCustomer));
+  return ME_SECTIONS.filter((s) => s.group === group && shownTo(s, wasCustomer));
+}
+
+/** Whether a row is drawn for this account: its role's, or everyone's; `notForCustomers` rows for no customer. `null` (cannot say) shows all. */
+function shownTo(s: MeSection, wasCustomer: boolean | null): boolean {
+  if (s.notForCustomers && wasCustomer === true) return false;
+  return s.role === undefined || wasCustomer === null || (s.role === "customer") === wasCustomer;
 }

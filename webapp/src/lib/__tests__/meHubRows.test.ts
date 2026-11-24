@@ -11,7 +11,7 @@ import { createElement, type ReactElement, type ReactNode } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { ADVERTISE_SECTION, ASK_SECTION, ME_GROUP_LABEL, ME_SECTIONS, MY_OFFERS_HINT, hubSections } from "@/components/me/sections";
+import { ADVERTISE_SECTION, ASK_SECTION, ME_GROUP_LABEL, ME_SECTIONS, MY_OFFERS_HINT, hubSections, railSections } from "@/components/me/sections";
 
 const server = vi.hoisted(() => ({ contractor: null as Record<string, unknown> | null, role: "customer" }));
 vi.mock("server-only", () => ({}));
@@ -49,8 +49,11 @@ vi.mock("next/navigation", async (original) => ({
 
 const repo = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", p), "utf8");
 const EVERYONE = ["/me/ads", "/me/properties", "/me/goods", "/me/saved", "/me/ideabooks"];
+/** «الطلبات المحفوظة» is its own row after «المفضلة», a contractor's (and a build that cannot say's) and never a customer's (`seesProjectsBoard`). */
+const SAVED_REQUESTS = "/me/saved-requests";
+const CONTRACTOR_EVERYONE = ["/me/ads", "/me/properties", "/me/goods", "/me/saved", SAVED_REQUESTS, "/me/ideabooks"];
 const CUSTOMER_ROWS = ["/me/requests/new", "/me/requests", ...EVERYONE];
-const CONTRACTOR_ROWS = ["/me/offers", ...EVERYONE];
+const CONTRACTOR_ROWS = ["/me/offers", ...CONTRACTOR_EVERYONE];
 
 /** The hub as the HTML a browser gets, for an account that is a customer or has a contractor profile. */
 async function hub(as: "customer" | "contractor"): Promise<string> {
@@ -94,7 +97,7 @@ describe("«نشاطي» on the hub, in the owner's order", () => {
   });
 
   it("a build that cannot say which the account is shows both roles' places, and no ask", () => {
-    expect(hubSections("listings", null).map((s) => s.href)).toEqual(["/me/offers", "/me/requests", ...EVERYONE]);
+    expect(hubSections("listings", null).map((s) => s.href)).toEqual(["/me/offers", "/me/requests", ...CONTRACTOR_EVERYONE]);
     expect(hubSections("listings", false).map((s) => s.href)).toEqual(CONTRACTOR_ROWS);
     expect(hubSections("listings", true).map((s) => s.href)).toEqual(CUSTOMER_ROWS);
   });
@@ -119,11 +122,13 @@ describe("«نشاطي» on the hub, in the owner's order", () => {
 
   it("every row's hint is drawn under its title", async () => {
     const [customer, contractor] = [await hub("customer"), await hub("contractor")];
-    for (const s of [ASK_SECTION, ADVERTISE_SECTION, ...ME_SECTIONS.filter((x) => x.role !== "contractor")]) {
+    for (const s of [ASK_SECTION, ADVERTISE_SECTION, ...ME_SECTIONS.filter((x) => x.role !== "contractor" && !x.notForCustomers)]) {
       expect(customer, s.title).toContain(`>${s.title}</span>`);
       expect(customer, s.title).toContain(`>${s.body}</span>`);
     }
     expect(contractor).toContain(`>${MY_OFFERS_HINT}</span>`);
+    expect(contractor).toContain(">مشاريع العملاء التي حفظتها لتقدّم عروضك عليها لاحقًا</span>");
+    expect(customer).not.toContain("مشاريع العملاء التي حفظتها");
   });
 });
 
@@ -155,12 +160,12 @@ describe("the rail lists places, not the ask, for whom the app draws them (the l
     expect(await rail(true)).toEqual(["/me", "/me/requests", ...EVERYONE]);
   });
 
-  it("a contractor's: «عروضي», then the same; no «مشاريعي»", async () => {
-    expect(await rail(false)).toEqual(["/me", "/me/offers", ...EVERYONE]);
+  it("a contractor's: «عروضي», then the same and «الطلبات المحفوظة» after «المفضلة»; no «مشاريعي»", async () => {
+    expect(await rail(false)).toEqual(["/me", "/me/offers", ...CONTRACTOR_EVERYONE]);
   });
 
   it("a build that cannot say which the account is lists both roles' places, so neither is out of reach", async () => {
-    expect(await rail(null)).toEqual(["/me", "/me/offers", "/me/requests", ...EVERYONE]);
+    expect(await rail(null)).toEqual(["/me", "/me/offers", "/me/requests", ...CONTRACTOR_EVERYONE]);
     expect(ME_SECTIONS.map((s) => s.href)).not.toContain(ASK_SECTION.href);
     expect(ME_SECTIONS.map((s) => s.href)).not.toContain(ADVERTISE_SECTION.href);
   });
@@ -208,6 +213,7 @@ describe("the hints are the app's, word for word", () => {
     "عقاراتي": "عقاراتي",
     "عروضي في السوق": "عروضي في السوق",
     "دفاتر الأفكار": "دفاتر أفكاري",
+    "الطلبات المحفوظة": "الطلبات المحفوظة",
   };
 
   it("the app's «نشاطي» is these rows, in this order (a row added there is a row the site owes)", () => {
@@ -225,6 +231,24 @@ describe("the hints are the app's, word for word", () => {
     expect(ME_SECTIONS.find((s) => s.href === "/me/offers")?.role).toBe("contractor");
     expect(ME_SECTIONS.find((s) => s.href === "/me/requests")?.role).toBe("customer");
     expect(ASK_SECTION.role).toBe("customer");
+  });
+
+  it("«الطلبات المحفوظة» is its own row for whom the app draws it: behind `seesProjectsBoard`, no customer's, and the hint word for word", () => {
+    expect(PROFILE).toContain("if (!seesProjectsBoard(guest: isGuestUser, user: _user)) {\n              return const SizedBox.shrink();\n            }");
+    expect(PROFILE).toContain("title: 'الطلبات المحفوظة',");
+    expect(PROFILE).toContain("child: const SavedRequestsPage(),");
+    const row = ME_SECTIONS.find((s) => s.href === SAVED_REQUESTS)!;
+    expect([row.title, row.notForCustomers, row.role, row.group]).toEqual(["الطلبات المحفوظة", true, undefined, "listings"]);
+    expect(PROFILE).toContain(`'${row.body}',`);
+    // After «المفضلة» and before the books, as the app orders them.
+    const hrefs = ME_SECTIONS.map((s) => s.href);
+    expect(hrefs.indexOf(SAVED_REQUESTS)).toBe(hrefs.indexOf("/me/saved") + 1);
+    expect(hrefs.indexOf("/me/ideabooks")).toBe(hrefs.indexOf(SAVED_REQUESTS) + 1);
+    // A customer is never given it, on the hub or in the rail; a build that cannot say lists it, so it is never out of reach.
+    expect(hubSections("listings", true).map((s) => s.href)).not.toContain(SAVED_REQUESTS);
+    expect(railSections("listings", true).map((s) => s.href)).not.toContain(SAVED_REQUESTS);
+    expect(railSections("listings", null).map((s) => s.href)).toContain(SAVED_REQUESTS);
+    expect(railSections("listings", false).map((s) => s.href)).toContain(SAVED_REQUESTS);
   });
 
   it("each site row with a twin says what the app's says under it", () => {

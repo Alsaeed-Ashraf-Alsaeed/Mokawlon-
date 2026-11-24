@@ -191,7 +191,7 @@ describe("the words", () => {
     expect(read("backend/core/src/chat.ts")).toContain("case 'blocked': return { outcome: 'blocked' };");
     expect(read("backend/db/migrations/0337_a_blocked_persons_notifications_are_not_shown.sql"))
       .toContain("AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = app_account_id() AND b.blocked_id = x.actor_id)");
-    expect(readFileSync(join(SRC, "app/me/saved/page.tsx"), "utf8")).toContain("blocked: (await blockedAccounts(tx)).map((b) => b.id),");
+    expect(readFileSync(join(SRC, "lib/data/mySavedPage.ts"), "utf8")).toContain("blocked: (await blockedAccounts(tx)).map((b) => b.id),");
     expect(readFileSync(join(SRC, "components/ReportOrBlockApi.tsx"), "utf8")).toContain("{MODERATION_COPY.blockedNote}");
   });
 });

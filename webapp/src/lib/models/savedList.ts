@@ -23,3 +23,18 @@ export const SAVED_TAB = { contractors: "المقاولون", properties: "ال�
 /** The contractors' tab with nothing in it: the app's first tab, so what an empty list says. */
 export const NO_SAVED_CONTRACTORS = "لا يوجد مقاولون في المفضلة";
 export const NO_SAVED_CONTRACTORS_HINT = "اضغط على القلب في ملف أي مقاول لحفظه هنا والرجوع إليه لاحقًا.";
+
+/**
+ * «الطلبات المحفوظة»: the projects a contractor bookmarked, the app's own page (saved_requests_page.dart, `SavedRequestsPage`), apart
+ * from «المفضلة» (the app's SavedPage keeps three tabs and says: «The «الطلبات المحفوظة» row stays its own page»). Its row on «حسابي» is a
+ * contractor's alone (`seesProjectsBoard`: a customer is never shown the projects board, so the projects saved from it are not theirs to
+ * open either; the owner, 12 Nov 2026), and the bookmark's own confirmation names it («حُفظ الطلب — تجده في «الطلبات المحفوظة»»).
+ */
+export const SAVED_REQUESTS_TITLE = "الطلبات المحفوظة";
+
+/** The profile row's line under it (profile_page.dart: the hint, then the count when the list holds any). */
+export const SAVED_REQUESTS_TILE_VALUE = "مشاريع العملاء التي حفظتها لتقدّم عروضك عليها لاحقًا";
+
+/** The page with nothing on it (`AppEmptyState`: its title, and its message, which the app writes as two adjacent literals). */
+export const NO_SAVED_REQUESTS = "لا توجد طلبات محفوظة";
+export const NO_SAVED_REQUESTS_HINT = "اضغط على علامة الحفظ في أي مشروع لتعود إليه لاحقًا وتقدّم عرضك.";

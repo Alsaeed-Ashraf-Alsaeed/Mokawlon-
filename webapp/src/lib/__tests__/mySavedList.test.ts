@@ -133,13 +133,18 @@ async function page() {
   const { default: SavedPage } = await import("@/app/me/saved/page");
   return elements(await SavedPage());
 }
+/** «الطلبات المحفوظة»: the projects, the app's own page (saved_requests_page.dart), apart from «المفضلة». */
+async function requestsPage() {
+  const { default: SavedRequestsPage } = await import("@/app/me/saved-requests/page");
+  return elements(await SavedRequestsPage());
+}
 
 describe("the new backend: the visitor's own ids, then one public read per list", () => {
-  it("reads the four lists and the block list as the visitor, and no Firebase", async () => {
+  it("«المفضلة» reads the app's three lists and the block list as the visitor, and no Firebase; the projects are the other page's, and not read here", async () => {
     await page();
     expect(server.asked).toEqual(["asVisitor"]);
     const kinds = server.tx.filter((q) => q.text.includes("FROM saved_all")).map((q) => q.values?.[0]);
-    expect(kinds).toEqual(["contractor", "request", "property", "listing"]);
+    expect(kinds).toEqual(["contractor", "property", "listing"]);
     expect(server.tx.some((q) => q.text.includes("FROM blocks b"))).toBe(true);
   });
 
@@ -158,12 +163,16 @@ describe("the new backend: the visitor's own ids, then one public read per list"
   it("each list is read in one statement, from its public page's view, with the public reader, never in the visitor's transaction", async () => {
     server.ids = { contractor: [C(1)], request: [R(1)], property: [P(1)], listing: [L(1)] };
     hold(contractorRow(1), requestRow(1), propertyRow(1), listingRow(1));
-    await page();
     // The statement's own FROM, on its line before the WHERE by id: the columns' subqueries have FROMs of their own.
-    const views = server.pub.map((q) => /FROM ([a-z_]+) [a-z]\n\s+WHERE [a-z]\.id = ANY/.exec(q.text)?.[1]);
-    expect(views).toEqual(["contractor_directory", "properties_live", "listings_live", "request_shown"]);
-    for (const view of ["contractor_directory", "properties_live", "listings_live", "request_shown"]) {
-      expect(server.tx.some((q) => q.text.includes(view)), `${view} read as the visitor`).toBe(false);
+    const view = (q: { text: string }) => /FROM ([a-z_]+) [a-z]\n\s+WHERE [a-z]\.id = ANY/.exec(q.text)?.[1];
+    await page();
+    expect(server.pub.map(view)).toEqual(["contractor_directory", "properties_live", "listings_live"]);
+    server.pub.length = 0;
+    server.tx.length = 0;
+    await requestsPage();
+    expect(server.pub.map(view), "the projects' page reads the projects' view alone").toEqual(["request_shown"]);
+    for (const v of ["contractor_directory", "properties_live", "listings_live", "request_shown"]) {
+      expect(server.tx.some((q) => q.text.includes(v)), `${v} read as the visitor`).toBe(false);
     }
   });
 
@@ -197,11 +206,15 @@ describe("the new backend: the visitor's own ids, then one public read per list"
       ...n(15).map((k) => requestRow(k)));
     const tree = await page();
     expect(["ContractorCard", "PropertyCard", "ListingCard", "RequestCard"].map((c) => named(tree, c).length))
-      .toEqual([30, 12, 12, 12]);
+      .toEqual([30, 12, 12, 0]);
     expect(named(tree, "ContractorCard").map((e) => (e.props as { worker: { name: string } }).worker.name))
       .toEqual(n(30).map((k) => `مؤسسة ${k}`));
     // Each list asked for whole, in one statement: the cap is the cards', not the ids'.
-    expect(server.pub.map((q) => (q.values?.[0] as string[]).length)).toEqual([35, 15, 15, 15]);
+    expect(server.pub.map((q) => (q.values?.[0] as string[]).length)).toEqual([35, 15, 15]);
+    // The projects' page: twelve of fifteen, in the one statement.
+    server.pub.length = 0;
+    expect(named(await requestsPage(), "RequestCard")).toHaveLength(12);
+    expect(server.pub.map((q) => (q.values?.[0] as string[]).length)).toEqual([15]);
   });
 
   it("a saved thing no longer shown takes no place: the cap is filled from what its view admits", async () => {
@@ -209,7 +222,7 @@ describe("the new backend: the visitor's own ids, then one public read per list"
     const n = Array.from({ length: 14 }, (_, i) => 101 + i);
     server.ids = { request: n.map(R) };
     hold(...n.slice(2).map((k) => requestRow(k)));
-    const tree = await page();
+    const tree = await requestsPage();
     expect(named(tree, "RequestCard").map((e) => (e.props as { request: { href: string } }).request.href))
       .toEqual(n.slice(2).map((k) => `/requests/${encodeURIComponent(`سباك-الرياض-${k}k2m9q`)}`));
   });
@@ -223,7 +236,7 @@ describe("the new backend: the visitor's own ids, then one public read per list"
   it("a project is drawn with its own state: a closed or finished one is not shown as open", async () => {
     server.ids = { request: [R(1), R(2)] };
     hold(requestRow(1, "inProgress"), requestRow(2, "completed"));
-    const tree = await page();
+    const tree = await requestsPage();
     expect(named(tree, "RequestCard").map((e) => (e.props as { request: { status: string } }).request.status))
       .toEqual(["inProgress", "completed"]);
   });
@@ -305,28 +318,36 @@ describe("on a phone a list of more than one card is one row that scrolls sidewa
   it("each section's list: a snap row from two cards, a lone card at the row's width, two columns from sm, never grid-cols-1", async () => {
     server.ids = { contractor: [C(1), C(2), C(3)], property: [P(1)], request: [R(1), R(2)], listing: [L(1), L(2)] };
     hold(contractorRow(1), contractorRow(2), contractorRow(3), propertyRow(1), requestRow(1), requestRow(2), listingRow(1), listingRow(2));
-    const tree = await page();
-    const rows = named(tree, "Row") as ReactElement<{ count: number; wide?: boolean; children?: unknown }>[];
-    // In the page's order: the contractors, the properties, the market's listings, the projects; the cards in each.
-    expect(rows.map((r) => [r.props.count, r.props.wide ?? false])).toEqual([[3, true], [1, false], [2, false], [2, true]]);
-    expect(rows.map((r) => elements(r.props.children).map((e) => (e.type as { name?: string }).name)))
-      .toEqual([["ContractorCard", "ContractorCard", "ContractorCard"], ["PropertyCard"], ["ListingCard", "ListingCard"], ["RequestCard", "RequestCard"]]);
     const { renderToStaticMarkup } = await import("react-dom/server");
     const { createElement } = await import("react");
-    const drawn = rows.map((r) => renderToStaticMarkup(createElement(r.type as never, { ...r.props, children: createElement("li", null, "x") })));
-    expect(drawn).toEqual([
+    const drawnRows = (tree: ReactElement[]) => {
+      const rows = named(tree, "SavedRow") as ReactElement<{ count: number; wide?: boolean; children?: unknown }>[];
+      return {
+        rows,
+        drawn: rows.map((r) => renderToStaticMarkup(createElement(r.type as never, { ...r.props, children: createElement("li", null, "x") }))),
+      };
+    };
+    // «المفضلة», in the page's order: the contractors, the properties, the market's listings; the cards in each.
+    const lists = drawnRows(await page());
+    expect(lists.rows.map((r) => [r.props.count, r.props.wide ?? false])).toEqual([[3, true], [1, false], [2, false]]);
+    expect(lists.rows.map((r) => elements(r.props.children).map((e) => (e.type as { name?: string }).name)))
+      .toEqual([["ContractorCard", "ContractorCard", "ContractorCard"], ["PropertyCard"], ["ListingCard", "ListingCard"]]);
+    expect(lists.drawn).toEqual([
       '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2" style="--snap-item:88%"><li>x</li></ul>',
       '<ul class="mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2"><li>x</li></ul>',
       '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2"><li>x</li></ul>',
-      '<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2" style="--snap-item:88%"><li>x</li></ul>',
     ]);
+    // «الطلبات المحفوظة»: the projects, a wide card each.
+    const projects = drawnRows(await requestsPage());
+    expect(projects.rows.map((r) => [r.props.count, r.props.wide ?? false])).toEqual([[2, true]]);
+    expect(projects.drawn).toEqual(['<ul class="snap-row mt-5 grid gap-6 max-sm:gap-4 sm:grid-cols-2" style="--snap-item:88%"><li>x</li></ul>']);
   });
 });
 
 // The app's customer has no «الطلبات المحفوظة» (profile_page.dart: the row is behind seesProjectsBoard; the owner, 12 Nov
 // 2026: «projects listing should not appear to the normal user»), so a customer's «المحفوظات» has no «المشاريع» (worker
 // V14, 20 Nov 2026).
-describe("a customer's «المحفوظات» has no saved projects", () => {
+describe("no project is in «المفضلة», and a customer has no «الطلبات المحفوظة»", () => {
   const sections = (tree: ReactElement[]) => tree.filter((e) => e.type === "h2").map((e) => (e.props as { children: string }).children);
   const kinds = () => server.tx.filter((q) => q.text.includes("FROM saved_all")).map((q) => q.values?.[0]);
   const shell = (tree: ReactElement[]) => named(tree, "MeShell")[0].props as { wasCustomer?: boolean | null };
@@ -356,14 +377,14 @@ describe("a customer's «المحفوظات» has no saved projects", () => {
     expect(sections(tree)).toEqual([]);
   });
 
-  it("a contractor keeps them, after the other three, as before", async () => {
+  it("a contractor's «المفضلة» holds no project either: they are «الطلبات المحفوظة», the app's page of their own", async () => {
     server.role = "contractor";
     server.ids = { contractor: [C(1)], request: [R(1), R(2)] };
     hold(contractorRow(1), requestRow(1), requestRow(2));
     const tree = await page();
-    expect(kinds()).toEqual(["contractor", "request", "property", "listing"]);
-    expect(named(tree, "RequestCard")).toHaveLength(2);
-    expect(sections(tree)).toEqual(["المقاولون", "المشاريع"]);
+    expect(kinds()).toEqual(["contractor", "property", "listing"]);
+    expect(named(tree, "RequestCard")).toHaveLength(0);
+    expect(sections(tree)).toEqual(["المقاولون"]);
   });
 
   it("the rail is handed the account the page read, so it reads none of its own; a Firebase build's cannot say", async () => {
@@ -435,5 +456,109 @@ describe("«المفضلة»: the app's title, tabs and empty state, and a contr
     expect(readFileSync(join(__dirname, "..", "..", "components/contractors/DropWhenUnsaved.tsx"), "utf8"))
       .toContain("if (dropped(ids, id)) return null;");
     expect(contractors).toContain("_contractors = _contractors\n          .where((UserModel c) => SavedContractors.instance.contains(SavedContractors.idOf(c)))");
+  });
+});
+
+// «الطلبات المحفوظة»: the projects a contractor bookmarked, the app's own page (saved_requests_page.dart) and its own row on «حسابي»
+// (round 17, round 16's review of batch H, L4: «the rail's «المفضلة» line omits projects; the project bookmark's toast already names
+// that page»). The site drew them as a section of «المفضلة»; the app keeps them apart, so the site does.
+describe("«الطلبات المحفوظة»: the app's own page, in its words, for a contractor", () => {
+  const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib", p), "utf8");
+  const requests = dart("ui/pages/saved_requests_page.dart");
+  const kinds = () => server.tx.filter((q) => q.text.includes("FROM saved_all")).map((q) => q.values?.[0]);
+  const shell = (tree: ReactElement[]) => named(tree, "MeShell")[0].props as { title: string; wasCustomer?: boolean | null };
+
+  it("the words are the Dart's, one by one: the title, the row's hint, the empty state's title and its two-literal message", async () => {
+    const w = await import("@/lib/models/savedList");
+    expect(requests).toContain(`appBar: AppTheme.appBar(context, '${w.SAVED_REQUESTS_TITLE}'),`);
+    expect(requests).toContain(`title: '${w.NO_SAVED_REQUESTS}',`);
+    // The app writes the message as two adjacent literals, the first ending in a space.
+    const [first, second] = ["اضغط على علامة الحفظ في أي مشروع لتعود إليه لاحقًا ", "وتقدّم عرضك."];
+    expect(requests).toContain(`message: '${first}'\n            '${second}',`);
+    expect(w.NO_SAVED_REQUESTS_HINT).toBe(first + second);
+    expect(dart("ui/pages/profile_page.dart")).toContain(`'${w.SAVED_REQUESTS_TILE_VALUE}',`);
+    expect(w.SAVED_REQUESTS_TITLE).toBe("الطلبات المحفوظة");
+    expect(requests).toContain("Icons.bookmark_border");
+  });
+
+  it("the toast of the bookmark names this page, and the page exists: the row, at its own address, after «المفضلة»", async () => {
+    const { SAVED_SAID } = await import("@/components/requests/CardSaveButton");
+    expect(SAVED_SAID.on).toContain("«الطلبات المحفوظة»");
+    expect(dart("ui/widgets/request/save_request_button.dart")).toContain("'حُفظ الطلب — تجده في «الطلبات المحفوظة»'");
+    const { ME_SECTIONS } = await import("@/components/me/sections");
+    const row = ME_SECTIONS.find((r) => r.href === "/me/saved-requests");
+    expect([row?.title, row?.group, row?.notForCustomers]).toEqual(["الطلبات المحفوظة", "listings", true]);
+  });
+
+  it("nobody signed in goes to the sign-in page; a customer is sent to «المفضلة» and their saved projects are not read", async () => {
+    server.visitor = false;
+    await expect(requestsPage()).rejects.toThrow("NEXT_REDIRECT /login?next=%2Fme%2Fsaved-requests");
+    expect(server.pub).toEqual([]);
+    server.visitor = true;
+    server.role = "customer";
+    server.ids = { request: [R(1)] };
+    hold(requestRow(1));
+    await expect(requestsPage()).rejects.toThrow("NEXT_REDIRECT /me/saved");
+    expect(kinds(), "no project id of a customer's is read").toEqual([]);
+    expect(server.pub).toEqual([]);
+  });
+
+  it("a contractor: the projects' ids and the block list as the visitor, then ONE public statement; the page's title, the account handed to the rail", async () => {
+    server.role = "contractor";
+    server.ids = { request: [R(2), R(1)], contractor: [C(1)] };
+    hold(requestRow(1), requestRow(2), contractorRow(1));
+    const tree = await requestsPage();
+    expect(server.asked).toEqual(["asVisitor"]);
+    expect(kinds()).toEqual(["request"]);
+    expect(server.tx.some((q) => q.text.includes("FROM blocks b"))).toBe(true);
+    expect(server.pub).toHaveLength(1);
+    expect(shell(tree)).toMatchObject({ title: "الطلبات المحفوظة", wasCustomer: false });
+    expect(named(tree, "RequestCard").map((e) => (e.props as { request: { href: string } }).request.href))
+      .toEqual([R(2), R(1)].map((_, i) => `/requests/${encodeURIComponent(`سباك-الرياض-${2 - i}k2m9q`)}`));
+    expect(named(tree, "ContractorCard")).toHaveLength(0);
+  });
+
+  it("a project whose customer the visitor blocked is left out by the statement, still bookmarked; one the view does not admit is left out too", async () => {
+    server.role = "contractor";
+    server.ids = { request: [R(1), R(2), R(3)] };
+    server.blocked = ["01890a5d-ac96-774b-bcce-b302099c00aa"];
+    hold(requestRow(1), requestRow(2)); // R(3): not shown by its page
+    const tree = await requestsPage();
+    expect(server.pub[0].values).toEqual([[R(1), R(2), R(3)], server.blocked]);
+    expect(named(tree, "RequestCard")).toHaveLength(2);
+    // Nothing unsaves: no statement but the reads.
+    expect([...server.tx, ...server.pub].every((q) => /^\s*SELECT/i.test(q.text))).toBe(true);
+  });
+
+  it("nothing bookmarked: the app's empty state, in its words, with the site's way on to the board; asks the public reader nothing", async () => {
+    server.role = "contractor";
+    const w = await import("@/lib/models/savedList");
+    const tree = await requestsPage();
+    const empty = named(tree, "EmptyState")[0].props as { title: string; hint: string; action: ReactElement<{ href: string }> };
+    expect([empty.title, empty.hint]).toEqual([w.NO_SAVED_REQUESTS, w.NO_SAVED_REQUESTS_HINT]);
+    expect(empty.action.props.href).toBe("/requests");
+    expect(server.pub).toEqual([]);
+  });
+
+  it("each project's row leaves the moment its bookmark is taken off, and the page reads again quietly when it is shown again", async () => {
+    server.role = "contractor";
+    server.ids = { request: [R(1), R(2)] };
+    hold(requestRow(1), requestRow(2));
+    const tree = await requestsPage();
+    const drops = named(tree, "DropRequestWhenUnsaved").map((e) => (e.props as { id: string }).id);
+    expect(drops).toEqual([R(1), R(2)]);
+    expect(named(tree, "ReadsAgainWhenShown")).toHaveLength(1);
+    expect(named(tree, "GuestSavedHandover")).toHaveLength(1);
+    expect(requests).toContain("_requests = _requests\n          .where((AskedService r) => SavedRequests.instance.contains(SavedRequests.idOf(r)))");
+    expect(requests).toContain("with ReadsAgainWhenShown<SavedRequestsPage>");
+  });
+
+  it("a Firebase build lists the bookmarked projects from Firestore, and reads no other list", async () => {
+    server.mode = "firebase";
+    server.role = null;
+    await requestsPage();
+    expect(server.asked).toEqual(["currentPhone", "mySaved (Firebase)"]);
+    expect(server.tx).toEqual([]);
+    expect(server.pub).toEqual([]);
   });
 });
