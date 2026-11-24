@@ -268,14 +268,18 @@ class _DetailsSheetState extends State<_DetailsSheet> with OfferMeterWait<_Detai
     int minLines = 1,
     int maxLines = 1,
   }) =>
-      TextField(
-        key: key,
-        controller: c,
-        minLines: minLines,
-        maxLines: maxLines,
-        inputFormatters: formatters,
-        onChanged: (_) => setState(() {}),
-        decoration: offerSheetField(hint),
+      // 8 dp over the box: a filled field's label floats half above it, and sat on what was drawn over it (drawn in the phone's face).
+      Padding(
+        padding: EdgeInsets.only(top: 8.h),
+        child: TextField(
+          key: key,
+          controller: c,
+          minLines: minLines,
+          maxLines: maxLines,
+          inputFormatters: formatters,
+          onChanged: (_) => setState(() {}),
+          decoration: offerSheetField(hint),
+        ),
       );
 
   /// A row that is drawn and not typed: what the part or milestone is worth, and when a milestone ends.
