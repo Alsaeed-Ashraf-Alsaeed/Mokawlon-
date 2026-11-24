@@ -40,7 +40,7 @@ describe("the name is the app's, in each Dart line", () => {
 describe("the site says it in the row, the rail and the page, and says no other", () => {
   it("the row is titled by it, and the page takes its title from the same constant", () => {
     expect(web("components/me/sections.ts")).toContain('{ href: "/me/ideabooks", title: IDEABOOKS_TITLE,');
-    expect(web("app/me/ideabooks/page.tsx")).toContain("<MeShell title={IDEABOOKS_TITLE}>");
+    expect(web("app/me/ideabooks/page.tsx")).toContain("<MeShell title={IDEABOOKS_TITLE} action={<NewIdeabook owner={owner} count={books.length} />}>");
   });
 
   it("drawn: the hub's row and the rail's carry it", async () => {

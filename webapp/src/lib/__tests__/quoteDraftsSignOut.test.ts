@@ -73,7 +73,9 @@ describe("every way out of a sign-in forgets them", () => {
     }
     const helper = site("lib/auth/forgetOnSignOut.ts");
     expect(helper).toContain('await import("@/components/quote/quoteSheetModel")');
-    expect(helper).not.toMatch(/^import /m);
+    // Its one static import is the sign-in mark's counter (`signInChangedHands`: the person's leaving moves it at once, before anything awaits), a module the
+    // header already carries; nothing of the sheet's model.
+    expect([...helper.matchAll(/^import .*$/gm)].map((m) => m[0])).toEqual(['import { signInChangedHands } from "@/lib/auth/signedInMark";']);
   });
 
   it("a deleted account does it, on the new backend and on Firebase", () => {
