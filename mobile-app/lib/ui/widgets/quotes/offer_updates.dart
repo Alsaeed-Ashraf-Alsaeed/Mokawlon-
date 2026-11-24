@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'offer_path.dart' show offerPeriodOwed, offerPriceOwed;
 import 'quote_terms.dart' show quoteDaysLabel;
 import 'site_visit_card.dart' show formatVisitMoment;
 
@@ -32,6 +33,20 @@ class OfferUpdate {
   final String tag;
   final OfferUpdateTone tone;
 }
+
+/// «حدد السعر بعد المعاينة»: the contractor still owes this offer its price or its period (it was sent after a visit was to settle
+/// them), the offer is pending and its project open (offrw B2, plan §13.1 item 13, case CO43, APP-OFFERS-OWED). Tapping the card
+/// opens the offer, where «حدد السعر» is; the card carries the reminder and no second door. The pseudo-step's own rule: a price
+/// blank, or neither dates nor days. An offer with a length and no dates (filed before the period) states its days, owes nothing
+/// and keeps «حدد مواعيد التنفيذ» on its page. Null where nothing is owed, the offer is decided, or the project is shut.
+OfferUpdate? offerOwedUpdate(ServiceApplication a, {required bool projectOpen}) {
+  if (!a.isPending || !projectOpen) return null;
+  if (!offerPriceOwed(a) && !offerPeriodOwed(a)) return null;
+  return const OfferUpdate(what: 'owed', icon: Icons.edit_calendar_outlined, title: kOfferOwedLine, tone: OfferUpdateTone.owed);
+}
+
+/// The line's words.
+const String kOfferOwedLine = 'حدد السعر بعد المعاينة';
 
 /// What the card says happened on [a], the contractor's own offer: the latest move in the price talks while the offer
 /// is still undecided (a decided one says so in its pill, and its price is already the agreed one), and the site visit
