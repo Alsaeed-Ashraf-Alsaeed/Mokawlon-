@@ -57,7 +57,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
   vi.doUnmock("@/lib/api/saved");
-  vi.doUnmock("@/lib/api/reviewReplies");
+  vi.doUnmock("@/lib/api/ownAdvert");
   vi.resetModules();
 });
 
@@ -136,7 +136,7 @@ describe("at sign-in, the account takes the guest's hearted contractors once, th
       saveItem: async (kind: string, id: string) => (saved.push([kind, id]), { ok: true, data: {} }),
       unsaveItem: async () => ({ ok: true, data: {} }),
     }));
-    vi.doMock("@/lib/api/reviewReplies", () => ({ myAccount: async () => ({ ok: true, data: { id: "acc-9" } }) }));
+    vi.doMock("@/lib/api/ownAdvert", () => ({ askMyAccountId: async () => "acc-9" }));
     const store = memory();
     vi.stubGlobal("window", { localStorage: store });
     vi.resetModules();

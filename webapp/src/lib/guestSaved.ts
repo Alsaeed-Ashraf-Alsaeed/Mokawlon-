@@ -19,7 +19,7 @@
  * break a board; without it a guest simply keeps nothing.
  */
 import { saveItem } from "@/lib/api/saved";
-import { myAccount } from "@/lib/api/reviewReplies";
+import { askMyAccountId } from "@/lib/api/ownAdvert";
 
 /** The app's preferences key for the projects shortlist (`savedRequests`, its API build's `.api`). */
 export const GUEST_SAVED_KEY = "savedRequests.api";
@@ -80,9 +80,12 @@ export interface Handover {
   key?: string;
 }
 
+/** The signed-in account, by the page's one `GET /me` (`askMyAccountId`, which the cards' own-card check and a profile's own check
+ *  share while it is in flight): a browser that holds a guest list pays NO second read of the account for its hand-over (round 16's
+ *  review, H-L1: it asked `myAccount()` of its own, so a page with hearts sent two `/me`). */
 const account: Handover["account"] = async () => {
-  const r = await myAccount();
-  return r.ok ? { ok: true, data: { id: r.data.id } } : { ok: false };
+  const id = await askMyAccountId();
+  return id ? { ok: true, data: { id } } : { ok: false };
 };
 
 const live: Handover = {
