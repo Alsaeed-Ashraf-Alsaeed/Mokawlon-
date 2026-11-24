@@ -745,12 +745,12 @@ class _RequestCardState extends State<_RequestCard> {
         ),
       ];
     }
-    if (s.isOpen && s.applicationsCount > 0) {
+    if (s.isOpen && s.offersWaiting > 0) {
       return <Widget>[
         MyProjectNotice(
           key: const ValueKey<String>('myProjectOffersWaiting'),
           icon: Icons.mark_email_unread_outlined,
-          text: '${offersCountLabel(s.applicationsCount)} بانتظار قرارك',
+          text: '${offersCountLabel(s.offersWaiting)} بانتظار قرارك',
           colour: AppTheme.accent,
         ),
       ];

@@ -225,9 +225,15 @@ class AskedService {
   /// How many of this project's offers still wait for the customer's decision (0513's `pendingOffersCount`, D9 and D10 only:
   /// the customer's OWN reads). `applicationsCount` counts every quote ever filed, a withdrawn, a refused and a passed-over one
   /// too, so it only grows; this is what «N عروض بانتظار قرارك» says. Null where the server did not send it (an older server,
-  /// the board's rows, a project a takedown hid), and then the card falls back to nothing rather than to the wrong number. Read
+  /// the board's rows, a project a takedown hid); [offersWaiting] is what the card reads. Read
   /// by `fromJson` and written by [toJson] only when there is one.
   int? pendingOffersCount;
+
+  /// The offers waiting for the owner's decision, as «مشاريعي» says it («N عروض بانتظار قرارك»): the server's own count
+  /// ([pendingOffersCount]), which a withdrawn, refused or passed-over offer leaves; and, only where the server sent none (an
+  /// older answer: null), the count of every offer ever filed, which is all such a read knows ([applicationsCount]). A server
+  /// that says 0 is believed: it is not a missing number.
+  int get offersWaiting => pendingOffersCount ?? applicationsCount;
 
   /// How many distinct signed-in users have opened this request.
   ///
