@@ -422,8 +422,9 @@ class _AmountsSheet extends StatefulWidget {
 class _AmountsSheetState extends State<_AmountsSheet> {
   final TextEditingController _price = TextEditingController();
   final TextEditingController _note = TextEditingController();
-  // The rounds this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile.
-  late final int _opened = widget.application.rounds.length;
+  // The rounds this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile. Read in
+  // initState, not lazily: a `late final` is first read at the send, which is exactly the count that must NOT be used.
+  late final int _opened;
   // The contractor's own sheet on an offer whose milestones carry amounts: they are re-split with the price (0489).
   late final _AmountList? _stages = widget.asContractor && widget.application.stagesPriced
       ? _stageList(widget.application.proposedStages, today: riyadhToday())
@@ -439,6 +440,12 @@ class _AmountsSheetState extends State<_AmountsSheet> {
       : null;
   String? _error;
   bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = widget.application.rounds.length;
+  }
 
   @override
   void dispose() {
@@ -730,9 +737,15 @@ class _AcceptSheet extends StatefulWidget {
 
 class _AcceptSheetState extends State<_AcceptSheet> {
   final TextEditingController _note = TextEditingController();
-  late final int _opened = widget.application.rounds.length;
+  late final int _opened;
   String? _error;
   bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = widget.application.rounds.length;
+  }
 
   @override
   void dispose() {
@@ -801,9 +814,15 @@ class _DeclineSheet extends StatefulWidget {
 
 class _DeclineSheetState extends State<_DeclineSheet> {
   final TextEditingController _note = TextEditingController();
-  late final int _opened = widget.application.rounds.length;
+  late final int _opened;
   String? _error;
   bool _sending = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = widget.application.rounds.length;
+  }
 
   @override
   void dispose() {
