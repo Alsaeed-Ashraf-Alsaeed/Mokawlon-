@@ -208,9 +208,9 @@ describe("the rows the room is reserved in", () => {
 
   it("the gate is the one that holds the room (not each page), in this order: the room first, the door after it", () => {
     const gate = site("components/SaveToggle.tsx");
-    expect(gate).toContain('const room = builtSignIn === "api" && props.itemId ? <SaveDoorRoom compact={props.compact} /> : null;');
+    expect(gate).toContain('const room = builtSignIn === "api" && props.itemId && !noDoor ? <SaveDoorRoom compact={props.compact} /> : null;');
     expect(gate).toContain('<>{room}<Heart id={props.itemId} look="page" /></>');
     expect(gate).toContain("hydrated ? <>{room}<GuestToggle {...props} /></> : room");
-    expect(gate).toContain("return <>{room}<Live {...props} /></>;");
+    expect(gate).toContain("return <>{room}<Live {...props} onNoDoor={setNoDoor} /></>;");
   });
 });

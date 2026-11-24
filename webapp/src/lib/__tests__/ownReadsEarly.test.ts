@@ -263,6 +263,6 @@ describe("`readsEarly` only beside `waits`, and only over a child that reads the
     expect(live).toContain("const held = useContext(OwnHeldContext);");
     expect(live).toContain("if (saved === null || held) return null;");
     // And the gate the pages hold reaches that reader, in a build for the new backend, for a signed-in visitor.
-    expect(site("components/SaveToggle.tsx")).toContain("return <>{room}<Live {...props} /></>;");
+    expect(site("components/SaveToggle.tsx")).toContain("return <>{room}<Live {...props} onNoDoor={setNoDoor} /></>;");
   });
 });

@@ -68,6 +68,7 @@ export function SaveToggleLive({
   itemId,
   className = "",
   compact = false,
+  onNoDoor,
 }: {
   kind: SavedKind;
   /** Already in the shape that shortlist keys by — see the table above. */
@@ -75,11 +76,17 @@ export function SaveToggleLive({
   className?: string;
   /** Icon only, for a card corner rather than a detail page's button row. */
   compact?: boolean;
+  /** Told `true` when the door is gone for good (the list refused a press as the visitor's own item), and `false` when this half leaves the
+   *  page: the gate in front of it draws the door's room, and takes it away with the door (the round 17 review of batch G, R4-L2). */
+  onNoDoor?: (gone: boolean) => void;
 }) {
   // Null until the engine answers, and for nobody or for the visitor's own profile, which is no shortlist entry.
   const [saved, setSaved] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
   const held = useContext(OwnHeldContext);
+
+  // The room the gate holds is the door's, not this half's: when this half leaves (a sign-out swaps in the guest's door), the room is wanted again.
+  useEffect(() => () => onNoDoor?.(false), [onNoDoor]);
 
   useEffect(() => {
     if (!itemId) return;
@@ -104,6 +111,8 @@ export function SaveToggleLive({
       const on = !saved;
       const now = await (await loadSaveEngine()).set(kind, itemId, on);
       setSaved(now);
+      // The list refused it as the visitor's own item: nothing is drawn for good, so the room goes too.
+      if (now === null) onNoDoor?.(true);
       // The press was kept (the list took it, or Firebase wrote it): say so, in the app's words.
       if (now === on) sayPressed(kind, on);
     } finally {

@@ -22,8 +22,15 @@
  * heart, drawn as not saved, and a tap saves nothing and says «سجل الدخول لاستخدام حسابك»»), after hydration only, and a tap says the
  * sentence and nothing else: no list, no storage, no request, and the lazy half (the engine) is never fetched for them. A Firebase
  * build still draws nothing for a signed-out visitor.
+ *
+ * THE ROOM GOES WITH THE DOOR WHERE THE DOOR IS GONE FOR GOOD (the round 17 review of batch G, R4-L2). A press the list refuses as the
+ * visitor's OWN item (409 `self`) takes the toggle away, and the room (below) would keep its space beside «مشاركة» for a door that will not
+ * come back: the lazy half tells this gate (`onNoDoor`), which draws no room, so the box is empty again. Where the door draws nothing for
+ * another reason the room STAYS, rightly: a list read that answers 401 (the session ended) is followed by the sign-in mark clearing, and the
+ * guest's door, the same size, is drawn in its place; the contractor's heart is under `HiddenFromOwner` on its page, which takes the whole
+ * gate away, room and all, once the answer says the profile is the visitor's own.
  */
-import { useSyncExternalStore } from "react";
+import { useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
@@ -57,11 +64,12 @@ export function SaveToggle(props: {
   const hydrated = useHydrated();
   // The door's room, in the server's HTML and until the door is drawn beside it (`SaveDoorRoom`): the page is cached for everybody and the
   // door is drawn on the client, so nothing beside it moves when it arrives. A build for the new backend only; an item with no id has no door.
-  const room = builtSignIn === "api" && props.itemId ? <SaveDoorRoom compact={props.compact} /> : null;
+  const [noDoor, setNoDoor] = useState(false);
+  const room = builtSignIn === "api" && props.itemId && !noDoor ? <SaveDoorRoom compact={props.compact} /> : null;
   if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" /></> : null;
   if (builtSignIn === "api" && !marked) return props.itemId ? (hydrated ? <>{room}<GuestToggle {...props} /></> : room) : null;
   if (builtSignIn === "api" ? !marked : !uid) return null;
-  return <>{room}<Live {...props} /></>;
+  return <>{room}<Live {...props} onNoDoor={setNoDoor} /></>;
 }
 
 /** A guest's toggle: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
