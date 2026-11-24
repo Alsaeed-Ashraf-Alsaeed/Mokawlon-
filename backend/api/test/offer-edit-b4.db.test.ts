@@ -424,6 +424,17 @@ describe('what every reader of an offer carries (0513)', () => {
       void qa; void qc;
       assert.equal((await decide(app, req, qa, 'approved')).statusCode, 200);
       assert.deepEqual(await read(), [0, 3], 'the hire: its own offer is no longer waiting, and the rest were passed over');
+      // A project a report's takedown hid is read by its owner (`takenDown`), and no offer waits for a decision on it: 0, in the list and in the one-row read.
+      const hidden = await project(); await quote(hidden, contractor, 100000); await quote(hidden, rival, 90000);
+      await owner!.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [hidden]);
+      // As the loader writes a report already closed with its takedown (a report is filed pending through the door, resolved by a moderator): the moment
+      // it took down is the project's own `deleted_at`, read from the row, never round-tripped through a JavaScript date (milliseconds).
+      await etl(`INSERT INTO reports (reporter_id, reported_id, kind, reason, content_id, content_summary, took_down, took_down_at)
+                 SELECT $1, $2, 'askedService', 'offensive', r.id, 'اختبار', true, r.deleted_at FROM requests r WHERE r.id = $3`, [second.id, customer.id, hidden]);
+      const list = (await app.inject({ method: 'GET', url: '/api/v1/me/requests?limit=50', headers: customer.headers })).json().items as { id: string; takenDown: boolean; pendingOffersCount: number }[];
+      assert.deepEqual(list.filter((x) => x.id === hidden).map((x) => [x.takenDown, x.pendingOffersCount]), [[true, 0]], 'the list: hidden by a takedown, nothing waiting');
+      const one = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${hidden}`, headers: customer.headers })).json() as { takenDown: boolean; pendingOffersCount: number };
+      assert.deepEqual([one.takenDown, one.pendingOffersCount], [true, 0], 'the one-row read');
     } finally { await app.close(); }
   });
 });
