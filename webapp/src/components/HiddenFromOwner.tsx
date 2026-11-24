@@ -22,10 +22,12 @@
  * counts: an earlier one landing after it is dropped.
  *
  * `readsEarly` is for what `waits` AND reads something of its own to draw (the heart: the visitor's saved list, one read): it is mounted
- * from the first frame inside a hidden box, so its read goes out BESIDE the owner-only read and not after it, and only the DRAWING
- * waits (round 16's review, INT-L2; the board's bookmark has done the same since batch P's S1, `OwnCardContext`'s «waiting»). The box
- * is the same element before and after the answer, so the answer does not mount the heart a second time and read the list again; a
- * «yes» takes the heart away altogether. The cost is one saved-list read on one's own advert, which the answer then hides.
+ * from the first frame under the page's «held» context (`OwnHeldContext`), so its read goes out BESIDE the owner-only read and not after it,
+ * and only the DRAWING waits (round 16's review, INT-L2; the board's bookmark has done the same since batch P's S1, `OwnCardContext`'s
+ * «waiting»). What it draws while held is nothing, by its own reading of the context, and the context is not an element: the box the
+ * heart sits in (the project panel's) keeps no child and no margin while the answer is out (the round 17 review's L1). The provider is the
+ * same element before and after the answer, so the answer does not mount the heart a second time and read the list again; a «yes»
+ * takes the heart away altogether. The cost is one saved-list read on one's own advert, which the answer then hides.
  *
  * `owned` null draws the contact as before: a build for Firebase, or a page with no id on the new backend.
  *
@@ -43,6 +45,7 @@ import { useEffect, useState, useSyncExternalStore } from "react";
 import type { ApiResult } from "@/lib/api/client";
 import { askIfMine } from "@/lib/api/ownAdvert";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
+import { OwnHeldContext } from "@/components/ownHeld";
 import { drawsBesideOwner, isOwnersAnswer, ownerReadPath, startOwnHold, type Owned } from "@/lib/models/ownAdvert";
 
 /** What of the page's document these read: the tab coming back into view. */
@@ -110,7 +113,7 @@ function AskedOnce({ owned, waits, readsEarly, children }: { owned: Owned; waits
   useEffect(() => (waits && asking ? startOwnHold(() => setHoldOver(true)) : undefined), [waits, asking]);
   const draws = drawsBesideOwner(mine, waits, holdOver);
   if (!readsEarly) return draws ? <>{children}</> : null;
-  // Mounted while the answer is out, drawing nothing (a box with no layout of its own once shown, none at all while held).
+  // Mounted while the answer is out, told it is held: it draws nothing under the context, and the context adds no element.
   if (mine === true) return null;
-  return <div hidden={!draws} className={draws ? "contents" : "hidden"}>{children}</div>;
+  return <OwnHeldContext.Provider value={!draws}>{children}</OwnHeldContext.Provider>;
 }

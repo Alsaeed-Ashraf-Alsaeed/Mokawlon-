@@ -3,14 +3,16 @@
 // المؤلف: السيد بدير
 //
 // THE HEART'S SAVED READ GOES OUT BESIDE THE OWNER-ONLY READ, AND ONLY ITS DRAWING WAITS (round 16's review of the three
-// integrated batches, INT-L2; round 17). On the property, goods-listing and project pages `<HiddenFromOwner … waits><SaveToggle/>`
-// mounted the toggle only after the owner-only read had answered, so its saved-list read (`SaveToggleLive`'s effect) went out a
-// round trip later: measured at +104 ms against +13 ms with every answer 60 ms away. The board's bookmark has held only the drawing
-// since batch P's S1 (`OwnCardContext`'s «waiting»). `readsEarly` does the same for these pages: the toggle is mounted from the first
-// frame inside a box that is hidden until the answer says it is not the visitor's own (or the silence has lasted 3 s), the same
-// element before and after (so the answer does not mount it again and read the list a second time), and gone on «yes».
-// Held by the same tiny renderer as ownHold.test.ts: HiddenFromOwner run for real, hooks and all, the owner-only read stood in, the
-// timers faked.
+// integrated batches, INT-L2; round 17; round 3's change of mechanism). On the property, goods-listing and project pages
+// `<HiddenFromOwner … waits><SaveToggle/>` mounted the toggle only after the owner-only read had answered, so its saved-list read
+// (`SaveToggleLive`'s effect) went out a round trip later: measured at +104 ms against +13 ms with every answer 60 ms away. The board's
+// bookmark has held only the drawing since batch P's S1 (`OwnCardContext`'s «waiting»). `readsEarly` does the same for these pages: the
+// toggle is mounted from the first frame, inside the page's «held» context (`OwnHeldContext`), which it reads and draws nothing
+// under until the answer says it is not the visitor's own (or the silence has lasted 3 s); the same element before and after (so the answer
+// does not mount it again and read the list a second time), and gone on «yes». It made a hidden `<div>` first; that left the project
+// panel's box with a child and a 12 px margin while the owner read was out (the review's L1), so the held state is a context and holds
+// NO element of its own. Held by the same tiny renderer as ownHold.test.ts: HiddenFromOwner run for real, hooks and all, the owner-only
+// read stood in, the timers faked.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { readFileSync } from "node:fs";
@@ -49,6 +51,7 @@ vi.mock("@/lib/api/ownAdvert", () => ({
 }));
 
 import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { OwnHeldContext } from "@/components/ownHeld";
 import { OWN_HOLD_MS, type Owned } from "@/lib/models/ownAdvert";
 
 const OWNED: Owned = { propertyId: "01890a5d-ac96-774b-bcce-b302099e0001" };
@@ -78,9 +81,9 @@ function leave(): void {
   for (const e of rt.effects) e?.cleanup?.();
   rt.effects = [];
 }
-type Box = ReactElement<{ hidden: boolean; className: string; children: unknown }>;
-/** The box the heart is mounted in, or null where nothing is mounted. */
-const box = (): Box | null => (isValidElement(out) && (out as Box).type === "div" ? (out as Box) : null);
+type Held = ReactElement<{ value: boolean; children: unknown }>;
+/** What the heart is mounted in: the page's held context, with whether it holds now. No element of the page's own. */
+const held = (): Held | null => (isValidElement(out) && (out as Held).type === OwnHeldContext.Provider ? (out as Held) : null);
 const answer = async (r: unknown) => {
   rt.asks.at(-1)!.resolve(r);
   await vi.advanceTimersByTimeAsync(0);
@@ -107,23 +110,37 @@ afterEach(() => {
 });
 
 describe("what reads early is mounted in the first frame and drawn only once the answer allows it", () => {
-  it("the first frame: the heart is IN the tree (so its own read goes out beside the owner-only read) in a box that is hidden", () => {
+  it("the first frame: the heart is IN the tree (so its own read goes out beside the owner-only read), told it is held", () => {
     render();
     expect(rt.asks, "the owner-only read is out").toHaveLength(1);
-    const b = box();
-    expect(b, "mounted at once").not.toBeNull();
-    expect(b!.props.children).toBe(KID);
-    expect([b!.props.hidden, b!.props.className], "and not drawn").toEqual([true, "hidden"]);
+    const h = held();
+    expect(h, "mounted at once").not.toBeNull();
+    expect(h!.props.children).toBe(KID);
+    expect(h!.props.value, "and told to draw nothing").toBe(true);
   });
 
-  it("«not mine» shows it in the SAME box (one element, so it is not mounted twice and its list is not read twice); «mine» takes it away", async () => {
+  it("holds NO element of its own: the page's box (the project panel's) keeps no child and no margin while the owner read is out (the review's L1)", async () => {
     render();
-    const before = box()!;
+    expect(held()).not.toBeNull();
+    expect(isValidElement(out) && typeof (out as ReactElement).type === "string", "not a DOM element").toBe(false);
+    // Drawn for real, with a heart that draws nothing while held: the box stays empty (`:empty`), so its `empty:hidden` takes it away.
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { createElement, useContext } = await import("react");
+    const Heart = () => (useContext(OwnHeldContext) ? null : createElement("button", null, "x"));
+    const box = (value: boolean) =>
+      renderToStaticMarkup(createElement("div", { className: "mt-3 empty:hidden" }, createElement(OwnHeldContext.Provider, { value }, createElement(Heart))));
+    expect(box(true)).toBe('<div class="mt-3 empty:hidden"></div>');
+    expect(box(false)).toBe('<div class="mt-3 empty:hidden"><button>x</button></div>');
+  });
+
+  it("«not mine» lifts the hold on the SAME element (one element, so it is not mounted twice and its list is not read twice); «mine» takes it away", async () => {
+    render();
+    const before = held()!;
     await answer(notMine);
-    const after = box()!;
+    const after = held()!;
     expect(after.type).toBe(before.type);
     expect(after.key).toBe(before.key);
-    expect([after.props.hidden, after.props.className, after.props.children]).toEqual([false, "contents", KID]);
+    expect([after.props.value, after.props.children]).toEqual([false, KID]);
     leave();
     rt.slots = [];
     rt.effects = [];
@@ -136,11 +153,11 @@ describe("what reads early is mounted in the first frame and drawn only once the
 
   it("the silence has lasted 3 s: drawn as for a stranger's; a late «mine» takes it away again", async () => {
     render();
-    expect(box()!.props.hidden).toBe(true);
+    expect(held()!.props.value).toBe(true);
     await vi.advanceTimersByTimeAsync(OWN_HOLD_MS - 1);
-    expect(box()!.props.hidden).toBe(true);
+    expect(held()!.props.value).toBe(true);
     await vi.advanceTimersByTimeAsync(1);
-    expect(box()!.props.hidden).toBe(false);
+    expect(held()!.props.value).toBe(false);
     await answer(mine);
     expect(out).toBeNull();
   });
@@ -151,14 +168,14 @@ describe("what reads early is mounted in the first frame and drawn only once the
     expect(out).toBeNull();
     await answer(notMine);
     expect(isValidElement(out) ? (out as ReactElement<{ children?: unknown }>).props.children : out).toBe(KID);
-    expect(box()).toBeNull();
+    expect(held()).toBeNull();
   });
 
-  it("CONTROL: what neither waits nor reads early is drawn in the first frame, in no box", () => {
+  it("CONTROL: what neither waits nor reads early is drawn in the first frame, under no context", () => {
     waits = false;
     readsEarly = false;
     render();
-    expect(box()).toBeNull();
+    expect(held()).toBeNull();
     expect(isValidElement(out) ? (out as ReactElement<{ children?: unknown }>).props.children : out).toBe(KID);
   });
 
@@ -166,7 +183,7 @@ describe("what reads early is mounted in the first frame and drawn only once the
     rt.marked = false;
     render();
     expect(rt.asks).toHaveLength(0);
-    expect(box()).toBeNull();
+    expect(held()).toBeNull();
   });
 });
 

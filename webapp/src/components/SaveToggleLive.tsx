@@ -33,8 +33,9 @@
  * Since W-2v the property page draws this toggle too, and
  * `SavePropertyToggleLive` is gone: it wrote the same document.
  */
-import { useEffect, useState } from "react";
+import { useContext, useEffect, useState } from "react";
 import { loadSaveEngine } from "./save/saveChoice";
+import { OwnHeldContext } from "./ownHeld";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 import { HEART_SAID, HEART_SAID_MS, HEART_TIP, SAVED_SAID, SAVED_SAID_MS, SAVE_TIP } from "@/lib/models/savedWords";
 import type { SavedKind } from "@/lib/models/saved";
@@ -86,6 +87,7 @@ export function SaveToggleLive({
   // Null until the engine answers, and for nobody or for the visitor's own profile, which is no shortlist entry.
   const [saved, setSaved] = useState<boolean | null>(null);
   const [busy, setBusy] = useState(false);
+  const held = useContext(OwnHeldContext);
 
   useEffect(() => {
     if (!itemId) return;
@@ -100,7 +102,9 @@ export function SaveToggleLive({
     };
   }, [kind, itemId]);
 
-  if (saved === null) return null;
+  // Held: the page's owner-only read has not answered (`HiddenFromOwner readsEarly`). The list above is already being read, and nothing is
+  // drawn until the answer says this is not the visitor's own item, so an owner never sees it and the box it sits in stays empty.
+  if (saved === null || held) return null;
 
   async function toggle() {
     setBusy(true);

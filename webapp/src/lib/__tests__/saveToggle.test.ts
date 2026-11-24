@@ -19,6 +19,8 @@ vi.mock("react", async (original) => ({
   // Each effect runs once, on the first render, as a mount effect does.
   useEffect: (fn: () => void) => { const k = hooks.e++; if (!hooks.effects.has(k)) { hooks.effects.add(k); fn(); } },
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+  // The page's held context (`HiddenFromOwner readsEarly`): none here, so nothing is held.
+  useContext: () => false,
 }));
 
 // Firebase's engine, against stand-ins for every SDK call it makes.

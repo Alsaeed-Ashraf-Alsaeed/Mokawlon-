@@ -15,7 +15,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0 }));
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0, held: false }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
   useState: (initial: unknown) => {
@@ -24,6 +24,8 @@ vi.mock("react", async (original) => ({
     return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
   },
   useEffect: (fn: () => void) => { const k = hooks.e++; if (!hooks.effects.has(k)) { hooks.effects.add(k); fn(); } },
+  // The page's held context (`HiddenFromOwner readsEarly`): what the toggle reads; true while the owner-only read is out.
+  useContext: () => hooks.held,
 }));
 const said = vi.hoisted(() => ({ calls: [] as Array<[string, { tone?: string; duration?: number }]> }));
 vi.mock("@/components/ui/toastStore", () => ({
@@ -52,7 +54,7 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
 }
 
 beforeEach(() => {
-  hooks.states = []; hooks.effects.clear(); said.calls.length = 0;
+  hooks.states = []; hooks.effects.clear(); said.calls.length = 0; hooks.held = false;
   engine.opened = false; engine.setTo = true;
   engine.open.mockReset().mockImplementation(async () => engine.opened);
   engine.set.mockReset().mockImplementation(async () => engine.setTo);
@@ -159,6 +161,25 @@ describe("what each page's toggle says and draws", () => {
       ["حُفظ الطلب — تجده في «الطلبات المحفوظة»", { tone: "success", duration: 2000 }],
       ["تمت الإزالة من المفضلة", { tone: "info", duration: 2000 }],
     ]);
+  });
+});
+
+describe("held while the owner-only read is out (INT-L2, the review's L1): the list is read at once, nothing is drawn", () => {
+  it("under the page's hold the toggle has already asked its list, draws nothing, and draws as soon as the hold lifts, with no second read", async () => {
+    hooks.held = true;
+    const t = await toggle("savedProperties");
+    expect(engine.open, "the saved read went out beside the owner's").toHaveBeenCalledTimes(1);
+    expect(t.button(), "and nothing is drawn").toBeUndefined();
+    hooks.held = false;
+    expect(t.button().props["aria-pressed"]).toBe(false);
+    expect(engine.open, "lifting the hold reads nothing").toHaveBeenCalledTimes(1);
+  });
+
+  it("the same for the project's toggle, which the review measured on its own page", async () => {
+    hooks.held = true;
+    const t = await toggle("savedRequests");
+    expect(engine.open).toHaveBeenCalledWith("savedRequests", ID);
+    expect(t.button()).toBeUndefined();
   });
 });
 
