@@ -59,6 +59,10 @@ const Z_CLASS = /(^|:)-?z-/;
 const OWN_LEVEL = /(^|:)(isolate|transform|filter|blur-|backdrop-|opacity-|translate-|scale-|rotate-|skew-|will-change-|mix-blend-|perspective-|contain-)/;
 
 const classTokens = (markup: string) => [...markup.matchAll(/ class="([^"]*)"/g)].flatMap((m) => m[1].split(/\s+/)).filter(Boolean);
+/** A class without its breakpoint or state prefix: `sm:bottom-3` is `bottom-3` from sm up, and must not slip past a filter that reads the bare class. */
+const bare = (c: string) => c.split(":").pop() ?? c;
+/** A class that sizes a box (a height, a width, a cap, an aspect ratio), whatever its prefix. */
+const SIZING = /^(h|min-h|max-h|w|min-w|max-w|size|aspect)-/;
 
 /** The declarations of every rule in the Mapbox stylesheet that names `selector` (a bare selector among a rule's list). */
 function mapboxRule(selector: string): string {
@@ -209,7 +213,12 @@ describe("the saved location's picture: its chips are at the TOP, nothing of our
     const title = /<span data-saved-location-title="true" class="([^"]*)">/.exec(html);
     expect(title, "the title chip").not.toBeNull();
     expect(title![1].split(/\s+/)).toEqual(expect.arrayContaining(["absolute", "top-3", "start-3"]));
-    expect(classTokens(html).filter((c) => /^bottom-/.test(c) || Z_CLASS.test(c))).toEqual([]);
+    // Read bare, so `sm:bottom-3` (the chip back on the wordmark from 640 px up) does not pass for a class that is not `bottom-`.
+    expect(classTokens(html).map(bare).filter((c) => /^bottom-/.test(c) || Z_CLASS.test(c))).toEqual([]);
+    // And neither chip says anything about where it is at one width only: no class of either has a breakpoint or a state in front.
+    for (const [name, found] of [["the maps chip", chip], ["the title chip", title]] as const) {
+      expect(found![1].split(/\s+/).filter((c) => c.includes(":")), name).toEqual([]);
+    }
   });
 
   it("the app's: the title at the top-start and «عرض الخريطة» at the top-end of the picture, under the comment that says why", () => {
@@ -232,12 +241,32 @@ describe("the saved location's picture is asked for at its box's own proportions
     const [, w, h] = /\/(\d+)x(\d+)@2x/.exec(src) ?? [];
     expect([Number(w), Number(h)]).toEqual([staticMapSize(STATIC_MAP_BOX).width, staticMapSize(STATIC_MAP_BOX).height]);
     expect([Number(attr("width")), Number(attr("height"))]).toEqual([STATIC_MAP_BOX.width, STATIC_MAP_BOX.height]);
-    const classes = attr("class").split(/\s+/);
+    const classes = attr("class").split(/\s+/).filter(Boolean);
     expect(classes).toContain(`aspect-[${STATIC_MAP_BOX.width}/${STATIC_MAP_BOX.height}]`);
     expect(classes).toEqual(expect.arrayContaining(["w-full", "object-cover"]));
-    // Nothing else sizes the picture's box (a height, a cap, a width), so its proportions are the aspect class's alone.
-    expect(classes.filter((c) => /^(h-|min-h-|max-h-|max-w-|min-w-|size-)/.test(c) || /^w-(?!full$)/.test(c))).toEqual([]);
+    // The picture's own classes say nothing at one width only (no breakpoint, no state), and what sizes it is the one aspect class and
+    // `w-full`: not a second aspect (`sm:aspect-[2/1]` would make `cover` crop the corners, with the wordmark and the attribution, from
+    // 640 px up), not a height, a cap or another width.
+    expect(classes.filter((c) => c.includes(":"))).toEqual([]);
+    expect(classes.map(bare).filter((c) => SIZING.test(c)).sort()).toEqual([`aspect-[${STATIC_MAP_BOX.width}/${STATIC_MAP_BOX.height}]`, "w-full"]);
   });
+
+  // The FRAME is the picture's box: `overflow-hidden` cuts the picture to it, so a height on the frame cuts the picture's foot, where
+  // Mapbox's wordmark and attribution are, at every width the frame is taller than that height. Read off the rendered frame itself, for the
+  // link and for the button (no maps link), with a caller's margin as the callers give it.
+  for (const [what, mapsUrl] of [["the link", "https://maps.example/x"], ["the button (no maps link)", ""]] as const) {
+    it(`${what}: the frame's own classes size nothing (no height, cap, width but its own full width, aspect) and have no breakpoint or state`, () => {
+      const out = renderToStaticMarkup(createElement(SavedLocationMap, { lat: 24.8075, lng: 46.6355, mapsUrl, className: "mt-3" }));
+      const found = /data-saved-location="true"[^>]*? class="([^"]*)"/.exec(out);
+      expect(found, "the rendered frame").not.toBeNull();
+      const frame = found![1].split(/\s+/).filter(Boolean);
+      expect(frame).toEqual(expect.arrayContaining(["relative", "overflow-hidden", "mt-3"]));
+      expect(frame.map(bare).filter((c) => SIZING.test(c) && c !== "w-full"), "a class that sizes the frame").toEqual([]);
+      // `lift` and the others are the frame's look; a breakpoint or state on any class of it other than the card's own hover is a size
+      // or a place said at one width only.
+      expect(frame.filter((c) => c.includes(":")), "a class of the frame with a breakpoint or a state").toEqual([]);
+    });
+  }
 
   it("the box's own size is inside the app's clamps (200 to 640 wide, 100 to 640 high), so the request is the box, not a clamped version of it", () => {
     expect(staticMapSize(STATIC_MAP_BOX)).toEqual({ width: STATIC_MAP_BOX.width, height: STATIC_MAP_BOX.height });
