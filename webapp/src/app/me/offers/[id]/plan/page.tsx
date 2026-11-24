@@ -44,7 +44,12 @@ type Found = null | "none" | { phone: string; plan: ProjectPlan | null };
  * photographs as checked `stage_evidence` uploads (`uploads`), attached by E5 before the move; never Firebase's inline
  * picker (`evidence` false), which sends addresses E5 does not take.
  *
- * NOT HERE YET, its own batch: the completion card's rating.
+ * THE COMPLETION CARD'S RATING is the board's (PlanCompletionCard, the chat's one rating box). Here it opens with the box's generic head, «قيّم العميل»
+ * and no project chip, because the board is handed no `customerName` and no `projectLabel`: none of this page's three reads carries them. readMe is
+ * the contractor's own account, myQuote their own quote, and planFor's view names the contractor and the stages, never the customer or the project's
+ * text. The customer's page names its project from the one project it reads (`projectLabelOf`); naming both here is one more read in this
+ * transaction, D2's requestById (`posterFirstName` and `details`: any visitor reads them for a project that is not pending or rejected), and waits
+ * for the lead (round 18, batch P, item 5).
  */
 async function contractorPlan(id: string): Promise<Found> {
   const found = await asVisitor(async (tx) => {
