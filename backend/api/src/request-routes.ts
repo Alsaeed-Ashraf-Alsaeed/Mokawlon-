@@ -800,6 +800,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     if (out.outcome === 'stages_undated' || out.outcome === 'stage_outside_period' || out.outcome === 'stage_same_end' || out.outcome === 'period_required') {
       return fail(reply, 422, out.outcome, { field: 'stageDates' });                 // the milestone dates are this door's own list, not `proposedStages`
     }
+    // An end before the start, or already over, is the END to change here (D13's `startsOn` is for its own form).
+    if (out.outcome === 'period_backwards' || out.outcome === 'end_in_past') return fail(reply, 422, out.outcome, { field: 'endsOn' });
     if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome, out.outcome === 'stages_changed' ? 'stageDates' : undefined);
     return reply.code(200).send({ id: out.id, schedule: out.schedule });
   });

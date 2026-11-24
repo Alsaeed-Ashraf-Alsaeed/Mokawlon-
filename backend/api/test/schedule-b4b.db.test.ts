@@ -11,6 +11,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
 import { scheduleOf } from '../../core/src/quote-rounds.ts';
+import { scheduleRound, type ScheduleDraft } from '../../core/src/application-write.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -183,7 +184,8 @@ describe('«موعد جديد» — POST /requests/:id/applications/:appId/sched
       const cases: [string, Who, object, object][] = [
         ['a start with no end', customer, { ...base, endsOn: undefined }, CODE(422, 'period_incomplete', 'startsOn')],
         ['no message', customer, { ...base, note: undefined }, CODE(422, 'schedule_note_required', 'note')],
-        ['the end before the start', customer, { ...base, startsOn: await day(42), endsOn: await day(12) }, CODE(422, 'period_backwards', 'startsOn')],
+        ['the end before the start: the END is what to change', customer, { ...base, startsOn: await day(42), endsOn: await day(12) }, CODE(422, 'period_backwards', 'endsOn')],
+        ['an end that is already over', customer, { ...base, startsOn: await day(-3), endsOn: await day(-1) }, CODE(422, 'end_in_past', 'endsOn')],
         ['a start in the past', customer, { ...base, startsOn: await day(-1) }, CODE(422, 'start_in_past', 'startsOn')],
         ['a start more than a year ahead', customer, { ...base, startsOn: await day(400), endsOn: await day(430) }, CODE(422, 'start_too_far', 'startsOn')],
         ['the offer\'s own schedule', customer, { ...base, startsOn: await day(10), endsOn: await day(40) }, CONFLICT('schedule_unchanged')],
@@ -323,6 +325,40 @@ describe('«موعد جديد» — POST /requests/:id/applications/:appId/sched
       await switchTo(null);
       assert.equal((await move(app, contractor, req, q, { kind: 'refused' })).statusCode, 200, 'switch off: nobody is asked');
     } finally { await switchTo(prior); await owner!.query('UPDATE accounts SET nafath_verified_at = NULL WHERE id = ANY($1::uuid[])', [[customer.id, contractor.id]]); await app.close(); }
+  });
+
+  test('API-SCHED-INPROCESS (review NIT-9, NIT-10): the website\'s server code calls core with no schema in front: a day that does not exist and a list the table cannot hold are a SHAPE, never a throw', async (t) => {
+    if (needDb(t)) return;
+    const inProcess = async (who: Who, req: string, q: string, draft: ScheduleDraft) => {
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [who.id]);
+        return await scheduleRound(c, req, q, draft);
+      } finally { await c.query('ROLLBACK').catch(() => {}); c.release(); }
+    };
+    const { req, q } = await offer();
+    const e = await day(42);
+    assert.deepEqual(await inProcess(customer, req, q, { kind: 'proposed', startsOn: '2026-02-30', endsOn: e, note: 'x' }), { outcome: 'shape' }, 'a start that is no day');
+    assert.deepEqual(await inProcess(customer, req, q, { kind: 'proposed', startsOn: await day(12), endsOn: '2026-13-01', note: 'x' }), { outcome: 'shape' }, 'an end that is no day');
+    assert.deepEqual(await inProcess(contractor, req, q, { kind: 'proposed', startsOn: await day(12), endsOn: e, note: 'x',
+      stageDates: [{ stageKey: 's1', endsOn: '2027-02-30' }, { stageKey: 's2', endsOn: await day(32) }, { stageKey: 's3', endsOn: e }] }), { outcome: 'shape' }, 'a milestone\'s day that is no day');
+    assert.equal((await inProcess(customer, req, q, { kind: 'proposed', startsOn: await day(12), endsOn: e, note: 'x' })).outcome, 'set', 'the control: the same call with real days');
+    // Twelve milestones with sixty-character keys: emoji keys fit the table\'s bound, control characters (six bytes each in the stored list) do not, and say so by name.
+    const twelve = async (filler: string) => {
+      const o = await offer(contractor, false);
+      const keys = Array.from({ length: 12 }, (_, i) => `${String(i + 1).padStart(2, '0')}${filler.repeat(58)}`);
+      await etl(`INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount, duration_days, note, ends_on)
+                 SELECT $1, w.n::smallint, w.k, 'مرحلة ' || w.n, 12500, 1, '', ($2::date + w.n::int)
+                   FROM jsonb_array_elements_text($3::jsonb) WITH ORDINALITY AS w(k, n)`, [o.q, await day(10), JSON.stringify(keys)]);
+      const stageDates = await Promise.all(keys.map(async (k, i) => ({ stageKey: k, endsOn: await day(13 + i) })));
+      return { ...o, stageDates };
+    };
+    const emoji = await twelve('😀');
+    assert.equal((await inProcess(contractor, emoji.req, emoji.q, { kind: 'proposed', startsOn: await day(12), endsOn: e, note: 'x', stageDates: emoji.stageDates })).outcome, 'set', 'twelve 60-emoji keys');
+    const control = await twelve('\u0001');
+    assert.deepEqual(await inProcess(contractor, control.req, control.q, { kind: 'proposed', startsOn: await day(12), endsOn: e, note: 'x', stageDates: control.stageDates }),
+      { outcome: 'shape' }, 'a list past the bound answers by name');
   });
 
   test('API-OLDCALL: an offer with a schedule talk is still sent, re-filed and countered by today\'s calls, and a body with no schedule field reads the same', async (t) => {

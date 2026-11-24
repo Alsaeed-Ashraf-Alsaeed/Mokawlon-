@@ -61,7 +61,7 @@ const List<String> _wireCodes = <String>[
   // 0513 (offrw B4a): «حدد السعر»'s and «تحديث التفاصيل»'s own 422s and 429 (their 409 reasons are CONFLICT reasons, below).
   'set_price_required', 'message_short', 'message_long', 'stage_unnamed', 'details_limit',
   // 0514 (offrw B4b): «موعد جديد»'s own 422s and 429 (its 409 reasons are CONFLICT reasons, below).
-  'period_too_short', 'schedule_note_required', 'schedule_limit',
+  'period_too_short', 'end_in_past', 'schedule_note_required', 'schedule_limit',
   // 0501 (the offer sheet, owner 20-21 Nov): D13's terms by name. Its 409 `round_open` is a CONFLICT reason (below).
   'line_unnamed', 'line_amount', 'too_many_lines', 'lines_required', 'lines_mismatch', 'total_required',
   'period_incomplete', 'period_backwards', 'period_too_long', 'start_in_past', 'start_too_far', 'warranty_too_long',
@@ -338,6 +338,7 @@ void main() {
     }
     final Map<String, String> codes = <String, String>{
       'period_too_short': 'المدة أقصر من عدد مراحل العرض',
+      'end_in_past': 'تاريخ الانتهاء مضى، اختر تاريخًا جديدًا',
       'schedule_note_required': 'اكتب رسالة مع الموعد الجديد',
       'schedule_limit': 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل',
     };
@@ -348,6 +349,8 @@ void main() {
     expect(apiMessage(const ApiException(429, 'schedule_limit')), codes['schedule_limit']);
     expect(apiMessage(const ApiException(422, 'schedule_note_required', extra: <String, dynamic>{'field': 'note'})), codes['schedule_note_required']);
     expect(apiMessage(const ApiException(422, 'period_too_short', extra: <String, dynamic>{'field': 'endsOn'})), codes['period_too_short']);
+    expect(apiMessage(const ApiException(422, 'end_in_past', extra: <String, dynamic>{'field': 'endsOn'})), codes['end_in_past']);
+    expect(kApiMessages['end_in_past'], isNot(kApiMessages['start_in_past']), reason: 'the end\'s own sentence, not the start\'s');
     // Two refusals, two sentences: a schedule's message is not the price talk's («مع السعر»), and its meter is not the details' or the withdrawal's.
     expect(kApiMessages['schedule_note_required'], isNot(kApiMessages['note_required']));
     expect(kApiMessages['schedule_limit'], isNot(kApiMessages['details_limit']));

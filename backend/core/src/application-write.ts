@@ -914,7 +914,7 @@ export type ScheduleRefusal =
   | 'unknown' | 'not_open' | 'blocked' | 'contractor_away'
   | 'schedule_ended' | 'schedule_needs_terms' | 'schedule_moved' | 'schedule_agreed' | 'schedule_not_your_turn' | 'schedule_rounds_full'
   | 'schedule_nothing_waiting' | 'schedule_unchanged' | 'schedule_note_required' | 'note_too_long' | 'schedule_limit'
-  | 'period_incomplete' | 'period_backwards' | 'period_too_long' | 'period_too_short' | 'start_in_past' | 'start_too_far'
+  | 'period_incomplete' | 'period_backwards' | 'period_too_long' | 'period_too_short' | 'start_in_past' | 'start_too_far' | 'end_in_past'
   | 'stages_undated' | 'stages_changed' | 'stage_outside_period' | 'stage_same_end' | 'period_required'
   /** The call's own shape is not one a door can read (a list of dates that is not one). The route's schema says it first; the website's server code has no route in front. */
   | 'shape';
@@ -927,11 +927,14 @@ const SCHEDULE_NAMES: Readonly<Record<string, ScheduleRefusal>> = {
   schedule_not_your_turn: 'schedule_not_your_turn', schedule_rounds_full: 'schedule_rounds_full', schedule_nothing_waiting: 'schedule_nothing_waiting',
   schedule_unchanged: 'schedule_unchanged', schedule_note_required: 'schedule_note_required', schedule_note_long: 'note_too_long', schedule_limit: 'schedule_limit',
   period_incomplete: 'period_incomplete', applications_period_order: 'period_backwards', applications_period_length: 'period_too_long',
-  period_too_short: 'period_too_short', start_in_past: 'start_in_past', start_too_far: 'start_too_far',
+  period_too_short: 'period_too_short', start_in_past: 'start_in_past', start_too_far: 'start_too_far', end_in_past: 'end_in_past',
   stages_undated: 'stages_undated', stages_changed: 'stages_changed', stage_outside_period: 'stage_outside_period', stage_same_end: 'stage_same_end',
   period_required: 'period_required',
   // Unreachable through the door as written (the shape is checked above them and the key set is the offer's own), and answered by name if a row loaded outside it ever reaches one.
   schedule_shape: 'shape', schedule_required: 'shape',
+  // The stored list of milestone dates is bounded (twelve entries, 4,000 bytes): a client's keys can be sixty characters of anything, and a list past the bound is a call
+  // the door cannot store, answered by name like any other shape, never a 500 (the review of 0514, NIT-10).
+  schedule_rounds_stage_dates_size: 'shape', schedule_rounds_stage_dates: 'shape',
   schedule_rounds_last_is_an_answer: 'schedule_rounds_full', schedule_rounds_ordinal_check: 'schedule_rounds_full',
 };
 export async function scheduleRound(tx: Queryer, requestId: string, applicationId: string, draft: ScheduleDraft): Promise<ScheduleOutcome> {
@@ -949,6 +952,10 @@ export async function scheduleRound(tx: Queryer, requestId: string, applicationI
     return { outcome: 'set', id: applicationId, ordinal: Number(r.ordinal), schedule: (await scheduleOf(tx, [applicationId])).get(applicationId) ?? [] };
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT quote_schedule');
+    // A day that does not exist (`2026-02-30`) is 22008 (22007 for a text that is no date at all) out of the casts: the route's schema refuses it first over HTTP, and the
+    // website's server code has no schema in front, so it is a shape here too (the review of 0514, NIT-9).
+    const code = String((err as { code?: string } | null)?.code ?? '');
+    if (code === '22007' || code === '22008') return { outcome: 'shape' };
     const outcome = SCHEDULE_NAMES[String((err as { constraint?: string } | null)?.constraint ?? '')];
     if (!outcome) throw err;
     return { outcome };

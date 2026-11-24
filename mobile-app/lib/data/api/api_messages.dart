@@ -113,6 +113,8 @@ const Map<String, String> kApiMessages = <String, String>{
   // «موعد جديد»'s own 422s and 429 (its 409 reasons are CONFLICT reasons, in the other table). A customer's period with fewer days than the offer has
   // milestones, a proposal with no message (`note_required` says «مع السعر»), and four proposals an hour per side (the meter of the withdrawal, for this door).
   'period_too_short': 'المدة أقصر من عدد مراحل العرض',
+  // A proposal whose END is before today (a start that has lapsed lets an end-only proposal through the start's own rule): the end's own sentence, as `start_in_past` is the start's.
+  'end_in_past': 'تاريخ الانتهاء مضى، اختر تاريخًا جديدًا',
   'schedule_note_required': 'اكتب رسالة مع الموعد الجديد',
   'schedule_limit': 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.

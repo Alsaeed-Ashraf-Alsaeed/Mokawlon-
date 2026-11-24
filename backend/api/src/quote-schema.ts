@@ -238,7 +238,9 @@ export const SCHEDULE_BODY = {
       type: 'array', maxItems: 12,
       items: { type: 'object', additionalProperties: false, required: ['stageKey', 'endsOn'],
         properties: { stageKey: { type: 'string', minLength: 1, maxLength: 60 }, endsOn: { type: 'string', format: 'date' } } } },
-    // 280 code points at the door; the schema's `maxLength` counts UTF-16 units only for a bound it could never exceed (a code point is one or two): 560 is the unit bound.
+    // 280 code points at the door, counted TRIMMED, after the schema (measured: ajv counts CODE POINTS, so 281 to 560 reach the door and answer 422 `note_too_long`, and 561 is a 400).
+    // The schema's 560 is a bound on what is read at all and counts the text untrimmed, as D13's message does (a note of 279 letters and 300 spaces is a 400 here): the review of
+    // 0514, NIT-8; B2+B5 owns that line, as it owns `message_long`.
     note: { type: 'string', maxLength: 560 },
     seenRounds: { type: 'integer', minimum: 0, maximum: 10 },
   },

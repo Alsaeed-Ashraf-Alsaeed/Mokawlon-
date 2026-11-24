@@ -138,6 +138,7 @@ const MOVED = named('23514', 'schedule_moved'), AGREED = named('23514', 'schedul
 const FULL = named('23514', 'schedule_rounds_full'), NOTHING = named('23514', 'schedule_nothing_waiting'), NOTE_REQ = named('22023', 'schedule_note_required');
 const NOTE_LONG = named('22023', 'schedule_note_long'), UNCHANGED = named('23514', 'schedule_unchanged'), LIMIT = named('54000', 'schedule_limit');
 const INCOMPLETE = named('22023', 'period_incomplete'), PAST = named('23514', 'start_in_past'), FAR = named('23514', 'start_too_far');
+const END_PAST = named('23514', 'end_in_past'), SIZE = named('23514', 'schedule_rounds_stage_dates_size');
 const UNDATED = named('23514', 'stages_undated'), KEYS = named('23514', 'stages_changed'), OUTSIDE = named('23514', 'stage_outside_period');
 const SAME_END = named('23514', 'stage_same_end'), SHORT = named('23514', 'period_too_short'), BACKWARDS = named('23514', 'applications_period_order');
 const TOO_LONG = named('23514', 'applications_period_length'), SHAPE = named('22023', 'schedule_shape'), NAFATH = named('42501', 'nafath_required');
@@ -165,6 +166,9 @@ describe('0514 SR the schedule rows', () => {
     await by('a customer\'s proposal carries no milestone dates', { ordinal: 4, kind: 'proposed', by: 'customer', s: d, e, note: 'x', stages: [{ stageKey: 'a', endsOn: d }] }, 'schedule_rounds_stage_dates');
     await by('a refusal carries none', { ordinal: 4, kind: 'refused', stages: [{ stageKey: 'a', endsOn: d }] }, 'schedule_rounds_stage_dates');
     await by('the tenth row is an answer', { ordinal: 10, kind: 'proposed', s: d, e, note: 'x' }, 'schedule_rounds_last_is_an_answer');
+    const wide = Array.from({ length: 12 }, (_, i) => ({ stageKey: `${i}${'k'.repeat(400)}`, endsOn: d }));
+    assert.deepEqual(await ins({ ordinal: 4, kind: 'proposed', s: d, e, note: 'x', stages: wide }), SIZE, 'twelve entries of 400-character keys are past the 4,000 bytes the list may take');
+    assert.equal(await ins({ ordinal: 4, kind: 'proposed', s: d, e, note: 'x', stages: wide.map((x) => ({ ...x, stageKey: x.stageKey.slice(0, 60) })) }), null, 'and keys of the length the milestones allow are within them');
     assert.deepEqual(await refusal(() => db.query(
       `INSERT INTO schedule_rounds (application_id, ordinal, kind, by_role, note, at) VALUES ($1, 11, 'refused', 'customer', '', now())`, [t.q])),
       named('23514', 'schedule_rounds_ordinal_check'), 'no eleventh row');
@@ -286,12 +290,15 @@ describe('0514 SC the door', () => {
   test('SC-AS-CUSTOMER (H3): the customer\'s accept moves the milestones\' dates through the exemption and through nothing else', async () => {
     const t = await talk({ stages: true });
     await propose(t.contractor, t, await day(12), await day(42), { stages: await stageDates(22, 32, 42) });
-    // TWO LAYERS keep a customer out of a milestone: row security and grants (the app role's own write never reaches the table) and trigger_proposed_stages_offer (what a
-    // DEFINER run by the customer reaches). The first is asserted as the app role; the second as the table's owner carrying the customer's identity, which is exactly what a
-    // definer that wrote the table for him would be: the app role's refusal is not evidence about the trigger.
-    const asApp42501 = (sql) => refusal(() => asApp(t.customer, sql, [t.q]));
-    for (const sql of ['UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1', "UPDATE proposed_stages SET title = 'x' WHERE application_id = $1", 'DELETE FROM proposed_stages WHERE application_id = $1']) {
-      assert.equal((await asApp42501(sql))?.code, '42501', `the app role: ${sql}`);
+    // WHICH LAYER STOPS HIM (measured, the review of 0514, LOW-5): row security does NOT keep a customer out of his contractor's milestones (`proposed_stages_party` is
+    // FOR ALL and admits both parties), and the column grants stop only `ends_on`. For every other column, and for a DELETE, the app role's own write REACHES
+    // trg_proposed_stages_offer, which is then the ONLY guard. So the app role is asserted by the message of the layer that stopped it, and the trigger is also asserted
+    // as the table's owner carrying the identity (what a definer run by the customer is), where the exemption is also tested.
+    const stoppedBy = async (sql) => { try { await asApp(t.customer, sql, [t.q]); return null; } catch (e) { return `${e.code}: ${e.message}`; } };
+    assert.match(await stoppedBy('UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1'), /^42501: permission denied/, 'ends_on: the column grant');
+    for (const sql of ["UPDATE proposed_stages SET title = 'x' WHERE application_id = $1", 'UPDATE proposed_stages SET duration_days = duration_days + 1 WHERE application_id = $1',
+                       'DELETE FROM proposed_stages WHERE application_id = $1']) {
+      assert.match(await stoppedBy(sql), /^42501: a quote's milestones are the contractor's offer/, `the TRIGGER is the only guard: ${sql}`);
     }
     const asOwnerAsCustomer = async (steps) => {
       await db.query('BEGIN');
@@ -361,6 +368,12 @@ describe('0514 SC the door', () => {
     o = await offerOf(u.q);
     assert.deepEqual([o.s, o.e], [today, await day(30)]);
     assert.deepEqual((await stagesOf(u.q)).map((x) => [x.ends, x.d]), [[await day(10), 11], [await day(20), 10], [await day(30), 10]]);
+    // YESTERDAY (review LOW-3): a proposal that started yesterday is shifted by one day, not refused: the boundary is `< today`.
+    const yd = await talk();
+    await putRow(yd.q, { by: 'customer', s: await day(-1), e: await day(29) });
+    assert.equal(await sched(yd.contractor, yd, 'accepted'), 2);
+    const ydr = (await rowsOf(yd.q))[1];
+    assert.deepEqual([ydr.shift_days, ydr.s, ydr.e, (await offerOf(yd.q)).s], [1, today, await day(30), today], 'shifted by one day');
     // An accepted start that is today, or later, is not moved.
     const v = await talk({ stages: true });
     await putRow(v.q, { by: 'contractor', s: today, e: await day(30), stages: await stageDates(10, 20, 30) });
@@ -502,9 +515,10 @@ describe('0514 SC the door', () => {
   test('SC-PRICELESS (LOW-1): an offer with no price, or no dates, has no schedule talk, for either side and every kind', async () => {
     for (const o of [{ price: 0 }, { dates: false }]) {
       const t = await talk(o);
-      for (const [who, kind] of [[t.customer, 'proposed'], [t.contractor, 'proposed'], [t.customer, 'accepted'], [t.contractor, 'refused']]) {
+      for (const [who, kind] of [[t.customer, 'proposed'], [t.contractor, 'proposed'], [t.customer, 'accepted']]) {
         assert.deepEqual(await schedRefused(who, t, kind, { start: await day(12), end: await day(42), note: 'x' }), NEEDS, JSON.stringify(o));
       }
+      assert.deepEqual(await schedRefused(t.contractor, t, 'refused'), NOTHING, 'a refusal is not asked for terms: with no proposal waiting it is the answer\'s own refusal');
     }
   });
 
@@ -512,13 +526,74 @@ describe('0514 SC the door', () => {
     const t = await talk({ dates: false });
     await inEtl("UPDATE applications SET duration_days = 30, cost_labour = 60000, cost_materials = 40000, message = $2 WHERE id = $1", [t.q, 'ب'.repeat(900)]);
     assert.deepEqual((await offerOf(t.q)).s, null);
-    for (const [who, kind] of [[t.customer, 'proposed'], [t.contractor, 'proposed'], [t.customer, 'refused']]) {
+    for (const [who, kind] of [[t.customer, 'proposed'], [t.contractor, 'proposed'], [t.customer, 'accepted']]) {
       assert.deepEqual(await schedRefused(who, t, kind, { start: await day(12), end: await day(42), note: 'x' }), NEEDS, `${kind}: a length with no dates is no period`);
     }
     assert.equal((await rowsOf(t.q)).length, 0, 'the loader writes no schedule row and the door wrote none');
     // «حدد السعر» gives it dates (B4a's door), and the talk exists from then on.
     await asApp(t.contractor, 'SELECT quote_price_set($1, NULL, NULL, NULL, $2::date, $3::date, NULL)', [t.req, await day(10), await day(40)]);
     assert.equal(await propose(t.customer, t, await day(12), await day(42)), 1);
+  });
+
+  test('SC-REFUSE-WITHOUT-TERMS (review LOW-1): an offer that lost its price or its dates while a proposal waited can still be REFUSED; an accept and a proposal still need terms', async () => {
+    const t = await talk({ stages: true });
+    await propose(t.contractor, t, await day(12), await day(42), { stages: await stageDates(22, 32, 42) });
+    await inEtl('UPDATE applications SET price = 0, filed_price = 0 WHERE id = $1', [t.q]);                // the deployed D13 re-file can put a price back to zero
+    assert.deepEqual(await schedRefused(t.customer, t, 'accepted'), NEEDS);
+    assert.deepEqual(await schedRefused(t.customer, t, 'proposed', { start: await day(14), end: await day(44), note: 'x' }), NEEDS);
+    assert.equal(await sched(t.customer, t, 'refused', { note: 'لا' }), 2, 'the customer can say no');
+    const u = await talk();
+    await propose(u.customer, u, await day(12), await day(42));
+    await inEtl('UPDATE applications SET starts_on = NULL, ends_on = NULL WHERE id = $1', [u.q]);
+    assert.deepEqual(await schedRefused(u.contractor, u, 'accepted'), NEEDS);
+    assert.equal(await sched(u.contractor, u, 'refused'), 2, 'and the contractor, when the dates are gone');
+  });
+
+  test('SC-END-PAST (review LOW-2): a proposal whose END is before today in Riyadh is refused, by either side; today is allowed; Riyadh\'s day, not the session\'s', async () => {
+    const lapsed = async () => {                                  // an offer whose own start has lapsed (a late visit): an end-only proposal passes the start rules
+      const t = await talk();
+      await inEtl('UPDATE applications SET starts_on = $2::date, ends_on = $3::date WHERE id = $1', [t.q, await day(-20), await day(30)]);
+      return t;
+    };
+    const t = await lapsed();
+    const s = await day(-20);
+    for (const who of [t.customer, t.contractor]) {
+      assert.deepEqual(await schedRefused(who, t, 'proposed', { start: s, end: await day(-5), note: 'x' }), END_PAST, 'an agreed schedule that is already over');
+      assert.deepEqual(await schedRefused(who, t, 'proposed', { start: s, end: await day(-1), note: 'x' }), END_PAST, 'yesterday');
+    }
+    assert.equal((await rowsOf(t.q)).length, 0, 'nothing written');
+    assert.equal(await propose(t.customer, t, s, await day(0)), 1, 'today is not the past');
+    // Riyadh's day: in a zone whose date is behind (or ahead of) Riyadh's, yesterday is still refused and today still passes.
+    const riyadh = await day(0);
+    let differing = 0;
+    for (const tz of ['Pacific/Kiritimati', 'Pacific/Pago_Pago']) {
+      const there = (await db.query('SELECT (now() AT TIME ZONE $1)::date::text AS d', [tz])).rows[0].d;
+      if (there === riyadh) continue;
+      differing++;
+      const u = await lapsed();
+      const yesterday = await day(-1);
+      const refused = await refusal(() => asApp(u.customer, SCHED, schedArgs(u.q, 'proposed', { start: s, end: yesterday, note: 'x' }), tz));
+      assert.deepEqual(refused, END_PAST, `yesterday in Riyadh, in ${tz} (its date is ${there})`);
+      assert.equal(await sched(u.customer, u, 'proposed', { start: s, end: riyadh, note: 'x', tz }), 1, `today in Riyadh, in ${tz}`);
+    }
+    assert.ok(differing >= 1, 'a zone with another date than Riyadh\'s was found, so the boundary was exercised');
+  });
+
+  test('SC-STAGEKEYS (review NIT-10): twelve milestones with sixty-character emoji keys are stored; keys no client generates (control characters, 6 bytes each in the list) are refused by name', async () => {
+    const mkTwelve = async (filler) => {
+      const t = await talk();
+      const keys = Array.from({ length: 12 }, (_, i) => `${String(i + 1).padStart(2, '0')}${filler.repeat(58)}`);
+      await inEtl(`INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount, duration_days, note, ends_on)
+                   SELECT $1, w.n::smallint, w.k, 'مرحلة ' || w.n, 12500, 1, '', ($2::date + w.n::int)
+                     FROM jsonb_array_elements_text($3::jsonb) WITH ORDINALITY AS w(k, n)`, [t.q, await day(10), JSON.stringify(keys)]);
+      return { t, stages: keys.map((k, i) => ({ stageKey: k, endsOn: null, n: i })) };
+    };
+    const { t, stages } = await mkTwelve('😀');
+    const dated = await Promise.all(stages.map(async (x) => ({ stageKey: x.stageKey, endsOn: await day(13 + x.n) })));
+    assert.equal(await propose(t.contractor, t, await day(12), await day(42), { stages: dated }), 1, 'the list is 3,265 bytes and is stored');
+    const c = await mkTwelve('\u0001');
+    const datedC = await Promise.all(c.stages.map(async (x) => ({ stageKey: x.stageKey, endsOn: await day(13 + x.n) })));
+    assert.deepEqual(await schedRefused(c.t.contractor, c.t, 'proposed', { start: await day(12), end: await day(42), stages: datedC, note: 'x' }), SIZE, 'refused by the table\'s own named bound');
   });
 
   test('SC-STATE: the offer\'s and the project\'s state, each by name; nothing written, nobody told', async () => {
@@ -736,6 +811,23 @@ describe('0514 SC-LOCK the project, then the quote', () => {
       else assert.ok(end.ok === true || typeof end.constraint === 'string', `the proposal after ${k.name}: ${JSON.stringify(end)}`);
     });
   }
+  test('SC-LOCK (departure 9, review LOW-4): a stranger and a rival are refused at once while the project is held, and hold or wait for NOTHING', async () => {
+    const t = await fixture();
+    const stranger = await mk('زائر', false);
+    const holder = new pg.Client({ connectionString: OWNER_URL }); await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      await holder.query('SELECT 1 FROM requests WHERE id = $1 FOR UPDATE', [t.req]);
+      for (const [name, who] of [['a stranger', stranger], ['a rival contractor', t.rival]]) {
+        const d = await opened(who);
+        try {
+          const end = await settle(d.c.query(SCHED, schedArgs(t.q, 'refused')), 4000);
+          assert.deepEqual(end, { code: '23503', constraint: 'quote_is_yours' }, `${name} was not refused at once (a pending answer means it queued for the project's lock)`);
+          assert.equal((await db.query('SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted', [d.pid])).rowCount, 0, `${name} waited for a lock`);
+        } finally { await closeAll(d); }
+      }
+    } finally { await holder.query('ROLLBACK').catch(() => {}); await holder.end().catch(() => {}); }
+  });
   test('SC-LOCK: two proposals at once, one per side: the second is answered by the turn or lands as the counter; two answers at once land once', async () => {
     const t = await fixture();
     const a = await opened(t.customer), b = await opened(t.contractor);
@@ -830,19 +922,27 @@ describe('0514 FN first names', () => {
     const nf = async (x) => (await db.query('SELECT notice_first_name($1) AS n', [x])).rows[0].n;
     assert.equal(await nf('أم خالد'), 'أم خالد'); assert.equal(await nf('محمد القحطاني'), 'محمد', 'a full name given by mistake is cut');
     assert.equal(await nf(''), 'العميل'); assert.equal(await nf(null), 'العميل'); assert.equal(await nf('0501 سعد'), 'العميل'); assert.equal(await nf('  '), 'العميل');
-    // The stored value of a customer whose name begins «أم» is the whole first name, and the migration's own UPDATE derives a stale one again.
+    // The stored value of a customer whose name begins «أم» is the whole first name, and the migration's own statement derives a stale one again: for a project that is
+    // not deleted, in the loader's mode, so `updated_at` (which orders the moderators' history tabs and the sitemap) does not move (review NIT-7).
     const c = await mk('أم سعد المطيري', false);
-    const req = (await db.query("INSERT INTO requests (customer_id, slug, details) VALUES ($1, $2, 'مشروع للتجربة والفحص') RETURNING id", [c, `${TAG}${++n}`])).rows[0].id;
-    const stored = async () => (await db.query('SELECT poster_first_name AS p FROM requests WHERE id = $1', [req])).rows[0].p;
-    assert.equal(await stored(), 'أم سعد');
+    const mkReq = async () => (await db.query("INSERT INTO requests (customer_id, slug, details) VALUES ($1, $2, 'مشروع للتجربة والفحص') RETURNING id", [c, `${TAG}${++n}`])).rows[0].id;
+    const live = await mkReq(), gone = await mkReq();
+    await db.query('UPDATE requests SET deleted_at = now() WHERE id = $1', [gone]);
+    const read = async (id) => (await db.query("SELECT poster_first_name AS p, updated_at::text AS u FROM requests WHERE id = $1", [id])).rows[0];
+    assert.equal((await read(live)).p, 'أم سعد');
     await db.query('ALTER TABLE requests DISABLE TRIGGER requests_set_poster_first_name');
-    try { await db.query("UPDATE requests SET poster_first_name = 'أم' WHERE id = $1", [req]); }        // what 0318's rule stored before «أم» joined the starters
+    try { await db.query("UPDATE requests SET poster_first_name = 'أم' WHERE id = ANY($1::uuid[])", [[live, gone]]); }        // what 0318's rule stored before «أم» joined the starters
     finally { await db.query('ALTER TABLE requests ENABLE TRIGGER requests_set_poster_first_name'); }
-    assert.equal(await stored(), 'أم');
+    await inEtl("UPDATE requests SET updated_at = '2026-10-25 09:00:00+00' WHERE id = ANY($1::uuid[])", [[live, gone]]);
+    assert.deepEqual([(await read(live)).p, (await read(gone)).p], ['أم', 'أم']);
     const sql = readFileSync(new URL('../migrations/0514_an_offers_schedule_is_proposed_and_answered_by_both_sides.sql', import.meta.url), 'utf8');
-    const stmt = sql.match(/\nUPDATE requests r\n[\s\S]*?;\n/)[0];
-    await db.query(stmt);
-    assert.equal(await stored(), 'أم سعد', 'the migration\'s statement derived it again');
+    const stmt = sql.match(/\nSELECT set_config\('app\.role', 'etl', true\);\nUPDATE requests r\n[\s\S]*?;\nSELECT set_config\('app\.role', '', true\);\n/)[0];
+    await db.query('BEGIN'); try { await db.query(stmt); await db.query('COMMIT'); } catch (e) { await db.query('ROLLBACK'); throw e; }
+    assert.equal((await read(live)).p, 'أم سعد', 'the migration\'s statement derived it again');
+    assert.equal((await read(gone)).p, 'أم', 'a deleted project keeps what it had');
+    assert.equal((await read(live)).u, '2026-10-25 09:00:00+00', 'a name fix is not an edit: updated_at did not move');
+    assert.equal((await read(gone)).u, '2026-10-25 09:00:00+00');
+    assert.equal((await db.query("SELECT current_setting('app.role', true) AS r")).rows[0].r, '', 'the loader\'s mode was given back');
   });
 });
 
@@ -851,7 +951,10 @@ describe('0514 G the door, its grants and its helpers', () => {
     const acl = async (name) => (await db.query('SELECT proacl::text AS a FROM pg_proc WHERE proname = $1', [name])).rows[0].a;
     assert.match(await acl('application_schedule'), /mokawlon_app=X/);
     assert.ok(!/mokawlon_worker|mokawlon_ro/.test(await acl('application_schedule')));
-    for (const r of ['mokawlon_app', 'mokawlon_worker', 'mokawlon_ro']) assert.match(await acl('notice_first_name'), new RegExp(`${r}=X`));
+    // notice_first_name is granted to NOBODY (review NIT-6): its one caller is a definer, which runs it as its owner; mokawlon_ro could not run it anyway.
+    assert.ok(!/mokawlon_app|mokawlon_worker|mokawlon_ro/.test(await acl('notice_first_name')), `grants of notice_first_name: ${await acl('notice_first_name')}`);
+    assert.ok(!/(^\{|,)=X/.test(await acl('notice_first_name')), 'not PUBLIC');
+    assert.equal((await refusal(() => asApp(mkNone, "SELECT notice_first_name('أم خالد')")))?.code, '42501', 'the app role cannot call it');
     for (const r of ['mokawlon_app', 'mokawlon_worker']) assert.match(await acl('first_name_of'), new RegExp(`${r}=X`));
     assert.ok(!/(^|,)=X/.test((await acl('first_name_of')).replace('{', '')), 'not PUBLIC');
   });

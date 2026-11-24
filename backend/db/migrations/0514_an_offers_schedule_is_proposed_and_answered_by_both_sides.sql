@@ -26,12 +26,13 @@
 --    layer; core asks it first too). The refusals, in this order, each by name, NOTHING WRITTEN AND NOBODY TOLD: the offer closed (`schedule_ended`: refused,
 --    withdrawn, lost to another's hire and hired are one answer, the sentence speaks to either side), the project takes no offers (`project_open`), a block between
 --    the pair (`schedule_blocked`), a suspended contractor (`contractor_away`: the CUSTOMER's proposal and acceptance, as the round door says it; a refusal passes),
---    an offer with no price or no dates (`schedule_needs_terms`: the talk exists only on an offer that has both; «حدد السعر» sets them first), the page read another
+--    an offer with no price or no dates (`schedule_needs_terms`: the talk exists only on an offer that has both; «حدد السعر» sets them first; NOT asked of a refusal, which moves nothing: an offer that lost its price while a proposal waited, as the deployed D13 re-file can make it, must still be answerable by «رفض»), the page read another
 --    talk (`schedule_moved`), the schedule agreed (`schedule_agreed`), the turn (`schedule_not_your_turn`: a side whose own proposal is the latest waits), the
 --    cap (`schedule_rounds_full`), the answer's target (`schedule_nothing_waiting`: only the OTHER side's waiting proposal is answered), the note (at most 280 code
 --    points), the dates, the meter, the row, the notice.
 --      PROPOSED: a start and an end (`period_incomplete`), a note (`schedule_note_required`), the dates the table's own CHECKs say (`applications_period_order`,
---      `applications_period_length`), different from the offer's now (`schedule_unchanged`). A CONTRACTOR's proposal also dates every milestone the offer has
+--      `applications_period_length`), an END that is not before today in Riyadh (`end_in_past`: an end-only proposal on an offer whose own start has lapsed passes the start
+--      rule, and without this one both sides could agree a schedule that is already over, final as an agreement is), different from the offer's now (`schedule_unchanged`). A CONTRACTOR's proposal also dates every milestone the offer has
 --      (`stages_undated`; a different key set is `stages_changed`) and is checked by the SAME rules as the offer itself: the door APPLIES it, calls
 --      quote_terms_check (dates only), and UNWINDS (a sentinel the same block catches, so the rows return and any other refusal leaves under its own name): one
 --      rule set, which cannot drift from a copy. A CUSTOMER's proposal carries no milestone dates (it moves the period; the contractor fits his milestones when he
@@ -68,8 +69,10 @@
 -- 5. notice_first_name(text) and «أم» in first_name_of (moved here from the plan's B7 and B3, because the first notice to carry a first name is built here). The
 --    helper answers the first word of what it is given (first_name_of, so a full name given to it by mistake is still cut) or «العميل» when there is none (a name
 --    that begins with a digit, a symbol, a phone number: the allowlist of 0318 says nothing for those). first_name_of takes «أم» (and «ام») among the two-word
---    starters, as «عبد» and «أبو» are, so «أم خالد» is «أم خالد» and not «أم». Every stored `requests.poster_first_name` is derived again from its customer's
---    account (the trigger of 0318 derives it on any UPDATE OF the column; the statement here only picks the rows whose answer changes).
+--    starters, as «عبد» and «أبو» are, so «أم خالد» is «أم خالد» and not «أم». Every stored `requests.poster_first_name` of a project that is not deleted is derived
+--    again from its customer's account (the trigger of 0318 derives it on any UPDATE OF the column; the statement here only picks the rows whose answer changes). It runs in the
+--    loader's mode (as 0216 did), so `requests_touch` leaves `updated_at` alone: a name fix is not an edit of the project and must not reorder the moderators' history tabs or the
+--    sitemap's lastmod. A deleted project keeps what it had; the next write of its customer's name derives it.
 --
 -- COST: a call reads the quote, its project, its milestones (at most twelve) and its schedule rows (at most ten) by their keys, writes one row, and takes one meter row
 -- for a proposal. A reader asks the rows of a whole page in ONE query by the table's key. Nothing here scans a table.
@@ -123,12 +126,16 @@ REVOKE ALL ON FUNCTION first_name_of(text) FROM PUBLIC, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION first_name_of(text) TO mokawlon_app, mokawlon_worker;
 
 -- Every stored first name, derived again from its customer's account: only the rows whose answer changes (a name that begins «أم»). The trigger
--- requests_set_poster_first_name derives the value on an UPDATE OF the column itself, so what the statement names is only the row to visit.
+-- requests_set_poster_first_name derives the value on an UPDATE OF the column itself (it has no ETL bypass), so what the statement names is only the row to visit.
+-- Loader's mode, so the touch trigger does not stamp `updated_at`; no notice is written in that mode either (and this statement wakes none).
+SELECT set_config('app.role', 'etl', true);
 UPDATE requests r
    SET poster_first_name = first_name_of(a.name)
   FROM accounts a
  WHERE a.id = r.customer_id
+   AND r.deleted_at IS NULL
    AND r.poster_first_name IS DISTINCT FROM first_name_of(a.name);
+SELECT set_config('app.role', '', true);
 
 CREATE FUNCTION notice_first_name(p_name text) RETURNS text
 LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public AS $$
@@ -136,8 +143,8 @@ LANGUAGE sql IMMUTABLE PARALLEL SAFE SET search_path = public AS $$
 $$;
 COMMENT ON FUNCTION notice_first_name(text) IS
   '0514 (the owner, Q12): how a notice names the CUSTOMER to a contractor: the first word of the name it is given (first_name_of, so a full name given by mistake is cut), or «العميل» when there is none to publish (empty, a name that begins with a digit or a symbol). Fed `requests.poster_first_name` by the doors that write such a notice.';
-REVOKE ALL ON FUNCTION notice_first_name(text) FROM PUBLIC;
-GRANT EXECUTE ON FUNCTION notice_first_name(text) TO mokawlon_app, mokawlon_worker, mokawlon_ro;
+-- Granted to NOBODY: its one caller is application_schedule, a definer, which runs it as its owner (a grant to mokawlon_ro could not work either: the role cannot run app_trim).
+REVOKE ALL ON FUNCTION notice_first_name(text) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 -- (1) The talk.
 CREATE TABLE schedule_rounds (
@@ -153,7 +160,7 @@ CREATE TABLE schedule_rounds (
   was_ends_on   date,
   shift_days smallint CHECK (shift_days BETWEEN 0 AND 3650),
   -- [{stageKey, endsOn}], twelve at most: a contractor's proposal; the dates an acceptance adopted. NULL: no milestones, a customer's proposal, a refusal.
-  stage_dates jsonb CHECK (octet_length(stage_dates::text) <= 2000),
+  stage_dates jsonb,
   note      text NOT NULL DEFAULT '' CHECK (char_length(note) <= 280),
   at        timestamptz NOT NULL,
   -- The TOP-LEVEL transaction that wrote the row (the milestone exemption's key). Never published.
@@ -168,6 +175,8 @@ CREATE TABLE schedule_rounds (
     AND (was_starts_on IS NULL) = (was_ends_on IS NULL)
     AND (kind = 'accepted') = (shift_days IS NOT NULL)),
   CONSTRAINT schedule_rounds_note CHECK (kind <> 'proposed' OR char_length(app_trim(note)) >= 1),
+  -- Twelve entries, a key of up to sixty characters and a day each: 4,000 bytes holds any key a client generates (twelve 60-emoji keys are 3,265); core answers a longer one by name.
+  CONSTRAINT schedule_rounds_stage_dates_size CHECK (stage_dates IS NULL OR octet_length(stage_dates::text) <= 4000),
   CONSTRAINT schedule_rounds_stage_dates CHECK (
         stage_dates IS NULL
      OR (jsonb_typeof(stage_dates) = 'array' AND jsonb_array_length(stage_dates) BETWEEN 1 AND 12 AND kind <> 'refused'
@@ -299,7 +308,8 @@ BEGIN
     RAISE EXCEPTION 'the contractor is not available now' USING ERRCODE = '23514', CONSTRAINT = 'contractor_away';
   END IF;
   -- The talk exists on an offer that has a price AND a period (LOW-1; Q11.8): «حدد السعر» sets what is missing first.
-  IF a.price <= 0 OR a.starts_on IS NULL OR a.ends_on IS NULL THEN
+  -- A REFUSAL passes: it moves nothing, and the offer may have lost its price (or its dates) while a proposal waited; the customer must be able to say no.
+  IF p_kind <> 'refused' AND (a.price <= 0 OR a.starts_on IS NULL OR a.ends_on IS NULL) THEN
     RAISE EXCEPTION 'the offer has no price or no dates, so it has no schedule to talk over' USING ERRCODE = '23514', CONSTRAINT = 'schedule_needs_terms';
   END IF;
   SELECT count(*) INTO n_rows FROM schedule_rounds WHERE application_id = a.id;
@@ -374,6 +384,10 @@ BEGIN
     END IF;
     IF p_ends_on - p_starts_on >= 3650 THEN
       RAISE EXCEPTION 'the period is ten years or more' USING ERRCODE = '23514', CONSTRAINT = 'applications_period_length';
+    END IF;
+    -- An END before today in Riyadh is a schedule that is already over (an end-only proposal on a lapsed start passes the start rules below).
+    IF p_ends_on < today THEN
+      RAISE EXCEPTION 'the end date % has passed', p_ends_on USING ERRCODE = '23514', CONSTRAINT = 'end_in_past';
     END IF;
     moved := p_starts_on IS DISTINCT FROM a.starts_on;
     -- Something must change: the period, or (a contractor's) a milestone's date.
@@ -474,7 +488,7 @@ BEGIN
   RETURN nth;
 END $$;
 COMMENT ON FUNCTION application_schedule(uuid, text, date, date, jsonb, text, integer) IS
-  '0514 («موعد جديد», the owner, 23 Nov 2026): one move in the schedule talk of an offer, by either of its two parties: `proposed` (a start and an end, a required note, a contractor''s also every milestone''s end date), `accepted` (applies the proposal to the offer''s dates and the milestones'' end dates in one statement; a proposal whose start has passed is moved forward by the delay, the length kept; only the date rules are asked, never the sums), `refused`. Locks the project, then the quote; Nafath first; refuses by name and writes and tells nothing: schedule_ended, project_open, schedule_blocked, contractor_away, schedule_needs_terms, schedule_moved, schedule_agreed, schedule_not_your_turn, schedule_rounds_full, schedule_nothing_waiting, schedule_note_long, then for a proposal period_incomplete, schedule_note_required, the period''s CHECK names, schedule_unchanged, stages_undated, stages_changed, start_in_past, start_too_far, period_too_short (a customer''s) and the terms'' own names (a contractor''s), schedule_limit (proposals only, four an hour and twelve a day per side and quote). Tells the other side; the customer is named to a contractor by his first name. Answers the row''s ordinal.';
+  '0514 («موعد جديد», the owner, 23 Nov 2026): one move in the schedule talk of an offer, by either of its two parties: `proposed` (a start and an end, a required note, a contractor''s also every milestone''s end date), `accepted` (applies the proposal to the offer''s dates and the milestones'' end dates in one statement; a proposal whose start has passed is moved forward by the delay, the length kept; only the date rules are asked, never the sums), `refused`. Locks the project, then the quote; Nafath first; refuses by name and writes and tells nothing: schedule_ended, project_open, schedule_blocked, contractor_away, schedule_needs_terms (not asked of a refusal), schedule_moved, schedule_agreed, schedule_not_your_turn, schedule_rounds_full, schedule_nothing_waiting, schedule_note_long, then for a proposal period_incomplete, schedule_note_required, the period''s CHECK names, end_in_past, schedule_unchanged, stages_undated, stages_changed, start_in_past, start_too_far, period_too_short (a customer''s) and the terms'' own names (a contractor''s), schedule_limit (proposals only, four an hour and twelve a day per side and quote). Tells the other side; the customer is named to a contractor by his first name. Answers the row''s ordinal.';
 REVOKE ALL ON FUNCTION application_schedule(uuid, text, date, date, jsonb, text, integer) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION application_schedule(uuid, text, date, date, jsonb, text, integer) TO mokawlon_app;
 
