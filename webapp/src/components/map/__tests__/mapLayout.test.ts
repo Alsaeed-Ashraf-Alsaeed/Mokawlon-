@@ -241,6 +241,8 @@ describe("where Mapbox's furniture sits", () => {
         // Reads Mapbox's own stylesheet for the corners' z-index, and the board's sheet and lift, to hold that nothing of ours covers
         // the wordmark and the «i» (the app's fixE3): it sets no rule and renders none.
         "lib/__tests__/mapOrnaments.test.ts",
+        // The tests' reading of Mapbox's own stylesheet: the wordmark's and the «i»'s sizes and margins, from which the boxes are computed.
+        "lib/__tests__/mapboxCss.ts",
       ]);
       // mapLayout.ts names them in its comments only.
       const layoutLines = src("mapLayout.ts").split("\n").filter((line) => NAMES.test(line));

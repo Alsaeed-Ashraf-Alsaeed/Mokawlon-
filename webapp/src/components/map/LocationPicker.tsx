@@ -627,11 +627,12 @@ export function LocationPicker({
 
           {/* The foot hint, over the map, on the inline map and the full-screen one alike (pin_map.dart's, drawn `if (!widget.readOnly)`
               in the one `map` both come from): where to press, with the form's subject, or that another press moves the pin. It
-              rides above Mapbox's furniture and the size pair at the foot, which are required on screen and pressed, and a press goes
-              through it (the app's `IgnorePointer`). */}
+              stands 4.5rem (72px) up: above Mapbox's wordmark and «i», which stack up the bottom right to 63px and are required on screen
+              and pressed, and above the size pair at the foot (at 3.75rem it met the «i» by 24x3px); a press goes through it (the app's
+              `IgnorePointer`). */}
           <p
             data-pin-hint
-            className="pointer-events-none absolute inset-x-2 bottom-[3.75rem] rounded-xl bg-surface/90 px-2.5 py-1.5 text-center text-[11.5px] leading-snug text-ink"
+            className="pointer-events-none absolute inset-x-2 bottom-[4.5rem] rounded-xl bg-surface/90 px-2.5 py-1.5 text-center text-[11.5px] leading-snug text-ink"
           >
             {pinHint(subject, hasPin)}
           </p>

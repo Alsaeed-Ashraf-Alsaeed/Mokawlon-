@@ -22,25 +22,13 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { describe, expect, it } from "vitest";
+import { MAPBOX_CSS, declarationsOf } from "./mapboxCss";
 import { compiled } from "./tailwindCompile";
 
 const WEB = join(__dirname, "..", "..", "..");
 const SRC = join(WEB, "src");
 const read = (path: string) => readFileSync(path, "utf8");
-const MAPBOX_CSS = read(join(WEB, "node_modules/mapbox-gl/dist/mapbox-gl.css"));
 
-/** The declarations of every rule in a stylesheet whose selector list names exactly `selector`, as property to value. */
-function declarationsOf(css: string, selector: string): Map<string, string> {
-  const out = new Map<string, string>();
-  for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!selectors.split(",").some((s) => s.trim().replaceAll("\\", "") === selector)) continue;
-    for (const declaration of body.split(";")) {
-      const at = declaration.indexOf(":");
-      if (at > 0) out.set(declaration.slice(0, at).trim(), declaration.slice(at + 1).trim());
-    }
-  }
-  return out;
-}
 /** The text of the `@layer name { … }` block, braces matched. */
 function layerBlock(css: string, name: string): string {
   const start = css.indexOf(`@layer ${name} {`);

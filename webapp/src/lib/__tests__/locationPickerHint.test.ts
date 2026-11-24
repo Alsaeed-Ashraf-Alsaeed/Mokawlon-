@@ -24,11 +24,14 @@ vi.mock("react", async (importOriginal) => {
 
 import { LocationPicker } from "@/components/map/LocationPicker";
 import { pinHint } from "@/lib/mapbox/placeGeo";
+import { PICKER_CORNERS } from "@/components/map/mapLayout";
+import { ornaments, overlap, type Box } from "./mapboxCss";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const SRC = join(__dirname, "..", "..");
 const PICKER = readFileSync(join(SRC, "components/map/LocationPicker.tsx"), "utf8");
 const PIN_MAP = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/properties/pin_map.dart"), "utf8");
+const MAP_ORNAMENTS = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/properties/map_ornaments.dart"), "utf8");
 const DART_PICKER = readFileSync(join(ROOT, "mobile-app/lib/ui/widgets/properties/location_picker.dart"), "utf8");
 
 const PIN = { lat: 24.7136, lng: 46.6753 };
@@ -72,20 +75,41 @@ describe("the foot hint is drawn over the INLINE map, with the app's sentences",
     expect(html).not.toMatch(/<p class="mt-2[^>]*>[^<]*لنقل الدبوس/);
   });
 
-  // LM5 (the Opus review of batch M, round 2; fixE3 on the app, 23 Nov 2026: the app's own hint sat over Mapbox's wordmark and
-  // «i», and the owner's pathwalk found it). Mapbox's terms want both on screen and pressed. The site's pill leaves them
-  // visible by where it stands in the paint order: Mapbox's corner containers are `position:absolute; z-index:2` (read from the
-  // installed mapbox-gl.css by mapOrnaments.test.ts) and the pill has NO z-index, so wherever the two meet the controls paint
-  // OVER it. The owner kept it that way (no lift, as the app has). Held here by the two things that decide it: a z- class would
-  // lift the pill over the controls; a lower offset would put it over the grow/shrink pair and the corner it was raised above.
-  it("LM5: the pill stands 3.75rem up and has no z- class, so Mapbox's wordmark and «i» paint over it, never under it", () => {
+  // LM5 (the Opus review of batch M, round 2; fixE3 on the app, 23 Nov 2026: the app's own hint sat over Mapbox's wordmark and «i», and the owner's
+  // pathwalk found it) and F4 (the lead's look in a real browser, round 18). Mapbox's terms want both on screen and pressed, and the app's rule is that
+  // nothing of ours lies over them: it lifts the ornaments above an overlay along the foot, with `breathing` of air between. Here Mapbox's wordmark and «i»
+  // stack up the picker's bottom right to a height read from its stylesheet (63px: each control's foot margin and height, the wordmark's pulled 4px by
+  // its own margin), and the pill, which spans the frame, used to stand at 3.75rem (60px): it met the «i» by 24x3px in every state, painted under it
+  // (the pill has no z-index, so the controls win) but still laid over it. It stands above the stack by the app's breathing room, and has no z- class
+  // (a z- class would lift it over the controls).
+  it("LM5 and F4: the pill stands clear above Mapbox's wordmark and «i» by the app's breathing room, and has no z- class", () => {
+    const stack = ornaments().bottomRightHeight;
+    // The measure of the real browser: «i» top 63px above the foot (round 18, batch L, F4).
+    expect(stack).toBe(63);
+    expect(PICKER_CORNERS.logo).toBe("bottom-right");
+    expect(PICKER_CORNERS.credit).toBe("bottom-right");
+    const breathing = Number(/static const double breathing = (\d+);/.exec(MAP_ORNAMENTS)?.[1]);
+    expect(breathing, "the app's breathing room, in map_ornaments.dart").toBe(6);
     for (const full of [false, true]) {
       const [pill] = pills(draw({ ...PIN }, full));
       const classes = /class="([^"]*)"/.exec(pill.attrs)![1].split(/\s+/);
-      expect(classes, `full screen: ${full}`).toContain("bottom-[3.75rem]");
+      const offsets = classes.filter((c) => /^bottom-/.test(c));
+      expect(offsets, `full screen: ${full}`).toEqual(["bottom-[4.5rem]"]);
+      const up = Number(/^bottom-\[([\d.]+)rem\]$/.exec(offsets[0])![1]) * 16;
+      expect(up, `full screen: ${full}: its foot is above the «i»'s top`).toBeGreaterThanOrEqual(stack + breathing);
       expect(classes.filter((c) => /(^|:)-?z-/.test(c)), `full screen: ${full}`).toEqual([]);
     }
-    expect(PICKER).toContain('className="pointer-events-none absolute inset-x-2 bottom-[3.75rem] ');
+    expect(PICKER).toContain('className="pointer-events-none absolute inset-x-2 bottom-[4.5rem] ');
+  });
+
+  it("MEASURE: at 3.75rem the pill met the «i» by 24x3px (the lead's measure), at the old offset and the new one it is computed, not assumed", () => {
+    const { bottomRightHeight, infoSize } = ornaments();
+    const frame = { w: 316, h: 352 };
+    // The «i» is the topmost control of the stack, at the frame's right edge (the picker's corners are bottom-right) and 10px in from it.
+    const info: Box = { x: frame.w - 10 - infoSize.w, y: frame.h - bottomRightHeight, ...infoSize };
+    const pillAt = (rem: number): Box => ({ x: 8, y: frame.h - rem * 16 - 30, w: frame.w - 16, h: 30 });
+    expect(overlap(pillAt(3.75), info)).toEqual({ w: 24, h: 3 });
+    expect(overlap(pillAt(4.5), info)).toEqual({ w: 0, h: 0 });
   });
 
   it("the words are the same function's, held to the Dart by placeGeo.test.ts", () => {
