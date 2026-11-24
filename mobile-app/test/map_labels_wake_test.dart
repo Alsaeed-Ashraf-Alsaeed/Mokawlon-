@@ -8,11 +8,15 @@
 // report idle, so the rule is "one burst per settled camera": the map's own idles buy nothing. A platform view cannot be driven in a
 // widget test, so what is held is the rule itself, on a fake map that answers every repaint with an idle:
 //
-//  * the three numbers that define a burst, pinned once;
-//  * the burst: its repaints, its spacing, where it ends, what it ignores, the safety net, what it swallows, what stops it;
-//  * the four scenarios the review of the first rule (a burst on every idle, 6 bursts a map) failed: it spent its budget in about 11 s
-//    at the Kingdom zoom and left the district fly-to and every later pan with nothing;
-//  * the mixin every map screen uses: no map, no camera, a camera that cannot be read, a screen that goes, a map that is replaced.
+//  * the numbers that define a burst and its guards (6 repaints, 250 ms apart, a chain of at most 40, a 1 s gap, zoom 10), pinned once;
+//  * the burst: its repaints, its spacing, where it ends, what it ignores, what it swallows, what stops it;
+//  * the scenarios the review of the first rule (a burst on every idle, 6 bursts a map) failed: it spent its budget in about 11 s at the
+//    Kingdom zoom and left the district fly-to and every later pan with nothing;
+//  * the guard against a runaway chain (a camera that moves by itself on every settle), and that a reader who keeps exploring is never
+//    starved by it;
+//  * the mixin every map screen uses: no map, no camera, a camera that cannot be read, a screen that goes, a map that is replaced, no
+//    burst below zoom 10, one camera however it is spelled. The mixin on the production path (a mounted State, an asynchronous camera
+//    read, a map whose repaints raise the idles) is in map_labels_mixin_test.dart.
 import 'dart:async';
 
 import 'package:flutter/widgets.dart';
@@ -31,12 +35,19 @@ class _FakeMap {
   Object camera = 'A';
   int repaints = 0;
 
+  /// A camera that moves by itself between any two idles (terrain drift at its worst): every idle is at a new camera.
+  bool drift = false;
+  int _drifted = 0;
+
   Future<void> repaint() async {
     repaints++;
     Timer(latency, settle);
   }
 
-  void settle() => wake.idle(repaint, camera);
+  void settle() {
+    if (drift) camera = 'drift ${_drifted++}';
+    wake.idle(repaint, camera);
+  }
 }
 
 Future<void> _run(WidgetTester tester, int ms) async {
@@ -46,10 +57,12 @@ Future<void> _run(WidgetTester tester, int ms) async {
 }
 
 void main() {
-  test('a burst is 6 repaints, 250 ms apart, and a map gets at most 40 bursts', () {
+  test('a burst is 6 repaints, 250 ms apart; a chain is at most 40 bursts, each within 1 s of the last; nothing below zoom 10', () {
     expect(MapLabelsWake.repaintsPerBurst, 6);
     expect(MapLabelsWake.spacing, const Duration(milliseconds: 250));
     expect(MapLabelsWake.maxBursts, 40);
+    expect(MapLabelsWake.chainGap, const Duration(seconds: 1));
+    expect(MapLabelsWake.minZoom, 10);
   });
 
   group('the burst', () {
@@ -96,17 +109,6 @@ void main() {
       wake.idle(() async => repaints++, 'A');
       await tester.pump(MapLabelsWake.spacing * 8);
       expect(repaints, 18, reason: 'back at A after B is a camera that moved');
-      wake.dispose();
-    });
-
-    testWidgets('a map that never stops moving gets maxBursts bursts and no more (the safety net)', (WidgetTester tester) async {
-      int repaints = 0;
-      final MapLabelsWake wake = MapLabelsWake();
-      for (int i = 0; i < MapLabelsWake.maxBursts + 10; i++) {
-        wake.idle(() async => repaints++, 'camera $i');
-        await tester.pump(MapLabelsWake.spacing * (MapLabelsWake.repaintsPerBurst + 1));
-      }
-      expect(repaints, MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst);
       wake.dispose();
     });
 
@@ -194,6 +196,77 @@ void main() {
     });
   });
 
+  group('the guard against a runaway chain', () {
+    testWidgets('S7. a camera that moves by itself on every settle gets a chain of maxBursts bursts and then silence', (WidgetTester tester) async {
+      final MapLabelsWake wake = MapLabelsWake();
+      final _FakeMap map = _FakeMap(wake, const Duration(milliseconds: 400));
+      map.drift = true;
+      map.settle();
+      await _run(tester, 90000);
+      expect(map.repaints, MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst);
+      final int quietFrom = map.repaints;
+      await _run(tester, 60000);
+      expect(map.repaints, quietFrom, reason: 'nothing more asks for a repaint once the chain is spent');
+      wake.dispose();
+      await _run(tester, 1000);
+    });
+
+    testWidgets('after the chain a quiet gap starts the count again: the next camera the reader reaches gets its burst', (WidgetTester tester) async {
+      final MapLabelsWake wake = MapLabelsWake();
+      final _FakeMap map = _FakeMap(wake, const Duration(milliseconds: 400));
+      map.drift = true;
+      map.settle();
+      await _run(tester, 90000);
+      final int spent = map.repaints;
+      map.drift = false;
+      map.camera = 'the reader\'s own';
+      map.settle();
+      await _run(tester, 4000);
+      expect(map.repaints - spent, MapLabelsWake.repaintsPerBurst);
+      wake.dispose();
+      await _run(tester, 1000);
+    });
+
+    testWidgets('S8. a reader who keeps exploring (60 settles at 60 cameras, 4 s apart) gets all 60 bursts', (WidgetTester tester) async {
+      final MapLabelsWake wake = MapLabelsWake();
+      final _FakeMap map = _FakeMap(wake, const Duration(milliseconds: 400));
+      for (int i = 0; i < 60; i++) {
+        map.camera = 'explored $i';
+        map.settle();
+        await _run(tester, 4000);
+      }
+      expect(map.repaints, 60 * MapLabelsWake.repaintsPerBurst);
+      wake.dispose();
+      await _run(tester, 1000);
+    });
+
+    testWidgets('a burst that starts 900 ms after the last one ended is in the chain; one that starts 1.1 s after is not', (WidgetTester tester) async {
+      Future<int> repaintsFor(int gapMs) async {
+        int repaints = 0;
+        final MapLabelsWake wake = MapLabelsWake();
+        for (int i = 0; i < MapLabelsWake.maxBursts + 1; i++) {
+          wake.idle(() async => repaints++, 'camera $i');
+          await _run(tester, MapLabelsWake.spacing.inMilliseconds * MapLabelsWake.repaintsPerBurst + gapMs);
+        }
+        wake.dispose();
+        await _run(tester, 1000);
+        return repaints;
+      }
+
+      expect(await repaintsFor(900), MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst, reason: '900 ms is not a quiet gap: the 41st is refused');
+      expect(await repaintsFor(1100), (MapLabelsWake.maxBursts + 1) * MapLabelsWake.repaintsPerBurst, reason: '1.1 s is: the chain began again');
+    });
+
+    testWidgets('leaving the screen cancels the quiet gap too', (WidgetTester tester) async {
+      final MapLabelsWake wake = MapLabelsWake();
+      wake.idle(() async {}, 'A');
+      await _run(tester, 1500);
+      expect(wake.running, isFalse);
+      wake.dispose();
+      // The test binding refuses to finish with a timer pending: a quiet gap left running would fail here.
+    });
+  });
+
   group('the mixin every map screen uses', () {
     testWidgets('before the map exists an idle does nothing and throws nothing', (WidgetTester tester) async {
       final GlobalKey<_ScreenState> screen = GlobalKey<_ScreenState>();
@@ -266,6 +339,69 @@ void main() {
       h.map.bearing += 0.2;
       await settle();
       expect(h.map.repaints, 36, reason: 'two tenths of a degree of bearing is');
+    });
+
+    testWidgets('below zoom 10 an idle reads the camera and asks for no burst; at 10 it does', (WidgetTester tester) async {
+      final _Harness h = await _Harness.pump(tester);
+      Future<void> settle() async {
+        await h.state.labelsIdle();
+        await tester.pump(MapLabelsWake.spacing * (MapLabelsWake.repaintsPerBurst + 2));
+      }
+
+      h.map.zoom = 4.6;
+      await settle();
+      expect(h.map.repaints, 0, reason: 'the Kingdom at its opening zoom');
+      h.map.zoom = 9.99;
+      await settle();
+      expect(h.map.cameraReads, 2);
+      expect(h.map.repaints, 0, reason: 'just under the style\'s road-label minzoom');
+      h.map.zoom = 10;
+      await settle();
+      expect(h.map.repaints, MapLabelsWake.repaintsPerBurst, reason: 'at it');
+      h.map.zoom = 12;
+      await settle();
+      expect(h.map.repaints, 2 * MapLabelsWake.repaintsPerBurst, reason: 'and above it, a new camera gets its own burst');
+    });
+
+    testWidgets('a settle below zoom 10 does not spend the camera: the same place at zoom 10 still gets its burst', (WidgetTester tester) async {
+      final _Harness h = await _Harness.pump(tester);
+      h.map.zoom = 9.5;
+      await h.state.labelsIdle();
+      await tester.pump(MapLabelsWake.spacing * 8);
+      expect(h.map.repaints, 0);
+      h.map.zoom = 10.2;
+      await h.state.labelsIdle();
+      await tester.pump(MapLabelsWake.spacing * 8);
+      expect(h.map.repaints, MapLabelsWake.repaintsPerBurst);
+    });
+
+    testWidgets('one camera has one key: -0.0 is 0.0, and a bearing that rounds to 360.0 is north', (WidgetTester tester) async {
+      final _Harness h = await _Harness.pump(tester);
+      h.map.lat = 0.0;
+      h.map.lng = 0.0;
+      Future<void> settle() async {
+        await h.state.labelsIdle();
+        await tester.pump(MapLabelsWake.spacing * 8);
+      }
+
+      await settle();
+      expect(h.map.repaints, 6);
+      h.map.pitch = -0.0;
+      await settle();
+      expect(h.map.repaints, 6, reason: 'a pitch of -0.0 is a pitch of 0.0');
+      h.map.lat = -0.000004;
+      h.map.lng = -0.000004;
+      await settle();
+      expect(h.map.repaints, 6, reason: 'a hair south and west of 0,0 rounds to -0.00000, which is 0.00000');
+      h.map.bearing = 359.96;
+      await settle();
+      expect(h.map.repaints, 6, reason: '359.96 rounds to 360.0, which is north');
+      h.map.bearing = 359.9;
+      await settle();
+      expect(h.map.repaints, 12, reason: '359.9 is a tenth of a degree west of north: a move');
+      h.map.bearing = 0.04;
+      await settle();
+      expect(h.map.repaints, 18, reason: 'and back to north is a camera that moved');
     });
 
     testWidgets('a camera that cannot be read gets no burst and throws nothing', (WidgetTester tester) async {

@@ -9,8 +9,10 @@
 //
 //  * the files under lib that build a `MapWidget(` are exactly the ones listed here, so a third map fails this test until it is wired;
 //  * in each, the number of `MapWidget(` calls equals the number of `onMapIdleListener:` handlers that call `labelsIdle()`, and every
-//    call holds exactly one of them. A handler is read from its `onMapIdleListener:` to the next comma outside any bracket, so the
-//    order of a MapWidget's other arguments does not matter;
+//    call holds exactly one of them. A call is `MapWidget(`, `const MapWidget(`, `MapWidget.new(`, and any of them through the file's
+//    own prefix for the Mapbox import (`import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;` -> `mb.MapWidget(`).
+//    A handler is read from its `onMapIdleListener:` to the next comma outside any bracket, so the order of a MapWidget's other
+//    arguments does not matter, and it calls `labelsIdle()` only as a whole word (`_unlabelsIdle()` is another function);
 //  * the State mixes the helper in and says which map it is.
 //
 // The reading itself is held on small sources first (the shapes a careless edit takes), so that a real file going red means the file.
@@ -142,8 +144,28 @@ String _argument(String code, int from) {
   return code.substring(from);
 }
 
-final RegExp _builds = RegExp(r'(?<![\w.])MapWidget\(');
+/// The prefixes the file gives the Mapbox package (`import '...mapbox_maps_flutter.dart' as mb;`). Read from the source itself: the
+/// path is a string, and strings are blanked in code.
+List<String> _prefixes(String source) => <String>[
+      for (final RegExpMatch m in RegExp(
+        r'''^import\s+['"]package:mapbox_maps_flutter/mapbox_maps_flutter\.dart['"]\s+as\s+(\w+)''',
+        multiLine: true,
+      ).allMatches(source))
+        m.group(1)!,
+    ];
+
+/// A call that builds the widget, wherever on its line it stands: `MapWidget(`, `MapWidget.new(`, either one through a prefix of the
+/// Mapbox import, and either one after `const`. Not `x.MapWidget(` on something that is not that prefix, not `MyMapWidget(`.
+RegExp _builds(String source) {
+  final List<String> prefixes = _prefixes(source);
+  final String through = prefixes.isEmpty ? '' : '(?:(?:${prefixes.join('|')})\\.)?';
+  return RegExp('(?<![\\w\$.])${through}MapWidget(?:\\.new)?\\(');
+}
+
 const String _listener = 'onMapIdleListener:';
+
+/// `labelsIdle()` as a whole word: `_unlabelsIdle()` and `x.labelsIdle()` are other functions.
+final RegExp _callsLabelsIdle = RegExp(r'(?<![\w$.])labelsIdle\(\)');
 
 class _Reading {
   _Reading(this.calls, this.wiredListeners, this.callsHoldingOne);
@@ -162,13 +184,13 @@ class _Reading {
 
 _Reading _read(String source) {
   final String code = _code(source);
-  bool calls(String handler) => handler.contains('labelsIdle()');
+  bool calls(String handler) => _callsLabelsIdle.hasMatch(handler);
   int wiredAnywhere = 0;
   for (int at = code.indexOf(_listener); at >= 0; at = code.indexOf(_listener, at + 1)) {
     if (calls(_argument(code, at + _listener.length))) wiredAnywhere++;
   }
   int count = 0, holding = 0;
-  for (final RegExpMatch m in _builds.allMatches(code)) {
+  for (final RegExpMatch m in _builds(source).allMatches(code)) {
     count++;
     final String call = code.substring(m.end, _closing(code, m.end));
     int mine = 0;
@@ -182,7 +204,9 @@ _Reading _read(String source) {
 
 Iterable<String> _filesBuildingAMap() sync* {
   for (final FileSystemEntity e in Directory('lib').listSync(recursive: true)) {
-    if (e is File && e.path.endsWith('.dart') && _builds.hasMatch(_code(e.readAsStringSync()))) yield e.path;
+    if (e is! File || !e.path.endsWith('.dart')) continue;
+    final String source = e.readAsStringSync();
+    if (_builds(source).hasMatch(_code(source))) yield e.path;
   }
 }
 
@@ -205,7 +229,7 @@ void main() {
 
     test('an interpolation with its own quotes does not end the string early', () {
       final String code = _code("x = '\${a ? 'b' : \"c\"} // not a comment'; MapWidget(");
-      expect(_builds.hasMatch(code), isTrue);
+      expect(_builds('').hasMatch(code), isTrue);
     });
 
     test('a MapWidget whose handler calls labelsIdle() is wired, whatever else it holds and in whatever order', () {
@@ -234,6 +258,37 @@ void main() {
 
     test('a listener that is wired outside any MapWidget does not stand in for a MapWidget that is not', () {
       expect(_read('w() => MapWidget(viewport: v); x() => Other(onMapIdleListener: (MapIdleEventData _) => labelsIdle());').wired, isFalse);
+    });
+
+    test('a handler that names another function ending in labelsIdle, or calls it on something else, is not wired', () {
+      expect(_read('w() => MapWidget(onMapIdleListener: (MapIdleEventData _) => _unlabelsIdle());').wired, isFalse);
+      expect(_read('w() => MapWidget(onMapIdleListener: (MapIdleEventData _) => other.labelsIdle());').wired, isFalse);
+      expect(_read(r'w() => MapWidget(onMapIdleListener: (MapIdleEventData _) => $labelsIdle());').wired, isFalse);
+      expect(_read('w() => MapWidget(onMapIdleListener: (MapIdleEventData _) => labelsIdle());').wired, isTrue);
+    });
+
+    test("a MapWidget built through the Mapbox import's prefix, with const, or with .new, is a call", () {
+      const String import = "import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;\n";
+      expect(_read('${import}w() => mb.MapWidget(styleUri: u);').calls, 1);
+      expect(_read('${import}w() => const mb.MapWidget();').calls, 1);
+      expect(_read('${import}w() => mb.MapWidget.new(styleUri: u);').calls, 1);
+      expect(_read('w() => MapWidget.new(styleUri: u);').calls, 1);
+      expect(_read('w() => const MapWidget();').calls, 1);
+      expect(_read('${import}w() => MapWidget(styleUri: u);').calls, 1, reason: 'the bare name still builds it when it is also imported without the prefix');
+    });
+
+    test('a second map built through the prefix, with no listener, makes the file unwired', () {
+      const String import = "import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;\n";
+      const String first = 'MapWidget(onMapIdleListener: (MapIdleEventData _) => labelsIdle())';
+      expect(_read('${import}a() => $first; b() => mb.MapWidget(styleUri: u);').wired, isFalse);
+      expect(_read('${import}a() => $first; b() => const mb.MapWidget(styleUri: u);').wired, isFalse);
+      expect(_read('a() => $first; b() => MapWidget.new(styleUri: u);').wired, isFalse);
+      expect(_read('${import}a() => mb.MapWidget(onMapIdleListener: (MapIdleEventData _) => labelsIdle());').wired, isTrue);
+    });
+
+    test('another prefix is not the Mapbox one: x.MapWidget( on it is not a call, a commented-out import gives no prefix', () {
+      expect(_read("import 'package:other/other.dart' as mb;\nw() => mb.MapWidget();").calls, 0);
+      expect(_read("// import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' as mb;\nw() => mb.MapWidget();").calls, 0);
     });
 
     test('a class named MapWidget, or a call on something else, is not a call', () {
