@@ -442,6 +442,32 @@ void main() {
         expect((await SharedPreferences.getInstance()).getStringList('ideabooks'), isNotEmpty, reason: 'left where it is, unread');
       });
 
+      test('a write naming no account leaves the account\'s shelf where it is: nothing renamed, noted, removed, saved into or deleted', () async {
+        final Ideabook book = (await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner, photo: photo('a')))!;
+        await Ideabooks.instance.setNote(photo('a').id, book.id, 'ملاحظة', ownerPhone: _owner);
+        final String before = book.encode();
+
+        await Ideabooks.instance.renameBook(book.id, 'اسم آخر', ownerPhone: '');
+        await Ideabooks.instance.setNote(photo('a').id, book.id, 'ملاحظة أخرى', ownerPhone: '');
+        expect(await Ideabooks.instance.save(photo('b'), book.id, ownerPhone: ''), isFalse);
+        await Ideabooks.instance.remove(photo('a').id, book.id, ownerPhone: '');
+        await Ideabooks.instance.removeEverywhere(photo('a').id, ownerPhone: '');
+        expect(Ideabooks.instance.bookById(book.id), isNotNull);
+        expect(Ideabooks.instance.books.single.encode(), before);
+        expect(Ideabooks.instance.isSaved(photo('a').id), isTrue);
+
+        await Ideabooks.instance.deleteBook(book.id, ownerPhone: '');
+        expect(Ideabooks.instance.bookCount, 1, reason: 'a delete naming no account deletes nothing');
+      });
+
+      test('a shelf loaded for nobody writes nothing, whoever a late write names: its key would be the device\'s, which no account reads', () async {
+        Ideabooks.instance.clearInMemory();
+        await Ideabooks.instance.load();
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner);
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      });
+
       test('CONTROL: the same writes, signed in, change the shelf and write it', () async {
         final Ideabook? book = await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner, photo: photo('a'));
         expect(book, isNotNull);

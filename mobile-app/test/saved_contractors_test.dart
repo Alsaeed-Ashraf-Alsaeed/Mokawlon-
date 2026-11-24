@@ -141,6 +141,21 @@ void main() {
       expect(prefs.getKeys(), isEmpty, reason: 'a guest\'s list is not written, under the device\'s key or any other');
     });
 
+    test('an unsave naming no account leaves what the account saved where it is', () async {
+      await SavedContractors.instance.save(_a, ownerPhone: _me);
+      await SavedContractors.instance.unsave(_a, ownerPhone: '');
+      expect(SavedContractors.instance.contains(_a), isTrue, reason: 'a door with no account unsaves nothing');
+      expect(await SavedContractors.instance.toggle(_a, ownerPhone: ''), isFalse);
+      expect(SavedContractors.instance.contains(_a), isTrue);
+    });
+
+    test('a store loaded for nobody writes nothing, whoever a late save names: its key would be the device\'s, which no account reads', () async {
+      SavedContractors.instance.clearInMemory();
+      await SavedContractors.instance.load();
+      await SavedContractors.instance.save(_a, ownerPhone: _me);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+    });
+
     test('CONTROL: the same calls, signed in, save and write', () async {
       await SavedContractors.instance.save(_a, ownerPhone: _me);
       expect(SavedContractors.instance.contains(_a), isTrue);
