@@ -243,7 +243,8 @@ describe("end to end, the real stores against a server that refuses and then tak
   /** A signed-in browser, its storage, and a server whose L2/L3 answer `fail` (a 500) until it is told to take. */
   function world() {
     const calls: string[] = [];
-    const server = { ids: new Set<string>(), fail: true };
+    // `mode`: «up» answers; «offline» is no network at all (the fetch throws); «unauth» is a session that has ended (401 to everything).
+    const server = { ids: new Set<string>(), fail: true, mode: "up" as "up" | "offline" | "unauth" };
     const handlers: Record<string, Array<(e: unknown) => void>> = {};
     const target = {
       addEventListener: (t: string, h: (e: unknown) => void) => ((handlers[t] ??= []).push(h)),
@@ -256,8 +257,10 @@ describe("end to end, the real stores against a server that refuses and then tak
       const url = String(input).replace(/^\/api\/v1/, "");
       const method = init?.method ?? "GET";
       calls.push(`${method} ${url}`);
+      if (server.mode === "offline") throw new TypeError("Failed to fetch");
       const json = (status: number, body?: unknown) =>
         new Response(status === 204 ? null : JSON.stringify(body ?? {}), { status, headers: { "Content-Type": "application/json" } });
+      if (server.mode === "unauth") return json(401, { error: { code: "unauthenticated" } });
       if (url === "/me") return json(200, { id: ME });
       if (url === "/me/saved/contractor") return json(200, { ids: [...server.ids] });
       const id = decodeURIComponent(url.split("/").pop() ?? "");
@@ -324,6 +327,91 @@ describe("end to end, the real stores against a server that refuses and then tak
     expect(w.calls.slice(1)).toEqual([`PUT /me/saved/contractor/${C}`]);
     expect(w.store.data.size).toBe(0);
     off();
+  });
+
+  /** The page as the heart draws it: the contractors' list store and the page's one account read (`viewerAccount`, the singleton the heart's
+   *  `sendContractor` reads), both subscribed, read once. */
+  async function page() {
+    const m = await import("@/components/contractors/savedContractors");
+    const ids = m.signedInContractors();
+    const stops = [ids.subscribe(() => {}), m.viewerAccount.subscribe(() => {})];
+    await settle();
+    expect(m.viewerAccount.snapshot(), "the page already knows whose it is").toBe(ME);
+    return { m, ids, leave: () => stops.forEach((s) => s()) };
+  }
+
+  it("K-OFF (the review's S1): no network at all: the press is kept under the account the PAGE already holds, the word says what is stored, and the next read sends it", async () => {
+    const w = world();
+    const { m, ids, leave } = await page();
+    w.server.mode = "offline";
+    w.calls.length = 0;
+    const said: boolean[] = [];
+    const out = await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: (o) => said.push(o) });
+    expect([out, said, ids.snapshot()?.has(A)]).toEqual(["refused", [true], true]);
+    expect(readMarks(w.store, KEY, ME), "kept: the id was on the page, no second GET /me was needed").toEqual({ [A]: true });
+    expect(w.calls, "the PUT alone: the account is not asked after a failure").toEqual([`PUT /me/saved/contractor/${A}`]);
+    // The network is back; the tab is shown again: what was kept goes first, and the heart is still there.
+    w.server.mode = "up";
+    w.server.fail = false;
+    w.calls.length = 0;
+    w.tab();
+    await settle();
+    expect(w.calls.filter((c) => c !== "GET /me")).toEqual([`PUT /me/saved/contractor/${A}`, "GET /me/saved/contractor"]);
+    expect([w.server.ids.has(A), ids.snapshot()?.has(A)]).toEqual([true, true]);
+    expect(readMarks(w.store, KEY, ME)).toEqual({});
+    leave();
+  });
+
+  it("K-401 (the review's S1): a session that has ended: the press is kept under the page's account and sent at the next sign-in, as the app's mark is", async () => {
+    const w = world();
+    const { m, ids, leave } = await page();
+    w.server.mode = "unauth";
+    w.calls.length = 0;
+    const said: boolean[] = [];
+    const out = await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: (o) => said.push(o) });
+    expect([out, said]).toEqual(["refused", [true]]);
+    expect(readMarks(w.store, KEY, ME)).toEqual({ [A]: true });
+    // The client's own session renewal may follow the 401; the ACCOUNT is not asked.
+    expect(w.calls[0]).toBe(`PUT /me/saved/contractor/${A}`);
+    expect(w.calls.filter((c) => c === "GET /me"), "no GET /me after a 401").toEqual([]);
+    leave();
+    // Signed in again as the same account: the first read of a page sends it.
+    w.server.mode = "up";
+    w.server.fail = false;
+    const again = await page();
+    expect(w.server.ids.has(A)).toBe(true);
+    expect(again.ids.snapshot()?.has(A)).toBe(true);
+    expect(readMarks(w.store, KEY, ME)).toEqual({});
+    again.leave();
+  });
+
+  it("the page's account is asked only when the page has none: an unknown viewer still falls back to one GET /me", async () => {
+    const w = world();
+    const m = await import("@/components/contractors/savedContractors");
+    expect(m.viewerAccount.snapshot(), "no heart of this page has read the account").toBeNull();
+    expect(await m.sendContractor(A, true)).toBe("refused");
+    expect(w.calls.filter((c) => c === "GET /me")).toHaveLength(1);
+    expect(readMarks(w.store, KEY, ME)).toEqual({ [A]: true });
+  });
+
+  it("S2 (the review's V8): a kept save, then an unsave the server TAKES: the older mark goes, so the next read does not save it again", async () => {
+    const w = world();
+    const { m, ids, leave } = await page();
+    // The save is refused and kept.
+    await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
+    expect(readMarks(w.store, KEY, ME)).toEqual({ [A]: true });
+    // The server recovers; the visitor takes the heart off and the server takes the unsave.
+    w.server.fail = false;
+    const out = await m.pressHeart(A, false, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
+    expect(out).toBe("taken");
+    expect(w.store.data.has(pendingKey(KEY, ME)), "the old mark of the same thing is out of date and goes").toBe(false);
+    // The page is shown again: nothing is sent, the server does not hold A, the heart is off.
+    w.calls.length = 0;
+    w.tab();
+    await settle();
+    expect(w.calls.filter((c) => c.startsWith("PUT ") || c.startsWith("DELETE "))).toEqual([]);
+    expect([w.server.ids.has(A), ids.snapshot()?.has(A)]).toEqual([false, false]);
+    leave();
   });
 
   it("a press that fails while no account can be learned is the page's alone: nothing is written", async () => {

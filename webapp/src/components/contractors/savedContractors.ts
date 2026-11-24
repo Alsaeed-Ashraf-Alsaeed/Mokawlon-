@@ -31,7 +31,7 @@ import {
   toggledGuest,
   writeGuestSaved,
 } from "@/lib/guestSaved";
-import { applyMarks, clearMark, keepMark, resendMarks, type Marks } from "@/lib/savedPending";
+import { applyMarks, clearMark, keepMark, knownFirst, resendMarks, type Marks } from "@/lib/savedPending";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 
@@ -337,8 +337,11 @@ export async function sendContractor(
   pending: { keep: typeof keepMark; clear: typeof clearMark } = { keep: keepMark, clear: clearMark },
 ): Promise<Sent> {
   const out = await sendRaw(id, on, send);
-  if (out === "refused") await pending.keep(GUEST_CONTRACTORS_KEY, id, on);
-  else await pending.clear(GUEST_CONTRACTORS_KEY, id);
+  // Under the account the PAGE already holds (`viewerAccount`, read once at mount), so a press that failed for want of a network, or on an
+  // ended session, is kept all the same: `GET /me` fails the same way, and asking it now would keep nothing (the review's S1).
+  const scoped = knownFirst(() => viewerAccount.snapshot());
+  if (out === "refused") await pending.keep(GUEST_CONTRACTORS_KEY, id, on, scoped);
+  else await pending.clear(GUEST_CONTRACTORS_KEY, id, scoped);
   return out;
 }
 

@@ -45,6 +45,20 @@ const live: PendingDeps = {
   account: () => askMyAccountId(),
 };
 
+/**
+ * The account as the PAGE already holds it, asked of the world only when the page holds none (the round 17 review's S1). A press that
+ * fails for want of a network, or on an ended session, cannot learn the account afterwards (`GET /me` fails the same way), but the page that
+ * drew the heart read it once, at mount, and the app keeps its mark under the phone it already knows whatever the failure.
+ */
+export function knownFirst(known: () => string | null, deps: PendingDeps = live): PendingDeps {
+  return {
+    get store() {
+      return deps.store;
+    },
+    account: async () => known() ?? deps.account(),
+  };
+}
+
 /** This account's marks for a list; an unreadable or foreign value is none. */
 export function readMarks(store: Storage | null, listKey: string, account: string): Marks {
   try {
