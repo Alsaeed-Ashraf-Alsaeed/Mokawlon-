@@ -12,6 +12,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -485,6 +486,56 @@ void main() {
         }
         expect(_stuckLine, findsNothing, reason: 'the state changed, so the same body is a different question');
         expect(_pressable(tester, door.kind == 'declined' ? _declineSend : _send), isTrue);
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      });
+    }
+  });
+
+  group('THE NEW LINES FIT (LY15): «تعذر حفظ هذا التعديل» and the longest 429 sentence, at 320 wide and text 1.3, each size its own test', () {
+    for (final (double width, double text) in <(double, double)>[(320, 1.3), (360, 1.0)]) {
+      testWidgets('${width.toInt()} wide, text $text: the stuck line and a 429 sentence are whole, inside the sheet, and apart',
+          (WidgetTester tester) async {
+        final _Door door = _doors[0];
+        final ({_Store store, _Cubit cubit}) w = await _open(tester, door, size: Size(width, 900), text: text);
+        w.store.refusal = _conflict('round_turn');
+        await door.open(tester);
+        await door.send(tester);
+        // The stuck line, over the same offer and the same words.
+        await door.open(tester);
+        await tester.enterText(_price, '38000');
+        await tester.enterText(_message, 'أقل قليلًا');
+        await tester.pump();
+        final Finder stuck = find.byKey(_k('offerStuckLine'));
+        expect(stuck, findsOneWidget);
+        await tester.ensureVisible(stuck);
+        await _frames(tester, 3);
+        final Rect line = tester.getRect(stuck);
+        final Rect sheet = tester.getRect(_sheetTitle.hitTestable().first);
+        expect(line.left, greaterThanOrEqualTo(0), reason: 'inside the screen on the left');
+        expect(line.right, lessThanOrEqualTo(width), reason: 'inside the screen on the right');
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+        expect(sheet.width, greaterThan(0));
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+
+        // The longest 429 sentence of the offer's doors, in the sheet's error line, with the send waiting under it.
+        final ({_Store store, _Cubit cubit}) m = await _open(tester, door, size: Size(width, 900), text: text);
+        m.store.refusal = const ApiException(429, 'withdraw_limit');
+        await door.open(tester);
+        await door.send(tester);
+        final Finder error = _error;
+        expect(error, findsOneWidget);
+        await tester.ensureVisible(error);
+        await _frames(tester, 3);
+        final Rect said = tester.getRect(error);
+        expect(said.left, greaterThanOrEqualTo(0));
+        expect(said.right, lessThanOrEqualTo(width));
+        final Rect button = tester.getRect(_send);
+        expect(said.bottom, lessThanOrEqualTo(button.top + 0.5), reason: 'the sentence ends above the waiting send, no overlap');
+        expect(tester.renderObject<RenderParagraph>(find.descendant(of: error, matching: find.byType(RichText)).first).size.width,
+            lessThanOrEqualTo(width), reason: 'the paragraph is laid out inside the screen');
+        expect(tester.takeException(), isNull, reason: 'no overflow');
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump(const Duration(seconds: 5));
       });
