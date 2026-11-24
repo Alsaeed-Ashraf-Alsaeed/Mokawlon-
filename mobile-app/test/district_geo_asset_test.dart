@@ -20,8 +20,8 @@ import 'package:real_state/ui/widgets/properties/pin_map.dart';
 const String _path = 'assets/places/district_geo.json';
 
 /// What the build reported on 24 Nov 2026 (`districts/build/REPORT`): the asset may grow, never shrink.
-const int _districts = 478;
-const int _outlines = 423;
+const int _districts = 476;
+const int _outlines = 421;
 
 void main() {
   final String text = File(_path).readAsStringSync();
@@ -87,6 +87,31 @@ void main() {
         }
       }
     }
+  });
+
+  test('no two districts carry the SAME geometry or centre, except the city-and-governorate pair listed by name (R3: الدمام/الصفا and الخبر/الصفا were one outline)', () {
+    // The only intended sharing: a city and the governorate round it, each within 3 km of the one feature (الهفوف and الأحساء).
+    const Set<String> intended = <String>{'الهفوف/الصالحية', 'الأحساء/الصالحية'};
+    final Map<String, List<String>> byOutline = <String, List<String>>{};
+    final Map<String, List<String>> byCentre = <String, List<String>>{};
+    for (final MapEntry<String, Map<String, DistrictShape>> city in data.cities.entries) {
+      for (final MapEntry<String, DistrictShape> e in city.value.entries) {
+        final String who = '${city.key}/${e.key}';
+        if (e.value.hasOutline) byOutline.putIfAbsent(jsonEncode(e.value.polygons), () => <String>[]).add(who);
+        byCentre.putIfAbsent('${e.value.lat},${e.value.lng}', () => <String>[]).add(who);
+      }
+    }
+    for (final Map<String, List<String>> group in <Map<String, List<String>>>[byOutline, byCentre]) {
+      for (final List<String> names in group.values) {
+        if (names.length < 2) continue;
+        expect(names.toSet(), intended, reason: 'one geometry under $names');
+      }
+    }
+    // And the pair really is the one, so a rebuild that loses it says so rather than passing on an empty list.
+    expect(byOutline.values.where((List<String> n) => n.length > 1).length, 1);
+    // The two that were one outline are now one district's: الدمام keeps it, الخبر falls to the geocoder.
+    expect(data.of('الدمام', 'الصفا')!.hasOutline, isTrue);
+    expect(data.of('الخبر', 'الصفا'), isNull);
   });
 
   test('every source an entry names is in the sources block, with a licence, a link and a credit; the credit line is the map\'s', () {
