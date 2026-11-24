@@ -181,6 +181,9 @@ final Finder _messageField = find.byKey(const ValueKey<String>('priceSheetMessag
 final Finder _send = find.byKey(const ValueKey<String>('priceSheetSend'));
 final Finder _sheetError = find.byKey(const ValueKey<String>('priceSheetError'));
 
+/// The confirm a new price asks before it goes (LD-2): «إرسال».
+final Finder _confirmSend = find.byKey(const ValueKey<String>('priceConfirmSend'));
+
 String? _errorText(WidgetTester tester) =>
     _sheetError.evaluate().isEmpty ? null : tester.widget<Text>(_sheetError).data;
 
@@ -368,7 +371,9 @@ void main() {
       await tester.pump();
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetCount'))).data, '280 / 280',
           reason: 'code points: the field\'s own count would say 278 (letters as read), String.length 281');
-      await send();
+      expect(await send(), isNull, reason: 'every rule passes: the confirm is next');
+      expect(store.rounds, isEmpty, reason: 'nothing goes before the confirm is answered');
+      await _tap(tester, _confirmSend);
       expect(store.rounds, <String>['api:q1|customer|counter|38000|0']);
       expect(store.notes, <String>[at280], reason: 'the message whole, its emoji and mark kept');
       expect(store.stages, <String?>[null]);
@@ -387,14 +392,16 @@ void main() {
       await tester.enterText(_priceField, '38000');
       await tester.enterText(_messageField, 'هذا أقل ما يمكن');
       await tester.pump();
-      expect(find.text('المجموع 40,000 من 38,000 ريال'), findsOneWidget);
-      await _tap(tester, _send);
-      expect(_errorText(tester), 'عدّل مبالغ المراحل لتساوي السعر الجديد');
+      expect(find.text('المجموع 40,000 من 38,000 ريال · الزيادة 2,000 ريال'), findsOneWidget);
+      expect(find.text('عدّل مبالغ المراحل لتساوي السعر الجديد'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(_send).onPressed, isNull, reason: 'the milestones do not add up to the new price yet');
       expect(store.rounds, isEmpty);
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '18000');
       await tester.pump();
-      expect(find.text('المجموع 38,000 من 38,000 ريال'), findsOneWidget);
+      expect(find.text('المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(_send).onPressed, isNotNull);
       await _tap(tester, _send);
+      await _tap(tester, _confirmSend);
       expect(store.rounds, <String>['api:q-mine|contractor|counter|38000|0']);
       expect(store.stages, <String?>['k1=20000,k2=18000']);
       expect(store.notes, <String>['هذا أقل ما يمكن']);
@@ -496,28 +503,31 @@ void main() {
       ]));
       await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
       await _tap(tester, find.text('قبول السعر 38,000 ريال'));
-      expect(find.text('عدّل مبالغ المراحل'), findsOneWidget);
-      expect(find.text('عدّل مبالغ المراحل لتطابق السعر الجديد: 38,000 ريال'), findsOneWidget);
-      expect(find.text('المجموع 40,000 من 38,000 ريال'), findsOneWidget);
-      final Finder save = find.byKey(const ValueKey<String>('stagesSheetSave'));
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetTitle'))).data, 'قبول السعر 38,000 ريال');
+      expect(find.text('عدّل مبالغ المراحل لتساوي السعر المقبول'), findsWidgets);
+      expect(find.text('المجموع 40,000 من 38,000 ريال · الزيادة 2,000 ريال'), findsOneWidget);
+      final Finder save = find.byKey(const ValueKey<String>('priceSheetSend'));
       expect(find.descendant(of: save, matching: find.text('حفظ وقبول السعر')), findsOneWidget);
       expect(tester.widget<ElevatedButton>(save).onPressed, isNull, reason: 'the milestones do not add up yet');
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k1')), '18000');
       await tester.pump();
-      expect(find.text('المجموع 38,000 من 38,000 ريال'), findsOneWidget);
+      expect(find.text('المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال'), findsOneWidget);
       expect(tester.widget<ElevatedButton>(save).onPressed, isNotNull);
       expect(store.rounds, isEmpty, reason: 'nothing sent before the save');
       await _tap(tester, save);
       expect(store.rounds, <String>['api:q-mine|contractor|accepted|38000|0']);
       expect(store.stages, <String?>['k1=18000,k2=20000']);
 
-      // CONTROL: milestones already adding up to the price: no sheet, the acceptance at once, with none sent.
+      // CONTROL: milestones already adding up to the price: the compact sheet (no milestones drawn), the acceptance with none sent.
       final _Store fits = _Store(mine: _mine(stages: _stages(18000, 20000), rounds: <Map<String, dynamic>>[
         _r('customer', 'counter', price: 38000, note: 'ميزانيتي'),
       ]));
       await _pump(tester, _publicApiRow(), _Cubit(fits, _contractor));
       await _tap(tester, find.text('قبول السعر 38,000 ريال'));
-      expect(find.text('عدّل مبالغ المراحل'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('priceSheetTitle')), findsOneWidget, reason: 'CONTROL: the sheet is open');
+      expect(find.byKey(const ValueKey<String>('priceSheetStagesSum')), findsNothing);
+      expect(fits.rounds, isEmpty, reason: 'an acceptance asks for its message first');
+      await _tap(tester, _send);
       expect(fits.rounds, <String>['api:q-mine|contractor|accepted|38000|0']);
       expect(fits.stages, <String?>[null]);
     });
@@ -640,6 +650,7 @@ void main() {
       final _Store store = _Store(rows: <ServiceApplication>[_listed('q1', rounds: talk(19, 'contractor'))]);
       await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
       await _tap(tester, find.byKey(const ValueKey<String>('priceAccept')));
+      await _tap(tester, _send);
       expect(store.rounds.last, 'api:q1|customer|accepted|30018|0', reason: 'the twentieth round, an acceptance of the price on the table');
       expect(store.seen, <int?>[19], reason: 'the round carries the 19 rounds the page had read: the door\'s talk_moved check');
     });
@@ -660,6 +671,7 @@ void main() {
       await tester.enterText(_priceField, '38000');
       await tester.enterText(_messageField, 'أقل قليلًا');
       await _tap(tester, _send);
+      await _tap(tester, _confirmSend);
       expect(store.rounds, <String>['api:q1|customer|counter|38000|0']);
 
       userPhone = _contractor;
@@ -691,9 +703,10 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '١٨٠٠٠');
       await tester.pump();
       expect(_textOf(tester, 'priceSheetStage-k2'), '18,000');
-      expect(find.text('المجموع 38,000 من 38,000 ريال'), findsOneWidget);
+      expect(find.text('المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال'), findsOneWidget);
       await tester.enterText(_messageField, 'هذا أقل ما يمكن');
       await _tap(tester, _send);
+      await _tap(tester, _confirmSend);
       expect(store.rounds, <String>['api:q-mine|contractor|counter|38000|0']);
       expect(store.stages, <String?>['k1=20000,k2=18000']);
     });
@@ -717,6 +730,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k1')), '18000');
       await tester.enterText(_messageField, 'بعد المعاينة');
       await _tap(tester, _send);
+      await _tap(tester, _confirmSend);
       expect(store.stages, <String?>['k1=18000@$y0-12-28,k2=20000@$y-04-30']);
       expect(<Object?>[for (final Map<String, dynamic> m in stagesToApi(store.lastStages!)) '${m['stageKey']} ${m['amount']} ${m['endsOn']}'],
           <String>['k1 18000 $y0-12-28', 'k2 20000 $y-04-30'], reason: 'the wire names each end date by its key');
@@ -725,13 +739,13 @@ void main() {
       final _Store accept = _Store(mine: _dated(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000, note: 'ميزانيتي')]));
       await _pump(tester, _publicApiRow(), _Cubit(accept, _contractor));
       await _tap(tester, find.text('قبول السعر 38,000 ريال'));
-      expect(find.text('عدّل مبالغ المراحل'), findsOneWidget);
+      expect(find.text('عدّل مبالغ المراحل لتساوي السعر المقبول'), findsWidgets);
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k1'))).data, 'حتى 28 ديسمبر');
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('priceSheetStageEnd-k2'))).data, 'حتى 30 أبريل $y');
       _expectAmountUnderItsEnd(tester, 'k1');
       _expectAmountUnderItsEnd(tester, 'k2');
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '18,000');
-      await _tap(tester, find.byKey(const ValueKey<String>('stagesSheetSave')));
+      await _tap(tester, _send);
       expect(accept.stages, <String?>['k1=20000@$y0-12-28,k2=18000@$y-04-30']);
 
       // CONTROL: an older offer's milestones say their days, or nothing; none is sent with a date it never had.
@@ -747,6 +761,7 @@ void main() {
       await tester.enterText(find.byKey(const ValueKey<String>('priceSheetStage-k2')), '18000');
       await tester.enterText(_messageField, 'بعد المعاينة');
       await _tap(tester, _send);
+      await _tap(tester, _confirmSend);
       expect(old.stages, <String?>['k1=20000,k2=18000']);
       expect(stagesToApi(old.lastStages!).any((Map<String, dynamic> m) => m.containsKey('endsOn')), isFalse);
     });

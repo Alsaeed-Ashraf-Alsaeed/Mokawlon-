@@ -781,45 +781,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     super.dispose();
   }
 
-  /// A price talk's answer (0489; the owner, 18 Nov 2026: «1-accept 2-reject 3-or send another price … and so on till one
-  /// agrees»), from either side: the other side's latest price accepted, the agreement ending the talk. Agreeing does NOT
-  /// hire (the owner's pick): approval stays the card's «قبول», the customer's alone.
-  Future<void> _settleRound(ServiceApplication application, RoundKind kind) async {
-    setState(() => _roundBusyFor = application.quoteKey);
-
-    final QuoteRound? filed = await _usersCubit.fileQuoteRound(
-      askedService: widget.askedService,
-      application: application,
-      kind: kind,
-      price: kind == RoundKind.accepted ? application.standingPrice : 0,
-    );
-    if (!mounted) return;
-    setState(() => _roundBusyFor = null);
-    if (filed == null) {
-      // The API's refusal by name when it gave one (H5-1d): the negotiation is full, there is no
-      // counter to accept, the quote is no longer undecided.
-      showAlertToast(_usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى', context);
-      return;
-    }
-    await _load();
-  }
-
-  /// «قبول السعر». The contractor's, on a staged offer whose milestones do not add up to the customer's price, opens the
-  /// milestones first (the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): re-split, then
-  /// accepted with them in one write (0489's stages_mismatch otherwise).
+  /// «قبول السعر» (0489; the owner, 18 Nov 2026: «1-accept 2-reject 3-or send another price … and so on till one agrees»), from
+  /// either side: the other side's latest price accepted, with a message if the person writes one, the agreement ending the
+  /// talk. The contractor whose milestones or parts do not add up to the price re-splits first, in the same sheet (the owner:
+  /// «modify the milestones prices so they edit then accept»): accepted with them in one write. Agreeing does NOT hire (the
+  /// owner's pick): approval stays the card's «قبول», the customer's alone.
   Future<void> _acceptPrice(ServiceApplication application) async {
     // A price answered is a round to the other side: Nafath first (0498), whichever of the three answers.
     if (!await requireNafath(context) || !mounted) return;
-    if (!_isOwner && application.stagesPriced && application.stagedTotal != application.standingPrice) {
-      setState(() => _roundBusyFor = application.quoteKey);
-      await showStagesToAcceptSheet(context,
-          usersCubit: _usersCubit, askedService: widget.askedService, application: application);
-      if (!mounted) return;
-      setState(() => _roundBusyFor = null);
-      await _load();
-      return;
-    }
-    await _settleRound(application, RoundKind.accepted);
+    setState(() => _roundBusyFor = application.quoteKey);
+    await showAcceptPriceSheet(context,
+        usersCubit: _usersCubit, askedService: widget.askedService, application: application, asContractor: !_isOwner);
+    if (!mounted) return;
+    setState(() => _roundBusyFor = null);
+    await _load();
   }
 
   /// «رفض السعر»: the other side's latest price refused, with an optional reason.

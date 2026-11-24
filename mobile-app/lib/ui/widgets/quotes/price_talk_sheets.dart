@@ -2,17 +2,24 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A price talk's three sheets (the owner, 18 Nov 2026, first-hand: «when the user suggest another price they have to attach
-// a message with it and the contractor can 1-accept 2-reject 3-or send another price to the user with a message that the
-// user can accept reject or modify with a message too … and so on till one agrees»; on the milestones: «they should see
-// modify the milestones prices so they edit then accept»). The server's rules (0489) are asked here first, in its units:
-//   «سعر جديد» — a price above zero, not the one on the table, and a message that is not blank, at most 280 CODE POINTS;
-//                on the contractor's staged offer, the milestones re-split to add up to it, sent with the round. No days: a
-//                round is about the price (the offer plan, §6: a period is two dates, and a round moves none of them);
-//   «رفض السعر» — an optional reason, at most 280 code points;
-//   «عدّل مبالغ المراحل» — the contractor accepting a price their milestones do not add up to: re-split, then accept, in
-//                one write.
-// Each sheet files its round through the cubit, says a refusal inside itself and stays open, and pops `true` once filed.
+// A price talk's sheets (the owner, 18 Nov 2026, first-hand: «when the user suggest another price they have to attach a message
+// with it and the contractor can 1-accept 2-reject 3-or send another price to the user with a message that the user can accept
+// reject or modify with a message too … and so on till one agrees»; on the milestones: «they should see modify the milestones
+// prices so they edit then accept»). The server's rules (0489, 0512) are asked here first, in its units:
+//   «سعر جديد» — a price above zero, not the one on the table, and a message that is not blank, at most 280 CODE POINTS; on the
+//                contractor's offer, the milestones and the parts re-split to add up to it (`_AmountsSheet`: the amounts only,
+//                by key and by place, never a name or a date: a round moves none of them). No days: a round is about the price;
+//   «قبول السعر» — an optional message, at most 280 code points; for the contractor whose milestones (or, in «سعر بالبنود», whose
+//                parts) do not add up to the price they accept, the same amounts sheet, accepted with them in one write;
+//   «رفض السعر» — an optional reason, at most 280 code points.
+// Each sheet files its round through the cubit, says a refusal inside itself and stays open, and pops `true` once filed. Every
+// sheet hands the door the rounds its page had read WHEN IT OPENED (`seenRounds`, 0512): a talk that moved under the sheet is
+// `talk_moved`, never a price filed over a counter nobody read.
+//
+// Before a «سعر جديد» goes, a confirm says the amount in words (the plan's LD-2: a mistyped zero is harder to miss in a sentence)
+// and, past half the current price, says so; a price that already crosses the other side's waits is offered as an acceptance
+// (§13.1 item 3). Nothing is taken back after it is sent.
+//
 // Every amount is typed as the offer's own sheet types it: any digits the keyboard sends (١٢٣ too), grouped as typed (§14.10).
 // A re-split milestone keeps its name and its end date, shown beside its amount: a round moves only the amounts (§14.4; the
 // door keeps each end date by its key, and refuses a dated offer's milestones sent undated, `stages_undated`).
@@ -20,6 +27,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/arabic_amount_words.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/text_cut.dart';
@@ -28,45 +36,116 @@ import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
 import '../project_plan/plan_widgets.dart' show formatAmount, formatRiyals;
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
-import 'quote_form.dart' show quoteAmountOf, quoteAmountText;
+import 'offer_standing.dart';
+import 'quote_form.dart'
+    show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountOf, quoteAmountText;
 import 'quote_terms.dart' show riyadhToday, stageEndLabel;
 
 const String kNewPriceTitle = 'سعر جديد';
 const String kNewPriceSend = 'إرسال السعر';
 const String kNewPriceField = 'السعر الجديد';
 const String kNewPriceMessageField = 'رسالتك';
+const String kAcceptMessageField = 'رسالتك (اختيارية)';
 const String kSamePriceLine = 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا';
 const String kMessageRequiredLine = 'اكتب رسالة مع السعر';
 const String kMessageTooLongLine = 'الرسالة أطول من 280 حرفًا';
 const String kStagesMustMatchLine = 'عدّل مبالغ المراحل لتساوي السعر الجديد';
+const String kStagesMustMatchAcceptedLine = 'عدّل مبالغ المراحل لتساوي السعر المقبول';
+const String kPartsMustMatchLine = 'عدّل مبالغ البنود لتساوي السعر';
+const String kPartsLine = 'مبالغ البنود';
+const String kPartsAmountLine = 'اكتب مبلغًا لكل بند';
+const String kAutoSplit = 'وزّع تلقائيًا';
 const String kDeclinePriceLabel = 'رفض السعر';
 const String kDeclineReasonField = 'سبب الرفض (اختياري)';
-const String kStagesSheetTitle = 'عدّل مبالغ المراحل';
 const String kStagesSheetSave = 'حفظ وقبول السعر';
+const String kAcceptSend = 'قبول السعر';
+const String kPriceConfirmTitle = 'تأكيد السعر الجديد';
+const String kPriceConfirmSend = 'إرسال';
+const String kPriceConfirmNoTakeBack = 'لا يمكن سحب السعر بعد إرساله.';
 
 /// The acceptance's button, naming the price it accepts: «قبول السعر 38,000 ريال».
 String acceptPriceLabel(num price) => 'قبول السعر ${formatRiyals(price)}';
 
-/// «المجموع 30,000 من 38,000 ريال».
-String stagesSumLine(num sum, num price) => 'المجموع ${formatAmount(sum)} من ${formatRiyals(price)}';
+/// «المجموع 30,000 من 38,000 ريال · المتبقي 8,000 ريال»; past the price, «… · الزيادة 2,000 ريال». A list adds up when nothing is
+/// left over and nothing is over.
+String stagesSumLine(num sum, num price) {
+  final String head = 'المجموع ${formatAmount(sum)} من ${formatRiyals(price)}';
+  if (sum == price) return '$head · المتبقي ${formatRiyals(0)}';
+  return sum < price ? '$head · المتبقي ${formatRiyals(price - sum)}' : '$head · الزيادة ${formatRiyals(sum - price)}';
+}
 
-/// «سعر جديد» for either side. [asContractor]: the contractor's own sheet, which carries the milestones of a staged offer.
+/// Whether the new price is far from the one on the table: more than half of it either way (LD-2). Exactly half is not.
+bool priceJumpsFar(num price, num current) => current > 0 && (price - current).abs() * 2 > current;
+
+/// The parts a contractor may re-split: the offer's own price lines, none when they are the old four-way `cost_*` lines read
+/// from a legacy offer (those are drawn read only and nothing is sent for them).
+List<QuotePriceLine> editableParts(ServiceApplication a) =>
+    a.priceLines.any((QuotePriceLine l) => l.legacy) ? const <QuotePriceLine>[] : a.priceLines;
+
+num _partsSum(ServiceApplication a) => editableParts(a).fold<num>(0, (num n, QuotePriceLine l) => n + l.amount);
+
+/// Whether the contractor accepting the price on the table must re-split first: the milestones carry amounts that do not add up
+/// to it, or, in «سعر بالبنود», the parts do not (the server asks the same of a contractor's acceptance). A customer's
+/// acceptance is never a re-split (the door does not refuse it for sums: it cannot fix them).
+bool acceptNeedsResplit(ServiceApplication a) {
+  final num price = a.standingPrice;
+  if (a.stagesPriced && a.stagedTotal != price) return true;
+  return a.priceMode == QuotePriceMode.parts && editableParts(a).isNotEmpty && _partsSum(a) != price;
+}
+
+/// What a sheet hands back when the price typed already crosses the other side's: the acceptance, instead.
+enum _Handover { accept }
+
+/// «سعر جديد» for either side. [asContractor]: the contractor's own sheet, which carries the milestones and parts of an offer
+/// that has them. A price the sheet found already crossing the other side's, and that its person chose to accept, goes on to
+/// [showAcceptPriceSheet] at the other side's price.
 Future<bool> showNewPriceSheet(
   BuildContext context, {
   required UsersCubit usersCubit,
   required AskedService askedService,
   required ServiceApplication application,
   required bool asContractor,
+}) async {
+  final Object? out = await _sheet<Object?>(
+    context,
+    (BuildContext _) => _AmountsSheet(
+      usersCubit: usersCubit,
+      askedService: askedService,
+      application: application,
+      asContractor: asContractor,
+      accepting: false,
+    ),
+  );
+  if (out == _Handover.accept) {
+    if (!context.mounted) return false;
+    return showAcceptPriceSheet(context,
+        usersCubit: usersCubit, askedService: askedService, application: application, asContractor: asContractor);
+  }
+  return out == true;
+}
+
+/// «قبول السعر X ريال»: the other side's latest price accepted, with an optional message. The contractor whose milestones or
+/// parts do not add up to it re-splits first, in the amounts sheet; everyone else gets the compact one.
+Future<bool> showAcceptPriceSheet(
+  BuildContext context, {
+  required UsersCubit usersCubit,
+  required AskedService askedService,
+  required ServiceApplication application,
+  required bool asContractor,
 }) async =>
-    await _sheet(
-      context,
-      (BuildContext _) => _NewPriceSheet(
-        usersCubit: usersCubit,
-        askedService: askedService,
-        application: application,
-        asContractor: asContractor,
-      ),
-    );
+    await _sheet<bool>(
+          context,
+          (BuildContext _) => asContractor && acceptNeedsResplit(application)
+              ? _AmountsSheet(
+                  usersCubit: usersCubit,
+                  askedService: askedService,
+                  application: application,
+                  asContractor: true,
+                  accepting: true,
+                )
+              : _AcceptSheet(usersCubit: usersCubit, askedService: askedService, application: application),
+        ) ??
+        false;
 
 /// «رفض السعر»: the other side's latest price, refused with an optional reason.
 Future<bool> showDeclinePriceSheet(
@@ -75,37 +154,23 @@ Future<bool> showDeclinePriceSheet(
   required AskedService askedService,
   required ServiceApplication application,
 }) async =>
-    await _sheet(
+    await _sheet<bool>(
       context,
       (BuildContext _) =>
           _DeclineSheet(usersCubit: usersCubit, askedService: askedService, application: application),
-    );
+    ) ??
+    false;
 
-/// «عدّل مبالغ المراحل»: the contractor accepting the customer's price on a staged offer whose milestones do not add up to it.
-Future<bool> showStagesToAcceptSheet(
-  BuildContext context, {
-  required UsersCubit usersCubit,
-  required AskedService askedService,
-  required ServiceApplication application,
-}) async =>
-    await _sheet(
-      context,
-      (BuildContext _) =>
-          _StagesToAcceptSheet(usersCubit: usersCubit, askedService: askedService, application: application),
+Future<T?> _sheet<T>(BuildContext context, WidgetBuilder builder) =>
+    // Each sheet owns its fields and disposes them itself, once its route is gone (rev22, API-ONLY O-2).
+    showModalBottomSheet<T>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
+      backgroundColor: Colors.transparent,
+      builder: builder,
     );
-
-Future<bool> _sheet(BuildContext context, WidgetBuilder builder) async {
-  // Each sheet owns its fields and disposes them itself, once its route is gone (rev22, API-ONLY O-2).
-  final bool? filed = await showModalBottomSheet<bool>(
-    context: context,
-    isScrollControlled: true,
-    useSafeArea: true,
-    constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
-    backgroundColor: Colors.transparent,
-    builder: builder,
-  );
-  return filed ?? false;
-}
 
 /// An amount of riyals as the offer's sheet types one: any digits, grouped as typed («38,000»), at most nine of them.
 List<TextInputFormatter> get _amountFormatters => <TextInputFormatter>[GroupedDigitsFormatter(9)];
@@ -119,6 +184,7 @@ InputDecoration _field(String hint, {String? suffix}) => InputDecoration(
     );
 
 const Color _errorRed = Color(0xFFB3261E);
+const Color _amber = Color(0xFF9A6700);
 
 /// A sheet's frame: its title, a line under it, its fields, a refusal, and its button.
 Widget _frame(
@@ -144,7 +210,7 @@ Widget _frame(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(title, style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
+              Text(title, key: const ValueKey<String>('priceSheetTitle'), style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
               if (line != null) ...<Widget>[
                 SizedBox(height: 4.h),
                 Text(line, key: const ValueKey<String>('priceSheetLine'), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
@@ -202,40 +268,42 @@ class _MessageField extends StatelessWidget {
   }
 }
 
-/// The milestones' amounts, each editable beside its name and its end date, and their running sum against [price].
-class _StageAmounts {
-  _StageAmounts(List<ProposedStage> stages)
-      : stages = <ProposedStage>[...stages],
+/// One list of amounts that must add up to a price — the milestones, or the parts — each row editable under its name, with its
+/// running sum, «وزّع تلقائيًا» and the sentence where the price cannot be split. [keyOf] names a row's field; [ends] says, under
+/// a milestone's name, when it ends (empty for a part).
+class _AmountList {
+  _AmountList({
+    required this.name,
+    required List<String> titles,
+    required List<num> amounts,
+    required this.keyOf,
+    List<String>? ends,
+    List<String>? endKeys,
+  })  : titles = <String>[...titles],
+        ends = ends ?? List<String>.filled(titles.length, ''),
+        endKeys = endKeys ?? List<String>.filled(titles.length, ''),
         controllers = <TextEditingController>[
-          for (final ProposedStage s in stages) TextEditingController(text: quoteAmountText(s.amount)),
+          for (final num a in amounts) TextEditingController(text: quoteAmountText(a)),
         ];
 
-  final List<ProposedStage> stages;
+  /// The list's name in keys: `stages` or `parts` (`priceSheetStagesSum`, `priceSheetAutoParts` …).
+  final String name;
+  final List<String> titles;
+  final List<String> ends;
+  final List<String> endKeys;
   final List<TextEditingController> controllers;
+  final String Function(int) keyOf;
+
+  /// Set once «وزّع تلقائيًا» found no whole-riyal split of the price over these rows.
+  bool cannotSplit = false;
 
   num amountAt(int i) => quoteAmountOf(controllers[i].text);
 
-  num get sum {
-    num total = 0;
-    for (int i = 0; i < stages.length; i++) {
-      total += amountAt(i);
-    }
-    return total;
-  }
+  List<num> get amounts => <num>[for (int i = 0; i < controllers.length; i++) amountAt(i)];
 
-  /// The milestones as typed: each keeps its key, title, days, words and end date (0501: a round moves no date); only its
-  /// amount moves.
-  List<ProposedStage> get typed => <ProposedStage>[
-        for (int i = 0; i < stages.length; i++)
-          ProposedStage(
-            id: stages[i].id,
-            title: stages[i].title,
-            amount: amountAt(i),
-            durationDays: stages[i].durationDays,
-            note: stages[i].note,
-            endsOn: stages[i].endsOn,
-          ),
-      ];
+  num get sum => amounts.fold<num>(0, (num a, num b) => a + b);
+
+  bool get allPositive => amounts.every((num a) => a > 0);
 
   void dispose() {
     for (final TextEditingController c in controllers) {
@@ -243,29 +311,34 @@ class _StageAmounts {
     }
   }
 
-  /// Each milestone: its name, when it ends as the offer's cards say it («حتى 15 ديسمبر»; an older offer's, its days), and
-  /// under them its amount across the sheet's width, as the offer's sheet lays a milestone's price under its name. Beside
-  /// the name, two fifths of a 360-wide phone cut «1,250,000» short, and at text ×1.3 ran every amount into «ريال» (drawn in
-  /// the phone's own face, 21 Nov 2026). [today] is the Riyadh day the end is said against.
-  List<Widget> rows({required num price, required VoidCallback onChanged, required String today}) => <Widget>[
-        for (int i = 0; i < stages.length; i++)
+  /// «وزّع تلقائيًا»: the rows suggested for [price], typed in; nothing is saved until the contractor sends.
+  void autoSplit(num price) {
+    final List<num>? out = suggestSplit(amounts, price);
+    cannotSplit = out == null;
+    if (out == null) return;
+    for (int i = 0; i < out.length; i++) {
+      controllers[i].text = quoteAmountText(out[i]);
+    }
+  }
+
+  /// Each row: its name, when it ends as the offer's cards say it («حتى 15 ديسمبر»; an older offer's, its days), and under them
+  /// its amount across the sheet's width, as the offer's sheet lays a milestone's price under its name. Beside the name, two
+  /// fifths of a 360-wide phone cut «1,250,000» short, and at text ×1.3 ran every amount into «ريال» (drawn in the phone's own
+  /// face, 21 Nov 2026). The sum line, «وزّع تلقائيًا» and the sentence where it cannot split come after the rows.
+  List<Widget> rows({required num price, required VoidCallback onChanged, required VoidCallback onAuto}) => <Widget>[
+        for (int i = 0; i < controllers.length; i++)
           Padding(
             padding: EdgeInsets.only(bottom: 10.h),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(stages[i].title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
-                if (stageEndLabel(stages[i], today: today) case final String end when end.isNotEmpty)
-                  Text(end,
-                      key: ValueKey<String>('priceSheetStageEnd-${stages[i].id}'),
-                      style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+                Text(titles[i], maxLines: 2, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
+                if (ends[i].isNotEmpty)
+                  Text(ends[i], key: ValueKey<String>(endKeys[i]), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
                 SizedBox(height: 6.h),
                 TextField(
-                  key: ValueKey<String>('priceSheetStage-${stages[i].id}'),
+                  key: ValueKey<String>(keyOf(i)),
                   controller: controllers[i],
                   keyboardType: TextInputType.number,
                   inputFormatters: _amountFormatters,
@@ -273,8 +346,8 @@ class _StageAmounts {
                   textDirection: TextDirection.ltr,
                   textAlign: TextAlign.right,
                   onChanged: (_) => onChanged(),
-                  // «المبلغ» says itself inside an empty box and never floats: the milestone's name over the box is its
-                  // label, and a floating one sat on the «حتى» line above it.
+                  // «المبلغ» says itself inside an empty box and never floats: the row's name over the box is its label, and a
+                  // floating one sat on the «حتى» line above it.
                   decoration: _field('المبلغ', suffix: 'ريال').copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),
                 ),
               ],
@@ -282,39 +355,88 @@ class _StageAmounts {
           ),
         Text(
           stagesSumLine(sum, price),
-          key: const ValueKey<String>('priceSheetStagesSum'),
-          style: TextStyle(
-            fontSize: 12.r,
-            fontWeight: FontWeight.w700,
-            color: sum == price ? MyStyles.c2 : _errorRed,
+          key: ValueKey<String>('priceSheet${name == 'stages' ? 'Stages' : 'Parts'}Sum'),
+          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: sum == price ? MyStyles.c2 : _errorRed),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton.icon(
+            key: ValueKey<String>('priceSheetAuto${name == 'stages' ? 'Stages' : 'Parts'}'),
+            onPressed: price > 0 ? onAuto : null,
+            icon: Icon(Icons.auto_fix_high, size: 16.r),
+            label: Text(kAutoSplit, style: TextStyle(fontSize: 12.r)),
           ),
         ),
+        if (cannotSplit)
+          Text(kCannotSplitLine,
+              key: ValueKey<String>('priceSheetCannotSplit${name == 'stages' ? 'Stages' : 'Parts'}'),
+              style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
       ];
 }
 
-class _NewPriceSheet extends StatefulWidget {
-  const _NewPriceSheet({
+/// The milestones as a list of amounts under their names and end dates.
+_AmountList _stageList(List<ProposedStage> stages, {required String today}) => _AmountList(
+      name: 'stages',
+      titles: <String>[for (final ProposedStage s in stages) s.title],
+      amounts: <num>[for (final ProposedStage s in stages) s.amount],
+      keyOf: (int i) => 'priceSheetStage-${stages[i].id}',
+      ends: <String>[for (final ProposedStage s in stages) stageEndLabel(s, today: today)],
+      endKeys: <String>[for (final ProposedStage s in stages) 'priceSheetStageEnd-${s.id}'],
+    );
+
+/// The milestones as typed: each keeps its key, title, days, words and end date (0501: a round moves no date); only its amount
+/// moves.
+List<ProposedStage> _typedStages(List<ProposedStage> base, List<num> amounts) => <ProposedStage>[
+      for (int i = 0; i < base.length; i++)
+        ProposedStage(
+          id: base[i].id,
+          title: base[i].title,
+          amount: amounts[i],
+          durationDays: base[i].durationDays,
+          note: base[i].note,
+          endsOn: base[i].endsOn,
+        ),
+    ];
+
+/// The sheet of an amounts-carrying round: «سعر جديد» (either side; the contractor's carries the lists) or the contractor's
+/// acceptance of a price their lists do not add up to ([accepting]).
+class _AmountsSheet extends StatefulWidget {
+  const _AmountsSheet({
     required this.usersCubit,
     required this.askedService,
     required this.application,
     required this.asContractor,
+    required this.accepting,
   });
 
   final UsersCubit usersCubit;
   final AskedService askedService;
   final ServiceApplication application;
   final bool asContractor;
+  final bool accepting;
 
   @override
-  State<_NewPriceSheet> createState() => _NewPriceSheetState();
+  State<_AmountsSheet> createState() => _AmountsSheetState();
 }
 
-class _NewPriceSheetState extends State<_NewPriceSheet> {
+class _AmountsSheetState extends State<_AmountsSheet> {
   final TextEditingController _price = TextEditingController();
   final TextEditingController _note = TextEditingController();
+  // The rounds this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile.
+  late final int _opened = widget.application.rounds.length;
   // The contractor's own sheet on an offer whose milestones carry amounts: they are re-split with the price (0489).
-  late final _StageAmounts? _stages =
-      widget.asContractor && widget.application.stagesPriced ? _StageAmounts(widget.application.proposedStages) : null;
+  late final _AmountList? _stages = widget.asContractor && widget.application.stagesPriced
+      ? _stageList(widget.application.proposedStages, today: riyadhToday())
+      : null;
+  // And its parts, where it has real ones: the legacy cost lines are drawn read only and nothing is sent for them.
+  late final _AmountList? _parts = widget.asContractor && editableParts(widget.application).isNotEmpty
+      ? _AmountList(
+          name: 'parts',
+          titles: <String>[for (final QuotePriceLine l in editableParts(widget.application)) l.label],
+          amounts: <num>[for (final QuotePriceLine l in editableParts(widget.application)) l.amount],
+          keyOf: (int i) => 'priceSheetPart-${i + 1}',
+        )
+      : null;
   String? _error;
   bool _sending = false;
 
@@ -323,32 +445,304 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
     _price.dispose();
     _note.dispose();
     _stages?.dispose();
+    _parts?.dispose();
     super.dispose();
   }
 
-  num get _typedPrice => quoteAmountOf(_price.text);
+  num get _standing => widget.application.standingPrice;
+
+  /// The price this round is at: the one typed, or, accepting, the one on the table.
+  num get _atPrice => widget.accepting ? _standing : quoteAmountOf(_price.text);
+
+  bool get _partsMode => widget.application.priceMode == QuotePriceMode.parts;
+
+  bool get _stagesOk => _stages == null || _stages.sum == _atPrice;
+
+  /// In «سعر بالبنود» the parts ARE the price; in «سعر إجمالي» they may differ (a warning, asked once).
+  bool get _partsOk {
+    final _AmountList? parts = _parts;
+    if (parts == null) return true;
+    if (!parts.allPositive) return false;
+    return !_partsMode || parts.sum == _atPrice;
+  }
+
+  bool get _partsDiffer => _parts != null && !_partsMode && breakdownDisagrees(_parts.sum, _atPrice);
+
+  bool get _canSend => !_sending && _stagesOk && _partsOk;
+
+  Future<bool> _confirm(num price) async {
+    final bool far = priceJumpsFar(price, _standing);
+    final bool differ = _partsDiffer;
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const ValueKey<String>('priceConfirm'),
+          scrollable: true,
+          title: Text(kPriceConfirmTitle, style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              Text(formatRiyals(price),
+                  key: const ValueKey<String>('priceConfirmFigure'),
+                  style: MyStyles.textsmall.copyWith(color: Colors.black87, fontWeight: FontWeight.bold)),
+              SizedBox(height: 4.h),
+              Text(riyalsInWords(price),
+                  key: const ValueKey<String>('priceConfirmWords'), style: MyStyles.textsmall.copyWith(color: Colors.black87)),
+              if (far) ...<Widget>[
+                SizedBox(height: 8.h),
+                Text(
+                  'يختلف هذا السعر كثيرًا عن السعر الحالي ${formatRiyals(_standing)}. تأكد من الرقم قبل الإرسال.',
+                  key: const ValueKey<String>('priceConfirmBigJump'),
+                  style: MyStyles.textsmall.copyWith(color: _errorRed, fontWeight: FontWeight.bold),
+                ),
+              ],
+              if (differ) ...<Widget>[
+                SizedBox(height: 8.h),
+                Text(kBreakdownMismatchTitle,
+                    key: const ValueKey<String>('priceConfirmPartsTitle'),
+                    style: MyStyles.textsmall.copyWith(color: _amber, fontWeight: FontWeight.bold)),
+                Text(breakdownMismatchText(_parts!.sum, price),
+                    key: const ValueKey<String>('priceConfirmParts'), style: MyStyles.textsmall.copyWith(color: Colors.black87)),
+              ],
+              SizedBox(height: 8.h),
+              Text(kPriceConfirmNoTakeBack, style: MyStyles.textsmall.copyWith(color: Colors.black54)),
+            ],
+          ),
+          actions: <Widget>[
+            TextButton(
+                key: const ValueKey<String>('priceConfirmEdit'),
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: const Text(kBreakdownEdit)),
+            TextButton(
+                key: const ValueKey<String>('priceConfirmSend'),
+                onPressed: () => Navigator.of(ctx).pop(true),
+                child: Text(differ ? kBreakdownSendAnyway : kPriceConfirmSend)),
+          ],
+        ),
+      ),
+    );
+    return yes == true;
+  }
 
   Future<void> _send() async {
-    final num price = _typedPrice;
-    if (price <= 0 || price > kMaxQuotePrice) {
-      setState(() => _error = 'اكتب سعرًا صحيحًا بالأرقام');
-      return;
-    }
-    if (price == widget.application.standingPrice) {
-      setState(() => _error = kSamePriceLine);
-      return;
-    }
-    if (_note.text.trim().isEmpty) {
-      setState(() => _error = kMessageRequiredLine);
-      return;
+    final num price = _atPrice;
+    if (!widget.accepting) {
+      if (price <= 0 || price > kMaxQuotePrice) {
+        setState(() => _error = 'اكتب سعرًا صحيحًا بالأرقام');
+        return;
+      }
+      if (price == _standing) {
+        setState(() => _error = kSamePriceLine);
+        return;
+      }
+      if (_note.text.trim().isEmpty) {
+        setState(() => _error = kMessageRequiredLine);
+        return;
+      }
     }
     if (codePointCount(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
-    final _StageAmounts? stages = _stages;
-    if (stages != null && stages.sum != price) {
-      setState(() => _error = kStagesMustMatchLine);
+    if (!_stagesOk || !_partsOk) return;
+    // A new price is confirmed once, in words (LD-2); an acceptance is a price already on the table and is not.
+    if (!widget.accepting) {
+      setState(() => _error = null);
+      if (!await _confirm(price) || !mounted) return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
+      askedService: widget.askedService,
+      application: widget.application,
+      kind: widget.accepting ? RoundKind.accepted : RoundKind.counter,
+      price: price,
+      note: _note.text,
+      stages: _stages == null ? null : _typedStages(widget.application.proposedStages, _stages.amounts),
+      lineAmounts: _parts?.amounts,
+      seenRounds: _opened,
+    );
+    if (!mounted) return;
+    if (filed == null) {
+      setState(() {
+        _sending = false;
+        _error = widget.usersCubit.lastQuoteFailure ?? (widget.accepting ? 'تعذر إرسال ردك، حاول مرة أخرى' : 'تعذر إرسال السعر، حاول مرة أخرى');
+      });
+      return;
+    }
+    Navigator.of(context).pop(true);
+  }
+
+  /// A price that already crosses the other side's waits (§13.1 item 3): the contractor's at or under the customer's, the
+  /// customer's at or over the contractor's. With a price waiting to be answered it offers the acceptance; with none (a
+  /// customer's first price over the offer's) it says so, and the hire is the card's.
+  Widget? _crossing(num typed) {
+    if (widget.accepting || typed <= 0 || _standing <= 0) return null;
+    final ServiceApplication a = widget.application;
+    final RoundBy me = widget.asContractor ? RoundBy.contractor : RoundBy.customer;
+    final bool waits = a.canAnswer && a.awaitingRoundFrom == me;
+    final bool crosses = widget.asContractor ? typed <= _standing : typed >= _standing;
+    if (!crosses) return null;
+    if (!waits) {
+      if (widget.asContractor) return null;
+      return Text('سعر العرض الحالي ${formatRiyals(_standing)} لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
+          key: const ValueKey<String>('priceCrossHint'), style: TextStyle(fontSize: 11.5.r, color: _amber));
+    }
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Text(
+          widget.asContractor
+              ? 'العميل اقترح ${formatRiyals(_standing)}، وهو لا يقل عن السعر الذي كتبته. اقبله مباشرة بدل اقتراح سعر أقل.'
+              : 'سعر المقاول ${formatRiyals(_standing)} لا يزيد على ما كتبته. اقبله مباشرة بدل اقتراح سعر أعلى.',
+          key: const ValueKey<String>('priceCrossHint'),
+          style: TextStyle(fontSize: 11.5.r, color: _amber),
+        ),
+        Align(
+          alignment: AlignmentDirectional.centerStart,
+          child: TextButton(
+            key: const ValueKey<String>('priceCrossAccept'),
+            onPressed: _sending ? null : () => Navigator.of(context).pop(_Handover.accept),
+            child: Text(acceptPriceLabel(_standing), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+          ),
+        ),
+      ],
+    );
+  }
+
+  List<Widget> _legacyLines() {
+    final List<QuotePriceLine> legacy = widget.application.priceLines.where((QuotePriceLine l) => l.legacy && l.amount > 0).toList();
+    if (!widget.asContractor || _parts != null || legacy.isEmpty) return const <Widget>[];
+    return <Widget>[
+      SizedBox(height: 10.h),
+      Text(kPartsLine, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+      for (final QuotePriceLine l in legacy)
+        Padding(
+          padding: EdgeInsets.only(top: 4.h),
+          child: Row(children: <Widget>[
+            Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.r))),
+            Text(formatRiyals(l.amount), key: const ValueKey<String>('priceSheetLegacyLine'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700)),
+          ]),
+        ),
+    ];
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final num atPrice = _atPrice;
+    final num standing = _standing;
+    final Widget? crossing = _crossing(atPrice);
+    final _AmountList? stages = _stages;
+    final _AmountList? parts = _parts;
+    final bool accepting = widget.accepting;
+    return _frame(
+      context,
+      title: accepting ? acceptPriceLabel(standing) : kNewPriceTitle,
+      line: accepting
+          ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
+          : (standing > 0 ? 'السعر الحالي ${formatRiyals(standing)}' : null),
+      error: _error,
+      children: <Widget>[
+        if (!accepting) ...<Widget>[
+          TextField(
+            key: const ValueKey<String>('priceSheetPrice'),
+            controller: _price,
+            keyboardType: TextInputType.number,
+            inputFormatters: _amountFormatters,
+            textDirection: TextDirection.ltr,
+            textAlign: TextAlign.right,
+            onChanged: (_) => setState(() {}),
+            decoration: _field(kNewPriceField, suffix: 'ريال'),
+          ),
+          if (crossing != null) ...<Widget>[SizedBox(height: 6.h), crossing],
+          SizedBox(height: 10.h),
+        ],
+        _MessageField(
+          controller: _note,
+          hint: accepting ? kAcceptMessageField : kNewPriceMessageField,
+          onChanged: () => setState(() {}),
+        ),
+        if (stages != null) ...<Widget>[
+          SizedBox(height: 10.h),
+          Text(accepting ? kStagesMustMatchAcceptedLine : kStagesMustMatchLine,
+              key: const ValueKey<String>('priceSheetStagesHeading'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+          SizedBox(height: 8.h),
+          ...stages.rows(
+            price: atPrice,
+            onChanged: () => setState(() {}),
+            onAuto: () => setState(() => stages.autoSplit(atPrice)),
+          ),
+        ],
+        if (parts != null) ...<Widget>[
+          SizedBox(height: 10.h),
+          Text(_partsMode ? kPartsMustMatchLine : kPartsLine,
+              key: const ValueKey<String>('priceSheetPartsHeading'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+          SizedBox(height: 8.h),
+          ...parts.rows(
+            price: atPrice,
+            onChanged: () => setState(() {}),
+            onAuto: () => setState(() => parts.autoSplit(atPrice)),
+          ),
+          if (!parts.allPositive)
+            Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
+          if (_partsDiffer)
+            Text(breakdownMismatchText(parts.sum, atPrice),
+                key: const ValueKey<String>('priceSheetPartsDiffer'), style: TextStyle(fontSize: 11.5.r, color: _amber)),
+        ],
+        ..._legacyLines(),
+      ],
+      button: SizedBox(
+        height: 42.h,
+        child: ElevatedButton(
+          key: const ValueKey<String>('priceSheetSend'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: MyStyles.c2,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+          ),
+          onPressed: _canSend ? _send : null,
+          child: _sending
+              ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : Text(accepting ? kStagesSheetSave : kNewPriceSend, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+        ),
+      ),
+    );
+  }
+}
+
+/// The compact acceptance: «قبول السعر X ريال» with an optional message. Nothing to re-split (a customer's acceptance never is,
+/// and a contractor's whose lists already add up to the price).
+class _AcceptSheet extends StatefulWidget {
+  const _AcceptSheet({required this.usersCubit, required this.askedService, required this.application});
+
+  final UsersCubit usersCubit;
+  final AskedService askedService;
+  final ServiceApplication application;
+
+  @override
+  State<_AcceptSheet> createState() => _AcceptSheetState();
+}
+
+class _AcceptSheetState extends State<_AcceptSheet> {
+  final TextEditingController _note = TextEditingController();
+  late final int _opened = widget.application.rounds.length;
+  String? _error;
+  bool _sending = false;
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  Future<void> _send() async {
+    if (codePointCount(_note.text) > QuoteRound.maxNoteLength) {
+      setState(() => _error = kMessageTooLongLine);
       return;
     }
     setState(() {
@@ -358,16 +752,16 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
     final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
       askedService: widget.askedService,
       application: widget.application,
-      kind: RoundKind.counter,
-      price: price,
+      kind: RoundKind.accepted,
+      price: widget.application.standingPrice,
       note: _note.text,
-      stages: stages?.typed,
+      seenRounds: _opened,
     );
     if (!mounted) return;
     if (filed == null) {
       setState(() {
         _sending = false;
-        _error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال السعر، حاول مرة أخرى';
+        _error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى';
       });
       return;
     }
@@ -376,36 +770,17 @@ class _NewPriceSheetState extends State<_NewPriceSheet> {
 
   @override
   Widget build(BuildContext context) {
-    final num standing = widget.application.standingPrice;
     return _frame(
       context,
-      title: kNewPriceTitle,
-      line: standing > 0 ? 'السعر الحالي ${formatRiyals(standing)}' : null,
+      title: acceptPriceLabel(widget.application.standingPrice),
       error: _error,
       children: <Widget>[
-        TextField(
-          key: const ValueKey<String>('priceSheetPrice'),
-          controller: _price,
-          keyboardType: TextInputType.number,
-          inputFormatters: _amountFormatters,
-          textDirection: TextDirection.ltr,
-          textAlign: TextAlign.right,
-          onChanged: (_) => setState(() {}),
-          decoration: _field(kNewPriceField, suffix: 'ريال'),
-        ),
-        SizedBox(height: 10.h),
-        _MessageField(controller: _note, hint: kNewPriceMessageField, onChanged: () => setState(() {})),
-        if (_stages case final _StageAmounts stages) ...<Widget>[
-          SizedBox(height: 10.h),
-          Text(kStagesMustMatchLine, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
-          SizedBox(height: 8.h),
-          ...stages.rows(price: _typedPrice, onChanged: () => setState(() {}), today: riyadhToday()),
-        ],
+        _MessageField(controller: _note, hint: kAcceptMessageField, onChanged: () => setState(() {})),
       ],
       button: ProfileActionButton(
         key: const ValueKey<String>('priceSheetSend'),
-        text: kNewPriceSend,
-        icon: Icons.send,
+        text: kAcceptSend,
+        icon: Icons.check,
         busy: _sending,
         onTap: _send,
       ),
@@ -426,6 +801,7 @@ class _DeclineSheet extends StatefulWidget {
 
 class _DeclineSheetState extends State<_DeclineSheet> {
   final TextEditingController _note = TextEditingController();
+  late final int _opened = widget.application.rounds.length;
   String? _error;
   bool _sending = false;
 
@@ -449,6 +825,7 @@ class _DeclineSheetState extends State<_DeclineSheet> {
       application: widget.application,
       kind: RoundKind.declined,
       note: _note.text,
+      seenRounds: _opened,
     );
     if (!mounted) return;
     if (filed == null) {
@@ -478,82 +855,6 @@ class _DeclineSheetState extends State<_DeclineSheet> {
         color: _errorRed,
         busy: _sending,
         onTap: _send,
-      ),
-    );
-  }
-}
-
-class _StagesToAcceptSheet extends StatefulWidget {
-  const _StagesToAcceptSheet({required this.usersCubit, required this.askedService, required this.application});
-
-  final UsersCubit usersCubit;
-  final AskedService askedService;
-  final ServiceApplication application;
-
-  @override
-  State<_StagesToAcceptSheet> createState() => _StagesToAcceptSheetState();
-}
-
-class _StagesToAcceptSheetState extends State<_StagesToAcceptSheet> {
-  late final _StageAmounts _stages = _StageAmounts(widget.application.proposedStages);
-  String? _error;
-  bool _sending = false;
-
-  num get _price => widget.application.standingPrice;
-
-  @override
-  void dispose() {
-    _stages.dispose();
-    super.dispose();
-  }
-
-  Future<void> _save() async {
-    if (_stages.sum != _price) return;
-    setState(() {
-      _sending = true;
-      _error = null;
-    });
-    final QuoteRound? filed = await widget.usersCubit.fileQuoteRound(
-      askedService: widget.askedService,
-      application: widget.application,
-      kind: RoundKind.accepted,
-      price: _price,
-      stages: _stages.typed,
-    );
-    if (!mounted) return;
-    if (filed == null) {
-      setState(() {
-        _sending = false;
-        _error = widget.usersCubit.lastQuoteFailure ?? 'تعذر إرسال ردك، حاول مرة أخرى';
-      });
-      return;
-    }
-    Navigator.of(context).pop(true);
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final bool matches = _stages.sum == _price;
-    return _frame(
-      context,
-      title: kStagesSheetTitle,
-      line: 'عدّل مبالغ المراحل لتطابق السعر الجديد: ${formatRiyals(_price)}',
-      error: _error,
-      children: _stages.rows(price: _price, onChanged: () => setState(() {}), today: riyadhToday()),
-      button: SizedBox(
-        height: 42.h,
-        child: ElevatedButton(
-          key: const ValueKey<String>('stagesSheetSave'),
-          style: ElevatedButton.styleFrom(
-            backgroundColor: MyStyles.c2,
-            foregroundColor: Colors.white,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
-          ),
-          onPressed: matches && !_sending ? _save : null,
-          child: _sending
-              ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text(kStagesSheetSave, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
-        ),
       ),
     );
   }

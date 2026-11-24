@@ -232,8 +232,14 @@ void main() {
     expect(accept, findsOneWidget, reason: 'CONTROL: the customer\'s counter is on the table for the contractor to accept');
     await tester.ensureVisible(accept);
     await tester.tap(accept);
-    for (int i = 0; i < 4; i++) {
-      await tester.pump(const Duration(milliseconds: 20));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // Every acceptance goes through its sheet, with the message it may carry (offrw B2): nothing filed before it is answered.
+    expect(store.rounds, isEmpty);
+    await tester.tap(find.byKey(const ValueKey<String>('priceSheetSend')));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
     }
     expect(store.rounds, <String>['api:q-mine|contractor|accepted']);
     expect(store.myQuoteReads, 2, reason: 'the quote is read again, so the thread shows the answer');
@@ -274,6 +280,12 @@ void main() {
     await tester.enterText(field, '38000');
     await tester.enterText(find.widgetWithText(TextField, 'رسالتك'), 'هذا ما تسمح به ميزانيتي');
     await tester.tap(find.text('إرسال السعر'));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    // A new price is confirmed once, in words, before it goes (LD-2).
+    expect(store.rounds, isEmpty);
+    await tester.tap(find.byKey(const ValueKey<String>('priceConfirmSend')));
     for (int i = 0; i < 10; i++) {
       await tester.pump(const Duration(milliseconds: 100));
     }
