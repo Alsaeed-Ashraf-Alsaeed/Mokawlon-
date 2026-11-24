@@ -23,12 +23,13 @@
  * sentence and nothing else: no list, no storage, no request, and the lazy half (the engine) is never fetched for them. A Firebase
  * build still draws nothing for a signed-out visitor.
  *
- * THE ROOM GOES WITH THE DOOR WHERE THE DOOR IS GONE FOR GOOD (the round 17 review of batch G, R4-L2). A press the list refuses as the
- * visitor's OWN item (409 `self`) takes the toggle away, and the room (below) would keep its space beside «مشاركة» for a door that will not
- * come back: the lazy half tells this gate (`onNoDoor`), which draws no room, so the box is empty again. Where the door draws nothing for
- * another reason the room STAYS, rightly: a list read that answers 401 (the session ended) is followed by the sign-in mark clearing, and the
- * guest's door, the same size, is drawn in its place; the contractor's heart is under `HiddenFromOwner` on its page, which takes the whole
- * gate away, room and all, once the answer says the profile is the visitor's own.
+ * THE ROOM GOES WITH THE DOOR WHERE THE DOOR IS GONE FOR GOOD (the round 17 review of batch G, R4-L2; the round 18 review's L1). The one door the
+ * API ever takes away as the visitor's OWN item is the heart on a contractor's page: only `saved_contractors` has the CHECK that answers 409 `self`
+ * (migration 0150, `account_id <> contractor_id`; core maps only `saved_contractors_check`), so the property's, the listing's and the project's toggle
+ * can never meet it. When the page learns the profile is the visitor's own (the account read, or a press refused with `self`), the heart draws
+ * nothing and tells this gate (`onNoDoor`), which draws no room, so the box is empty again. Where a door draws nothing for another reason the room
+ * STAYS, rightly: a list read that answers 401 (the session ended) is followed by the sign-in mark clearing, and the guest's door, the same size, is
+ * drawn in its place; and on that page `HiddenFromOwner` takes the whole gate away, room and all, once its owner read says the profile is theirs.
  */
 import { useState, useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
@@ -66,10 +67,10 @@ export function SaveToggle(props: {
   // door is drawn on the client, so nothing beside it moves when it arrives. A build for the new backend only; an item with no id has no door.
   const [noDoor, setNoDoor] = useState(false);
   const room = builtSignIn === "api" && props.itemId && !noDoor ? <SaveDoorRoom compact={props.compact} /> : null;
-  if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" /></> : null;
+  if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" onNoDoor={setNoDoor} /></> : null;
   if (builtSignIn === "api" && !marked) return props.itemId ? (hydrated ? <>{room}<GuestToggle {...props} /></> : room) : null;
   if (builtSignIn === "api" ? !marked : !uid) return null;
-  return <>{room}<Live {...props} onNoDoor={setNoDoor} /></>;
+  return <>{room}<Live {...props} /></>;
 }
 
 /** A guest's toggle: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */

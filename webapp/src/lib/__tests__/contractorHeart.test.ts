@@ -20,6 +20,8 @@ vi.mock("react", async (original) => ({
     if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
     return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
   },
+  // An effect is not run here: what the heart tells the page's gate (`onNoDoor`) is held with real React, in saveDoorGone.test.ts.
+  useEffect: () => {},
   // The client's snapshot, or the server's (and a hydrating first render's) when `hooks.server` says this is a server render.
   useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown, server?: () => unknown) => (hooks.server && server ? server() : snapshot()),
 }));
@@ -150,7 +152,7 @@ describe("the contractor's own page", () => {
     const page = site("app/contractor/[address]/page.tsx");
     expect(page).toMatch(/<HiddenFromOwner owned=\{signIn === "api" && worker\.saveKey \? \{ accountId: worker\.saveKey \} : null\}>\s+\{actions\.save && saveId && <SaveToggle kind="saved" itemId=\{saveId\} \/>\}\s+<\/HiddenFromOwner>/);
     const gate = site("components/SaveToggle.tsx");
-    expect(gate).toContain('if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" /></> : null;');
+    expect(gate).toContain('if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" onNoDoor={setNoDoor} /></> : null;');
     expect(gate).toContain('() => import("./contractors/ContractorHeart").then((m) => m.ContractorHeart),');
   });
 });

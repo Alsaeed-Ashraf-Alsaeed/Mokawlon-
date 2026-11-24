@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
@@ -44,12 +44,18 @@ import {
  * It is a sibling of the card's link, never inside it (a button in a link is two targets in one), laid over the card's end
  * corner. Transform and opacity only, and a still heart under `prefers-reduced-motion`.
  */
-export function ContractorHeart({ id, look = "card" }: { id: string; look?: "card" | "page" }) {
+export function ContractorHeart({ id, look = "card", onNoDoor }: {
+  id: string;
+  look?: "card" | "page";
+  /** The page's gate (`SaveToggle`) draws the door's room; told `true` when this heart is gone for good because the profile is the visitor's own
+   *  (the account read, or a press the list refused with 409 `self`), and `false` when it leaves or comes back: the room goes with the door. */
+  onNoDoor?: (gone: boolean) => void;
+}) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   // Not in the server's HTML, nor before hydration says who is looking: a signed-in visitor's browser must not draw a guest's heart first.
   const hydrated = useHydrated();
   if (builtSignIn !== "api" || !id) return null;
-  if (marked) return <HeartLive id={id} look={look} store={savedContractors} send={sendContractor} viewer={viewerAccount} />;
+  if (marked) return <HeartLive id={id} look={look} store={savedContractors} send={sendContractor} viewer={viewerAccount} onNoDoor={onNoDoor} />;
   return hydrated ? <GuestHeart look={look} /> : null;
 }
 
@@ -59,16 +65,24 @@ export function GuestHeart({ look, say = saySignInToUse }: { look: "card" | "pag
 }
 
 /** The heart over the stores a signed-in visitor has. Exported for the tests, which hand it stand-ins. */
-export function HeartLive({ id, look, store, send, viewer }: {
+export function HeartLive({ id, look, store, send, viewer, onNoDoor }: {
   id: string;
   look: "card" | "page";
   store: IdsStore;
   send: (id: string, on: boolean) => Promise<Sent>;
   viewer: ViewerStore;
+  onNoDoor?: (gone: boolean) => void;
 }) {
   const ids = useSyncExternalStore(store.subscribe, store.snapshot, () => null);
   const me = useSyncExternalStore(viewer.subscribe, viewer.snapshot, () => null);
   const [busy, setBusy] = useState(false);
+
+  // The profile is the visitor's own (`viewerIsContractor`): the heart is gone for good, and the room the page's gate holds for it goes too.
+  const own = me === id;
+  useEffect(() => {
+    onNoDoor?.(own);
+    return () => onNoDoor?.(false);
+  }, [own, onNoDoor]);
 
   // Nothing until the list is read, and none on the visitor's own card (`heartState`).
   const saved = heartState(ids, me, id);

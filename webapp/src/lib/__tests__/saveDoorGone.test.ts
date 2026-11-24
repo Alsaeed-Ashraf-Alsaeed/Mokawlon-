@@ -2,17 +2,21 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE ROOM GOES WITH THE DOOR WHERE THE DOOR IS GONE FOR GOOD (round 18, batch I; the round 17 review of batch G, R4-L2). The gate puts the door's
-// room (`SaveDoorRoom`) in the server's HTML so nothing beside the door moves when it arrives. Where a signed-in door then ends up drawing NOTHING
-// FOR GOOD, the room kept its space beside «مشاركة»: the list refusing a press as the visitor's own item (409 `self`) takes the toggle away. The
-// lazy half now tells the gate (`onNoDoor`), which draws no room, so the box is empty again; the room comes back when that half leaves the page
-// (a sign-out swaps in the guest's door). Drawn with real React over `fakeDom.ts`, as guestDoorsPress.test.ts draws the guest's doors.
+// THE ROOM GOES WITH THE DOOR WHERE THE DOOR IS GONE FOR GOOD (round 18, batch I; the round 17 review of batch G, R4-L2; round 18's review, L1: the
+// API answers 409 `self` for contractors alone, so the door that can meet it is the HEART on a contractor's page, not the property's, the listing's or
+// the project's toggle). The gate (`SaveToggle`) puts the door's room (`SaveDoorRoom`) in the server's HTML so nothing beside the door moves when it
+// arrives. When the profile turns out to be the visitor's own (the account read says so, or a press is refused with 409 `self`) the heart draws nothing
+// for good: it tells the gate (`onNoDoor`), which draws no room, and the box is empty again. The room comes back when the heart leaves the page (a
+// sign-out swaps in the guest's heart). Drawn with real React over `fakeDom.ts`, as guestDoorsPress.test.ts draws the guest's doors.
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { elements, fakeDocument, press, type FakeNode } from "./fakeDom";
 
 const S = vi.hoisted(() => ({
   calls: [] as string[],
   put: { status: 204, body: undefined as unknown },
+  me: "acct-stranger",
   motionProps: new Set(["initial", "animate", "exit", "transition", "whileTap", "whileHover", "whileInView", "whileFocus", "layout", "layoutId",
     "variants", "viewport", "onAnimationComplete", "custom", "drag", "dragConstraints", "onViewportEnter"]),
 }));
@@ -54,6 +58,7 @@ function browser() {
   vi.resetModules();
   S.calls = [];
   S.put = { status: 204, body: undefined };
+  S.me = "acct-stranger";
   const doc = fakeDocument() as ReturnType<typeof fakeDocument> & { cookie: string; visibilityState: string; body: unknown };
   const make = doc.createElement;
   doc.createElement = (tag: string) => {
@@ -87,7 +92,7 @@ function browser() {
     const method = init?.method ?? "GET";
     S.calls.push(`${method} ${path}`);
     const answer = (status: number, body?: unknown) => new Response(status === 204 ? null : JSON.stringify(body ?? {}), { status, headers: { "content-type": "application/json" } });
-    if (path === "/me") return answer(200, { id: "acct-stranger", role: "contractor" });
+    if (path === "/me") return answer(200, { id: S.me, role: "contractor" });
     if (method === "GET" && path.startsWith("/me/saved/")) return answer(200, { ids: [] });
     if (method === "PUT") return answer(S.put.status, S.put.body);
     return answer(204);
@@ -99,42 +104,48 @@ function browser() {
 const isDoor = (n: FakeNode) => n.nodeName === "BUTTON" && !!n.attrs["aria-label"];
 const rooms = (c: FakeNode) => elements(c).filter((n) => "data-save-room" in n.attrs);
 
-async function drawn(kind: string) {
+async function drawn(kind: string, me = "acct-stranger", waitForDoor = true) {
   const doc = browser();
+  S.me = me;
   const React = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { SaveToggle } = await import("@/components/SaveToggle");
   const container = doc.createElement("div") as unknown as FakeNode;
   const root = createRoot(container as unknown as Element);
   await React.act(async () => { root.render(React.createElement(SaveToggle, { kind: kind as never, itemId: ID })); });
-  for (const t0 = Date.now(); Date.now() - t0 < 5000 && !elements(container).some(isDoor);) await React.act(async () => { await new Promise((r) => setTimeout(r, 10)); });
+  if (waitForDoor) for (const t0 = Date.now(); Date.now() - t0 < 5000 && !elements(container).some(isDoor);) await React.act(async () => { await new Promise((r) => setTimeout(r, 10)); });
   for (let i = 0; i < 8; i++) await React.act(async () => { await new Promise((r) => setTimeout(r, 10)); });
   unmount = async () => { await React.act(async () => root.unmount()); };
   const settle = async () => { for (let i = 0; i < 20; i++) await React.act(async () => { await new Promise((r) => setTimeout(r, 5)); }); };
   return { React, container, settle };
 }
 
-describe("a signed-in door that the list takes away as the visitor's own item takes its room with it", () => {
-  for (const kind of ["savedProperties", "savedGoods", "savedRequests"]) {
-    it(`${kind}: the press is refused as one's own (409 self): no door, no room, nothing said, and the box is empty again`, async () => {
-      const { React, container, settle } = await drawn(kind);
-      expect(elements(container).filter(isDoor), "the door is drawn once the list is read").toHaveLength(1);
-      expect(rooms(container), "and its room is before it").toHaveLength(1);
-      const { toasts } = await import("@/components/ui/toastStore");
-      const before = new Set(toasts.snapshot().map((t) => t.id));
-      S.put = { status: 409, body: SELF };
-      await React.act(async () => { press(container, elements(container).find(isDoor)!); });
-      await settle();
-      expect(S.calls.filter((c) => c.startsWith("PUT ")), "the press was sent").toHaveLength(1);
-      expect(elements(container).filter(isDoor), "the door is gone").toEqual([]);
-      expect(rooms(container), "the room went with it").toEqual([]);
-      expect(elements(container), "nothing at all is left in the box (`empty:hidden` takes it away)").toHaveLength(1);
-      expect(toasts.snapshot().filter((t) => !before.has(t.id)), "nothing is said for an own item").toEqual([]);
-    });
-  }
+describe("the heart on a contractor's page takes its room with it where the profile is the visitor's own", () => {
+  it("a press refused with the API's own 409 `self` (the CHECK on saved_contractors): no heart, no room, nothing said, and the box is empty again", async () => {
+    const { React, container, settle } = await drawn("saved");
+    expect(elements(container).filter(isDoor), "the heart is drawn once the list is read").toHaveLength(1);
+    expect(rooms(container), "and its room is before it").toHaveLength(1);
+    const { toasts } = await import("@/components/ui/toastStore");
+    const before = new Set(toasts.snapshot().map((t) => t.id));
+    S.put = { status: 409, body: SELF };
+    await React.act(async () => { press(container, elements(container).find(isDoor)!); });
+    await settle();
+    expect(S.calls.filter((c) => c.startsWith("PUT ")), "the press was sent, to the contractor's list").toEqual([`PUT /me/saved/contractor/${ID}`]);
+    expect(elements(container).filter(isDoor), "the heart is gone").toEqual([]);
+    expect(rooms(container), "the room went with it").toEqual([]);
+    expect(elements(container), "nothing at all is left in the box (`empty:hidden` takes it away)").toHaveLength(1);
+    expect(toasts.snapshot().filter((t) => !before.has(t.id)), "nothing is said for one's own profile").toEqual([]);
+  });
 
-  it("CONTROL: a press the list takes keeps the door and its room (the CSS hides the room beside the door), and says the app's word", async () => {
-    const { React, container, settle } = await drawn("savedProperties");
+  it("the account read says the profile is the visitor's own: no heart and no room", async () => {
+    const { container } = await drawn("saved", ID, false);
+    expect(elements(container).filter(isDoor)).toEqual([]);
+    expect(rooms(container)).toEqual([]);
+    expect(elements(container)).toHaveLength(1);
+  });
+
+  it("CONTROL: a press the list takes keeps the heart and its room, and says the app's word", async () => {
+    const { React, container, settle } = await drawn("saved");
     const { toasts } = await import("@/components/ui/toastStore");
     const before = new Set(toasts.snapshot().map((t) => t.id));
     await React.act(async () => { press(container, elements(container).find(isDoor)!); });
@@ -144,8 +155,8 @@ describe("a signed-in door that the list takes away as the visitor's own item ta
     expect(toasts.snapshot().filter((t) => !before.has(t.id)).map((t) => t.message)).toEqual(["تمت الإضافة إلى المفضلة"]);
   });
 
-  it("CONTROL: a press refused in any other way (a 500) keeps the door and its room: the door is not gone", async () => {
-    const { React, container, settle } = await drawn("savedGoods");
+  it("CONTROL: a press refused in any other way (a 500) keeps the heart and its room: the heart is not gone", async () => {
+    const { React, container, settle } = await drawn("saved");
     S.put = { status: 500, body: { error: { code: "internal" } } };
     await React.act(async () => { press(container, elements(container).find(isDoor)!); });
     await settle();
@@ -153,19 +164,27 @@ describe("a signed-in door that the list takes away as the visitor's own item ta
     expect(rooms(container)).toHaveLength(1);
   });
 
-  it("the room comes back when the lazy half leaves the page: a sign-out swaps in the guest's door, which needs its room", async () => {
-    const { React, container, settle } = await drawn("savedProperties");
+  it("the room comes back when the heart leaves the page: a sign-out swaps in the guest's heart, which needs its room", async () => {
+    const { React, container, settle } = await drawn("saved");
     S.put = { status: 409, body: SELF };
     await React.act(async () => { press(container, elements(container).find(isDoor)!); });
     await settle();
     expect(rooms(container)).toEqual([]);
-    // The sign-in mark goes (a sign-out in this tab): the gate swaps the signed-in half for the guest's door, after its room.
+    // The sign-in mark goes (a sign-out in this tab): the gate swaps the signed-in heart for the guest's, after its room.
     const { markMayHaveChanged } = await import("@/lib/auth/signedInMark");
     (document as unknown as { cookie: string }).cookie = "";
     await React.act(async () => { markMayHaveChanged(); });
     await settle();
-    const doors = elements(container).filter(isDoor);
-    expect(doors, "the guest's door").toHaveLength(1);
+    expect(elements(container).filter(isDoor), "the guest's heart").toHaveLength(1);
     expect(rooms(container), "and its room, back").toHaveLength(1);
+  });
+});
+
+describe("the property's, the listing's and the project's toggle can never be told «own» (the API answers 409 `self` for contractors alone)", () => {
+  it("their half is not given the word, and holds none: nothing of `onNoDoor` is in it", () => {
+    const live = readFileSync(join(__dirname, "..", "..", "components", "SaveToggleLive.tsx"), "utf8");
+    expect(live).not.toContain("onNoDoor");
+    const gate = readFileSync(join(__dirname, "..", "..", "components", "SaveToggle.tsx"), "utf8");
+    expect(gate).toContain("return <>{room}<Live {...props} /></>;");
   });
 });

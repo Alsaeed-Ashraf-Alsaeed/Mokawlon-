@@ -335,7 +335,7 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
     for (const mark of ["", "mk_in=1"]) {
       cookie.document = mark;
       const { room, door } = await split(await gate("api", "saved"));
-      expect(door?.props, `mark ${JSON.stringify(mark)}`).toEqual({ id: C, look: "page" });
+      expect(door?.props, `mark ${JSON.stringify(mark)}`).toEqual({ id: C, look: "page", onNoDoor: expect.any(Function) });
       expect(room?.type, "the heart's room comes first").toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
     }
     // The other three kinds draw the guest's button with no mark (a guest saves nothing: it says why on a tap); a contractor's with no id draws nothing.
