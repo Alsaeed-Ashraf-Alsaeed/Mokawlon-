@@ -63,6 +63,44 @@ export function quoteMessageTyped(before: string, typed: string): string {
   return cutToCodePoints(typed, Math.max(MAX_QUOTE_MESSAGE, had));
 }
 
+/**
+ * Where the caret goes when the box did not take the change as typed, in the DOM's own offsets (UTF-16 units), or null when it took
+ * it whole (the browser's caret is the right one) or none is known. A change the box REFUSED (`kept` is the text as it was) puts the
+ * caret back where it was before the keystroke or the paste: the offset it landed on, less what was added (the app's formatter
+ * returns the old value, and its selection with it). A paste CUT at the limit keeps the caret where it landed, or at the cut if that
+ * is past it (the app's `truncate`). React sets the textarea back to the drawn text, which throws the caret to the end; `holdCaret`
+ * puts it back.
+ */
+export function quoteCaretKept(before: string, typed: string, kept: string, caret: number | null | undefined): number | null {
+  if (typeof caret !== "number" || kept === typed) return null;
+  const at = kept === before ? caret - (typed.length - before.length) : caret;
+  return Math.max(0, Math.min(at, kept.length));
+}
+
+/** What `holdCaret` needs of a textarea. */
+export interface CaretBox {
+  value: string;
+  setSelectionRange(start: number, end: number): void;
+  ownerDocument?: { activeElement: unknown } | null;
+}
+
+/**
+ * Puts the caret of `box` at `at` once the page has drawn `value` in it: after the event's own updates, when React has set the
+ * textarea back (which moves the caret to its end), in a microtask; if the text is not `value` yet, at the next frame, once. A box
+ * that is no longer the focused one, or whose text is something else by then, is left alone.
+ */
+export function holdCaret(box: CaretBox, value: string, at: number): void {
+  const put = (): boolean => {
+    if (box.value !== value) return false;
+    if (box.ownerDocument && box.ownerDocument.activeElement !== box) return true;
+    box.setSelectionRange(at, at);
+    return true;
+  };
+  queueMicrotask(() => {
+    if (!put() && typeof requestAnimationFrame === "function") requestAnimationFrame(put);
+  });
+}
+
 /** Whether the message is over the limit, strictly (the app's field: `characters.length > maxLength`): its count is drawn in the error red. */
 export const quoteMessageTooLong = (message: string): boolean => codePoints(message) > MAX_QUOTE_MESSAGE;
 

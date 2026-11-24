@@ -26,6 +26,7 @@ import {
   quoteAmountOf,
   quoteDraftBase,
   quoteDraftOf,
+  quoteCaretKept,
   quoteMessageTooLong,
   quoteMessageTyped,
   quoteSheetProblem,
@@ -610,6 +611,35 @@ describe("the offer's message is held to D13's limit in code points (0512, offrw
     expect(quoteMessageTyped(short, at(short, 250, "\u0635")) === at(short, 250, "\u0635")).toBe(true);
     const pasted = chars.slice(0, 100).join("") + PLAIN.repeat(30) + chars.slice(100, 499).join("");
     expect(quoteMessageTyped(short, pasted) === Array.from(pasted).slice(0, 500).join("")).toBe(true);
+  });
+
+  it("where the caret goes when the box refused the change: back where it was before the keystroke; a cut paste clamps it; a change taken whole moves nothing (the app's formatter keeps the old value and its caret)", () => {
+    const full = PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A";
+    const typedAt = (text: string, n: number, put: string) => ({ typed: at(text, n, put), caret: n + put.length });
+    const kept = (before: string, t: { typed: string; caret: number }) => quoteCaretKept(before, t.typed, quoteMessageTyped(before, t.typed), t.caret);
+    // A letter typed after the 250th, at the start, at the end, and a paste of 30 after the 100th: the caret as it was before the keystroke.
+    expect(kept(full, typedAt(full, 250, "\u0635"))).toBe(250);
+    expect(kept(full, typedAt(full, 0, "\u0635"))).toBe(0);
+    expect(kept(full, typedAt(full, 500, "\u0635"))).toBe(500);
+    expect(kept(full, typedAt(full, 100, PLAIN.repeat(30)))).toBe(100);
+    // An older message of 700, the same; and emoji (two UTF-16 units each): the DOM's own offsets, in units.
+    const old = PLAIN.repeat(400) + "\u0628".repeat(299) + "\u062A";
+    expect(kept(old, typedAt(old, 350, "\u0635"))).toBe(350);
+    const emoji = EMOJI.repeat(500);
+    expect(quoteCaretKept(emoji, emoji.slice(0, 500) + "\u0635" + emoji.slice(500), emoji, 501)).toBe(500);
+    // Taken whole (a delete, a swap, a change under the limit): the browser's caret is the right one, nothing to restore.
+    const shorter = full.slice(0, 250) + full.slice(251);
+    expect(quoteCaretKept(full, shorter, quoteMessageTyped(full, shorter), 250)).toBeNull();
+    expect(quoteCaretKept("abc", "abcd", quoteMessageTyped("abc", "abcd"), 4)).toBeNull();
+    // A paste on a box one short, cut at 500: the caret stays where the browser put it unless that is past the cut.
+    const short = Array.from(full).slice(0, 499).join("");
+    expect(kept(short, typedAt(short, 100, PLAIN.repeat(10)))).toBe(110);
+    expect(kept(short, typedAt(short, 499, PLAIN.repeat(10)))).toBe(500);
+    // No caret known (a change event that carries none): nothing to restore.
+    expect(quoteCaretKept(full, at(full, 250, "\u0635"), full, null)).toBeNull();
+    // It never leaves the text it is put in.
+    expect(quoteCaretKept(full, at(full, 250, "\u0635"), full, 0)).toBe(0);
+    expect(quoteCaretKept(full, at(full, 250, "\u0635"), full, 9999)).toBe(500);
   });
 
   it("the count is over the limit strictly, in code points: 500 of any kind is not, 501 is; emoji at 1000 UTF-16 units are not over (L1)", () => {

@@ -54,6 +54,7 @@ import {
   clearPeriod,
   endWindow,
   hasPeriod,
+  holdCaret,
   linesTotal,
   pickEnd,
   pickMode,
@@ -61,6 +62,7 @@ import {
   pickStart,
   priceOf,
   quickNamesLeft,
+  quoteCaretKept,
   quoteDraftOf,
   quoteMessageTooLong,
   quoteMessageTyped,
@@ -625,7 +627,14 @@ export function QuoteSheetBody({
         <Section icon="chat" title={SHEET.messageSection} index={4}>
           {/* No `maxLength`: the browser counts UTF-16 units, the door counts code points (quoteMessageTyped holds the text to 500 of those). */}
           <textarea value={sheet.message} rows={4} disabled={busy} placeholder={SHEET.messageHint} aria-label={SHEET.messageSection}
-            onChange={(e) => edit({ ...sheet, message: quoteMessageTyped(sheet.message, e.target.value) })} className={`${plain} resize-none bg-[#f1f4f2] leading-6`} />
+            onChange={(e) => {
+              const box = e.target, typed = box.value;
+              const kept = quoteMessageTyped(sheet.message, typed);
+              edit({ ...sheet, message: kept });
+              // A change the box did not take as typed is drawn back, which throws the caret to the end: it goes back where it was.
+              const caret = quoteCaretKept(sheet.message, typed, kept, box.selectionEnd);
+              if (caret !== null && typeof box.setSelectionRange === "function") holdCaret(box, kept, caret);
+            }} className={`${plain} resize-none bg-[#f1f4f2] leading-6`} />
           {/* Grey as the app's counter (`counterStyle`, black38), the error red over the limit (Flutter swaps it while the text is over `maxLength`). */}
           <p className={`mt-1 text-left text-[11px] tabular-nums ${quoteMessageTooLong(sheet.message) ? "text-[#B3261E]" : "text-black/40"}`}>{codePoints(sheet.message)}/{MAX_QUOTE_MESSAGE}</p>
         </Section>

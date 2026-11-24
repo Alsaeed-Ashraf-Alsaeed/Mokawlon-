@@ -257,6 +257,122 @@ describe("the message box holds D13's 500 code points, not 500 UTF-16 units (051
   });
 });
 
+describe("a refused keystroke leaves the caret where it was, as the app's field does (R3)", () => {
+  const PLAIN = "\u0633";
+  const messageBox = (tree: unknown) => all(tree, (e) => e.type === "textarea")[0];
+  const full = PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A";
+  /** A textarea as the browser has it: its text, its caret, `setSelectionRange`, and the document's focus. */
+  function fakeBox(value: string, caret: number, focused = true) {
+    const box = {
+      value, selectionStart: caret, selectionEnd: caret, set: [] as number[],
+      setSelectionRange(a: number, b: number) { box.selectionStart = a; box.selectionEnd = b; box.set.push(a); },
+      ownerDocument: { activeElement: null as unknown },
+    };
+    box.ownerDocument.activeElement = focused ? box : null;
+    return box;
+  }
+  /** What the person did: typed `put` after the `n`th letter of what the box showed, the caret after it. */
+  function typeAt(box: ReturnType<typeof fakeBox>, shown: string, n: number, put: string) {
+    const chars = Array.from(shown);
+    box.value = [...chars.slice(0, n), put, ...chars.slice(n)].join("");
+    box.selectionStart = box.selectionEnd = chars.slice(0, n).join("").length + put.length;
+  }
+  /** What React and the browser do when the box's text is not what was typed: the textarea is set back to the drawn text, which
+   *  moves the caret to its end. */
+  function reactResets(box: ReturnType<typeof fakeBox>, drawn: string) {
+    if (box.value !== drawn) { box.value = drawn; box.selectionStart = box.selectionEnd = drawn.length; }
+  }
+  const change = (tree: unknown, box: unknown) => (messageBox(tree).props.onChange as (e: { target: unknown }) => void)({ target: box });
+
+  it("a letter typed in the middle of a full box is refused and the caret is back after the 250th letter, not at the end", async () => {
+    const frame = vi.fn();
+    vi.stubGlobal("requestAnimationFrame", frame);
+    const { draw } = await sheet({ initial: { message: full, total: 12500 } });
+    const box = fakeBox(full, 250);
+    typeAt(box, full, 250, "\u0635");
+    change(draw(), box);
+    reactResets(box, messageBox(draw()).props.value as string);
+    await settle();
+    expect(box.value === full).toBe(true);
+    expect([box.selectionStart, box.selectionEnd]).toEqual([250, 250]);
+    // The page had drawn the text by the microtask: no frame is waited for.
+    expect(frame).not.toHaveBeenCalled();
+  });
+
+  it("a paste in the middle, a letter at the start, and a letter in an older message of 700: each caret back where it was", async () => {
+    for (const [shown, n, put, caret] of [
+      [full, 100, PLAIN.repeat(30), 100], [full, 0, "\u0635", 0], [full, 500, "\u0635", 500],
+      [PLAIN.repeat(400) + "\u0628".repeat(299) + "\u062A", 350, "\u0635", 350],
+    ] as Array<[string, number, string, number]>) {
+      hooks.states = [];
+      const { draw } = await sheet({ initial: { message: shown, total: 12500 } });
+      const box = fakeBox(shown, n);
+      typeAt(box, shown, n, put);
+      change(draw(), box);
+      reactResets(box, messageBox(draw()).props.value as string);
+      await settle();
+      expect(box.value === shown, `${Array.from(shown).length} code points, ${put.length} typed at ${n}`).toBe(true);
+      expect([box.selectionStart, box.selectionEnd], `caret after typing at ${n}`).toEqual([caret, caret]);
+    }
+  });
+
+  it("a paste on a box one short is cut at 500 and the caret stays where it landed; a change taken whole is left to the browser", async () => {
+    const short = Array.from(full).slice(0, 499).join("");
+    const { draw } = await sheet({ initial: { message: short, total: 12500 } });
+    const box = fakeBox(short, 100);
+    typeAt(box, short, 100, PLAIN.repeat(10));
+    change(draw(), box);
+    reactResets(box, messageBox(draw()).props.value as string);
+    await settle();
+    expect(Array.from(box.value).length).toBe(500);
+    expect(box.selectionStart).toBe(110);
+    // A delete (taken whole): `setSelectionRange` is not touched.
+    hooks.states = [];
+    const next = await sheet({ initial: { message: full, total: 12500 } });
+    const del = fakeBox(full.slice(0, 249) + full.slice(250), 249);
+    change(next.draw(), del);
+    reactResets(del, messageBox(next.draw()).props.value as string);
+    await settle();
+    expect(del.set).toEqual([]);
+    expect(del.value).toBe(full.slice(0, 249) + full.slice(250));
+  });
+
+  it("a box that is no longer the focused one, or whose text changed meanwhile, is left alone", async () => {
+    const { draw } = await sheet({ initial: { message: full, total: 12500 } });
+    const away = fakeBox(full, 250, false);
+    typeAt(away, full, 250, "\u0635");
+    change(draw(), away);
+    reactResets(away, messageBox(draw()).props.value as string);
+    await settle();
+    expect(away.set).toEqual([]);
+    hooks.states = [];
+    const again = await sheet({ initial: { message: full, total: 12500 } });
+    const moved = fakeBox(full, 250);
+    typeAt(moved, full, 250, "\u0635");
+    change(again.draw(), moved);
+    reactResets(moved, messageBox(again.draw()).props.value as string);
+    moved.value = full + "x";
+    await settle();
+    expect(moved.set).toEqual([]);
+  });
+
+  it("if the page has not drawn the kept text by the microtask, the caret is put at the next frame; not before, and not twice", async () => {
+    const frames: Array<() => void> = [];
+    vi.stubGlobal("requestAnimationFrame", (f: () => void) => { frames.push(f); return frames.length; });
+    const { draw } = await sheet({ initial: { message: full, total: 12500 } });
+    const box = fakeBox(full, 250);
+    typeAt(box, full, 250, "\u0635");
+    change(draw(), box);
+    await settle();
+    expect(frames).toHaveLength(1);
+    expect(box.set).toEqual([]);
+    reactResets(box, messageBox(draw()).props.value as string);
+    frames[0]();
+    expect(box.set).toEqual([250]);
+    expect(frames).toHaveLength(1);
+  });
+});
+
 describe("the sheet's frame", () => {
   it("waits on an edit's read with the sections' shapes; a failed read says so with «إعادة المحاولة», no form", async () => {
     const { QuoteSheet } = await import("@/components/quote/QuoteSheet");
