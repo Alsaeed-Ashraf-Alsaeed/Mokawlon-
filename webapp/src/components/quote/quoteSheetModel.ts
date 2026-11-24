@@ -25,6 +25,7 @@ import {
   MAX_PROPOSED_STAGES,
   MAX_QUOTE_DURATION_DAYS,
   MAX_QUOTE_PRICE,
+  codePoints,
   hasPeriod as offerHasPeriod,
   shownPriceLines,
   type Application,
@@ -33,12 +34,29 @@ import {
   type QuotePriceMode,
 } from "@/lib/models/application";
 import { quoteDay, quoteDayLabel, quoteDayPlus, quoteDaysLabel, quotePeriodDays } from "@/lib/models/quoteTerms";
+import { cutToCodePoints } from "@/lib/models/projectMilestones";
 
 /** How long the ✓ and «تم إرسال عرضك» stay on the sheet before it closes (`kQuoteSentHold`, 1.3 s). */
 export const QUOTE_SENT_HOLD_MS = 1300;
-/** The message: at least ten characters (the check), at most 500 (its field's maxLength). */
+/** The message: at least ten characters (the check), at most 500 CODE POINTS (its field's maxLength, and D13's `message`: Ajv counts
+ *  code points, and since 0512 the door's own limit is 500, it was 1000). Not UTF-16 units, which the browser's own `maxLength` counts. */
 export const MIN_QUOTE_MESSAGE = 10;
 export const MAX_QUOTE_MESSAGE = 500;
+
+/**
+ * The message box's text after a change, held to D13's limit in the unit the door counts, CODE POINTS (`codePoints`), and cut between
+ * characters as a reader sees them, never inside one (`cutToCodePoints`: the app's `cutTextToCodePoints`). The textarea's own
+ * `maxLength` counted UTF-16 units: an emoji is two of them, so a message of 300 stopped at 250 while the counter under it read
+ * 250 / 500. The app's field counts what a reader sees as one letter, a letter with its marks one: a message of 500 of those may be
+ * more than 500 code points, which the door refuses (400); the site holds to the door's number, so what it lets through is accepted.
+ *
+ * The limit is 500, or the length the text already had when that was over it: an older offer's message may hold what the column keeps
+ * (1000), and a delete or a replacement there must not cut what the contractor wrote (the counter under the box shows the excess),
+ * while a change that grows it adds nothing, as the browser's own `maxLength` does on a field already over.
+ */
+export function quoteMessageTyped(before: string, typed: string): string {
+  return cutToCodePoints(typed, Math.max(MAX_QUOTE_MESSAGE, codePoints(before)));
+}
 /** A milestone's name, at most (`ProposedStage.maxTitleLength`). */
 export const MAX_STAGE_TITLE = 120;
 /** An amount field's digits, at most (`GroupedDigitsFormatter(9)`). */

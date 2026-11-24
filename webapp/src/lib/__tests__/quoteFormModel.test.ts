@@ -3,10 +3,12 @@
 // checks in the app's order (quoteSheetProblem), the sheet's moves, the draft kept in the browser, and the body D13 is sent,
 // through the build's engine as a browser sends it.
 import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   FIRST_LINE_NAMES,
+  MAX_QUOTE_MESSAGE,
   QUICK_LINE_NAMES,
   QUOTE_DRAFT_SAVE_AFTER_MS,
   QUOTE_SENT_HOLD_MS,
@@ -24,6 +26,7 @@ import {
   quoteAmountOf,
   quoteDraftBase,
   quoteDraftOf,
+  quoteMessageTyped,
   quoteSheetProblem,
   readQuoteDraft,
   sheetLine,
@@ -468,5 +471,99 @@ describe("a draft's base is the offer in every part the Dart's quoteDraftBase na
     for (const [name, move] of MOVES) expect(quoteDraftBase({ ...offer(), ...move(offer()) }), name).not.toBe(was);
     // ...and a fresh read of the same offer does not (server copy against server copy).
     expect(quoteDraftBase(offer())).toBe(was);
+  });
+});
+
+describe("the offer's message is held to D13's limit in code points (0512, offrw B1)", () => {
+  const points = (text: string): number => Array.from(text).length;
+  // What a reader sees as one letter, in the code points that make it: an emoji (2 UTF-16 units, 1 code point), a letter with two
+  // marks on it (3 code points), a family (5 code points, joined), a plain letter.
+  const EMOJI = "\u{1F600}", MARKED = "\u0628\u064E\u0651", FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", PLAIN = "\u0633";
+
+  /** The door's own check of the message, as D13's route declares it (its `maxLength`, read from the route) run by Fastify's own
+   *  Ajv compiler from the API's packages, with the server's options (server.ts: `removeAdditional: false`). */
+  function door(): (text: string) => boolean {
+    const routes = repo("backend/api/src/request-routes.ts");
+    const put = routes.slice(routes.indexOf("app.put('/api/v1/requests/:id/applications/me'"), routes.indexOf("app.delete('/api/v1/requests/:id/applications/me'"));
+    const limit = /message: \{ type: 'string', maxLength: (\d+) \}/.exec(put)?.[1];
+    expect(limit, "D13's message limit, in the route").toBeDefined();
+    const factory = createRequire(join(ROOT, "backend/api/package.json"))("@fastify/ajv-compiler")();
+    const compile = factory({}, { customOptions: { removeAdditional: false }, plugins: [] });
+    return compile({ schema: { type: "string", maxLength: Number(limit) }, method: "PUT", url: "/applications/me", httpPart: "body" }) as (text: string) => boolean;
+  }
+
+  it("500: the site's number, the app's field's, the standing message's and the door's, each read from its file", () => {
+    expect(MAX_QUOTE_MESSAGE).toBe(500);
+    const form = dart("ui/widgets/quotes/quote_form.dart");
+    const field = form.slice(form.indexOf("key: const ValueKey<String>('quote-message')"));
+    expect(field.slice(0, field.indexOf("maxLines")), "the app's message field").toContain("maxLength: 500,");
+    expect(dart("logic/favourites/bid_defaults.dart")).toContain("static const int maxMessageLength = 500;");
+    const routes = repo("backend/api/src/request-routes.ts");
+    const put = routes.slice(routes.indexOf("app.put('/api/v1/requests/:id/applications/me'"), routes.indexOf("app.delete('/api/v1/requests/:id/applications/me'"));
+    expect(put).toContain("message: { type: 'string', maxLength: 500 },");
+  });
+
+  it("the door counts code points: 500 emoji (1000 UTF-16 units) pass, 501 do not; a marked letter is three", () => {
+    const accepts = door();
+    expect(accepts(EMOJI.repeat(500))).toBe(true);
+    expect(accepts(EMOJI.repeat(501))).toBe(false);
+    expect(accepts(MARKED.repeat(166))).toBe(true);
+    expect(accepts(MARKED.repeat(167))).toBe(false);
+    // CONTROL: in UTF-16 units the same 500 emoji are 1000, so a `.length` of 500 is not the door's rule.
+    expect(EMOJI.repeat(500).length).toBe(1000);
+  });
+
+  it("what the box keeps is what the door accepts, to the code point: emoji, marked letters, a family, plain letters", () => {
+    const accepts = door();
+    const cases: Array<[string, string, number]> = [
+      // [the unit, what a paste of 900 of them leaves, its length in code points]
+      [PLAIN, PLAIN.repeat(500), 500],
+      // The browser's `maxLength` counted 500 UTF-16 units, so it stopped at 250 of these; the door takes 500.
+      [EMOJI, EMOJI.repeat(500), 500],
+      // A letter with its marks is never cut inside: 166 of them are 498 code points, the 167th would make 501.
+      [MARKED, MARKED.repeat(166), 498],
+      // A family joined with two ZWJ is one character of five code points: a hundred of them are 500, the 101st is not kept half.
+      [FAMILY, FAMILY.repeat(100), 500],
+    ];
+    for (const [unit, kept, n] of cases) {
+      const got = quoteMessageTyped("", unit.repeat(900));
+      expect(got === kept, JSON.stringify(unit)).toBe(true);
+      expect(points(got)).toBe(n);
+      expect(accepts(got), JSON.stringify(unit)).toBe(true);
+      // The next whole character would have been refused: the box stops where the door does, not before it.
+      expect(accepts(got + unit), JSON.stringify(unit)).toBe(false);
+    }
+  });
+
+  it("a message at or under the limit passes whole, however it is made; one over is cut to the limit, whole characters only", () => {
+    for (const unit of [PLAIN, EMOJI, MARKED, FAMILY]) {
+      const under = unit.repeat(Math.floor(MAX_QUOTE_MESSAGE / points(unit)));
+      expect(quoteMessageTyped("", under)).toBe(under);
+    }
+    expect(quoteMessageTyped("", "")).toBe("");
+    expect(quoteMessageTyped("abc", "abcd")).toBe("abcd");
+    // 499 plain letters and a family: the family would be the 504th point and is left out whole, not kept as its first member.
+    const typed = PLAIN.repeat(499) + FAMILY;
+    expect(quoteMessageTyped(PLAIN.repeat(499), typed)).toBe(PLAIN.repeat(499));
+    // 500 plain letters, then a letter typed: nothing is added.
+    expect(quoteMessageTyped(PLAIN.repeat(500), PLAIN.repeat(501))).toBe(PLAIN.repeat(500));
+  });
+
+  it("an older offer's message of up to the column's 1000 is not cut by a delete or an edit that does not grow it; a keystroke that grows it adds nothing", () => {
+    const old = PLAIN.repeat(700);
+    // A delete of one (699), a replacement of the same size (700), and the same text, all whole.
+    expect(quoteMessageTyped(old, PLAIN.repeat(699))).toBe(PLAIN.repeat(699));
+    expect(quoteMessageTyped(old, "\u0634" + PLAIN.repeat(699))).toBe("\u0634" + PLAIN.repeat(699));
+    expect(quoteMessageTyped(old, old)).toBe(old);
+    // A letter added to it (701) stops at what it had: the browser's `maxLength` does the same on a field already over.
+    expect(quoteMessageTyped(old, old + PLAIN)).toBe(old);
+    // A paste that grows it (750) is held at the 700 it had.
+    expect(quoteMessageTyped(old, PLAIN.repeat(750))).toBe(PLAIN.repeat(700));
+    // Counted in code points, not units: an older message of 700 emoji (1400 units) takes no 701st.
+    expect(quoteMessageTyped(EMOJI.repeat(700), EMOJI.repeat(701))).toBe(EMOJI.repeat(700));
+    expect(quoteMessageTyped(EMOJI.repeat(700), EMOJI.repeat(699))).toBe(EMOJI.repeat(699));
+    // Deleted back under the limit, the box is the ordinary one again.
+    expect(quoteMessageTyped(PLAIN.repeat(600), PLAIN.repeat(500))).toBe(PLAIN.repeat(500));
+    expect(quoteMessageTyped(PLAIN.repeat(500), PLAIN.repeat(501))).toBe(PLAIN.repeat(500));
   });
 });

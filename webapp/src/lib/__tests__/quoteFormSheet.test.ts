@@ -152,6 +152,56 @@ describe("«إرسال العرض»", () => {
   });
 });
 
+describe("the message box holds D13's 500 code points, not 500 UTF-16 units (0512, offrw B1)", () => {
+  const EMOJI = "\u{1F600}", MARKED = "\u0628\u064E\u0651", PLAIN = "\u0633";
+  const messageBox = (tree: unknown) => all(tree, (e) => e.type === "textarea")[0];
+  const typeIn = (tree: unknown, value: string) => (messageBox(tree).props.onChange as (e: { target: { value: string } }) => void)({ target: { value } });
+  const counter = (tree: unknown) => all(tree, (e) => e.type === "p" && /^\d+\/500$/.test(text(e.props.children))).map((e) => text(e.props.children));
+  const points = (t: string) => Array.from(t).length;
+
+  it("no `maxLength` on the box (the browser counts UTF-16 units), and the count under it is in code points", async () => {
+    const { draw } = await sheet({ initial: { message: WORDS, total: 12500 } });
+    const box = messageBox(draw());
+    expect(box.props.maxLength).toBeUndefined();
+    expect(box.props.value).toBe(WORDS);
+    expect(counter(draw())).toEqual([`${points(WORDS)}/500`]);
+  });
+
+  it("300 emoji are kept whole (a `maxLength` of 500 stopped at 250), 600 stop at 500, and the send carries what the box kept", async () => {
+    const { draw, calls, answer } = await sheet({ initial: { message: WORDS, total: 12500 } });
+    typeIn(draw(), EMOJI.repeat(300));
+    expect(messageBox(draw()).props.value).toBe(EMOJI.repeat(300));
+    expect(counter(draw())).toEqual(["300/500"]);
+    typeIn(draw(), EMOJI.repeat(600));
+    expect(messageBox(draw()).props.value).toBe(EMOJI.repeat(500));
+    expect(counter(draw())).toEqual(["500/500"]);
+    const going = press(draw());
+    expect(calls.send).toEqual([expect.objectContaining({ message: EMOJI.repeat(500) })]);
+    expect(points((calls.send[0] as { message: string }).message)).toBe(500);
+    answer({ ok: false, message: "x" });
+    await going;
+  });
+
+  it("a letter with its marks is kept whole or left out: 200 of them stop at 166, 498 code points", async () => {
+    const { draw } = await sheet({ initial: { message: WORDS, total: 12500 } });
+    typeIn(draw(), MARKED.repeat(200));
+    expect(messageBox(draw()).props.value).toBe(MARKED.repeat(166));
+    expect(counter(draw())).toEqual(["498/500"]);
+  });
+
+  it("an older offer's message over 500 opens as it was, a delete leaves the rest of it, and a letter added to it adds nothing; the count shows the excess", async () => {
+    const { draw } = await sheet({ initial: { message: PLAIN.repeat(700), total: 12500 } });
+    expect(messageBox(draw()).props.value).toBe(PLAIN.repeat(700));
+    expect(counter(draw())).toEqual(["700/500"]);
+    typeIn(draw(), PLAIN.repeat(699));
+    expect(messageBox(draw()).props.value).toBe(PLAIN.repeat(699));
+    expect(counter(draw())).toEqual(["699/500"]);
+    typeIn(draw(), PLAIN.repeat(700));
+    expect(messageBox(draw()).props.value).toBe(PLAIN.repeat(699));
+    expect(counter(draw())).toEqual(["699/500"]);
+  });
+});
+
 describe("the sheet's frame", () => {
   it("waits on an edit's read with the sections' shapes; a failed read says so with «إعادة المحاولة», no form", async () => {
     const { QuoteSheet } = await import("@/components/quote/QuoteSheet");
