@@ -15,7 +15,7 @@
  * component keeps this module free of JSX so a server page can import it
  * without pulling anything into the client bundle.
  */
-import { SAVED_REQUESTS_TILE_VALUE, SAVED_REQUESTS_TITLE, SAVED_TILE_VALUE, SAVED_TITLE } from "@/lib/models/savedList";
+import { IDEABOOKS_TITLE, SAVED_REQUESTS_TILE_VALUE, SAVED_REQUESTS_TITLE, SAVED_TILE_VALUE, SAVED_TITLE } from "@/lib/models/savedList";
 
 export interface MeSection {
   href: string;
@@ -60,7 +60,7 @@ export const ME_SECTIONS: MeSection[] = [
   // (`seesProjectsBoard`: the owner, 12 Nov 2026: «projects listing should not appear to the normal user»). The app adds the count after the
   // hint when the list holds any; the hub reads no saved list, so it says the hint alone.
   { href: "/me/saved-requests", title: SAVED_REQUESTS_TITLE, body: SAVED_REQUESTS_TILE_VALUE, icon: "bookmark", group: "listings", notForCustomers: true },
-  { href: "/me/ideabooks", title: "دفاتر الأفكار", body: "صور أعمال المقاولين التي حفظتها لتعود إليها", icon: "image", group: "listings" },
+  { href: "/me/ideabooks", title: IDEABOOKS_TITLE, body: "صور أعمال المقاولين التي حفظتها لتعود إليها", icon: "image", group: "listings" },
 
   { href: "/me/profile", title: "ملفي", body: "بياناتك، تخصصاتك، ومدينتك", icon: "user", group: "account" },
   { href: "/me/nafath", title: "توثيق الهوية عبر النفاذ", body: "التحقق من هويتك عبر النفاذ الوطني الموحد", icon: "shield", group: "account" },

@@ -1,4 +1,4 @@
-// منصة مقاولون — دفاتر الأفكار on the new backend (W-4b): the caller's own books, through the door, signed by the
+// منصة مقاولون — دفاتر أفكاري on the new backend (W-4b): the caller's own books, through the door, signed by the
 // session's cookies. Every one of them is the caller's under row security; another account's book, or nobody's, is
 // 404 to all four.
 import { apiRequest, type ApiResult } from "./client";

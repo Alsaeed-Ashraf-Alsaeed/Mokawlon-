@@ -38,3 +38,9 @@ export const SAVED_REQUESTS_TILE_VALUE = "مشاريع العملاء التي �
 /** The page with nothing on it (`AppEmptyState`: its title, and its message, which the app writes as two adjacent literals). */
 export const NO_SAVED_REQUESTS = "لا توجد طلبات محفوظة";
 export const NO_SAVED_REQUESTS_HINT = "اضغط على علامة الحفظ في أي مشروع لتعود إليه لاحقًا وتقدّم عرضك.";
+
+/**
+ * The books' row and page, the app's name for them: «دفاتر أفكاري» (profile_page.dart's row, ideabooks_page.dart's shelf, the gallery's
+ * tooltip), not the site's older wording of it (round 3, the review's R2-L2). Here with the other names the account rail and the hub say.
+ */
+export const IDEABOOKS_TITLE = "دفاتر أفكاري";

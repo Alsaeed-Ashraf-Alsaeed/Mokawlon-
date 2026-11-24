@@ -1,4 +1,4 @@
-// منصة مقاولون — دفاتر الأفكار (/me/ideabooks, /me/ideabooks/[id]) on the new backend (W-4b): the visitor's own books
+// منصة مقاولون — دفاتر أفكاري (/me/ideabooks, /me/ideabooks/[id]) on the new backend (W-4b): the visitor's own books
 // read in their own transaction (core's N1 and N2), a book's id held to a uuid before anything is asked, each photo
 // drawn as the gallery's tile; the owner's controls (rename, delete, take a photo out) asking the build's engine, the
 // new backend's through N2–N4 sending each kept picture back alone; Firebase's reads and writes as before, the writes
