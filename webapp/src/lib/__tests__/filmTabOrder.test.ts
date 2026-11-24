@@ -232,14 +232,22 @@ describe("the film: its map's controls are out of the tab order from the moment 
   });
   afterEach(() => { vi.unstubAllGlobals(); });
 
-  async function mount() {
+  /** The film seen and its map effect armed, the map not yet asked for: the browser has not been idle yet. */
+  async function arm() {
     const { PropertyFlyover } = await import("@/components/properties/PropertyFlyover");
     const draw = () => { hooks.i = 0; hooks.e = 0; return PropertyFlyover() as unknown as { props: Record<string, unknown> }; };
     draw(); // the film is seen: the first effect sets `playing`
     const tree = draw(); // and now it builds its map when the browser is idle
     expect(idle).toHaveLength(1);
+    return { tree };
+  }
+  const flush = () => new Promise((resolve) => setImmediate(resolve));
+  /** The film's map ref (its third hook): set when the map has loaded, and only then. */
+  const mapRef = () => (hooks.states[2] as { current: unknown }).current;
+  async function mount() {
+    const { tree } = await arm();
     idle[0]();
-    await new Promise((resolve) => setImmediate(resolve));
+    await flush();
     return { tree };
   }
 
@@ -264,6 +272,56 @@ describe("the film: its map's controls are out of the tab order from the moment 
     // The map effect is the second of the film's three.
     hooks.cleanups[1]?.();
     expect(observer.disconnects).toBe(1);
+  });
+
+  // The review of round 18, LATER-5 (an older leak, since September): `map.current` is set only on «load», and the cleanup removed only `map.current`, so a
+  // visitor who left the home page after the map was built and before it had loaded left a live GL map behind, still fetching its style and tiles on mobile data.
+  it("the visitor leaves BEFORE the map has loaded: the map is removed, and the tab-order observer stops in the same cleanup", async () => {
+    await mount();
+    const [map] = FakeMap.made;
+    expect(map.handlers.has("load")).toBe(true);
+    expect(mapRef(), "not loaded yet: the ref is still empty").toBeNull();
+    expect(map.removed).toBe(0);
+    hooks.cleanups[1]?.();
+    expect(map.removed).toBe(1);
+    expect(FakeObserver.all[0].disconnects).toBe(1);
+    expect(mapRef()).toBeNull();
+  });
+
+  it("after «load» the cleanup removes the map once, and clears the ref", async () => {
+    await mount();
+    const [map] = FakeMap.made;
+    map.handlers.get("load")?.();
+    expect(mapRef()).toBe(map);
+    hooks.cleanups[1]?.();
+    expect(map.removed).toBe(1);
+    expect(mapRef()).toBeNull();
+    expect(FakeObserver.all[0].disconnects).toBe(1);
+  });
+
+  it("«load» arriving after the visitor has gone sets nothing and keeps nothing: the map was removed, and the ref stays empty", async () => {
+    await mount();
+    const [map] = FakeMap.made;
+    hooks.cleanups[1]?.();
+    map.handlers.get("load")?.();
+    expect(mapRef()).toBeNull();
+    expect(map.removed).toBe(1);
+  });
+
+  it("the visitor leaves before the browser is idle, or before Mapbox's code has arrived: no map is built at all", async () => {
+    await arm();
+    hooks.cleanups[1]?.();
+    idle[0]();
+    await flush();
+    expect(FakeMap.made).toHaveLength(0);
+    // And with the idle callback already run but the code still on its way.
+    hooks.deps = []; hooks.cleanups = []; hooks.states = []; idle.length = 0;
+    await arm();
+    idle[0]();
+    hooks.cleanups[1]?.();
+    await flush();
+    expect(FakeMap.made).toHaveLength(0);
+    expect(FakeObserver.all).toHaveLength(0);
   });
 
   it("the film stays aria-hidden and never becomes inert, hidden or disabled, so the wordmark and the «i» stay drawn and pressable", async () => {
@@ -296,6 +354,11 @@ describe("the film: its map's controls are out of the tab order from the moment 
     expect(load).toBeGreaterThan(call);
     expect(film.match(/keepOutOfTabOrder\(/g)).toHaveLength(1);
     expect(film).toContain("      cancelled = true;\n      untab?.();\n      ro.disconnect();\n");
+    // The map is kept in the effect's scope from the moment it is built, and the cleanup removes THAT one, loaded or not.
+    expect(film).toContain("    let built: GLMap | undefined;\n");
+    expect(film).toContain("        built = m;\n        m.addControl(");
+    expect(film).toContain("      built?.remove();\n      built = undefined;\n      map.current = null;\n");
+    expect(film).not.toContain("map.current?.remove()");
   });
 
   it("the helper writes nothing but tabindex -1 and watches no attribute (its source)", () => {

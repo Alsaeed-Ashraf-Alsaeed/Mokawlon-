@@ -111,6 +111,9 @@ export function PropertyFlyover() {
     if (!playing || !mapsConfigured() || map.current) return;
     let cancelled = false;
     let untab: (() => void) | undefined;
+    /** The map this effect built, from the moment it exists: `map.current` is set only on «load», so a visitor who leaves the page before that would
+     *  leave a live GL map behind, still fetching its style and tiles on mobile data. The cleanup removes this one, loaded or not. */
+    let built: GLMap | undefined;
 
     const build = () => {
       if (cancelled || !canvas.current || map.current) return;
@@ -133,6 +136,7 @@ export function PropertyFlyover() {
           // were drawn across the listing card.
           logoPosition: FILM_CORNERS.logo,
         });
+        built = m;
         m.addControl(new gl.AttributionControl({ compact: true }), FILM_CORNERS.credit);
         // The frame is aria-hidden, and Mapbox's wordmark (a link) and credit (a button, then links) are reachable by Tab inside it: out of the tab order,
         // and still drawn, uncovered and pressable (tabOrder.ts says why it is not `inert`). Mapbox rewrites the credit's links later; the observer follows.
@@ -171,7 +175,8 @@ export function PropertyFlyover() {
       ro.disconnect();
       if (idle) window.cancelIdleCallback(handle);
       else window.clearTimeout(handle);
-      map.current?.remove();
+      built?.remove();
+      built = undefined;
       map.current = null;
     };
   }, [playing]);
