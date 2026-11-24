@@ -64,14 +64,14 @@
 --    The contractor sends the new amounts by key and by place, exactly 0512's lists; only `amount` is written; both sums must equal the agreed price
 --    afterwards (`stages_mismatch`, `lines_mismatch`, `stage_unpriced`). No round, no new price, never twice (`already_resplit`), tells the customer.
 --
--- NOT BUILT, ON PURPOSE (the lead's decision, with the evidence in .git/mokawlon-2a/offrw-plan/b4/probe-pending-count-deadlock.out): THE MAINTAINED
+-- NOT BUILT, ON PURPOSE (the builder's call, for the lead to confirm or reverse, with the evidence in .git/mokawlon-2a/offrw-plan/b4/probe-pending-count-deadlock.out): THE MAINTAINED
 -- `requests.pending_offers_count`. The plan asked for a counter kept by a trigger on every `applications.status` change. That trigger UPDATEs the project's row, and
 -- two of the writers of that status take the QUOTE and never the project: `application_withdraw` (0307) and `account_delete` (0428 … 0454, one
 -- statement over every pending quote of the leaver). A withdrawal holds its quote and then waits for the project, while a refusal or a round holds the
 -- project and waits for the quote: 40P01, a 500 (measured: the probe's withdrawal and a customer's refusal, 40P01 with the trigger, a named refusal
 -- without it). The cure is to restate both writers to take the project first, and `account_delete` is a six-hundred-line definer restated five times:
--- not a thing to touch for a label. «N عروض بانتظار قرارك» reads `pendingOffersCount` instead, COUNTED IN THE READER from the index the question already has
--- (`applications_for_request (request_id, status, …)`: an index-only scan of one project's pending rows, a page of fifty projects is fifty short probes),
+-- not a thing to touch for a label. «N عروض بانتظار قرارك» reads `pendingOffersCount` instead, COUNTED by a function of its own (core's pendingOffersOf: one
+-- grouped query for the page, composed by the owner's two routes) from the index the question already has (`applications_for_request (request_id, status, …)`),
 -- so there is nothing to maintain, backfill or load, and it cannot go stale. The wire field is the one the plan names.
 --
 -- NOTICES: the customer, in the same transaction as the step, each time; the person who acted, a deleted account and ETL mode are told nothing.
