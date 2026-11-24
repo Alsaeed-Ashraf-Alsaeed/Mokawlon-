@@ -391,10 +391,11 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     return _takePin(lat, lng, warning: _warningFor(c, d, lat, lng));
   }
 
-  /// What a pin that followed nothing says of itself, or null when it fits the place picked above it.
+  /// What a pin says of itself, or null when it fits the place picked above it.
   ///
-  ///  * the picked district has an OUTLINE (it does not hold the pin: a pin it held would have kept it): outside it, at
-  ///    any distance — the same question picking that district by hand under this pin asks ([_recheckPin]);
+  ///  * the picked district has an OUTLINE: null when the outline holds the pin (a restored district, data read after the
+  ///    pin), else «خارج حدود» at any distance — the same question picking that district by hand under this pin asks
+  ///    ([_recheckPin]);
   ///  * a district with no outline, or a city: the distance rule ([PlaceGeo.verdict]), «بنحو N كم».
   String? _warningFor(String city, String district, double lat, double lng) {
     final DistrictShape? shape = widget.showPlaceField && district.trim().isNotEmpty ? DistrictGeo.loaded?.of(city, district) : null;

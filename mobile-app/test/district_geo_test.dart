@@ -1459,6 +1459,19 @@ void main() {
       }
     });
 
+    test('a map with a pin is put on its pin when its first style loads, not left to `viewport` (the plugin drops it on an early rebuild)', () {
+      // mapbox_maps_flutter 2.30: a MapWidget rebuilt before its platform view exists loses the opening viewport, and the
+      // map comes up on the whole world. A widget test has no platform view, so this holds the line that saves it.
+      final String map = code('lib/ui/widgets/properties/pin_map.dart');
+      final int from = map.indexOf('Future<void> _onStyleLoaded(StyleLoadedEventData _) async {');
+      expect(from, isNonNegative);
+      final String loaded = map.substring(from, map.indexOf('Future<void> _syncPin({required bool recentre})'));
+      expect(loaded, contains('if (!_opened && _hasPin) {\n      await map.setCamera(CameraOptions(center: _center, zoom: widget.pinZoom));'));
+      expect(loaded, contains('_opened = true;'));
+      // Once per map: a style loaded again does not snap back a camera the author has moved.
+      expect('_opened = false'.allMatches(map).length, 1, reason: 'only its declaration: nothing resets it');
+    });
+
     test('the asset is declared, and the legal rows of «حسابي» say where the data comes from', () {
       expect(File('pubspec.yaml').readAsStringSync(), contains('- assets/places/district_geo.json'));
       expect(code('lib/ui/pages/profile_page.dart'), contains("title: 'مصادر بيانات الأحياء'"));
