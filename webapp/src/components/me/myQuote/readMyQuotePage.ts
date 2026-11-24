@@ -77,6 +77,7 @@ export async function readMyQuotePage(id: string): Promise<MyQuoteRead> {
     budgetMax: d.budgetMax,
     projectTypeKey: d.projectTypeKey,
     contractScope: d.contractScope,
+    posterFirstName: d.posterFirstName,
     sitePhotos: d.sitePhotos,
     specs: d.specs,
     siteLocation: d.siteLocation,

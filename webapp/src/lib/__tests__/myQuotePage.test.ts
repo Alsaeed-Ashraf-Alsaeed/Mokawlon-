@@ -108,7 +108,7 @@ const detail = (over: Record<string, unknown> = {}) => ({
 });
 const project = (over: Partial<ProjectRead> = {}): ProjectRead => ({
   id: P, slug: "سباكة-الرياض-1a2b", details: "ترميم مطبخ كامل", status: "open", applicationsCount: 4, budgetMin: 20000,
-  budgetMax: 40000, projectTypeKey: null, contractScope: "supplyAndInstall", sitePhotos: [], specs: {}, siteLocation: null,
+  budgetMax: 40000, projectTypeKey: null, contractScope: "supplyAndInstall", posterFirstName: "خالد", sitePhotos: [], specs: {}, siteLocation: null,
   city: "الرياض", district: "الملقا", trades: ["سباكة"], ...over,
 });
 const PIN = { lat: 24.7136, lng: 46.6753, url: "" };
@@ -380,7 +380,11 @@ describe("the order of the cards (the owner, 16-17 Nov 2026; design C)", () => {
     expect(ratingDue(quote(), "closed")).toBe(false);
     const view = myQuotePageOf(project({ status: "closed" }), quote({ status: "approved" }), CONTRACTOR);
     const html = renderToStaticMarkup(createElement(MyQuoteView, { view, now: NOW }));
-    expect(html).toContain(`data-mock="RateCustomerCard" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;status&quot;:&quot;closed&quot;}"`);
+    // The card is handed what this page already read of the project: the poster's first name (D2) and its details on one line.
+    expect(html).toContain(`data-mock="RateCustomerCard" data-props="{&quot;requestId&quot;:&quot;${P}&quot;,&quot;status&quot;:&quot;closed&quot;,&quot;customerName&quot;:&quot;خالد&quot;,&quot;projectSummary&quot;:&quot;ترميم مطبخ كامل&quot;}"`);
+    expect(view.customerName).toBe("خالد");
+    expect(myQuotePageOf(project({ status: "closed", posterFirstName: "  " }), quote({ status: "approved" }), CONTRACTOR).customerName).toBe("");
+    expect(myQuotePageOf(project({ status: "closed", posterFirstName: undefined }), quote({ status: "approved" }), CONTRACTOR).customerName).toBe("");
     // The visit: a live quote (pending or hired; an offer never expires) until the work has ended.
     expect(visitShown(quote(), "open")).toBe(true);
     expect(visitShown(quote({ filedAt: "2026-01-01T00:00:00.000Z", validDays: 14 }), "open")).toBe(true);
@@ -479,6 +483,8 @@ describe("the page's reads: one transaction as the visitor, D2 then D12", () => 
     expect(read.view.quote).toMatchObject({ apiId: Q, status: "pending", price: 40000, lostToHire: false });
     expect(read.view.strip).toMatchObject({ title: "سباكة · كهرباء", place: "توريد وتنفيذ · الرياض، الملقا" });
     expect(read.view.projectSummary).toBe("ترميم مطبخ كامل مع تغيير السباكة");
+    // The customer's name for the contractor's rating box comes with D2 (0318's poster's first name): no read of its own.
+    expect(read.view.customerName).toBe("خالد");
     // The rounds' movers' accounts never reach the page.
     db.quote = row({ thread: [{ ordinal: 1, byId: "01a1bbbb-c0c0-7000-8000-000000000002", byRole: "customer", kind: "counter", price: 35000, durationDays: 0, note: "أقل؟", at: "2026-11-15T09:00:00.000Z" }], lostToHire: true, status: "rejected" });
     const again = await readMyQuotePage(P);

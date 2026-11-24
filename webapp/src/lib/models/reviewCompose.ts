@@ -54,6 +54,20 @@ export const REVIEW_COPY = {
 export const RATE_CUSTOMER_TITLE = "قيّم العميل";
 export const RATE_CONTRACTOR_TITLE = "قيّم المقاول";
 
+/** review_widgets.dart's `kRateCustomerPurpose` (the owner, 24 Nov 2026, fix 14): the line under the title of the contractor's box. The
+ *  customer's box says `REVIEW_COPY.lede` (`kRateContractorPurpose`) in the same place: one line each, for the side rated. */
+export const RATE_CUSTOMER_PURPOSE = "تقييمك يساعد المقاولين الآخرين على معرفة العميل";
+
+/**
+ * The contractor's box's title, `rateCustomerBoxTitle` in the app: «قيّم <the customer's name>», or `RATE_CUSTOMER_TITLE` when the name is
+ * not known. The customer's box names the contractor the same way («قيّم <name>»). The name is the one the door already holds (the
+ * chat's other side, the project's poster's first name): nothing is read for it.
+ */
+export function rateCustomerBoxTitle(customerName: string | null | undefined): string {
+  const name = (customerName ?? "").trim();
+  return name === "" ? RATE_CUSTOMER_TITLE : `قيّم ${name}`;
+}
+
 /** The contractor's box («قيّم العميل») in the app's words: `kRateCustomerHint` over the words' field, and `kRateCustomerNote` — what
  *  a sent rating is — above the confirmation. */
 export const RATING_HINT_FOR_CONTRACTOR = "كيف كان التواصل والالتزام بالدفعات؟";

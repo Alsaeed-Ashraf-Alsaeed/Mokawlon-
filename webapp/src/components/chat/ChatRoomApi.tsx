@@ -70,7 +70,7 @@ import {
 } from "./chatRoomEngine";
 import { RateBox, RateInChat, sendCustomerRating } from "./RateInChat";
 import {
-  COPY_UNSENT, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomClosure, roomName, type ClosingView,
+  COPY_UNSENT, GONE_NAME, GONE_NOTICE, RoomClosing, closedNotice, closingPlan, isAdvertClosed, roomClosure, roomName, type ClosingView,
   type RoomClosure,
 } from "./roomClosure";
 import { requireNafath } from "@/components/me/nafath/requireNafath";
@@ -763,6 +763,9 @@ export function ChatRoomApi({
         view={rate}
         otherId={otherId}
         otherName={name}
+        // The contractor's box names the customer as the app does (`customerName: _otherName`): the name as the room holds it, «حساب غير
+        // موجود» once the account is gone, none when the room has none («قيّم العميل»).
+        customerName={closing.closure.gone ? GONE_NAME : otherName}
         projectTitle={about?.title || about?.summary || ""}
         onClose={() => r.closed()}
         onRate={(stars, body, criteria) => void r.rate(stars, body, criteria)}

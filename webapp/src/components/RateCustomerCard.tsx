@@ -30,11 +30,12 @@ import { planSideShared, type PlanSide } from "@/components/PlanEntry";
 import { RATED_CUSTOMER } from "@/components/me/PlanCompletionCard";
 import { STAR_PATH } from "@/components/Stars";
 import { criteriaRows } from "@/components/ratings/criteriaRows";
+import { RatingBoxHeader } from "@/components/ratings/RatingBoxHeader";
 import { SendFace, SentMark } from "@/components/ratings/SendFace";
 import { MAX_RATING_BODY } from "@/lib/models/projectPlan";
 import {
-  CUSTOMER_CRITERIA, RATE_CUSTOMER_TITLE, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, REVIEW_COPY, hintAfter, pickCriterion, reviewRefusal,
-  scoreLabel, type ReviewCriteria,
+  CUSTOMER_CRITERIA, RATE_CUSTOMER_PURPOSE, RATE_CUSTOMER_TITLE, RATING_FINAL, RATING_HINT_FOR_CONTRACTOR, REVIEW_COPY, hintAfter, pickCriterion,
+  rateCustomerBoxTitle, reviewRefusal, scoreLabel, type ReviewCriteria,
 } from "@/lib/models/reviewCompose";
 import type { ApiResult } from "@/lib/api/client";
 import { apiMessage } from "@/lib/api/messages";
@@ -138,6 +139,8 @@ export function RateCustomerView({
   busy,
   notice,
   error,
+  customerName = "",
+  projectSummary = "",
   onOpen,
   onRate,
 }: {
@@ -147,6 +150,10 @@ export function RateCustomerView({
   busy: boolean;
   notice: string | null;
   error: string | null;
+  /** The project's poster's first name, as the project this page holds it (the app's `askedService.posterFirstName`): «قيّم <name>». */
+  customerName?: string;
+  /** The project's one-line label (`projectLabelOf`), for the chip. Neither is read for: the page holds both. */
+  projectSummary?: string;
   onOpen: () => void;
   onRate: (stars: number, body: string, criteria: ReviewCriteria) => void;
 }) {
@@ -165,9 +172,14 @@ export function RateCustomerView({
   if (standing !== "owed") return said ? <div className="card bg-tint p-4">{said}</div> : null;
   return (
     <section className="card flex flex-col gap-2 bg-tint p-4" aria-label={RATE_CUSTOMER_TITLE}>
-      <h2 className="font-bold">{RATE_CUSTOMER_TITLE}</h2>
+      {open ? (
+        // Opened, the card is the app's box: its head names the customer and the project (`RatingBoxHeader`), and says what the rating is for.
+        <RatingBoxHeader title={rateCustomerBoxTitle(customerName)} purpose={RATE_CUSTOMER_PURPOSE} projectSummary={projectSummary} />
+      ) : (
+        <h2 className="font-bold">{RATE_CUSTOMER_TITLE}</h2>
+      )}
       {said}
-      <p className="text-sm leading-relaxed text-ink-muted">{rateCustomerLine(status)}</p>
+      {!open && <p className="text-sm leading-relaxed text-ink-muted">{rateCustomerLine(status)}</p>}
       {open ? (
         <CustomerRatingBox busy={busy} error={error} onRate={onRate} />
       ) : (
@@ -289,7 +301,7 @@ export function CustomerRatingBox({
 }
 
 /** Asked once per sign-in in this tab: mounted only while the mark is held, so a sign-out takes its answer with it. */
-function Asked({ requestId, status }: { requestId: string; status: EndedStatus }) {
+function Asked({ requestId, status, customerName, projectSummary }: { requestId: string; status: EndedStatus; customerName: string; projectSummary: string }) {
   const [standing, setStanding] = useState<Standing>(null);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -328,6 +340,8 @@ function Asked({ requestId, status }: { requestId: string; status: EndedStatus }
       busy={busy}
       notice={notice}
       error={error}
+      customerName={customerName}
+      projectSummary={projectSummary}
       onOpen={() => {
         setNotice(null);
         setOpen(true);
@@ -337,7 +351,14 @@ function Asked({ requestId, status }: { requestId: string; status: EndedStatus }
   );
 }
 
-export function RateCustomerCard({ requestId, status }: { requestId: string; status: EndedStatus }) {
+/** `customerName` and `projectSummary` are what the page already holds of the project (D2's poster's first name, and its details on one
+ *  line): the box names them, and nothing is read for them. */
+export function RateCustomerCard({ requestId, status, customerName = "", projectSummary = "" }: {
+  requestId: string;
+  status: EndedStatus;
+  customerName?: string;
+  projectSummary?: string;
+}) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
-  return marked ? <Asked key={requestId} requestId={requestId} status={status} /> : null;
+  return marked ? <Asked key={requestId} requestId={requestId} status={status} customerName={customerName} projectSummary={projectSummary} /> : null;
 }

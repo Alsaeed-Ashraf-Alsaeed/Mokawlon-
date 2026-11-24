@@ -118,6 +118,8 @@ export function PlanCompletionCard({
   role,
   plan,
   requestId,
+  customerName = "",
+  projectLabel = "",
   busy,
   onRate,
   onRated,
@@ -127,6 +129,11 @@ export function PlanCompletionCard({
   plan: ProjectPlan;
   /** The project the schedule is on: what the box rates (F4 reads the other party off the caller's own hire). */
   requestId: string;
+  /** The customer's name and the project's one-line label, as the project the schedule belongs to holds them (the app's
+   *  `PlanCompletionCard.customerName` and `projectLabel`), for the contractor's box to head itself with («قيّم <name>» and the chip); the
+   *  customer's box takes the label too. Empty where the page was opened with neither: «قيّم العميل», and no chip. */
+  customerName?: string;
+  projectLabel?: string;
   busy: boolean;
   onRate: (stars: number, body: string, criteria: ReviewCriteria) => Promise<RatingSent>;
   /** The rating is on record: the page thanks, once the box has closed. */
@@ -250,7 +257,8 @@ export function PlanCompletionCard({
           <RateBox
             view={view}
             otherName={plan.contractorName}
-            projectTitle=""
+            customerName={customerName}
+            projectTitle={projectLabel}
             file={fileFromBox}
             onShellReady={() => setShellReady(true)}
             onClose={closeBox}

@@ -63,7 +63,13 @@ export function MyQuoteView({ view, now }: { view: MyQuotePageView; now: Date })
         return (
           // The card asks F5 itself and draws nothing until it answers, or when no rating is owed: no empty gap then.
           <div key={key} data-card="rating" className="rise-in empty:hidden" style={{ "--i": i } as CSSProperties}>
-            <RateCustomerCard requestId={view.requestId} status={view.status as EndedStatus} />
+            <RateCustomerCard
+              requestId={view.requestId}
+              status={view.status as EndedStatus}
+              // The box names the customer and the project from what this page already read (D2's poster's first name, the details on one line).
+              customerName={view.customerName}
+              projectSummary={view.projectSummary}
+            />
           </div>
         );
       case "site":

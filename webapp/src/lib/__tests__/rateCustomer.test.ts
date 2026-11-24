@@ -252,7 +252,7 @@ describe("what it draws", () => {
     const src = read("components/RateCustomerCard.tsx");
     expect(src.split("\n")[3]).toBe('"use client";');
     expect(src).toContain("useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false)");
-    expect(src).toContain("return marked ? <Asked key={requestId} requestId={requestId} status={status} /> : null;");
+    expect(src).toContain("return marked ? <Asked key={requestId} requestId={requestId} status={status} customerName={customerName} projectSummary={projectSummary} /> : null;");
   });
 
   it("not on the project's page any more: design F draws the contractor's own quote, and its «قيّم العميل», on «عرضي على هذا المشروع»", () => {

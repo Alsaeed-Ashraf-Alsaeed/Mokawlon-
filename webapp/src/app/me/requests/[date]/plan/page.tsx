@@ -16,6 +16,7 @@ import {
 } from "@/lib/models/projectPlan";
 import { planFromView } from "@/lib/data/myPlan";
 import { MY_PROJECTS_TITLE } from "@/lib/models/myProject";
+import { projectLabelOf } from "@/lib/models/chatOpen";
 import { applicationFromQuote } from "@/lib/data/myQuotes";
 import { PlanBoard } from "@/components/me/PlanBoard";
 import { MeShell } from "@/components/me/MeShell";
@@ -56,6 +57,9 @@ type Found = null | "none" | {
   /** G6 (0381): the project was handed over, and the customer may add work after it — on the new backend alone. */
   additions: boolean;
   dueWhile: readonly StageStatus[];
+  /** The project's one-line label (the app's `projectLabelOf`), for the rating box's chip: from the project this page already read
+   *  (D10, as its owner), so nothing more is read. Empty on Firebase, whose schedule says nothing of reviews. */
+  projectLabel: string;
 };
 
 /**
@@ -103,7 +107,7 @@ async function firebasePlan(serviceDate: string): Promise<Found> {
       );
     }
   }
-  return { phone, plan, seed, editable: true, additions: false, dueWhile: DATABLE_UNPAID };
+  return { phone, plan, seed, editable: true, additions: false, dueWhile: DATABLE_UNPAID, projectLabel: "" };
 }
 
 /**
@@ -141,6 +145,7 @@ async function apiPlan(id: string): Promise<Found> {
     // E2 keeps as they were (`handover_kept`) — and, with no schedule yet, opens one of additions alone.
     additions: v.mine.status === "completed",
     dueWhile: DATABLE_PENDING,
+    projectLabel: projectLabelOf(v.mine.details),
   };
 }
 
@@ -158,7 +163,7 @@ export default async function PlanPage({ params }: Params) {
     if (missed) redirect(`/me/requests/${encodeURIComponent(serviceDate)}`);
     notFound();
   }
-  const { phone, plan, seed, editable, additions, dueWhile } = found;
+  const { phone, plan, seed, editable, additions, dueWhile, projectLabel } = found;
 
   return (
     <MeShell title="خطة الدفعات">
@@ -180,6 +185,7 @@ export default async function PlanPage({ params }: Params) {
         editable={editable}
         additions={additions}
         dueWhile={dueWhile}
+        projectLabel={projectLabel}
       />
     </MeShell>
   );

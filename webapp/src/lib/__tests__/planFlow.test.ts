@@ -1276,7 +1276,13 @@ describe("a finished schedule: «اكتمل المشروع», and the stars each
     expect(dart).toContain("isCustomer ? kRateContractorTitle : kRateCustomerTitle,");
     expect(dart).toContain("icon: Icon(Icons.rate_review_outlined, size: 17.r),");
     expect(dart).toContain("? ReviewComposerSheet(");
-    expect(dart).toContain(": CustomerReviewSheet(raterName: widget.viewerName, onSend: _sendFromBox),");
+    // Both boxes are named and carry the project's chip, from what the page that holds the project passes (fix 14, the owner, 24 Nov 2026):
+    // the customer's box the project's label, the contractor's box the customer's name and the label.
+    expect(dart).toContain("                projectDate: '',\n                projectSummary: widget.projectLabel,\n                onSend: _sendFromBox,\n              )");
+    expect(dart).toContain(
+      ": CustomerReviewSheet(\n                raterName: widget.viewerName,\n                customerName: widget.customerName,\n                projectSummary: widget.projectLabel,\n                onSend: _sendFromBox,\n              ),",
+    );
+    expect(dart).toContain("    this.customerName = '',\n    this.projectLabel = '',");
     for (const form of ["StarInput(", "TextField(", "labelForScore(", "kMaxReviewBodyChars", "أرسل التقييم", "اكتب تجربتك", "يُنشر تقييمك"]) {
       expect(dart, form).not.toContain(form);
     }

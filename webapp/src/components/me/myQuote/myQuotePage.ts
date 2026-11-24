@@ -50,6 +50,8 @@ export interface ProjectRead {
   budgetMax: number | null;
   projectTypeKey: string | null;
   contractScope: string | null;
+  /** The poster's first name and nothing else of them (D2's `posterFirstName`, 0318); none or blank where the project names no one. */
+  posterFirstName?: string;
   sitePhotos: string[];
   specs: Record<string, unknown>;
   siteLocation: SiteLocation | null;
@@ -224,6 +226,8 @@ export interface MyQuotePageView {
   applicationsCount: number;
   /** J2's summary for «فتح المحادثة»: the details on one line, cut at 80 (projectLabelOf). */
   projectSummary: string;
+  /** The customer's name for «قيّم <name>» on the contractor's rating box: the poster's first name, '' where none (the app's `askedService.posterFirstName`). */
+  customerName: string;
   /** What the quote sheet is given of the project (EditMyOffer; 4c4af9409): the customer's budget (0 for a bound not stated),
    *  «موعد البدء» as the customer chose it, and whose draft the sheet keeps in this browser ('' keeps none). */
   sheet: { budgetMin: number; budgetMax: number; startWindow: string | null; draftAccount: string };
@@ -267,6 +271,7 @@ export function myQuotePageOf(p: ProjectRead, quote: MyQuote | null, reader: Rea
     isOpen: p.status === "open",
     applicationsCount: p.applicationsCount,
     projectSummary: projectLabelOf(p.details),
+    customerName: (p.posterFirstName ?? "").trim(),
     sheet: { budgetMin: p.budgetMin ?? 0, budgetMax: p.budgetMax ?? 0, startWindow: startOf(p.specs), draftAccount: reader.accountId ?? "" },
     quote: q,
     pieces,

@@ -188,6 +188,8 @@ export function PlanBoard({
   side = "customer",
   evidence = true,
   uploads = false,
+  customerName = "",
+  projectLabel = "",
 }: {
   customerPhone: string;
   /** Where the plan is addressed: the project's date on Firebase, its id on the new backend. */
@@ -221,6 +223,11 @@ export function PlanBoard({
   /** Whether a submission attaches its photographs as it is filed (the new backend's E5: checked `stage_evidence`
    *  uploads, as the app's evidence dialog does) — the contractor's page there. */
   uploads?: boolean;
+  /** The customer's name and the project's one-line label, as the page that holds the project has them, for the rating box the completion
+   *  card opens (the app's `ProjectPlanPage.customerName` and `projectLabel`): the contractor's box says «قيّم <name>» and carries the chip,
+   *  the customer's box the chip too. Empty where the page was opened with neither: «قيّم العميل», and no chip. Nothing is read for them. */
+  customerName?: string;
+  projectLabel?: string;
 }) {
   const router = useRouter();
   const plan = initial;
@@ -548,6 +555,8 @@ export function PlanBoard({
         role={role}
         plan={rated ? { ...plan, canReview: false } : plan}
         requestId={project.id}
+        customerName={customerName}
+        projectLabel={projectLabel}
         busy={busy}
         onRate={rate}
         onRated={() => toast(PLAN_RATED_TOAST)}

@@ -15,6 +15,8 @@
 //  - the form's own door: `file` in place of the engine's F1, and nothing named when it is handed.
 // The card and the form run as functions, their state held by stand-ins for React's hooks.
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -87,7 +89,7 @@ type Asked = [number, string, Record<string, number>];
 
 /** The card mounted once, with each send it was asked to make, what the page was told besides the box, the answer a send is given
  *  (a held one comes through `hold`), and a hand for each control. */
-function mountCard(over: { role?: "customer" | "contractor" | "observer"; busy?: boolean; plan?: ProjectPlan } = {}) {
+function mountCard(over: { role?: "customer" | "contractor" | "observer"; busy?: boolean; plan?: ProjectPlan; customerName?: string; projectLabel?: string } = {}) {
   hooks.states = []; hooks.refs = [];
   const asked: Asked[] = [];
   const told: string[] = [];
@@ -113,6 +115,45 @@ const taken: RatingSent = { kind: "taken" };
 const retry = (say = RATE_SEND_FAILED): RatingSent => ({ kind: "retry", say });
 const refused = (say: string): RatingSent => ({ kind: "refused", say });
 type Send = (s: number, b: string, c: Record<string, number>) => void;
+
+describe("the box names the customer and the project from what the page holds (fix 14, the owner, 24 Nov 2026)", () => {
+  const opened = (over: Parameters<typeof mountCard>[0]) => {
+    const card = mountCard(over);
+    (card.button().props.onClick as () => void)();
+    return card.box().props;
+  };
+
+  it("the contractor's box gets the customer's name and the project's label; the customer's box the label, and no customer's name to speak of", () => {
+    expect(opened({ role: "contractor", customerName: "خالد", projectLabel: "ترميم مطبخ" })).toMatchObject({ customerName: "خالد", projectTitle: "ترميم مطبخ" });
+    expect(opened({ role: "customer", customerName: "خالد", projectLabel: "ترميم مطبخ" })).toMatchObject({ otherName: "مؤسسة السباكة", projectTitle: "ترميم مطبخ" });
+  });
+
+  it("a page opened with neither hands none: the box then says «قيّم العميل» and draws no chip", () => {
+    for (const role of ["contractor", "customer"] as const) {
+      expect(opened({ role }), role).toMatchObject({ customerName: "", projectTitle: "" });
+    }
+    // And what that box draws, drawn: the title, the purpose, and no chip.
+    const box = { requestId: "req-1", role: "contractor" as const };
+    const nop = () => {};
+    const html = renderToStaticMarkup(createElement(RateBoxBody, {
+      view: { ...rateStart(box), box }, box, headingId: "h", otherName: "مؤسسة السباكة", customerName: "", projectTitle: "",
+      onClose: nop, onRate: nop, onReviewed: nop, onReviewRefused: nop, onReviewSending: nop,
+    }));
+    expect(html).toContain(">قيّم العميل</h2>");
+    expect(html).not.toContain('data-rating-box="project"');
+  });
+
+  it("the board hands the card what its page gave it, and the customer's plan page gives the label of the project it already read; the contractor's page, which reads no project, gives none", () => {
+    expect(repo("webapp/src/components/me/PlanBoard.tsx")).toContain("requestId={project.id}\n        customerName={customerName}\n        projectLabel={projectLabel}\n        busy={busy}");
+    const customerPage = repo("webapp/src/app/me/requests/[date]/plan/page.tsx");
+    expect(customerPage).toContain("projectLabel: projectLabelOf(v.mine.details),");
+    expect(customerPage).toContain("dueWhile={dueWhile}\n        projectLabel={projectLabel}");
+    const contractorPage = repo("webapp/src/app/me/offers/[id]/plan/page.tsx");
+    expect(contractorPage).not.toMatch(/projectLabel|customerName/);
+    // The app's own door for the plan passes both from the project it holds; the site's plan pages are opened by address alone.
+    expect(repo("mobile-app/lib/ui/widgets/project_plan/plan_entry_card.dart")).toContain("customerName: askedService.posterFirstName,");
+  });
+});
 
 describe("the card: one button per side, and the box is fetched when it is pressed", () => {
   it("the customer's is «قيّم المقاول», the contractor's «قيّم العميل», each at rest and ready; no box is drawn before a press", () => {

@@ -40,8 +40,9 @@ import {
   RATE_THANKS, RATE_TITLE, chatRateLabel, chatRateQuestion, mayBeTriedAgain, type RateOn, type RateSent, type RateView,
 } from "@/lib/models/chatAbout";
 import { BACK_LABEL } from "@/lib/models/projectMilestones";
-import type { ReviewCriteria } from "@/lib/models/reviewCompose";
-import { CustomerRatingBox, RATE_CUSTOMER_TITLE, type RateCustomer } from "@/components/RateCustomerCard";
+import { RATE_CUSTOMER_PURPOSE, rateCustomerBoxTitle, type ReviewCriteria } from "@/lib/models/reviewCompose";
+import { CustomerRatingBox, type RateCustomer } from "@/components/RateCustomerCard";
+import { ProjectChip, RatingBoxHeader } from "@/components/ratings/RatingBoxHeader";
 import { MilestoneButton } from "@/components/milestones/MilestoneButton";
 import { MilestoneDialog, useDialogId } from "@/components/milestones/MilestoneDialog";
 import type { ReviewRefused } from "@/components/ReviewFormLive";
@@ -249,7 +250,10 @@ export interface RateBoxProps {
    *  (the finished plan's card): nothing then names a contractor. */
   otherId?: string;
   otherName: string;
-  /** The project's title, shown at the top of the customer's box as the app's composer shows it. */
+  /** The customer's name as the door holds it, for the contractor's box to head itself with («قيّم <name>», the app's `customerName`):
+   *  the chat's other side, the project's poster's first name. None, or blank: «قيّم العميل». Nothing is read for it. */
+  customerName?: string;
+  /** The project's title, shown at the top of both boxes as the app's composer and its `RatingBoxHeader` show it. */
   projectTitle: string;
   onClose: () => void;
   /** The customer's review filed by the opener's own door, in place of F1 by `otherId`: the finished plan's F4, by the project
@@ -297,14 +301,16 @@ function CloseButton({ onClose }: { onClose: () => void }) {
 
 /** What the box holds, for one side: the contractor's stars and words, or the customer's review of the contractor. */
 export function RateBoxBody({
-  view, box, headingId, otherId, otherName, projectTitle, file, onClose, onRate, onReviewed, onReviewRefused, onReviewSending,
+  view, box, headingId, otherId, otherName, customerName, projectTitle, file, onClose, onRate, onReviewed, onReviewRefused, onReviewSending,
 }: RateBoxProps & { box: RateOn; headingId: string }) {
   let body: ReactNode;
   if (box.role === "contractor") {
     body = (
       <div data-rate-box="contractor" className="px-5 pb-5 pt-3 sm:px-7 sm:pb-7 sm:pt-6">
         <div className="flex items-start justify-between gap-4">
-          <h2 id={headingId} className="text-h3 font-extrabold text-ink">{RATE_CUSTOMER_TITLE}</h2>
+          {/* The app's `RatingBoxHeader`: «قيّم <the customer>» («قيّم العميل» where no name is known), what the rating is for, and the
+              project's chip, as the customer's box names the contractor and the project. */}
+          <RatingBoxHeader headingId={headingId} title={rateCustomerBoxTitle(customerName)} purpose={RATE_CUSTOMER_PURPOSE} projectSummary={projectTitle} />
           <CloseButton onClose={onClose} />
         </div>
         {/* The project page's own box, as the app's CustomerReviewSheet is the one box wherever it opens. A failure worth another
@@ -319,9 +325,7 @@ export function RateBoxBody({
       <div data-rate-box="customer" className="px-3 pb-3 pt-2 sm:px-4 sm:pb-4 sm:pt-3">
         <div className="flex items-center justify-between gap-3 px-2">
           <h2 id={headingId} className="sr-only">{chatRateLabel(otherName)}</h2>
-          {projectTitle !== "" ? (
-            <p className="min-w-0 truncate rounded-full bg-accent-soft px-3 py-1 text-[12.5px] font-semibold text-accent">{projectTitle}</p>
-          ) : <span />}
+          {projectTitle.trim() !== "" ? <div className="min-w-0 flex-1"><ProjectChip summary={projectTitle} /></div> : <span />}
           <CloseButton onClose={onClose} />
         </div>
         {/* The form's code is fetched when the box first opens: a skeleton in its shape stands in until it is drawn. Handed this
