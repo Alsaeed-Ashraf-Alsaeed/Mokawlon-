@@ -4,6 +4,7 @@
 import 'dart:math' show max;
 
 import '../models/content_report_model.dart';
+import '../models/moderator_offer.dart';
 import '../text_cut.dart';
 import 'api_client.dart';
 import 'secure_token_store.dart';
@@ -16,6 +17,8 @@ class QueuedReport {
   const QueuedReport({
     required this.id,
     required this.kindLabel,
+    this.kind = '',
+    this.contentId = '',
     required this.reasonLabel,
     required this.details,
     required this.contentSummary,
@@ -40,6 +43,8 @@ class QueuedReport {
     return QueuedReport(
       id: str(j['id']),
       kindLabel: str(j['kindLabel']),
+      kind: str(j['kind']),
+      contentId: str(j['contentId']),
       reasonLabel: str(j['reasonLabel']),
       details: str(j['details']),
       contentSummary: str(j['contentSummary']),
@@ -74,6 +79,11 @@ class QueuedReport {
 
   final String id;
   final String kindLabel;
+
+  /// What was reported, by the wire's own word (`offer`, `chatMessage`, `askedService` …), and its address when it has one: an
+  /// offer's is the offer's id, which a moderator opens the offer's whole path by. '' where the server sent none.
+  final String kind;
+  final String contentId;
   final String reasonLabel;
 
   /// What the reporter typed. May be empty.
@@ -118,6 +128,8 @@ class QueuedReport {
   QueuedReport _with({int? othersOpen, bool? routed}) => QueuedReport(
         id: id,
         kindLabel: kindLabel,
+        kind: kind,
+        contentId: contentId,
         reasonLabel: reasonLabel,
         details: details,
         contentSummary: contentSummary,
@@ -172,6 +184,12 @@ class ReportQueueApi {
     final Object? next = json['nextCursor'];
     return ReportQueuePage(rows, next is String && next.isNotEmpty ? next : null);
   }
+
+  /// A moderator's read of one offer's whole path (`GET /admin/applications/:appId`, 0513), opened from the report card of an offer:
+  /// the offer, its rounds, every step with what it was before, and every message the contractor wrote. Refused by name: 403
+  /// `forbidden` (not stepped up: the same for an offer that is not there), 404 `not_found` (a moderator, no such offer).
+  Future<ModeratorOffer> offer(String appId) async =>
+      ModeratorOffer.fromJson(await _client.getJson('/admin/applications/${Uri.encodeComponent(appId)}', auth: true));
 
   /// O3: closes the report as acted on ([resolved]) or as needing nothing,
   /// with the note the next moderator reads — trimmed, cut between

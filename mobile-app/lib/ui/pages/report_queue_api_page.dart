@@ -9,6 +9,7 @@ import '../../data.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/report_queue_api.dart';
+import '../../data/api/saved_remote.dart' show isApiId;
 import '../../data/models/company_model.dart';
 import '../../data/models/content_report_model.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -17,6 +18,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/notifications/arabic_relative_time.dart';
 import 'each_worker_page.dart';
+import 'moderator_offer_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 
 /// «البلاغات»: the reports by tab, newest filed first (O2), each closed as
@@ -49,6 +51,9 @@ const String kReportQueueOthersOpen = 'بلاغات أخرى مفتوحة ضده
 /// The heading over the pictures dropped while the report was open — the site's
 /// copy, word for word (REPORT-HOLD).
 const String kReportQueueHeldPhotos = 'صور حذفها المقاول من المشروع بعد البلاغ';
+
+/// «عرض مسار العرض» on the card of a report against an offer.
+const String kReportQueueOfferPath = 'عرض مسار العرض';
 
 /// «عرض الحساب» on an account C2 does not answer: a customer, a suspended
 /// contractor or a deleted account have no public page, and C2 says the same
@@ -271,6 +276,11 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
       ),
     );
   }
+
+  /// «عرض مسار العرض» on the card of a report against an OFFER: its whole path, read only ([ModeratorOfferPage]).
+  Future<void> _openOffer(QueuedReport report) => Navigator.of(context).push(
+        MaterialPageRoute<void>(builder: (_) => ModeratorOfferPage(offerId: report.contentId, queue: _queue)),
+      );
 
   // -------------------------------------------------------------------- build
 
@@ -577,6 +587,14 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
                   onPressed: busy ? null : () => _openReportedAccount(report),
                   icon: Icon(Icons.person_search_outlined, size: 15.r, color: AppTheme.accent),
                   label: Text('عرض الحساب', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
+                  style: OutlinedButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 10.w)),
+                ),
+              if (report.kind == 'offer' && isApiId(report.contentId))
+                OutlinedButton.icon(
+                  key: ValueKey<String>('report-offer-${report.id}'),
+                  onPressed: busy ? null : () => _openOffer(report),
+                  icon: Icon(Icons.timeline, size: 15.r, color: AppTheme.accent),
+                  label: Text(kReportQueueOfferPath, style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
                   style: OutlinedButton.styleFrom(padding: EdgeInsets.symmetric(horizontal: 10.w)),
                 ),
               if (status == ReportStatus.pending && !report.routed)
