@@ -23,7 +23,7 @@
 
 import type { Queryer } from './properties.ts';
 import { requireNafath } from './nafath.ts';
-import { threadsOf, type QuoteRound } from './quote-rounds.ts';
+import { threadsOf, changesOf, type QuoteRound, type OfferChange } from './quote-rounds.ts';
 
 // THE COLUMN TYPES ARE THE SCHEMA'S, NOT THIS FILE'S GUESS, and the first draft of this file
 // got seven of them wrong: `materials` and `vat` are ENUMS, not free text, and the five
@@ -85,8 +85,10 @@ export const stagesOf = (v: unknown): ProposedStage[] => (Array.isArray(v) ? v :
 /** How an offer is priced (0501): a typed total its lines explain, or the sum of its lines. */
 export const QUOTE_PRICE_MODES = ['total', 'parts'] as const;
 export type QuotePriceMode = typeof QUOTE_PRICE_MODES[number];
-/** One of the contractor's own price lines (0501): a name and an amount. */
-export interface PriceLine { label: string; amount: number }
+/** One of the contractor's own price lines (0501): a name and an amount. `legacy: true` (0513, case 2.7) marks a line READ from the old four-way
+ *  cost_* columns of an offer that has no line rows: a client draws it read only and sends nothing for it (there is no such line to name or to
+ *  re-split, so a sheet that sent one would loop on `lines_changed` for ever). A real line carries no flag. */
+export interface PriceLine { label: string; amount: number; legacy?: true }
 
 /**
  * A quote's price lines in order (0501), selected beside the milestones by every reader. The table's policy is the
@@ -106,7 +108,7 @@ export const priceLinesOf = (v: unknown, r: Record<string, unknown>): PriceLine[
     label: String(l.label ?? ''), amount: Number(l.amount ?? 0) }));
   if (lines.length > 0) return lines;
   return ([['المصنعية', r.cost_labour], ['المواد', r.cost_materials], ['المعدات', r.cost_equipment], ['أخرى', r.cost_other]] as const)
-    .map(([label, amount]) => ({ label, amount: Number(amount ?? 0) }))
+    .map(([label, amount]) => ({ label, amount: Number(amount ?? 0), legacy: true as const }))
     .filter((l) => l.amount > 0);
 };
 
@@ -482,6 +484,9 @@ export interface MyQuote {
   visitProposedByMe: boolean;
   /** The negotiation in order (H5-1d), so the contractor answers a round without a second request. */
   thread: QuoteRound[];
+  /** 0513: what the contractor did to this offer outside the price talk, in order: «حدد السعر», «تحديث التفاصيل», the re-split. The path merges
+   *  these with the rounds by `at`. No ids, no names. */
+  changes: OfferChange[];
   filedAt: string;
   decidedAt: string | null;
   /** Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not «لم يتم قبول عرضك». */
@@ -553,6 +558,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     visitStatus: String(a.visit_status),
     visitProposedByMe: a.visit_mine === true,
     thread: (await threadsOf(tx, [String(a.id)])).get(String(a.id)) ?? [],
+    changes: (await changesOf(tx, [String(a.id)])).get(String(a.id)) ?? [],
     filedAt: new Date(a.filed_at as string).toISOString(),
     decidedAt: a.decided_at === null || a.decided_at === undefined
       ? null : new Date(a.decided_at as string).toISOString(),
@@ -759,6 +765,125 @@ async function closedBy(tx: Queryer, applicationId: string): Promise<RoundOutcom
     case 'withdrawn': return { outcome: 'quote_withdrawn' };
     default: return { outcome: 'not_negotiable' };
   }
+}
+
+// ---------------------------------------------------------------------------------------
+// «حدد السعر», «تحديث التفاصيل» and the one re-split of an agreed offer (0513, offrw B4a; the owner, 23 Nov 2026: «the offer should be
+// done once and the edit should be in the offer card only»). THREE DOORS OF THE OFFER'S CONTRACTOR, none a round of the price talk. Each
+// is one definer that locks the project, then the quote, writes, checks and tells the customer in the one transaction (the route's
+// `/applications/me/…`: the quote is the caller's own on the project, so a customer or a stranger has none and is answered
+// `unknown`). What core adds is what the plan's §5.5.3 asks: Nafath first (each messages the other side), one savepoint, the names
+// mapped to outcomes, and the offer's steps read back for the answer.
+// ---------------------------------------------------------------------------------------
+
+/** «حدد السعر»: what a priceless offer, or one with no period, takes after a site visit. Every field optional; the offer's missing dimensions
+ *  are ALL set in the one call (the door says which is missing), and a value the offer already has is never changed here. */
+export interface OfferPriceDraft {
+  price?: number;
+  priceMode?: QuotePriceMode;
+  /** The lines of a price in parts, or the lines that explain a total. */
+  priceLines?: PriceLine[];
+  startsOn?: string;
+  endsOn?: string;
+  /** The milestones as they now stand, replaced whole (D13's shape). A period set on an offer that has milestones needs every one dated. */
+  proposedStages?: DraftStage[];
+}
+/** «تحديث التفاصيل»: the offer's words, never its amounts or its dates. Every field optional, each checked only when it is sent. */
+export interface OfferDetailsDraft {
+  message?: string;
+  warranty?: string;
+  /** The offer's whole milestone key set, each with its name. */
+  stageTitles?: { stageKey: string; title: string }[];
+  /** The offer's whole set of price-line places, each with its name. An offer with no line rows (the old cost_* shape) ignores it. */
+  lineLabels?: { ordinal: number; label: string }[];
+}
+/** The one re-split of an agreed offer's amounts, by key and by place (0512's lists): the sums must be the agreed price afterwards. */
+export interface OfferAmountsDraft {
+  stageAmounts?: { stageKey: string; amount: number }[];
+  lineAmounts?: { ordinal: number; amount: number }[];
+}
+
+/** What the three doors refuse by name. The first group is the offer's state (as D13 and D15 say it); the rest are each door's own. */
+export type OfferEditRefusal =
+  | 'unknown' | 'not_open' | 'blocked' | 'already_approved' | 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'not_negotiable'
+  | 'already_priced' | 'set_price_required' | 'round_open'
+  | 'nothing_changed' | 'details_full' | 'details_limit' | 'message_short' | 'message_long' | 'stage_unnamed' | 'line_unnamed'
+  | 'stages_changed' | 'lines_changed'
+  | 'not_agreed' | 'nothing_to_resplit' | 'already_resplit' | 'stages_mismatch'
+  | 'duplicate_stage' | 'too_many_stages' | 'too_many_lines' | 'line_amount'
+  | 'lines_required' | 'lines_mismatch' | 'total_required' | 'start_in_past' | 'start_too_far'
+  | 'period_incomplete' | 'period_backwards' | 'period_too_long' | 'warranty_too_long'
+  | 'stages_undated' | 'period_required' | 'stage_unpriced' | 'stage_outside_period' | 'stage_same_end';
+export type OfferEditOutcome =
+  | { outcome: 'set'; id: string; changes: OfferChange[] }
+  | { outcome: OfferEditRefusal };
+
+/** The constraint names the three doors raise, to their outcomes: the terms' (0501's names, one table) and each door's own. */
+const OFFER_EDIT_NAMES: Readonly<Record<string, OfferEditRefusal>> = {
+  ...TERMS_REFUSALS,
+  quote_is_yours: 'unknown', project_open: 'not_open', offer_blocked: 'blocked',
+  already_priced: 'already_priced', set_price_required: 'set_price_required', round_open: 'round_open',
+  nothing_changed: 'nothing_changed', details_full: 'details_full', details_limit: 'details_limit',
+  message_short: 'message_short', message_long: 'message_long', stage_unnamed: 'stage_unnamed', line_unnamed: 'line_unnamed',
+  stages_changed: 'stages_changed', lines_changed: 'lines_changed',
+  not_agreed: 'not_agreed', nothing_to_resplit: 'nothing_to_resplit', already_resplit: 'already_resplit',
+  duplicate_stage: 'duplicate_stage', too_many_stages: 'too_many_stages', too_many_lines: 'too_many_lines', line_amount: 'line_amount',
+  period_incomplete: 'period_incomplete',
+};
+
+/**
+ * One savepoint around one of the three doors: the offer is left exactly as it was when the door refuses by a name, whatever it had
+ * written before it said so. A closed offer (`quote_negotiable`) is answered by HOW it closed, in the contractor's own words (hired,
+ * refused, withdrawn, passed over): the caller of these routes is always the quote's contractor, so `closedBy`'s contractor answers are the
+ * right ones (the review of 0512, MEDIUM-1, held them back from the customer, who calls no door here).
+ */
+async function offerEdit(tx: Queryer, requestId: string, call: string, args: unknown[]): Promise<OfferEditOutcome> {
+  // 0498: each of the three tells the customer, so each asks for Nafath first (requireNafath).
+  await requireNafath(tx);
+  await tx.query('SAVEPOINT offer_edit');
+  try {
+    const { rows: [r] } = await tx.query(call, args);
+    await tx.query('RELEASE SAVEPOINT offer_edit');
+    const id = String(r.id);
+    return { outcome: 'set', id, changes: (await changesOf(tx, [id])).get(id) ?? [] };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT offer_edit');
+    const name = String((err as { constraint?: string } | null)?.constraint ?? '');
+    if (name === 'quote_negotiable') {
+      const { rows: [q] } = await tx.query(
+        'SELECT id FROM applications WHERE request_id = $1 AND contractor_id = app_account_id()', [requestId]);
+      if (!q) return { outcome: 'unknown' };
+      const closed = await closedBy(tx, String(q.id));
+      return { outcome: closed.outcome as OfferEditRefusal };
+    }
+    const outcome = OFFER_EDIT_NAMES[name];
+    if (!outcome) throw err;
+    return { outcome };
+  }
+}
+
+/** «حدد السعر» (the contractor's own offer on the project; D-price). `quote_price_set` does the whole of it. */
+export function setOfferPrice(tx: Queryer, requestId: string, draft: OfferPriceDraft): Promise<OfferEditOutcome> {
+  return offerEdit(tx, requestId, 'SELECT quote_price_set($1, $2, $3, $4::jsonb, $5::date, $6::date, $7::jsonb) AS id',
+    [requestId, draft.price ?? null, draft.priceMode ?? null,
+     draft.priceLines === undefined ? null : JSON.stringify(draft.priceLines.map((l) => ({ label: l.label, amount: l.amount }))),
+     draft.startsOn ?? null, draft.endsOn ?? null,
+     draft.proposedStages === undefined ? null : JSON.stringify(draft.proposedStages)]);
+}
+
+/** «تحديث التفاصيل» (D-details). `quote_details_set` does the whole of it. */
+export function setOfferDetails(tx: Queryer, requestId: string, draft: OfferDetailsDraft): Promise<OfferEditOutcome> {
+  return offerEdit(tx, requestId, 'SELECT quote_details_set($1, $2, $3, $4::jsonb, $5::jsonb) AS id',
+    [requestId, draft.message ?? null, draft.warranty ?? null,
+     draft.stageTitles === undefined ? null : JSON.stringify(draft.stageTitles),
+     draft.lineLabels === undefined ? null : JSON.stringify(draft.lineLabels)]);
+}
+
+/** The one re-split of an agreed offer (D-amounts). `quote_amounts_resplit` does the whole of it. */
+export function resplitOffer(tx: Queryer, requestId: string, draft: OfferAmountsDraft): Promise<OfferEditOutcome> {
+  return offerEdit(tx, requestId, 'SELECT quote_amounts_resplit($1, $2::jsonb, $3::jsonb) AS id',
+    [requestId, draft.stageAmounts === undefined ? null : JSON.stringify(draft.stageAmounts),
+     draft.lineAmounts === undefined ? null : JSON.stringify(draft.lineAmounts)]);
 }
 
 export type VisitMove = 'proposed' | 'confirmed' | 'declined';

@@ -38,3 +38,58 @@ export async function threadsOf(tx: Queryer, ids: string[]): Promise<Map<string,
   for (const x of rows) out.get(String(x.application_id))?.push(roundOf(x));
   return out;
 }
+
+/**
+ * One step an offer's contractor took outside the price talk (0513, offrw B4a): «حدد السعر» (`priced`), «تحديث التفاصيل» (`details`), or the
+ * one re-split of an agreed offer's amounts (`resplit`). What a reader publishes: no ids, no names, no images (the log has none), and the
+ * two dates as `YYYY-MM-DD` strings, never instants (a phone west of UTC would draw the day before: case 10.2). `changed` names what the
+ * step changed: priced ⊆ price, period, stages, lines; details ⊆ message, warranty, stage_titles, line_labels; resplit ⊆ stages, lines.
+ * `price` is the price set (priced) or the agreed price the amounts were re-split to (resplit); `message` and `warranty` are the NEW values
+ * of a details row that changed them; `startsOn`/`endsOn` the period a priced row set.
+ */
+export interface OfferChange {
+  ordinal: number;
+  kind: 'priced' | 'details' | 'resplit';
+  changed: string[];
+  price: number | null;
+  startsOn: string | null;
+  endsOn: string | null;
+  message: string | null;
+  warranty: string | null;
+  at: string;
+}
+/** A moderator's read of a step (4.1): the same, plus `before` — what each field a details row changed was before the row's first save. */
+export interface ModeratorOfferChange extends OfferChange { before: Record<string, unknown> | null }
+
+const orNull = <T>(v: T | null | undefined): T | null => (v === null || v === undefined ? null : v);
+const changeOf = (x: Record<string, unknown>): OfferChange => ({
+  ordinal: Number(x.ordinal), kind: String(x.kind) as OfferChange['kind'], changed: ((x.changed as string[] | null) ?? []).map(String),
+  // `pg` returns numeric as a string; a date is selected as text (`YYYY-MM-DD`), never as a Date at the server's local midnight.
+  price: x.price === null || x.price === undefined ? null : Number(x.price),
+  startsOn: orNull(x.starts_on as string | null | undefined), endsOn: orNull(x.ends_on as string | null | undefined),
+  message: orNull(x.message as string | null | undefined), warranty: orNull(x.warranty as string | null | undefined),
+  at: new Date(x.at as string).toISOString(),
+});
+
+/**
+ * The steps of every offer in [ids] in order, in ONE query — a page's offers, not a query per row (0513). At most twenty-two an offer (twenty
+ * details, one priced, one re-split), by the table's own key. Read as the CALLER: the table's policy admits the offer's two parties and a
+ * moderator, so a rival's offer, which is not in [ids] for this caller anyway, would read none.
+ */
+export async function changesOf(tx: Queryer, ids: string[]): Promise<Map<string, OfferChange[]>> {
+  const out = new Map<string, OfferChange[]>(ids.map((id) => [id, []]));
+  if (ids.length === 0) return out;
+  const { rows } = await tx.query(
+    `SELECT application_id, ordinal, kind, changed, price, starts_on::text AS starts_on, ends_on::text AS ends_on, message, warranty, at
+       FROM offer_changes WHERE application_id = ANY($1::uuid[]) ORDER BY application_id, ordinal`, [ids]);
+  for (const x of rows) out.get(String(x.application_id))?.push(changeOf(x));
+  return out;
+}
+
+/** One offer's steps for a MODERATOR, with `before` (the moderator's route is the one reader that publishes it). */
+export async function moderatorChangesOf(tx: Queryer, id: string): Promise<ModeratorOfferChange[]> {
+  const { rows } = await tx.query(
+    `SELECT ordinal, kind, changed, price, starts_on::text AS starts_on, ends_on::text AS ends_on, message, warranty, at, before
+       FROM offer_changes WHERE application_id = $1 ORDER BY ordinal`, [id]);
+  return rows.map((x) => ({ ...changeOf(x), before: (x.before as Record<string, unknown> | null) ?? null }));
+}

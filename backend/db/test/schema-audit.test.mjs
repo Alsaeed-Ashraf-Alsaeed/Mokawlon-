@@ -4105,6 +4105,9 @@ describe('a grant cannot be talked into anything', () => {
         'quote_terms_check',
         // 0512: the first send's lock writes nothing and answers nothing: it takes two row locks and returns.
         'quote_send_lock',
+        // 0513: the three doors that edit a SENT offer — «حدد السعر», «تحديث التفاصيل», the one re-split of an agreed offer — write the offer's own
+        // rows and its change row and answer the offer's id, which core reads once to read the steps back; nothing keeps the answer.
+        'quote_price_set', 'quote_details_set', 'quote_amounts_resplit',
         // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
         // the caller acts on once (0268).
         'plan_stage_photos_set',

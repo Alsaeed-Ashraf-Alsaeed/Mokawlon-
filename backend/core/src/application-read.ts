@@ -17,7 +17,7 @@ import type { Queryer } from './properties.ts';
 import { decodeCursor, decodeOrder, cursorFor, BadCursorError, type OrderKey } from './cursor.ts';
 import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage, QuotePriceMode, PriceLine } from './application-write.ts';
 import { PROPOSED_STAGES_SQL, stagesOf, QUOTE_TERMS_SQL, quoteTermsOf } from './application-write.ts';
-import { threadsOf, type QuoteRound } from './quote-rounds.ts';
+import { threadsOf, changesOf, moderatorChangesOf, type QuoteRound, type OfferChange, type ModeratorOfferChange } from './quote-rounds.ts';
 import { cutText } from './text.ts';
 import type { RatingTally } from './ratings.ts';
 
@@ -73,7 +73,7 @@ export interface QuoteRow {
   warranty: string;
 }
 
-export type { QuoteRound } from './quote-rounds.ts';
+export type { QuoteRound, OfferChange } from './quote-rounds.ts';
 
 // THE COST BREAKDOWN IS THE QUOTE'S PARTIES' (the owner, 29 September 2026: the project's
 // customer sees it, and nobody else). The four `cost_*` columns go to every reader of this string
@@ -139,8 +139,8 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   ...quoteTermsOf(r),
 });
 
-/** A quote on D11: the row, and its negotiation inline (H5-1d). */
-export interface ListedQuote extends QuoteRow { thread: QuoteRound[] }
+/** A quote on D11: the row, and its negotiation inline (H5-1d), and (0513) what its contractor did to it outside the talk, in order. */
+export interface ListedQuote extends QuoteRow { thread: QuoteRound[]; changes: OfferChange[] }
 
 /** D11's page: the largest a caller may ask for, and what the site and the app draw. */
 export const QUOTES_PAGE = 50;
@@ -180,9 +180,10 @@ export async function listQuotes(
       WHERE a.request_id = $1 ${keyset} ORDER BY a.filed_at DESC, a.id DESC LIMIT $2`, params);
   const page = rows.slice(0, limit);
   const threads = await threadsOf(tx, page.map((r) => String(r.id)));
+  const changes = await changesOf(tx, page.map((r) => String(r.id)));
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [] })),
+    items: page.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [], changes: changes.get(String(r.id)) ?? [] })),
     nextCursor: rows.length > limit && last ? cursorFor(last, 'D11') : null,
   };
 }
@@ -200,7 +201,8 @@ export async function approvedQuote(tx: Queryer, requestId: string): Promise<Lis
     `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.request_id = $1 AND a.status = 'approved'`, [requestId]);
   if (!r) return null;
   const threads = await threadsOf(tx, [String(r.id)]);
-  return { ...quoteRow(r), thread: threads.get(String(r.id)) ?? [] };
+  const changes = await changesOf(tx, [String(r.id)]);
+  return { ...quoteRow(r), thread: threads.get(String(r.id)) ?? [], changes: changes.get(String(r.id)) ?? [] };
 }
 
 /**
@@ -209,11 +211,50 @@ export async function approvedQuote(tx: Queryer, requestId: string): Promise<Lis
  */
 export async function quoteWithRounds(
   tx: Queryer, requestId: string, applicationId: string,
-): Promise<{ quote: QuoteRow; rounds: QuoteRound[] } | null> {
+): Promise<{ quote: QuoteRow; rounds: QuoteRound[]; changes: OfferChange[] } | null> {
   const { rows: [r] } = await tx.query(
     `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.id = $1 AND a.request_id = $2`, [applicationId, requestId]);
   if (!r) return null;
-  return { quote: quoteRow(r), rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [] };
+  return {
+    quote: quoteRow(r), rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [],
+    changes: (await changesOf(tx, [applicationId])).get(applicationId) ?? [],
+  };
+}
+
+/**
+ * A moderator's read of ONE offer's whole path (0513, case 4.1): the offer, its rounds, and every step its contractor took outside the
+ * talk, each with what it was before (a details row's `before`, so every message the offer ever carried is read), opened from the report
+ * card of an offer. Offers have no takedown (`report_targets` 'offer' has no hide columns, 0120), so this READS and a moderator acts on
+ * the account: it promises nothing more.
+ *
+ * `null` for a caller who is not an elevated moderator, and for an offer that is not there: the route's guard answers a non-moderator
+ * before this is reached (403, as every /admin read), and this asks again, because the policies that let it read the offer are the
+ * offer's PARTIES' as much as a moderator's, and a party who called this route would otherwise read the offer through it.
+ */
+export interface ModeratorOffer {
+  quote: QuoteRow;
+  rounds: QuoteRound[];
+  changes: ModeratorOfferChange[];
+  request: { id: string; slug: string; status: string; deleted: boolean; customerId: string; customerName: string };
+}
+export async function moderatorOffer(tx: Queryer, applicationId: string): Promise<ModeratorOffer | null> {
+  const { rows: [m] } = await tx.query('SELECT app_is_moderator() AS m');
+  if (m?.m !== true) return null;
+  const { rows: [r] } = await tx.query(
+    `SELECT ${QUOTE_COLUMNS}, q.slug AS request_slug, q.status::text AS request_status, q.deleted_at IS NOT NULL AS request_deleted,
+            q.customer_id, cu.name AS customer_name
+       ${QUOTE_FROM}
+       JOIN requests q ON q.id = a.request_id
+       JOIN accounts cu ON cu.id = q.customer_id
+      WHERE a.id = $1`, [applicationId]);
+  if (!r) return null;
+  return {
+    quote: quoteRow(r),
+    rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [],
+    changes: await moderatorChangesOf(tx, applicationId),
+    request: { id: String(r.request_id), slug: String(r.request_slug), status: String(r.request_status), deleted: r.request_deleted === true,
+               customerId: String(r.customer_id), customerName: String(r.customer_name ?? '') },
+  };
 }
 
 /** The project a contractor's offer sits on, as «عروضي» shows it — or `null` when the
@@ -228,6 +269,8 @@ export interface MyOffer extends QuoteRow {
   /** The negotiation inline, as D11 carries it (the owner, 18 Nov 2026: what the customer did — a new price, a visit — is
    *  on the offer's card in «عروضي», not only on its own page). Read for the whole page in ONE query ([threadsOf]). */
   thread: QuoteRound[];
+  /** 0513: what the contractor did to the offer outside the talk (the path merges these with `thread` by `at`), one query for the page. */
+  changes: OfferChange[];
 }
 
 /**
@@ -396,6 +439,7 @@ export async function myOffers(
   const page = rows.slice(0, limit);
   // The page's negotiations in one query on `UNIQUE (application_id, ordinal)`: at most eight rounds an offer (0262).
   const threads = await threadsOf(tx, page.map((r) => String(r.id)));
+  const changes = await changesOf(tx, page.map((r) => String(r.id)));
   const items: MyOffer[] = page.map((r) => ({
     ...quoteRow(r),
     request: r.request_id_seen === null || r.request_id_seen === undefined ? null : {
@@ -406,6 +450,7 @@ export async function myOffers(
     },
     chip: (MY_OFFER_CHIPS as readonly unknown[]).includes(r.chip) ? r.chip as MyOfferChip : null,
     thread: threads.get(String(r.id)) ?? [],
+    changes: changes.get(String(r.id)) ?? [],
   }));
   const last = page[page.length - 1];
   return { items, nextCursor: rows.length > limit && last ? cursorFor(last, OFFER_CURSOR[sort]) : null, counts };
