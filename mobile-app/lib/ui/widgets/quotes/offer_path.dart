@@ -409,11 +409,9 @@ OfferPathItem? _visitItem(
   final String other = viewerIsCustomer ? 'المقاول' : 'العميل';
   final bool proposed = q.visitStatus == SiteVisitStatus.proposed;
   final bool expired = proposed && instant != null && !instant.isAfter(now);
-  // A closing (a refusal, a withdrawal, the project closed, a block) ends a booked visit and keeps its moment (5.3).
-  final bool ended = card == null &&
-      q.visitStatus == SiteVisitStatus.none &&
-      at != null &&
-      (!q.isPending || projectClosed);
+  // A closing (a refusal, a withdrawal, the project closed, a block) ends a booked visit and keeps its moment (5.3). Its card is
+  // not drawn then: nothing is proposed or answered after it.
+  final bool ended = q.visitStatus == SiteVisitStatus.none && at != null && (!q.isPending || projectClosed);
   if (ended) {
     return OfferPathItem(
       kind: OfferPathKind.visit,

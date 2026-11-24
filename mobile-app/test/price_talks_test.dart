@@ -516,6 +516,31 @@ void main() {
       expect(newPrice, findsNothing, reason: 'their own price waits on the customer');
     });
 
+    testWidgets('A VISIT THE PROJECT\'S CLOSING ENDED (plan 5.3, APP-PATH-VISIT-ENDED): a pending offer on a project that closed reads '
+        '«أُلغيت المعاينة» on the customer\'s card and on the contractor\'s page; on an open project the same offer shows no visit step',
+        (WidgetTester tester) async {
+      final String visitAt = DateTime.now().add(const Duration(days: 3)).toIso8601String();
+      AskedService closed(bool own) => AskedService.fromJson(<String, dynamic>{
+            'apiId': _p1, 'customerPhone': own ? _customer : '', 'date': '2026-09-24T10:00:00.000Z',
+            'serviceDetails': 'ترميم مطبخ', 'status': 'closed', 'isOpen': false, 'services': <String>['سباكة'],
+          });
+      ServiceApplication withEndedVisit(ServiceApplication a) => ServiceApplication.fromJson(
+          <String, dynamic>{...a.toJson(), 'visitAt': visitAt, 'visitStatus': 'none'});
+      final Finder ended = find.text('أُلغيت المعاينة');
+
+      userPhone = _customer;
+      await _pump(tester, closed(true), _Cubit(_Store(rows: <ServiceApplication>[withEndedVisit(_listed('q1'))]), _customer));
+      expect(ended, findsOneWidget, reason: 'the customer\'s card');
+      await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[withEndedVisit(_listed('q1'))]), _customer));
+      expect(ended, findsNothing, reason: 'CONTROL: the project is open, so nothing ended the visit');
+
+      userPhone = _contractor;
+      await _pump(tester, closed(false), _Cubit(_Store(mine: withEndedVisit(_mine())), _contractor));
+      expect(ended, findsOneWidget, reason: 'the contractor\'s page');
+      await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: withEndedVisit(_mine())), _contractor));
+      expect(ended, findsNothing, reason: 'CONTROL: the project is open');
+    });
+
     testWidgets('«رفض السعر» asks for an optional reason: sent with none, and sent with one', (WidgetTester tester) async {
       userPhone = _customer;
       for (final String reason in <String>['', 'السعر أعلى من ميزانيتي']) {

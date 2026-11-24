@@ -406,6 +406,24 @@ void main() {
       expect(steps.map((OfferPathItem i) => i.kind), isNot(contains(OfferPathKind.pending)));
     });
 
+    test('an offer sent periodless and given its period LATER says «المدة بعد المعاينة» in its first step, and the step that set it '
+        'follows', () {
+      final ServiceApplication q = _offer(
+        filedPrice: 42000,
+        changes: <Map<String, dynamic>>[
+          _change(1, 'priced', <String>['period'], const Duration(hours: 5), startsOn: '2026-12-01', endsOn: '2026-12-31'),
+        ],
+      );
+      final List<OfferPathItem> steps = _path(q, customer: false);
+      expect(steps.first.title, 'أرسلتَ عرضك بـ 42,000 ريال · المدة بعد المعاينة');
+      expect(steps[1].title, 'حددتَ مدة التنفيذ · من 1 ديسمبر إلى 31 ديسمبر');
+    });
+
+    test('the sent step says among how many offers it stands to the contractor only', () {
+      expect(_path(_offer(), customer: false).first.sub, endsWith('بين 3 عروض'));
+      expect(_path(_offer(), customer: true).first.sub, isNot(contains('بين')));
+    });
+
     test('the pseudo-step for each blank, to each side: its words, the button only for the contractor and only when wired', () {
       const Map<String, ({String title, String customerSub})> blanks = <String, ({String title, String customerSub})>{
         'price': (title: 'السعر بعد المعاينة', customerSub: 'بانتظار تحديد السعر'),
@@ -501,9 +519,10 @@ void main() {
           expect(<String>[ended.title, ended.sub], <String>['أُلغيت المعاينة', '26 نوفمبر'], reason: '$offer, customer: $customer');
           expect(ended.child, isNull);
         }
-        final OfferPathItem projectClosed = _path(visit('none', at), customer: customer, projectClosed: true)
+        final OfferPathItem projectClosed = _path(visit('none', at), customer: customer, projectClosed: true, visit: const SizedBox())
             .singleWhere((OfferPathItem i) => i.kind == OfferPathKind.visit);
         expect(projectClosed.title, 'أُلغيت المعاينة', reason: 'the project closed with the offer still pending');
+        expect(projectClosed.child, isNull, reason: 'its card is not drawn: nothing is proposed after a closing');
       }
     });
 
@@ -559,7 +578,10 @@ void main() {
       const Widget answers = SizedBox(key: ValueKey<String>('theAnswers'));
       final ServiceApplication theirs = _offer(
         filedPrice: 42000,
-        rounds: <Map<String, dynamic>>[_round('customer', 'counter', 40000, const Duration(hours: 5), note: 'أقل')],
+        rounds: <Map<String, dynamic>>[
+          _round('contractor', 'counter', 41500, const Duration(hours: 9)),
+          _round('customer', 'counter', 40000, const Duration(hours: 5), note: 'أقل'),
+        ],
         changes: <Map<String, dynamic>>[_change(1, 'details', <String>['warranty'], const Duration(hours: 1), warranty: 'سنة')],
       );
       final List<OfferPathItem> mine = _path(theirs, customer: false, answers: answers);
@@ -622,6 +644,23 @@ void main() {
       expect(find.descendant(of: details, matching: find.text('من 1 ديسمبر إلى 31 ديسمبر · 31 يومًا')), findsOneWidget);
       await tester.tap(find.byKey(const ValueKey<String>('quoteUpdateDetails')));
       expect(updates, 1);
+    });
+
+    testWidgets('a visit the project\'s closing ended reads «أُلغيت المعاينة» on the contractor\'s page, and on the customer\'s card '
+        'only when the project is told closed', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(extra: <String, dynamic>{
+        'visitAt': _now.add(const Duration(days: 2)).toIso8601String(), 'visitStatus': 'none',
+      });
+      Future<void> journey(bool open) => _pump(
+          tester, QuoteJourney(application: q, project: _project(open: open), myPhone: '', now: _now));
+      await journey(false);
+      expect(find.text('أُلغيت المعاينة'), findsOneWidget);
+      await journey(true);
+      expect(find.text('أُلغيت المعاينة'), findsNothing, reason: 'CONTROL: on an open project a visit with no status is not ended');
+      await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, projectClosed: true, now: _now));
+      expect(find.text('أُلغيت المعاينة'), findsOneWidget);
+      await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, now: _now));
+      expect(find.text('أُلغيت المعاينة'), findsNothing);
     });
 
     testWidgets('no «تحديث التفاصيل» without its callback', (WidgetTester tester) async {
