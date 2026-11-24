@@ -28,3 +28,7 @@ export interface SaveSheetEngine {
 
 /** `kMaxIdeabooks`: twenty books a shelf, the app's cap and the trigger's. */
 export const MAX_BOOKS = 20;
+
+/** What the app says, as its alert toast, over a new book asked of a full shelf (`showAlertToast('وصلت إلى الحد الأقصى $kMaxIdeabooks دفاتر')`,
+ *  save_to_ideabook_sheet.dart `_createAndSave` and ideabooks_page.dart `_create`): the save sheet's door and the shelf page's «دفتر جديد» say it. */
+export const SHELF_FULL_SAID = `وصلت إلى الحد الأقصى ${MAX_BOOKS} دفاتر`;

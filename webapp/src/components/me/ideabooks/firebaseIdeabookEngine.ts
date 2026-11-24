@@ -18,11 +18,11 @@
 //
 // `updatedAt` moves on every write, because `myIdeabooks` sorts on it — a book you just edited that stays at the bottom
 // of the list reads as a write that did not land.
-import { deleteDoc, doc, getDoc, updateDoc } from "firebase/firestore";
+import { collection, deleteDoc, doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
 import { db } from "@/lib/firebase/client";
 import { riyadhStamp } from "@/lib/models/askedService";
 import { photoIdFor } from "@/lib/models/idea";
-import { NOT_DROPPED, NOT_READ, NOT_REMOVED, NOT_RENAMED, type Done, type IdeabookEngine } from "./ideabookEngine";
+import { NOT_CREATED, NOT_DROPPED, NOT_READ, NOT_REMOVED, NOT_RENAMED, type Done, type IdeabookEngine } from "./ideabookEngine";
 
 /**
  * A stored item's id, derived exactly as `itemFromJson` derives it.
@@ -61,6 +61,18 @@ export const firebaseIdeabookEngine: IdeabookEngine = {
       return OK;
     } catch {
       return { ok: false, message: NOT_DROPPED };
+    }
+  },
+
+  // A fresh document with no items, as the save sheet makes one with its photo (`firebaseSaveSheetEngine.create`): both stamps one moment.
+  // The shelf's twenty-book cap is the page's (it asks nothing of a full shelf); nothing in the rules bounds the collection.
+  async create(owner, title) {
+    try {
+      const at = riyadhStamp();
+      await setDoc(doc(collection(db, "users", owner, "ideabooks")), { title, createdAt: at, updatedAt: at, items: [] });
+      return OK;
+    } catch {
+      return { ok: false, message: NOT_CREATED };
     }
   },
 

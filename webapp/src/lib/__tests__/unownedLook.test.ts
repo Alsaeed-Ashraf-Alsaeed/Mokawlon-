@@ -221,6 +221,19 @@ describe("the complaints pages, the legal pages and the idea-book shelf", () => 
     // ...beside the count it draws, which stays the app's words.
     expect(html).toContain(`>3 / ${MAX_IDEABOOK_ITEMS}<`);
   });
+
+  it("a book with nothing in it, which «دفتر جديد» makes, says «فارغ» as the app's card does, and not «0 / 60»", async () => {
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app", "lib", "ui", "pages", "ideabooks_page.dart"), "utf8");
+    expect(app).toContain("book.isEmpty ? 'فارغ' : '${book.count} صورة',");
+    const html = await shelfHtml([
+      { id: BOOK(1), title: "المطبخ", coverUrl: null, photos: 3 },
+      { id: BOOK(2), title: "أفكاري", coverUrl: null, photos: 0 },
+    ]);
+    expect(html).toContain(">فارغ<");
+    expect(html).not.toContain(">0 / 60<");
+    expect(html.match(/>فارغ</g)).toHaveLength(1);
+    expect(html).toContain(`>3 / ${MAX_IDEABOOK_ITEMS}<`);
+  });
 });
 
 // The 404 and the route error (worker V4): the landing hero's light behind them, the copy arriving as one wave.

@@ -22,7 +22,7 @@ import { useRouter } from "next/navigation";
 import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
 import { loadSaveSheetEngine } from "./ideabookSave/saveSheetChoice";
 import { SAVE_TO_IDEABOOK, SaveToIdeabookButton } from "./SaveToIdeabookButton";
-import { MAX_BOOKS, type PhotoToSave, type Refusal, type ShelfBook } from "./ideabookSave/saveSheetEngine";
+import { MAX_BOOKS, SHELF_FULL_SAID, type PhotoToSave, type Refusal, type ShelfBook } from "./ideabookSave/saveSheetEngine";
 import { sayAlert } from "@/components/properties/sayToast";
 
 /** `isString('title', 60)`. */
@@ -40,7 +40,7 @@ const MAX_TITLE = 60;
  */
 const APP_SAID = {
   book_full: `الدفتر ممتلئ — الحد ${MAX_IDEABOOK_ITEMS} صورة`,
-  shelf_full: `وصلت إلى الحد الأقصى ${MAX_BOOKS} دفاتر`,
+  shelf_full: SHELF_FULL_SAID,
 } as const;
 
 /**

@@ -12,6 +12,7 @@ import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
 import { shelfCardFromCore, shelfCardFromFirestore, type ShelfCardView } from "@/lib/models/ideabookView";
 import { MeShell, Empty } from "@/components/me/MeShell";
 import { MyIdeabookActions } from "@/components/me/MyIdeabookActions";
+import { NewIdeabook } from "@/components/me/NewIdeabook";
 import { safeImageUrl } from "@/lib/safe";
 import { Reveal } from "@/components/motion/Reveal";
 import { myIdeabooks as shelf } from "../../../../../backend/core/src/ideabooks.ts";
@@ -19,6 +20,9 @@ import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import { IDEABOOKS_TITLE } from "@/lib/models/savedList";
 
 export const dynamic = "force-dynamic";
+
+/** The app's word under a book with no photo in it (ideabooks_page.dart `_BookCard`). */
+const EMPTY_BOOK = "فارغ";
 
 /** The shelf, and whose it is for the owner's controls; null for nobody signed in. */
 type Read = { owner: string; books: ShelfCardView[] } | null;
@@ -45,7 +49,9 @@ export default async function IdeabooksPage() {
   const { owner, books } = read;
 
   return (
-    <MeShell title={IDEABOOKS_TITLE}>
+    // «دفتر جديد», the app's «+» in the bar of this page (ideabooks_page.dart `_create`): a prompt for the name, the book made empty and at the top
+    // of the shelf once the page reads again. The page's own count tells it when the shelf is full. Nothing more is read for it.
+    <MeShell title={IDEABOOKS_TITLE} action={<NewIdeabook owner={owner} count={books.length} />}>
       {/* Reads again when the visitor comes back to the tab, as the app's page does (ReadsAgainWhenShown). */}
       <ReadsAgainWhenShown />
       {books.length === 0 ? (
@@ -113,8 +119,10 @@ export default async function IdeabooksPage() {
                             style={{ transform: `scaleX(${Math.min(1, b.count / MAX_IDEABOOK_ITEMS)})` }}
                           />
                         </span>
+                        {/* A book with nothing in it says «فارغ», as the app's card does (`book.isEmpty ? 'فارغ' : …`): the book «دفتر جديد»
+                            has just made. */}
                         <p className="shrink-0 text-sm text-ink-faint tabular-nums">
-                          {b.count} / {MAX_IDEABOOK_ITEMS}
+                          {b.count === 0 ? EMPTY_BOOK : `${b.count} / ${MAX_IDEABOOK_ITEMS}`}
                         </p>
                       </div>
                     </div>

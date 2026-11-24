@@ -1,5 +1,6 @@
 // منصة مقاولون — the owner's controls on one دفتر أفكار, as an engine per build (W-4b): rename, delete, and take a
-// photo back out. Firebase's writes the book's document; the new backend's goes through N2–N4.
+// photo back out; and, from the shelf, a new empty book («دفتر جديد»). Firebase's writes the book's document; the new
+// backend's goes through N2–N4.
 
 /** What a control shows after it ran: nothing, or its sentence. */
 export type Done = { ok: true } | { ok: false; message: string };
@@ -11,6 +12,9 @@ export interface IdeabookEngine {
   drop(owner: string, bookId: string): Promise<Done>;
   /** One photo out, named by its key (`BookPhotoView.key`); a photo already gone is done. */
   removePhoto(owner: string, bookId: string, key: string): Promise<Done>;
+  /** A new EMPTY book named `title` (already cleaned): the shelf page's «دفتر جديد» (the app's `createBook` with no photo). A twenty-first
+   *  book is refused with the app's own sentence (`SHELF_FULL_SAID`), any other failure with `NOT_CREATED`. */
+  create(owner: string, title: string): Promise<Done>;
 }
 
 // The controls' own sentences, as they were (MyIdeabookActions); the new backend's refusals are told in the same words,
@@ -19,3 +23,5 @@ export const NOT_RENAMED = "تعذر إعادة التسمية";
 export const NOT_DROPPED = "تعذر حذف الدفتر";
 export const NOT_REMOVED = "تعذر إزالة الصورة";
 export const NOT_READ = "تعذر قراءة الدفتر";
+/** The save sheet's own line for a book that was not made (`SITE_SAID.not_created`): the app has no twin of it (its books are on the phone first). */
+export const NOT_CREATED = "تعذر إنشاء الدفتر";

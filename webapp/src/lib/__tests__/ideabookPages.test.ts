@@ -354,13 +354,13 @@ describe("the engine the build's, and what a build for the new backend downloads
     }
   });
 
-  it("reached by import() alone, and its loader named by the controls alone", () => {
+  it("reached by import() alone, and its loader named by the controls and the shelf's «دفتر جديد» alone", () => {
     const f = join(SRC, "components/me/ideabooks/ideabookChoice.ts");
     const both = ["./apiIdeabookEngine", "./firebaseIdeabookEngine"];
     expect(specifiers(f)).toEqual(expect.arrayContaining(both));
     for (const engine of both) expect(staticSpecifiers(f, new Set(ON_DEMAND["components/me/ideabooks/ideabookChoice.ts"])), engine).not.toContain(engine);
     expect(filesWhere(SRC, (path) => names(path).includes("loadIdeabookEngine")))
-      .toEqual(["components/me/MyIdeabookActions.tsx", "components/me/ideabooks/ideabookChoice.ts"]);
+      .toEqual(["components/me/MyIdeabookActions.tsx", "components/me/NewIdeabook.tsx", "components/me/ideabooks/ideabookChoice.ts"]);
   });
 
   it("the controls reach no Firebase package in a build for the new backend", () => {
