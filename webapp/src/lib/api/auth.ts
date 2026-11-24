@@ -7,7 +7,7 @@
 // Each answer is checked for the shape the API promises before it is believed: a 200 that is not that
 // shape (a proxy's page, a changed contract) is `internal`, never a sign-in.
 import { sendOnce, type ApiError } from "./wire";
-import { markMayHaveChanged } from "@/lib/auth/signedInMark";
+import { markMayHaveChanged, signInChangedHands } from "@/lib/auth/signedInMark";
 import type { LegalVersions } from "@/lib/legalVersions";
 
 export type Failed = { ok: false; status: number; error: ApiError };
@@ -42,7 +42,11 @@ export async function verifyCode(phone: string, code: string, fetcher?: typeof f
   if (!r.ok) return r;
   const d = r.data;
   if (d?.isNew === true && isId(d.signupToken)) return { ok: true, verified: { kind: "new", signupToken: d.signupToken } };
-  if (d?.isNew === false && isId(d.accountId)) return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
+  if (d?.isNew === false && isId(d.accountId)) {
+    // A sign-in: whose browser this is may have changed hands (`signInHands`): what waits in a line of sends as the last account is not sent as this one.
+    signInChangedHands();
+    return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
+  }
   return unexpected(r.status);
 }
 
@@ -62,7 +66,11 @@ export async function verifyFirebase(idToken: string, fetcher?: typeof fetch): P
   if (!r.ok) return r;
   const d = r.data;
   if (d?.isNew === true && isId(d.signupToken)) return { ok: true, verified: { kind: "new", signupToken: d.signupToken } };
-  if (d?.isNew === false && isId(d.accountId)) return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
+  if (d?.isNew === false && isId(d.accountId)) {
+    // A sign-in: whose browser this is may have changed hands (`signInHands`): what waits in a line of sends as the last account is not sent as this one.
+    signInChangedHands();
+    return { ok: true, verified: { kind: "signed-in", accountId: d.accountId } };
+  }
   return unexpected(r.status);
 }
 
@@ -72,7 +80,9 @@ export async function register(
   const r = await underLock((bounded) => post<{ accountId?: unknown }>(
     "/auth/register", { signupToken, name: name.trim(), role, consents: { terms: consents.terms, privacy: consents.privacy } }, bounded), fetcher);
   if (!r.ok) return r;
-  return isId(r.data?.accountId) ? { ok: true, accountId: r.data.accountId } : unexpected(r.status);
+  if (!isId(r.data?.accountId)) return unexpected(r.status);
+  signInChangedHands();
+  return { ok: true, accountId: r.data.accountId };
 }
 
 type Refreshed = { ok: true; accountId: string } | Failed;

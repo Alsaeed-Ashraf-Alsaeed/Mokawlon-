@@ -26,7 +26,8 @@
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import type { ApiResult } from "@/lib/api/client";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
-import { CONTRACTOR_MARKS_KEY, applyMarks, clearMark, inOrder, keepMark, knownFirst, resendMarks, type Marks } from "@/lib/savedPending";
+import { CONTRACTOR_MARKS_KEY, SEND_TIMEOUT_MS, applyMarks, clearMark, inOrder, keepMark, knownFirst, lineEnd, resendMarks, withinTime, type Marks } from "@/lib/savedPending";
+import { signInHands } from "@/lib/auth/signedInMark";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 
@@ -72,6 +73,9 @@ export interface SignedInDeps {
   /** The presses the list did not take (H-L2), sent again before the one read; what is still unsent comes back and is laid over the
    *  list the server answers, as the app's device list holds it until it is taken. Absent: none. */
   resend?: () => Promise<Marks>;
+  /** The end of the line of sends as it stands when the read is about to go out (`lineEnd`): the read waits for it, as the app's `syncFromServer`
+   *  awaits `_sending` before `fetchSaved`, so a press still out is on the server before the list is asked for. Absent: nothing to wait for. */
+  line?: () => Promise<void>;
   read: () => ReturnType<typeof savedIds>;
   /** Calls `again` each time the page is shown again; returns the stop. */
   watch: (again: () => void) => () => void;
@@ -86,6 +90,7 @@ const liveWatch = (again: () => void): (() => void) =>
  */
 export function signedInContractors(deps: SignedInDeps = {
   resend: () => resendMarks(CONTRACTOR_MARKS_KEY, (id, on) => sendRaw(id, on)),
+  line: () => lineEnd(CONTRACTOR_MARKS_KEY),
   read: () => savedIds("contractor"),
   watch: liveWatch,
 }): IdsStore {
@@ -106,7 +111,8 @@ export function signedInContractors(deps: SignedInDeps = {
     // over the answer.
     if (!inflight) pressed = {};
     inflight ??= (deps.resend ? deps.resend().catch((): Marks => ({})) : Promise.resolve({} as Marks))
-      .then((marks) => deps.read().then((r) => ({ r, marks })))
+      // Then the presses already waiting in the line (a read that goes out first is answered before they land), and then the one read.
+      .then(async (marks) => { await deps.line?.(); return { r: await deps.read(), marks }; })
       .then(({ r, marks }) => {
         if (mine !== epoch) return;
         if (r.ok) ids = applyMarks(r.data.ids, { ...marks, ...pressed });
@@ -224,8 +230,11 @@ export function viewerAccountStore(
 export const savedContractors = signedInContractors();
 export const viewerAccount = viewerAccountStore();
 
-/** What the list answered to a signed-in press: taken, refused as the visitor's own profile (409 `self`), or refused. */
-export type Sent = "taken" | "self" | "refused";
+/** What the list answered to a signed-in press: taken, refused as the visitor's own profile (409 `self`), or refused (a send that timed out is
+ *  refused too). `dropped`: the press was queued under a sign-in that has since changed hands, so nothing was sent or kept for it. */
+export type Sent = Answer | "dropped";
+/** What one send came to. */
+export type Answer = "taken" | "self" | "refused";
 
 /**
  * What an answer to L2/L3 means to a press, as the app's `SavedApi` reads it: «A thing that is gone (404) or is yourself (409) keeps
@@ -233,7 +242,7 @@ export type Sent = "taken" | "self" | "refused";
  * tells one's own profile (`self`) from any other 409, which the app cannot (it hides the heart on one's own card): the heart
  * leaves there (`pressHeart`).
  */
-export function sentOf(r: ApiResult<unknown>): Sent {
+export function sentOf(r: ApiResult<unknown>): Answer {
   if (r.ok || r.status === 404) return "taken";
   if (r.status === 409) return r.error.reason === "self" ? "self" : "taken";
   return "refused";
@@ -244,8 +253,9 @@ export interface Senders { save: typeof saveItem; unsave: typeof unsaveItem }
 const liveSenders: Senders = { save: saveItem, unsave: unsaveItem };
 
 /** One press, sent and read (`sentOf`), nothing kept: what a resend uses, for the mark it is sending is already kept. */
-export async function sendRaw(id: string, on: boolean, send: Senders = liveSenders): Promise<Sent> {
-  return sentOf(on ? await send.save("contractor", id) : await send.unsave("contractor", id));
+export async function sendRaw(id: string, on: boolean, send: Senders = liveSenders, timeoutMs: number = SEND_TIMEOUT_MS): Promise<Answer> {
+  // Bounded at the app's twenty seconds: a send that does not answer is refused (its mark is kept) and the line moves on (`SEND_TIMEOUT_MS`).
+  return withinTime((on ? send.save("contractor", id) : send.unsave("contractor", id)).then(sentOf), timeoutMs, "refused");
 }
 
 /**
@@ -259,16 +269,19 @@ export async function sendContractor(
   pending: { keep: typeof keepMark; clear: typeof clearMark } = { keep: keepMark, clear: clearMark },
 ): Promise<Sent> {
   // In the one line of this list's sends, behind a resend of the same thing that is still out (`inOrder`, the app's `_enqueue`): the
-  // press, and what it keeps or clears, is done before the next send reads the marks.
-  return inOrder(CONTRACTOR_MARKS_KEY, async () => {
+  // press, and what it keeps or clears, is done before the next send reads the marks. Under the sign-in it was pressed under: if that has
+  // changed hands when its turn comes (or while it was out) nothing is sent as, or kept for, whoever is signed in then (`signInHands`).
+  const born = signInHands();
+  return inOrder<Sent>(CONTRACTOR_MARKS_KEY, async () => {
     const out = await sendRaw(id, on, send);
+    if (signInHands() !== born) return out === "refused" ? "dropped" : out;
     // Under the account the PAGE already holds (`viewerAccount`, read once at mount), so a press that failed for want of a network, or on an
     // ended session, is kept all the same: `GET /me` fails the same way, and asking it now would keep nothing (the review's S1).
     const scoped = knownFirst(() => viewerAccount.snapshot());
     if (out === "refused") await pending.keep(CONTRACTOR_MARKS_KEY, id, on, scoped);
     else await pending.clear(CONTRACTOR_MARKS_KEY, id, scoped);
     return out;
-  });
+  }, "dropped", born);
 }
 
 /**
@@ -292,6 +305,8 @@ export async function pressHeart(
 ): Promise<Sent> {
   store.set(id, on);
   const out = await send(id, on);
+  // Queued under a sign-in that has since changed hands: nothing was sent for it, and the word is not said for a press that is not kept.
+  if (out === "dropped") return out;
   if (out === "self") {
     store.set(id, !on);
     viewer.learn(id);

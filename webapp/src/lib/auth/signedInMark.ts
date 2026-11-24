@@ -20,6 +20,19 @@ export function holdsSignIn(cookieHeader: string | null | undefined): boolean {
 const listeners = new Set<() => void>();
 
 /**
+ * WHOSE sign-in this tab holds, as a counter: it moves each time that may have changed hands: the person's own sign-out (and a deleted
+ * account), and a sign-in. NOT a session that ended (`markMayHaveChanged`): the same account signs in again and what it left unsent is sent
+ * then. What waits in a line of sends (`@/lib/savedPending`'s `inOrder`) carries the number it was made under and does nothing once it has
+ * moved: the app's `_generation` (`load` and `clearInMemory` move it and drop `_sending`), the round 18 review's S3: a press queued behind a send
+ * that was still out, then a sign-out and another account's sign-in on the same tab, was sent as the other account.
+ */
+let hands = 0;
+export const signInHands = (): number => hands;
+export function signInChangedHands(): void {
+  hands += 1;
+}
+
+/**
  * For a gate's `useSyncExternalStore`. A sign-in or out navigates, and the gates read the mark again with the page;
  * a refresh the API refuses clears it in place (`@/lib/api/auth`, refresh), and the gates drawn for a signed-in visitor
  * are told by `markMayHaveChanged`, so they draw a signed-out visitor's instead.

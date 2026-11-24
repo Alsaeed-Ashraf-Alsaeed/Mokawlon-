@@ -24,6 +24,26 @@
  */
 import { askMyAccountId } from "@/lib/api/ownAdvert";
 import { browserStorage, isApiId } from "@/lib/browserStorage";
+import { signInHands } from "@/lib/auth/signedInMark";
+
+/**
+ * The longest a send, or the asking of the account, may take: the app's `ApiClient.timeout`, twenty seconds (`api_client.dart`: `this.timeout =
+ * const Duration(seconds: 20)`, and `issue(headers).timeout(timeout)` answers `ApiException(0, 'network')`, which `SavedIdStore._send` takes as a
+ * send that did not land: it keeps the mark and the queue goes on). The site's door has no time limit of its own, so each send in the line is
+ * bounded here: one that times out is `refused`, keeps its mark, and lets the line move on (the round 18 review's S1).
+ */
+export const SEND_TIMEOUT_MS = 20_000;
+
+/** `work`'s answer, or `late` when it has not answered in `ms` (or failed): the timer is cleared as soon as it answers. */
+export function withinTime<T>(work: Promise<T>, ms: number, late: T): Promise<T> {
+  return new Promise<T>((resolve) => {
+    const timer = setTimeout(() => resolve(late), ms);
+    work.then(
+      (answer) => { clearTimeout(timer); resolve(answer); },
+      () => { clearTimeout(timer); resolve(late); },
+    );
+  });
+}
 
 /**
  * The list the contractor hearts' marks are kept under: the app's own name for the contractors' list in its API build (`savedContractors`
@@ -51,7 +71,8 @@ const live: PendingDeps = {
   get store() {
     return browserStorage();
   },
-  account: () => askMyAccountId(),
+  // Bounded as a send is: a stalled network must not hold the line at the asking of whose press this is.
+  account: () => withinTime(askMyAccountId(), SEND_TIMEOUT_MS, null),
 };
 
 /**
@@ -64,7 +85,7 @@ export function knownFirst(known: () => string | null, deps: PendingDeps = live)
     get store() {
       return deps.store;
     },
-    account: async () => known() ?? deps.account(),
+    account: async () => known() ?? withinTime(deps.account(), SEND_TIMEOUT_MS, null),
   };
 }
 
@@ -169,14 +190,28 @@ export async function clearMark(listKey: string, id: string, deps: PendingDeps =
 const lines = new Map<string, Promise<void>>();
 
 /**
+ * The end of the line as it stands NOW: what a read of the list waits for before it asks, as the app's `syncFromServer` does
+ * (`final Future<void>? sending = _sending; if (sending != null) await sending;`, then `fetchSaved`): a read that goes out while a press is
+ * still waiting is answered before the press lands, and draws the heart as it was before it (the round 18 review's B1). Presses queued
+ * after this moment are not waited for: the page lays them over the answer (`pressed`).
+ */
+export function lineEnd(listKey: string): Promise<void> {
+  return lines.get(listKey) ?? Promise.resolve();
+}
+
+/**
  * Runs `task` after every send queued before it for this list, and tells its answer: ONE LINE for the presses and the resends of a list, as
  * the app's `_enqueue` is one line for both (`SavedIdStore`: «Sends [id]'s still-to-send change after every send queued before it»). Without
  * it a resend of a save that is still out and the visitor's own unsave of the same thing reach the server in either order, and a PUT that
  * lands after the DELETE saves the thing again, undoing the visitor's unsave (the round 17 review's L5). A task that fails does not stop the
- * line; one that never answers holds the ones behind it, as a send that never answers does the app's.
+ * line. The line is bounded by what its tasks are: a send times out at `SEND_TIMEOUT_MS`, as the app's does, so one that never answers holds
+ * the ones behind it for twenty seconds, not for ever.
+ *
+ * `born` is whose sign-in the task was queued under (`signInHands`, the app's `_generation`): once that has moved (the person left, or another
+ * account signed in on this tab) the task does nothing and answers `ifDropped`, so a press made as one account is never sent as the next.
  */
-export function inOrder<T>(listKey: string, task: () => Promise<T>): Promise<T> {
-  const run = (lines.get(listKey) ?? Promise.resolve()).then(task);
+export function inOrder<T>(listKey: string, task: () => Promise<T>, ifDropped: T, born: number = signInHands()): Promise<T> {
+  const run = (lines.get(listKey) ?? Promise.resolve()).then(() => (signInHands() === born ? task() : ifDropped));
   lines.set(listKey, run.then(() => undefined, () => undefined));
   return run;
 }
@@ -199,20 +234,23 @@ export async function resendMarks(
     const account = await deps.account();
     if (!account) return {};
     const store = deps.store;
+    // Whose sign-in these marks are sent under: if it changes hands while they wait, they are not sent as the next account.
+    const born = signInHands();
     for (const id of Object.keys(readMarks(store, listKey, account))) {
       await inOrder(listKey, async () => {
         // Read at its turn: a press taken since has cleared this mark, and one refused since has put its own value in its place.
         const saving = readMarks(store, listKey, account)[id];
         if (saving === undefined) return;
         if ((await send(id, saving)) === "refused") return;
+        if (signInHands() !== born) return;
         // Read again before dropping it: a press made while this one was out is a newer mark, and stays.
         const now = { ...readMarks(store, listKey, account) };
         if (now[id] !== saving) return;
         delete now[id];
         writeMarks(store, listKey, account, now);
-      });
+      }, undefined, born);
     }
-    return readMarks(store, listKey, account);
+    return signInHands() === born ? readMarks(store, listKey, account) : {};
   } catch {
     return {};
   }

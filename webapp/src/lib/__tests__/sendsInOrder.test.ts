@@ -49,8 +49,8 @@ describe("the line (`inOrder`)", () => {
   it("runs one task at a time, each after the last has answered, in the order queued", async () => {
     const log: string[] = [];
     const first = later();
-    const a = inOrder("line-1", async () => { log.push("a starts"); await first.p; log.push("a ends"); return 1; });
-    const b = inOrder("line-1", async () => { log.push("b starts"); return 2; });
+    const a = inOrder("line-1", async () => { log.push("a starts"); await first.p; log.push("a ends"); return 1; }, -1);
+    const b = inOrder("line-1", async () => { log.push("b starts"); return 2; }, -1);
     await settle();
     expect(log, "b waits for a").toEqual(["a starts"]);
     first.go();
@@ -59,16 +59,16 @@ describe("the line (`inOrder`)", () => {
   });
 
   it("a task that fails reaches its own caller and does not stop the ones behind it", async () => {
-    const failing = inOrder("line-2", async () => { throw new Error("boom"); });
-    const after = inOrder("line-2", async () => "still ran");
+    const failing = inOrder("line-2", async () => { throw new Error("boom"); }, "dropped");
+    const after = inOrder("line-2", async () => "still ran", "dropped");
     await expect(failing).rejects.toThrow("boom");
     await expect(after).resolves.toBe("still ran");
   });
 
   it("each list has its own line: a send of one list that is still out holds nothing of another", async () => {
     const held = later();
-    void inOrder("line-3", () => held.p);
-    await expect(inOrder("line-4", async () => "free")).resolves.toBe("free");
+    void inOrder("line-3", () => held.p, undefined);
+    await expect(inOrder("line-4", async () => "free", "dropped")).resolves.toBe("free");
     held.go();
   });
 });

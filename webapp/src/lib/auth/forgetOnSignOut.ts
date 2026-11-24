@@ -14,7 +14,11 @@
  * The model is loaded when a sign-out happens, not with the page: the account menu sits in every page's header, and the
  * offer sheet's model is not its to carry. A browser that refuses its storage keeps nothing to forget.
  */
+import { signInChangedHands } from "@/lib/auth/signedInMark";
+
 export async function forgetOnSignOut(options: { presses?: boolean } = {}): Promise<void> {
+  // The person leaves: what waits to be sent as them is not sent as whoever signs in next (`signInHands`). Not when the API ended the session.
+  if (options.presses !== false) signInChangedHands();
   try {
     const { forgetAllQuoteDrafts } = await import("@/components/quote/quoteSheetModel");
     forgetAllQuoteDrafts();
