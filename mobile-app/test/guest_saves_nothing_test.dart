@@ -97,7 +97,7 @@ class _Books implements IdeabooksRemote {
 class _OnePhoto implements IdeasReads {
   @override
   Future<IdeasPage> paginateIdeas({bool? reset, String? trade, String? city, int? limit}) async =>
-      IdeasPage(const <IdeaPhoto>[_photo], exhausted: true);
+      const IdeasPage(<IdeaPhoto>[_photo], exhausted: true);
 }
 
 /// One heart or bookmark: where its list lives on a device, what it draws unsaved and saved, and the line it says when it saved.
