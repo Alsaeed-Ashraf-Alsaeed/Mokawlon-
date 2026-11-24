@@ -903,19 +903,28 @@ const graphemes = typeof Intl !== "undefined" && "Segmenter" in Intl
   : null;
 
 /** `text` cut to at most `max` code points between characters as a reader sees them, never inside one (the app's
- *  cutTextToCodePoints, which the inputs' CodePointLimit applies to what is typed or pasted). */
+ *  cutTextToCodePoints, which the inputs' CodePointLimit applies to what is typed or pasted).
+ *
+ *  One walk, and only as far as the limit: the characters are taken in turn and the walk stops at the first one that does not fit, as the
+ *  app's does, so a very large paste is not segmented, counted or copied whole on a phone just to be cut at 500 (round 18, the B1 review's
+ *  L2). A text that ends before the limit is returned as it is. */
 export function cutToCodePoints(text: string, max: number): string {
-  if (codePoints(text) <= max) return text;
-  let kept = "";
+  let end = 0;
   let points = 0;
-  const pieces = graphemes ? Array.from(graphemes.segment(text), (s) => s.segment) : Array.from(text);
-  for (const piece of pieces) {
+  /** Takes the next character if it fits: its UTF-16 length moves the cut along. */
+  const fits = (piece: string): boolean => {
     const size = codePoints(piece);
-    if (points + size > max) break;
-    kept += piece;
+    if (points + size > max) return false;
+    end += piece.length;
     points += size;
+    return true;
+  };
+  if (graphemes) {
+    for (const { segment } of graphemes.segment(text)) if (!fits(segment)) return text.slice(0, end);
+  } else {
+    for (const piece of text) if (!fits(piece)) return text.slice(0, end);
   }
-  return kept;
+  return text;
 }
 
 /** The amount's separators: the Arabic decimal mark is the point; the thousands marks and spaces go. */
