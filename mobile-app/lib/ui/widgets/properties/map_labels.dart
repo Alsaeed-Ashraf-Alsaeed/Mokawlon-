@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Settings, Size;
 
 import '../../../data/properties/maps_config.dart';
@@ -16,5 +18,46 @@ Future<void> localizeMapLabels(MapboxMap map) async {
     await map.style.localizeLabels(MapsConfig.language, null);
   } catch (_) {
     // Left as `setLanguage` made it.
+  }
+}
+
+/// Keeps a map drawing until its street names are on it.
+///
+/// Measured on 24 Nov 2026 (Mapbox Maps 11.30, the Standard style, an emptied cache, a property's map at street zoom, on
+/// Android; the same wait was seen on an iPhone): every tile, glyph range and sprite is in by about 4 s and the map reports
+/// idle, with the roads, the buildings and the POI names drawn and the street names missing. They come 14 s to over a minute later,
+/// and only on a frame the SDK draws for some other reason (it re-requests one terrain tile at 2, 4, 8 and 16 s of
+/// back-off, and a name shows on one of those). A map asked to repaint a few times once it has settled shows them in
+/// 1 to 3 s. So each time the map goes idle this asks for a short burst of repaints, a limited number of times.
+/// It reads and writes nothing: a repaint is all it is.
+class MapLabelsWake {
+  /// How many bursts one map gets, how many repaints each has, and how far apart they are: 6 x 6 x 250 ms is about 9 s
+  /// of drawing in the map's first minute, once.
+  static const int maxBursts = 6;
+  static const int repaintsPerBurst = 6;
+  static const Duration spacing = Duration(milliseconds: 250);
+
+  int _bursts = 0;
+  Timer? _timer;
+
+  /// The map reports idle. Starts a burst of [repaint] calls unless one is running or this map has had its share.
+  void idle(Future<void> Function() repaint) {
+    if (_timer != null || _bursts >= maxBursts) return;
+    _bursts++;
+    int sent = 0;
+    _timer = Timer.periodic(spacing, (Timer t) {
+      if (++sent > repaintsPerBurst) {
+        t.cancel();
+        _timer = null;
+        return;
+      }
+      // A repaint that fails (the map is gone) is not worth anyone's attention.
+      unawaited(repaint().catchError((Object _) {}));
+    });
+  }
+
+  void dispose() {
+    _timer?.cancel();
+    _timer = null;
   }
 }

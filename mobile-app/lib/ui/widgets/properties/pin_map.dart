@@ -137,6 +137,7 @@ class _PinMapState extends State<PinMap> {
   double _lift = MapOrnaments.above(8 + 40);
 
   MapboxMap? _map;
+  final MapLabelsWake _wake = MapLabelsWake();
   PointAnnotationManager? _pins;
   PointAnnotation? _pin;
   Uint8List? _icon;
@@ -174,6 +175,11 @@ class _PinMapState extends State<PinMap> {
     if (follow) unawaited(_followPlace());
   }
 
+  @override
+  void dispose() {
+    _wake.dispose();
+    super.dispose();
+  }
 
   /// Flies to the place picked above: the DISTRICT's own spot when the geocoder names it ([PlaceGeo.centreFor], one
   /// request per district, cached), else the city's frame (pathwalk F25: it used to be the city's centre at a
@@ -409,6 +415,11 @@ class _PinMapState extends State<PinMap> {
           styleUri: MapsConfig.styleUri,
           onMapCreated: _onMapCreated,
           onStyleLoadedListener: _onStyleLoaded,
+          // Street names are drawn late unless the map is asked to repaint once it has settled (see [MapLabelsWake]).
+          onMapIdleListener: (MapIdleEventData _) {
+            final MapboxMap? map = _map;
+            if (map != null) _wake.idle(map.triggerRepaint);
+          },
           // Built once in the initialiser, never in `build`.
           //
           // `MapWidget` re-applies `viewport` whenever it is not `==` the
