@@ -8,7 +8,7 @@ import { PropertyCard } from "@/components/PropertyCard";
 import { RequestCard } from "@/components/RequestCard";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 import {
-  HISTORY_COPY, queueHref, queueTabsOf, type HistoryRow, type QueueKind, type QueueTab,
+  HISTORY_COPY, HISTORY_VIEW_GONE, queueHref, queueTabsOf, type HistoryRow, type QueueKind, type QueueTab,
 } from "@/lib/models/queueHistory";
 import type { HistoryTile } from "@/lib/models/queueTile";
 import { QueuePersonLine } from "./QueuePersonLine";
@@ -72,7 +72,7 @@ export function QueueHistory({ kind, tab, rows, next, paged, question, current =
   return (
     <div>
       <ReadsAgainWhenShown />
-      {viewGone && <p role="status" data-queue-view-gone="" className="mb-5 text-sm text-red-700">{HISTORY_COPY.viewGone}</p>}
+      {viewGone && <p role="status" data-queue-view-gone="" className="mb-5 text-sm text-red-700">{HISTORY_VIEW_GONE[kind]}</p>}
       {rows.length === 0 && !next ? (
         <p className="mt-10 text-center text-ink-faint">{HISTORY_COPY.empty}</p>
       ) : (

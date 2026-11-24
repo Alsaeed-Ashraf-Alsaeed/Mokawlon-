@@ -54,11 +54,21 @@ export const HISTORY_COPY = {
   first: "أول القائمة",
   reason: "سبب الرفض:",
   view: "عرض",
-  // This site's own (the app holds the row it opens in memory and so has neither): the way back from an advert's view, and what a view says
-  // when its row is no longer on the page the address names (the advert changed since the list was read, so it moved to the top).
+  // This site's own (the app holds the row it opens in memory and so has none): the way back from an advert's view.
   back: "العودة إلى القائمة",
-  viewGone: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة",
 } as const;
+
+/**
+ * What a view says when its row is no longer on the page the address names (the advert changed since the list was read, so it moved to the
+ * top): this site's own sentence, in each queue's OWN noun, the one its page says everywhere else (`kPropertyQueueGone`, `kListingQueueGone`,
+ * `kAdQueueGone`, `kRequestQueueGone`: «هذا الإعلان», «هذا العرض», «هذا الإعلان», «هذا المشروع»).
+ */
+export const HISTORY_VIEW_GONE: Record<QueueKind, string> = {
+  property: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة",
+  listing: "تعذر فتح العرض — ربما تغيّر مكانه في القائمة",
+  ad: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة",
+  request: "تعذر فتح المشروع — ربما تغيّر مكانه في القائمة",
+};
 
 /**
  * The tab a query names, «قيد المراجعة» for anything else (the queue the page always opened on). «المكتملة» is a tab of the queues

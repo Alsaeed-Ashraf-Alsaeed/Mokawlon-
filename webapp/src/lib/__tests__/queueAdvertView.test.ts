@@ -383,6 +383,38 @@ describe("THE PAGES: the view is the history page's own, behind the gate, and a 
     expect(queue).toEqual([]);
   });
 
+  // «every state opens» held at the page level too (the Opus review of round 18, LATER-4, P7): the sheet is handed to the view whatever tab the
+  // address names and whatever state the advert is in, a refused one on «المرفوضة» and a done deal on «المكتملة» included.
+  const REFUSED: Record<string, unknown> = {
+    property: advertSheet("property", queuedProperty({ status: "rejected", reviewNote: "الصور غير واضحة" }), NAMES),
+    listing: advertSheet("listing", queuedListing({ status: "rejected", reviewNote: "السعر غير واضح" }), NAMES),
+    ad: advertSheet("ad", queuedAd({ status: "rejected", reviewNote: "الصورة لا تخص الإعلان" }), NAMES),
+    request: advertSheet("request", queuedRequest({ status: "rejected", reviewNote: "الوصف غير كافٍ" }), NAMES),
+  };
+  it.each(PAGES)("%s: a REFUSED advert opens on «المرفوضة», and on «الكل»: the view, its reason, and no takedown", async (dir, kind) => {
+    sheetOf = (k) => REFUSED[k];
+    for (const tab of ["rejected", "all"]) {
+      asked.length = 0;
+      const tree = await render(dir, { tab, cursor: "C1", view: "ID-1" });
+      expect(asked, tab).toEqual([[kind, tab, "C1", "ID-1"]]);
+      const views = of(tree, live.QueueAdvertView);
+      expect(views, tab).toHaveLength(1);
+      expect(views[0].props, tab).toMatchObject({ kind, sheet: REFUSED[kind], back: queueHref(kind, tab as never, "C1") });
+      expect(of(tree, live.QueueHistory), tab).toEqual([]);
+      const html = renderToStaticMarkup(createElement(QueueAdvertView, views[0].props as never));
+      expect(html, tab).toContain("سبب الرفض:");
+      expect(html, tab).not.toContain("data-takedown");
+    }
+  });
+
+  it.each([["properties", "property"], ["listings", "listing"]] as const)("%s: a done deal opens on «المكتملة»", async (dir, kind) => {
+    const done = kind === "property" ? advertSheet("property", queuedProperty({ status: "approved", dealStatus: "closed" }), NAMES) : advertSheet("listing", queuedListing({ status: "approved", dealStatus: "sold" }), NAMES);
+    sheetOf = () => done;
+    const tree = await render(dir, { tab: "completed", view: "ID-1" });
+    expect(asked).toEqual([[kind, "completed", null, "ID-1"]]);
+    expect(of(tree, live.QueueAdvertView)[0].props).toMatchObject({ kind, sheet: done, back: queueHref(kind, "completed", null) });
+  });
+
   it.each(PAGES)("%s: a row that is no longer on the page leaves the list, and says so above it", async (dir, kind) => {
     const tree = await render(dir, { tab: "rejected", cursor: "C1", view: "gone" });
     expect(asked).toEqual([[kind, "rejected", "C1", "gone"]]);

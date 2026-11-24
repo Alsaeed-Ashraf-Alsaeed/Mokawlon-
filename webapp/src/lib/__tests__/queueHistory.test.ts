@@ -1,8 +1,14 @@
 // منصة مقاولون — G5 and G4 on the site: the four moderator queues' tabs, a history row, and the four pages drawing the
 // tab asked for. The words are agreed with phone (7 Nov); the core reads and their order are the API suite's.
 import { afterEach, beforeEach, describe, it, expect, vi } from "vitest";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PROPERTY_QUEUE_COPY } from "@/lib/models/propertyQueueApi";
+import { LISTING_QUEUE_COPY } from "@/lib/models/listingQueueApi";
+import { AD_QUEUE_COPY } from "@/lib/models/adQueueApi";
+import { PROJECT_QUEUE_COPY } from "@/lib/models/projectQueueApi";
 import {
-  HISTORY_COPY, QUEUE_TABS, historyRow, isPublished, queueHref, queueTab, statusBadge, type HistoryRow,
+  HISTORY_COPY, HISTORY_VIEW_GONE, QUEUE_TABS, historyRow, isPublished, queueHref, queueTab, statusBadge, type HistoryRow,
 } from "@/lib/models/queueHistory";
 import { NAMES, queuedAd, queuedListing, queuedProperty, queuedRequest } from "./queueRows";
 
@@ -16,8 +22,23 @@ describe("the tabs and a row", () => {
       .toEqual(["all", "published", "rejected", "pending", "pending", "pending"]);
     expect(HISTORY_COPY).toEqual({
       empty: "لا يوجد شيء في هذا التبويب", next: "الصفحة التالية", first: "أول القائمة", reason: "سبب الرفض:", view: "عرض",
-      back: "العودة إلى القائمة", viewGone: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة",
+      back: "العودة إلى القائمة",
     });
+  });
+  it("the view-gone sentence says each queue's OWN noun (LATER-3), the one its page says everywhere else: the app's «هذا الإعلان», «هذا العرض», «هذا المشروع»", () => {
+    expect(HISTORY_VIEW_GONE).toEqual({
+      property: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة", listing: "تعذر فتح العرض — ربما تغيّر مكانه في القائمة",
+      ad: "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة", request: "تعذر فتح المشروع — ربما تغيّر مكانه في القائمة",
+    });
+    const dart = (p: string) => readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/pages", p), "utf8");
+    expect(dart("property_queue_api_page.dart")).toContain("const String kPropertyQueueGone = 'لم يعد هذا الإعلان بانتظار المراجعة';");
+    expect(dart("listing_queue_api_page.dart")).toContain("const String kListingQueueGone = 'لم يعد هذا العرض بانتظار المراجعة';");
+    expect(dart("ad_queue_api_page.dart")).toContain("const String kAdQueueGone = 'لم يعد هذا الإعلان بانتظار المراجعة';");
+    expect(dart("request_queue_api_page.dart")).toContain("const String kRequestQueueGone = 'لم يعد هذا المشروع بانتظار المراجعة';");
+    // The site's own pages say the same noun in the sentence that a row is gone.
+    expect([PROPERTY_QUEUE_COPY.gone, LISTING_QUEUE_COPY.gone, AD_QUEUE_COPY.gone, PROJECT_QUEUE_COPY.gone]).toEqual([
+      "لم يعد هذا الإعلان بانتظار المراجعة", "لم يعد هذا العرض بانتظار المراجعة", "لم يعد هذا الإعلان بانتظار المراجعة", "لم يعد هذا المشروع بانتظار المراجعة",
+    ]);
   });
   it("each queue's page; «قيد المراجعة» is the page itself; a page after a cursor", () => {
     expect(queueHref("listing", "pending")).toBe("/admin/listings");

@@ -175,10 +175,31 @@ describe("a row the queue named nobody on draws its name line alone", () => {
   ] as const)("%s: the words, no picture and no tap", (kind, row) => {
     const html = draw(kind, [row]);
     const footer = html.slice(html.indexOf("data-queue-footer"));
-    expect(footer).toContain(`<p data-queue-person="" class="text-[13px] leading-relaxed text-ink-muted">${row.person.line}</p>`);
+    expect(footer).toContain(`<p data-queue-person="" class="text-[13px] leading-relaxed text-ink-muted"><bdi>${row.person.line}</bdi></p>`);
     expect(footer).not.toContain("/people/");
     expect(footer).not.toContain("data-publisher-mark");
     expect(footer).not.toContain("<img");
+  });
+});
+
+describe("the ad's nameless person line: the advert's number reads left to right (the Opus review of round 18, LATER-2)", () => {
+  // A number in a right-to-left line has its «+» pulled to the far end («966552170093+», measured in Chrome by the review): the line is isolated,
+  // so it takes its direction from what it says: a number reads left to right, an Arabic name right to left.
+  const nameless = historyRow("ad", queuedAd({ id: "a-n", publisherName: "  " }), NAMES);
+  it("with a tap to the profile and without one, the number is isolated in its own `bdi`", () => {
+    expect(nameless.person.line).toBe("+966552170093");
+    const linked = draw("ad", [nameless]);
+    expect(linked).toContain('data-publisher-name="true" class="transition-colors duration-fast group-hover:text-accent"><bdi>+966552170093</bdi></span>');
+    const alone = draw("ad", [historyRow("ad", queuedAd({ id: "a-n", publisherName: "", publisherId: "" }), NAMES)]);
+    expect(alone).toContain('<p data-queue-person="" class="text-[13px] leading-relaxed text-ink-muted"><bdi>+966552170093</bdi></p>');
+  });
+  it("every other line is isolated the same way, and says its words: the isolation changes no word", () => {
+    for (const [kind, row] of [
+      ["property", historyRow("property", queuedProperty({ id: "p1" }), NAMES)], ["listing", historyRow("listing", queuedListing({ id: "l1" }), NAMES)],
+      ["request", historyRow("request", queuedRequest({ id: "r1" }), NAMES)], ["ad", historyRow("ad", queuedAd({ id: "a1" }), NAMES)],
+    ] as const) {
+      expect(draw(kind, [row]), kind).toContain(`<bdi>${row.person.line}</bdi>`);
+    }
   });
 });
 
@@ -234,10 +255,26 @@ describe("the list's own links and words", () => {
     expect(decode(draw("listing", [historyRow("listing", queuedListing({ id: "l1" }), NAMES)], { tab: "all" }))).toContain('<a href="/admin/listings?tab=all&view=l1" class="panel lift');
   });
 
-  it("an address that asked for an advert no longer on the page says so above the list, and only then", () => {
-    const rows = [historyRow("listing", queuedListing({ id: "l1" }), NAMES)];
-    expect(draw("listing", rows, { viewGone: true })).toContain(`<p role="status" data-queue-view-gone="" class="mb-5 text-sm text-red-700">${HISTORY_COPY.viewGone}</p>`);
-    expect(draw("listing", rows)).not.toContain("data-queue-view-gone");
+  // Each queue's own noun, the one its page says everywhere else (`kPropertyQueueGone` «هذا الإعلان», `kListingQueueGone` «هذا العرض», …).
+  const GONE: [QueueKind, string][] = [
+    ["property", "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة"], ["listing", "تعذر فتح العرض — ربما تغيّر مكانه في القائمة"],
+    ["ad", "تعذر فتح الإعلان — ربما تغيّر مكانه في القائمة"], ["request", "تعذر فتح المشروع — ربما تغيّر مكانه في القائمة"],
+  ];
+  it.each(GONE)("%s: an address that asked for an advert no longer on the page says so above the list, in the queue's own noun, and only then", (kind, sentence) => {
+    const rows = [{
+      property: () => historyRow("property", queuedProperty(), NAMES), listing: () => historyRow("listing", queuedListing(), NAMES),
+      ad: () => historyRow("ad", queuedAd(), NAMES), request: () => historyRow("request", queuedRequest(), NAMES),
+    }[kind]()];
+    expect(draw(kind, rows, { viewGone: true })).toContain(`<p role="status" data-queue-view-gone="" class="mb-5 text-sm text-red-700">${sentence}</p>`);
+    expect(draw(kind, rows)).not.toContain("data-queue-view-gone");
+  });
+
+  it.each(GONE)("%s: on an EMPTY page (the tab emptied by what the moderator just took down) the sentence is still said, with the empty line under it", (kind, sentence) => {
+    const html = draw(kind, [], { viewGone: true });
+    expect(html).toContain(sentence);
+    expect(html).toContain(HISTORY_COPY.empty);
+    expect(html.indexOf(sentence)).toBeLessThan(html.indexOf(HISTORY_COPY.empty));
+    expect(draw(kind, [])).not.toContain(sentence);
   });
 
   it("paging is what it was: «أول القائمة» and «الصفحة التالية» stay on the tab", () => {

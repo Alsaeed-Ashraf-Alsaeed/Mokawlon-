@@ -97,7 +97,7 @@ describe("THE APP: the tabs, who has the fifth, and what a done deal says", () =
     expect(PAGES_DART.request).not.toContain("dealStatus");
   });
 
-  it("a completed row is an approved row, as the app's `isPublished` says (the takedown stays; the site draws no «عرض» for it, see queueViewLink.test.ts); the reason is a rejected row's", () => {
+  it("a completed row is an approved row, as the app's `isPublished` says (the takedown and «عرض» stay: the advert opens from the row, see queueAdvertView.test.ts); the reason is a rejected row's", () => {
     const takedown = APP("ui/widgets/moderator_takedown.dart");
     expect(takedown).toContain("bool propertyIsLive(Property p) => p.status == PropertyStatus.approved;");
     expect(takedown).toContain("bool listingIsLive(Listing l) => l.status == ListingStatus.approved;");
