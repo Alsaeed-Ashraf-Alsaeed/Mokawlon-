@@ -104,6 +104,39 @@ describe("the boundary, run by real React over a lazy component whose import rej
     expect(html(container)).toBe("<div><main><p>the plan page</p></main></div>");
   });
 
+  // P-L4 (the Opus review of batch P, round 2): the box says one sentence for a chunk that would not load and for a bug in the box,
+  // so the boundary tells the console what failed (as `app/error.tsx` does) and hands the error to its opener.
+  it("the error goes to the console, with the boundary's own label, once, and to the opener, once", async () => {
+    const failed = vi.fn();
+    await mount((open) => createElement(LazyBoxBoundary, { open, onFailed: failed }, createElement(Dynamic)));
+    const told = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => c[0] === "lazy box failed");
+    expect(told).toEqual([["lazy box failed", "ChunkLoadError"]]);
+    expect(failed).toHaveBeenCalledTimes(1);
+    expect(failed.mock.calls[0][0]).toBeInstanceOf(Error);
+    expect((failed.mock.calls[0][0] as Error).message).toBe("ChunkLoadError");
+  });
+
+  it("a thrown value that is no Error is told as it is, and handed on as it is", async () => {
+    const failed = vi.fn();
+    const Throws = () => { throw "no error object"; };
+    await mount((open) => createElement(LazyBoxBoundary, { open, onFailed: failed }, createElement(Throws)));
+    const told = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => c[0] === "lazy box failed");
+    expect(told).toEqual([["lazy box failed", "no error object"]]);
+    expect(failed).toHaveBeenCalledWith("no error object");
+  });
+
+  it("an opener with nothing to say hands none: the box still draws nothing, the page stays, the console is told, and nothing throws", async () => {
+    const reached = vi.fn();
+    await mount((open) =>
+      createElement(RouteError, { reached },
+        createElement("main", null, createElement("p", null, "the profile"),
+          createElement(LazyBoxBoundary, { open }, createElement(Dynamic)))));
+    expect(reached, "the route's error boundary").not.toHaveBeenCalled();
+    expect(html(container)).toBe("<div><main><p>the profile</p></main></div>");
+    const told = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => c[0] === "lazy box failed");
+    expect(told).toHaveLength(1);
+  });
+
   it("a box that loads is drawn, and the opener is told nothing", async () => {
     const failed = vi.fn();
     const Fine = () => createElement("section", null, "the box");
