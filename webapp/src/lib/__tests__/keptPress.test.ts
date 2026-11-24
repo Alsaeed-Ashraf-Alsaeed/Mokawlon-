@@ -403,8 +403,11 @@ describe("end to end, the real stores against a server that refuses and then tak
     expect(readMarks(w.store, KEY, ME)).toEqual({ [A]: true });
     // The server recovers; the visitor takes the heart off and the server takes the unsave.
     w.server.fail = false;
+    w.calls.length = 0;
     const out = await m.pressHeart(A, false, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
     expect(out).toBe("taken");
+    // Dropping the old mark is scoped by the account the page holds, as keeping one is: no second GET /me for it.
+    expect(w.calls, "the DELETE alone").toEqual([`DELETE /me/saved/contractor/${A}`]);
     expect(w.store.data.has(pendingKey(KEY, ME)), "the old mark of the same thing is out of date and goes").toBe(false);
     // The page is shown again: nothing is sent, the server does not hold A, the heart is off.
     w.calls.length = 0;
