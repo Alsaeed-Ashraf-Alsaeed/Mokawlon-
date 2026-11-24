@@ -343,6 +343,49 @@ describe("R2-B1: the marks are laid over the answer as they stand when it comes 
   });
 });
 
+describe("R2-B1, the edges of laying the marks when the answer comes", () => {
+  it("an answer that comes after the sign-in changed hands is not drawn: the next account's page is not given the last one's list", async () => {
+    const m = await import("@/components/contractors/savedContractors");
+    const { signInChangedHands } = await import("@/lib/auth/signedInMark");
+    let answer!: (ids: string[]) => void;
+    const store = m.signedInContractors({
+      read: () => new Promise((r) => { answer = (ids) => r({ ok: true, status: 200, data: { ids } }); }),
+      watch: () => () => {},
+    });
+    const off = store.subscribe(() => {});
+    await settle();
+    signInChangedHands();
+    answer([A]);
+    await settle();
+    expect(store.snapshot(), "the answer was for the last sign-in: nothing is drawn from it").toBeNull();
+    off();
+  });
+
+  it("the marks are asked for only where this browser holds some: no mark, no account asked; a mark, the page's own account, with no request when the page holds it", async () => {
+    const p = await import("@/lib/savedPending");
+    const data = new Map<string, string>();
+    const store = {
+      get length() { return data.size; },
+      getItem: (k: string) => data.get(k) ?? null,
+      key: (i: number) => [...data.keys()][i] ?? null,
+      removeItem: (k: string) => void data.delete(k),
+      setItem: (k: string, v: string) => void data.set(k, v),
+    } as unknown as Storage;
+    let asked = 0;
+    const deps = { store, account: async () => (asked++, ME) };
+    expect(await p.currentMarks(KEY, deps), "none held").toEqual({});
+    expect(asked, "and nobody asked").toBe(0);
+    p.writeMarks(store, KEY, ME, { [A]: true });
+    p.writeMarks(store, KEY, OTHER, { [B]: false });
+    expect(await p.currentMarks(KEY, deps), "this account's, not another's").toEqual({ [A]: true });
+    expect(asked).toBe(1);
+    expect(await p.currentMarks(KEY, p.knownFirst(() => ME, deps)), "the page's own account: no request").toEqual({ [A]: true });
+    expect(asked).toBe(1);
+    expect(await p.currentMarks(KEY, { store: null, account: async () => ME }), "no storage").toEqual({});
+    expect(await p.currentMarks(KEY, { store, account: async () => null }), "no account").toEqual({});
+  });
+});
+
 describe("S2: a press made while the read is out wins over an older mark the resend returned", () => {
   it("a kept save of A refused again at the resend, then the visitor unsaves A during the read and the server takes it: the heart shows A not saved", async () => {
     const putA = `PUT /me/saved/contractor/${A}`;
