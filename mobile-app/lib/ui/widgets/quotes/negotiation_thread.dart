@@ -68,19 +68,26 @@ String talkRoundSentence(List<QuoteRound> rounds, int i, {required bool viewerIs
   }
 }
 
-/// Where the talk stands, to [viewerIsCustomer]: «تم الاتفاق على X ريال», «انتهت جولات التفاوض» at twenty, «بانتظار ردك»,
-/// «بانتظار رد المقاول», «بانتظار رد العميل» — or null when nobody's price waits (none yet, or after a refusal).
+/// Where the talk stands, to [viewerIsCustomer]: «تم الاتفاق على X ريال», «انتهت جولات التفاوض» once no move remains
+/// ([ServiceApplication.isTalkOver]: nineteen rounds filed and nothing to answer, or twenty), «هذه آخر جولة: اقبل السعر أو
+/// ارفضه» to the side that must answer the nineteenth round's counter (the twentieth round can only be an answer), «بانتظار
+/// ردك», «بانتظار رد المقاول», «بانتظار رد العميل» — or null when nobody's price waits (none yet, or after a refusal).
 String? talkStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
   if (q.isAgreed) {
     final QuoteRound agreed = q.latestRound!;
     return 'تم الاتفاق على ${formatRiyals(agreed.price > 0 ? agreed.price : q.price)}';
   }
-  if (q.rounds.length >= kMaxQuoteRounds) return 'انتهت جولات التفاوض';
+  if (q.isTalkOver) return 'انتهت جولات التفاوض';
   final RoundBy? owed = q.awaitingRoundFrom;
   if (owed == null) return null;
-  if ((owed == RoundBy.customer) == viewerIsCustomer) return 'بانتظار ردك';
+  if ((owed == RoundBy.customer) == viewerIsCustomer) {
+    return q.canAnswer && q.rounds.length >= kMaxCounters ? kLastRoundLine : 'بانتظار ردك';
+  }
   return owed == RoundBy.contractor ? 'بانتظار رد المقاول' : 'بانتظار رد العميل';
 }
+
+/// The line to the side that must answer the nineteenth round's counter: it can no longer be countered, only accepted or refused.
+const String kLastRoundLine = 'هذه آخر جولة: اقبل السعر أو ارفضه';
 
 /// «منذ 3 ساعات», or '' for a moment that does not parse.
 String talkAgo(String at, {DateTime? now}) {

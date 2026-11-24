@@ -290,6 +290,13 @@ const int kMaxWarrantyLength = 120;
 /// acceptance or a refusal included, so at twenty nothing more is offered.
 const int kMaxQuoteRounds = 20;
 
+/// How many COUNTERS the talk may carry: nineteen (0512). The twentieth round can only be an ANSWER — an acceptance or a
+/// refusal — because a counter there would leave the other side nothing to do with it (an answer needs a counter, and the
+/// twenty-first round is refused whatever it is). So «سعر جديد», «سعر مقابل» and «سعر آخر» are offered while fewer than
+/// nineteen rounds are filed, and the answers while fewer than twenty are ([ServiceApplication.canCounter],
+/// [ServiceApplication.canAnswer]).
+const int kMaxCounters = 19;
+
 /// Who moved.
 enum RoundBy { customer, contractor }
 
@@ -855,8 +862,25 @@ class ServiceApplication {
   /// `stages_mismatch`: the door asks only when they sum above zero).
   bool get stagesPriced => isStaged && stagedTotal > 0;
 
-  /// Whether another round may be filed at all: pending, under twenty rounds, and not agreed.
-  bool get canCounter => rounds.length < kMaxQuoteRounds && _negotiable && !isAgreed;
+  /// Whether another COUNTER may be filed at all: pending, under nineteen rounds ([kMaxCounters]), not agreed, and the offer
+  /// carries a price. An offer sent without one («السعر بعد المعاينة») has nothing to counter until the contractor's «حدد السعر»
+  /// gives it one (`price_not_set`, the owner's Q13: no price from the customer first).
+  ///
+  /// This is the gate of «سعر جديد», «سعر مقابل» and «سعر آخر» ONLY. An answer — «قبول» or «رفض» — is [canAnswer]: the twentieth
+  /// round can still be one, and a waiting counter on a priceless offer, filed before the rule, can still be answered.
+  bool get canCounter => rounds.length < kMaxCounters && _negotiable && !isAgreed && hasPrice;
+
+  /// Whether the latest counter may still be ANSWERED (accepted or refused): pending, the latest round is a counter, and fewer
+  /// than twenty rounds are filed — the twentieth round can be an answer, never a counter (0512, [kMaxCounters]). NOT gated on
+  /// the offer having a price: a counter that waits on a priceless offer (filed before `price_not_set`) is still answerable.
+  /// Which SIDE may answer is [awaitingRoundFrom]'s.
+  bool get canAnswer => _negotiable && rounds.length < kMaxQuoteRounds && latestRound?.kind == RoundKind.counter;
+
+  /// Whether no move remains in the price talk: a pending, priced offer, not agreed, on which nobody may counter ([canCounter]
+  /// is false: nineteen rounds are filed) and nothing waits to be answered ([canAnswer] is false). Reached with the nineteenth
+  /// round a refusal, or the twentieth round whatever it was. An agreed talk is not «over»: it ended in an agreement
+  /// ([isAgreed]); an offer with no price has not started; a closed offer is told by its outcome step, not by the talk.
+  bool get isTalkOver => _negotiable && hasPrice && !isAgreed && !canCounter && !canAnswer;
 
   /// Whether [side] may file the next counter: only when nobody owes a reply,
   /// or it is [side] that owes one. The side that countered last waits for the
