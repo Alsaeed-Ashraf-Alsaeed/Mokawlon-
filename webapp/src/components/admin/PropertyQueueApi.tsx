@@ -135,13 +135,14 @@ export function PropertyQueueApi({
       // The app says every outcome of a decision as a toast, which belongs to no list (`_decide`: showDoneToast, showAlertToast for a row
       // already gone and for a failure); the site draws it where the decided card stood, so it belongs to the list the decision was made
       // on. A question put since the press has another list coming, and a sentence at the old row's place would land in the wrong one:
-      // it is said as the app says it, a toast, so a decision that failed is never unsaid because its row is not in the new answer. A
-      // failure is also drawn beside its own row, by id, which can never land on another row's place, for the day the row is there.
+      // it is said as the app says it, a toast, so a decision that failed is never unsaid because its row is not in the new answer. And
+      // each outcome is said ONCE, as the app says it (the Opus review of round 17, LATER-R3-1): beside its row on the list it was made
+      // on, or as a toast when a question has replaced that list, never both. A failure drawn beside its row is drawn by id, so it can
+      // never land on another row's place.
       const sameList = questionsPut.current === putBefore;
       if (out.kind !== "decided") {
-        if (out.kind === "failed") setError({ id, message: out.message });
-        else if (sameList) setError({ id: "", message: out.message, at: rows.findIndex((x) => x.id === id) });
-        if (!sameList) toast(out.message, { tone: "error" });
+        if (sameList) setError(out.kind === "failed" ? { id, message: out.message } : { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) });
+        else toast(out.message, { tone: "error" });
       } else if (sameList) {
         // MODERATOR-IN-ADVERT: the app's confirmation, where the decided card stood.
         setError({ id: "", message: status === "approved" ? COPY.approved : COPY.rejected, done: true, at: rows.findIndex((x) => x.id === id) });

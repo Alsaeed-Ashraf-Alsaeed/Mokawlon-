@@ -376,10 +376,22 @@ describe("Q-L8: a decision still out when a question is put draws its sentence i
       expect(hooks.toasts).toEqual([{ message: "تعذر رفض الإعلان", options: { tone: "error" } }]);
     });
 
-    it("the new answer still holds the row: the failure is toasted AND drawn beside its own row, and on no other", async () => {
+    // LATER-R3-1 (the Opus review of round 17): the app says a failed decision ONCE, as a toast. A question put since the press has
+    // replaced the list the decision was made on, so the failure is the toast and nothing beside any row, even where the new answer
+    // still holds the row; drawn beside the row AND toasted would say it twice.
+    it("the new answer still holds the row: the failure is toasted ONCE and drawn beside no row", async () => {
       await decisionOutWhenAsked(REFUSED, asksNewest);
       expect(hooks.toasts).toEqual([{ message: "تعذر اعتماد الإعلان", options: { tone: "error" } }]);
-      expect(cardsOf(settle(NEWEST)).map((c) => JSON.stringify(c).includes("تعذر اعتماد الإعلان"))).toEqual([true, false, false]);
+      const tree = settle(NEWEST);
+      expect(cardsOf(tree)).toHaveLength(3);
+      expect(cardsOf(tree).map((c) => JSON.stringify(c).includes("تعذر اعتماد الإعلان"))).toEqual([false, false, false]);
+      expect(JSON.stringify(tree)).not.toContain("تعذر اعتماد الإعلان");
+    });
+
+    it("a refusal pressed, the new answer still holding the row: the refusal's words are toasted once and drawn nowhere", async () => {
+      await decisionOutWhenAsked(REFUSED, asksNewest, "reject");
+      expect(hooks.toasts).toEqual([{ message: "تعذر رفض الإعلان", options: { tone: "error" } }]);
+      expect(JSON.stringify(settle(NEWEST))).not.toContain("تعذر رفض الإعلان");
     });
 
     it("CONTROL: with no question put the failure is drawn beside its row and not toasted", async () => {
