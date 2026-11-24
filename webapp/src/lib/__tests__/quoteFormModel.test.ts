@@ -26,6 +26,7 @@ import {
   quoteAmountOf,
   quoteDraftBase,
   quoteDraftOf,
+  quoteMessageTooLong,
   quoteMessageTyped,
   quoteSheetProblem,
   readQuoteDraft,
@@ -476,6 +477,8 @@ describe("a draft's base is the offer in every part the Dart's quoteDraftBase na
 
 describe("the offer's message is held to D13's limit in code points (0512, offrw B1)", () => {
   const points = (text: string): number => Array.from(text).length;
+  /** `text` with `put` typed after its `n`th code point. */
+  const at = (text: string, n: number, put: string): string => Array.from(text).slice(0, n).join("") + put + Array.from(text).slice(n).join("");
   // What a reader sees as one letter, in the code points that make it: an emoji (2 UTF-16 units, 1 code point), a letter with two
   // marks on it (3 code points), a family (5 code points, joined), a plain letter.
   const EMOJI = "\u{1F600}", MARKED = "\u0628\u064E\u0651", FAMILY = "\u{1F468}\u200D\u{1F469}\u200D\u{1F467}", PLAIN = "\u0633";
@@ -565,5 +568,76 @@ describe("the offer's message is held to D13's limit in code points (0512, offrw
     // Deleted back under the limit, the box is the ordinary one again.
     expect(quoteMessageTyped(PLAIN.repeat(600), PLAIN.repeat(500))).toBe(PLAIN.repeat(500));
     expect(quoteMessageTyped(PLAIN.repeat(500), PLAIN.repeat(501))).toBe(PLAIN.repeat(500));
+  });
+
+  it("a box already full takes no letter, in the middle, at either end or pasted: the text is kept as it was (the app's formatter keeps the old value), at 500 and over it", () => {
+    // 500 code points ending in «ت»: a letter typed after the 250th used to go in and the last letter go out.
+    const full = PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A";
+    expect(points(full)).toBe(500);
+    for (const typed of [at(full, 250, "\u0635"), at(full, 0, "\u0635"), at(full, 500, "\u0635"), at(full, 499, "\u0635"),
+      // a paste in the middle, at the front, and a replacement that makes it longer
+      at(full, 100, PLAIN.repeat(30)), at(full, 0, PLAIN.repeat(30)), Array.from(full).slice(0, 99).join("") + PLAIN.repeat(5) + Array.from(full).slice(100).join("")]) {
+      expect(quoteMessageTyped(full, typed) === full, `${points(typed)} code points typed over a full box`).toBe(true);
+    }
+    // An older message over the limit takes nothing either, and keeps its last letter.
+    const old = PLAIN.repeat(400) + "\u0628".repeat(299) + "\u062A";
+    expect(points(old)).toBe(700);
+    for (const typed of [at(old, 350, "\u0635"), at(old, 700, "\u0635"), at(old, 0, "\u0635"), at(old, 200, PLAIN.repeat(40))]) {
+      expect(quoteMessageTyped(old, typed) === old, `${points(typed)} code points typed over an older message`).toBe(true);
+    }
+    // A full box of emoji (1000 units), a letter inside it: the same, counted in code points.
+    expect(quoteMessageTyped(EMOJI.repeat(500), at(EMOJI.repeat(500), 250, "\u0635")) === EMOJI.repeat(500)).toBe(true);
+  });
+
+  it("what a full box still takes: a delete anywhere, a replacement of the same size, the same text; and a box one short takes its one letter in the middle", () => {
+    const full = PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A";
+    const chars = Array.from(full);
+    const without = (n: number) => [...chars.slice(0, n), ...chars.slice(n + 1)].join("");
+    for (const n of [0, 250, 499]) expect(quoteMessageTyped(full, without(n)) === without(n), `a delete at ${n}`).toBe(true);
+    // A delete of a hundred, a select-all and a short paste over it.
+    expect(quoteMessageTyped(full, chars.slice(100).join("")) === chars.slice(100).join("")).toBe(true);
+    expect(quoteMessageTyped(full, "\u0635")).toBe("\u0635");
+    // A letter swapped for another keeps the size: let through, in the middle too.
+    const swapped = [...chars.slice(0, 250), "\u0635", ...chars.slice(251)].join("");
+    expect(quoteMessageTyped(full, swapped) === swapped).toBe(true);
+    expect(quoteMessageTyped(full, full)).toBe(full);
+    // Counted in code points: an older message of emoji loses one in the middle and keeps the rest; a 301st emoji on 300 is taken.
+    const old = EMOJI.repeat(700);
+    expect(quoteMessageTyped(old, EMOJI.repeat(699)) === EMOJI.repeat(699)).toBe(true);
+    expect(quoteMessageTyped(EMOJI.repeat(300), EMOJI.repeat(301)) === EMOJI.repeat(301)).toBe(true);
+    // One short of the limit: the letter typed in the middle goes in (500), and a paste past 500 is cut, as the app's truncate does.
+    const short = chars.slice(0, 499).join("");
+    expect(quoteMessageTyped(short, at(short, 250, "\u0635")) === at(short, 250, "\u0635")).toBe(true);
+    const pasted = chars.slice(0, 100).join("") + PLAIN.repeat(30) + chars.slice(100, 499).join("");
+    expect(quoteMessageTyped(short, pasted) === Array.from(pasted).slice(0, 500).join("")).toBe(true);
+  });
+
+  it("the count is over the limit strictly, in code points: 500 of any kind is not, 501 is; emoji at 1000 UTF-16 units are not over (L1)", () => {
+    for (const unit of [PLAIN, EMOJI]) {
+      expect(quoteMessageTooLong(unit.repeat(500)), `500 of ${JSON.stringify(unit)}`).toBe(false);
+      expect(quoteMessageTooLong(unit.repeat(501)), `501 of ${JSON.stringify(unit)}`).toBe(true);
+    }
+    expect(quoteMessageTooLong(EMOJI.repeat(300))).toBe(false);
+    expect([quoteMessageTooLong(MARKED.repeat(166)), quoteMessageTooLong(MARKED.repeat(167)), quoteMessageTooLong("")]).toEqual([false, true, false]);
+  });
+
+  it("the app's field draws the count grey and leaves the over-limit red to Flutter's own error counter: its lines, held (L1)", () => {
+    const form = dart("ui/widgets/quotes/quote_form.dart");
+    const start = form.indexOf("  Widget _textField({");
+    expect(start, "the app's message field helper").toBeGreaterThan(0);
+    const field = form.slice(start, form.indexOf("\n  }\n", start));
+    // `maxLength` on a TextField: while the text is over it (`characters.length > maxLength`, material/text_field.dart `_hasIntrinsicError`)
+    // Flutter replaces `counterStyle` with its error counter, `colorScheme.error` on the body-small style. The SDK is not in the repo,
+    // so what is held is that the app does nothing to prevent it: it keeps the grey `counterStyle` and `maxLength`, and hides or
+    // overrides no counter and no error style, and its theme's scheme is seeded with no error colour of its own.
+    expect(field).toContain("maxLength: maxLength,");
+    expect(field).toContain("counterStyle: TextStyle(fontSize: 10.r, color: Colors.black38),");
+    for (const word of ["buildCounter", "counterText", "counter:", "errorStyle", "errorText", "errorBorder"]) expect(field, word).not.toContain(word);
+    const main = dart("main.dart");
+    const scheme = /colorScheme: ColorScheme\.fromSeed\([^)]*\)/.exec(main)?.[0] ?? "";
+    expect(scheme, "the theme's colour scheme").toContain("seedColor: MyStyles.c2,");
+    expect(scheme).not.toContain("error");
+    // The red the app's other offer counter wears (the price talk's note, `_errorRed`) is the one the site's counters wear: #B3261E.
+    expect(dart("ui/widgets/quotes/price_talk_sheets.dart")).toContain("const Color _errorRed = Color(0xFFB3261E);");
   });
 });

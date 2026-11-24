@@ -200,6 +200,61 @@ describe("the message box holds D13's 500 code points, not 500 UTF-16 units (051
     expect(messageBox(draw()).props.value).toBe(PLAIN.repeat(699));
     expect(counter(draw())).toEqual(["699/500"]);
   });
+
+  it("a box already full takes no letter typed in its middle, at its end or pasted: it keeps its text, and its last letter (S1)", async () => {
+    const full = PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A";
+    const { draw } = await sheet({ initial: { message: full, total: 12500 } });
+    expect(counter(draw())).toEqual(["500/500"]);
+    const chars = Array.from(full);
+    typeIn(draw(), [...chars.slice(0, 250), "\u0635", ...chars.slice(250)].join(""));
+    expect(messageBox(draw()).props.value === full).toBe(true);
+    typeIn(draw(), full + "\u0635");
+    expect(messageBox(draw()).props.value === full).toBe(true);
+    typeIn(draw(), [...chars.slice(0, 100), ...Array.from(PLAIN.repeat(30)), ...chars.slice(100)].join(""));
+    expect(messageBox(draw()).props.value === full).toBe(true);
+    expect(counter(draw())).toEqual(["500/500"]);
+    // A delete in the middle is taken; then the one letter typed back in its place is taken too.
+    const shorter = [...chars.slice(0, 250), ...chars.slice(251)].join("");
+    typeIn(draw(), shorter);
+    expect(messageBox(draw()).props.value === shorter).toBe(true);
+    typeIn(draw(), [...chars.slice(0, 250), "\u0635", ...chars.slice(251)].join(""));
+    expect(messageBox(draw()).props.value).toBe([...chars.slice(0, 250), "\u0635", ...chars.slice(251)].join(""));
+  });
+
+  it("an older message over 500 takes no letter in its middle either (700 stays 700)", async () => {
+    const old = PLAIN.repeat(400) + "\u0628".repeat(299) + "\u062A";
+    const { draw } = await sheet({ initial: { message: old, total: 12500 } });
+    const chars = Array.from(old);
+    typeIn(draw(), [...chars.slice(0, 350), "\u0635", ...chars.slice(350)].join(""));
+    expect(messageBox(draw()).props.value === old).toBe(true);
+    expect(counter(draw())).toEqual(["700/500"]);
+  });
+
+  it("the count turns the error red over the limit, as the app's field does, and is the grey of the rest at it and under it (L1)", async () => {
+    const GREY = "text-black/40", RED = "text-[#B3261E]";
+    const counterClass = (tree: unknown) => String(all(tree, (e) => e.type === "p" && /^\d+\/500$/.test(text(e.props.children)))[0].props.className);
+    const { draw } = await sheet({ initial: { message: WORDS, total: 12500 } });
+    expect([counterClass(draw()).includes(GREY), counterClass(draw()).includes(RED)]).toEqual([true, false]);
+    typeIn(draw(), PLAIN.repeat(500));
+    expect(counter(draw())).toEqual(["500/500"]);
+    expect([counterClass(draw()).includes(GREY), counterClass(draw()).includes(RED)]).toEqual([true, false]);
+    // Counted in code points, not UTF-16 units: 400 emoji are 800 units and not over.
+    typeIn(draw(), EMOJI.repeat(400));
+    expect(counter(draw())).toEqual(["400/500"]);
+    expect([counterClass(draw()).includes(GREY), counterClass(draw()).includes(RED)]).toEqual([true, false]);
+    // An older message of 700 opens red (Flutter's `characters.length > maxLength`: strictly over); a delete that leaves it over keeps it red.
+    hooks.states = [];
+    const old = await sheet({ initial: { message: PLAIN.repeat(700), total: 12500 } });
+    expect(counter(old.draw())).toEqual(["700/500"]);
+    expect([counterClass(old.draw()).includes(GREY), counterClass(old.draw()).includes(RED)]).toEqual([false, true]);
+    hooks.states = [];
+    const one = await sheet({ initial: { message: PLAIN.repeat(501), total: 12500 } });
+    expect(counterClass(one.draw()).includes(RED)).toBe(true);
+    // Deleted back to 500, it is grey again.
+    typeIn(one.draw(), PLAIN.repeat(500));
+    expect(counter(one.draw())).toEqual(["500/500"]);
+    expect(counterClass(one.draw()).includes(RED)).toBe(false);
+  });
 });
 
 describe("the sheet's frame", () => {

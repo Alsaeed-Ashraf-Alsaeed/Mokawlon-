@@ -50,13 +50,22 @@ export const MAX_QUOTE_MESSAGE = 500;
  * 250 / 500. The app's field counts what a reader sees as one letter, a letter with its marks one: a message of 500 of those may be
  * more than 500 code points, which the door refuses (400); the site holds to the door's number, so what it lets through is accepted.
  *
- * The limit is 500, or the length the text already had when that was over it: an older offer's message may hold what the column keeps
- * (1000), and a delete or a replacement there must not cut what the contractor wrote (the counter under the box shows the excess),
- * while a change that grows it adds nothing, as the browser's own `maxLength` does on a field already over.
+ * A box already AT or OVER the limit takes nothing more: a change that makes the text longer, a letter in the middle, one at either
+ * end or a paste, returns the text as it was (the app's `maxLength` formatter keeps the old value; cutting the new text instead kept
+ * the typed letter and dropped the message's last one). A change that does not make it longer is let through whole: an older offer's
+ * message may hold what the column keeps (1000), and a delete or a replacement there must not cut what the contractor wrote (the
+ * counter under the box shows the excess, in the error red). Under the limit, a change that grows past it is cut at it, as the app's
+ * `truncate` cuts.
  */
 export function quoteMessageTyped(before: string, typed: string): string {
-  return cutToCodePoints(typed, Math.max(MAX_QUOTE_MESSAGE, codePoints(before)));
+  const had = codePoints(before);
+  if (had >= MAX_QUOTE_MESSAGE && codePoints(typed) > had) return before;
+  return cutToCodePoints(typed, Math.max(MAX_QUOTE_MESSAGE, had));
 }
+
+/** Whether the message is over the limit, strictly (the app's field: `characters.length > maxLength`): its count is drawn in the error red. */
+export const quoteMessageTooLong = (message: string): boolean => codePoints(message) > MAX_QUOTE_MESSAGE;
+
 /** A milestone's name, at most (`ProposedStage.maxTitleLength`). */
 export const MAX_STAGE_TITLE = 120;
 /** An amount field's digits, at most (`GroupedDigitsFormatter(9)`). */
