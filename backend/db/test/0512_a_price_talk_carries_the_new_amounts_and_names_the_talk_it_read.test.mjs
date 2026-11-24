@@ -416,6 +416,32 @@ describe('0512 SUSP the contractor is away', () => {
   });
 });
 
+describe('0512 BLOCK a block ends the talk, and the two ways out stay open', () => {
+  test('BLOCK-EXITS (the cases review\'s 1.5): with a block between the pair, either way round, the customer may refuse the offer and the contractor may withdraw it; a counter, an answer and the hire are refused by name', async () => {
+    for (const blocker of ['customer', 'contractor']) {
+      const other = blocker === 'customer' ? 'contractor' : 'customer';
+      const block = (t) => asApp(t[blocker], 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[other]]);
+      // The doors that go on with the talk are refused, from both sides, whatever the kind, and nothing is written or told.
+      const t = await talk(200000);
+      assert.equal(await round(t.customer, t.q, 'counter', 180000, 'ميزانيتي'), 'countered');
+      await block(t);
+      const before_ = await told(t);
+      for (const [who, kind, price] of [[t.contractor, 'counter', 190000], [t.contractor, 'accepted', 0], [t.contractor, 'declined', 0], [t.customer, 'counter', 170000]])
+        assert.deepEqual(await refused(who, t.q, kind, price, 'رسالة'), named('23514', 'round_blocked'), `${blocker} blocked: ${who === t.customer ? 'the customer' : 'the contractor'}'s ${kind}`);
+      assert.deepEqual(await refusal(() => asApp(t.customer, "SELECT application_decide($1, 'approved')", [t.q])), named('23514', 'hire_blocked'), `${blocker} blocked: the hire`);
+      assert.equal(await count(t.q), 1);
+      assert.deepEqual(await told(t), before_);
+      // The ways out: the customer's refusal of the offer.
+      assert.equal((await asApp(t.customer, "SELECT application_decide($1, 'rejected') AS v", [t.q])).rows[0].v, 'rejected', `${blocker} blocked: the refusal`);
+      // And the contractor's withdrawal, on an offer of its own.
+      const u = await talk(200000);
+      await block(u);
+      await asApp(u.contractor, 'SELECT application_withdraw($1)', [u.q]);
+      assert.equal((await db.query('SELECT status::text AS s FROM applications WHERE id = $1', [u.q])).rows[0].s, 'withdrawn', `${blocker} blocked: the withdrawal`);
+    }
+  });
+});
+
 describe('0512 AT a round\'s moment is read after the locks', () => {
   const settle = (promise, ms = 15000) => Promise.race([
     promise.then((r) => ({ ok: true, v: r?.rows?.[0]?.n ?? null }), (e) => ({ code: e.code, constraint: e.constraint ?? null })),
