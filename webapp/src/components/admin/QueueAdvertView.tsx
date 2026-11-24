@@ -17,13 +17,22 @@ import type { AdvertSheet } from "@/lib/models/queueTile";
 import { safeImageUrl } from "@/lib/safe";
 import { QueuePersonLine } from "./QueuePersonLine";
 
-/** The advert's photographs, in the order the row has them: a strip a moderator scrolls, the first the largest. */
+/**
+ * The advert's photographs, in the order the row has them: a strip a moderator scrolls, the first the largest.
+ *
+ * Below `lg` each photograph is 80vw at most 22.5rem (360 px): on a phone the next one shows at the edge, which says the strip scrolls.
+ * From `lg`, where the view has its two columns and the main column is the container less the rail (728 px at 1440), two photographs fill
+ * the column exactly: each is half of the strip less half of the gap (`gap-3` is 0.75rem), so there is nothing to scroll for two and no
+ * 4 px left over (two 360 px photographs and the gap are 732 px: the Opus review of round 2, LATER-R2-2). It holds at every width the
+ * column has from `lg` (552 px at 1024, 728 from 1280): a fixed 360 px did not fit in any of them. A third photograph scrolls. The 22.5rem cap
+ * stays, and never binds there: the container caps the column at 728 px, so half of it less the half gap is 358.
+ */
 function Photos({ srcs, title }: { srcs: readonly string[]; title: string }) {
   if (srcs.length === 0) return null;
   return (
     <ul data-advert-photos="" className="flex snap-x gap-3 overflow-x-auto pb-2">
       {srcs.map((src, i) => (
-        <li key={src} className="snap-start">
+        <li key={src} className="w-[80vw] max-w-[22.5rem] shrink-0 snap-start lg:w-[calc((100%-0.75rem)/2)]">
           <Image
             src={safeImageUrl(src)}
             alt={i === 0 ? title : ""}
@@ -31,7 +40,7 @@ function Photos({ srcs, title }: { srcs: readonly string[]; title: string }) {
             height={540}
             sizes="(min-width: 640px) 360px, 80vw"
             priority={i === 0}
-            className="aspect-[4/3] w-[80vw] max-w-[22.5rem] shrink-0 rounded-2xl bg-tint object-cover"
+            className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"
           />
         </li>
       ))}
@@ -74,11 +83,15 @@ function PropertyBody({ p }: { p: PropertyRowApi }) {
  * What an approval vouches for, as the pending queue's card has it: every number a moderator reads, each beside its badge. The advertiser's
  * badges are the site's own (`OfficialBadge`, the component the advert's page draws): «نفاذ» when the account is verified through النفاذ, «فال» when a
  * broker's licence is current at the Authority, never a number, and every viewer reads every badge, a moderator and the review queue included (the
- * owner, 21 Nov 2026). «نفاذ» is not a check here: the check line says what else was checked.
+ * owner, 21 Nov 2026).
+ *
+ * A BADGE REPLACES ONLY THE TICK, AND A CROSS STAYS (the lead's rule, round 18 round 3): where the badge is drawn, the «✓» line for the same
+ * thing is not, since it would say it twice; where it is not, the line says «✗ نفاذ» / «✗ فال», because a moderator must always see what is
+ * missing, as the pending card (`propertyQueueChecks`) says it. The checks that have no badge of their own keep their lines either way.
  */
 function PropertyCompliance({ p, nafath }: { p: PropertyRowApi; nafath: boolean }) {
   const live = queueAdLicenceLive(p);
-  const checks = p.checks.filter((c) => c.label !== COPY.checkNafath);
+  const checks = p.checks.filter((c) => !(c.label === COPY.checkNafath && nafath) && !(c.label === COPY.checkFal && p.falVerified));
   return (
     <div data-compliance="" className={`rounded-card p-4 text-sm leading-relaxed ${p.licence?.lapsed ? "bg-red-50 text-red-900" : "bg-tint/40 text-ink-muted"}`}>
       <p className="flex flex-wrap items-center gap-x-1.5">

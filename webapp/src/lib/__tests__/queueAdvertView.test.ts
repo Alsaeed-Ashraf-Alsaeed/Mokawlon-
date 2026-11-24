@@ -171,27 +171,73 @@ describe("THE VIEW, drawn", () => {
     expect(decode(html)).toContain('<a href="/admin/properties?tab=published&cursor=C+1" data-advert-view-back=""');
   });
 
-  it("«نفاذ» is the badge the site draws everywhere (OfficialBadge), beside the advertiser and before «فال», and never a check (LATER-5; the owner, 21 Nov 2026: every viewer sees every badge)", () => {
+  it("«نفاذ» is the badge the site draws everywhere (OfficialBadge), beside the advertiser and before «فال» (LATER-5; the owner, 21 Nov 2026: every viewer sees every badge)", () => {
     const checks = (nafathVerified: boolean, falVerified = false, advertiserRole = "broker") => ({ checks: { adLicenceChecked: true, falVerified, nafathVerified, falHidden: false }, advertiserRole });
     const verified = view("property", advertSheet("property", queuedProperty(checks(true, true)), NAMES));
     const compliance = verified.slice(verified.indexOf("data-compliance"));
     expect(compliance.indexOf("/official/nafath.png")).toBeGreaterThan(-1);
     expect(compliance.indexOf("/official/nafath.png")).toBeLessThan(compliance.indexOf("/official/fal.png"));
-    // Beside «المعلن», in the advertiser's own line, and no check of the word at all, ticked or crossed.
+    // Beside «المعلن», in the advertiser's own line.
     expect(compliance.indexOf("المعلن:")).toBeLessThan(compliance.indexOf("/official/nafath.png"));
     expect(compliance.indexOf("/official/nafath.png")).toBeLessThan(compliance.indexOf("الترخيص:"));
-    expect(verified).not.toMatch(/[✓✗] نفاذ/);
-    // Not verified: no badge, and no crossed check in its place (a badge says what is so).
-    const plain = view("property", advertSheet("property", queuedProperty(checks(false)), NAMES));
-    expect(plain).not.toContain("/official/nafath.png");
-    expect(plain).not.toMatch(/[✓✗] نفاذ/);
-    // The other checks stay: what the Authority said of the ad's licence, and a broker's FAL.
-    expect(plain).toContain("✓ ترخيص الإعلان لدى الهيئة");
-    expect(plain).toContain("✗ فال");
-    // A «مطلوب» has no licence to check: with نفاذ no longer a check, its checks line is not drawn empty.
+    // A «مطلوب» has no licence to check: with the tick gone its checks line has nothing left, and is not drawn empty.
     const wanted = view("property", advertSheet("property", queuedProperty({ offerGroup: "wanted", adLicenseNumber: "", adLicenseExpiry: null, advertiserRole: "owner", checks: { adLicenceChecked: false, falVerified: false, nafathVerified: true, falHidden: false } }), NAMES));
     expect(wanted).toContain("/official/nafath.png");
     expect(wanted).not.toContain("data-checks");
+  });
+
+  // THE LEAD'S RULE (round 18, round 3; the Opus re-check, LATER-R2-1): a badge replaces only the TICK, and a cross stays. A moderator must always
+  // see what is missing, as the pending card (`propertyQueueChecks`) says it: «✗ نفاذ» and «✗ فال» are the lines of an advertiser who has not got them.
+  describe("a badge replaces only the tick; a cross stays", () => {
+    const html = (nafathVerified: boolean, falVerified: boolean, over: Parameters<typeof queuedProperty>[0] = {}) =>
+      view("property", advertSheet("property", queuedProperty({ advertiserRole: "broker", checks: { adLicenceChecked: true, falVerified, nafathVerified, falHidden: false }, ...over }), NAMES));
+    const checksLine = (h: string) => /<ul[^>]*data-checks[^>]*>([\s\S]*?)<\/ul>/.exec(h)?.[1] ?? "";
+    const CASES: [string, boolean, boolean][] = [["both", true, true], ["neither", false, false], ["only نفاذ", true, false], ["only فال", false, true]];
+
+    it.each(CASES)("%s: «نفاذ» is the badge and no line when verified, and «✗ نفاذ» (and no badge) when not", (_name, nafath, fal) => {
+      const h = html(nafath, fal);
+      const line = checksLine(h);
+      expect(h.includes("/official/nafath.png"), "the badge").toBe(nafath);
+      expect(line.includes("✓ نفاذ"), "no tick beside a badge, none without one").toBe(false);
+      expect(line.includes("✗ نفاذ"), "the cross stays where there is no badge").toBe(!nafath);
+      expect(line.includes("نفاذ"), "the word is in the line only as a cross").toBe(!nafath);
+    });
+
+    it.each(CASES)("%s: «فال» is the badge and no line when current, and «✗ فال» (and no badge) when not", (_name, nafath, fal) => {
+      const h = html(nafath, fal);
+      const line = checksLine(h);
+      expect(h.includes("/official/fal.png"), "the badge").toBe(fal);
+      expect(line.includes("✓ فال"), "no tick beside a badge, none without one").toBe(false);
+      expect(line.includes("✗ فال"), "the cross stays where there is no badge").toBe(!fal);
+    });
+
+    it("the checks with no badge of their own keep their lines, ticked or crossed, whatever the two badges say", () => {
+      for (const [n, f] of [[true, true], [false, false]] as const) {
+        expect(checksLine(html(n, f)), `${n} ${f}`).toContain("✓ ترخيص الإعلان لدى الهيئة");
+      }
+      const unchecked = html(true, true, { checks: { adLicenceChecked: false, falVerified: true, nafathVerified: true, falHidden: false } });
+      expect(checksLine(unchecked)).toContain("✗ ترخيص الإعلان لدى الهيئة");
+      // A FAL hidden until its renewal says so as a state, and is not a «فال» check that a badge could replace.
+      const hidden = html(false, false, { checks: { adLicenceChecked: true, falVerified: false, nafathVerified: false, falHidden: true } });
+      expect(checksLine(hidden)).toContain("مخفي حتى تجديد رخصة فال");
+      expect(checksLine(hidden)).toContain("✗ فال");
+    });
+
+    it("a broker is the only advertiser with a «فال» line, a «مطلوب» has no licence lines, and «✗ نفاذ» is said for both", () => {
+      const owner = html(false, false, { advertiserRole: "owner" });
+      expect(checksLine(owner)).toContain("✗ نفاذ");
+      expect(checksLine(owner)).not.toContain("فال");
+      const wanted = html(false, false, { offerGroup: "wanted", adLicenseNumber: "", adLicenseExpiry: null, advertiserRole: "owner", checks: { adLicenceChecked: false, falVerified: false, nafathVerified: false, falHidden: false } });
+      expect(checksLine(wanted)).toContain("✗ نفاذ");
+      expect(checksLine(wanted)).not.toContain("ترخيص");
+      expect(wanted).not.toContain("/official/nafath.png");
+    });
+
+    it("the pending card says the same lines, which the view's block follows", () => {
+      expect(SITE("lib/models/propertyQueueApi.ts")).toContain("const out: PropertyQueueCheck[] = [{ label: PROPERTY_QUEUE_COPY.checkNafath, ok: p.checks.nafathVerified }];");
+      expect(SITE("lib/models/propertyQueueApi.ts")).toContain('if (p.advertiserRole === "broker" && !wanted) out.push({ label: PROPERTY_QUEUE_COPY.checkFal, ok: p.checks.falVerified });');
+      expect(SITE("components/admin/QueueAdvertView.tsx")).toContain("!(c.label === COPY.checkNafath && nafath) && !(c.label === COPY.checkFal && p.falVerified)");
+    });
   });
 
   it("the badge is the component the advert's page draws, from the mark the server sends", () => {
@@ -290,6 +336,39 @@ describe("THE VIEW'S LAYOUT (LATER-6): two columns from lg, as the advert's own 
     expect(html.slice(0, html.indexOf('data-advert-side=""'))).not.toContain("data-compliance");
     // The others have no compliance block: their rail is the footer alone.
     for (const kind of ["listing", "ad", "request"] as const) expect(view(kind, sheets[kind]), kind).not.toContain("data-compliance");
+  });
+
+  describe("the photo strip (LATER-R2-2): two photographs fill the column exactly from lg, and the phone's widths are what they were", () => {
+    const strip = (srcs: number) => view("property", advertSheet("property", queuedProperty({ photos: Array.from({ length: srcs }, (_, i) => `https://files.mokawlon.com/public/p${i + 1}.webp`) }), NAMES));
+    const LI = 'class="w-[80vw] max-w-[22.5rem] shrink-0 snap-start lg:w-[calc((100%-0.75rem)/2)]"';
+    it("each photograph is the phone's width below lg and half the strip less half the gap from lg; the picture fills it", () => {
+      const html = strip(3);
+      expect(html.match(/<li class="[^"]*"><img /g)).toEqual([`<li ${LI}><img `, `<li ${LI}><img `, `<li ${LI}><img `]);
+      expect(html).toContain('<ul data-advert-photos="" class="flex snap-x gap-3 overflow-x-auto pb-2">');
+      // The picture is the box's width and its 4:3, whatever the box is: the old fixed 80vw / 360 px lives on the box, not on the picture.
+      // (the stand-in image drops its classes, so this one is read off the source)
+      const src = SITE("components/admin/QueueAdvertView.tsx");
+      expect(src).toContain('className="aspect-[4/3] w-full rounded-2xl bg-tint object-cover"');
+      expect(src).not.toContain("w-[80vw] max-w-[22.5rem] shrink-0 rounded-2xl");
+    });
+    it("the arithmetic: two boxes and the gap are the strip, to the pixel, at every strip width", () => {
+      const html = strip(2);
+      const gapRem = Number(/gap-(\d+) overflow-x-auto/.exec(html)![1]) * 0.25;
+      const cut = Number(/lg:w-\[calc\(\(100%-([\d.]+)rem\)\/2\)\]/.exec(html)![1]);
+      expect(cut).toBe(gapRem);
+      for (const px of [552, 628, 728, 944, 1120]) {
+        const box = (px - cut * 16) / 2;
+        expect(box * 2 + gapRem * 16, `a strip ${px} px wide`).toBe(px);
+      }
+    });
+    it("below lg the box is what it was: 80vw, at most 22.5rem, never shrunk, with the next photograph showing at the edge", () => {
+      expect(strip(2)).toContain('w-[80vw] max-w-[22.5rem] shrink-0 snap-start');
+      expect(SITE("components/admin/QueueAdvertView.tsx")).toContain('sizes="(min-width: 640px) 360px, 80vw"');
+    });
+    it("one photograph and none: the same box, and nothing drawn for none", () => {
+      expect(strip(1).match(/<li class=/g)).toHaveLength(1);
+      expect(view("property", advertSheet("property", queuedProperty({ photos: [] }), NAMES))).not.toContain("data-advert-photos");
+    });
   });
 
   it("the grid is the advert page's own (its columns and its sticky rail), the lg breakpoint and the 22rem rail", () => {
