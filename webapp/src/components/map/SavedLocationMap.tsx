@@ -264,7 +264,12 @@ function ReadOnlyPinMap({
     // No words while it loads: the app's native map draws its own background and says nothing (pin_map.dart), so the box is
     // the map's own colour until the tiles are in.
     <div className="relative h-[min(60dvh,32rem)] overflow-hidden rounded-2xl bg-[#E8EFE9]" aria-busy={!ready}>
-      <div ref={frame} className="absolute inset-0" />
+      {/* The box that fills the holder, and inside it the element Mapbox is built into: `h-full w-full` and nothing else, never rewritten. Mapbox puts
+          its map class on its element, whose stylesheet is imported unlayered (lib/mapbox/gl.ts) and says `position: relative`, which beats any layered
+          utility (`.absolute`): sized by `absolute inset-0` the element went to height 0 and the sheet showed an empty pale box. The size is on this wrapper. */}
+      <div className="absolute inset-0">
+        <div ref={frame} className="h-full w-full" />
+      </div>
       {!ready && <div aria-hidden="true" className="absolute inset-0 bg-[#E8EFE9]" />}
     </div>
   );

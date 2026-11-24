@@ -235,6 +235,9 @@ describe("where Mapbox's furniture sits", () => {
         "components/map/PropertiesMap.tsx",
         "components/map/__tests__/mapLayout.test.ts",
         "components/map/mapLayout.ts",
+        // Reads Mapbox's own `position: relative` rule on its map class, to hold that nothing of ours is on the element Mapbox is built into
+        // that this unlayered rule could beat (round 18, F1): it sets no rule and renders none.
+        "lib/__tests__/mapContainers.test.ts",
         // Reads Mapbox's own stylesheet for the corners' z-index, and the board's sheet and lift, to hold that nothing of ours covers
         // the wordmark and the «i» (the app's fixE3): it sets no rule and renders none.
         "lib/__tests__/mapOrnaments.test.ts",
@@ -258,7 +261,9 @@ describe("where Mapbox's furniture sits", () => {
       expect(lines(board, "pm-board")).toHaveLength(1);
       expect(board).toMatch(/<div\s+ref=\{root\}\s+data-dragging=\{dragging \|\| undefined\}\s+className="pm-board /);
       expect(lines(picker, "lp-map")).toHaveLength(1);
-      expect(picker).toMatch(/className=\{`lp-map [^`]*`\}\s*>\s*<div\s+ref=\{container\}/);
+      // …and the map's own container is two levels in: the frame, then the box that is sized (it changes with the three steps), then the container, which
+      // is `h-full w-full` and never changes (mapContainers.test.ts holds why).
+      expect(picker).toMatch(/className=\{`lp-map [^`]*`\}\s*>\s*\{\/\*[\s\S]*?\*\/\}\s*<div className=\{`w-full bg-ground \$\{SIZE_CLASS\[size\]\}`\}>\s*<div ref=\{container\} className="h-full w-full" \/>/);
       // The two offsets the corners' rules read with var() are written on the map's own element, as lengths, and
       // nowhere else; the sheet reads the motion pair. Not written, a rule takes var()'s fallback; written without
       // a unit, it is invalid and the property resets. Either way the corner stays where it was to be moved from.

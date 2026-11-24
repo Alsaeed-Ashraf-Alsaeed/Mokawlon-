@@ -246,11 +246,15 @@ export function PropertyFlyover() {
       {/* The map, fading in over the poster once it has actually drawn a
           frame. Without the gate it flashes the style's grey background. */}
       <div
-        ref={canvas}
         className={`absolute inset-0 transition-opacity duration-[1200ms] ${
           mapReady ? "opacity-100" : "opacity-0"
         }`}
-      />
+      >
+        {/* The element Mapbox is built into carries `h-full w-full` and nothing else, and its class never changes: Mapbox adds its map class to it (an
+            unlayered `position: relative` that beats any layered utility such as `.absolute`), and a class React rewrites would wipe what Mapbox added.
+            The size, the position and the fade are on the box around it. */}
+        <div ref={canvas} className="h-full w-full" />
+      </div>
 
       {/* A vignette, so type over the corner stays readable whatever the
           camera is looking at. */}

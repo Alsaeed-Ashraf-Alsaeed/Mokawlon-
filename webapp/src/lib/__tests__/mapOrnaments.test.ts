@@ -46,6 +46,7 @@ import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { FILM_CORNERS, PICKER_CORNERS } from "@/components/map/mapLayout";
 import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
 import { STATIC_MAP_BOX, staticMapSize } from "@/lib/maps";
+import { compiled } from "./tailwindCompile";
 
 const WEB = join(__dirname, "..", "..", "..");
 const SRC = join(WEB, "src");
@@ -86,17 +87,6 @@ function mapboxRule(selector: string): string {
     .join(";");
 }
 
-/** The site's own stylesheet (`globals.css`) compiled with Tailwind for these utilities, with no network and no plugin: the CSS the browser would be given for them. */
-async function compiled(utilities: string[]): Promise<string> {
-  const globals = read(join(SRC, "app/globals.css"));
-  expect(globals).not.toMatch(/\bhtml\s*\{[^}]*font-size/);
-  const { compile } = await import("tailwindcss");
-  const load = async (id: string, base: string) => {
-    const path = id === "tailwindcss" ? join(WEB, "node_modules/tailwindcss/index.css") : join(base, id);
-    return { path, base: join(path, ".."), content: read(path) };
-  };
-  return (await compile(globals, { base: join(SRC, "app"), loadStylesheet: load, loadModule: async () => { throw new Error("no plugin"); } })).build(utilities);
-}
 /** The radius, in px, a compiled `border-radius` has: a length, or a theme variable (`var(--radius-xl)`) the same CSS defines (the theme's rem is 16 px). The
  *  rule is found by its selector with Tailwind's escapes taken out (`.rounded-\[48px\]` is `.rounded-[48px]`). */
 function radiusPx(css: string, utility: string): number {
@@ -164,8 +154,8 @@ describe("the pin picker: nothing over the map has a z-index, and the grow/shrin
     it(`${full ? "full screen" : "inline"}: the element Mapbox builds its corners into makes no stacking context of its own`, () => {
       // A stacking context there would hold the corners (z-index 2) inside it at ITS level, and the pill, a later sibling,
       // would paint over the whole of it.
-      const own = /<div class="(w-full bg-ground [^"]*)"/.exec(overTheMap(draw(full)));
-      expect(own, "the map's own container").not.toBeNull();
+      const own = /<div class="(w-full bg-ground [^"]*)"><div class="h-full w-full">/.exec(overTheMap(draw(full)));
+      expect(own, "the map's own container, in its sized box").not.toBeNull();
       expect(own![1].split(/\s+/).filter((c) => Z_CLASS.test(c) || OWN_LEVEL.test(c))).toEqual([]);
     });
   }
@@ -248,9 +238,10 @@ describe("the saved location's map in its sheet: nothing of ours is over it but 
   const frame = map.slice(map.lastIndexOf("return ("));
 
   it("its box holds Mapbox's own element and a cover that is drawn only until the map has loaded", () => {
-    expect(frame).toContain('<div ref={frame} className="absolute inset-0" />');
+    // The box that fills the holder, and in it the element Mapbox is built into, `h-full w-full` (mapContainers.test.ts holds why it carries nothing else).
+    expect(frame).toContain('<div className="absolute inset-0">\n        <div ref={frame} className="h-full w-full" />\n      </div>');
     expect(frame).toContain('{!ready && <div aria-hidden="true" className="absolute inset-0 bg-[#E8EFE9]" />}');
-    expect(frame.match(/<div/g)).toHaveLength(3);
+    expect(frame.match(/<div/g)).toHaveLength(4);
     expect(frame).toContain("aria-busy={!ready}");
   });
 
@@ -369,8 +360,9 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
   // level and every later sibling would paint over them. The film is the one map whose element animates its opacity, so its resting
   // opacity is held to exactly 100 once the map has drawn (and 0 before, which hides the map and its corners until it has).
   it("the map's own element makes no layer of its own: no z-index and no stacking-context class, and its opacity is exactly 100 once drawn", () => {
-    const own = /ref=\{canvas\}\s+className=\{`([^`]*)`\}/.exec(film);
-    expect(own, "the map's element").not.toBeNull();
+    // The box that makes the film's map: it fades, it fills the frame, and the element Mapbox is built into is inside it and carries `h-full w-full` alone.
+    const own = /className=\{`([^`]*)`\}\s*>\s*\{\/\*[\s\S]*?\*\/\}\s*<div ref=\{canvas\} className="h-full w-full" \/>/.exec(film);
+    expect(own, "the map's element, in its box").not.toBeNull();
     const [, template] = own!;
     const ternary = /\$\{\s*([^}]*?)\s*\}/.exec(template);
     expect(ternary?.[1]).toBe('mapReady ? "opacity-100" : "opacity-0"');

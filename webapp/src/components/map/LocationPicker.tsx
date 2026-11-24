@@ -614,10 +614,11 @@ export function LocationPicker({
             size === "full" ? "min-h-0 flex-1" : ""
           }`}
         >
-          <div
-            ref={container}
-            className={`w-full bg-ground ${SIZE_CLASS[size]}`}
-          />
+          {/* The size changes with the three steps, so it is on the box around the map; the element Mapbox is built into is `h-full w-full` and never
+              changes, so a class React rewrites cannot wipe the ones Mapbox added to it (its map class, unlayered, which a layered utility cannot beat). */}
+          <div className={`w-full bg-ground ${SIZE_CLASS[size]}`}>
+            <div ref={container} className="h-full w-full" />
+          </div>
           {!ready && (
             <div className="absolute inset-0 grid place-items-center bg-ground text-sm text-ink-faint">
               جارٍ تحميل الخريطة…
