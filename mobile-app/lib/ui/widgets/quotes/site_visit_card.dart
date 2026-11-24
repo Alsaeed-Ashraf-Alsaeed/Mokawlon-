@@ -95,6 +95,7 @@ class SiteVisitCard extends StatelessWidget {
     required this.onPropose,
     required this.onRespond,
     this.busy = false,
+    this.now,
   });
 
   final ServiceApplication application;
@@ -109,6 +110,9 @@ class SiteVisitCard extends StatelessWidget {
   final ValueChanged<bool> onRespond;
 
   final bool busy;
+
+  /// The clock a proposal's day is judged on; tests pass one.
+  final DateTime? now;
 
   /// The model's one answer (H5-1d): the API's `proposedByMe` where the quote came from it, else
   /// the proposer's phone against [myPhone], as a Firestore document stored it.
@@ -130,7 +134,10 @@ class SiteVisitCard extends StatelessWidget {
         application.visitStatus == SiteVisitStatus.confirmed && at != null;
     final bool proposed =
         application.visitStatus == SiteVisitStatus.proposed && at != null;
-    final bool owesAnswer = proposed && !_iProposed;
+    // A proposal whose day has gone cannot be confirmed (plan 5.4): nobody is asked «يناسبك؟», and either side may propose
+    // another.
+    final bool expired = proposed && !at.isAfter(now ?? DateTime.now());
+    final bool owesAnswer = proposed && !expired && !_iProposed;
 
     final Color accent = confirmed ? AppTheme.accent : AppTheme.textSecondary;
 
@@ -175,7 +182,7 @@ class SiteVisitCard extends StatelessWidget {
           ),
           SizedBox(height: 4.h),
           Text(
-            _detail(confirmed, proposed, owesAnswer),
+            _detail(confirmed, proposed, owesAnswer, expired),
             textAlign: TextAlign.right,
             style: TextStyle(
               fontSize: 11.r,
@@ -233,12 +240,13 @@ class SiteVisitCard extends StatelessWidget {
     return 'معاينة الموقع';
   }
 
-  String _detail(bool confirmed, bool proposed, bool owesAnswer) {
+  String _detail(bool confirmed, bool proposed, bool owesAnswer, bool expired) {
     if (confirmed) {
       return application.visitIsUpcoming
           ? 'الموعد مؤكد من الطرفين.'
           : 'انتهى موعد المعاينة المتفق عليه.';
     }
+    if (expired) return 'انتهى الموعد المقترح. اقترح موعدًا آخر.';
     if (owesAnswer) return 'الطرف الآخر يقترح هذا الموعد — هل يناسبك؟';
     if (proposed) return 'بانتظار رد الطرف الآخر على الموعد المقترح.';
     if (application.visitStatus == SiteVisitStatus.declined) {

@@ -361,14 +361,11 @@ List<OfferPathItem> offerPathItems(
       colour: viewerIsCustomer ? Colors.grey.shade600 : _amber,
       now: !viewerIsCustomer,
       child: !viewerIsCustomer && onSetPrice != null
-          ? Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: OutlinedButton.icon(
-                key: const ValueKey<String>('offerPathSetPrice'),
-                onPressed: onSetPrice,
-                icon: Icon(Icons.sell_outlined, size: 16.r),
-                label: Text(kSetPriceButton, style: TextStyle(fontSize: 12.r)),
-              ),
+          ? _PathButton(
+              buttonKey: const ValueKey<String>('offerPathSetPrice'),
+              label: kSetPriceButton,
+              icon: Icons.sell_outlined,
+              onPressed: onSetPrice,
             )
           : null,
     ));
@@ -513,4 +510,26 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
     last: last,
     child: s.child,
   );
+}
+
+/// A button that sits in a step of the path, at the start of its row. A widget of its own so that building the list of steps
+/// reads no screen size: only drawing does.
+class _PathButton extends StatelessWidget {
+  const _PathButton({required this.buttonKey, required this.label, required this.icon, required this.onPressed});
+
+  final Key buttonKey;
+  final String label;
+  final IconData icon;
+  final VoidCallback onPressed;
+
+  @override
+  Widget build(BuildContext context) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: OutlinedButton.icon(
+          key: buttonKey,
+          onPressed: onPressed,
+          icon: Icon(icon, size: 16.r),
+          label: Text(label, style: TextStyle(fontSize: 12.r)),
+        ),
+      );
 }
