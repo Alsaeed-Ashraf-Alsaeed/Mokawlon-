@@ -338,7 +338,7 @@ export default async function ListingPage({ params }: Params) {
                 not the visitor's, or has been silent for 3 s. The gate draws nothing to a visitor signed out, as on every page. */}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {signInFrom(process.env) === "api" && l.advertKey && (
-                <HiddenFromOwner owned={{ listingId: l.advertKey }} waits>
+                <HiddenFromOwner owned={{ listingId: l.advertKey }} waits readsEarly>
                   <SaveToggle kind="savedGoods" itemId={l.advertKey} />
                 </HiddenFromOwner>
               )}

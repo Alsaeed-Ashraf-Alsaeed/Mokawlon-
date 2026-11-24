@@ -21,6 +21,12 @@
  * reload). One owner-only read per return to the tab while signed in; nothing for a guest. Only the latest answer
  * counts: an earlier one landing after it is dropped.
  *
+ * `readsEarly` is for what `waits` AND reads something of its own to draw (the heart: the visitor's saved list, one read): it is mounted
+ * from the first frame inside a hidden box, so its read goes out BESIDE the owner-only read and not after it, and only the DRAWING
+ * waits (round 16's review, INT-L2; the board's bookmark has done the same since batch P's S1, `OwnCardContext`'s «waiting»). The box
+ * is the same element before and after the answer, so the answer does not mount the heart a second time and read the list again; a
+ * «yes» takes the heart away altogether. The cost is one saved-list read on one's own advert, which the answer then hides.
+ *
  * `owned` null draws the contact as before: a build for Firebase, or a page with no id on the new backend.
  *
  * `waits` is for what makes no sense on one's own item and must not be drawn for the moment before the answer — the heart, the
@@ -81,17 +87,19 @@ export function askAndReadOnReturn<T>(
   };
 }
 
-export function HiddenFromOwner({ owned, waits = false, children }: { owned: Owned | null; waits?: boolean; children: React.ReactNode }) {
+export function HiddenFromOwner({
+  owned, waits = false, readsEarly = false, children,
+}: { owned: Owned | null; waits?: boolean; readsEarly?: boolean; children: React.ReactNode }) {
   const marked = useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false);
   if (!owned || !marked) return <>{children}</>;
   return (
-    <AskedOnce key={`${ownerReadPath(owned)} ${Object.values(owned).join("")}`} owned={owned} waits={waits}>
+    <AskedOnce key={`${ownerReadPath(owned)} ${Object.values(owned).join("")}`} owned={owned} waits={waits} readsEarly={readsEarly}>
       {children}
     </AskedOnce>
   );
 }
 
-function AskedOnce({ owned, waits, children }: { owned: Owned; waits: boolean; children: React.ReactNode }) {
+function AskedOnce({ owned, waits, readsEarly, children }: { owned: Owned; waits: boolean; readsEarly: boolean; children: React.ReactNode }) {
   // `null` until the first answer (`drawsBesideOwner`).
   const [mine, setMine] = useState<boolean | null>(null);
   // The silence has lasted `OWN_HOLD_MS` with no answer (the app's `OwnHold`). Only what `waits` has a hold, and the answer ends
@@ -100,5 +108,9 @@ function AskedOnce({ owned, waits, children }: { owned: Owned; waits: boolean; c
   useEffect(() => askNowAndOnReturn(owned, setMine), [owned]);
   const asking = mine === null;
   useEffect(() => (waits && asking ? startOwnHold(() => setHoldOver(true)) : undefined), [waits, asking]);
-  return drawsBesideOwner(mine, waits, holdOver) ? <>{children}</> : null;
+  const draws = drawsBesideOwner(mine, waits, holdOver);
+  if (!readsEarly) return draws ? <>{children}</> : null;
+  // Mounted while the answer is out, drawing nothing (a box with no layout of its own once shown, none at all while held).
+  if (mine === true) return null;
+  return <div hidden={!draws} className={draws ? "contents" : "hidden"}>{children}</div>;
 }

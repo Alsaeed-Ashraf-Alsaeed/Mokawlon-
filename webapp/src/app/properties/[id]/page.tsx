@@ -247,7 +247,7 @@ export default async function PropertyPage({ params }: Params) {
                       «nothing an owner cannot use on his own item»): drawn once the owner-only read has said it is not the
                       visitor's, or once it has been silent for 3 s; never for the moment before. */}
                   {widgets.save && itemId && (
-                    <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null} waits>
+                    <HiddenFromOwner owned={signIn === "api" && p.saveKey ? { propertyId: p.saveKey } : null} waits readsEarly>
                       <SaveToggle kind="savedProperties" itemId={itemId} />
                     </HiddenFromOwner>
                   )}

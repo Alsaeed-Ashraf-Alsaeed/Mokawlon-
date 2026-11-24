@@ -44,7 +44,7 @@ const ROOT = join(__dirname, "..", "..", "..", "..");
 const dart = (f: string) => readFileSync(join(ROOT, "mobile-app/lib", f), "utf8");
 
 type El = ReactElement<Record<string, unknown>>;
-interface Found { what: string; owned: unknown; waits: unknown; inside: boolean; reads: boolean }
+interface Found { what: string; owned: unknown; waits: unknown; early: unknown; inside: boolean; reads: boolean }
 
 /** Every heart, bookmark, takedown, report menu and «مراسلة» in the unrendered tree, with the nearest HiddenFromOwner it is drawn inside,
  *  and whether a `ModeratorRead` stands above it: the component itself, by identity, so a local stand-in of the same name is none. */
@@ -58,7 +58,7 @@ function controls(n: unknown, hidden: El | null = null, out: Found[] = [], reade
         : el.type === StartChatApi ? "chat"
           : el.type === ReportOrBlock ? "report"
             : null;
-  if (what) out.push({ what, owned: hidden?.props.owned ?? null, waits: hidden?.props.waits ?? false, inside: hidden !== null, reads: reader });
+  if (what) out.push({ what, owned: hidden?.props.owned ?? null, waits: hidden?.props.waits ?? false, early: hidden?.props.readsEarly ?? false, inside: hidden !== null, reads: reader });
   const inside = el.type === HiddenFromOwner ? el : hidden;
   const reading = reader || el.type === ModeratorRead;
   for (const v of Object.values(el.props)) if (Array.isArray(v) || isValidElement(v)) controls(v, inside, out, reading);
@@ -112,17 +112,18 @@ const PAGES = {
 
 /**
  * What each page draws that makes no sense aimed at oneself, written out: the set the walk must find, by the id each asks by, and
- * whether it is held back until the server has said whose the item is (`waits`). «مراسلة» and the project's report menu are the
+ * whether it is held back until the server has said whose the item is (`waits`), and whether it is mounted at once, drawing nothing, so its own
+ * saved-list read goes out beside the owner-only read (`early`: the heart and the bookmark alone; round 16's review, INT-L2). «مراسلة» and the project's report menu are the
  * two that are not: «مراسلة» is a buyer's main action (drawn at once, hidden on «yours»), and the app's project `ModerationMenu`
  * stays `!_isOwner && !_mineOnServer`.
  */
-const SELF_AIMED: Record<keyof typeof PAGES, { what: string; owned: Record<string, string>; waits: boolean; reads?: boolean }[]> = {
+const SELF_AIMED: Record<keyof typeof PAGES, { what: string; owned: Record<string, string>; waits: boolean; reads?: boolean; early?: boolean }[]> = {
   property: [
-    { what: "save", owned: { propertyId: ID }, waits: true }, { what: "takedown", owned: { propertyId: ID }, waits: true, reads: true },
+    { what: "save", owned: { propertyId: ID }, waits: true, early: true }, { what: "takedown", owned: { propertyId: ID }, waits: true, reads: true },
     { what: "report", owned: { propertyId: ID }, waits: true }, { what: "chat", owned: { propertyId: ID }, waits: false },
   ],
   listing: [
-    { what: "save", owned: { listingId: ID }, waits: true }, { what: "takedown", owned: { listingId: ID }, waits: true, reads: true },
+    { what: "save", owned: { listingId: ID }, waits: true, early: true }, { what: "takedown", owned: { listingId: ID }, waits: true, reads: true },
     { what: "report", owned: { listingId: ID }, waits: true }, { what: "chat", owned: { listingId: ID }, waits: false },
   ],
   ad: [
@@ -130,7 +131,7 @@ const SELF_AIMED: Record<keyof typeof PAGES, { what: string; owned: Record<strin
     { what: "chat", owned: { adId: ID }, waits: false },
   ],
   request: [
-    { what: "save", owned: { requestId: ID }, waits: true }, { what: "takedown", owned: { requestId: ID }, waits: true, reads: true },
+    { what: "save", owned: { requestId: ID }, waits: true, early: true }, { what: "takedown", owned: { requestId: ID }, waits: true, reads: true },
     { what: "report", owned: { requestId: ID }, waits: false },
   ],
 };
@@ -200,7 +201,7 @@ describe("each page, walked: what makes no sense on one's own item waits for the
       for (const want of SELF_AIMED[name]) {
         // `reads`: the takedown stands under the page's ModeratorRead (B1 asked beside the owner-only read, the Opus review of hG L3 and
         // of batch P, L2), the component itself; nothing else on the page does.
-        expect(found.find((c) => c.what === want.what), `${name}: ${want.what}`).toEqual({ ...want, reads: want.reads ?? false, inside: true });
+        expect(found.find((c) => c.what === want.what), `${name}: ${want.what}`).toEqual({ ...want, reads: want.reads ?? false, early: want.early ?? false, inside: true });
       }
     });
   }

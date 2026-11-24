@@ -261,7 +261,7 @@ export default async function RequestPage({ params }: Params) {
                     visitor's, or has been silent for 3 s. The box is gone with nothing in it. */}
                 {actions.save && itemId && (
                   <div className="mt-3 flex gap-2.5 first:mt-0 empty:hidden">
-                    <HiddenFromOwner owned={signIn === "api" && request.quoteKey ? { requestId: request.quoteKey } : null} waits>
+                    <HiddenFromOwner owned={signIn === "api" && request.quoteKey ? { requestId: request.quoteKey } : null} waits readsEarly>
                       <SaveToggle kind="savedRequests" itemId={itemId} />
                     </HiddenFromOwner>
                   </div>

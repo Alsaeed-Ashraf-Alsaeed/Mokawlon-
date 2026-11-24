@@ -1,0 +1,185 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE HEART'S SAVED READ GOES OUT BESIDE THE OWNER-ONLY READ, AND ONLY ITS DRAWING WAITS (round 16's review of the three
+// integrated batches, INT-L2; round 17). On the property, goods-listing and project pages `<HiddenFromOwner … waits><SaveToggle/>`
+// mounted the toggle only after the owner-only read had answered, so its saved-list read (`SaveToggleLive`'s effect) went out a
+// round trip later: measured at +104 ms against +13 ms with every answer 60 ms away. The board's bookmark has held only the drawing
+// since batch P's S1 (`OwnCardContext`'s «waiting»). `readsEarly` does the same for these pages: the toggle is mounted from the first
+// frame inside a box that is hidden until the answer says it is not the visitor's own (or the silence has lasted 3 s), the same
+// element before and after (so the answer does not mount it again and read the list a second time), and gone on «yes».
+// Held by the same tiny renderer as ownHold.test.ts: HiddenFromOwner run for real, hooks and all, the owner-only read stood in, the
+// timers faked.
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { isValidElement, type ReactElement, type ReactNode } from "react";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+
+type Effect = { deps: unknown[] | undefined; cleanup: (() => void) | void };
+const rt = vi.hoisted(() => ({
+  slots: [] as unknown[],
+  effects: [] as Effect[],
+  s: 0,
+  e: 0,
+  marked: true,
+  rerender: () => {},
+  asks: [] as { resolve: (r: unknown) => void }[],
+}));
+
+vi.mock("react", async (original) => ({
+  ...(await original<object>()),
+  useState: (initial: unknown) => {
+    const k = rt.s++;
+    if (!(k in rt.slots)) rt.slots[k] = initial;
+    return [rt.slots[k], (v: unknown) => { rt.slots[k] = v; rt.rerender(); }];
+  },
+  useEffect: (run: () => (() => void) | void, deps?: unknown[]) => {
+    const k = rt.e++;
+    const before = rt.effects[k];
+    if (before && deps && before.deps && deps.length === before.deps.length && deps.every((d, i) => Object.is(d, before.deps![i]))) return;
+    if (before?.cleanup) before.cleanup();
+    rt.effects[k] = { deps, cleanup: undefined };
+    pending.push(() => { rt.effects[k].cleanup = run(); });
+  },
+  useSyncExternalStore: () => rt.marked,
+}));
+vi.mock("@/lib/api/ownAdvert", () => ({
+  askIfMine: () => new Promise((resolve) => { rt.asks.push({ resolve }); }),
+}));
+
+import { HiddenFromOwner } from "@/components/HiddenFromOwner";
+import { OWN_HOLD_MS, type Owned } from "@/lib/models/ownAdvert";
+
+const OWNED: Owned = { propertyId: "01890a5d-ac96-774b-bcce-b302099e0001" };
+const KID = "the heart";
+const pending: Array<() => void> = [];
+const SRC = join(__dirname, "..", "..");
+const site = (p: string) => readFileSync(join(SRC, p), "utf8");
+
+let readsEarly: boolean | undefined = true;
+let waits: boolean | undefined = true;
+let out: unknown = null;
+
+function render(): void {
+  rt.s = 0;
+  rt.e = 0;
+  const top = HiddenFromOwner({ owned: OWNED, waits, readsEarly, children: KID }) as ReactElement<Record<string, unknown>>;
+  out = isValidElement(top) && typeof top.type === "function" ? (top.type as (p: unknown) => ReactNode)(top.props) : top;
+  while (pending.length) pending.shift()!();
+}
+let drawing = false;
+rt.rerender = () => {
+  if (drawing) return;
+  drawing = true;
+  try { render(); } finally { drawing = false; }
+};
+function leave(): void {
+  for (const e of rt.effects) e?.cleanup?.();
+  rt.effects = [];
+}
+type Box = ReactElement<{ hidden: boolean; className: string; children: unknown }>;
+/** The box the heart is mounted in, or null where nothing is mounted. */
+const box = (): Box | null => (isValidElement(out) && (out as Box).type === "div" ? (out as Box) : null);
+const answer = async (r: unknown) => {
+  rt.asks.at(-1)!.resolve(r);
+  await vi.advanceTimersByTimeAsync(0);
+};
+const mine = { ok: true, status: 200, data: null };
+const notMine = { ok: false, status: 404, error: { code: "not_found" } };
+
+beforeEach(() => {
+  vi.useFakeTimers();
+  vi.stubGlobal("document", { cookie: "mk_in=1", visibilityState: "visible", addEventListener() {}, removeEventListener() {} });
+  rt.slots = [];
+  rt.effects = [];
+  rt.asks = [];
+  rt.marked = true;
+  pending.length = 0;
+  readsEarly = true;
+  waits = true;
+  out = null;
+});
+afterEach(() => {
+  leave();
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
+
+describe("what reads early is mounted in the first frame and drawn only once the answer allows it", () => {
+  it("the first frame: the heart is IN the tree (so its own read goes out beside the owner-only read) in a box that is hidden", () => {
+    render();
+    expect(rt.asks, "the owner-only read is out").toHaveLength(1);
+    const b = box();
+    expect(b, "mounted at once").not.toBeNull();
+    expect(b!.props.children).toBe(KID);
+    expect([b!.props.hidden, b!.props.className], "and not drawn").toEqual([true, "hidden"]);
+  });
+
+  it("«not mine» shows it in the SAME box (one element, so it is not mounted twice and its list is not read twice); «mine» takes it away", async () => {
+    render();
+    const before = box()!;
+    await answer(notMine);
+    const after = box()!;
+    expect(after.type).toBe(before.type);
+    expect(after.key).toBe(before.key);
+    expect([after.props.hidden, after.props.className, after.props.children]).toEqual([false, "contents", KID]);
+    leave();
+    rt.slots = [];
+    rt.effects = [];
+    rt.asks = [];
+    pending.length = 0;
+    render();
+    await answer(mine);
+    expect(out, "the visitor's own advert: nothing mounted").toBeNull();
+  });
+
+  it("the silence has lasted 3 s: drawn as for a stranger's; a late «mine» takes it away again", async () => {
+    render();
+    expect(box()!.props.hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(OWN_HOLD_MS - 1);
+    expect(box()!.props.hidden).toBe(true);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(box()!.props.hidden).toBe(false);
+    await answer(mine);
+    expect(out).toBeNull();
+  });
+
+  it("CONTROL: what only waits (no `readsEarly`) is still not mounted until the answer, as before", async () => {
+    readsEarly = undefined;
+    render();
+    expect(out).toBeNull();
+    await answer(notMine);
+    expect(isValidElement(out) ? (out as ReactElement<{ children?: unknown }>).props.children : out).toBe(KID);
+    expect(box()).toBeNull();
+  });
+
+  it("CONTROL: what neither waits nor reads early is drawn in the first frame, in no box", () => {
+    waits = false;
+    readsEarly = false;
+    render();
+    expect(box()).toBeNull();
+    expect(isValidElement(out) ? (out as ReactElement<{ children?: unknown }>).props.children : out).toBe(KID);
+  });
+
+  it("nobody signed in is nobody's owner: drawn at once, nothing asked", () => {
+    rt.marked = false;
+    render();
+    expect(rt.asks).toHaveLength(0);
+    expect(box()).toBeNull();
+  });
+});
+
+describe("the three pages ask for it, on the heart and the bookmark alone", () => {
+  it("the property's, the listing's and the project's toggle sit in `<HiddenFromOwner … waits readsEarly>`", () => {
+    expect(site("app/properties/[id]/page.tsx")).toMatch(/<HiddenFromOwner owned=\{[^}]*\{ propertyId: p\.saveKey \}[^}]*\} waits readsEarly>\s*<SaveToggle kind="savedProperties"/);
+    expect(site("app/marketplace/[slug]/page.tsx")).toMatch(/<HiddenFromOwner owned=\{\{ listingId: l\.advertKey \}\} waits readsEarly>\s*<SaveToggle kind="savedGoods"/);
+    expect(site("app/requests/[slug]/page.tsx")).toMatch(/<HiddenFromOwner owned=\{[^}]*\{ requestId: request\.quoteKey \}[^}]*\} waits readsEarly>\s*<SaveToggle kind="savedRequests"/);
+  });
+
+  it("the report menu and the takedown keep their hold (`waits` alone): they read nothing of their own the answer could beat", () => {
+    for (const page of ["app/properties/[id]/page.tsx", "app/marketplace/[slug]/page.tsx", "app/requests/[slug]/page.tsx"]) {
+      for (const m of site(page).matchAll(/<HiddenFromOwner [^>]*readsEarly[^>]*>\s*<(\w+)/g)) expect(m[1], page).toBe("SaveToggle");
+    }
+  });
+});
