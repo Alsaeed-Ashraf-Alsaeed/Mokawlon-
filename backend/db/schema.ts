@@ -1510,6 +1510,26 @@ export interface Notifications {
   type: NotificationType;
 }
 
+export interface OfferChanges {
+  applicationId: string;
+  /**
+   * 0513: clock_timestamp() read AFTER the locks, so a door that waited behind a hire is written after what it waited for; the path sorts by (at, kind, ordinal).
+   */
+  at: Timestamp;
+  /**
+   * 0513: details rows only: the value each field in `changed` had before this row's first save (message, warranty, stage_titles as {stageKey: title}, line_labels as [label …]). A field that comes back to it inside the merge window is dropped from the row; a moderator reads every message the offer carried through it.
+   */
+  before: Json | null;
+  changed: string[];
+  endsOn: Timestamp | null;
+  kind: string;
+  message: string | null;
+  ordinal: number;
+  price: Numeric | null;
+  startsOn: Timestamp | null;
+  warranty: string | null;
+}
+
 export interface OfferGroups {
   key: string;
   label: string;
@@ -2559,6 +2579,7 @@ export interface DB {
   nafathTransactions: NafathTransactions;
   negotiationRounds: NegotiationRounds;
   notifications: Notifications;
+  offerChanges: OfferChanges;
   offerGroups: OfferGroups;
   otpRequests: OtpRequests;
   outbox: Outbox;

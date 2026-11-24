@@ -158,6 +158,12 @@ const APP_DEFINERS = [
   { sig: 'quote_price_lines_set(uuid,jsonb)', call: "quote_price_lines_set($1, '[]'::jsonb)", open: null },
   // 0512: the first send's lock — a definer that only locks (the caller's account FOR SHARE, then the project FOR UPDATE).
   { sig: 'quote_send_lock(uuid)', call: 'quote_send_lock($1)', open: null },
+  // 0513: the three doors that edit a SENT offer, each the caller's own: «حدد السعر», «تحديث التفاصيل», and the one re-split of an agreed
+  // offer. Each derives the caller, finds THEIR quote on the project and locks the project, then the quote; no quote of theirs there (or a
+  // stranger, or no session) is one refusal, `quote_is_yours` or not_signed_in, so none can be asked which projects exist.
+  { sig: 'quote_price_set(uuid,numeric,text,jsonb,date,date,jsonb)', call: 'quote_price_set($1)', open: null },
+  { sig: 'quote_details_set(uuid,text,text,jsonb,jsonb)', call: 'quote_details_set($1)', open: null },
+  { sig: 'quote_amounts_resplit(uuid,jsonb,jsonb)', call: 'quote_amounts_resplit($1)', open: null },
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -1268,8 +1274,11 @@ describe('every table can be addressed and secured', () => {
     // under their policies (the hire's two people); the other two roles read neither.
     // `mokawlon_app` 112 -> 113: `quote_price_lines` (0501), an offer's own price lines, read under its policies (the quote's
     // contractor, its project's customer, a moderator); the other two roles read none.
+    // `mokawlon_app` 113 -> 114: `offer_changes` (0513), the log of what a contractor did to a sent offer («حدد السعر», «تحديث التفاصيل», the
+    // one re-split of an agreed offer), read under its policies (the offer's contractor, its project's customer, a moderator); the other two
+    // roles read none.
     const EXPECTED_READABLE = {
-      mokawlon_app: 113, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 114, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -3136,6 +3145,8 @@ describe('nothing is declared and then forgotten', () => {
       'quote_price_lines_set',                           // 0501: a quote's price lines, through a door
       'quote_terms_check',                               // 0501: a save's terms checked together, by name
       'quote_send_lock',                                 // 0512 (H-5): the first send's lock: the account FOR SHARE, then the project FOR UPDATE
+      'offer_edit_lock',                                 // 0513: the first step of the three doors below: the project, then the quote, then the state
+      'quote_price_set', 'quote_details_set', 'quote_amounts_resplit',   // 0513: «حدد السعر», «تحديث التفاصيل», the one re-split of an agreed offer
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
@@ -3929,6 +3940,9 @@ describe('a grant cannot be talked into anything', () => {
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',
+        // 0513: the first step of the three doors that edit a sent offer: it locks the project and then the quote and refuses by name (no quote of
+        // the caller's, a closed one, a project that takes no offers, a block). It writes nothing and answers the quote's id, which is read at once.
+        'offer_edit_lock',
         // 0443: decides WHETHER a message is written (the other party has left, so it is refused); its answer is the
         // refusal, never stored.
         'conversation_other_gone',
