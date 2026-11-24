@@ -634,6 +634,24 @@ describe("the card", () => {
     expect(html).not.toContain('data-save=""');
   });
 
+  it("the room the name's row keeps is exactly the heart's own width, and a guest's card draws the heart in it (the round 17 review's L3: decided in round 18)", async () => {
+    // The review asked whether a guest's card reserves 32 px for nothing once the removal batch took the heart away from guests. It did not: a
+    // guest sees the heart, drawn as not saved (the owner, 24 Nov 2026), so the room is used by a guest, a signed-in stranger and a moderator
+    // alike. Only the visitor's OWN card, which loses its heart when the account arrives (`viewerIsContractor`), keeps a room it does not use: the
+    // account is known only after a read, and the name must not re-wrap for everybody else when it comes (H-L5), so that card keeps the room.
+    const { GuestHeart, HeartButton } = await import("@/components/contractors/ContractorHeart");
+    const drawn = [
+      renderToStaticMarkup(createElement(GuestHeart, { look: "card" })),
+      renderToStaticMarkup(createElement(HeartButton, { saved: true, look: "card", onPress: () => {} })),
+    ];
+    for (const html of drawn) expect(html).toContain('class="relative grid size-8 place-items-center rounded-full ');
+    // `pe-8` is 2rem and `size-8` is 2rem: the room is the heart's width, no more.
+    const tree = await draw(contractorCardFromCore(core(), names));
+    const row = all(tree, (e) => e.type === "div" && String(e.props.className).includes("items-start"))[0];
+    expect(String(row.props.className)).toContain("pe-8");
+    expect(site("components/ContractorCard.tsx")).toContain('<div className={`flex items-start gap-1.5${worker.saveId ? " pe-8" : ""}`}>');
+  });
+
   it("the saved list's card leaves with its heart (`dropWhenUnsaved`); every other list's stays", async () => {
     const { DropWhenUnsaved } = await import("@/components/contractors/DropWhenUnsaved");
     const view = contractorCardFromCore(core(), names);
