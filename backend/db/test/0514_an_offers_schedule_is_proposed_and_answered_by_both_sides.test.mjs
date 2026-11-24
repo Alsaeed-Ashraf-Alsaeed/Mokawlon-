@@ -206,7 +206,7 @@ describe('0514 SC the door', () => {
     const t = await talk({ stages: true });
     const before = [await offerOf(t.q), await stagesOf(t.q)];
     const s = await day(12), e = await day(42);
-    assert.equal(await propose(t.customer, t, s, e, { note: 'أريد البدء بعد أسبوعين' }), 1);
+    assert.equal(await propose(t.customer, t, s, e, { note: 'أريد البدء بعد أسبوعين', stages: await stageDates(22, 32, 42) }), 1);
     assert.deepEqual(await told(t), [0, 1], 'only the contractor is told of the customer\'s proposal');
     let [m] = await inbox(t.contractor);
     assert.equal(m.title, 'اقتراح موعد جديد');
@@ -311,6 +311,9 @@ describe('0514 SC the door', () => {
     // The door itself, as the customer: the dates move.
     assert.equal(await sched(t.customer, t, 'accepted'), 2);
     assert.deepEqual((await stagesOf(t.q)).map((x) => x.ends), [await day(22), await day(32), await day(42)]);
+    // The exemption is the accepted row's OWN transaction: afterwards, even a write of the very values it adopted is refused (a setting or a row from an earlier
+    // transaction would not be enough).
+    assert.equal((await direct("UPDATE proposed_stages SET ends_on = ends_on WHERE application_id = $1", [t.q]))?.code, '42501', 'the same values, in a later transaction');
     // A rival's offer is no part of this: the exemption keys on THIS offer's accepted row.
     const u = await talk({ stages: true });
     assert.equal((await direct("UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1", [u.q]))?.code, '42501');

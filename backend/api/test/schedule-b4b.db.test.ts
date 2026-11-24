@@ -10,6 +10,7 @@ import { generateKeyPairSync } from 'node:crypto';
 import { setTimeout as sleep } from 'node:timers/promises';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
+import { scheduleOf } from '../../core/src/quote-rounds.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
@@ -291,6 +292,37 @@ describe('«موعد جديد» — POST /requests/:id/applications/:appId/sched
       assert.ok(rows.length >= 1 && rows.every((r, i) => r.ordinal === i + 1), 'the rows are gapless and in order');
       if (rows.length === 2) assert.notEqual(rows[0].by, rows[1].by, 'two proposals in a row by one side never both land');
     } finally { await app.close(); }
+  });
+
+  test('API-SCHED-CORE: scheduleOf names its columns: a row carries exactly the published keys, and never the transaction that wrote it', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const { req, q } = await offer();
+      await move(app, customer, req, q, { kind: 'proposed', startsOn: await day(12), endsOn: await day(42), note: 'x' });
+      const rows = (await scheduleOf(owner!, [q])).get(q)!;
+      assert.equal(rows.length, 1);
+      assert.deepEqual(KEYS(rows[0]), SCHEDULE_KEYS, 'core publishes the columns it names and no other (the table also holds `xact`)');
+      assert.deepEqual([...(await scheduleOf(owner!, [])).keys()], [], 'no ids, no query');
+    } finally { await app.close(); }
+  });
+
+  test('API-SCHED-NAFATH: with the switch on, an unverified caller is refused 403 nafath_required by CORE before it looks for the offer (a missing offer is the same answer), a verified one passes; switch off, nobody is asked', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    const prior = (await owner!.query("SELECT value FROM app_config WHERE key = 'nafath'")).rows[0]?.value ?? null;
+    const switchTo = async (v: object | null) => { await owner!.query("DELETE FROM app_config WHERE key = 'nafath'"); if (v) await owner!.query("INSERT INTO app_config (key, value) VALUES ('nafath', $1::jsonb)", [JSON.stringify(v)]); };
+    try {
+      const { req, q } = await offer();
+      await switchTo({ requiredForPublishers: true });
+      const gone = '00000000-0000-4000-8000-000000000000';
+      for (const [who, target] of [[customer, q], [contractor, q], [contractor, gone]] as [Who, string][]) {
+        assert.deepEqual(refusal(await move(app, who, req, target, { kind: 'refused' })), { status: 403, code: 'forbidden', reason: 'nafath_required' }, `an unverified account on ${target === gone ? 'no offer' : 'the offer'}`);
+      }
+      await owner!.query('UPDATE accounts SET nafath_verified_at = now() WHERE id = ANY($1::uuid[])', [[customer.id, contractor.id]]);
+      assert.equal((await move(app, customer, req, q, { kind: 'proposed', startsOn: await day(12), endsOn: await day(42), note: 'x' })).statusCode, 200, 'verified');
+      await owner!.query('UPDATE accounts SET nafath_verified_at = NULL WHERE id = ANY($1::uuid[])', [[customer.id, contractor.id]]);
+      await switchTo(null);
+      assert.equal((await move(app, contractor, req, q, { kind: 'refused' })).statusCode, 200, 'switch off: nobody is asked');
+    } finally { await switchTo(prior); await owner!.query('UPDATE accounts SET nafath_verified_at = NULL WHERE id = ANY($1::uuid[])', [[customer.id, contractor.id]]); await app.close(); }
   });
 
   test('API-OLDCALL: an offer with a schedule talk is still sent, re-filed and countered by today\'s calls, and a body with no schedule field reads the same', async (t) => {
