@@ -13,6 +13,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
 import '../../../data/places.dart';
+import '../../../data/properties/district_geo.dart';
 import '../../../data/properties/maps_config.dart';
 import '../../../data/properties/place_geo.dart';
 import '../../../styles/app_theme.dart';
@@ -89,6 +90,14 @@ class PinMap extends StatefulWidget {
   @visibleForTesting
   static void Function(PlaceCentre centre)? debugFollowed;
 
+  /// Test hook: the outline the map was told to draw, as GeoJSON (an empty collection when it draws none), seen where
+  /// the map itself cannot be. Called before the draw, every time the place or the style changes.
+  @visibleForTesting
+  static void Function(String geoJson)? debugOutline;
+
+  /// The line a map that draws the district data carries (open data: its licence asks for the credit on the map).
+  static const String districtCredit = 'حدود الأحياء © مساهمو OpenStreetMap';
+
   /// The place picked above. The camera follows it whenever the author has not
   /// already placed a pin — see [_followPlace].
   final String city;
@@ -127,8 +136,10 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   /// route, not a third size, for the reason on [PinMapSize].
   PinMapSize _size = PinMapSize.regular;
 
-  PlaceCentre? get _placeCentre =>
-      PlaceCentres.forCityDistrict(widget.city, widget.district);
+  /// The frame of the picked place as far as is known without waiting: the district's box once the open data has been
+  /// read ([PlaceGeo.frameNow]), else the city's. A first map opens on the city and flies over the district as soon as
+  /// the data is read; a later one opens on the district.
+  PlaceCentre? get _placeCentre => PlaceGeo.frameNow(widget.city, widget.district);
 
   /// The foot hint, measured: the wordmark and the «i» stand above it (see [MapOrnaments]). Until it has been measured,
   /// a margin that clears a one-line hint.
@@ -140,6 +151,16 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   PointAnnotationManager? _pins;
   PointAnnotation? _pin;
   Uint8List? _icon;
+
+  /// The outline's source and layers are in the style (a style loaded again takes them with it), and whether the map
+  /// says «حدود الأحياء ©» now (an outline is drawn).
+  bool _styleReady = false;
+  bool _outlineAdded = false;
+  bool _credit = false;
+
+  static const String _outlineSource = 'district-outline';
+  static const String _outlineFill = 'district-outline-fill';
+  static const String _outlineLine = 'district-outline-line';
 
   bool get _hasPin => MapsConfig.insideKingdom(widget.lat, widget.lng);
 
@@ -157,6 +178,13 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   }
 
   @override
+  void initState() {
+    super.initState();
+    // The outline of a district already picked: read the data now (the first time a map needs it), not at start-up.
+    if (widget.district.trim().isNotEmpty) unawaited(_syncOutline());
+  }
+
+  @override
   void didUpdateWidget(PinMap old) {
     super.didUpdateWidget(old);
     // A suggestion picked above moves the pin from outside; follow it. A tap
@@ -169,7 +197,10 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
       // place now (pathwalk, 23 Nov 2026: with الملقا chosen after العليا the camera stayed over العليا مول).
       if (MapsConfig.insideKingdom(old.lat, old.lng) && !_hasPin && !widget.readOnly) follow = true;
     }
-    if (old.city != widget.city || old.district != widget.district) follow = true;
+    if (old.city != widget.city || old.district != widget.district) {
+      follow = true;
+      unawaited(_syncOutline());
+    }
     // Once per update, however many reasons there are: a rebuild that removes the pin AND changes the place flew twice.
     if (follow) unawaited(_followPlace());
   }
@@ -185,7 +216,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   /// from one the author has already placed because a picker above changed
   /// would throw their work away. So this only ever moves a camera that has
   /// nothing better to show.
-  Future<void> _followPlace() async {
+  Future<void> _followPlace({bool animate = true}) async {
     if (_hasPin) return;
     final String city = widget.city, district = widget.district;
     final PlaceCentre? centre = await PlaceGeo.centreFor(city, district);
@@ -196,13 +227,65 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
     // A map still being made has nobody to fly; its style-loaded handler follows the place when it is ready.
     final MapboxMap? map = _map;
     if (map == null) return;
-    await map.flyTo(
-      CameraOptions(
-        center: Point(coordinates: Position(centre.lng, centre.lat)),
-        zoom: centre.zoom,
-      ),
-      MapAnimationOptions(duration: 1100),
+    final CameraOptions camera = CameraOptions(
+      center: Point(coordinates: Position(centre.lng, centre.lat)),
+      zoom: centre.zoom,
     );
+    // The map's first frame over the district is a jump, not a flight: it is OPENING on it, and a map that sets off from
+    // the city has not opened where the author said.
+    if (!animate) {
+      await map.setCamera(camera);
+      return;
+    }
+    await map.flyTo(camera, MapAnimationOptions(duration: 1100));
+  }
+
+  /// Draws the picked district's outline lightly (or none): read from the open data the first time a map needs it.
+  Future<void> _syncOutline() async {
+    final String city = widget.city, district = widget.district;
+    DistrictShape? shape;
+    if (city.trim().isNotEmpty && district.trim().isNotEmpty) {
+      shape = (await DistrictGeo.ensureLoaded()).of(city, district);
+    }
+    // The author may have picked another place, or left, while the data was read.
+    if (!mounted || widget.city != city || widget.district != district) return;
+    final bool draws = shape != null && shape.hasOutline;
+    if (draws != _credit) setState(() => _credit = draws);
+    final String json = DistrictShape.outlineGeoJson(draws ? shape : null);
+    PinMap.debugOutline?.call(json);
+    await _drawOutline(json);
+  }
+
+  Future<void> _drawOutline(String json) async {
+    final MapboxMap? map = _map;
+    if (map == null || !_styleReady) return;
+    try {
+      if (_outlineAdded) {
+        await map.style.setStyleSourceProperty(_outlineSource, 'data', json);
+        return;
+      }
+      await map.style.addSource(GeoJsonSource(id: _outlineSource, data: json));
+      // Light, and above the style's own labels and buildings (`slot: 'top'`, as the board's pins are): the author
+      // aims at the map, so the outline must not hide it.
+      await map.style.addLayer(FillLayer(
+        id: _outlineFill,
+        sourceId: _outlineSource,
+        slot: 'top',
+        fillColor: AppTheme.accent.toARGB32(),
+        fillOpacity: .10,
+      ));
+      await map.style.addLayer(LineLayer(
+        id: _outlineLine,
+        sourceId: _outlineSource,
+        slot: 'top',
+        lineColor: AppTheme.accent.toARGB32(),
+        lineWidth: 2.0,
+        lineOpacity: .75,
+      ));
+      _outlineAdded = true;
+    } catch (_) {
+      // No outline is the map as it was: the district is still framed and the pin still placed.
+    }
   }
 
   /// Where the wordmark and the «i» stand: above the hint as it is laid out NOW (its text wraps on a narrow phone, and
@@ -271,8 +354,12 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
     await localizeMapLabels(map);
     _pins ??= await map.annotations.createPointAnnotationManager();
     await _syncPin(recentre: false);
-    // A place picked while the map was still being made had nobody to fly it there.
-    if (!_hasPin && !widget.readOnly) unawaited(_followPlace());
+    // A style loaded again took the outline's source and layers with it.
+    _styleReady = true;
+    _outlineAdded = false;
+    unawaited(_syncOutline());
+    // A place picked while the map was still being made had nobody to fly it there; the map OPENS on it.
+    if (!_hasPin && !widget.readOnly) unawaited(_followPlace(animate: false));
   }
 
   /// Draws, moves or removes the single marker, and optionally follows it.
@@ -424,6 +511,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
           viewport: _opening,
         ),
         if (!widget.fullScreen) _sizeControls(),
+        if (_credit) _creditChip(),
         if (!widget.readOnly)
         Positioned(
           bottom: 8.h,
@@ -464,6 +552,28 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
         child: SizedBox(height: _inlineHeight, child: map),
+      ),
+    );
+  }
+
+  /// The credit the district outline's licence asks for (ODbL: «© OpenStreetMap contributors»), on the map that draws it.
+  Widget _creditChip() {
+    return Positioned(
+      top: 8.h,
+      right: 8.w,
+      child: IgnorePointer(
+        child: Container(
+          key: const ValueKey<String>('districtCredit'),
+          padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: .85),
+            borderRadius: BorderRadius.circular(8.r),
+          ),
+          child: Text(
+            PinMap.districtCredit,
+            style: TextStyle(fontSize: 10.r, color: AppTheme.textSecondary),
+          ),
+        ),
       ),
     );
   }

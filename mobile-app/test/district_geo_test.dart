@@ -1,0 +1,602 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The map the owner called «very important … it has to work perfectly the whole map thing» (23 Nov 2026), on open data
+// (24 Nov): every district has its own centre, box and, for most, outline, from one asset read the first time a map needs
+// it. Held here, with a small fixture so the answers are exact: the asset is read lazily and once; a district it holds is
+// never asked of the geocoder and one it lacks still is; a pin INSIDE a district's outline makes that the form's district
+// (the smallest of two, the first name of two alike) and says so; a pin in no outline is judged by distance as before;
+// the picker opens framed on the district's box, re-frames when the district changes, draws the outline and carries the
+// credit. The real asset's own checks are in `district_geo_asset_test.dart`.
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/places.dart';
+import 'package:real_state/data/properties/district_geo.dart';
+import 'package:real_state/data/properties/maps_config.dart';
+import 'package:real_state/data/properties/place_geo.dart';
+import 'package:real_state/data/properties/property_schema.dart' show PropertyOfferType;
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show userPhone, isGuestUser;
+import 'package:real_state/ui/pages/property_form_page.dart';
+import 'package:real_state/ui/widgets/properties/location_picker.dart';
+import 'package:real_state/ui/widgets/properties/pin_map.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+List<double> _ring(double s, double w, double n, double e) => <double>[s, w, s, e, n, e, n, w];
+
+Map<String, dynamic> _square(double s, double w, double n, double e, {List<double>? hole}) => <String, dynamic>{
+      'p': <double>[(s + n) / 2, (w + e) / 2],
+      'b': <double>[s, w, n, e],
+      'o': <dynamic>[
+        <dynamic>[_ring(s, w, n, e), if (hole != null) hole],
+      ],
+      's': 'o',
+    };
+
+/// Riyadh, five districts of the catalogue: العليا (a big square) with الملقا nested in it, حطين apart, الملز and
+/// المربع the same square (a tie), السليمانية with a hole in it, and النرجس a point only.
+final String _fixture = jsonEncode(<String, dynamic>{
+  'v': 1,
+  'credit': PinMap.districtCredit,
+  'sources': <dynamic>[
+    <String, String>{'id': 'o', 'name': 'OpenStreetMap', 'licence': 'ODbL 1.0', 'url': 'https://www.openstreetmap.org/copyright', 'credit': '© مساهمو OpenStreetMap'},
+  ],
+  'cities': <String, dynamic>{
+    'الرياض': <String, dynamic>{
+      'العليا': _square(24.60, 46.60, 24.70, 46.70),
+      'الملقا': _square(24.64, 46.64, 24.66, 46.66),
+      'حطين': _square(24.75, 46.60, 24.80, 46.65),
+      'الملز': _square(24.90, 46.60, 24.92, 46.62),
+      'المربع': _square(24.90, 46.60, 24.92, 46.62),
+      'السليمانية': _square(24.30, 46.30, 24.40, 46.40, hole: _ring(24.34, 46.34, 24.36, 46.36)),
+      'النرجس': <String, dynamic>{'p': <double>[24.85, 46.65], 's': 'o'},
+    },
+  },
+});
+
+DistrictGeoData _data() => DistrictGeoData.parse(_fixture);
+
+class _Bundle extends CachingAssetBundle {
+  _Bundle(this.text);
+  final String? text;
+  int reads = 0;
+  @override
+  Future<ByteData> load(String key) async {
+    reads++;
+    if (text == null) throw FlutterError('no asset');
+    return ByteData.sublistView(Uint8List.fromList(utf8.encode(text!)));
+  }
+}
+
+class _Host extends StatefulWidget {
+  const _Host({super.key, required this.value, this.showPlaceField = true});
+  final PropertyLocation value;
+  final bool showPlaceField;
+  @override
+  State<_Host> createState() => _HostState();
+}
+
+class _HostState extends State<_Host> {
+  void rebuild() => setState(() {});
+  int emitted = 0;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: SingleChildScrollView(
+          child: PropertyLocationPicker(
+            value: widget.value,
+            showPlaceField: widget.showPlaceField,
+            pinRequired: true,
+            onChanged: (PropertyLocation _) => emitted++,
+          ),
+        ),
+      );
+}
+
+Future<GlobalKey<_HostState>> _pump(WidgetTester tester, PropertyLocation value, {bool showPlaceField = true}) async {
+  MapsConfig.debugCanRenderMaps = true;
+  addTearDown(() => MapsConfig.debugCanRenderMaps = null);
+  tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  final GlobalKey<_HostState> key = GlobalKey<_HostState>();
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      locale: const Locale('ar'),
+      home: Directionality(textDirection: TextDirection.rtl, child: _Host(key: key, value: value, showPlaceField: showPlaceField)),
+    ),
+  ));
+  await tester.pump();
+  return key;
+}
+
+Future<bool> Function(double, double) _tap(WidgetTester tester) {
+  final PinMap map = tester.widget<PinMap>(find.byType(PinMap));
+  return (double lat, double lng) async => await map.onPinned(lat, lng);
+}
+
+/// A tap that must be taken with NO question (a dialog would wait for an answer nobody gives).
+Future<void> _tapNoQuestion(WidgetTester tester, double lat, double lng) async {
+  final Future<bool> taken = _tap(tester)(lat, lng);
+  await tester.pumpAndSettle();
+  expect(find.byType(AlertDialog), findsNothing, reason: 'a pin inside a known outline was asked about');
+  expect(await taken, isTrue);
+}
+
+void main() {
+  setUp(() => DistrictGeo.debugSet(_data()));
+  tearDown(() {
+    DistrictGeo.forget();
+    PlaceGeo.forget();
+    PlaceGeo.client = http.Client.new;
+    PinMap.debugFollowed = null;
+    PinMap.debugOutline = null;
+  });
+
+  group('the asset, parsed', () {
+    test('keyed city then district; counts; the credit and the sources travel with it', () {
+      final DistrictGeoData d = _data();
+      expect(d.districtCount, 7);
+      expect(d.outlineCount, 6);
+      expect(d.of('الرياض', 'النرجس')!.hasOutline, isFalse);
+      expect(d.of('الرياض', 'الملقا')!.hasOutline, isTrue);
+      expect(d.of('جدة', 'الملقا'), isNull, reason: 'a district of ANOTHER city is not this one');
+      expect(d.of('الرياض', ' العليا ')!.lat, closeTo(24.65, 1e-9), reason: 'the catalogue\'s trimmed spelling');
+      expect(d.credit, PinMap.districtCredit);
+      expect(d.sources.single.licence, 'ODbL 1.0');
+      expect(d.cityHasOutlines('الرياض'), isTrue);
+      expect(d.cityHasOutlines('جدة'), isFalse);
+    });
+
+    test('a damaged asset is a thrown FormatException, so the loader keeps an EMPTY set rather than half of one', () {
+      expect(() => DistrictGeoData.parse('{"cities": 3}'), throwsA(isA<FormatException>()));
+      expect(() => DistrictGeoData.parse('not json'), throwsA(isA<FormatException>()));
+    });
+
+    test('a hole is not inside the district; the ring beside it is', () {
+      final DistrictShape s = _data().of('الرياض', 'السليمانية')!;
+      expect(s.contains(24.35, 46.35), isFalse, reason: 'the middle is a hole');
+      expect(s.contains(24.32, 46.32), isTrue);
+      expect(s.contains(24.50, 46.35), isFalse, reason: 'outside the box');
+      expect(s.areaKm2, closeTo(11.0 * 10.1 - 2.2 * 2.02, 1.5), reason: 'the hole is taken off the area');
+    });
+
+    test('the SMALLEST outline that holds the pin wins; two alike go to the first name; no outline, none', () {
+      final DistrictGeoData d = _data();
+      expect(d.districtAt('الرياض', 24.65, 46.65), 'الملقا', reason: 'inside both: the nested, smaller one');
+      expect(d.districtAt('الرياض', 24.62, 46.62), 'العليا', reason: 'inside the big one only');
+      expect(d.districtAt('الرياض', 24.91, 46.61), 'المربع', reason: 'a tie: «المربع» sorts before «الملز»');
+      expect(d.districtAt('الرياض', 24.72, 46.75), isNull);
+      expect(d.districtAt('الرياض', 24.85, 46.65), isNull, reason: 'a point-only district has no outline to be in');
+      expect(d.districtAt('جدة', 24.65, 46.65), isNull, reason: 'only the picked city\'s districts');
+      expect(d.districtAt('', 24.65, 46.65), isNull);
+      expect(d.districtAt(null, 24.65, 46.65), isNull);
+    });
+  });
+
+  group('the frame', () {
+    test('a box is framed at the zoom that fits it: a smaller district closer, never past a street or short of 10', () {
+      final DistrictGeoData d = _data();
+      final double big = d.of('الرياض', 'العليا')!.frame.zoom;
+      final double small = d.of('الرياض', 'الملقا')!.frame.zoom;
+      expect(small, greaterThan(big));
+      expect(small, lessThanOrEqualTo(16));
+      expect(big, greaterThanOrEqualTo(10));
+      expect(DistrictShape.zoomFor(<double>[24.0, 46.0, 25.0, 47.0]), 10, reason: 'a whole degree is clamped, not zoom 8');
+      expect(DistrictShape.zoomFor(<double>[24.7000, 46.7000, 24.7001, 46.7001]), 16);
+      final PlaceCentre f = d.of('الرياض', 'العليا')!.frame;
+      expect(f.lat, closeTo(24.65, 1e-9));
+      expect(f.lng, closeTo(46.65, 1e-9));
+      expect(d.of('الرياض', 'النرجس')!.frame.zoom, 13.4, reason: 'a point only: a street-readable zoom over it');
+    });
+
+    test('the outline is GeoJSON, longitude first, every ring closed; none for a point', () {
+      final Map<String, dynamic> g = jsonDecode(_data().of('الرياض', 'العليا')!.geoJson) as Map<String, dynamic>;
+      final List<dynamic> ring = (((g['features'] as List).single as Map)['geometry'] as Map)['coordinates'][0][0] as List<dynamic>;
+      expect(ring.first, ring.last, reason: 'closed');
+      expect((ring.first as List)[0], 46.60, reason: 'longitude first');
+      expect((ring.first as List)[1], 24.60);
+      expect(DistrictShape.outlineGeoJson(_data().of('الرياض', 'النرجس')), '{"type":"FeatureCollection","features":[]}');
+      expect(DistrictShape.outlineGeoJson(null), '{"type":"FeatureCollection","features":[]}');
+    });
+  });
+
+  group('read lazily, once', () {
+    test('nothing is read until a map asks; then once, however many ask; a failed read is an empty set kept', () async {
+      DistrictGeo.forget();
+      final _Bundle bundle = _Bundle(_fixture);
+      DistrictGeo.bundle = bundle;
+      expect(DistrictGeo.loads, 0, reason: 'read at start-up');
+      expect(DistrictGeo.loaded, isNull);
+      expect(PlaceGeo.cached('الرياض', 'العليا'), isNull, reason: 'a synchronous ask never starts the read');
+      expect(PlaceGeo.frameNow('الرياض', 'العليا')!.zoom, PlaceCentres.forCityDistrict('الرياض', 'العليا')!.zoom,
+          reason: 'before the data is read, the city\'s frame; asking never starts the read');
+      expect(bundle.reads, 0);
+      final List<DistrictGeoData> got = await Future.wait(<Future<DistrictGeoData>>[DistrictGeo.ensureLoaded(), DistrictGeo.ensureLoaded()]);
+      await DistrictGeo.ensureLoaded();
+      expect(identical(got[0], got[1]), isTrue);
+      expect(DistrictGeo.loads, 1);
+      expect(bundle.reads, 1);
+      expect(DistrictGeo.loaded!.districtCount, 7);
+
+      DistrictGeo.forget();
+      DistrictGeo.bundle = _Bundle(null);
+      final DistrictGeoData failed = await DistrictGeo.ensureLoaded();
+      expect(failed.districtCount, 0);
+      expect(DistrictGeo.loaded, same(failed), reason: 'kept, not retried on every tap');
+    });
+  });
+
+  group('PlaceGeo: the asset first, the geocoder for what it lacks', () {
+    test('a district the asset holds is answered from it: no request, no token', () async {
+      int requests = 0;
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            requests++;
+            return http.Response('{"features":[]}', 200);
+          });
+      final PlaceCentre? spot = await PlaceGeo.districtCentre('الرياض', 'الملقا');
+      expect(spot!.lat, closeTo(24.65, 1e-9));
+      expect(spot.lng, closeTo(46.65, 1e-9));
+      final PlaceCentre? frame = await PlaceGeo.centreFor('الرياض', 'العليا');
+      expect(frame!.lat, closeTo(24.65, 1e-9));
+      expect(frame.zoom, DistrictGeo.loaded!.of('الرياض', 'العليا')!.frame.zoom, reason: 'the camera is the BOX, fitted');
+      expect(await PlaceGeo.districtCentre('الرياض', 'النرجس'), isNotNull, reason: 'a point-only district is answered too');
+      expect(PlaceGeo.cached('الرياض', 'الملقا')!.lat, closeTo(24.65, 1e-9));
+      expect(requests, 0, reason: 'the geocoder was asked about a district the asset holds');
+    });
+
+    test('a district the asset lacks is still asked of the geocoder, once', () async {
+      final List<Uri> seen = <Uri>[];
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            seen.add(r.url);
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'features': <dynamic>[
+                  <String, dynamic>{'text': 'الرابية', 'center': <double>[46.77, 24.74]},
+                ],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+            );
+          });
+      final PlaceCentre? spot = await PlaceGeo.districtCentre('الرياض', 'الرابية');
+      expect(spot!.lat, 24.74);
+      await PlaceGeo.districtCentre('الرياض', 'الرابية');
+      expect(seen, hasLength(1));
+    });
+
+    test('a pin inside the outline fits, however far from the centre; one outside is judged by distance as before', () {
+      // 7.4 km from العليا's centre (> the 7 km a district reaches), and inside its outline (a corner of it).
+      expect(PlaceGeo.distanceKm(24.65, 46.65, 24.601, 46.699), greaterThan(PlaceGeo.districtRadiusKm));
+      expect(
+        PlaceGeo.verdict(city: 'الرياض', district: 'العليا', lat: 24.601, lng: 46.699, districtSpot: PlaceGeo.cached('الرياض', 'العليا')),
+        PinVerdict.fits,
+      );
+      // 11 km from it, in no outline: the old answer.
+      expect(
+        PlaceGeo.verdict(city: 'الرياض', district: 'العليا', lat: 24.75, lng: 46.75, districtSpot: PlaceGeo.cached('الرياض', 'العليا')),
+        PinVerdict.farFromDistrict,
+      );
+    });
+  });
+
+  group('the picker: the district follows the pin', () {
+    testWidgets('a pin inside ANOTHER district\'s outline makes that the district, says so, and is taken with no question', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+      await _tapNoQuestion(tester, 24.65, 46.65);
+      expect(v.district, 'الملقا', reason: 'the smallest outline holding the pin');
+      expect(v.lat, 24.65);
+      expect(host.currentState!.emitted, greaterThan(0), reason: 'the form was told');
+      expect(find.text('حي الملقا'), findsOneWidget, reason: 'the district field shows it');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsOneWidget);
+      expect(find.text('الحي الآن «الملقا» لأن الدبوس داخل حدوده'), findsOneWidget);
+
+      // Another pin, in the big one only.
+      await _tapNoQuestion(tester, 24.62, 46.62);
+      expect(v.district, 'العليا');
+      expect(find.text('حي العليا'), findsOneWidget);
+      expect(find.text('الحي الآن «العليا» لأن الدبوس داخل حدوده'), findsOneWidget);
+    });
+
+    testWidgets('no district picked yet: the pin fills it', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.77, 46.62);
+      expect(v.district, 'حطين');
+    });
+
+    testWidgets('a pin in the district already picked changes nothing and says nothing', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.77, 46.62);
+      expect(v.district, 'حطين');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+    });
+
+    testWidgets('picking the place by hand drops the line; the pin row «إزالة» too', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.65, 46.65);
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsOneWidget);
+      await tester.tap(find.widgetWithText(TextButton, 'إزالة'));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isFalse);
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+      expect(v.district, 'الملقا', reason: 'the district stays: it is the form\'s answer now, as if picked');
+    });
+
+    testWidgets('a pin in NO outline keeps the old rule: the district does not move; far from the place, the author is asked', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      await _pump(tester, v);
+      // 24.72,46.75 is in the city and within 7 km of العليا's centre but in no outline.
+      expect(PlaceGeo.distanceKm(24.65, 46.65, 24.72, 46.75), greaterThan(PlaceGeo.districtRadiusKm), reason: 'the premise: 7 km');
+      final Future<bool> asked = _tap(tester)(24.72, 46.75);
+      await tester.pumpAndSettle();
+      expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+      await tester.pumpAndSettle();
+      expect(await asked, isFalse);
+      expect(v.district, 'العليا');
+      expect(v.hasPin, isFalse);
+      // And a pin in no outline but near the centre of the picked one is taken without a word, the district kept.
+      final Future<bool> near = _tap(tester)(24.705, 46.66);
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(await near, isTrue);
+      expect(v.district, 'العليا');
+    });
+
+    testWidgets('a pin in another city is asked about, and no district of this city moves', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'جدة', district: '');
+      await _pump(tester, v);
+      final Future<bool> asked = _tap(tester)(24.65, 46.65);
+      await tester.pumpAndSettle();
+      expect(find.text('الموقع بعيد عن المكان المختار'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinFarElsewhere')));
+      await tester.pumpAndSettle();
+      expect(await asked, isFalse);
+      expect(v.district, '');
+    });
+
+    testWidgets('THE PROJECT FORM (no district field): a pin inside an outline stores no district and says nothing', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await _pump(tester, v, showPlaceField: false);
+      await _tapNoQuestion(tester, 24.65, 46.65);
+      expect(v.district, '');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('districtFollowsHint')), findsNothing);
+    });
+
+    testWidgets('the standing hint is said where the city has outlines, and only there', (WidgetTester tester) async {
+      await _pump(tester, PropertyLocation(city: 'الرياض'));
+      expect(find.byKey(const ValueKey<String>('districtFollowsHint')), findsOneWidget);
+      await _pump(tester, PropertyLocation(city: 'جدة'));
+      expect(find.byKey(const ValueKey<String>('districtFollowsHint')), findsNothing);
+    });
+  });
+
+  group('the map: opened over the district, re-framed, outlined, credited', () {
+    testWidgets('it follows the district\'s BOX when the district changes, and draws that district\'s outline', (WidgetTester tester) async {
+      final List<PlaceCentre> followed = <PlaceCentre>[];
+      final List<String> outlines = <String>[];
+      PinMap.debugFollowed = followed.add;
+      PinMap.debugOutline = outlines.add;
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      await tester.pumpAndSettle();
+      expect(outlines.last, contains('46.6'), reason: 'the outline of the district it opened on');
+      expect(outlines.last, isNot(contains('"features":[]')));
+
+      v.district = 'حطين';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      final DistrictShape hatin = DistrictGeo.loaded!.of('الرياض', 'حطين')!;
+      expect(followed.last.lat, closeTo(hatin.frame.lat, 1e-9));
+      expect(followed.last.zoom, hatin.frame.zoom, reason: 'the zoom that fits the box');
+      expect(outlines.last, hatin.geoJson);
+
+      v.district = 'النرجس';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(followed.last.lat, 24.85, reason: 'a point-only district: the point');
+      expect(outlines.last, '{"type":"FeatureCollection","features":[]}', reason: 'no outline to draw: the old one is cleared');
+
+      v.city = 'جدة';
+      v.district = '';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(followed.last.lat, closeTo(PlaceCentres.of('جدة')!.lat, 1e-9), reason: 'the city\'s frame');
+    });
+
+    testWidgets('the credit is on the map while an outline is drawn, and off it when none is', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('districtCredit')), findsOneWidget);
+      expect(find.text('حدود الأحياء © مساهمو OpenStreetMap'), findsOneWidget);
+      v.district = 'النرجس';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('districtCredit')), findsNothing);
+    });
+
+    testWidgets('a map opened over a district reads the asset ONCE and never before a map needs it', (WidgetTester tester) async {
+      DistrictGeo.forget();
+      final _Bundle bundle = _Bundle(_fixture);
+      DistrictGeo.bundle = bundle;
+      expect(DistrictGeo.loads, 0);
+      // A form that asks for no district, no city: nothing needs the data.
+      await _pump(tester, PropertyLocation(), showPlaceField: false);
+      await tester.pumpAndSettle();
+      expect(DistrictGeo.loads, 0, reason: 'a picker with no city read the asset');
+      // The project form's picker: a city, no district field, and a tap: still nothing to look up.
+      await _pump(tester, PropertyLocation(city: 'الرياض'), showPlaceField: false);
+      await tester.pumpAndSettle();
+      await _tapNoQuestion(tester, 24.65, 46.65);
+      expect(DistrictGeo.loads, 0, reason: 'the project form has no district to follow');
+      // The property form's picker with a city: now it is needed, once.
+      await _pump(tester, PropertyLocation(city: 'الرياض', district: 'العليا'));
+      await tester.pumpAndSettle();
+      expect(DistrictGeo.loads, 1);
+      expect(bundle.reads, 1);
+    });
+  });
+
+  group('the real property form: what is sent is what the form shows', () {
+    testWidgets('a pin in another district changes the form\'s district, and that is the district sent', (WidgetTester tester) async {
+      final String? wasPhone = userPhone;
+      final bool wasGuest = isGuestUser;
+      addTearDown(() {
+        userPhone = wasPhone;
+        isGuestUser = wasGuest;
+      });
+      userPhone = '+966500000001';
+      isGuestUser = false;
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      MapsConfig.debugCanRenderMaps = true;
+      addTearDown(() => MapsConfig.debugCanRenderMaps = null);
+      final _Writes writes = _Writes();
+      final PropertiesCubit properties = PropertiesCubit(propertiesWrites: writes);
+      properties.bind('+966500000001');
+      final UsersCubit users = UsersCubit();
+      addTearDown(properties.close);
+      addTearDown(users.close);
+      final Property ad = Property(
+        contactPhone: '',
+        id: 'p1',
+        title: 'شقة 3 غرف حي النرجس',
+        description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.',
+        ownerPhone: '+966500000001',
+        ownerName: 'السعيد',
+        date: '2026-08-31 10:00:00.000000',
+        propertyType: 'apartment',
+        offerType: PropertyOfferType.sale,
+        advertiserRole: AdvertiserRole.owner,
+        lat: 24.85,
+        lng: 46.65,
+        city: 'الرياض',
+        district: 'حطين',
+        area: 180,
+        price: 850000,
+        specs: <String, dynamic>{'rooms': 3, 'bathrooms': 2, 'condition': 'جديد', 'floorNumber': 1},
+        adLicenseNumber: '7200012345',
+        adLicenseExpiry: '2999-01-01',
+        adLicenceChecked: true,
+        falLicenseNumber: '',
+        expiresAt: '2999-01-01 00:00:00.000000',
+        status: PropertyStatus.pending,
+        isActive: true,
+        images: <String>[for (int i = 1; i <= 3; i++) 'https://files.mokawlon.com/public/images/t2_had$i.webp'],
+        uploadIds: <String?>['u-had-1', 'u-had-2', 'u-had-3'],
+      );
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          locale: const Locale('ar'),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: MultiBlocProvider(
+              providers: <BlocProvider<dynamic>>[
+                BlocProvider<PropertiesCubit>.value(value: properties),
+                BlocProvider<UsersCubit>.value(value: users),
+              ],
+              child: PropertyFormPage(user: UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'السعيد', 'location': 'الرياض'}), cubit: users, existing: ad),
+            ),
+          ),
+        ),
+      ));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      await tester.tap(find.text('التالي'));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(PinMap), findsOneWidget, reason: 'the location step');
+      expect(find.text('حي حطين'), findsOneWidget);
+
+      final Future<bool> taken = _tap(tester)(24.65, 46.65);
+      await tester.pumpAndSettle();
+      expect(await taken, isTrue);
+      expect(find.text('حي الملقا'), findsOneWidget, reason: 'the form shows the district the pin is in');
+      expect(find.text('حي حطين'), findsNothing);
+
+      for (int step = 0; step < 3; step++) {
+        await tester.tap(find.text('التالي'));
+        for (int i = 0; i < 8; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+      await tester.tap(find.text('إعادة الإرسال للمراجعة'));
+      for (int i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(writes.sent, hasLength(1));
+      expect(writes.sent.single.district, 'الملقا', reason: 'what is SENT is what the form shows');
+      expect(writes.sent.single.lat, 24.65);
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('WIRED (code only)', () {
+    String code(String path) =>
+        File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+
+    test('only the map and the form read the asset: not the start-up, not a cubit', () {
+      for (final String path in <String>['lib/main.dart', 'lib/data.dart']) {
+        expect(code(path), isNot(contains('DistrictGeo')), reason: '$path would read it at start-up');
+        expect(code(path), isNot(contains('district_geo')), reason: path);
+      }
+      final List<String> readers = Directory('lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((File f) => f.path.endsWith('.dart') && code(f.path).contains('DistrictGeo.'))
+          .map((File f) => f.path.replaceAll('\\', '/'))
+          .toList()
+        ..sort();
+      expect(readers, <String>[
+        'lib/data/properties/district_geo.dart',
+        'lib/data/properties/place_geo.dart',
+        'lib/ui/pages/district_data_sources_page.dart',
+        'lib/ui/widgets/properties/location_picker.dart',
+        'lib/ui/widgets/properties/pin_map.dart',
+      ]);
+    });
+
+    test('the asset is declared, and the legal rows of «حسابي» say where the data comes from', () {
+      expect(File('pubspec.yaml').readAsStringSync(), contains('- assets/places/district_geo.json'));
+      expect(code('lib/ui/pages/profile_page.dart'), contains("title: 'مصادر بيانات الأحياء'"));
+      expect(code('lib/ui/pages/profile_page.dart'), contains('const DistrictDataSourcesPage()'));
+    });
+  });
+}
+
+class _Writes implements PropertiesWrites {
+  final List<Property> sent = <Property>[];
+
+  @override
+  Future<PropertyStatus> updateContent(Property property) async {
+    sent.add(property);
+    return PropertyStatus.pending;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}

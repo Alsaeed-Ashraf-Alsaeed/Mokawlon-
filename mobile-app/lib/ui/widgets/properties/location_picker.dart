@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import '../../../data/models/asked_service_model.dart' show AskedService;
 import '../../../data/places.dart';
+import '../../../data/properties/district_geo.dart';
 import '../../../data/properties/maps_config.dart';
 import '../../../data/properties/place_geo.dart';
 import '../../../styles/app_theme.dart';
@@ -143,11 +144,25 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
 
   String _placeKey() => '${widget.value.city}|$_district';
 
+  /// The district a pin moved the form's district to, or null: said under the place field while it is true, and
+  /// dropped when the author picks the place by hand or takes the pin away.
+  String? _followedTo;
+
+  /// Reads the open data of the districts (once per run) when the picker has a city to use it for: this is the first
+  /// place a map «needs» it. Never at start-up: a picker exists only on the form's location step.
+  void _warm() {
+    if (!widget.showPlaceField || widget.value.city.trim().isEmpty || DistrictGeo.loaded != null) return;
+    unawaited(DistrictGeo.ensureLoaded().then((_) {
+      if (mounted) setState(() {});
+    }));
+  }
+
   @override
   void initState() {
     super.initState();
     // Read now, not on first use: a `late` initialiser is lazy, and by then the place may already have changed.
     _placeSeen = _placeKey();
+    _warm();
   }
 
   @override
@@ -156,6 +171,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     final String now = _placeKey();
     if (now != _placeSeen) {
       _placeSeen = now;
+      _warm();
       // After this frame: a dialog cannot be opened while the tree is being built.
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_recheckPin());
@@ -266,9 +282,17 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       _suggestions = <_PlaceSuggestion>[];
       _search.text = suggestion.description;
       if (fillsCity && city.isNotEmpty) v.city = city;
-      // A district only of the city the result is IN: «الروضة، المجمعه» is not Riyadh's الروضة (review of e8029e847).
-      if (widget.showPlaceField &&
+      // The OUTLINE the result sits in is the district, whatever the geocoder called it; the geocoder's caption is only
+      // for a result in no known outline. Read here, with the city now set (the data was read when the pin was taken).
+      final String? under = widget.showPlaceField ? DistrictGeo.loaded?.districtAt(v.city, suggestion.lat, suggestion.lng) : null;
+      if (under != null) {
+        if (v.district != under) {
+          v.district = under;
+          _followedTo = under;
+        }
+      } else if (widget.showPlaceField &&
           v.district.trim().isEmpty &&
+          // A district only of the city the result is IN: «الروضة، المجمعه» is not Riyadh's الروضة (review of e8029e847).
           PlaceGeo.belongsTo(v.city, suggestion.city, suggestion.lat, suggestion.lng)) {
         v.district = PlaceSearch.districtIn(v.city, suggestion.districts);
       }
@@ -280,15 +304,20 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
 
   // ------------------------------------------------------- a pin and its place
 
-  /// Whether a pin at [lat],[lng] is taken, asking the author first when it is far from the place picked above it
-  /// (pathwalk F25, 23 Nov 2026: «a tap there pins the ad in the wrong district with no warning»).
+  /// Whether a pin at [lat],[lng] is taken.
   ///
-  /// Told and asked, and the district does NOT follow the pin: that needs «which district is this point in», and the
-  /// geocoder cannot say (its neighbourhoods are points, not outlines; see [PlaceGeo]). A district written from a
-  /// guess would file the ad under the wrong one, which is worse than the question. Only the district's spot already
-  /// looked up is used, so a tap never waits on the network.
+  /// Where the open data draws an OUTLINE round it, in a district of the picked city, the pin IS in that district and
+  /// the form's district follows it (smallest outline when two hold it): nobody is asked, and [_followLine] says so.
+  /// Anywhere else — a district the data has no outline for, a loose edge, the sea — the author is asked first when the
+  /// pin is far from the place picked above it (pathwalk F25, 23 Nov 2026: «a tap there pins the ad in the wrong
+  /// district with no warning»), and the district does NOT move: a district written from a guess would file the ad under
+  /// the wrong one, which is worse than the question. Only a spot already known is used for the question, so a tap never
+  /// waits on the network.
   Future<bool> _acceptPin(double lat, double lng, {String? city, String? district}) async {
     final String c = city ?? widget.value.city, d = district ?? _district;
+    final String? follows = await _districtUnder(c, lat, lng);
+    if (!mounted) return false;
+    if (follows != null) return _takePin(lat, lng, follows: follows, city: c);
     final PinVerdict verdict = PlaceGeo.verdict(
       city: c,
       district: d,
@@ -301,11 +330,23 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     return keep && _takePin(lat, lng);
   }
 
-  bool _takePin(double lat, double lng) {
+  /// The district of [city] whose outline holds the point; null on a form with no district field (the project form), for
+  /// no city, and where no outline holds it. Reads the open data the first time (a local asset: no network).
+  Future<String?> _districtUnder(String city, double lat, double lng) async {
+    if (!widget.showPlaceField || city.trim().isEmpty) return null;
+    return (await DistrictGeo.ensureLoaded()).districtAt(city, lat, lng);
+  }
+
+  bool _takePin(double lat, double lng, {String? follows, String city = ''}) {
     if (!mounted) return false;
     setState(() {
       widget.value.lat = lat;
       widget.value.lng = lng;
+      // Only the picker's own city: a result that fills an empty city sets its district itself, once the city is set.
+      if (follows != null && city.trim() == widget.value.city.trim() && widget.value.district != follows) {
+        widget.value.district = follows;
+        _followedTo = follows;
+      }
     });
     _emit();
     return true;
@@ -386,6 +427,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     setState(() {
       v.lat = null;
       v.lng = null;
+      _followedTo = null;
     });
     _emit();
   }
@@ -410,10 +452,13 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             setState(() {
               widget.value.city = picked.city;
               widget.value.district = picked.district;
+              // The author's own word now, not the pin's.
+              _followedTo = null;
             });
             _emit();
           },
         ),
+        if (widget.showPlaceField && _followedTo != null && _followedTo == widget.value.district) _followLine(_followedTo!),
         if (MapsConfig.placesConfigured) ...<Widget>[
           if (widget.showPlaceField) SizedBox(height: 16.h),
           _label('البحث عن الموقع', 'اكتب العنوان واختر من الاقتراحات لتحديد '
@@ -444,6 +489,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             subject: widget.subject,
             onPinned: _acceptPin,
           ),
+          if (widget.showPlaceField && (DistrictGeo.loaded?.cityHasOutlines(widget.value.city) ?? false)) _followHint(),
           if (widget.value.hasPin) ...<Widget>[
             SizedBox(height: 8.h),
             _pinRow(),
@@ -545,6 +591,45 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     );
   }
 
+  /// What a pin did to the district, said right under the district field it changed.
+  Widget _followLine(String district) {
+    return Padding(
+      padding: EdgeInsets.only(top: 8.h),
+      child: Container(
+        key: const ValueKey<String>('districtFollowsPin'),
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: AppTheme.tint.withValues(alpha: .5),
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.place, size: 16.r, color: AppTheme.accent),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: Text(
+                'الحي الآن «$district» لأن الدبوس داخل حدوده',
+                style: TextStyle(fontSize: 12.r, color: AppTheme.textPrimary),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// Said under the map where the open data draws district outlines for the picked city: the district follows the pin.
+  Widget _followHint() {
+    return Padding(
+      padding: EdgeInsets.only(top: 6.h),
+      child: Text(
+        'الحي يتبع موضع الدبوس: ضعه داخل حي آخر من المدينة فيتغيّر الحي',
+        key: const ValueKey<String>('districtFollowsHint'),
+        style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+      ),
+    );
+  }
+
   Widget _pinRow() {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
@@ -569,6 +654,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
                     setState(() {
                       widget.value.lat = null;
                       widget.value.lng = null;
+                      _followedTo = null;
                     });
                     _emit();
                   },

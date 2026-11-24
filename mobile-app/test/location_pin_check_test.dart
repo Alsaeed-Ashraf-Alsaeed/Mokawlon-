@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/places.dart';
 import 'package:real_state/data/properties/maps_config.dart';
+import 'package:real_state/data/properties/district_geo.dart';
 import 'package:real_state/data/properties/place_geo.dart';
 import 'package:real_state/ui/widgets/properties/location_picker.dart';
 import 'package:real_state/ui/widgets/properties/pin_map.dart';
@@ -96,9 +97,13 @@ Future<bool> Function(double, double) _tap(WidgetTester tester) {
 }
 
 void main() {
+  // The open-data asset knows most districts these tests name: it is EMPTY here, so they hold the geocoder path, which
+  // stays for the districts the asset lacks (the asset's own path is held in district_geo_test.dart).
+  setUp(() => DistrictGeo.debugSet(DistrictGeoData.empty()));
   tearDown(() {
     PlaceGeo.forget();
     PlaceGeo.client = http.Client.new;
+    DistrictGeo.forget();
   });
 
   group('a tap on the map', () {
