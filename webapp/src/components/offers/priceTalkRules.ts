@@ -124,7 +124,8 @@ export const stageAmountOf = quoteAmountOf;
 export const stagesSum = (amounts: readonly string[]): number => amounts.reduce((n, a) => n + stageAmountOf(a), 0);
 
 /** The milestones as typed: each keeps its key, title, days, words and end date (0501: a round moves no date); only its
- *  amount moves. The door keeps each end date by its key and refuses a dated offer's milestones sent undated. */
+ *  amount moves. Since 0512 the door reduces them to `{stageKey, amount}` and writes only each amount, by key: nothing else of
+ *  them is read, so what is sent besides the key and the amount changes nothing there (the app sends the same). */
 export const typedStages = (stages: readonly ProposedStage[], amounts: readonly string[]): ProposedStage[] =>
   stages.map((s, i) => ({
     id: s.id, title: s.title, amount: stageAmountOf(amounts[i] ?? ""), durationDays: s.durationDays, note: s.note,

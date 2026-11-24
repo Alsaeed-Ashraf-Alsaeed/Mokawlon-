@@ -31,9 +31,11 @@ export function roundBody(r: {
   };
 }
 
-/** Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey` — the app's stagesToApi. Its end
- *  date only when it has one (0501): a re-split sends each milestone back with its own `endsOn`, and the door refuses a
- *  dated offer's milestones sent undated (`stages_undated`, the app's a86f48bd7). */
+/** Milestones as D13 takes them (`PROPOSED_STAGES_IN`): each by its `stageKey` — the app's stagesToApi. Its end date only
+ *  when it has one (0501): D13 reads each milestone whole, so a re-file sends each back with its own `endsOn`, and the door
+ *  refuses a dated offer's milestones sent undated (`stages_undated`, the app's a86f48bd7). D15 takes the same list as its OLD
+ *  round body and, since 0512, reduces it to `{stageKey, amount}` pairs: a round's `endsOn`, title and days go on the wire as the
+ *  app sends them and are never read there. */
 export function stagesToApi(stages: readonly ProposedStage[]): Array<Record<string, unknown>> {
   return stages.map((s) => ({
     stageKey: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note,
