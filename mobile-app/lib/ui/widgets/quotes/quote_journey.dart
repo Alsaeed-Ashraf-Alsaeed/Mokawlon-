@@ -10,6 +10,7 @@ import '../../../styles/app_theme.dart';
 import '../applications_section.dart' show myQuoteStatus;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'offer_path.dart';
+import 'price_talk_sheets.dart' show kResplitButton, kResplitLine;
 import 'quote_terms.dart';
 
 const Color _amber = Color(0xFFB26A00);
@@ -39,6 +40,7 @@ class QuoteJourney extends StatelessWidget {
     this.outcome,
     this.onSetPrice,
     this.onUpdateDetails,
+    this.onResplit,
     this.lockLine,
     this.now,
   });
@@ -69,6 +71,10 @@ class QuoteJourney extends StatelessWidget {
   /// «تحديث التفاصيل»: opens the sheet for the message, the warranty and the names. Null: no button (and, over a locked offer,
   /// [lockLine] says why in its place).
   final VoidCallback? onUpdateDetails;
+
+  /// The one re-split of an AGREED offer whose milestones (or parts) do not add up to the agreed price: opens its sheet. Null: the
+  /// offer needs none, has had it, or is locked, and nothing is drawn.
+  final VoidCallback? onResplit;
 
   /// Why the contractor's doors on the offer are shut (`offerActionsLock`: a project closed, taken down, a block), said in the
   /// place a button would be: the pseudo-step's, and under the length of an offer that has no dates. Null: nothing is shut.
@@ -107,6 +113,7 @@ class QuoteJourney extends StatelessWidget {
       children: <Widget>[
         _section('مسار عرضك', Icons.route_outlined, offerPathStepWidgets(steps, contractorPage: true),
             key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
+        if (onResplit != null) _resplitCard(),
         _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
           if (sentPriceless)
             _kv('السعر', 'بعد المعاينة', key: 'quoteSentPrice')
@@ -173,6 +180,39 @@ class QuoteJourney extends StatelessWidget {
       ],
     );
   }
+
+  /// The agreed offer's amounts do not add up to its price (a customer's acceptance is never refused for sums): one amber line and
+  /// the button to the re-split sheet, once.
+  Widget _resplitCard() => Container(
+        key: const ValueKey<String>('quoteResplit'),
+        margin: EdgeInsets.only(top: 12.h),
+        padding: EdgeInsets.all(12.r),
+        decoration: BoxDecoration(
+          color: _amber.withValues(alpha: 0.08),
+          borderRadius: BorderRadius.circular(12.r),
+          border: Border.all(color: _amber.withValues(alpha: 0.35)),
+        ),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+          Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+            Icon(Icons.warning_amber_rounded, size: 17.r, color: _amber),
+            SizedBox(width: 6.w),
+            Expanded(
+              child: Text(kResplitLine,
+                  key: const ValueKey<String>('quoteResplitLine'),
+                  style: TextStyle(fontSize: 12.5.r, height: 1.5, color: _amber, fontWeight: FontWeight.w700)),
+            ),
+          ]),
+          SizedBox(height: 4.h),
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: TextButton(
+              key: const ValueKey<String>('quoteResplitButton'),
+              onPressed: onResplit,
+              child: Text(kResplitButton, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+            ),
+          ),
+        ]),
+      );
 
   /// «المدة: 21 يومًا», and under it «حدد مواعيد التنفيذ» for the contractor.
   Widget _lengthRow(ServiceApplication q) => Padding(

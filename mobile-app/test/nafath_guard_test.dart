@@ -210,6 +210,7 @@ void main() {
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _openApplySheet() async {', 'showModalBottomSheet<void>('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _openSetPriceSheet() async {', 'showModalBottomSheet<void>('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _openDetailsSheet() async {', 'showOfferDetailsSheet('),
+      ('lib/ui/widgets/applications_section.dart', 'Future<void> _openResplitSheet() async {', 'showResplitSheet('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _writeVisit(', 'setSiteVisitFromCubit('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _approve(', 'approveApplicationFromCubit('),
       ('lib/ui/widgets/applications_section.dart', 'Future<void> _message(ServiceApplication application) async {', 'chatCubit.open('),

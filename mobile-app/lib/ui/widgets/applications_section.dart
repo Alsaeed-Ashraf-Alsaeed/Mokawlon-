@@ -1093,6 +1093,24 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await _load();
   }
 
+  /// The agreed offer's one re-split (CO46): offered where its milestones or parts do not add up to the agreed price and it has not been
+  /// re-split; null otherwise, and where the project is closed, taken down or blocked.
+  VoidCallback? _resplitDoor(ServiceApplication offer) =>
+      offerMayChange(offer, widget.askedService) && resplitNeeded(offer) ? _openResplitSheet : null;
+
+  Future<void> _openResplitSheet() async {
+    if (!await requireNafath(context) || !mounted) return;
+    final ServiceApplication? offer = _mine;
+    if (offer == null || !offerMayChange(offer, widget.askedService) || !resplitNeeded(offer)) {
+      await _load();
+      return;
+    }
+    await showResplitSheet(context,
+        usersCubit: _usersCubit, askedService: widget.askedService, application: offer, readAgain: () => _readOffer(offer));
+    if (!mounted) return;
+    await _load();
+  }
+
   /// What «حدد السعر» would send, as a string: the stuck line compares it with the last refusal of the same door.
   String _setPriceBody(QuoteSheetValues v, ServiceApplication offer) => jsonEncode(priceDraftToApi(setPriceDraftOf(v, offer)));
 
@@ -2381,9 +2399,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 // «حدد السعر», where the price or the period is still owed (a site visit first), and its lock line where the
                 // project is closed, taken down or blocked.
                 onSetPrice: _setPriceDoor(_mine!),
-                // «تحديث التفاصيل» for a pending offer in any talk state; shut with the lock line where the project is closed,
-                // taken down or blocked.
+                // «تحديث التفاصيل» for a pending offer in any talk state, and the agreed offer's one re-split where its amounts do not
+                // add up; both shut with the lock line where the project is closed, taken down or blocked.
                 onUpdateDetails: _detailsDoor(_mine!),
+                onResplit: _resplitDoor(_mine!),
                 lockLine: offerActionsLock(_mine!, widget.askedService),
               ),
             ),

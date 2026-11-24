@@ -27,7 +27,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/offer_edits.dart' show StageAmount;
 import '../../../data/api/quote_failure.dart';
+import '../../../data/models/offer_change_model.dart';
 import '../../../data/arabic_amount_words.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
@@ -65,6 +67,17 @@ const String kPriceConfirmTitle = 'تأكيد السعر الجديد';
 const String kPriceConfirmSend = 'إرسال';
 const String kPriceConfirmNoTakeBack = 'لا يمكن سحب السعر بعد إرساله.';
 
+// The one re-split of an agreed offer (offrw B2, plan §8.2, DECISIONS A.10): a customer's acceptance is never refused for sums (it
+// cannot fix them), so an agreed offer may carry milestones or parts that do not add up to the agreed price. Its contractor lays
+// the amounts out at that price, once.
+const String kResplitLine = 'مبالغ العرض لا تساوي السعر المتفق عليه';
+const String kResplitButton = 'وزّع المبالغ على السعر المتفق عليه';
+const String kResplitSheetLine = 'وزّع مبالغ العرض لتساوي السعر المتفق عليه. تُعاد مرة واحدة ويُبلَّغ العميل.';
+const String kStagesMustMatchAgreedLine = 'عدّل مبالغ المراحل لتساوي السعر المتفق عليه';
+const String kResplitSend = 'حفظ التوزيع';
+const String kResplitDone = 'تم توزيع المبالغ';
+const String kResplitFailed = 'تعذر توزيع المبالغ، حاول مرة أخرى';
+
 /// The acceptance's button, naming the price it accepts: «قبول السعر 38,000 ريال».
 String acceptPriceLabel(num price) => 'قبول السعر ${formatRiyals(price)}';
 
@@ -95,6 +108,15 @@ bool acceptNeedsResplit(ServiceApplication a) {
   return a.priceMode == QuotePriceMode.parts && editableParts(a).isNotEmpty && _partsSum(a) != price;
 }
 
+/// Whether the contractor's page offers the re-split: the offer is pending, its price is AGREED (the latest round is an acceptance),
+/// its milestones (or, in «سعر بالبنود», its parts) do not add up to that price, and it has not been re-split before (the door
+/// answers `already_resplit` to a second). The server's rules, asked first.
+bool resplitNeeded(ServiceApplication a) =>
+    a.status == ServiceApplicationStatus.pending &&
+    a.isAgreed &&
+    !a.changes.any((OfferChange c) => c.kind == OfferChangeKind.resplit) &&
+    acceptNeedsResplit(a);
+
 /// What a sheet hands back when the price typed already crosses the other side's: the acceptance, instead.
 enum _Handover { accept }
 
@@ -122,6 +144,7 @@ Future<bool> showNewPriceSheet(
       application: application,
       asContractor: asContractor,
       accepting: false,
+      resplitting: false,
       readAgain: readAgain,
     ),
   );
@@ -156,6 +179,7 @@ Future<bool> showAcceptPriceSheet(
                   application: application,
                   asContractor: true,
                   accepting: true,
+                  resplitting: false,
                   readAgain: readAgain,
                 )
               : _AcceptSheet(
@@ -166,6 +190,29 @@ Future<bool> showAcceptPriceSheet(
                   readAgain: readAgain),
         ) ??
         false;
+
+/// The agreed offer's one re-split (CO46): its milestones, and in «سعر بالبنود» its parts, laid out at the agreed price. True once
+/// sent.
+Future<bool> showResplitSheet(
+  BuildContext context, {
+  required UsersCubit usersCubit,
+  required AskedService askedService,
+  required ServiceApplication application,
+  ReadOffer? readAgain,
+}) async =>
+    await showOfferSheet<bool>(
+      context,
+      (BuildContext _) => _AmountsSheet(
+        usersCubit: usersCubit,
+        askedService: askedService,
+        application: application,
+        asContractor: true,
+        accepting: false,
+        resplitting: true,
+        readAgain: readAgain,
+      ),
+    ) ??
+    false;
 
 /// «رفض السعر»: the other side's latest price, refused with an optional reason.
 Future<bool> showDeclinePriceSheet(
@@ -432,8 +479,9 @@ List<ProposedStage> _typedStages(List<ProposedStage> base, List<num> amounts) =>
         ),
     ];
 
-/// The sheet of an amounts-carrying round: «سعر جديد» (either side; the contractor's carries the lists) or the contractor's
-/// acceptance of a price their lists do not add up to ([accepting]).
+/// The sheet of an amounts-carrying round: «سعر جديد» (either side; the contractor's carries the lists), the contractor's
+/// acceptance of a price their lists do not add up to ([accepting]), or the one re-split of an agreed offer ([resplitting]: no
+/// price, no message, no round; only the lists that do not add up, laid out at the agreed price).
 class _AmountsSheet extends StatefulWidget {
   const _AmountsSheet({
     required this.usersCubit,
@@ -441,6 +489,7 @@ class _AmountsSheet extends StatefulWidget {
     required this.application,
     required this.asContractor,
     required this.accepting,
+    required this.resplitting,
     this.readAgain,
   });
 
@@ -449,6 +498,7 @@ class _AmountsSheet extends StatefulWidget {
   final ServiceApplication application;
   final bool asContractor;
   final bool accepting;
+  final bool resplitting;
   final ReadOffer? readAgain;
 
   @override
@@ -462,11 +512,16 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   // initState, not lazily: a `late final` is first read at the send, which is exactly the count that must NOT be used.
   late final int _opened;
   // The contractor's own sheet on an offer whose milestones carry amounts: they are re-split with the price (0489).
-  late final _AmountList? _stages = widget.asContractor && widget.application.stagesPriced
+  // A re-split lists only what does not add up: the door asks both sums to be the agreed price AFTER it, and rewrites nothing else.
+  late final _AmountList? _stages = widget.asContractor &&
+          widget.application.stagesPriced &&
+          (!widget.resplitting || widget.application.stagedTotal != _standing)
       ? _stageList(widget.application.proposedStages, today: riyadhToday())
       : null;
   // And its parts, where it has real ones: the legacy cost lines are drawn read only and nothing is sent for them.
-  late final _AmountList? _parts = widget.asContractor && editableParts(widget.application).isNotEmpty
+  late final _AmountList? _parts = widget.asContractor &&
+          editableParts(widget.application).isNotEmpty &&
+          (!widget.resplitting || (_partsMode && _partsSum(widget.application) != _standing))
       ? _AmountList(
           name: 'parts',
           titles: <String>[for (final QuotePriceLine l in editableParts(widget.application)) l.label],
@@ -495,7 +550,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   num get _standing => widget.application.standingPrice;
 
   /// The price this round is at: the one typed, or, accepting, the one on the table.
-  num get _atPrice => widget.accepting ? _standing : quoteAmountOf(_price.text);
+  num get _atPrice => widget.accepting || widget.resplitting ? _standing : quoteAmountOf(_price.text);
 
   bool get _partsMode => widget.application.priceMode == QuotePriceMode.parts;
 
@@ -515,13 +570,14 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, widget.application.quoteKey,
       body: _bodyFingerprint(), state: offerStateFingerprint(widget.application));
 
-  String get _door => widget.accepting ? 'accept' : 'counter';
+  String get _door => widget.resplitting ? 'resplit' : (widget.accepting ? 'accept' : 'counter');
 
   /// What this sheet would send, as a string: the price, the message and the amounts of each list.
   String _bodyFingerprint() =>
       '$_atPrice|${_note.text.trim()}|${_stages?.amounts.join(',')}|${_parts?.amounts.join(',')}';
 
-  bool get _canSend => !_sending && !metered && !_stuck && _stagesOk && _partsOk;
+  bool get _canSend =>
+      !_sending && !metered && !_stuck && _stagesOk && _partsOk && (!widget.resplitting || _stages != null || _parts != null);
 
   Future<bool> _confirm(num price) async {
     final bool far = priceJumpsFar(price, _standing);
@@ -580,7 +636,39 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     return yes == true;
   }
 
+  /// The re-split: the amounts of the lists that were drawn, by key and by place, at the agreed price (no round, no new price).
+  Future<void> _sendResplit() async {
+    if (!_canSend) return;
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final String body = _bodyFingerprint();
+    final String state = offerStateFingerprint(widget.application);
+    final List<ProposedStage> base = widget.application.proposedStages;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async =>
+          await widget.usersCubit.resplitOffer(
+            askedService: widget.askedService,
+            application: widget.application,
+            stageAmounts: _stages == null
+                ? null
+                : <StageAmount>[for (int i = 0; i < base.length; i++) (stageKey: base[i].id, amount: _stages.amountAt(i))],
+            lineAmounts: _parts?.amounts,
+          ) !=
+          null,
+      failure: () => widget.usersCubit.lastQuoteFailureDetail,
+      readFresh: widget.readAgain ?? () async => null,
+      sentEvidence: (ServiceApplication fresh) => fresh.changes.any((OfferChange c) => c.kind == OfferChangeKind.resplit),
+      otherwise: kResplitFailed,
+    );
+    if (!mounted) return;
+    if (r.outcome == OfferDoorOutcome.sent && !r.recovered) sayOfferLine(context, kResplitDone);
+    _settle(r, body: body, state: state);
+  }
+
   Future<void> _send() async {
+    if (widget.resplitting) return _sendResplit();
     final num price = _atPrice;
     if (!widget.accepting) {
       if (price <= 0 || price > kMaxQuotePrice) {
@@ -657,7 +745,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   /// customer's at or over the contractor's. With a price waiting to be answered it offers the acceptance; with none (a
   /// customer's first price over the offer's) it says so, and the hire is the card's.
   Widget? _crossing(num typed) {
-    if (widget.accepting || typed <= 0 || _standing <= 0) return null;
+    if (widget.accepting || widget.resplitting || typed <= 0 || _standing <= 0) return null;
     final ServiceApplication a = widget.application;
     final RoundBy me = widget.asContractor ? RoundBy.contractor : RoundBy.customer;
     final bool waits = a.canAnswer && a.awaitingRoundFrom == me;
@@ -715,16 +803,19 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     final _AmountList? stages = _stages;
     final _AmountList? parts = _parts;
     final bool accepting = widget.accepting;
+    final bool resplitting = widget.resplitting;
     return offerSheetFrame(
       context,
-      title: accepting ? acceptPriceLabel(standing) : kNewPriceTitle,
-      line: accepting
-          ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
-          : (standing > 0 ? 'السعر الحالي ${formatRiyals(standing)}' : null),
+      title: resplitting ? 'السعر المتفق عليه ${formatRiyals(standing)}' : (accepting ? acceptPriceLabel(standing) : kNewPriceTitle),
+      line: resplitting
+          ? kResplitSheetLine
+          : accepting
+              ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
+              : (standing > 0 ? 'السعر الحالي ${formatRiyals(standing)}' : null),
       error: _error,
       stuck: _stuck,
       children: <Widget>[
-        if (!accepting) ...<Widget>[
+        if (!accepting && !resplitting) ...<Widget>[
           TextField(
             key: const ValueKey<String>('priceSheetPrice'),
             controller: _price,
@@ -738,14 +829,15 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           if (crossing != null) ...<Widget>[SizedBox(height: 6.h), crossing],
           SizedBox(height: 10.h),
         ],
-        _MessageField(
-          controller: _note,
-          hint: accepting ? kAcceptMessageField : kNewPriceMessageField,
-          onChanged: () => setState(() {}),
-        ),
+        if (!resplitting)
+          _MessageField(
+            controller: _note,
+            hint: accepting ? kAcceptMessageField : kNewPriceMessageField,
+            onChanged: () => setState(() {}),
+          ),
         if (stages != null) ...<Widget>[
           SizedBox(height: 10.h),
-          Text(accepting ? kStagesMustMatchAcceptedLine : kStagesMustMatchLine,
+          Text(resplitting ? kStagesMustMatchAgreedLine : (accepting ? kStagesMustMatchAcceptedLine : kStagesMustMatchLine),
               key: const ValueKey<String>('priceSheetStagesHeading'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
           SizedBox(height: 8.h),
           ...stages.rows(
@@ -784,7 +876,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           onPressed: _canSend ? _send : null,
           child: _sending
               ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
-              : Text(accepting ? kStagesSheetSave : kNewPriceSend, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+              : Text(resplitting ? kResplitSend : (accepting ? kStagesSheetSave : kNewPriceSend),
+                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
         ),
       ),
     );
