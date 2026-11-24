@@ -1459,15 +1459,21 @@ void main() {
       }
     });
 
-    test('a map with a pin is put on its pin when its first style loads, not left to `viewport` (the plugin drops it on an early rebuild)', () {
+    test('a map is put where it opens when its first style loads, before the labels and the pin, not left to `viewport` (the plugin drops it on an early rebuild)', () {
       // mapbox_maps_flutter 2.30: a MapWidget rebuilt before its platform view exists loses the opening viewport, and the
-      // map comes up on the whole world. A widget test has no platform view, so this holds the line that saves it.
+      // map comes up on the whole world. A widget test has no platform view, so this holds the lines that save it.
       final String map = code('lib/ui/widgets/properties/pin_map.dart');
       final int from = map.indexOf('Future<void> _onStyleLoaded(StyleLoadedEventData _) async {');
       expect(from, isNonNegative);
       final String loaded = map.substring(from, map.indexOf('Future<void> _syncPin({required bool recentre})'));
-      expect(loaded, contains('if (!_opened && _hasPin) {\n      await map.setCamera(CameraOptions(center: _center, zoom: widget.pinZoom));'));
-      expect(loaded, contains('_opened = true;'));
+      const String opens = 'if (!_opened) {\n      _opened = true;\n      await map.setCamera(CameraOptions(\n'
+          '        center: _center,\n        zoom: _openingZoom,\n        pitch: 0,\n      ));';
+      expect(loaded, contains(opens));
+      // First: the world is never drawn while the labels are localised and the pin is drawn.
+      expect(loaded.indexOf(opens), lessThan(loaded.indexOf('await localizeMapLabels(map);')));
+      // Pin, else place, else Kingdom: the same zoom the viewport asks for.
+      expect(map, contains('double get _openingZoom => _hasPin ? widget.pinZoom : (_placeCentre?.zoom ?? 4.6);'));
+      expect(map, contains('    zoom: _openingZoom,\n    pitch: 0,\n  );'));
       // Once per map: a style loaded again does not snap back a camera the author has moved.
       expect('_opened = false'.allMatches(map).length, 1, reason: 'only its declaration: nothing resets it');
     });

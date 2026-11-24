@@ -154,9 +154,12 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   /// for nothing.
   late final CameraViewportState _opening = CameraViewportState(
     center: _center,
-    zoom: _hasPin ? widget.pinZoom : (_placeCentre?.zoom ?? 4.6),
+    zoom: _openingZoom,
     pitch: 0,
   );
+
+  /// The zoom a map opens at: the pin's, else the place's frame, else the Kingdom's. [_opening] and [_onStyleLoaded] both.
+  double get _openingZoom => _hasPin ? widget.pinZoom : (_placeCentre?.zoom ?? 4.6);
 
   /// How much room the map has been given. Inline only — «ملء الشاشة» is a
   /// route, not a third size, for the reason on [PinMapSize].
@@ -397,22 +400,27 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   Future<void> _onStyleLoaded(StyleLoadedEventData _) async {
     final MapboxMap? map = _map;
     if (map == null) return;
+    // The map OPENS where [_opening] says (the pin, else the place, else the Kingdom), said here and not left to
+    // `viewport` alone. mapbox_maps_flutter 2.30 drops the opening viewport when the MapWidget is rebuilt before its
+    // platform view exists: `didUpdateWidget` clears the pending update although `_updateViewportState` returned early
+    // with no map, so the view comes up on the style's default camera (the whole world). Rebuilds that early are normal
+    // here: the credit chip's setState after the district data is read (at once, on a second map in the same run), the
+    // picker's warning (pathwalk, 24 Nov 2026, Android: a draft, an edit, or the form's step came back opened on Europe
+    // and Africa with the pin at the edge). First, before the labels and the pin, so the world is never seen; once per
+    // map, so a style loaded again keeps the camera the author has moved. Without a pin `_followPlace` below refines it
+    // to the district's own frame when that is known only later.
+    if (!_opened) {
+      _opened = true;
+      await map.setCamera(CameraOptions(
+        center: _center,
+        zoom: _openingZoom,
+        pitch: 0,
+      ));
+    }
     // Place names in Arabic (pathwalk F06).
     await localizeMapLabels(map);
     _pins ??= await map.annotations.createPointAnnotationManager();
     await _syncPin(recentre: false);
-    // The map OPENS on its pin, said here and not left to `viewport` alone. mapbox_maps_flutter 2.30 drops the opening
-    // viewport when the MapWidget is rebuilt before its platform view exists: `didUpdateWidget` clears the pending update
-    // although `_updateViewportState` returned early with no map, so the view comes up on the style's default camera (the
-    // whole world). Rebuilds that early are normal here: the credit chip's setState after the district data is read (at
-    // once, on a second map in the same run), the picker's warning. Without a pin `_followPlace` below sets the camera
-    // itself; with one, nothing did (pathwalk, 24 Nov 2026, Android: a draft, an edit, or the form's step come back
-    // opened on Europe and Africa with the pin at the edge). Once per map: a style loaded again keeps the camera the
-    // author has moved.
-    if (!_opened && _hasPin) {
-      await map.setCamera(CameraOptions(center: _center, zoom: widget.pinZoom));
-    }
-    _opened = true;
     // A style loaded again took the outline's source and layers with it.
     _styleReady = true;
     unawaited(_syncOutline());
