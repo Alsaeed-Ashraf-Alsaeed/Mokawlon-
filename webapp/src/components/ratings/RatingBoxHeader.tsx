@@ -6,9 +6,10 @@
  * box named nobody and no project, where the customer's names both»): the title «قيّم <the person rated>», the line saying what the rating
  * is for, and — when the project's title is known — the chip naming which job is being asked about, for a person who worked on the same
  * account twice. One widget there so the two boxes cannot drift; one here for the contractor's box («قيّم <العميل>»: the chat's, the
- * project card's and the payment plan's, where the page that mounts the plan hands it the customer's name and the project's label; the contractor's
- * /me/offers/[id]/plan hands it neither yet, and its box says «قيّم العميل» with no chip) and its chip, which the customer's box in the chat's shell
- * draws too. Nothing below it: the stars and the rest are the boxes' own. The app's grabber is the sheet's, and the site's dialog has its own handle.
+ * project card's and the payment plan's, where the page that mounts the plan hands it the customer's name and the project's label: the contractor's
+ * /me/offers/[id]/plan reads them from D2 once its box can open, with the function the project card's page uses (`ratingNamesOf`), and the box says
+ * «قيّم العميل» with no chip only where D2 answers nothing) and its chip, which the customer's box in the chat's shell draws too. Nothing below it:
+ * the stars and the rest are the boxes' own. The app's grabber is the sheet's, and the site's dialog has its own handle.
  */
 
 /** The app's `Icons.work_outline` before the project's line, at its 13 px. */

@@ -143,13 +143,19 @@ describe("the box names the customer and the project from what the page holds (f
     expect(html).not.toContain('data-rating-box="project"');
   });
 
-  it("the board hands the card what its page gave it, and the customer's plan page gives the label of the project it already read; the contractor's page, which reads no project, gives none", () => {
+  it("the board hands the card what its page gave it; the customer's plan page gives the label of the project it already read; the contractor's page, which holds no project, reads D2 once the box can open and gives both, as the offers page names them", () => {
     expect(repo("webapp/src/components/me/PlanBoard.tsx")).toContain("requestId={project.id}\n        customerName={customerName}\n        projectLabel={projectLabel}\n        busy={busy}");
     const customerPage = repo("webapp/src/app/me/requests/[date]/plan/page.tsx");
     expect(customerPage).toContain("projectLabel: projectLabelOf(v.mine.details),");
     expect(customerPage).toContain("dueWhile={dueWhile}\n        projectLabel={projectLabel}");
+    // The contractor's page has no project of its own (its reads are the account, its quote and the schedule): it reads D2's, in the same
+    // transaction and only where the card can open a box (the card's own test), and names both with the function the offers page uses
+    // (contractorPlanNames.test.ts runs it). Where D2 answers nothing, the names are empty and the box says «قيّم العميل» with no chip.
     const contractorPage = repo("webapp/src/app/me/offers/[id]/plan/page.tsx");
-    expect(contractorPage).not.toMatch(/projectLabel|customerName/);
+    expect(contractorPage).toContain('import { ratingNamesOf } from "@/components/me/myQuote/myQuotePage";');
+    expect(contractorPage).toContain("    const project = plan && owesRating(\"contractor\", plan) ? await requestById(tx, id) : null;\n");
+    expect(contractorPage).toContain("names: project ? ratingNamesOf(project) : NO_NAMES");
+    expect(contractorPage).toContain("        uploads\n        customerName={found.names.customerName}\n        projectLabel={found.names.projectSummary}\n      />");
     // The app's own door for the plan passes both from the project it holds; the site's plan pages are opened by address alone.
     expect(repo("mobile-app/lib/ui/widgets/project_plan/plan_entry_card.dart")).toContain("customerName: askedService.posterFirstName,");
   });

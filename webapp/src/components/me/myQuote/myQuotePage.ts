@@ -243,6 +243,17 @@ export interface MyQuotePageView {
   cards: CardKey[];
 }
 
+/**
+ * What the contractor's rating box names, from the project as D2 reads it: the customer by the poster's first name (the app's
+ * `askedService.posterFirstName`, '' where the project names no one: the box then says «قيّم العميل») and the project by its details on
+ * one line, cut at 80 (`projectLabelOf`; the box then draws it as its chip, none when blank). ONE function for the two pages that open
+ * the box from a project they read (this one, and the hired contractor's plan page), so both name the customer and the project in the same
+ * words from the same source (the owner, 24 Nov 2026: every project rating box the same).
+ */
+export function ratingNamesOf(p: Pick<ProjectRead, "details" | "posterFirstName">): { customerName: string; projectSummary: string } {
+  return { projectSummary: projectLabelOf(p.details), customerName: (p.posterFirstName ?? "").trim() };
+}
+
 export function myQuotePageOf(p: ProjectRead, quote: MyQuote | null, reader: Reader): MyQuotePageView {
   const mine = reader.contractor && !reader.own;
   // The quote's own section is the page's contractor's alone (the app's `_isContractor`); a quote of the reader's is
@@ -270,8 +281,7 @@ export function myQuotePageOf(p: ProjectRead, quote: MyQuote | null, reader: Rea
     status: p.status,
     isOpen: p.status === "open",
     applicationsCount: p.applicationsCount,
-    projectSummary: projectLabelOf(p.details),
-    customerName: (p.posterFirstName ?? "").trim(),
+    ...ratingNamesOf(p),
     sheet: { budgetMin: p.budgetMin ?? 0, budgetMax: p.budgetMax ?? 0, startWindow: startOf(p.specs), draftAccount: reader.accountId ?? "" },
     quote: q,
     pieces,

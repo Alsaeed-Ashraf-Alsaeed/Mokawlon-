@@ -6,8 +6,9 @@
 // review_widgets.dart): the customer's box already said «قيّم <the contractor>», what the rating is for, and a chip with the project; the
 // contractor's said «قيّم العميل» and nothing more. Now both are drawn from one head: the title «قيّم <name>» («قيّم العميل» where the
 // name is not known), the line «تقييمك يساعد المقاولين الآخرين على معرفة العميل», and the project's chip. The names come from the door that
-// already holds the project (the chat's room, the project's page, the payment plan's page): nothing is read for them. Held here: the
-// Dart's words and lines, the head, and each door of the site.
+// already holds the project (the chat's room, the project's page, the customer's payment plan page): nothing is read for them. The hired
+// contractor's plan page holds no project, so it reads D2 once for them, only where the box can open (contractorPlanNames.test.ts). Held
+// here: the Dart's words and lines, the head, and each door of the site.
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
@@ -188,6 +189,9 @@ describe("the project's card, opened", () => {
     const quote = site("components/me/myQuote/MyQuoteView.tsx");
     expect(quote).toContain("customerName={view.customerName}\n              projectSummary={view.projectSummary}");
     expect(site("components/me/myQuote/readMyQuotePage.ts")).toContain("posterFirstName: d.posterFirstName,");
-    expect(site("components/me/myQuote/myQuotePage.ts")).toContain('customerName: (p.posterFirstName ?? "").trim(),');
+    // The two names are ONE function, which the hired contractor's plan page uses too (contractorPlanNames.test.ts), so both pages say the same words.
+    const names = site("components/me/myQuote/myQuotePage.ts");
+    expect(names).toContain('return { projectSummary: projectLabelOf(p.details), customerName: (p.posterFirstName ?? "").trim() };');
+    expect(names).toContain("    ...ratingNamesOf(p),\n    sheet:");
   });
 });

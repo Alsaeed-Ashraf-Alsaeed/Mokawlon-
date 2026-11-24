@@ -225,7 +225,7 @@ export function PlanBoard({
   uploads?: boolean;
   /** The customer's name and the project's one-line label, as the page that holds the project has them, for the rating box the completion
    *  card opens (the app's `ProjectPlanPage.customerName` and `projectLabel`): the contractor's box says «قيّم <name>» and carries the chip,
-   *  the customer's box the chip too. Empty where the page was opened with neither: «قيّم العميل», and no chip. Nothing is read for them. */
+   *  the customer's box the chip too. Empty where the page was opened with neither: «قيّم العميل», and no chip. The board reads nothing for them: the customer's plan page hands the label of the project it read, the contractor's (/me/offers/[id]/plan) both, read from D2 once the box can open. */
   customerName?: string;
   projectLabel?: string;
 }) {
