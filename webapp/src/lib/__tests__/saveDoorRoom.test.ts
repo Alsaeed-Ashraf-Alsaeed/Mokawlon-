@@ -69,6 +69,83 @@ describe("the room itself", () => {
   });
 });
 
+describe("the room and the door are the same size: the sizing classes exactly, and nothing beside them that sizes (the round 17 review's R4-L1)", () => {
+  // The three drawings, as classes. «Same size» is held as the WHOLE class list of each side, so a padding, a width, a height or a gap added to
+  // one side only (a `py-4` on the room, a `px-8` on the door: the page jumps, or «مشاركة» narrows, when the door arrives) is a red test;
+  // and the extras beside the shared sizing classes are named, colours and states only, and checked not to size.
+  const SIZING = ["border", "btn", "flex-1", "text-sm"];
+  const COMPACT_SIZING = ["grid", "place-items-center", "size-9"];
+  /** A class that sets how big a box is or how it is spaced: none may sit among the extras. */
+  const SIZES = /^(?:[a-z-]+:)?(?:-?(?:p|m)[xytblrse]?|w|h|size|min-[wh]|max-[wh]|gap|space-[xy]|leading|font|basis|grow|shrink|aspect|inset|top|bottom|start|end|left|right|text-(?:xs|sm|base|lg|xl|\dxl))(?:-|$)/;
+  const sorted = (a: string[]) => [...a].sort();
+  const tokensOf = (html: string) => classesOf(html).filter(Boolean);
+
+  async function drawings() {
+    const { SaveDoorRoom } = await import("@/components/save/SaveDoorRoom");
+    const { SaveToggleButton } = await import("@/components/SaveToggleButton");
+    const { HeartButton } = await import("@/components/contractors/ContractorHeart");
+    const html = (el: unknown) => renderToStaticMarkup(el as never);
+    const toggle = (saved: boolean, compact = false) => html(createElement(SaveToggleButton, { kind: "savedProperties", saved, compact, onPress: () => {} }));
+    const heart = (saved: boolean) => html(createElement(HeartButton, { saved, look: "page", onPress: () => {} }));
+    return {
+      room: html(createElement(SaveDoorRoom, {})),
+      roomCompact: html(createElement(SaveDoorRoom, { compact: true })),
+      toggle: toggle(false), toggleSaved: toggle(true), toggleCompact: toggle(false, true), toggleCompactSaved: toggle(true, true),
+      heart: heart(false), heartSaved: heart(true),
+    };
+  }
+
+  it("the room: the sizing classes, and `invisible` and `border-transparent` (a border the door's colour fills); nothing else", async () => {
+    const d = await drawings();
+    expect(sorted(tokensOf(d.room))).toEqual(sorted([...SIZING, "invisible", "border-transparent"]));
+    expect(sorted(tokensOf(d.roomCompact))).toEqual(sorted([...COMPACT_SIZING, "invisible"]));
+  });
+
+  it("the toggle, saved or not: the sizing classes and its colours alone", async () => {
+    const d = await drawings();
+    expect(sorted(tokensOf(d.toggle))).toEqual(sorted([...SIZING, "border-line", "bg-card", "text-ink-muted", "hover:border-accent/40", "hover:text-accent"]));
+    expect(sorted(tokensOf(d.toggleSaved))).toEqual(sorted([...SIZING, "border-red-200", "bg-red-50", "text-red-600", "hover:bg-red-100"]));
+  });
+
+  it("the page's heart, saved or not: the sizing classes, `relative` (its burst's anchor) and its colours alone", async () => {
+    const d = await drawings();
+    expect(sorted(tokensOf(d.heart))).toEqual(sorted([...SIZING, "relative", "border-line", "bg-card", "text-ink-muted", "hover:border-[#D1435B]/40", "hover:text-[#D1435B]"]));
+    expect(sorted(tokensOf(d.heartSaved))).toEqual(sorted([...SIZING, "relative", "border-[#D1435B]/30", "bg-[#D1435B]/10", "text-[#D1435B]", "hover:bg-[#D1435B]/15"]));
+  });
+
+  it("the compact toggle (a card corner): `size-9` and its shape and colours; the room's compact box is the same `size-9`", async () => {
+    const d = await drawings();
+    const shape = ["rounded-full", "border", "backdrop-blur", "transition-colors", "duration-fast"];
+    expect(sorted(tokensOf(d.toggleCompact))).toEqual(sorted([...COMPACT_SIZING, ...shape, "border-line", "bg-card/90", "text-ink-faint", "hover:text-accent"]));
+    expect(sorted(tokensOf(d.toggleCompactSaved))).toEqual(sorted([...COMPACT_SIZING, ...shape, "border-red-200", "bg-red-50", "text-red-600"]));
+  });
+
+  it("no extra beside the sizing classes sizes anything, on any of the drawings", async () => {
+    const d = await drawings();
+    for (const [name, html] of Object.entries(d)) {
+      const sizing = name.toLowerCase().includes("compact") ? COMPACT_SIZING : SIZING;
+      const extras = tokensOf(html).filter((t) => !sizing.includes(t));
+      expect(extras.filter((t) => SIZES.test(t)), name).toEqual([]);
+    }
+    // CONTROL: the check sees what the review's two survivors added.
+    for (const added of ["py-4", "px-8", "w-full", "h-12", "gap-4", "p-1", "min-h-11", "hover:px-8"]) expect(SIZES.test(added), added).toBe(true);
+    for (const colour of ["border-line", "bg-card", "text-ink-muted", "text-red-600", "hover:text-accent", "bg-[#D1435B]/10", "invisible", "relative", "border-transparent"]) expect(SIZES.test(colour), colour).toBe(false);
+  });
+
+  it("what is inside: one 16 px box and the word, on the room and on each door (a heart's burst is out of the flow)", async () => {
+    const d = await drawings();
+    expect(d.room).toMatch(/^<span[^>]*><span class="size-4"><\/span>حفظ<\/span>$/);
+    for (const [name, html] of Object.entries({ toggle: d.toggle, toggleSaved: d.toggleSaved, heart: d.heart, heartSaved: d.heartSaved })) {
+      expect(html, name).toMatch(/^<button[^>]*>(?:<span aria-hidden="true" data-burst=""[^>]*><\/span>)?<svg aria-hidden="true" width="16" height="16"[^>]*>[\s\S]*<\/svg>(?:حفظ|محفوظ)<\/button>$/);
+    }
+    // The compact room holds the one box and no word; so does the compact toggle (the icon alone).
+    expect(d.roomCompact).toMatch(/^<span[^>]*><span class="size-4"><\/span><\/span>$/);
+    expect(d.toggleCompact).toMatch(/^<button[^>]*><svg aria-hidden="true" width="16" height="16"[^>]*>[\s\S]*<\/svg><\/button>$/);
+    // The burst takes no room: it is laid over the button.
+    expect(d.heartSaved).toContain('data-burst="" class="pointer-events-none absolute inset-0 ');
+  });
+});
+
 describe("the server's HTML of the gate", () => {
   async function server(kind: string, itemId = ID) {
     vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
