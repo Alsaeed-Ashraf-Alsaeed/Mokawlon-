@@ -8,6 +8,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/idea_model.dart';
 import '../../../logic/ideas/ideabooks_store.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
+import '../require_sign_in.dart' show ideabookOwner;
 import '../../../logic/users_cubit/users_states.dart';
 import '../../pages/idea_photo_page.dart';
 import '../ideas/idea_tile.dart';
@@ -111,7 +112,7 @@ class IdeasCarousel extends StatelessWidget {
                       if (Ideabooks.instance.isSaved(photo.id)) {
                         await Ideabooks.instance.removeEverywhere(
                           photo.id,
-                          ownerPhone: cubit.phone,
+                          ownerPhone: ideabookOwner(cubit.phone),
                         );
                         return;
                       }
@@ -119,7 +120,7 @@ class IdeasCarousel extends StatelessWidget {
                       await showSaveToIdeabookSheet(
                         context,
                         photo: photo,
-                        ownerPhone: cubit.phone,
+                        ownerPhone: ideabookOwner(cubit.phone),
                       );
                     },
                   ),

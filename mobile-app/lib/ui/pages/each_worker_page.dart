@@ -54,6 +54,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../data/models/content_report_model.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
+import '../widgets/require_sign_in.dart' show ideabookOwner;
 import '../widgets/moderation/moderation_menu.dart';
 import 'idea_photo_page.dart';
 import '../widgets/nafath/nafath_guard.dart';
@@ -861,14 +862,14 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
   Future<void> _toggleSaveIdea(IdeaPhoto photo) async {
     if (Ideabooks.instance.isSaved(photo.id)) {
       await Ideabooks.instance
-          .removeEverywhere(photo.id, ownerPhone: usersCubit.phone);
+          .removeEverywhere(photo.id, ownerPhone: ideabookOwner(usersCubit.phone));
       return;
     }
     if (!mounted) return;
     await showSaveToIdeabookSheet(
       context,
       photo: photo,
-      ownerPhone: usersCubit.phone,
+      ownerPhone: ideabookOwner(usersCubit.phone),
     );
   }
 

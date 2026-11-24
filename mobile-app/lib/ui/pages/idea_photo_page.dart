@@ -18,6 +18,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
+import '../widgets/require_sign_in.dart' show ideabookOwner;
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/profile/profile_sheets.dart';
 import 'each_worker_page.dart';
@@ -77,15 +78,17 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
   Future<void> _save() async {
     if (Ideabooks.instance.isSaved(_photo.id)) {
       await Ideabooks.instance
-          .removeEverywhere(_photo.id, ownerPhone: _cubit.phone);
-      if (mounted) showDoneToast('أُزيلت من دفاترك', context);
+          .removeEverywhere(_photo.id, ownerPhone: ideabookOwner(_cubit.phone));
+      // Said only when it is so: a shelf that refused the owner removed nothing (the review of fixI, 24 Nov 2026: the toast
+      // said «أُزيلت من دفاترك» over a photo that was still in its book).
+      if (mounted && !Ideabooks.instance.isSaved(_photo.id)) showDoneToast('أُزيلت من دفاترك', context);
       return;
     }
     if (!mounted) return;
     await showSaveToIdeabookSheet(
       context,
       photo: _photo,
-      ownerPhone: _cubit.phone,
+      ownerPhone: ideabookOwner(_cubit.phone),
     );
   }
 

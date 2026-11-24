@@ -50,19 +50,18 @@ class _IdeabooksPageState extends State<IdeabooksPage> with ReadsAgainWhenShown<
 
   /// The server's shelf, merged in: inside the store's day-long window too, as on a sign-in.
   @override
-  Future<void> readAgain() => Ideabooks.instance.syncFromServer(_cubit.phone, force: true);
+  Future<void> readAgain() => Ideabooks.instance.syncFromServer(ideabookOwner(_cubit.phone), force: true);
 
   Future<void> _create() async {
     // A guest saves nothing: «سجل الدخول لاستخدام حسابك», and no dialog.
-    final String? owner = signedInOrToast(context);
-    if (owner == null) return;
+    if (signedInOrToast(context) == null) return;
     if (Ideabooks.instance.isFull) {
       showAlertToast('وصلت إلى الحد الأقصى $kMaxIdeabooks دفاتر', context);
       return;
     }
     final String? title = await showIdeabookTitleDialog(context);
     if (title == null || !mounted) return;
-    await Ideabooks.instance.createBook(title, ownerPhone: _cubit.phone.isNotEmpty ? _cubit.phone : owner);
+    await Ideabooks.instance.createBook(title, ownerPhone: ideabookOwner(_cubit.phone));
   }
 
   void _open(Ideabook book) {

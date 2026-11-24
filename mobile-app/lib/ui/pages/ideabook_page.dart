@@ -18,6 +18,7 @@ import '../widgets/home/home_style.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/profile/profile_sheets.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/require_sign_in.dart' show ideabookOwner;
 import 'idea_gallery_page.dart';
 import 'idea_photo_page.dart';
 import 'ideabooks_page.dart';
@@ -56,7 +57,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
   }
 
   @override
-  Future<void> readAgain() => Ideabooks.instance.syncFromServer(_cubit.phone, force: true);
+  Future<void> readAgain() => Ideabooks.instance.syncFromServer(ideabookOwner(_cubit.phone), force: true);
 
   Ideabook? get _book => Ideabooks.instance.bookById(widget.bookId);
 
@@ -65,7 +66,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
         await showIdeabookTitleDialog(context, initial: book.title);
     if (title == null || !mounted) return;
     await Ideabooks.instance
-        .renameBook(book.id, title, ownerPhone: _cubit.phone);
+        .renameBook(book.id, title, ownerPhone: ideabookOwner(_cubit.phone));
   }
 
   Future<void> _delete(Ideabook book) async {
@@ -104,7 +105,7 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
 
     if (confirmed != true || !mounted) return;
     final NavigatorState navigator = Navigator.of(context);
-    await Ideabooks.instance.deleteBook(book.id, ownerPhone: _cubit.phone);
+    await Ideabooks.instance.deleteBook(book.id, ownerPhone: ideabookOwner(_cubit.phone));
     navigator.maybePop();
   }
 
@@ -120,12 +121,12 @@ class _IdeabookPageState extends State<IdeabookPage> with ReadsAgainWhenShown<Id
 
     if (note == null || !mounted) return;
     await Ideabooks.instance
-        .setNote(item.id, book.id, note, ownerPhone: _cubit.phone);
+        .setNote(item.id, book.id, note, ownerPhone: ideabookOwner(_cubit.phone));
   }
 
   Future<void> _remove(Ideabook book, IdeaItem item) async {
     await Ideabooks.instance
-        .remove(item.id, book.id, ownerPhone: _cubit.phone);
+        .remove(item.id, book.id, ownerPhone: ideabookOwner(_cubit.phone));
   }
 
   void _openPhoto(IdeaPhoto photo) {

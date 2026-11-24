@@ -18,6 +18,7 @@ import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
 import '../widgets/ideas/idea_tile.dart';
 import '../widgets/ideas/save_to_ideabook_sheet.dart';
+import '../widgets/require_sign_in.dart' show ideabookOwner;
 import '../widgets/list_footer.dart';
 import '../widgets/reads_again_when_shown.dart';
 import 'idea_photo_page.dart';
@@ -201,14 +202,14 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> with ReadsAgainWhenSh
     // choosing; the tile is for the common case.
     if (Ideabooks.instance.isSaved(photo.id)) {
       await Ideabooks.instance
-          .removeEverywhere(photo.id, ownerPhone: _cubit.phone);
+          .removeEverywhere(photo.id, ownerPhone: ideabookOwner(_cubit.phone));
       return;
     }
     if (!mounted) return;
     await showSaveToIdeabookSheet(
       context,
       photo: photo,
-      ownerPhone: _cubit.phone,
+      ownerPhone: ideabookOwner(_cubit.phone),
     );
   }
 

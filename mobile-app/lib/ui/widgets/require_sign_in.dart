@@ -16,6 +16,8 @@ const String kSignInToUseAccount = 'سجل الدخول لاستخدام حسا�
 /// then saves nothing. The heart stays on screen for a guest, drawn as not saved; the tap is what is answered here.
 ///
 /// Asks [SignedIn.isIn], the one check: [isGuestUser] and the session's phone, as «حسابي» reads them.
+///
+/// [ideabookOwner] is the other half: whose account the save is filed under once it is allowed.
 String? signedInOrToast(BuildContext context) {
   if (!SignedIn.isIn) {
     showAlertToast(kSignInToUseAccount, context);
@@ -23,3 +25,11 @@ String? signedInOrToast(BuildContext context) {
   }
   return SignedIn.account;
 }
+
+/// The account EVERY ideabook door files under — the save sheet, «+», the tile's bookmark filled again, the book's rename, delete,
+/// note and remove, and the shelf's read again — resolved one way, here: the phone [UsersCubit] names ([cubitPhone]) when it has
+/// read «me», else the session's own ([SignedIn.account]), which is what the shelf was loaded for (`loadDeviceStores`). Doors had
+/// two ways: save and create fell back to the session, the rest passed the cubit's phone bare, so a bookmark tapped filled in the
+/// moment between a sign-in and the cubit's read said «أُزيلت من دفاترك» while the shelf, refusing an owner of nobody, removed
+/// nothing (the review of fixI, 24 Nov 2026). `''` for a guest: the shelf refuses it.
+String ideabookOwner(String cubitPhone) => cubitPhone.isNotEmpty ? cubitPhone : SignedIn.account;

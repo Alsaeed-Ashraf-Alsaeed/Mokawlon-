@@ -27,20 +27,18 @@ import '../require_sign_in.dart';
 /// THE ONE DOOR INTO A BOOK, for the gallery's tiles, the photo's page, a contractor's portfolio and the home carousel: a guest
 /// is not shown the sheet. The bookmark stays, drawn as not saved, and the tap says «سجل الدخول لاستخدام حسابك» and saves
 /// nothing — a دفتر belongs to an account (the owner, 24 Nov 2026, first-hand: «the user can't save anything unless they are
-/// signed in»). [ownerPhone] is the cubit's phone; it is the account's own whenever somebody is signed in, and a session that
-/// has not told the cubit yet files under [SignedIn.account].
+/// signed in»). [ownerPhone] is the cubit's phone; the account it files under is [ideabookOwner]'s, one way for every door.
 Future<void> showSaveToIdeabookSheet(
   BuildContext context, {
   required IdeaPhoto photo,
   required String ownerPhone,
 }) async {
-  final String? account = signedInOrToast(context);
-  if (account == null) return;
+  if (signedInOrToast(context) == null) return;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
     backgroundColor: Colors.transparent,
-    builder: (_) => _SaveSheet(photo: photo, ownerPhone: ownerPhone.isNotEmpty ? ownerPhone : account),
+    builder: (_) => _SaveSheet(photo: photo, ownerPhone: ideabookOwner(ownerPhone)),
   );
 }
 
