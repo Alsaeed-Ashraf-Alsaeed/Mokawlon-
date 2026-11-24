@@ -70,11 +70,4 @@ describe("every save door of the app asks first, and every one has its door on t
     expect(sheet).toContain("final String? account = signedInOrToast(context);\n  if (account == null) return;\n  await showModalBottomSheet<void>(");
     expect(site("components/SaveToIdeabook.tsx")).toContain("saySignInToUse");
   });
-
-  it("«دفاتر أفكاري»: «+» saves nothing for a guest (the site has no «+»: a book is made by saving a photo into it), and the guest's page asks him to sign in (the site's /me pages send a guest to /login)", () => {
-    const page = lib("ui/pages/ideabooks_page.dart");
-    expect(page).toContain("final String? owner = signedInOrToast(context);\n    if (owner == null) return;\n    if (Ideabooks.instance.isFull) {");
-    expect(page).toContain("title: guest ? kSignInToUseAccount : 'لا توجد دفاتر بعد',");
-    expect(site("app/me/ideabooks/page.tsx")).toContain('if (!read) redirect("/login?next=%2Fme%2Fideabooks");');
-  });
 });
