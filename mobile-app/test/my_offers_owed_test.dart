@@ -22,6 +22,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/my_offers_page.dart';
+import 'package:real_state/ui/widgets/quotes/offer_updates.dart' show OfferUpdate, OfferUpdateTone, kOfferOwedLine, offerOwedUpdate;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -114,6 +115,35 @@ void main() {
     WidgetController.hitTestWarningShouldBeFatal = true;
   });
   tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  group('«حدد السعر بعد المعاينة»: the rule itself (offerOwedUpdate)', () {
+    ServiceApplication offer(String status, {num price = 0}) => ServiceApplication.fromJson(<String, dynamic>{
+          'apiId': 'q-1', 'contractorPhone': _me, 'status': status, 'price': price, 'message': 'عرض', 'date': '2026-11-10T08:00:00.000Z',
+        });
+
+    test('a pending offer with no price on an open project owes the line, in the plan\'s words', () {
+      final OfferUpdate? due = offerOwedUpdate(offer('pending'), projectOpen: true);
+      expect(due, isNotNull);
+      expect(due!.title, 'حدد السعر بعد المعاينة');
+      expect(due.title, kOfferOwedLine);
+      expect(due.tone, OfferUpdateTone.owed);
+    });
+
+    test('a DECIDED offer owes nothing even over an open project: hired, refused or withdrawn', () {
+      for (final String status in <String>['approved', 'rejected', 'withdrawn']) {
+        expect(offerOwedUpdate(offer(status), projectOpen: true), isNull, reason: status);
+      }
+    });
+
+    test('a shut project owes nothing, a priced and dated offer owes nothing', () {
+      expect(offerOwedUpdate(offer('pending'), projectOpen: false), isNull);
+      final ServiceApplication whole = ServiceApplication.fromJson(<String, dynamic>{
+        'apiId': 'q-1', 'contractorPhone': _me, 'status': 'pending', 'price': 42000, 'message': 'عرض', 'date': '2026-11-10T08:00:00.000Z',
+        'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'durationDays': 31,
+      });
+      expect(offerOwedUpdate(whole, projectOpen: true), isNull);
+    });
+  });
 
   group('«حدد السعر بعد المعاينة» on the card (APP-OFFERS-OWED, CO43)', () {
     testWidgets('a waiting offer of an open project with no price says it, and so does one with no period', (WidgetTester tester) async {
