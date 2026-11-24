@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/api/api_messages.dart' show writeFailureText;
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/my_offer.dart';
 import '../../../data/models/service_application_model.dart';
@@ -31,7 +32,10 @@ import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
 import 'offer_door_run.dart';
 import 'quote_message_limit.dart';
+import 'offer_path.dart' show offerLengthLine;
+import 'offer_standing.dart' show kCannotSplitLine, suggestSplit;
 import 'quote_terms.dart';
+import 'set_price.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
 
@@ -206,22 +210,39 @@ const String kQuoteDraftDiscard = 'تجاهل';
 ///
 /// [datesChanged]: whether this save set or moved the period; a start that has passed is refused only then (§14.9), so an
 /// offer whose work already began can still have its message or warranty edited.
-String? quoteSheetProblem(QuoteSheetValues v, {required String today, required bool datesChanged}) {
+///
+/// [setting]: the sheet is «حدد السعر» (offrw B2): there is no message to ask for, what the offer is still owed is REQUIRED
+/// (`set_price_required`, `period_incomplete`), and where the price STANDS ([standingPrice]) its price, its parts and its
+/// milestones' amounts are not the sheet's to check: they are the offer's own and the server holds them to nothing here
+/// (a period set on a priced offer is held only to the date rules, B4a).
+String? quoteSheetProblem(QuoteSheetValues v,
+    {required String today, required bool datesChanged, SetPriceNeeds? setting, num standingPrice = 0}) {
+  final bool standing = setting != null && !setting.price;
+  final num price = standing ? standingPrice : v.price;
   // The message in CODE POINTS, as the server counts it (500 at most, 10 at least): quote_message_limit.dart.
-  final String? messageProblem = quoteMessageProblem(v.message);
-  if (messageProblem != null) return messageProblem;
-  for (final QuotePriceLine l in v.lines) {
-    if (l.amount > 0 && l.label.trim().isEmpty) return 'اكتب اسمًا لكل بند';
-    if (l.amount < 0 || l.amount > kMaxQuotePrice) return 'اكتب مبلغ كل بند بالأرقام';
+  if (setting == null) {
+    final String? messageProblem = quoteMessageProblem(v.message);
+    if (messageProblem != null) return messageProblem;
   }
-  if (v.mode == QuotePriceMode.parts && v.pricedLines.isEmpty) return 'أضف بندًا واحدًا على الأقل بسعره';
-  if (v.mode == QuotePriceMode.total && v.pricedLines.isNotEmpty && v.total <= 0) {
-    return 'اكتب السعر الإجمالي، أو اختر سعر بالبنود';
+  if (!standing) {
+    for (final QuotePriceLine l in v.lines) {
+      if (l.amount > 0 && l.label.trim().isEmpty) return 'اكتب اسمًا لكل بند';
+      if (l.amount < 0 || l.amount > kMaxQuotePrice) return 'اكتب مبلغ كل بند بالأرقام';
+    }
+    if (v.mode == QuotePriceMode.parts && v.pricedLines.isEmpty) return 'أضف بندًا واحدًا على الأقل بسعره';
+    if (v.mode == QuotePriceMode.total && v.pricedLines.isNotEmpty && v.total <= 0) {
+      return 'اكتب السعر الإجمالي، أو اختر سعر بالبنود';
+    }
+    if (price < 0 || price > kMaxQuotePrice) {
+      return v.mode == QuotePriceMode.parts ? 'مجموع البنود أكبر من الحد المسموح' : 'اكتب سعرًا صحيحًا بالأرقام';
+    }
+    if (setting != null && price <= 0) {
+      return writeFailureText('set_price_required', otherwise: 'اكتب السعر الذي تحدده لهذا العرض');
+    }
   }
-  if (v.price < 0 || v.price > kMaxQuotePrice) {
-    return v.mode == QuotePriceMode.parts ? 'مجموع البنود أكبر من الحد المسموح' : 'اكتب سعرًا صحيحًا بالأرقام';
+  if (v.startsOn.isEmpty != v.endsOn.isEmpty || (setting != null && setting.period && !v.hasPeriod)) {
+    return 'اختر تاريخ البدء وتاريخ الانتهاء معًا';
   }
-  if (v.startsOn.isEmpty != v.endsOn.isEmpty) return 'اختر تاريخ البدء وتاريخ الانتهاء معًا';
   if (v.hasPeriod) {
     if (datesChanged && v.startsOn.compareTo(today) < 0) return 'تاريخ البدء مضى، اختر تاريخًا جديدًا';
     if (datesChanged && v.startsOn.compareTo(quoteDayPlus(today, 365)) > 0) return 'تاريخ البدء بعيد، اختر تاريخًا خلال سنة';
@@ -229,10 +250,10 @@ String? quoteSheetProblem(QuoteSheetValues v, {required String today, required b
     if (quotePeriodDays(v.startsOn, v.endsOn) > kMaxQuoteDurationDays) return 'المدة أطول من الحد المسموح';
   }
   if (v.stages.isNotEmpty) {
-    if (v.price <= 0 || !v.hasPeriod) return 'حدد السعر والمدة لتبقى المراحل، أو احذفها';
+    if (price <= 0 || !v.hasPeriod) return 'حدد السعر والمدة لتبقى المراحل، أو احذفها';
     for (final ProposedStage s in v.stages) {
       if (s.title.trim().isEmpty) return 'اكتب اسمًا لكل مرحلة';
-      if (s.amount <= 0 || s.amount > kMaxQuotePrice) return 'اكتب سعرًا لكل مرحلة';
+      if (!standing && (s.amount <= 0 || s.amount > kMaxQuotePrice)) return 'اكتب سعرًا لكل مرحلة';
       if (!s.hasEnd) return 'اختر تاريخ انتهاء كل مرحلة';
       if (s.endsOn.compareTo(v.startsOn) < 0 || s.endsOn.compareTo(v.endsOn) > 0) {
         return 'تاريخ انتهاء «${s.title.trim()}» خارج مدة التنفيذ';
@@ -240,8 +261,8 @@ String? quoteSheetProblem(QuoteSheetValues v, {required String today, required b
     }
     if (v.stages.map((ProposedStage s) => s.endsOn).toSet().length < v.stages.length) return 'لكل مرحلة تاريخ انتهاء مختلف';
     final num sum = stagesTotal(v.stages);
-    if ((sum * 100).round() != (v.price * 100).round()) {
-      return 'مجموع المراحل ${formatAmount(sum)} ريال والسعر الإجمالي ${formatAmount(v.price)} ريال: يجب أن يتساويا';
+    if (!standing && (sum * 100).round() != (price * 100).round()) {
+      return 'مجموع المراحل ${formatAmount(sum)} ريال والسعر الإجمالي ${formatAmount(price)} ريال: يجب أن يتساويا';
     }
   }
   return null;
@@ -272,6 +293,10 @@ String quoteAmountText(num v) => v > 0 ? groupDigits(v.round()) : '';
 // The sheet
 // ---------------------------------------------------------------------------------------------------------------------------
 
+/// What the sheet is for: the first send of an offer, or «حدد السعر» over an offer that was sent with its price or its period blank
+/// (offrw B2, plan §6.5d). There is no third: an offer is sent once, and every other change is a step of its path.
+enum QuoteSheetMode { send, setPrice }
+
 /// The form a contractor fills in to bid on a project.
 ///
 /// It owns its fields and asks [quoteSheetProblem] before anything is sent; [onSend] files the offer, and throws a StateError
@@ -291,7 +316,9 @@ class QuoteFormSheet extends StatefulWidget {
     this.draft,
     this.onDraft,
     this.refusedAlready,
-  });
+    this.mode = QuoteSheetMode.send,
+    this.offer,
+  }) : assert(mode == QuoteSheetMode.send || offer != null, 'the sheet of «حدد السعر» is over an offer');
 
   /// A new offer's standing answers, whether or not the sheet opens on a [draft]: «تجاهل» goes back to them, and whether this
   /// send sets the period is measured from them. The sheet is the first send's alone: an offer is sent once (the owner,
@@ -322,6 +349,14 @@ class QuoteFormSheet extends StatefulWidget {
   /// Whether sending [values] would be the very send this door was just refused over the very same project (the refusal's memory,
   /// `OfferRefusalMemory`): then the send is not offered and «تعذر حفظ هذا التعديل» says why. Null never says it.
   final bool Function(QuoteSheetValues values)? refusedAlready;
+
+  /// [QuoteSheetMode.setPrice]: the sheet gives an offer sent with its price or its period blank what it is missing, and nothing
+  /// else (no message, no warranty; what the offer has is drawn and cannot be typed over). Its [initial] is the offer as it
+  /// stands ([setPriceInitial]); it keeps no draft.
+  final QuoteSheetMode mode;
+
+  /// The offer [QuoteSheetMode.setPrice] is over.
+  final ServiceApplication? offer;
 
   @override
   State<QuoteFormSheet> createState() => _QuoteFormSheetState();
@@ -479,6 +514,23 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
 
   bool get _busy => _sending || _sent;
 
+  bool get _setting => widget.mode == QuoteSheetMode.setPrice;
+
+  /// What the offer is still owed: in the first send everything is the sheet's.
+  late final SetPriceNeeds _needs = _setting
+      ? SetPriceNeeds.of(widget.offer!)
+      : const SetPriceNeeds(price: true, period: true, lengthOnly: false);
+
+  /// The price, its mode and its parts are typed here only where the price is owed; the milestones' amounts and names are the
+  /// contractor's only then too (where the price stands they are the offer's own, and the body says so).
+  bool get _priceEditable => !_setting || _needs.price;
+
+  /// The two days are typed here only where the offer has none.
+  bool get _periodEditable => !_setting || _needs.period;
+
+  /// The price the footer and the checks speak of: the sheet's own, or the standing one.
+  num _priceOf(QuoteSheetValues v) => _priceEditable ? v.price : widget.offer!.price;
+
   /// The sheet as it stands.
   QuoteSheetValues get _values => QuoteSheetValues(
         message: _message.text,
@@ -561,6 +613,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           (_endsOn.compareTo(day) < 0 || quotePeriodDays(day, _endsOn) > kMaxQuoteDurationDays)) {
         _endsOn = '';
       }
+      _layoutEnds();
     });
   }
 
@@ -570,7 +623,23 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         initial: _endsOn.isEmpty ? from : _endsOn, first: from, last: quoteDayPlus(from, kMaxQuoteDurationDays - 1),
         help: 'تاريخ الانتهاء');
     if (day == null) return;
-    _edit(() => _endsOn = day);
+    _edit(() {
+      _endsOn = day;
+      _layoutEnds();
+    });
+  }
+
+  /// An offer from before the period has milestones with lengths and no end days: once both days are picked they start from their
+  /// own lengths (a suggestion; each end is still the contractor's to change). Only where this sheet gives the dates.
+  void _layoutEnds() {
+    if (!_setting || !_needs.period) return;
+    final List<ProposedStage> laid = layoutStageEnds(<ProposedStage>[for (final _StageRow r in _stages) r.stage],
+        startsOn: _startsOn, endsOn: _endsOn);
+    for (int i = 0; i < _stages.length; i++) {
+      _stages[i].stage = laid[i];
+    }
+    final List<ProposedStage> order = stagesByEnd(laid);
+    _stages.sort((_StageRow a, _StageRow b) => order.indexOf(a.stage).compareTo(order.indexOf(b.stage)));
   }
 
   void _clearPeriod() => _edit(() {
@@ -619,13 +688,17 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   Future<void> _submit() async {
     final QuoteSheetValues v = _values;
     final bool datesChanged = v.startsOn != widget.initial.startsOn || v.endsOn != widget.initial.endsOn;
-    final String? problem = quoteSheetProblem(v, today: widget.today, datesChanged: datesChanged);
+    final String? problem = quoteSheetProblem(v,
+        today: widget.today,
+        datesChanged: datesChanged,
+        setting: _setting ? _needs : null,
+        standingPrice: _setting ? widget.offer!.price : 0);
     if (problem != null) {
       setState(() => _error = problem);
       return;
     }
     // Lines that do not add up to a typed total are asked about once, not refused (§1.1).
-    if (v.mode == QuotePriceMode.total && breakdownDisagrees(v.linesTotal, v.total)) {
+    if (_priceEditable && v.mode == QuotePriceMode.total && breakdownDisagrees(v.linesTotal, v.total)) {
       final bool send = await showConfirmDialog(
         context,
         title: kBreakdownMismatchTitle,
@@ -710,33 +783,36 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                     _priceSection(v),
                     _periodSection(v),
                     _stagesSection(v),
-                    _section(
-                      icon: Icons.verified_outlined,
-                      title: 'الضمان (اختياري)',
-                      children: <Widget>[
-                        _textField(
-                          key: const ValueKey<String>('quote-warranty'),
-                          controller: _warranty,
-                          hint: 'مثال: سنتان على العزل، وسنة على السباكة',
-                          maxLength: kMaxWarrantyLength,
-                          maxLines: 1,
-                        ),
-                      ],
-                    ),
-                    _section(
-                      icon: Icons.chat_bubble_outline,
-                      title: 'رسالتك للعميل',
-                      children: <Widget>[
-                        _textField(
-                          key: const ValueKey<String>('quote-message'),
-                          controller: _message,
-                          hint: 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر وما لا يشمله',
-                          formatters: const <TextInputFormatter>[QuoteMessageLimit()],
-                          maxLines: 4,
-                        ),
-                        QuoteMessageCounter(controller: _message),
-                      ],
-                    ),
+                    // «الضمان» and «رسالتك للعميل» belong to the first send alone: a later change of either is «تحديث التفاصيل».
+                    if (!_setting) ...<Widget>[
+                      _section(
+                        icon: Icons.verified_outlined,
+                        title: 'الضمان (اختياري)',
+                        children: <Widget>[
+                          _textField(
+                            key: const ValueKey<String>('quote-warranty'),
+                            controller: _warranty,
+                            hint: 'مثال: سنتان على العزل، وسنة على السباكة',
+                            maxLength: kMaxWarrantyLength,
+                            maxLines: 1,
+                          ),
+                        ],
+                      ),
+                      _section(
+                        icon: Icons.chat_bubble_outline,
+                        title: 'رسالتك للعميل',
+                        children: <Widget>[
+                          _textField(
+                            key: const ValueKey<String>('quote-message'),
+                            controller: _message,
+                            hint: 'خبرتك، وكيف ستنفذ المشروع، وما يشمله السعر وما لا يشمله',
+                            formatters: const <TextInputFormatter>[QuoteMessageLimit()],
+                            maxLines: 4,
+                          ),
+                          QuoteMessageCounter(controller: _message),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -749,6 +825,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   }
 
   Widget _priceSection(QuoteSheetValues v) {
+    if (!_priceEditable) return _standingPrice();
     final bool parts = _mode == QuotePriceMode.parts;
     final bool locked = _busy;
     return _section(
@@ -762,7 +839,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           onPick: locked ? null : _pickMode,
         ),
         SizedBox(height: 12.h),
-        if (widget.history != null && widget.history!.isUseful) ...<Widget>[
+        if (!_setting && widget.history != null && widget.history!.isUseful) ...<Widget>[
           _historyHint(),
           SizedBox(height: 8.h),
         ],
@@ -774,7 +851,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           _amountField(
             key: const ValueKey<String>('quote-total'),
             controller: _total,
-            hint: 'اتركه فارغًا إذا كان السعر بعد المعاينة',
+            hint: _setting ? 'اكتب السعر الذي تحدده' : 'اتركه فارغًا إذا كان السعر بعد المعاينة',
             prominent: true,
             enabled: !locked,
           ),
@@ -797,8 +874,78 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         ],
         if (!parts && v.linesTotal > 0)
           _caption('مجموع البنود ${formatRiyals(v.linesTotal)}'),
+        // «وزّع تلقائيًا» under the parts of a total (§6.5d): the parts laid out so they add up to it.
+        if (_setting && !parts && v.total > 0 && _lines.any((_LineRow r) => r.label.text.trim().isNotEmpty))
+          _autoButton(const ValueKey<String>('setPriceAutoParts'), _busy ? null : _autoParts),
       ],
     );
+  }
+
+  /// «السعر» of an offer that already has one: what it is, as it was sent, and that it is not typed over here (`already_priced`).
+  Widget _standingPrice() {
+    final ServiceApplication offer = widget.offer!;
+    final List<QuotePriceLine> lines = offer.shownPriceLines;
+    return _section(
+      icon: Icons.payments_outlined,
+      title: 'السعر',
+      children: <Widget>[
+        Text(
+          formatRiyals(offer.price),
+          key: const ValueKey<String>('setPriceStandingPrice'),
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 18.r, fontWeight: FontWeight.bold, color: Colors.black87),
+        ),
+        for (final QuotePriceLine l in lines)
+          Padding(
+            padding: EdgeInsets.only(top: 4.h),
+            child: Row(children: <Widget>[
+              Expanded(child: Text(l.label, style: TextStyle(fontSize: 12.r, color: Colors.black54))),
+              Text(formatRiyals(l.amount), style: TextStyle(fontSize: 12.r, color: Colors.black87, fontWeight: FontWeight.w600)),
+            ]),
+          ),
+        _caption('سعر العرض محدد من قبل ولا يتغير من هنا. أي سعر جديد يكون من «سعر جديد»'),
+      ],
+    );
+  }
+
+  Widget _autoButton(Key key, VoidCallback? onTap) => Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: TextButton.icon(
+          key: key,
+          onPressed: onTap,
+          icon: Icon(Icons.auto_fix_high_outlined, size: 16.r),
+          label: Text('وزّع تلقائيًا', style: TextStyle(fontSize: 12.r)),
+        ),
+      );
+
+  /// The parts laid out so they add up to the typed total.
+  void _autoParts() {
+    final List<_LineRow> rows = <_LineRow>[for (final _LineRow r in _lines) if (r.label.text.trim().isNotEmpty) r];
+    final List<num>? split = suggestSplit(<num>[for (final _LineRow r in rows) quoteAmountOf(r.amount.text)], quoteAmountOf(_total.text));
+    if (split == null) {
+      setState(() => _error = 'لا يمكن توزيع هذا السعر على كل البنود، عدّل المبالغ يدويًا');
+      return;
+    }
+    _edit(() {
+      for (int i = 0; i < rows.length; i++) {
+        rows[i].amount.text = quoteAmountText(split[i]);
+      }
+    });
+  }
+
+  /// The milestones laid out so they add up to the price.
+  void _autoStages() {
+    final num price = _priceOf(_values);
+    final List<num>? split = suggestSplit(<num>[for (final _StageRow r in _stages) quoteAmountOf(r.amount.text)], price);
+    if (split == null) {
+      setState(() => _error = kCannotSplitLine);
+      return;
+    }
+    _edit(() {
+      for (int i = 0; i < _stages.length; i++) {
+        _stages[i].amount.text = quoteAmountText(split[i]);
+      }
+    });
   }
 
   Widget _quickNames() {
@@ -914,7 +1061,25 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
         ),
       );
 
+  /// «مدة التنفيذ» of an offer that already has its days: drawn, not typed over.
+  Widget _standingPeriod() {
+    final ServiceApplication offer = widget.offer!;
+    return _section(
+      icon: Icons.event_outlined,
+      title: 'مدة التنفيذ',
+      children: <Widget>[
+        Text(
+          quotePeriodWithDays(offer, today: widget.today),
+          key: const ValueKey<String>('setPriceStandingPeriod'),
+          textAlign: TextAlign.right,
+          style: TextStyle(fontSize: 13.r, color: Colors.black87, fontWeight: FontWeight.w600),
+        ),
+      ],
+    );
+  }
+
   Widget _periodSection(QuoteSheetValues v) {
+    if (!_periodEditable) return _standingPeriod();
     final String today = widget.today;
     final String? asked = widget.project == null ? null : projectStartWindow(widget.project!);
     return _section(
@@ -981,7 +1146,11 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               ],
             ),
           ),
-        _caption('اتركها فارغة إذا كانت المدة بعد المعاينة'),
+        if (!_setting)
+          _caption('اتركها فارغة إذا كانت المدة بعد المعاينة')
+        else if (_needs.lengthOnly)
+          // An offer from before the period: its length is what it said, and the milestones are laid out from their own.
+          _caption(offerLengthLine(widget.offer!.durationDays), key: const ValueKey<String>('setPriceLength')),
         if (v.hasPeriod && widget.initial.startsOn == v.startsOn && v.startsOn.compareTo(today) < 0)
           _caption('بدأت المدة في ${quoteDayLabel(v.startsOn, today: today)}'),
       ],
@@ -989,18 +1158,23 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   }
 
   Widget _stagesSection(QuoteSheetValues v) {
+    // Over an offer whose price stands and that has no milestones there is nothing to give them (`stages_changed`).
+    if (!_priceEditable && _stages.isEmpty) return const SizedBox.shrink();
     final bool locked = _busy;
     final num sum = stagesTotal(v.stages);
     final num left = v.price - sum;
     return _section(
       icon: Icons.flag_outlined,
-      title: 'المراحل (اختياري)',
+      title: _priceEditable ? 'المراحل (اختياري)' : 'المراحل',
       children: <Widget>[
-        _caption('مجموع أسعار المراحل يجب أن يساوي السعر الإجمالي'),
-        _caption('يمكنك ترك المراحل الآن وإضافتها بعد قبول العرض من المحادثة'),
+        if (_priceEditable) ...<Widget>[
+          _caption('مجموع أسعار المراحل يجب أن يساوي السعر الإجمالي'),
+          _caption('يمكنك ترك المراحل الآن وإضافتها بعد قبول العرض من المحادثة'),
+        ] else
+          _caption('أسماء المراحل ومبالغها محددة من قبل، واختر تاريخ انتهاء كل مرحلة داخل مدة التنفيذ'),
         SizedBox(height: 8.h),
         for (int i = 0; i < _stages.length; i++) _stageRow(i, _stages[i], locked),
-        if (_stages.isNotEmpty && v.price > 0)
+        if (_priceEditable && _stages.isNotEmpty && v.price > 0)
           Padding(
             padding: EdgeInsets.only(bottom: 6.h),
             child: Text(
@@ -1011,7 +1185,11 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                   fontSize: 11.5.r, fontWeight: FontWeight.w600, color: left == 0 ? _green : Colors.red.shade700),
             ),
           ),
-        if (_stages.length >= kMaxProposedStages)
+        if (_priceEditable && _stages.isNotEmpty && v.price > 0)
+          _autoButton(const ValueKey<String>('setPriceAutoStages'), _busy ? null : _autoStages),
+        if (!_priceEditable)
+          const SizedBox.shrink()
+        else if (_stages.length >= kMaxProposedStages)
           _caption('يمكنك إضافة المزيد بعد قبول العرض من المحادثة')
         else if (!_canStage) ...<Widget>[
           _addButton('أضف مرحلة', onTap: null, key: const ValueKey<String>('quote-add-stage')),
@@ -1055,34 +1233,46 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           Row(
             children: <Widget>[
               Expanded(
-                child: _plainField(
-                  key: ValueKey<String>('stage-title-$i'),
-                  controller: row.title,
-                  hint: 'اسم المرحلة',
-                  maxLength: ProposedStage.maxTitleLength,
-                  enabled: !_busy,
-                  white: true,
+                child: _priceEditable
+                    ? _plainField(
+                        key: ValueKey<String>('stage-title-$i'),
+                        controller: row.title,
+                        hint: 'اسم المرحلة',
+                        maxLength: ProposedStage.maxTitleLength,
+                        enabled: !_busy,
+                        white: true,
+                      )
+                    // The offer's own milestone: its name is drawn, not typed over (the body names it as it is).
+                    : Text(s.title,
+                        key: ValueKey<String>('setPriceStageTitle-$i'),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w700, color: Colors.black87)),
+              ),
+              if (_priceEditable)
+                IconButton(
+                  tooltip: 'حذف المرحلة',
+                  visualDensity: VisualDensity.compact,
+                  onPressed: locked ? null : () => _removeStage(row),
+                  icon: Icon(Icons.close_rounded, size: 18.r, color: Colors.black45),
                 ),
-              ),
-              IconButton(
-                tooltip: 'حذف المرحلة',
-                visualDensity: VisualDensity.compact,
-                onPressed: locked ? null : () => _removeStage(row),
-                icon: Icon(Icons.close_rounded, size: 18.r, color: Colors.black45),
-              ),
             ],
           ),
           SizedBox(height: 6.h),
           Row(
             children: <Widget>[
               Expanded(
-                child: _amountField(
-                  key: ValueKey<String>('stage-amount-$i'),
-                  controller: row.amount,
-                  hint: 'السعر',
-                  enabled: !locked,
-                  white: true,
-                ),
+                child: _priceEditable
+                    ? _amountField(
+                        key: ValueKey<String>('stage-amount-$i'),
+                        controller: row.amount,
+                        hint: 'السعر',
+                        enabled: !locked,
+                        white: true,
+                      )
+                    : Text(s.amount > 0 ? formatRiyals(s.amount) : '—',
+                        key: ValueKey<String>('setPriceStageAmount-$i'),
+                        textAlign: TextAlign.right,
+                        style: TextStyle(fontSize: 12.5.r, color: Colors.black87, fontWeight: FontWeight.w600)),
               ),
               SizedBox(width: 6.w),
               Expanded(
@@ -1129,7 +1319,8 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               ),
               Expanded(
                 child: Text(
-                  'تقديم عرض سعر',
+                  _setting ? _needs.title : 'تقديم عرض سعر',
+                  key: const ValueKey<String>('quote-sheet-title'),
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 16.r, color: MyStyles.c2, fontWeight: FontWeight.bold),
                 ),
@@ -1143,7 +1334,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 16.w),
               child: Text(
-                'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
+                _setting ? kSetPriceNotifies : 'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
               ),
@@ -1158,8 +1349,9 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   Widget _footer(BuildContext context, QuoteSheetValues v) {
     final double gesture = MediaQuery.paddingOf(context).bottom;
     final String today = widget.today;
+    final num shown = _priceOf(v);
     final String summary = <String>[
-      v.price > 0 ? formatRiyals(v.price) : 'السعر بعد المعاينة',
+      shown > 0 ? formatRiyals(shown) : 'السعر بعد المعاينة',
       if (v.hasPeriod && v.endsOn.compareTo(v.startsOn) >= 0)
         'من ${quoteDayLabel(v.startsOn, today: today)} إلى ${quoteDayLabel(v.endsOn, today: today)}',
     ].join(' · ');
@@ -1180,16 +1372,17 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.r, color: Colors.black54, fontWeight: FontWeight.w600),
           ),
-          // Before the send, and still there under the ✓: how the offer is changed once it has gone.
-          Padding(
-            padding: EdgeInsets.only(top: 2.h),
-            child: Text(
-              kQuoteSendOnceNote,
-              key: const ValueKey<String>('quote-send-once-note'),
-              textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
+          // Before the send, and still there under the ✓: how the offer is changed once it has gone. The first send's alone.
+          if (!_setting)
+            Padding(
+              padding: EdgeInsets.only(top: 2.h),
+              child: Text(
+                kQuoteSendOnceNote,
+                key: const ValueKey<String>('quote-send-once-note'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
+              ),
             ),
-          ),
           SizedBox(height: 8.h),
           if (_stuck) ...<Widget>[
             Text(kStuckLine,
@@ -1230,7 +1423,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                         opacity: t,
                         child: Transform.translate(offset: Offset(0, 6 * (1 - t)), child: child),
                       ),
-                      child: Text('تم إرسال عرضك',
+                      child: Text(_setting ? _needs.doneLine : 'تم إرسال عرضك',
                           textAlign: TextAlign.center,
                           style: TextStyle(fontSize: 14.r, color: MyStyles.c2, fontWeight: FontWeight.bold)),
                     ),
@@ -1292,7 +1485,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
                               child: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
-                                  Text('إرسال العرض',
+                                  Text(_setting ? _needs.sendLabel : 'إرسال العرض',
                                       style: TextStyle(fontSize: 15.r, color: Colors.white, fontWeight: FontWeight.bold)),
                                   SizedBox(width: 8.w),
                                   Icon(Icons.send_rounded, size: 18.r, color: Colors.white),
@@ -1498,10 +1691,11 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   }
 
   /// The small grey line under a field that says what it is for.
-  Widget _caption(String text, {bool red = false}) => Padding(
+  Widget _caption(String text, {bool red = false, Key? key}) => Padding(
         padding: EdgeInsets.only(top: 5.h, right: 4.w),
         child: Text(
           text,
+          key: key,
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: 10.5.r, color: red ? Colors.red.shade700 : Colors.black45, height: 1.4),
         ),

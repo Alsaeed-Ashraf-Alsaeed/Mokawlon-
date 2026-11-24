@@ -1,0 +1,158 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «حدد السعر» (offrw B2, push 4a; plan §3.3 A6, §6.5d, §13.1 B4 item 2 and B2+B5 items 10-11, B4a's door: B4A-SITE-HALF.md §0
+// item 5 and §1.1): what an offer sent with its price or its period blank still owes, the values its sheet opens on, the body it
+// sends, and how the sheet knows afterwards that the write landed. Pure: the sheet (`QuoteFormSheet(mode: setPrice)`), the opener
+// in the offer's page and the tests all read these, so the three never disagree about what is editable and what is sent.
+import '../../../data/api/offer_edits.dart';
+import '../../../data/models/offer_change_model.dart';
+import '../../../data/models/service_application_model.dart';
+import 'offer_path.dart' show kSetDatesButton, kSetPriceButton, offerHasLengthOnly;
+import 'quote_form.dart' show QuoteSheetValues, kFirstLineNames, stagesByEnd;
+import 'quote_terms.dart';
+
+/// «تحديد السعر» / «تحديد المواعيد»: the sheet's send button.
+const String kSetPriceSend = 'تحديد السعر';
+const String kSetDatesSend = 'تحديد المواعيد';
+
+/// What the sheet says under its title (the pseudo-step's own line).
+const String kSetPriceNotifies = 'يُبلَّغ العميل عند تحديده';
+
+/// The ✓'s words once it went.
+const String kSetPriceDone = 'تم تحديد السعر';
+const String kSetDatesDone = 'تم تحديد المواعيد';
+
+/// What an offer still owes, and so what its sheet lets the contractor write: only what is missing (0513: a value the offer has is
+/// never changed here, `already_priced`).
+class SetPriceNeeds {
+  const SetPriceNeeds({required this.price, required this.period, required this.lengthOnly});
+
+  /// The offer was sent with no price (or has none): the price, the way it is priced and its parts are owed, and the milestones'
+  /// amounts are the contractor's to split.
+  final bool price;
+
+  /// The offer has no DATES (a length and no dates, filed before the period, counts as none): both days are owed.
+  final bool period;
+
+  /// A length and no dates: an offer from before 0501.
+  final bool lengthOnly;
+
+  factory SetPriceNeeds.of(ServiceApplication offer) =>
+      SetPriceNeeds(price: !offer.hasPrice, period: !offer.hasPeriod, lengthOnly: offerHasLengthOnly(offer));
+
+  /// Something is owed at all: the door answers `already_priced` otherwise.
+  bool get any => price || period;
+
+  /// Only the dates of a priced offer with a length: «حدد مواعيد التنفيذ», not «حدد السعر» (CO38).
+  bool get datesOnly => !price && period && lengthOnly;
+
+  String get title => datesOnly ? kSetDatesButton : kSetPriceButton;
+  String get sendLabel => datesOnly ? kSetDatesSend : kSetPriceSend;
+  String get doneLine => datesOnly ? kSetDatesDone : kSetPriceDone;
+}
+
+/// The values the sheet opens on, from the offer as it stands: its price and how it is priced, its parts (the contractor's own,
+/// never the old cost lines), its dates and its milestones as they are. A price still owed opens with the first send's two
+/// named rows, so the parts mode has somewhere to start.
+QuoteSheetValues setPriceInitial(ServiceApplication offer) {
+  final List<QuotePriceLine> own = <QuotePriceLine>[for (final QuotePriceLine l in offer.priceLines) if (!l.legacy) l];
+  return QuoteSheetValues(
+    total: offer.hasPrice ? offer.price : 0,
+    mode: offer.priceMode,
+    lines: own.isNotEmpty || offer.hasPrice
+        ? own
+        : <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
+    startsOn: offer.startsOn,
+    endsOn: offer.endsOn,
+    stages: offer.proposedStages,
+  );
+}
+
+/// What «تحديد السعر» sends for [v] over [offer].
+///
+///  * The price (with its mode and its parts) only where the price is owed.
+///  * The dates only where they are owed.
+///  * The milestones: where the price is owed, the sheet's list is the split (even an empty one, over milestones the offer has:
+///    it takes them away); where the price STANDS, the offer's OWN milestones (the same keys, each at its current amount, name,
+///    note and length), with only the end date new. Anything else is `stages_changed` (B4a, review HIGH-2). An offer with no
+///    milestones sends none.
+OfferPriceDraft setPriceDraftOf(QuoteSheetValues v, ServiceApplication offer) {
+  final SetPriceNeeds needs = SetPriceNeeds.of(offer);
+  List<ProposedStage>? stages;
+  if (needs.price) {
+    if (v.stages.isNotEmpty || offer.isStaged) stages = stagesByEnd(v.stages);
+  } else if (offer.isStaged) {
+    final Map<String, String> ends = <String, String>{for (final ProposedStage s in v.stages) s.id: s.endsOn};
+    stages = <ProposedStage>[
+      for (final ProposedStage s in offer.proposedStages)
+        ProposedStage(
+          id: s.id,
+          title: s.title,
+          amount: s.amount,
+          durationDays: s.durationDays,
+          note: s.note,
+          endsOn: needs.period ? (ends[s.id] ?? '') : s.endsOn,
+        ),
+    ];
+  }
+  return OfferPriceDraft(
+    price: needs.price ? v.price : null,
+    priceMode: needs.price ? v.mode : null,
+    priceLines: needs.price && v.pricedLines.isNotEmpty ? v.pricedLines : null,
+    startsOn: needs.period ? v.startsOn : null,
+    endsOn: needs.period ? v.endsOn : null,
+    stages: stages,
+  );
+}
+
+/// How many «حدد السعر» steps the offer carries.
+int pricedStepCount(ServiceApplication offer) =>
+    offer.changes.where((OfferChange c) => c.kind == OfferChangeKind.priced).length;
+
+/// Whether a freshly read [fresh] offer shows what «تحديد السعر» sent (the door never answered): a `priced` step beyond the
+/// [opened] the sheet opened on, or every dimension that was owed now there as it was sent.
+bool setPriceSentEvidence(ServiceApplication fresh, {required SetPriceNeeds needs, required int opened, required OfferPriceDraft sent}) {
+  if (pricedStepCount(fresh) > opened) return true;
+  if (!needs.any) return false;
+  final bool priceThere = !needs.price || (fresh.hasPrice && fresh.price == sent.price);
+  final bool periodThere = !needs.period || (fresh.hasPeriod && fresh.startsOn == sent.startsOn && fresh.endsOn == sent.endsOn);
+  return priceThere && periodThere;
+}
+
+/// The end dates a milestone can start from when the offer only had LENGTHS (an offer from before the period, 0501): each
+/// milestone with no end date ends the day its own length runs out, counted from [startsOn], never past [endsOn], and never on a
+/// day another milestone ends (the server wants distinct ends). A starting suggestion: the contractor edits it. A milestone with
+/// an end already, or with no length, is left as it is, and so is the whole list when the period is not complete.
+List<ProposedStage> layoutStageEnds(List<ProposedStage> stages, {required String startsOn, required String endsOn}) {
+  if (startsOn.isEmpty || endsOn.isEmpty || endsOn.compareTo(startsOn) < 0) return stages;
+  final Set<String> taken = <String>{for (final ProposedStage s in stages) if (s.hasEnd) s.endsOn};
+  String cursor = quoteDayPlus(startsOn, -1);
+  final List<ProposedStage> out = <ProposedStage>[];
+  for (final ProposedStage s in stages) {
+    if (s.hasEnd) {
+      cursor = s.endsOn.compareTo(cursor) > 0 ? s.endsOn : cursor;
+      out.add(s);
+      continue;
+    }
+    if (s.durationDays <= 0) {
+      out.add(s);
+      continue;
+    }
+    String end = quoteDayPlus(cursor, s.durationDays);
+    if (end.compareTo(endsOn) > 0) end = endsOn;
+    while (taken.contains(end) && end.compareTo(startsOn) > 0) {
+      end = quoteDayPlus(end, -1);
+    }
+    if (taken.contains(end)) {
+      out.add(s);
+      continue;
+    }
+    taken.add(end);
+    cursor = end;
+    out.add(ProposedStage(
+        id: s.id, title: s.title, amount: s.amount, durationDays: s.durationDays, note: s.note, endsOn: end));
+  }
+  return out;
+}

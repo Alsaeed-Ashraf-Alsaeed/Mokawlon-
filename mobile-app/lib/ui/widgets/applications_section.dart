@@ -6,7 +6,9 @@ import '../../data/api/api_client.dart' show ApiException;
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/api/customer_quotes.dart' show QuotesOnPage;
 import '../../data/api/page.dart' show PageCursor;
+import '../../data/api/offer_edits.dart' show OfferPriceDraft;
 import '../../data/api/project_reviews.dart';
+import '../../data/api/quotes_api.dart' show priceDraftToApi;
 import '../../data/api/quote_failure.dart';
 import '../../data/api/milestones_api.dart' show MilestoneStore, MilestonesApi, milestoneFailureText;
 import 'dart:async';
@@ -51,11 +53,13 @@ import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
 import 'quotes/accepted_offer_band.dart';
 import 'quotes/offer_card_parts.dart';
+import 'quotes/offer_actions_lock.dart';
 import 'quotes/offer_door_run.dart';
 import 'quotes/price_talk_sheets.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_terms.dart';
 import 'quotes/quote_widgets.dart';
+import 'quotes/set_price.dart';
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 import 'nafath/nafath_guard.dart';
@@ -1003,6 +1007,73 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// What the first send would send, as a string: every field of the sheet's values.
   String _sendFingerprint(QuoteSheetValues v) => jsonEncode(v.toJson());
+
+  /// «حدد السعر» (offrw B2, plan §3.3 A6; B4a's door): the contractor gives the offer the price and the period it was sent without,
+  /// in one call, after the site visit. The door of its path's pseudo-step; null where the offer owes nothing, is not pending, or is
+  /// locked (the project closed, taken down, a block: [offerActionsLock] says why in its place).
+  VoidCallback? _setPriceDoor(ServiceApplication offer) =>
+      offerMayChange(offer, widget.askedService) && SetPriceNeeds.of(offer).any ? _openSetPriceSheet : null;
+
+  /// The sheet of «حدد السعر»: Nafath first (it tells the customer), then the sheet over the offer as the page last read it; the
+  /// page reads once after it, whatever came of it (a 409 closes the sheet after its sentence; no answer reads before it speaks).
+  Future<void> _openSetPriceSheet() async {
+    if (!await requireNafath(context) || !mounted) return;
+    final ServiceApplication? offer = _mine;
+    if (offer == null || !offerMayChange(offer, widget.askedService) || !SetPriceNeeds.of(offer).any) {
+      // The offer moved under the page (it was priced from another phone, or closed): read it, do not open a sheet over what is not.
+      await _load();
+      return;
+    }
+    final SetPriceNeeds needs = SetPriceNeeds.of(offer);
+    final int opened = pricedStepCount(offer);
+    final String quote = offer.quoteKey;
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      constraints: BoxConstraints(maxHeight: MediaQuery.sizeOf(context).height * 0.9),
+      backgroundColor: Colors.transparent,
+      builder: (BuildContext sheetContext) => Padding(
+        padding: EdgeInsets.only(bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
+        child: QuoteFormSheet(
+          mode: QuoteSheetMode.setPrice,
+          offer: offer,
+          initial: setPriceInitial(offer),
+          today: riyadhToday(),
+          project: widget.askedService,
+          refusedAlready: (QuoteSheetValues v) => _usersCubit.offerRefusals.isStuck('setPrice', quote,
+              body: _setPriceBody(v, offer), state: offerStateFingerprint(offer)),
+          onSend: (QuoteSheetValues v) async {
+            // The cubit's own refusals (nothing was sent) carry no detail; a stale one from another door must not be read as theirs.
+            _usersCubit.lastQuoteFailureDetail = null;
+            final OfferPriceDraft draft = setPriceDraftOf(v, offer);
+            final OfferDoorResult r = await runOfferDoor(
+              door: () async =>
+                  await _usersCubit.setOfferPrice(askedService: widget.askedService, application: offer, draft: draft) != null,
+              failure: () => _usersCubit.lastQuoteFailureDetail,
+              readFresh: () => _readOffer(offer),
+              sentEvidence: (ServiceApplication fresh) => setPriceSentEvidence(fresh, needs: needs, opened: opened, sent: draft),
+              otherwise: 'تعذر حفظ ما كتبته، حاول مرة أخرى',
+            );
+            if (r.outcome != OfferDoorOutcome.sent) {
+              if (r.outcome == OfferDoorOutcome.refusedReadAgain) {
+                _usersCubit.offerRefusals
+                    .remember('setPrice', quote, body: _setPriceBody(v, offer), state: offerStateFingerprint(offer));
+              }
+              throw refusalOf(r)!;
+            }
+            _usersCubit.offerRefusals.forget('setPrice', quote);
+            if (r.recovered && mounted) sayOfferLine(context, kSentLine);
+          },
+        ),
+      ),
+    );
+    if (!mounted) return;
+    await _load();
+  }
+
+  /// What «حدد السعر» would send, as a string: the stuck line compares it with the last refusal of the same door.
+  String _setPriceBody(QuoteSheetValues v, ServiceApplication offer) => jsonEncode(priceDraftToApi(setPriceDraftOf(v, offer)));
 
   /// The project as a refusal of the first send can depend on it: its status and how many offers it holds.
   String _sendState() => '${widget.askedService.status.name}|${widget.askedService.applicationsCount}|${_mine == null}';
@@ -2286,6 +2357,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 // Owed the moment the offer is accepted (المادة الثانية: within ten days), so stated where they
                 // learn they won.
                 outcome: _mine!.isApproved && _mine!.hasPrice ? CommissionNote(application: _mine!) : null,
+                // «حدد السعر», where the price or the period is still owed (a site visit first), and its lock line where the
+                // project is closed, taken down or blocked.
+                onSetPrice: _setPriceDoor(_mine!),
+                lockLine: offerActionsLock(_mine!, widget.askedService),
               ),
             ),
           // Under the offer, unless it was accepted (its door is above it, and the plan and the review under it keep
