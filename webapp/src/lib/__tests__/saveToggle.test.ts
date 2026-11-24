@@ -242,11 +242,13 @@ describe("the toggle asks only its engine (SaveToggleLive)", () => {
   const engine = { opened: false as boolean | null, setTo: true as boolean | null, open: vi.fn(), set: vi.fn() };
   beforeEach(() => {
     vi.doMock("@/components/save/saveChoice", () => ({ loadSaveEngine: async () => engine }));
+    // The words a press says are saveToggleWords.test.ts's; here the toast is stood in, so no timer outlives the test.
+    vi.doMock("@/components/ui/toastStore", () => ({ toast: () => {} }));
     engine.opened = false; engine.setTo = true;
     engine.open.mockReset().mockImplementation(async () => engine.opened);
     engine.set.mockReset().mockImplementation(async () => engine.setTo);
   });
-  afterEach(() => { vi.doUnmock("@/components/save/saveChoice"); });
+  afterEach(() => { vi.doUnmock("@/components/save/saveChoice"); vi.doUnmock("@/components/ui/toastStore"); });
   async function toggle(kind = "saved", itemId = C) {
     const { SaveToggleLive } = await import("@/components/SaveToggleLive");
     const draw = () => { hooks.i = 0; hooks.e = 0; return SaveToggleLive({ kind, itemId } as never); };
@@ -264,11 +266,11 @@ describe("the toggle asks only its engine (SaveToggleLive)", () => {
   it("a press saves through the engine and draws what the list now holds; again, unsaves", async () => {
     const draw = await toggle("savedRequests", P);
     let b = all(draw(), (e) => e.type === "button")[0];
-    expect([b.props["aria-pressed"], b.props["aria-label"]]).toEqual([false, "حفظ هذا المشروع"]);
+    expect([b.props["aria-pressed"], b.props["aria-label"]]).toEqual([false, "حفظ الطلب"]);
     await (b.props.onClick as () => Promise<void>)();
     expect(engine.set).toHaveBeenLastCalledWith("savedRequests", P, true);
     b = all(draw(), (e) => e.type === "button")[0];
-    expect([b.props["aria-pressed"], b.props["aria-label"]]).toEqual([true, "إزالة من المشاريع المحفوظة"]);
+    expect([b.props["aria-pressed"], b.props["aria-label"]]).toEqual([true, "إزالة من الطلبات المحفوظة"]);
     engine.setTo = false;
     await (b.props.onClick as () => Promise<void>)();
     expect(engine.set).toHaveBeenLastCalledWith("savedRequests", P, false);
@@ -323,7 +325,9 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
     const dart = repo("mobile-app/lib/ui/widgets/request/save_contractor_button.dart");
     const [, on, off] = /tooltip: saved \? '([^']+)' : '([^']+)'/.exec(dart) ?? [];
     expect([on, off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
-    expect(read("components/SaveToggleLive.tsx")).toContain(`saved: { on: "${on}", off: "${off}" },`);
+    // The words live in one module (`savedWords.ts`, also the heart's and the card bookmark's); the toggle's table takes them from it.
+    expect(read("lib/models/savedWords.ts")).toContain(`export const HEART_TIP = { on: "${on}", off: "${off}" } as const;`);
+    expect(read("components/SaveToggleLive.tsx")).toContain("  saved: HEART_TIP,\n");
   });
 });
 
@@ -468,7 +472,8 @@ describe("the four pages hand the toggle the build's key", () => {
     const site = read("components/SaveToggleLive.tsx");
     const [, on, off] = /tooltip: saved \? '([^']+)' : '([^']+)'/.exec(dart) ?? [];
     expect([on, off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
-    expect(site).toContain(`savedGoods: { on: "${on}", off: "${off}" }`);
+    expect(read("lib/models/savedWords.ts")).toContain(`export const HEART_TIP = { on: "${on}", off: "${off}" } as const;`);
+    expect(site).toContain("  savedGoods: HEART_TIP,\n");
   });
 
   it("the contractor page: the account id in a build for the new backend, the phone in a Firebase build, each on its own page alone", async () => {

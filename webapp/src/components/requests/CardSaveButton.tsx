@@ -26,10 +26,8 @@ import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, to
  * read). Drawn on the new backend's build alone, as the site's other save buttons are
  * (`SaveToggle`); a guest's, and a Firebase build's, draws nothing and costs nothing.
  */
-export const SAVE_TIP = { on: "إزالة من الطلبات المحفوظة", off: "حفظ الطلب" } as const;
-export const SAVED_SAID = { on: "حُفظ الطلب — تجده في «الطلبات المحفوظة»", off: "أُزيل الطلب من المحفوظة" } as const;
-/** How long the word stays: the app's SnackBar's two seconds. */
-export const SAVED_SAID_MS = 2000;
+import { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
+export { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS };
 
 /** The app's SnackBar after a toggle the server took (or a guest's, kept in this browser), as the site's toast: one
  *  place on the page for every confirmation, read out to a screen reader by the Toaster's live region. */

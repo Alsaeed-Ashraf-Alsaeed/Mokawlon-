@@ -35,12 +35,11 @@ import { applyMarks, clearMark, keepMark, resendMarks, type Marks } from "@/lib/
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 
-/** The app's tooltips, word for word (save_contractor_button.dart: `tooltip: saved ? 'إزالة من المفضلة' : 'حفظ في المفضلة'`). */
-export const HEART_TIP = { on: "إزالة من المفضلة", off: "حفظ في المفضلة" } as const;
-/** The app's SnackBar after a press: «تمت الإضافة إلى المفضلة» when it is saved now, «تمت الإزالة من المفضلة» when it is not. */
-export const HEART_SAID = { on: "تمت الإضافة إلى المفضلة", off: "تمت الإزالة من المفضلة" } as const;
-/** How long the word stays: the app's SnackBar's two seconds. */
-export const HEART_SAID_MS = 2000;
+import { HEART_SAID, HEART_SAID_MS, HEART_TIP } from "@/lib/models/savedWords";
+
+/** The app's tooltips and SnackBar, word for word, two seconds (save_contractor_button.dart): defined once, in `@/lib/models/savedWords`,
+ *  where the property and listing toggles read them too. */
+export { HEART_SAID, HEART_SAID_MS, HEART_TIP };
 
 /** The app's SnackBar after a press the list took (or a guest's, kept in this browser), as the site's toast: one place on the
  *  page for every confirmation, read out to a screen reader by the Toaster's live region. */

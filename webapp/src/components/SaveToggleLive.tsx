@@ -35,19 +35,40 @@
  */
 import { useEffect, useState } from "react";
 import { loadSaveEngine } from "./save/saveChoice";
+import { toast, type ToastOptions } from "@/components/ui/toastStore";
+import { HEART_SAID, HEART_SAID_MS, HEART_TIP, SAVED_SAID, SAVED_SAID_MS, SAVE_TIP } from "@/lib/models/savedWords";
 import type { SavedKind } from "@/lib/models/saved";
 
 export type { SavedKind } from "@/lib/models/saved";
 
+/** The tooltips, the app's: the heart's on a contractor, a property advert and a marketplace listing (save_contractor_button.dart,
+ *  save_property_button.dart, save_listing_button.dart: one pair), and the project bookmark's (save_request_button.dart: «حفظ الطلب» and
+ *  «إزالة من الطلبات المحفوظة»). One definition (`@/lib/models/savedWords`), also the heart's and the card bookmark's. */
 const TITLE: Record<SavedKind, { on: string; off: string }> = {
-  // The app's SaveContractorButton tooltip, word for word (save_contractor_button.dart): the new backend's build draws the
-  // contractor's heart from `ContractorHeart`, this one is the Firebase build's.
-  saved: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
-  savedProperties: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
-  // The app's SaveListingButton tooltip, word for word (SITE-SAVE-LISTING).
-  savedGoods: { on: "إزالة من المفضلة", off: "حفظ في المفضلة" },
-  savedRequests: { on: "إزالة من المشاريع المحفوظة", off: "حفظ هذا المشروع" },
+  saved: HEART_TIP,
+  savedProperties: HEART_TIP,
+  savedGoods: HEART_TIP,
+  savedRequests: SAVE_TIP,
 };
+
+/** The SnackBar after a press, the app's: «تمت الإضافة إلى المفضلة» / «تمت الإزالة من المفضلة» for the three hearts, «حُفظ الطلب — تجده في
+ *  «الطلبات المحفوظة»» / «أُزيل الطلب من المحفوظة» for the project's bookmark, two seconds. */
+const SAID: Record<SavedKind, { on: string; off: string; ms: number }> = {
+  saved: { ...HEART_SAID, ms: HEART_SAID_MS },
+  savedProperties: { ...HEART_SAID, ms: HEART_SAID_MS },
+  savedGoods: { ...HEART_SAID, ms: HEART_SAID_MS },
+  savedRequests: { ...SAVED_SAID, ms: SAVED_SAID_MS },
+};
+
+/** What the toggle says after a press the list took, as the site's toast: one place on the page for every confirmation, read out to a
+ *  screen reader by the Toaster's live region. A press the list refused puts the toggle back and says nothing, so the word never
+ *  contradicts what the toggle shows. */
+export function sayPressed(
+  kind: SavedKind, on: boolean, say: (message: string, options?: ToastOptions) => unknown = toast,
+): void {
+  const words = SAID[kind];
+  say(on ? words.on : words.off, { tone: on ? "success" : "info", duration: words.ms });
+}
 
 export function SaveToggleLive({
   kind,
@@ -84,7 +105,11 @@ export function SaveToggleLive({
   async function toggle() {
     setBusy(true);
     try {
-      setSaved(await (await loadSaveEngine()).set(kind, itemId, !saved));
+      const on = !saved;
+      const now = await (await loadSaveEngine()).set(kind, itemId, on);
+      setSaved(now);
+      // The press was kept (the list took it, or Firebase wrote it): say so, in the app's words.
+      if (now === on) sayPressed(kind, on);
     } finally {
       setBusy(false);
     }
