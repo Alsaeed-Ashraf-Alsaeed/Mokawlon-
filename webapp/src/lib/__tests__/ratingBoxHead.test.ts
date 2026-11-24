@@ -107,6 +107,9 @@ describe("the head as drawn", () => {
       const bare = html({ projectSummary: none });
       expect(bare, JSON.stringify(none)).not.toContain('data-rating-box="project"');
       expect(bare).not.toContain("<svg");
+      // Nor the chip's gap: the head ends with the purpose, as the app's Column does (no SizedBox before a chip that is not drawn).
+      expect(bare).not.toContain("mt-2.5");
+      expect(bare.endsWith(`${RATE_CUSTOMER_PURPOSE}</p></div>`)).toBe(true);
     }
     expect(renderToStaticMarkup(createElement(ProjectChip, { summary: " " }))).toBe("");
   });
