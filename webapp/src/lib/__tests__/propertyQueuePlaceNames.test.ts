@@ -12,13 +12,18 @@ import { propertyQueuePlaceIds } from "@/lib/models/propertyQueueFilter";
 const DART = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/data/api/places_api.dart"), "utf8");
 
 const PLACES = {
-  regions: [{ id: 1, name: "منطقة الرياض" }],
+  regions: [{ id: 1, name: "منطقة الرياض" }, { id: 2, name: "مكة المكرمة" }],
   cities: [
     { id: 1, name: "منطقة الرياض", regionId: 1, isRegion: true },
     { id: 7, name: "الرياض", regionId: 1, isRegion: false },
     { id: 8, name: "الرياض", regionId: 1, isRegion: false },
+    // A region's own entry that is the seat city its districts hang on (eight of the thirteen are; pathwalk F66, the app's own fixture).
+    { id: 2, name: "مكة المكرمة", regionId: 2, isRegion: true },
   ],
-  districts: [{ id: 70, name: "النرجس", cityId: 7 }, { id: 80, name: "النرجس", cityId: 8 }, { id: 71, name: "الياسمين", cityId: 7 }],
+  districts: [
+    { id: 70, name: "النرجس", cityId: 7 }, { id: 80, name: "النرجس", cityId: 8 }, { id: 71, name: "الياسمين", cityId: 7 },
+    { id: 72, name: "العزيزية", cityId: 2 },
+  ],
 };
 
 describe("PlaceNames, as the app reads them", () => {
@@ -50,9 +55,17 @@ describe("PlaceNames, as the app reads them", () => {
   });
 
   it("the filter's mapping reads it as the Dart's test does: a province alone, a city with its district, an unknown pick null", () => {
-    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "النرجس" })).toEqual({ regionId: 1, cityId: null, districtId: null });
+    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "" })).toEqual({ regionId: 1, cityId: null, districtId: null });
     expect(propertyQueuePlaceIds(names, { city: "الرياض", district: "النرجس" })).toEqual({ regionId: null, cityId: 7, districtId: 70 });
     expect(propertyQueuePlaceIds(names, { city: "الرياض", district: "حي لا يوجد" })).toBeNull();
+  });
+
+  it("F66, as the Dart's test does: a district under a region's own entry is the seat city and its district, the entry alone the province, and a district that hangs on another city is said, not widened", () => {
+    expect(propertyQueuePlaceIds(names, { city: "مكة المكرمة", district: "العزيزية" })).toEqual({ regionId: null, cityId: 2, districtId: 72 });
+    expect(propertyQueuePlaceIds(names, { city: "مكة المكرمة", district: "" })).toEqual({ regionId: 2, cityId: null, districtId: null });
+    expect(propertyQueuePlaceIds(names, { city: "مكة المكرمة", district: "النرجس" })).toBeNull();
+    // The old answer for this pick was the whole province: the Dart's test no longer says it.
+    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "النرجس" })).toBeNull();
   });
 });
 
