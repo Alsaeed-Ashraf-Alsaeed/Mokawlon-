@@ -3715,3 +3715,24 @@ Three smaller ones from the same batch. (1) The site's tests fake `tx` by the TE
 15 of their tests; the statement stays and the new read is its own function (`myRequestOrTakedownById`) — grep webapp for a core function's name before changing its SQL
 (the propertyCardsPostgres lesson again). (2) Stopping a core call to a definer makes schema-audit's «declared, and no writer calls them any more» list fail for it; take the name out
 of that list with the reason. (3) `dart format` on a file you edit rewrites it (455 lines of someone else's layout): revert and make the edits without it; BSD `sed -i` needs `''`.
+
+## 2026-11-24 — A lock written as a plain query does nothing when row security hides the row from the role that runs it; and a plan's «payload» is a column the table may not have (offrw B1, 0512)
+
+Two things the plan said and the database did not.
+
+(1) **The first-send deadlock fix, as written, locked nothing.** The plan (H-5) said: before the INSERT, take the caller's account `FOR SHARE`, then `requests … FOR UPDATE`, from core. As the contractor, on someone else's published project, that SELECT
+returns NO ROW and takes no lock: `requests_own` is a `FOR ALL` policy on the customer's own rows, and `SELECT … FOR UPDATE` (and `FOR SHARE`) must pass the UPDATE policy's USING as well as the SELECT policy's (measured as the
+app role on a fresh container: the project is visible, `FOR UPDATE` and `FOR SHARE` each count 0, the caller's own account `FOR SHARE` counts 1). The fix would have shipped green: two first sends still deadlocked, and a test that only
+asserts «the code ran the query» passes. The lock is a lock-only definer, `quote_send_lock(request)` (0512), which takes the account `FOR SHARE` and then the project `FOR UPDATE` as the owner, only for a project that takes offers
+and is not the caller's own; the tests prove the ORDER with a third connection that holds each row in turn (the sender must already hold the account while it waits for a project, and must hold nothing of the project while it waits
+for an account) and prove the whole path with two HTTP first sends released together. **Measure a lock as the role that will take it, and test it by making the overlap and reading `pg_locks`.**
+
+(2) **«The notice carries the offer's id in its payload» had no payload to carry it.** `notifications` has `target_id` (the PROJECT, which every client opens as one), `opens`, `legacy_target`, and no payload; the push reads `targetId`
+from it. The offer's id is `notifications.application_id` (nullable, no key, no index, granted to the app by name: a new column is granted nothing, 0308), written by the definer that writes the notice, published as `applicationId`
+on K1 and K3. A later batch's offer notice sets it the same way. **Read the table the sender writes before you write the sender (the payload's keys are its reader's set).**
+
+Smaller, from the same batch. (3) A definer that RAISES for every refusal is atomic by itself (the statement aborts; the caller's savepoint takes the writes back), so the sub-block of the 2026-11-23 lesson is for a definer that RETURNS
+an outcome after writing; `application_round` raises, and its amounts are written after every check and read back by the sum check, so a refusal after the write takes them with it (0512 test: a refused counter leaves the old amounts).
+(4) A test that proves «written after the lock» needs the lock held, a sleep, and the release instant read from the clock, then `at >= release`: with `now()` in the INSERT the transaction's start is earlier than the release and the
+test fails, which is how the mutant is shown to fire (0512 AT). (5) Core's belt-and-braces drop of a decline's price and lists before the call is an EQUIVALENT mutant (the door ignores them too): the test of the rule is at the
+door (H2), and the core line is only the second layer; do not count a mutant there as a kill.
