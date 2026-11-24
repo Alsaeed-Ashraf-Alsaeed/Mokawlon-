@@ -33,6 +33,12 @@ vi.mock("react", async (original) => ({
   },
   // A transition runs at once, and says it is pending while the test says so.
   useTransition: () => [hooks.pending, (run: () => void) => run()],
+  // A ref keeps its cell across draws, in the same order as the state does.
+  useRef: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = { current: initial };
+    return hooks.states[k];
+  },
 }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),

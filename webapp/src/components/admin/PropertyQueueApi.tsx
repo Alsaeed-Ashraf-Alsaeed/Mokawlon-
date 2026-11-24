@@ -8,7 +8,7 @@
  * run, the decision sent to the API's G14 by the moderator's own sign-in, which tells the owner in the same
  * transaction. What each answer means is decided in `lib/models/propertyQueueApi.ts`; this file draws it.
  */
-import { useEffect, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { AnimatePresence } from "motion/react";
@@ -106,6 +106,9 @@ export function PropertyQueueApi({
   if (asking && !reading) setAsking(false);
   const navigating = asking && reading;
   const held = busy !== null || reading;
+  // How many questions have been put on this page. A decision still out when one is put was made on a list that is about to be
+  // replaced: the sentence that takes its row's place would be drawn into the answer to the new question (round 16 Q's review, L8).
+  const questionsPut = useRef(0);
   // The page shown again (the tab back in view, Back to it) reads «قيد المراجعة» again: an item sent back appears without a pull.
   useQueueReadsAgain(held, readAgain);
   const [notes, setNotes] = useState<Record<string, string>>({});
@@ -117,6 +120,7 @@ export function PropertyQueueApi({
     if (held) return;
     setBusy(id);
     setError(null);
+    const putBefore = questionsPut.current;
     try {
       const body = propertyDecisionBody(status, notes[id] ?? "", runDays[id] ?? PROPERTY_DURATION_DAYS);
       const out = propertyDecisionAnswered(await apiPost(`/admin/properties/${encodeURIComponent(id)}/decision`, body));
@@ -128,9 +132,15 @@ export function PropertyQueueApi({
         setRows((r) => r.filter((x) => x.id !== id));
         readAgain();
       }
+      // The app's confirmations are toasts, which belong to no list; the site draws them where the decided card stood, so they belong to
+      // the list the decision was made on. A question put since the press has another list coming, and the old answer's sentence is
+      // dropped with its list: the row left either way (above), and the new list says what it holds. A failure is drawn beside its own
+      // row, by id, so it can never land on another row's place, and it stays.
+      const sameList = questionsPut.current === putBefore;
       if (out.kind !== "decided") {
-        setError(out.kind === "gone" ? { id: "", message: out.message, at: rows.findIndex((x) => x.id === id) } : { id, message: out.message });
-      } else {
+        if (out.kind !== "gone") setError({ id, message: out.message });
+        else if (sameList) setError({ id: "", message: out.message, at: rows.findIndex((x) => x.id === id) });
+      } else if (sameList) {
         // MODERATOR-IN-ADVERT: the app's confirmation, where the decided card stood.
         setError({ id: "", message: status === "approved" ? COPY.approved : COPY.rejected, done: true, at: rows.findIndex((x) => x.id === id) });
       }
@@ -149,6 +159,7 @@ export function PropertyQueueApi({
     // The sentence of a decision stands where its row stood in the list it was decided on. The app's is a toast, which belongs to no
     // list; here it would draw at the old row's place in the new one, so a changed question ends it.
     setError(null);
+    questionsPut.current += 1;
     setWanted(next);
     setAsking(true);
     startReading(() => router.replace(queueFilterHref(next), { scroll: false }));

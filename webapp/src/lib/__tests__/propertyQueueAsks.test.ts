@@ -27,6 +27,12 @@ vi.mock("react", async (original) => ({
     return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
   },
   useTransition: () => [hooks.pending, (run: () => void) => run()],
+  // A ref keeps its cell across draws, in the same order as the state does.
+  useRef: (initial: unknown) => {
+    const k = hooks.i++;
+    if (!(k in hooks.states)) hooks.states[k] = { current: initial };
+    return hooks.states[k];
+  },
 }));
 vi.mock("next/navigation", async (original) => ({
   ...(await original<object>()),
@@ -53,6 +59,7 @@ import { PropertyQueueFilterBar } from "@/components/admin/PropertyQueueFilterBa
 import { PropertyQueueFilterSheet } from "@/components/admin/PropertyQueueFilterSheet";
 import { apiMessage } from "@/lib/api/messages";
 import { placeNamesFrom } from "@/lib/api/placeNames";
+import { DECISION_FAILED } from "@/lib/models/adminDecision";
 import { PROPERTY_QUEUE_COPY as COPY, type PropertyRowApi } from "@/lib/models/propertyQueueApi";
 import { QUEUE_PROBLEM_COPY, queueFilter, type PropertyQueueFilter } from "@/lib/models/propertyQueueFilter";
 
@@ -298,6 +305,56 @@ describe("THE DECIDED ROW's sentence ends with the list it was decided on", () =
     bar(tree).onSearch(String.fromCharCode(0x640));
     expect(hooks.replaced).toEqual([]);
     expect(JSON.stringify(draw({ initial: ROWS(3), total: 3 }))).toContain(COPY.approved);
+  });
+});
+
+describe("Q-L8: a decision still out when a question is put draws its sentence into no list", () => {
+  const NOASK = (): void => {};
+  /** Press the decision and let it be out (its POST not answered yet); then put a question; then let the decision land. */
+  async function decisionOutWhenAsked(answer: unknown, put: (tree: unknown) => void) {
+    hooks.answer = answer;
+    const props = { initial: ROWS(3), total: 3 };
+    const out = press(approves(draw(props))[0]);
+    if (put !== NOASK) put(draw(props));
+    await out;
+    return props;
+  }
+  const asksNewest = (tree: unknown) => bar(tree).onSort("newest" as never);
+  const NEWEST = { initial: ROWS(3), total: 3, filter: queueFilter({ sort: "newest" }) };
+
+  it("an approval that lands after the question was put leaves its sentence out of the answer to that question", async () => {
+    await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "approved" } }, asksNewest);
+    expect(hooks.replaced).toHaveLength(1);
+    expect(JSON.stringify(settle(NEWEST))).not.toContain(COPY.approved);
+    // The row did leave: the decision was taken, and the page reads again (the new list says what it holds).
+    expect(hooks.refreshes).toBe(1);
+  });
+
+  it("CONTROL: the same approval with no question put draws its sentence where the row stood", async () => {
+    const props = await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "approved" } }, NOASK);
+    expect(hooks.replaced).toEqual([]);
+    expect(JSON.stringify(draw(props))).toContain(COPY.approved);
+  });
+
+  it("a row already gone (404), found after the question was put, says nothing into the new list; with none put it does", async () => {
+    await decisionOutWhenAsked({ ok: false, status: 404, error: { code: "not_found" } }, asksNewest);
+    expect(JSON.stringify(settle(NEWEST))).not.toContain(COPY.gone);
+    Object.assign(hooks, { states: [], replaced: [], refreshes: 0 });
+    const props = await decisionOutWhenAsked({ ok: false, status: 404, error: { code: "not_found" } }, NOASK);
+    expect(JSON.stringify(draw(props))).toContain(COPY.gone);
+  });
+
+  it("a decision that FAILED keeps its sentence beside its own row, put or not: it is drawn by the row's id, never at another row's place", async () => {
+    await decisionOutWhenAsked({ ok: false, status: 500, error: { code: "server_error" } }, asksNewest);
+    // ... on the row it was pressed on, which the new list still holds, and on no other: its alert is a child of that row's card.
+    const cards = all(settle(NEWEST), (e) => e.type === "li" && String(e.props.className ?? "").includes("card"));
+    expect(cards.map((c) => JSON.stringify(c).includes(DECISION_FAILED))).toEqual([true, false, false]);
+  });
+
+  it("a question with a PROBLEM asks nothing, so the decision still out draws its sentence", async () => {
+    const props = await decisionOutWhenAsked({ ok: true, status: 200, data: { status: "approved" } }, (tree) => bar(tree).onSearch(String.fromCharCode(0x640)));
+    expect(hooks.replaced).toEqual([]);
+    expect(JSON.stringify(draw(props))).toContain(COPY.approved);
   });
 });
 
