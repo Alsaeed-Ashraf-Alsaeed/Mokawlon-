@@ -98,6 +98,26 @@ export function holdsMarks(store: Storage | null, listKey: string): boolean {
   }
 }
 
+/**
+ * Every unsent press this browser holds for these lists, of EVERY account, forgotten: what a sign-out leaves behind otherwise is the contractor
+ * ids somebody tried to save, kept in a browser the next person uses (the round 17 review's L6; the offer drafts go the same way,
+ * `forgetOnSignOut`). It is the person's own leaving that does it, not a session the API ended (that person is signed in again as the same
+ * account, and their press is sent then, as the app's mark is). Never throws.
+ */
+export function forgetAllMarks(listKeys: readonly string[], store: Storage | null = browserStorage()): void {
+  try {
+    if (!store || typeof store.key !== "function") return;
+    const gone: string[] = [];
+    for (let i = 0; i < store.length; i++) {
+      const k = store.key(i);
+      if (k && k.endsWith("|pending") && listKeys.some((list) => k.startsWith(`${list}|`))) gone.push(k);
+    }
+    for (const k of gone) store.removeItem(k);
+  } catch {
+    // A browser that refuses its storage keeps nothing to forget.
+  }
+}
+
 /** The list the server answered, with the presses it has not taken laid over it: a save is in, an unsave is out. */
 export function applyMarks(ids: readonly string[], marks: Marks): Set<string> {
   const next = new Set(ids);

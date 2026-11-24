@@ -88,6 +88,6 @@ describe("every way out of a sign-in forgets them", () => {
     const src = site("components/auth/SignInEnded.tsx");
     const held = src.indexOf("if (!held.current) return;");
     expect(held).toBeGreaterThan(0);
-    expect(src.indexOf("void forgetOnSignOut();")).toBeGreaterThan(held);
+    expect(src.indexOf("void forgetOnSignOut({ presses: false });")).toBeGreaterThan(held);
   });
 });
