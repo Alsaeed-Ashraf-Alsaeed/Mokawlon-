@@ -488,6 +488,20 @@ describe('0513 PS-AFTER-CAP twenty details rows leave room', () => {
   });
 });
 
+describe('0513 DT-CAP-ONLY-DETAILS the cap is twenty DETAILS rows', () => {
+  test('DT-CAP: nineteen details rows, «حدد السعر», the re-split: the twentieth details row is still taken, the twenty-first is details_full (the cap counts details rows, not every step)', async () => {
+    const t = await talk(0);
+    for (let i = 1; i <= 19; i++) { await age(t.q); await setDetails(t, { message: A_MESSAGE(i) }); }
+    await setPrice(t, { price: 100000, start: await day(10), end: await day(40) });
+    assert.equal((await changesOf(t.q)).length, 20, 'nineteen details rows and the priced row: twenty steps');
+    await age(t.q);
+    await setDetails(t, { message: A_MESSAGE(20) });                       // the twentieth DETAILS row, the twenty-first step
+    assert.deepEqual([(await changesOf(t.q)).length, (await changesOf(t.q)).filter((c) => c.kind === 'details').length], [21, 20]);
+    await age(t.q);
+    assert.deepEqual(await detailsRefused(t, { message: A_MESSAGE(21) }), FULL, 'the twenty-first details row');
+  });
+});
+
 describe('0513 DT «تحديث التفاصيل»', () => {
   test('DT: the message, the warranty, the milestones\' and the parts\' names — each by key or by place, never an amount or a date; the row says what changed and what it was', async () => {
     const t = await talk(150000, { message: 'عرض بسعر مناسب وتنفيذ متقن' });
@@ -738,8 +752,9 @@ describe('0513 DT-CAP, DT-METER the bounds', () => {
 describe('0513 RS the one re-split of an agreed offer', () => {
   test('RS: an agreed offer whose milestones do not add up takes new amounts by key at the agreed price, once: a step, a notice, no round', async () => {
     const t = await agreedMismatch();
-    assert.equal(await resplit(t, { stages: FIX }), t.q);
-    assert.deepEqual((await stagesOf(t.q)).map((s) => [s.k, s.title, s.amount, s.d, s.note]), [['a', 'الأساسات', 70000, 20, 'حفر وصب'], ['b', 'الهيكل', 60000, 30, ''], ['c', 'التشطيب', 50000, 40, 'دهان']], 'only the amounts');
+    // By KEY, in any order: the list is sent last-to-first, so a write by position would give the first milestone the last one's amount.
+    assert.equal(await resplit(t, { stages: [...FIX].reverse() }), t.q);
+    assert.deepEqual((await stagesOf(t.q)).map((s) => [s.k, s.title, s.amount, s.d, s.note]), [['a', 'الأساسات', 70000, 20, 'حفر وصب'], ['b', 'الهيكل', 60000, 30, ''], ['c', 'التشطيب', 50000, 40, 'دهان']], 'only the amounts, each under its own key');
     assert.deepEqual([(await offerOf(t.q)).price, (await offerOf(t.q)).negotiation], [180000, 'agreed']);
     assert.equal(await rounds(t.q), 2, 'no round');
     const ch = await changesOf(t.q);
