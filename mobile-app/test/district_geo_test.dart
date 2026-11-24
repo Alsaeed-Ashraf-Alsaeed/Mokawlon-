@@ -9,6 +9,7 @@
 // (the smallest of two, the first name of two alike) and says so; a pin in no outline is judged by distance as before;
 // the picker opens framed on the district's box, re-frames when the district changes, draws the outline and carries the
 // credit. The real asset's own checks are in `district_geo_asset_test.dart`.
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -32,6 +33,7 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
 import 'package:real_state/ui/pages/district_data_sources_page.dart';
+import 'package:real_state/ui/widgets/place_picker.dart' show PlaceField, PlaceSelection;
 import 'package:real_state/ui/pages/property_form_page.dart';
 import 'package:real_state/ui/widgets/properties/location_picker.dart';
 import 'package:real_state/ui/widgets/properties/pin_map.dart';
@@ -537,6 +539,194 @@ void main() {
     });
   });
 
+  group('the warning is always TRUE of the pin standing (round 4)', () {
+    String? warning(WidgetTester tester) {
+      final Finder f = find.byKey(const ValueKey<String>('pinWarning'));
+      return f.evaluate().isEmpty ? null : tester.widget<Text>(find.descendant(of: f, matching: find.byType(Text))).data;
+    }
+
+    Future<void> handPick(WidgetTester tester, GlobalKey<_HostState> host, PropertyLocation v, String district) async {
+      v.district = district;
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('T1: «إلغاء» back to a district whose outline HOLDS the pin says nothing of it (it said «outside»)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.77, lng: 46.62);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      expect(warning(tester), isNull);
+      await handPick(tester, host, v, 'العليا');
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.district, 'حطين');
+      expect(warning(tester), isNull, reason: 'a warning says the pin is outside the district that holds it');
+      // And the full-screen map shows no banner for it either.
+      await tester.tap(find.byTooltip('ملء الشاشة'));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('pinWarningBanner')), findsNothing);
+    });
+
+    testWidgets('T1: after a FOLLOW, a hand-pick and «إلغاء»: the followed district is back, with no warning', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.65, 46.65); // follows الملقا
+      expect(v.district, 'الملقا');
+      await handPick(tester, host, v, 'حطين'); // the pin is outside حطين
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.district, 'الملقا');
+      expect(warning(tester), isNull);
+    });
+
+    testWidgets('T1, the REAL asset: pin at العليا\'s centre, السليمانية, «إلغاء»: no warning', (WidgetTester tester) async {
+      DistrictGeo.debugSet(DistrictGeoData.parse(File('assets/places/district_geo.json').readAsStringSync()));
+      final DistrictShape olaya = DistrictGeo.loaded!.of('الرياض', 'العليا')!;
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا', lat: olaya.lat, lng: olaya.lng);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      await handPick(tester, host, v, 'السليمانية');
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.district, 'العليا');
+      expect(warning(tester), isNull);
+    });
+
+    testWidgets('T2: picking the SAME place again in the sheet leaves what the pin says (it wiped the warning)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      const String words = 'الدبوس خارج حدود حي العليا في الرياض — تأكد من الموقع أو غيّر الحي';
+      expect(await _tapWarns(tester, 24.72, 46.75), words);
+      tester.widget<PlaceField>(find.byType(PlaceField)).onChanged(const PlaceSelection(city: 'الرياض', district: 'العليا'));
+      await tester.pumpAndSettle();
+      expect(warning(tester), words, reason: 'the pin is still outside العليا');
+      expect(find.byType(AlertDialog), findsNothing);
+      // Another place: the old warning goes (the recheck asks); «إلغاء» brings العليا's back.
+      tester.widget<PlaceField>(find.byType(PlaceField)).onChanged(const PlaceSelection(city: 'الرياض', district: 'حطين'));
+      await tester.pumpAndSettle();
+      expect(warning(tester), isNull);
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.district, 'العليا');
+      expect(warning(tester), words);
+      expect(host.currentState, isNotNull);
+    });
+
+    testWidgets('T3: a picker made over a pin that stands outside its district says so at once (a remounted step, a draft, an edit)', (WidgetTester tester) async {
+      await _pump(tester, PropertyLocation(city: 'الرياض', district: 'العليا', lat: 24.72, lng: 46.75));
+      expect(warning(tester), 'الدبوس خارج حدود حي العليا في الرياض — تأكد من الموقع أو غيّر الحي');
+      await _pump(tester, PropertyLocation(city: 'الرياض', district: 'العليا', lat: 24.65, lng: 46.65));
+      expect(warning(tester), isNull, reason: 'a pin inside it says nothing');
+      await _pump(tester, PropertyLocation(city: 'الرياض', district: 'العليا'));
+      expect(warning(tester), isNull, reason: 'no pin, nothing to say');
+    });
+
+    testWidgets('T3: the same when the district data is read AFTER the picker is made', (WidgetTester tester) async {
+      DistrictGeo.forget();
+      DistrictGeo.bundle = _Bundle(_fixture);
+      await _pump(tester, PropertyLocation(city: 'الرياض', district: 'العليا', lat: 24.72, lng: 46.75));
+      await tester.pumpAndSettle();
+      expect(DistrictGeo.loads, 1);
+      expect(warning(tester), 'الدبوس خارج حدود حي العليا في الرياض — تأكد من الموقع أو غيّر الحي');
+    });
+
+    testWidgets('T3: the project form too: its city\'s warning stands over a remounted pin', (WidgetTester tester) async {
+      await _pump(tester, PropertyLocation(city: 'جدة', lat: 24.65, lng: 46.65), showPlaceField: false);
+      expect(warning(tester), matches(r'^الدبوس يبعد بنحو \d+ كم عن جدة — تأكد من الموقع أو غيّر المدينة$'));
+    });
+
+    testWidgets('T5: two hand-picks while the first spot is still being looked up: «إلغاء» restores the SETTLED district and nothing asks twice', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            await gate.future;
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'features': <dynamic>[
+                  <String, dynamic>{'text': 'الرابية', 'center': <double>[46.77, 24.74]},
+                ],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+            );
+          });
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.77, lng: 46.62);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      v.district = 'الرابية'; // no outline: its spot is asked of the geocoder, which has not answered
+      host.currentState!.rebuild();
+      await tester.pump();
+      await tester.pump();
+      expect(find.byType(AlertDialog), findsNothing);
+      await handPick(tester, host, v, 'العليا'); // an outline that does not hold the pin: asked at once
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.district, 'حطين', reason: 'the place the author had settled on, not the first pick that was never answered');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing, reason: 'the first pick\'s question came back after «إلغاء»');
+      expect(v.district, 'حطين');
+    });
+
+    testWidgets('T5: a pin the author places in a picked place SETTLES it: «إلغاء» of the next pick goes back to it', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            await gate.future;
+            return http.Response('{"features":[]}', 200, headers: <String, String>{'content-type': 'application/json; charset=utf-8'});
+          });
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.77, lng: 46.62);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      v.district = 'الرابية'; // its question is still out
+      host.currentState!.rebuild();
+      await tester.pump();
+      await tester.pump();
+      final Future<bool> taken = _tap(tester)(24.74, 46.77); // the author puts the pin there, in الرابية
+      await tester.pump();
+      await tester.pump();
+      expect(await taken, isTrue);
+      await handPick(tester, host, v, 'العليا');
+      expect(find.byType(AlertDialog), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.district, 'الرابية', reason: 'the place the pin was placed in is where «إلغاء» goes back to');
+      gate.complete();
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('T5: a question overtaken by a newer pick of the same place is not asked twice', (WidgetTester tester) async {
+      final Completer<void> gate = Completer<void>();
+      PlaceGeo.client = () => MockClient((http.Request r) async {
+            await gate.future;
+            return http.Response(
+              jsonEncode(<String, dynamic>{
+                'features': <dynamic>[
+                  <String, dynamic>{'text': 'الرابية', 'center': <double>[46.77, 24.74]},
+                ],
+              }),
+              200,
+              headers: <String, String>{'content-type': 'application/json; charset=utf-8'},
+            );
+          });
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.77, lng: 46.62);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      v.district = 'الرابية';
+      host.currentState!.rebuild();
+      await tester.pump();
+      await tester.pump();
+      await handPick(tester, host, v, 'حطين'); // back where the pin is: silent
+      expect(find.byType(AlertDialog), findsNothing);
+      v.district = 'الرابية'; // and again: a NEW question, joining the lookup that is still out
+      host.currentState!.rebuild();
+      await tester.pump();
+      await tester.pump();
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsOneWidget, reason: 'one question, not one for each pick that waited');
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing, reason: 'a second question after the first was answered');
+      expect(v.district, 'حطين');
+    });
+  });
+
   group('a chosen SEARCH RESULT: the outline decides the district, not the geocoder\'s caption', () {
     http.Client results(String caption, double lat, double lng, {String type = 'locality'}) => MockClient((http.Request r) async => http.Response(
           jsonEncode(<String, dynamic>{
@@ -601,6 +791,21 @@ void main() {
       expect(none.district, 'الملقا');
     });
 
+    testWidgets('T4: a result whose caption names a POINT district far from the result: taken, and the district\'s own warning says so', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض');
+      await pick(tester, v, 'النرجس', 24.72, 46.75);
+      expect(v.district, 'النرجس');
+      final Finder f = find.byKey(const ValueKey<String>('pinWarning'));
+      expect(f, findsOneWidget, reason: 'the pin was judged against the city only, before the district was set');
+      expect(tester.widget<Text>(find.descendant(of: f, matching: find.byType(Text))).data,
+          matches(r'^الدبوس يبعد بنحو \d+ كم عن حي النرجس في الرياض — تأكد من الموقع أو غيّر الحي$'));
+      // A result near the district's point says nothing.
+      final PropertyLocation near = PropertyLocation(city: 'الرياض');
+      await pick(tester, near, 'النرجس', 24.86, 46.66);
+      expect(near.district, 'النرجس');
+      expect(find.byKey(const ValueKey<String>('pinWarning')), findsNothing);
+    });
+
     testWidgets('S4: a district the result carried with it is the picker\'s own write, not «a place changed under a pin»: nobody is asked about it', (WidgetTester tester) async {
       // «النرجس» (a point) for a result 18 km from it, in no outline: the district is taken, the pin is taken, and the
       // distance rule that would ask after a hand-pick is not asked of the picker's own write.
@@ -662,6 +867,7 @@ void main() {
       expect(v.lat, 24.77, reason: 'the pin stays');
       expect(v.lng, 46.62);
       expect(find.byType(AlertDialog), findsNothing, reason: 'the restored place asked again');
+      expect(find.byKey(const ValueKey<String>('pinWarning')), findsNothing, reason: 'حطين holds the pin: a warning says it does not (T1)');
       expect(find.text('حي حطين'), findsOneWidget, reason: 'the field shows it');
       // A rebuild of the form changes nothing and asks nothing.
       host.currentState!.rebuild();

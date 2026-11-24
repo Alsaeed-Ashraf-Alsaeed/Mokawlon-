@@ -142,15 +142,26 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// (the project form picks its city outside this widget) — asks about a pin that no longer fits ([_recheckPin]).
   late String _placeSeen;
 
-  /// The city and district of that last settled place: where «إلغاء» puts the place back to, when a hand-pick under a
-  /// standing pin is refused ([_recheckPin]).
-  String _seenCity = '', _seenDistrict = '';
+  /// The city and district of the last SETTLED place: where «إلغاء» puts the place back to when a hand-pick under a
+  /// standing pin is refused ([_recheckPin]). A place is settled when the picker itself wrote it with a pin, when a recheck
+  /// found the pin at home in it, and when the author answered a question about it — NOT when it was merely picked: a
+  /// second pick made while the first one's question was still being looked up would otherwise name the first as the place
+  /// to go back to (probe E: «إلغاء» restored a district the author had never settled on).
+  String _settledCity = '', _settledDistrict = '';
 
-  /// The place as it stands IS the settled one: nothing about it is «a place changed under a pin» ([_recheckPin]).
-  void _markSeen() {
-    _placeSeen = _placeKey();
-    _seenCity = widget.value.city;
-    _seenDistrict = _district;
+  /// Which recheck is the latest: one overtaken by a newer pick or a newer pin is dropped when its lookup comes back, so it
+  /// never asks a second question about a place that has since been left or restored.
+  int _recheckSeq = 0;
+
+  /// The place as it stands has been seen: a change from it is «a place changed under a pin» ([_recheckPin]).
+  void _markSeen() => _placeSeen = _placeKey();
+
+  /// The place as it stands is SETTLED (see [_settledCity]); every question still pending about an earlier place is dropped.
+  void _settle() {
+    _markSeen();
+    _settledCity = widget.value.city;
+    _settledDistrict = _district;
+    _recheckSeq++;
   }
 
   /// The district this picker answers for: the value's, when this picker asks for it. A form that picks its place
@@ -177,16 +188,31 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   void _warm() {
     if (!widget.showPlaceField || widget.value.city.trim().isEmpty || DistrictGeo.loaded != null) return;
     unawaited(DistrictGeo.ensureLoaded().then((_) {
-      if (mounted) setState(() {});
+      if (!mounted) return;
+      // A pin that stood before the data came is judged now (never over a warning its own placing has already set).
+      setState(() => _warningText ??= _warningOfStandingPin());
+      _warningSignal.value = _warningText;
     }));
+  }
+
+  /// What the pin standing in the value says of itself, as a pin placed now would: null when there is none or it fits.
+  String? _warningOfStandingPin() {
+    final PropertyLocation v = widget.value;
+    return v.hasPin ? _warningFor(v.city, _district, v.lat!, v.lng!) : null;
   }
 
   @override
   void initState() {
     super.initState();
     // Read now, not on first use: a `late` initialiser is lazy, and by then the place may already have changed.
-    _markSeen();
+    _settle();
     _warm();
+    // A pin already standing — the form's step came back (the page view drops off-screen steps), a draft was restored, an
+    // ad is being edited — says what it says at once; a district whose data is not read yet waits for [_warm].
+    if (!widget.showPlaceField || _district.trim().isEmpty || DistrictGeo.loaded != null) {
+      _warningText = _warningOfStandingPin();
+      _warningSignal.value = _warningText;
+    }
   }
 
   @override
@@ -194,8 +220,9 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     super.didUpdateWidget(old);
     final String now = _placeKey();
     if (now != _placeSeen) {
-      final String backCity = _seenCity, backDistrict = _seenDistrict;
+      final String backCity = _settledCity, backDistrict = _settledDistrict;
       _markSeen();
+      final int seq = ++_recheckSeq;
       // The place the warning spoke of is not the place now. (Not the signal itself while the tree is built.)
       if (_warningText != null) {
         _warningText = null;
@@ -204,7 +231,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       _warm();
       // After this frame: a dialog cannot be opened while the tree is being built.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_recheckPin(backCity, backDistrict));
+        if (mounted) unawaited(_recheckPin(backCity, backDistrict, seq));
       });
     }
   }
@@ -335,8 +362,12 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       v.lat = suggestion.lat;
       v.lng = suggestion.lng;
       // The place and the pin came together from one result: not «a place changed under a pin» ([_recheckPin]).
-      _markSeen();
+      _settle();
+      // Judged against the place AS IT IS NOW: the caption may have just named a district, and a point-only district is
+      // far or near its pin like any other (the pin was taken against the place as it stood before the result).
+      _warningText = under != null ? null : _warningOfStandingPin();
     });
+    _warningSignal.value = _warningText;
     _emit();
   }
 
@@ -368,6 +399,8 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   String? _warningFor(String city, String district, double lat, double lng) {
     final DistrictShape? shape = widget.showPlaceField && district.trim().isNotEmpty ? DistrictGeo.loaded?.of(city, district) : null;
     if (shape != null && shape.hasOutline) {
+      // A pin the outline holds is at home (the district was restored, or the data came after the pin).
+      if (shape.contains(lat, lng)) return null;
       return 'الدبوس خارج حدود حي ${district.trim()} في $city — تأكد من الموقع أو غيّر الحي';
     }
     final PlaceCentre? spot = PlaceGeo.cached(city, district);
@@ -398,11 +431,6 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       if (follows != null && city.trim() == widget.value.city.trim() && widget.value.district != follows) {
         widget.value.district = follows;
         _followedTo = follows;
-        // The picker's own answer, to a pin it has just taken: not «a place changed under a pin» ([_recheckPin]). Kept as a
-        // statement of that, but REDUNDANT today: a district a pin follows to is one whose outline holds the pin, and
-        // [_recheckPin] says nothing for a pin its district's outline holds (the mutant that drops this line stays green).
-        // The same line in [_pickSuggestion] is NOT redundant.
-        _markSeen();
       } else if (follows == null) {
         // A pin that followed nothing: the line «الحي الآن … لأن الدبوس داخل حدوده» said of the pin before it, and is not
         // true of this one (pathwalk probe P1: it stayed up over a pin 6 km outside every outline).
@@ -410,6 +438,9 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       }
       // One or the other: the follow line, or this pin's warning. A pin that follows, or that fits, has none.
       _warningText = follows == null ? warning : null;
+      // The author put this pin here, in this place: the place is settled (it is where «إلغاء» goes back to), and no
+      // question still pending about an earlier pick is asked now. Not «a place changed under a pin» ([_recheckPin]).
+      _settle();
     });
     _warningSignal.value = _warningText;
     _emit();
@@ -436,19 +467,33 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   ///
   /// A form that picks its own city (the project form) gets the same two answers: «إلغاء» asks it, through
   /// [PropertyLocationPicker.onRestoreCity], to put the city back.
-  Future<void> _recheckPin(String backCity, String backDistrict) async {
+  Future<void> _recheckPin(String backCity, String backDistrict, int seq) async {
     final PropertyLocation v = widget.value;
-    if (!v.hasPin) return;
     final String city = v.city, district = _district;
+    // This recheck is the latest, and nothing has been placed or picked since: one overtaken while its spot was looked up is
+    // dropped, and so is one whose pin or place the author has changed (a newer answer is not judged by this question).
+    bool current() => mounted && seq == _recheckSeq;
+    // The place stands, and the pin at home or none: it is settled, the place «إلغاء» will go back to.
+    void settled() {
+      if (!current()) return;
+      _settledCity = city;
+      _settledDistrict = district;
+    }
+
+    if (!v.hasPin) {
+      settled();
+      return;
+    }
     final double lat = v.lat!, lng = v.lng!;
-    // The pin as it was when the question was raised: one placed while the spot was looked up, or while the dialog is
-    // open, is the author's newer answer and is not judged by this one's.
-    bool same() => mounted && v.city == city && _district == district && v.lat == lat && v.lng == lng;
+    bool same() => current() && v.city == city && _district == district && v.lat == lat && v.lng == lng;
     final DistrictShape? shape = district.trim().isEmpty ? null : (await DistrictGeo.ensureLoaded()).of(city, district);
     if (!same()) return;
     final String title, body;
     if (shape != null && shape.hasOutline) {
-      if (shape.contains(lat, lng)) return;
+      if (shape.contains(lat, lng)) {
+        settled();
+        return;
+      }
       // At any distance — even 100 m — so it does not say «far».
       title = 'الدبوس خارج حدود الحي الجديد';
       body = 'الدبوس الحالي خارج حدود حي ${district.trim()} في $city. هل تريد إزالته وتحديد الموقع من جديد؟';
@@ -456,7 +501,10 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       final PlaceCentre? spot = district.trim().isEmpty ? null : await PlaceGeo.districtCentre(city, district);
       if (!same()) return;
       final PinVerdict verdict = PlaceGeo.verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
-      if (verdict == PinVerdict.fits) return;
+      if (verdict == PinVerdict.fits) {
+        settled();
+        return;
+      }
       final PlaceCentre ref = (spot ?? PlaceGeo.ownCentre(city))!;
       final String away = ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
       final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
@@ -491,6 +539,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
         v.lng = null;
         _followedTo = null;
         _warningText = null;
+        _settle();
       });
       _warningSignal.value = null;
       _emit();
@@ -503,7 +552,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
         _followedTo = null;
         // What the restored place says of the pin standing in it, as it did before the pick.
         _warningText = _warningFor(backCity, widget.showPlaceField ? backDistrict : '', lat, lng);
-        _markSeen();
+        _settle();
       });
       _warningSignal.value = _warningText;
       // The form that owns the city puts it back (the project form); this picker's own place is already back.
@@ -529,14 +578,17 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           label: 'الموقع',
           hint: 'اختر المنطقة ثم المدينة ثم الحي',
           onChanged: (PlaceSelection picked) {
+            final bool samePlace = picked.city == widget.value.city && picked.district == widget.value.district;
             setState(() {
               widget.value.city = picked.city;
               widget.value.district = picked.district;
               // The author's own word now, not the pin's.
               _followedTo = null;
-              _warningText = null;
+              // The SAME place picked again leaves the pin where it was, and what it says of itself with it; a different
+              // place is judged by the recheck its change brings (and the old warning goes with the place it spoke of).
+              _warningText = samePlace ? _warningOfStandingPin() : null;
             });
-            _warningSignal.value = null;
+            _warningSignal.value = _warningText;
             _emit();
           },
         ),
