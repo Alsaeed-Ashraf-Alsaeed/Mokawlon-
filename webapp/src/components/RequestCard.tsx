@@ -60,7 +60,12 @@ export function RequestCard({
   const invites = request.applicationsCount === 0 && open;
 
   // The save button is a sibling of the link, never inside it (a button in a link is two targets in one), laid over the
-  // strip's end; `group/req` lets the strip make room for it once it is drawn.
+  // strip's end. The strip keeps its room (`pe-12`, the bookmark's width and its gap) FROM THE FIRST FRAME wherever the card draws a
+  // bookmark (`saveId`, not `compact`: the same test as the door below), so the list in the strip does not move when the door arrives
+  // after hydration or the saved list's read: it used to make the room then (a `group-has` variant on the door's wrapper), and every card of
+  // the board's strip list shifted 36 px at once (round 18's browser look, F2). A card whose bookmark never comes (the visitor's own
+  // project, which the board learns after a read) keeps the room, as a contractor's own card keeps its heart's.
+  const room = request.saveId && !compact;
   const card = (
       <div className="group/req relative h-full">
         {/* The card's words are the poster's own, and a pasted link or any long unbroken run in them breaks to the
@@ -112,7 +117,7 @@ export function RequestCard({
 
           <div
             data-card-strip=""
-            className="mt-auto flex items-center gap-2 rounded-xl bg-ground px-3 py-2 text-xs transition-[padding] duration-fast group-has-[[data-save]]/req:pe-12"
+            className={`mt-auto flex items-center gap-2 rounded-xl bg-ground ps-3 ${room ? "pe-12" : "pe-3"} py-2 text-xs`}
           >
             <ul className="flex min-w-0 flex-1 flex-wrap items-center gap-x-3 gap-y-1">
               {request.applicationsCount > 0 ? (
@@ -133,7 +138,7 @@ export function RequestCard({
             )}
           </div>
         </CardLink>
-        {request.saveId && !compact && <CardSaveButton projectId={request.saveId} />}
+        {room && request.saveId && <CardSaveButton projectId={request.saveId} />}
       </div>
   );
   // Every board card goes through the doors' item, so each row of the board is spaced alike; one with no project's id
