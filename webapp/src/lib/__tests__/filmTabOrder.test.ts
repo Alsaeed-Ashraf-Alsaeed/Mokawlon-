@@ -155,6 +155,14 @@ describe("keepOutOfTabOrder: what a keyboard can reach in Mapbox's markup goes o
     expect(written).toHaveLength(before);
   });
 
+  it("a callback that carries several records (Mapbox rewrites the credit and the style in one turn) takes every record's new nodes out, not the first record's only", () => {
+    const { root } = mapContainer();
+    keepOutOfTabOrder(asEl(root), asObserver);
+    const [one, two, three] = [1, 2, 3].map((n) => new El("a", { href: `https://example.test/${n}` }));
+    FakeObserver.all[0].callback([{ addedNodes: [one] }, { addedNodes: [] }, { addedNodes: [two, three] }]);
+    expect([one, two, three].map((a) => a.attrs.get("tabindex"))).toEqual(["-1", "-1", "-1"]);
+  });
+
   it("it watches the container's children and everything under them, and nothing else: no attribute, so its own writes cannot call it again", () => {
     const { root } = mapContainer();
     keepOutOfTabOrder(asEl(root), asObserver);
