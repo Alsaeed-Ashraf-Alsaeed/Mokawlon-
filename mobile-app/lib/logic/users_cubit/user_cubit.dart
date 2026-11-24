@@ -1746,12 +1746,15 @@ class UsersCubit extends Cubit<UserStates> {
     );
 
     final bool isNew;
+    lastQuoteFailureDetail = null;
     try {
       isNew = await _quotes.fileQuote(askedService, application);
     } on ApiException catch (e) {
       // The API's refusal by name, said as the cubit's own refusals are said: a StateError whose
       // message the sheet shows as it is («لم يعد هذا الطلب يستقبل عروضًا», «هذه الخدمة للمقاولين
-      // فقط») — never dressed up as a retryable failure.
+      // فقط») — never dressed up as a retryable failure. Its status and reason are kept beside the sentence, as
+      // every other door keeps them (`quote_sent_once` forgets the draft; the 409 rule reads them).
+      lastQuoteFailureDetail = QuoteFailure.of(e);
       throw StateError(apiMessage(e));
     }
 

@@ -26,7 +26,6 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, resetToGuest, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/quotes/quote_draft.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -92,10 +91,11 @@ ServiceApplication _filed([void Function(Map<String, dynamic> m)? change]) {
   return ServiceApplication.fromJson(m);
 }
 
-/// A draft as the phone keeps it, written by hand: the store's shape, and nothing read back from it.
-String _stored({String base = '', num total = 150000, DateTime? savedAt}) => jsonEncode(<String, dynamic>{
+/// A draft as the phone keeps it, written by hand: the store's shape, and nothing read back from it. [base] is the old shape's
+/// (a draft begun over a sent offer, from before an offer was sent once): the store no longer writes one.
+String _stored({String? base, num total = 150000, DateTime? savedAt}) => jsonEncode(<String, dynamic>{
       'savedAt': (savedAt ?? DateTime.now()).toUtc().toIso8601String(),
-      'base': base,
+      if (base != null) 'base': base,
       'values': <String, dynamic>{
         'message': _message,
         'total': total,
@@ -143,9 +143,9 @@ Future<void> _pump(WidgetTester tester, AskedService row, _Quotes quotes, {doubl
   await _frames(tester, 4);
 }
 
-/// Taps the section's door («تقديم عرض سعر», or «تعديل عرضك» over a filed offer) and lets the sheet rise.
+/// Taps the section's door («تقديم عرض سعر»: the first send's, the only one: an offer is sent once) and lets the sheet rise.
 Future<void> _openSheet(WidgetTester tester) async {
-  final Finder door = find.text('تعديل عرضك').evaluate().isNotEmpty ? find.text('تعديل عرضك') : find.text('تقديم عرض سعر');
+  final Finder door = find.text('تقديم عرض سعر');
   await tester.scrollUntilVisible(door, 200);
   await tester.tap(door);
   await _frames(tester);
@@ -393,7 +393,7 @@ void main() {
       expect(find.byType(QuoteFormSheet), findsNothing, reason: 'swiped away');
       final Map<String, dynamic>? kept = await _kept(_me, _p1);
       expect(kept, isNotNull);
-      expect(kept!['base'], '', reason: 'begun before any offer was filed');
+      expect(kept!.containsKey('base'), isFalse, reason: 'a draft is begun before any offer was filed: nothing to be begun over');
       expect(<Object?>[kept['values']['message'], kept['values']['total'], kept['values']['warranty']],
           <Object?>[_message, 150000, 'سنتان على العزل']);
 
@@ -514,46 +514,20 @@ void main() {
       expect((await SharedPreferences.getInstance()).getString('quoteDraft||$_p1'), nobodys, reason: 'read by nobody, written by nobody');
     });
 
-    // A withdrawal was the third change here; since 0510 (the owner, 23 Nov 2026) a withdrawn offer opens no sheet at all, so
-    // there is no draft to drop: my_quote_not_picked_test holds that its doors are gone.
-    testWidgets('DROPPED ONCE THE OFFER CHANGED since the draft began — an edit made elsewhere, a round — and '
-        'opened over the same offer', (WidgetTester tester) async {
-      final Map<String, ServiceApplication> changed = <String, ServiceApplication>{
-        'an edit': _filed((Map<String, dynamic> m) => m['price'] = 99000),
-        'a round': _filed((Map<String, dynamic> m) {
-          m['negotiation'] = 'countered';
-          m['rounds'] = <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 80000}];
-        }),
-      };
-      final Map<String, Object?> opened = <String, Object?>{};
-      for (final MapEntry<String, ServiceApplication> e in changed.entries) {
-        SharedPreferences.setMockInitialValues(<String, Object>{});
-        final _Quotes quotes = _Quotes()..mine = _filed();
-        await _pump(tester, _row(), quotes);
-        await _openSheet(tester);
-        await _typeIn(tester, _keyed('quote-total'), '95000');
-        await _close(tester);
-        expect((await _kept(_me, _p1))?['values']['total'], 95000, reason: e.key);
-
-        // The control: the same offer opens the draft.
-        await _openSheet(tester);
-        expect(_inSheet(find.text(_restored)), findsOneWidget, reason: '${e.key}: the offer as the draft began');
-        await _close(tester);
-
-        quotes.mine = e.value;
-        await _pump(tester, _row(), quotes);
-        await _openSheet(tester);
-        opened[e.key] = <Object?>[
-          _inSheet(find.text(_restored)).evaluate().length,
-          _textOf(tester, _keyed('quote-total')),
-          await _kept(_me, _p1),
-        ];
-        await _close(tester);
-      }
-      expect(opened, <String, Object?>{
-        'an edit': <Object?>[0, '99,000', null],
-        'a round': <Object?>[0, '90,000', null],
-      });
+    testWidgets('A DRAFT BEGUN OVER A SENT OFFER (an edit\'s, from before an offer was sent once) is nobody\'s to open: it is forgotten '
+        'when a sheet opens', (WidgetTester tester) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{'quoteDraft|$_me|$_p1': _stored(base: '["q-1","2026-09-25"]')});
+      await _pump(tester, _row(), _Quotes());
+      await _openSheet(tester);
+      expect(_inSheet(find.text(_restored)), findsNothing);
+      expect(_textOf(tester, _keyed('quote-total')), '');
+      expect(await _draftKeys(), isEmpty, reason: 'an orphan is dropped, not left on the phone for a week');
+      // The control: the same draft with no base opens.
+      await _close(tester);
+      SharedPreferences.setMockInitialValues(<String, Object>{'quoteDraft|$_me|$_p1': _stored()});
+      await _pump(tester, _row(), _Quotes());
+      await _openSheet(tester);
+      expect(_inSheet(find.text(_restored)), findsOneWidget);
     });
 
     testWidgets('«تجاهل» goes back to the offer as it is, and keeps no draft', (WidgetTester tester) async {
@@ -654,52 +628,6 @@ void main() {
       };
       expect(read, <String, bool>{for (final String k in broken.keys) k: false});
       expect(QuoteSheetValues.fromJson('not a map'), isNull);
-    });
-
-    test('WHAT A DRAFT WAS BEGUN OVER moves with every edit, round and decision, and with nothing else (a visit, the '
-        'contractor\'s rating)', () {
-      expect(quoteDraftBase(null), '', reason: 'no offer yet');
-      // A dated offer: the model reads its two days as a pair, so each is moved on one that has both.
-      ServiceApplication dated([void Function(Map<String, dynamic> m)? change]) => _filed((Map<String, dynamic> m) {
-            m['startsOn'] = '2026-12-01';
-            m['endsOn'] = '2026-12-31';
-            change?.call(m);
-          });
-      final String at = quoteDraftBase(dated());
-      expect(quoteDraftBase(dated()), at, reason: 'the same offer read twice');
-      final Map<String, void Function(Map<String, dynamic>)> moves = <String, void Function(Map<String, dynamic>)>{
-        'the price': (Map<String, dynamic> m) => m['price'] = 91000,
-        'the message': (Map<String, dynamic> m) => m['message'] = '$_message.',
-        'the lines': (Map<String, dynamic> m) => m['priceLines'] = <Map<String, dynamic>>[<String, dynamic>{'label': 'المواد', 'amount': 90000}],
-        'the mode': (Map<String, dynamic> m) => m['priceMode'] = 'parts',
-        'the start': (Map<String, dynamic> m) => m['startsOn'] = '2026-12-02',
-        'the end': (Map<String, dynamic> m) => m['endsOn'] = '2027-01-15',
-        'the period cleared': (Map<String, dynamic> m) => m..remove('startsOn')..remove('endsOn'),
-        'the warranty': (Map<String, dynamic> m) => m['warranty'] = '',
-        'a milestone': (Map<String, dynamic> m) => m['proposedStages'] = <Map<String, dynamic>>[
-              <String, dynamic>{'id': 'p1', 'title': 'التشطيب', 'amount': 90000, 'durationDays': 0, 'note': '', 'endsOn': ''},
-            ],
-        'a round': (Map<String, dynamic> m) =>
-            m['rounds'] = <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 80000}],
-        'the talk': (Map<String, dynamic> m) => m['negotiation'] = 'agreed',
-        'the price as sent': (Map<String, dynamic> m) => m['filedPrice'] = 95000,
-        'a decision': (Map<String, dynamic> m) => m['status'] = 'approved',
-        'a hire of another': (Map<String, dynamic> m) {
-          m['status'] = 'rejected';
-          m['lostToHire'] = true;
-        },
-        'a filing again': (Map<String, dynamic> m) => m['date'] = '2026-09-26T10:00:00.000Z',
-      };
-      final Map<String, bool> moved = <String, bool>{
-        for (final MapEntry<String, void Function(Map<String, dynamic>)> e in moves.entries) e.key: quoteDraftBase(dated(e.value)) != at,
-      };
-      expect(moved, <String, bool>{for (final String k in moves.keys) k: true});
-      final String visited = quoteDraftBase(dated((Map<String, dynamic> m) {
-        m['visitStatus'] = 'proposed';
-        m['visitAt'] = '2026-09-28T09:00:00.000Z';
-        m['contractorRating'] = 4.5;
-      }));
-      expect(visited, at, reason: 'a visit or a rating is not a change to the offer\'s terms or standing');
     });
   });
 }

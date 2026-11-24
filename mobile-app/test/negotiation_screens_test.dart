@@ -239,15 +239,16 @@ void main() {
     expect(store.myQuoteReads, 2, reason: 'the quote is read again, so the thread shows the answer');
   });
 
-  testWidgets('THE CONTRACTOR\'S OWN QUOTE on a public API row: «عرضك قيد المراجعة» and «تعديل عرضك»; with none, «تقديم عرض سعر» '
-      '(rev22, API-ONLY A-4: pinned only by the deleted Firebase tests)', (WidgetTester tester) async {
+  testWidgets('THE CONTRACTOR\'S OWN QUOTE on a public API row: «عرضك قيد المراجعة» and no door to send or edit it (an offer is sent '
+      'once: the owner, 23 Nov 2026); with none, «تقديم عرض سعر» (rev22, API-ONLY A-4: pinned only by the deleted Firebase tests)',
+      (WidgetTester tester) async {
     userPhone = _contractor;
     final ServiceApplication mine = ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q-mine', 'contractorPhone': _contractor, 'status': 'pending', 'price': 42000, 'message': 'عرض', 'date': _hoursAgo(3),
     });
     await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: mine), _contractor));
     expect(find.text('عرضك قيد المراجعة'), findsOneWidget);
-    expect(find.text('تعديل عرضك'), findsOneWidget);
+    expect(find.text('تعديل عرضك'), findsNothing);
     expect(find.text('تقديم عرض سعر'), findsNothing);
     await _pump(tester, _publicApiRow(), _Cubit(_Store(), _contractor));
     expect(find.text('تقديم عرض سعر'), findsOneWidget);

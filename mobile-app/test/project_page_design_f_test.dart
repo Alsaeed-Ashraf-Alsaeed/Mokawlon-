@@ -234,7 +234,8 @@ void main() {
   });
 
   testWidgets('A QUOTE FILED (the owner, 16 Nov 2026): the project page draws no quote card; its bar says how it stands '
-      'and opens «تفاصيل عرضك», where the quote and «تعديل عرضك» are', (WidgetTester tester) async {
+      'and opens «تفاصيل عرضك», where the quote and «سحب العرض» are, and no edit button (an offer is sent once)',
+      (WidgetTester tester) async {
     isGuestUser = false;
     await _pump(tester, _row(), cubit: _Cubit(contractor: true, mine: _quote()));
     final Finder bar = find.byKey(_bar);
@@ -251,13 +252,11 @@ void main() {
     expect(find.text('عرضي على هذا المشروع'), findsOneWidget);
     expect(find.text('أنفذ العمل خلال أسبوعين'), findsOneWidget, reason: 'the quote\'s words, on its page');
     expect(find.text('عرضك قيد المراجعة'), findsOneWidget, reason: 'its status on its page (the bar is behind it)');
-    final Finder edit = find.descendant(of: find.byKey(const ValueKey<String>('myQuoteBar')), matching: find.text('تعديل عرضك'));
-    expect(edit, findsOneWidget);
-    expect(find.text('تعديل عرضك'), findsOneWidget, reason: 'once: in the page\'s bar');
+    expect(find.byKey(const ValueKey<String>('myQuoteBar')), findsOneWidget, reason: 'the page\'s bar is there');
+    expect(find.text('تعديل عرضك'), findsNothing, reason: 'no edit button in the page\'s bar: an offer is sent once');
+    expect(find.text('تقديم عرض سعر'), findsNothing, reason: 'nor a second send');
     expect(find.byKey(const ValueKey<String>('myQuoteWithdraw')), findsOneWidget, reason: 'a waiting quote may be withdrawn');
-    await tester.tap(edit);
-    await _frames(tester);
-    expect(find.byType(QuoteFormSheet), findsOneWidget, reason: 'the same quote form as before');
+    expect(find.byType(QuoteFormSheet), findsNothing, reason: 'and no sheet to open over a sent quote');
   });
 
   testWidgets('«سحب العرض» on the quote\'s page: confirmed, withdrawn by the project\'s address, and the project page\'s bar '

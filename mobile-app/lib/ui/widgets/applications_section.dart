@@ -227,15 +227,16 @@ String projectLabelOf(String serviceDetails) {
 /// The customer's phone is deliberately never surfaced here — contact happens
 /// through the chat that approval creates, so posting a request does not mean
 /// being cold-called by everyone who sees it.
-/// The quote door a page draws in its bar fixed at the screen's bottom (the project page, design F: the owner, 16 Nov
-/// 2026, first-hand: «F»): whether the contractor has quoted already («تعديل عرضك») or not («تقديم عرض سعر»), and
-/// what the button opens.
+/// The quote door a page draws in its bar fixed at the screen's bottom (the project page, design F: the owner, 16 Nov 2026,
+/// first-hand: «F»): whether the contractor has quoted already (then the bar says how the quote stands and opens it) or not
+/// («تقديم عرض سعر»), and what the button opens.
 ///
 /// Then (the owner, 16 Nov 2026, first-hand: «remove this cards and instead [of] the button edit your offer you add display
-/// your offer that opened the contractor offer and the edit button is there»): the door carries the contractor's own
-/// quote ([mine], null before one is filed), so the project page's bar says how it stands and opens «عرضي على هذا
-/// المشروع»; and [apply], the quote form, null where none may be filed or edited (the project off the market, or the
-/// quote hired and so locked).
+/// your offer that opened the contractor offer»): the door carries the contractor's own quote ([mine], null before one is
+/// filed), so the project page's bar says how it stands and opens «عرضي على هذا المشروع»; and [apply], the first send's
+/// sheet, null once a quote is filed (the owner, 23 Nov 2026: «the offer should be done once and the edit should be in the
+/// offer card only»: a sent offer is changed from its path, never re-sent), and where none may be filed (the project off the
+/// market).
 typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply, VoidCallback? withdraw});
 
 /// How a contractor's own quote stands, as a colour as well as a sentence: the quote's card and the project page's bar.
@@ -252,7 +253,7 @@ typedef QuoteBarDoor = ({ServiceApplication? mine, VoidCallback? apply, VoidCall
 /// too (0510): [kRefusedClosedLine], [kWithdrawnClosedLine].
 const String kNotPickedClosedLine = 'شكرًا لك على عرضك، أُغلق هذا العرض ولا يمكن تعديله';
 
-/// The lock under such a quote, where an open project's quote would draw «تعديل عرضك».
+/// The lock under such a quote, where the quote of an open project draws none.
 const String kNotPickedLockLine = 'أُغلق هذا العرض بعد اختيار العميل عرضًا آخر، ولا يمكن تعديله أو إرساله من جديد';
 
 /// A quote the customer refused on its own is closed for good, and so is one its contractor withdrew: neither is edited, and
@@ -856,40 +857,25 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         onCounter: application.canCounter ? () => _openCounterSheet(application) : null,
       );
 
+  /// The first send's sheet, and nothing else: an offer is sent once (the owner, 23 Nov 2026), so there is no sheet over a
+  /// quote that exists. A quote filed from another phone since this page read is read, not sent over.
   Future<void> _openApplySheet() async {
-    // A quote, new or filed again, contacts the customer: Nafath first (0498), before the sheet, so nobody writes a quote
-    // to be refused at the end.
+    // A quote contacts the customer: Nafath first (0498), before the sheet, so nobody writes a quote to be refused at the end.
     if (!await requireNafath(context) || !mounted) return;
-    // Re-editing an offer opens on what was sent, not on a blank form: a
-    // contractor nudging their price down by 5% should not have to retype the
-    // whole thing, and a cleared field would look like a withdrawn quote.
-    // A new offer opens on the contractor's standing answers; an edit opens on
-    // what was actually sent, which must never be overwritten by a default.
-    // A new offer opens on the contractor's standing message and the two first lines' names; an edit opens on what was
-    // sent, which a default never overwrites.
-    final ServiceApplication? mine = _mine;
+    if (_mine != null) {
+      await _load();
+      return;
+    }
+    // The sheet opens on the contractor's standing message and the two first lines' names, or on the draft kept on this phone
+    // for this project by whoever is signed in (§1.4b item 7, §14.8): the first send alone has one.
     final QuoteSheetValues initial = QuoteSheetValues(
-      message: mine?.message ?? BidDefaults.instance.message,
-      total: mine != null && mine.hasPrice ? mine.price : 0,
-      mode: mine?.priceMode ?? QuotePriceMode.total,
-      // The lines the cards list: an older offer's four cost lines open as lines (plan §5), as the cards draw them.
-      lines: mine != null && mine.shownPriceLines.isNotEmpty
-          ? mine.shownPriceLines
-          : <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
-      startsOn: mine?.startsOn ?? '',
-      endsOn: mine?.endsOn ?? '',
-      stages: <ProposedStage>[...?mine?.proposedStages],
-      warranty: mine?.warranty ?? '',
+      message: BidDefaults.instance.message,
+      lines: <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
     );
-    // A price round that waits for an answer holds the price and every amount (0501's round_open; the plan, §1.4b item 11).
-    final bool roundOpen = mine != null && mine.negotiation == NegotiationStatus.countered;
     bool submitted = false;
-    // The draft kept on this phone for this project by whoever is signed in (§1.4b item 7, §14.8), when the offer has not
-    // changed since it began: an edit, a round or a decision made since sets it aside.
     final String account = SignedIn.phone;
     final String project = widget.askedService.apiId;
-    final String base = quoteDraftBase(mine);
-    final QuoteSheetValues? draft = await QuoteDrafts.read(account: account, project: project, base: base);
+    final QuoteSheetValues? draft = await QuoteDrafts.read(account: account, project: project);
     if (!mounted) return;
 
     await showModalBottomSheet<void>(
@@ -905,38 +891,38 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       builder: (sheetContext) => Padding(
         padding: EdgeInsets.only(bottom: MediaQuery.of(sheetContext).viewInsets.bottom),
         child: QuoteFormSheet(
-          isEditing: mine != null,
           initial: initial,
           today: riyadhToday(),
           // Whatever "عروضي" has already paged in. Absent until they have opened that screen, which is the honest cost:
           // zero.
           history: BidHistory.of(_usersCubit.myOffers),
-          amountsLocked: roundOpen,
-          lockLine: roundOpen
-              ? (mine.awaitingRoundFrom == RoundBy.contractor
-                  ? 'ردّ على السعر المقترح أولًا من «مسار عرضك»'
-                  : 'بانتظار رد العميل على سعرك')
-              : null,
-          wasDays: mine != null && !mine.hasPeriod ? mine.durationDays : 0,
           project: widget.askedService,
           draft: draft,
           onDraft: (QuoteSheetValues? v) => unawaited(v == null
               ? QuoteDrafts.forget(account: account, project: project)
-              : QuoteDrafts.write(account: account, project: project, base: base, values: v)),
+              : QuoteDrafts.write(account: account, project: project, values: v)),
           onSend: (QuoteSheetValues v) async {
-            await _usersCubit.applyToAskedServiceFromCubit(
-              askedService: widget.askedService,
-              message: v.message.trim(),
-              price: v.price,
-              // An older offer's days stay its days until a period replaces them; a period's days are the server's.
-              durationDays: v.hasPeriod ? quotePeriodDays(v.startsOn, v.endsOn) : (mine?.durationDays ?? 0),
-              priceMode: v.mode,
-              priceLines: v.pricedLines,
-              startsOn: v.startsOn,
-              endsOn: v.endsOn,
-              warranty: v.warranty,
-              proposedStages: v.stages,
-            );
+            try {
+              await _usersCubit.applyToAskedServiceFromCubit(
+                askedService: widget.askedService,
+                message: v.message.trim(),
+                price: v.price,
+                durationDays: v.hasPeriod ? quotePeriodDays(v.startsOn, v.endsOn) : 0,
+                priceMode: v.mode,
+                priceLines: v.pricedLines,
+                startsOn: v.startsOn,
+                endsOn: v.endsOn,
+                warranty: v.warranty,
+                proposedStages: v.stages,
+              );
+            } catch (_) {
+              // «أرسلت عرضك من قبل» (B3's `quote_sent_once`): the offer is on the server, so no draft of it is kept. The
+              // sentence is the sheet's to show; the draft is not.
+              if (_usersCubit.lastQuoteFailureDetail?.reason == 'quote_sent_once') {
+                await QuoteDrafts.forget(account: account, project: project);
+              }
+              rethrow;
+            }
             // Sent: no draft is kept of it.
             await QuoteDrafts.forget(account: account, project: project);
             submitted = true;
@@ -946,11 +932,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
 
     if (!mounted) return;
-    // Success feedback only after the sheet closed on a completed write.
-    // `submitted`, not `_mine != null`: a contractor with an existing offer
-    // who opened the edit sheet and swiped it away un-sent still has a
-    // non-null `_mine`, and was told "تم إرسال عرضك للعميل" about an edit
-    // that never left the device.
+    // Success feedback only after the sheet closed on a completed write: a sheet swiped away unsent sent nothing.
     await _load();
     if (!mounted) return;
     if (submitted) {
@@ -2065,16 +2047,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   // --------------------------------------------------------------------- build
 
-  /// The door [ApplicationsSection.quoteBar] carries now: exactly where [_contractorView] would draw the apply or
-  /// edit button.
+  /// The door [ApplicationsSection.quoteBar] carries now: exactly where [_contractorView] would draw the apply button.
   QuoteBarDoor? _barDoor() {
     if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;
     final ServiceApplication? mine = _mine;
     final bool open = widget.askedService.isOpen;
     return (
       mine: mine,
-      // Never on a quote closed for good — not picked (0485), refused or withdrawn (0510) — even on a project read open.
-      apply: myQuoteLockLine(mine, widget.askedService) == null && !(mine?.isApproved ?? false) ? _openApplySheet : null,
+      // The first send alone: a quote filed is changed from its path («سعر جديد», «تحديث التفاصيل»), never sent again.
+      apply: mine == null && myQuoteLockLine(mine, widget.askedService) == null ? _openApplySheet : null,
       // «سحب العرض», where the page offers it ([withdrawHere]): a quote still waiting, on a project still open; none
       // while one is under way.
       withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,
@@ -2170,10 +2151,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Widget _contractorView() {
     if (!widget.drawsMyQuote) return const SizedBox.shrink();
     final applied = _mine != null;
-    // An approved offer is LOCKED. The edit button used to stay under it after acceptance, and re-filing serialised the
-    // offer back to pending — which the hire trigger read as a withdrawal and answered by deleting the customer's hire
-    // record and any confirmed site visit. Changing an accepted deal is a conversation in the chat the acceptance opened,
-    // not a form — so its door is that chat (J2 by hire), where the chat can address the customer at all.
+    // An approved offer is LOCKED, and so is every offer sent: the edit button is gone (23 Nov 2026), a change goes through
+    // the offer's path. Changing an accepted deal is a conversation in the chat the acceptance opened, not a form — so its
+    // door is that chat (J2 by hire), where the chat can address the customer at all.
     final bool hired = applied && _mine!.isApproved;
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
@@ -2209,7 +2189,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           // Design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path, then the offer as sent, its
           // stages and the message ([QuoteJourney]). Every action is the one this card had, drawn in the step it
           // answers: the customer's price, the site visit, and an accepted offer's commission. «سحب العرض» is in the
-          // page's bottom bar, beside «تعديل عرضك» ([QuoteBarDoor.withdraw]).
+          // page's bottom bar ([QuoteBarDoor.withdraw]).
           if (applied)
             FadeSlideIn(
               child: QuoteJourney(
@@ -2254,7 +2234,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           //  * A request off the market (closed, being built, or finished)
           //    takes no new offers and no edits, and says so instead of
           //    drawing a button whose write the cubit now refuses.
-          //  * Otherwise: apply, or edit what was sent.
+          //  * Otherwise: apply, when nothing was sent.
           if (!hired) ...<Widget>[
             SizedBox(height: 12.h),
             if (myQuoteLockLine(_mine, widget.askedService) case final String lock)
@@ -2282,8 +2262,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   ],
                 ),
               )
-            // The page draws this button in its bottom bar (design F), so it is not drawn twice.
-            else if (widget.quoteBar == null)
+            // The page draws this button in its bottom bar (design F), so it is not drawn twice; a quote filed has none.
+            else if (widget.quoteBar == null && !applied)
               SizedBox(
                 height: 48.h,
                 child: ElevatedButton.icon(
@@ -2296,9 +2276,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ),
                   ),
                   onPressed: _openApplySheet,
-                  icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
+                  icon: Icon(Icons.send, size: 17.r),
                   label: Text(
-                    applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                    'تقديم عرض سعر',
                     style: TextStyle(
                       fontSize: 14.r,
                       fontWeight: FontWeight.bold,

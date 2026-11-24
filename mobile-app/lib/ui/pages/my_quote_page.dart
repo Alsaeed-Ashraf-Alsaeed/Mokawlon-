@@ -20,8 +20,9 @@ import 'package:real_state/ui/widgets/request/project_site_map_card.dart';
 /// button edit your offer you add display your offer that opened the contractor offer and the edit button is there».
 /// So the project page shows the project only, its bar says how the quote stands and opens this page («تفاصيل عرضك»),
 /// and everything about the quote lives here: its status, price and words, the customer's counter-price and the site
-/// visit, the commission, the chat, the plan and the rating once hired, «سحب العرض» while it waits, and «تعديل عرضك»
-/// in the bar fixed at the bottom.
+/// visit, the commission, the chat, the plan and the rating once hired, and «سحب العرض» while it waits, in the bar fixed at
+/// the bottom. A sent offer is not edited here (the owner, 23 Nov 2026: «the offer should be done once and the edit should be
+/// in the offer card only»): every later change is a step of its path.
 ///
 /// Top to bottom (the owner, 17 Nov 2026, first-hand: «the map card put it in the bottom of that page», «open the
 /// conversation card in that page should be in the top», «second card»): the project's card, «فتح المحادثة» once the
@@ -46,8 +47,8 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
   final ValueNotifier<int> _reads = ValueNotifier<int>(0);
 
   /// The project's state first, then the quote. A hire of another quote lands while this page is open (a push, or coming
-  /// back to it), and a project read before it still says «open»: without the project's own state the page drew «تعديل
-  /// عرضك» on a quote the hire had turned out (the owner, 18 Nov 2026). Closed in the chat, finished or cancelled by the
+  /// back to it), and a project read before it still says «open»: without the project's own state the page drew its edit
+  /// button on a quote the hire had turned out (the owner, 18 Nov 2026). Closed in the chat, finished or cancelled by the
   /// customer, the same: «قيّم العميل» is asked for only once the hire has ended.
   @override
   Future<void> readAgain() async {
@@ -103,7 +104,7 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
         valueListenable: _bar,
         builder: (BuildContext context, QuoteBarDoor? door, Widget? _) {
           if (door == null || (door.apply == null && door.withdraw == null)) return const SizedBox.shrink();
-          return _editBar(door.mine != null, door.apply, door.withdraw);
+          return _actionBar(door.apply, door.withdraw);
         },
       ),
       body: ListView(
@@ -134,9 +135,9 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
     );
   }
 
-  /// «تعديل عرضك» (or «تقديم عرض سعر», for a quote not filed yet), fixed at the screen's bottom, and «سحب العرض»
-  /// beside it while the quote can still be withdrawn (design C, 16 Nov 2026).
-  Widget _editBar(bool applied, VoidCallback? apply, VoidCallback? withdraw) {
+  /// «سحب العرض» while the quote can still be withdrawn, fixed at the screen's bottom (design C, 16 Nov 2026). [apply] is the
+  /// first send's «تقديم عرض سعر» and is non-null only where no quote was filed: a sent offer has no edit button.
+  Widget _actionBar(VoidCallback? apply, VoidCallback? withdraw) {
     return Container(
       key: const ValueKey<String>('myQuoteBar'),
       decoration: BoxDecoration(
@@ -164,8 +165,8 @@ class _MyQuotePageState extends State<MyQuotePage> with ReadsAgainWhenShown<MyQu
                         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
                       ),
                       onPressed: apply,
-                      icon: Icon(applied ? Icons.edit : Icons.send, size: 17.r),
-                      label: Text(applied ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                      icon: Icon(Icons.send, size: 17.r),
+                      label: Text('تقديم عرض سعر',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold, color: Colors.white)),

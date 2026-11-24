@@ -7,6 +7,7 @@
 // The plan card beside an accepted quote opens the API's schedule by the project's address, as the
 // contractor's side (E-2); a guest is drawn nothing.
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -20,12 +21,13 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
-import 'package:real_state/main.dart' show isGuestUser;
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160052';
@@ -241,14 +243,38 @@ void main() {
         ],
       });
     }
-    Future<void> openEdit(WidgetTester tester, _Quotes quotes) async {
+    // An offer is sent once (the owner, 23 Nov 2026), so no sheet opens over one that exists. What these tests hold is the
+    // SHEET'S rules (milestones, lines, days, caps), and the way to a sheet already filled in is the draft kept on the phone:
+    // the offer's terms as a draft, opened from «تقديم عرض سعر».
+    QuoteSheetValues valuesOf(ServiceApplication a) => QuoteSheetValues(
+          message: a.message,
+          total: a.priceMode == QuotePriceMode.total ? a.price : 0,
+          mode: a.priceMode,
+          lines: a.priceLines.isNotEmpty
+              ? a.priceLines
+              : <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
+          startsOn: a.startsOn,
+          endsOn: a.endsOn,
+          stages: a.proposedStages,
+          warranty: a.warranty,
+        );
+    Future<void> openDraft(WidgetTester tester, _Quotes quotes, ServiceApplication offer) async {
       tester.view.physicalSize = const Size(1080, 2400);
       tester.view.devicePixelRatio = 2.625;
       addTearDown(tester.view.reset);
       isGuestUser = false;
+      final String? wasPhone = userPhone;
+      userPhone = _me;
+      addTearDown(() => userPhone = wasPhone);
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'quoteDraft|$_me|$_p1': jsonEncode(<String, dynamic>{
+          'savedAt': DateTime.now().toUtc().toIso8601String(),
+          'values': valuesOf(offer).toJson(),
+        }),
+      });
       await _pump(tester, _apiRow(), _Contractor(quotes));
-      await tester.scrollUntilVisible(find.text('تعديل عرضك'), 200);
-      await tapText(tester, 'تعديل عرضك');
+      await tester.scrollUntilVisible(find.text('تقديم عرض سعر'), 200);
+      await tapText(tester, 'تقديم عرض سعر');
     }
     Finder amountIn(String key) => keyed(key);
 
@@ -316,10 +342,10 @@ void main() {
       expect(find.text('يمكنك ترك المراحل الآن وإضافتها بعد قبول العرض من المحادثة'), findsOneWidget);
     });
 
-    testWidgets('AN EDIT opens on what was sent — the mode, the lines, the period, each milestone and its end date, the warranty — '
-        'and files the same terms back', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(mine: dated());
-      await openEdit(tester, quotes);
+    testWidgets('A DRAFT OF A WHOLE OFFER opens as it was — the mode, the lines, the period, each milestone and its end date, the '
+        'warranty — and files the same terms', (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes();
+      await openDraft(tester, quotes, dated());
       expect(tester.widget<Text>(keyed('quote-parts-total')).data, '90,000 ريال');
       expect(textOf(tester, keyed('quote-line-label-0')), 'المصنعية');
       expect(textOf(tester, keyed('stage-title-0')), 'الأساسات', reason: 'in end-date order');
@@ -336,32 +362,10 @@ void main() {
       await _sentAndClosed(tester);
     });
 
-    // An offer filed before the sheet of 0501 (an older build, or the loader): days, the four cost lines, no period, and a
-    // milestone with days and no end date.
-    testWidgets('AN OLDER OFFER opens for an edit as the cards draw it (plan §5): its cost lines as named lines in «سعر إجمالي», '
-        'no period with «كانت المدة في عرضك 45 يومًا», its milestone with its days and «اختر تاريخ الانتهاء»',
-        (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(mine: ServiceApplication.fromJson(<String, dynamic>{
-        'contractorPhone': _me, 'message': 'أنفذ العمل خلال شهر بجودة عالية', 'price': 100000, 'status': 'pending',
-        'date': '2026-09-25T10:00:00.000Z', 'durationDays': 45, 'costLabour': 60000, 'costEquipment': 40000,
-        'proposedStages': <Map<String, dynamic>>[
-          <String, dynamic>{'id': 'p1', 'title': 'الأساسات', 'amount': 100000, 'durationDays': 7, 'note': ''},
-        ],
-      }));
-      await openEdit(tester, quotes);
-      expect(<String>[
-        textOf(tester, keyed('quote-line-label-0')), textOf(tester, keyed('quote-line-amount-0')),
-        textOf(tester, keyed('quote-line-label-1')), textOf(tester, keyed('quote-line-amount-1')),
-        textOf(tester, keyed('quote-total')),
-      ], <String>['المصنعية', '60,000', 'المعدات', '40,000', '100,000']);
-      expect(find.text('كانت المدة في عرضك 45 يومًا'), findsOneWidget);
-      expect(find.text('كانت 7 أيام · اختر تاريخ الانتهاء'), findsOneWidget);
-    });
-
     testWidgets('MILESTONES THAT DO NOT ADD UP are refused with their sums, and one priced past the bounds is named: nothing filed',
         (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(mine: dated());
-      await openEdit(tester, quotes);
+      final _Quotes quotes = _Quotes();
+      await openDraft(tester, quotes, dated());
       await typeIn(tester, amountIn('stage-amount-0'), '20000');
       expect(tester.widget<Text>(keyed('quote-stages-sum')).data, 'مجموع المراحل 80,000 من 90,000 · المتبقي 10,000 ريال');
       await tapText(tester, 'إرسال العرض');
@@ -384,22 +388,6 @@ void main() {
       expect(find.text('سعر بالبنود'), findsOneWidget);
       expect(find.text('الضمان (اختياري)'), findsOneWidget);
       expect(find.text('مدة التنفيذ'), findsOneWidget);
-    });
-
-    testWidgets('A PRICE ROUND THAT WAITS holds the price and every amount, saying why (the server\'s round_open); the rest stays '
-        'editable', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(mine: dated(negotiation: 'countered',
-          rounds: <Map<String, dynamic>>[<String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 80000}]));
-      await openEdit(tester, quotes);
-      expect(find.text('ردّ على السعر المقترح أولًا من «مسار عرضك»'), findsOneWidget);
-      expect(tester.widget<TextField>(keyed('quote-line-amount-0')).enabled, isFalse);
-      expect(tester.widget<TextField>(amountIn('stage-amount-0')).enabled, isFalse);
-      expect(tester.widget<TextField>(keyed('quote-warranty')).enabled, isNot(false), reason: 'the rest stays editable');
-      await typeIn(tester, keyed('quote-warranty'), 'سنة على السباكة');
-      await tapText(tester, 'إرسال العرض');
-      expect(quotes.filed, 1);
-      expect(<Object?>[quotes.last!.price, quotes.last!.warranty], <Object?>[90000, 'سنة على السباكة']);
-      await _sentAndClosed(tester);
     });
 
     // The owner, 15 Nov 2026: «the button should animate when pressed, collapse to a circle load,
@@ -459,8 +447,8 @@ void main() {
     // The offer plan, §8 case 2.
     testWidgets('«حذف المرحلة» and «حذف البند» take a row and its amount away; «سعر بالبنود» with every line taken away is refused '
         'at «إرسال العرض», and nothing is filed (plan §8 case 2)', (WidgetTester tester) async {
-      final _Quotes quotes = _Quotes(mine: dated());
-      await openEdit(tester, quotes);
+      final _Quotes quotes = _Quotes();
+      await openDraft(tester, quotes, dated());
       await tapFound(tester, find.byTooltip('حذف المرحلة').first);
       expect(keyed('quote-stage-p1'), findsNothing, reason: 'the first milestone went');
       expect(keyed('quote-stage-p2'), findsOneWidget, reason: 'the other stays');
@@ -479,7 +467,7 @@ void main() {
     // (the owner, 17 Nov 2026).
     testWidgets('TWENTY LINES AND TWELVE MILESTONES at most (plan §8 case 5): at each its add button goes — the milestones saying '
         'more can be added from the chat after the hire — and no count is said', (WidgetTester tester) async {
-      await openEdit(tester, _Quotes(mine: dated()));
+      await openDraft(tester, _Quotes(), dated());
       for (int i = 2; i < kMaxPriceLines; i++) {
         await tapFound(tester, keyed('quote-add-line'));
       }
@@ -508,8 +496,8 @@ void main() {
       // be in the end's own month, where the picker opens: the start is chosen so the end is never a month's first day.
       final int startsIn = quoteDate(quoteDayPlus(riyadhToday(), 3 + 29)).day == 1 ? 4 : 3;
       final ServiceApplication offer = dated(startsIn: startsIn, total: true);
-      final _Quotes quotes = _Quotes(mine: offer);
-      await openEdit(tester, quotes);
+      final _Quotes quotes = _Quotes();
+      await openDraft(tester, quotes, offer);
       const String needBoth = 'حدد السعر والمدة لتبقى المراحل، أو احذفها';
       await typeIn(tester, keyed('quote-total'), '');
       await tapText(tester, 'إرسال العرض');
@@ -540,7 +528,7 @@ void main() {
     // again over the sheet, as the picker closed and handed the focus back. Each of the sheet's three day pickers.
     testWidgets('A DAY PICKED RAISES NO KEYBOARD: after «تم» in the start, the end and a milestone\'s end, no field holds the focus '
         'and no keyboard is asked for', (WidgetTester tester) async {
-      await openEdit(tester, _Quotes(mine: dated()));
+      await openDraft(tester, _Quotes(), dated());
       Finder focused() => find.byWidgetPredicate((Widget w) => w is EditableText && w.focusNode.hasFocus);
       for (final String picker in <String>['quote-starts-on', 'quote-ends-on', 'stage-ends-0']) {
         await typeIn(tester, amountIn('stage-amount-0'), '30000');

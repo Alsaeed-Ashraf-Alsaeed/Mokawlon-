@@ -274,23 +274,18 @@ String quoteAmountText(num v) => v > 0 ? groupDigits(v.round()) : '';
 class QuoteFormSheet extends StatefulWidget {
   const QuoteFormSheet({
     super.key,
-    required this.isEditing,
     required this.initial,
     required this.today,
     required this.onSend,
     this.history,
-    this.amountsLocked = false,
-    this.lockLine,
-    this.wasDays = 0,
     this.project,
     this.draft,
     this.onDraft,
   });
 
-  final bool isEditing;
-
-  /// What the offer is now — what was sent, or a new offer's standing answers — whether or not the sheet opens on a [draft]:
-  /// «تجاهل» goes back to it, and whether this save moves the period is measured from it.
+  /// A new offer's standing answers, whether or not the sheet opens on a [draft]: «تجاهل» goes back to them, and whether this
+  /// send sets the period is measured from them. The sheet is the first send's alone: an offer is sent once (the owner,
+  /// 23 Nov 2026), and every later change is a step of its path.
   final QuoteSheetValues initial;
 
   /// Today in Riyadh (YYYY-MM-DD).
@@ -299,14 +294,6 @@ class QuoteFormSheet extends StatefulWidget {
 
   /// Whatever «عروضي» has already paged in; absent until that screen was opened, which costs nothing.
   final BidHistory? history;
-
-  /// A price round waits for an answer (the plan, §1.4b item 11; the server's `round_open`): the price and every amount are
-  /// the talk's until it is answered, and [lockLine] says so. The rest stays editable.
-  final bool amountsLocked;
-  final String? lockLine;
-
-  /// An older offer's days, filed before the period: said under the empty period, «كانت المدة في عرضك N يومًا».
-  final int wasDays;
 
   /// The project the offer is on: the customer's budget beside the price, with the verdict the customer will read under the
   /// total (the plan, §1.4b item 3), and the customer's «موعد البدء» over the period (item 4). Nothing new is disclosed: the
@@ -734,7 +721,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
 
   Widget _priceSection(QuoteSheetValues v) {
     final bool parts = _mode == QuotePriceMode.parts;
-    final bool locked = widget.amountsLocked || _busy;
+    final bool locked = _busy;
     return _section(
       icon: Icons.payments_outlined,
       title: 'السعر',
@@ -745,10 +732,6 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           label: (QuotePriceMode m) => m == QuotePriceMode.total ? 'سعر إجمالي' : 'سعر بالبنود',
           onPick: locked ? null : _pickMode,
         ),
-        if (widget.amountsLocked && widget.lockLine != null) ...<Widget>[
-          SizedBox(height: 8.h),
-          _note(widget.lockLine!, icon: Icons.lock_outline),
-        ],
         SizedBox(height: 12.h),
         if (widget.history != null && widget.history!.isUseful) ...<Widget>[
           _historyHint(),
@@ -970,7 +953,6 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             ),
           ),
         _caption('اتركها فارغة إذا كانت المدة بعد المعاينة'),
-        if (!v.hasPeriod && widget.wasDays > 0) _caption('كانت المدة في عرضك ${quoteDaysLabel(widget.wasDays)}'),
         if (v.hasPeriod && widget.initial.startsOn == v.startsOn && v.startsOn.compareTo(today) < 0)
           _caption('بدأت المدة في ${quoteDayLabel(v.startsOn, today: today)}'),
       ],
@@ -978,7 +960,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
   }
 
   Widget _stagesSection(QuoteSheetValues v) {
-    final bool locked = widget.amountsLocked || _busy;
+    final bool locked = _busy;
     final num sum = stagesTotal(v.stages);
     final num left = v.price - sum;
     return _section(
@@ -1118,7 +1100,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               ),
               Expanded(
                 child: Text(
-                  widget.isEditing ? 'تعديل عرضك' : 'تقديم عرض سعر',
+                  'تقديم عرض سعر',
                   textAlign: TextAlign.center,
                   style: TextStyle(fontSize: 16.r, color: MyStyles.c2, fontWeight: FontWeight.bold),
                 ),
@@ -1419,21 +1401,6 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               key: const ValueKey<String>('quote-draft-discard'),
               onPressed: _busy ? null : _discardDraft,
               child: Text(kQuoteDraftDiscard, style: TextStyle(fontSize: 12.r)),
-            ),
-          ],
-        ),
-      );
-
-  Widget _note(String text, {required IconData icon}) => Container(
-        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
-        decoration: BoxDecoration(color: const Color(0xFFFFF3D6), borderRadius: BorderRadius.circular(10.r)),
-        child: Row(
-          children: <Widget>[
-            Icon(icon, size: 15.r, color: const Color(0xFF9A5B00)),
-            SizedBox(width: 6.w),
-            Expanded(
-              child: Text(text,
-                  textAlign: TextAlign.right, style: TextStyle(fontSize: 11.5.r, color: const Color(0xFF9A5B00))),
             ),
           ],
         ),

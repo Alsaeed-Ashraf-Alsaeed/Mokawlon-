@@ -136,8 +136,10 @@ void main() {
       'quote is closed: no «تعديل عرضك», no edit line', (WidgetTester tester) async {
     final _Users users = _Users(quote: _quote());
     await _pump(tester, users, _row());
-    // Before the hire: a quote waiting, on an open project — «تعديل عرضك» is offered (the fixture is live).
-    expect(_doors().editButton, isTrue, reason: 'the fixture: a waiting quote on an open project offers its edit');
+    // Before the hire: a quote waiting, on an open project — the fixture is live: «سحب العرض» is in the bar, and no edit button
+    // exists any more (an offer is sent once, 23 Nov 2026).
+    expect(find.text('سحب العرض', skipOffstage: false), findsOneWidget, reason: 'the fixture: a waiting quote on an open project');
+    expect(_doors().editButton, isFalse);
     final int before = users.projectReads;
 
     // The hire lands: the server now answers the quote turned out and the project under way. A push is heard.
@@ -187,11 +189,12 @@ void main() {
     });
   }
 
-  testWidgets('THE CONTROL: a waiting quote on the same open project keeps «تعديل عرضك» and «سحب العرض», and no lock',
+  testWidgets('THE CONTROL: a waiting quote on the same open project keeps «سحب العرض» and has no lock and no edit button (an offer is '
+      'sent once)',
       (WidgetTester tester) async {
     final _Users users = _Users(quote: _quote());
     await _pump(tester, users, _row());
-    expect(_doors(), (editLine: false, closedLine: false, lock: false, editButton: true));
+    expect(_doors(), (editLine: false, closedLine: false, lock: false, editButton: false));
     expect(find.text('سحب العرض', skipOffstage: false), findsOneWidget);
     expect(find.byKey(const ValueKey<String>('myQuoteLock'), skipOffstage: false), findsNothing);
   });
