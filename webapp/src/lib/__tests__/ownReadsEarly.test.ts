@@ -17,6 +17,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { isValidElement, type ReactElement, type ReactNode } from "react";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import ts from "typescript";
+import { filesWhere, names, sourceFiles } from "./codeScan";
 
 type Effect = { deps: unknown[] | undefined; cleanup: (() => void) | void };
 const rt = vi.hoisted(() => ({
@@ -67,7 +69,8 @@ let out: unknown = null;
 function render(): void {
   rt.s = 0;
   rt.e = 0;
-  const top = HiddenFromOwner({ owned: OWNED, waits, readsEarly, children: KID }) as ReactElement<Record<string, unknown>>;
+  // The props are typed (`Holds`: `readsEarly` only beside `waits`), and this run also hands it the pairs the types forbid, as CONTROLS.
+  const top = HiddenFromOwner({ owned: OWNED, waits, readsEarly, children: KID } as Parameters<typeof HiddenFromOwner>[0]) as ReactElement<Record<string, unknown>>;
   out = isValidElement(top) && typeof top.type === "function" ? (top.type as (p: unknown) => ReactNode)(top.props) : top;
   while (pending.length) pending.shift()!();
 }
@@ -198,5 +201,68 @@ describe("the three pages ask for it, on the heart and the bookmark alone", () =
     for (const page of ["app/properties/[id]/page.tsx", "app/marketplace/[slug]/page.tsx", "app/requests/[slug]/page.tsx"]) {
       for (const m of site(page).matchAll(/<HiddenFromOwner [^>]*readsEarly[^>]*>\s*<(\w+)/g)) expect(m[1], page).toBe("SaveToggle");
     }
+  });
+});
+
+describe("`readsEarly` only beside `waits`, and only over a child that reads the context (the round 17 review's L7 and R3-L4)", () => {
+  it("the type says it: `readsEarly` is allowed with `waits` alone (the pairs below are errors for `tsc`, which checks this file)", () => {
+    expect(site("components/HiddenFromOwner.tsx")).toContain(
+      "export type Holds = { waits?: false; readsEarly?: never } | { waits: true; readsEarly?: boolean };");
+    expect(site("components/HiddenFromOwner.tsx")).toContain("}: { owned: Owned | null; children: React.ReactNode } & Holds) {");
+    const fine = [
+      HiddenFromOwner({ owned: OWNED, children: KID }),
+      HiddenFromOwner({ owned: OWNED, waits: true, children: KID }),
+      HiddenFromOwner({ owned: OWNED, waits: true, readsEarly: true, children: KID }),
+    ];
+    expect(fine).toHaveLength(3);
+    // @ts-expect-error `readsEarly` alone: it would draw a fragment where the box is meant.
+    const alone: Parameters<typeof HiddenFromOwner>[0] = { owned: OWNED, readsEarly: true, children: KID };
+    // @ts-expect-error `readsEarly` beside `waits: false` is no pairing at all.
+    const never: Parameters<typeof HiddenFromOwner>[0] = { owned: OWNED, waits: false, readsEarly: true, children: KID };
+    expect([alone.owned, never.owned]).toEqual([OWNED, OWNED]);
+  });
+
+  /** Every `<HiddenFromOwner … readsEarly>` the build compiles, with the props it names and the elements it holds. */
+  function readers() {
+    const out: Array<{ file: string; props: string[]; children: string[] }> = [];
+    for (const file of sourceFiles(SRC)) {
+      const full = join(SRC, file);
+      if (!names(full).includes("readsEarly")) continue;
+      const tree = ts.createSourceFile(full, readFileSync(full, "utf8"), ts.ScriptTarget.Latest, true, file.endsWith("x") ? ts.ScriptKind.TSX : ts.ScriptKind.TS);
+      const visit = (node: ts.Node): void => {
+        if (ts.isJsxElement(node) && node.openingElement.tagName.getText() === "HiddenFromOwner") {
+          const props = node.openingElement.attributes.properties.map((a) => (ts.isJsxAttribute(a) ? a.name.getText() : "..."));
+          if (props.includes("readsEarly")) {
+            const children = node.children.flatMap((c) => (ts.isJsxText(c) ? (c.getText().trim() ? ["text"] : []) : ts.isJsxElement(c) ? [c.openingElement.tagName.getText()] : ts.isJsxSelfClosingElement(c) ? [c.tagName.getText()] : ["expression"]));
+            out.push({ file, props, children });
+          }
+        }
+        ts.forEachChild(node, visit);
+      };
+      visit(tree);
+    }
+    return out;
+  }
+
+  it("the three pages pair it with `waits`, and each holds `<SaveToggle>` and nothing else; no other file uses the prop", () => {
+    const found = readers();
+    expect(found.map((f) => f.file).sort()).toEqual(["app/marketplace/[slug]/page.tsx", "app/properties/[id]/page.tsx", "app/requests/[slug]/page.tsx"]);
+    for (const f of found) {
+      expect(f.props, f.file).toContain("waits");
+      expect(f.children, f.file).toEqual(["SaveToggle"]);
+    }
+    // The prop is named in code by those pages and by the component that holds it, and by nothing else.
+    expect(filesWhere(SRC, (path) => names(path).includes("readsEarly")).sort())
+      .toEqual(["app/marketplace/[slug]/page.tsx", "app/properties/[id]/page.tsx", "app/requests/[slug]/page.tsx", "components/HiddenFromOwner.tsx"]);
+  });
+
+  it("the context has exactly one reader, and it is the child those pages hold: it draws nothing while held (the cooperation is checked, not trusted)", () => {
+    expect(filesWhere(SRC, (path) => names(path).includes("OwnHeldContext")).sort())
+      .toEqual(["components/HiddenFromOwner.tsx", "components/SaveToggleLive.tsx", "components/ownHeld.ts"]);
+    const live = site("components/SaveToggleLive.tsx");
+    expect(live).toContain("const held = useContext(OwnHeldContext);");
+    expect(live).toContain("if (saved === null || held) return null;");
+    // And the gate the pages hold reaches that reader, in a build for the new backend, for a signed-in visitor.
+    expect(site("components/SaveToggle.tsx")).toContain("return <>{room}<Live {...props} /></>;");
   });
 });

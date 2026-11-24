@@ -21,7 +21,11 @@
  * reload). One owner-only read per return to the tab while signed in; nothing for a guest. Only the latest answer
  * counts: an earlier one landing after it is dropped.
  *
- * `readsEarly` is for what `waits` AND reads something of its own to draw (the heart: the visitor's saved list, one read): it is mounted
+ * `readsEarly` is for what `waits` AND reads something of its own to draw (the heart: the visitor's saved list, one read) — the types say so
+ * (`Holds`: `readsEarly` is allowed only with `waits`; the round 17 review's L7: alone it would draw a fragment where the box is meant, and
+ * the bare case was an equivalent mutant only because no caller did it) — and only for a child that reads `OwnHeldContext` itself, which is
+ * today `SaveToggleLive` alone and the three pages' `<SaveToggle>` its only child (the same review's R3-L4: held by `ownReadsEarly.test.ts`,
+ * which names every reader of the context and every use of the prop). It is mounted
  * from the first frame under the page's «held» context (`OwnHeldContext`), so its read goes out BESIDE the owner-only read and not after it,
  * and only the DRAWING waits (round 16's review, INT-L2; the board's bookmark has done the same since batch P's S1, `OwnCardContext`'s
  * «waiting»). What it draws while held is nothing, by its own reading of the context, and the context is not an element: the box the
@@ -90,9 +94,15 @@ export function askAndReadOnReturn<T>(
   };
 }
 
+/** What the page holds back from the owner while the answer is out: nothing, what `waits` for it, or what `waits` AND reads early (`readsEarly`
+ *  only beside `waits`). */
+export type Holds = { waits?: false; readsEarly?: never } | { waits: true; readsEarly?: boolean };
+
 export function HiddenFromOwner({
-  owned, waits = false, readsEarly = false, children,
-}: { owned: Owned | null; waits?: boolean; readsEarly?: boolean; children: React.ReactNode }) {
+  owned, children, ...holds
+}: { owned: Owned | null; children: React.ReactNode } & Holds) {
+  const waits = holds.waits === true;
+  const readsEarly = holds.readsEarly === true;
   const marked = useSyncExternalStore(subscribeHere, () => holdsSignIn(document.cookie), () => false);
   if (!owned || !marked) return <>{children}</>;
   return (
