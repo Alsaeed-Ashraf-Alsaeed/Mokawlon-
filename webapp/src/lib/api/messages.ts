@@ -231,6 +231,14 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   stages_mismatch: "مبالغ المراحل لا تساوي السعر، عدّلها أولًا",
   // 0501: while a price round waits for its answer, the price and every amount are the talk's (D13's 409).
   round_open: "بانتظار الرد على السعر المقترح: لا يمكن تغيير السعر أو المبالغ الآن",
+  // 0512 (offrw B1, the owner, 23 Nov 2026: a price talk's amounts follow the price). D15's refusals for a page that read an older
+  // offer than the server holds: the milestones or the price lines the amounts were written for are no longer the offer's (the
+  // sentences of the plan's §6.10), and the talk moved after the page was read (a stale sheet; the page reads again at once).
+  stages_changed: "تغيّرت مراحل العرض، أعد فتح الصفحة ثم حاول مرة أخرى",
+  lines_changed: "تغيّرت بنود السعر، أعد فتح الصفحة ثم حاول مرة أخرى",
+  talk_moved: "تغيّر التفاوض على هذا العرض قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى",
+  // 0512 (Q14a): the contractor's account is suspended, so the customer's counter and acceptance wait until it ends.
+  contractor_away: "المقاول غير متاح حاليًا",
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",

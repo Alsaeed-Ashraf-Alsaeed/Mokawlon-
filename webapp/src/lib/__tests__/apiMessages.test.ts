@@ -60,6 +60,8 @@ describe("the sentences are the app's", () => {
       "not_picked", "same_price", "already_agreed", "stages_mismatch", "quote_refused", "quote_withdrawn",
       // 0511's refusals of an edit nobody may make, and of a moderator's restore of a project its customer replaced.
       "edit_locked", "restore_replaced",
+      // 0512's (offrw B1): D15's refusals for a page that read an older offer than the server holds, and a suspended contractor.
+      "stages_changed", "lines_changed", "talk_moved", "contractor_away",
     ]));
     for (const [code, sentence] of Object.entries(dartTable("kApiFieldMessages"))) expect({ code, sentence }).toEqual({ code, sentence: SIGN_IN_FIELDS[code] });
     expect(Object.keys(SIGN_IN_FIELDS).sort()).toEqual(Object.keys(dartTable("kApiFieldMessages")).sort());
@@ -229,6 +231,66 @@ describe("every refusal the offers' doors answer has a sentence (D13–D17)", ()
       const key = f.code === "conflict" ? f.reason! : f.code;
       expect({ ...f, said: Object.hasOwn(table, key) }).toEqual({ ...f, said: true });
       expect(apiMessage({ code: f.code, reason: f.reason }), key).not.toBe(GENERIC_MESSAGE);
+    }
+  });
+});
+
+describe("D15's refusals since 0512 (offrw B1)", () => {
+  // Written out in full, not read from the table under test: the plan's §6.10 words for the two lists, the draft for a stale talk,
+  // and the card's own line for a suspended contractor (the app's api_messages_test.dart says the same four).
+  const NEW_REASONS: Readonly<Record<string, string>> = {
+    stages_changed: "تغيّرت مراحل العرض، أعد فتح الصفحة ثم حاول مرة أخرى",
+    lines_changed: "تغيّرت بنود السعر، أعد فتح الصفحة ثم حاول مرة أخرى",
+    talk_moved: "تغيّر التفاوض على هذا العرض قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى",
+    contractor_away: "المقاول غير متاح حاليًا",
+  };
+  const CLOSED_STATES = ["quote_refused", "quote_withdrawn", "not_picked", "already_approved"];
+
+  it("each new 409 reason says what it means, in the words of the Dart's line, as a conflict reason and nothing else", () => {
+    for (const [reason, said] of Object.entries(NEW_REASONS)) {
+      expect(apiMessage({ code: "conflict", reason }), reason).toBe(said);
+      // The route answers two of them with the field the amounts were written for: a field changes nothing of a conflict's line.
+      expect(apiMessage({ code: "conflict", reason, field: reason === "stages_changed" ? "stageAmounts" : "lineAmounts" }), reason).toBe(said);
+      expect(dart, reason).toContain(`  '${reason}': '${said}',`);
+      expect(Object.hasOwn(SIGN_IN_MESSAGES, reason), `${reason} is a 409 reason only: no code of that name in the main table`).toBe(false);
+    }
+    // CONTROL: four refusals, four sentences, none the generic line, so each line above chose.
+    expect(new Set(Object.values(NEW_REASONS)).size).toBe(4);
+    expect(Object.values(NEW_REASONS)).not.toContain(GENERIC_MESSAGE);
+    expect(apiMessage({ code: "conflict", reason: "talk_moved" })).not.toBe(apiMessage({ code: "conflict", reason: "stages_changed" }));
+  });
+
+  it("a quote that is closed answers by its state, not the generic «لم يعد هذا العرض قيد المراجعة»", () => {
+    const generic = apiMessage({ code: "conflict", reason: "not_pending" });
+    for (const reason of CLOSED_STATES) {
+      expect(apiMessage({ code: "conflict", reason }), reason).not.toBe(GENERIC_MESSAGE);
+      expect(apiMessage({ code: "conflict", reason }), reason).not.toBe(generic);
+    }
+    expect(new Set(CLOSED_STATES.map((reason) => apiMessage({ code: "conflict", reason }))).size).toBe(4);
+  });
+
+  it("every name the round's door passes through as its reason or its code (`out.outcome`) has a sentence, read from the route: the closed states, the lines' terms, the milestones'", () => {
+    const routes = repo("backend/api/src/request-routes.ts");
+    const start = routes.indexOf("app.post('/api/v1/requests/:id/applications/:appId/rounds'");
+    const end = routes.indexOf("// D17 — a site visit", start);
+    expect(start, "D15's route").toBeGreaterThan(0);
+    expect(end, "D17, after it").toBeGreaterThan(start);
+    const body = routes.slice(start, end);
+    // `case 'a': case 'b': return fail(reply, 409, 'conflict', { reason: out.outcome })` and `return fail(reply, 422, out.outcome, …)`:
+    // the names are not literals in a fail() call, so the literal reading above never meets them.
+    const groups = [...body.matchAll(/((?:case '[a-z_]+':\s*)+)return fail\(reply, (\d+), ('conflict', \{ reason: )?out\.outcome\b/g)]
+      .map((m) => ({ status: Number(m[2]), conflict: m[3] !== undefined, names: [...m[1].matchAll(/case '([a-z_]+)'/g)].map((c) => c[1]) }));
+    // CONTROL: the three groups were read, whole.
+    expect(groups.find((g) => g.conflict)?.names.sort()).toEqual([...CLOSED_STATES].sort());
+    expect(groups.filter((g) => !g.conflict).flatMap((g) => g.names)).toEqual(expect.arrayContaining([
+      "lines_mismatch", "lines_required", "total_required", "stages_undated", "period_required", "stage_unpriced", "stage_outside_period", "stage_same_end",
+    ]));
+    for (const g of groups) {
+      for (const name of g.names) {
+        const table = g.conflict ? SIGN_IN_CONFLICTS : SIGN_IN_MESSAGES;
+        expect({ status: g.status, name, said: Object.hasOwn(table, name) }).toEqual({ status: g.status, name, said: true });
+        expect(apiMessage({ code: g.conflict ? "conflict" : name, reason: g.conflict ? name : undefined }), name).not.toBe(GENERIC_MESSAGE);
+      }
     }
   });
 });
