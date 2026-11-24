@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:typed_data';
 import 'dart:ui' as ui;
 
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 // `hide`, not a bare import: the package exports its own `Settings` and
@@ -60,6 +61,7 @@ class PinMap extends StatefulWidget {
     this.readOnly = false,
     this.pinZoom = 15,
     this.districtFollowsPin = false,
+    this.warning,
   });
 
   final double? lat;
@@ -86,6 +88,10 @@ class PinMap extends StatefulWidget {
   /// takes the pin itself, redraws the outline of the district the pin is in. False on the project form (no district).
   final bool districtFollowsPin;
 
+  /// What the pin standing says of itself when it is far from, or outside, the place picked (the picker's warning). The
+  /// full-screen map shows it in a banner on the map, because the field it is written under is out of sight there.
+  final ValueListenable<String?>? warning;
+
   /// Test hook: the bottom margin the wordmark and the «i» were given, as the hint's own measured position puts it.
   @visibleForTesting
   static void Function(double marginBottom)? debugOrnamentLift;
@@ -101,15 +107,22 @@ class PinMap extends StatefulWidget {
   static void Function(String geoJson)? debugOutline;
 
   /// The line a map that draws the district data carries (open data: its licence asks for the credit on the map): the
-  /// outline's own source, as the entry says it (`DistrictShape.source`). OpenStreetMap's, and Kontur's, which is cut
-  /// from OpenStreetMap's own boundaries (ODbL, so the same credit).
+  /// outline's own source, as the entry says it (`DistrictShape.source`). OpenStreetMap's.
   static const String districtCredit = 'حدود الأحياء © مساهمو OpenStreetMap';
+
+  /// Kontur's boundaries are OpenStreetMap's own, cut and enriched by Kontur (ODbL): both are named, as the asset's own
+  /// credit for Kontur names them.
+  static const String districtCreditKontur = 'حدود الأحياء © Kontur ومساهمو OpenStreetMap';
 
   /// Who's On First asks to be credited by name, with a link to its licence (the sources page has the link).
   static const String districtCreditWof = 'حدود الأحياء © Who\'s On First';
 
   /// The credit for an outline whose source code is [source] (`o` OpenStreetMap, `k` Kontur, `w` Who's On First).
-  static String creditFor(String source) => source == 'w' ? districtCreditWof : districtCredit;
+  static String creditFor(String source) => source == 'w'
+      ? districtCreditWof
+      : source == 'k'
+          ? districtCreditKontur
+          : districtCredit;
 
   /// The place picked above. The camera follows it whenever the author has not
   /// already placed a pin — see [_followPlace].
@@ -542,6 +555,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
         ),
         if (!widget.fullScreen) _sizeControls(),
         if (_creditText != null) _creditChip(_creditText!),
+        if (widget.fullScreen && widget.warning != null) _warningBanner(widget.warning!),
         if (!widget.readOnly)
         Positioned(
           bottom: 8.h,
@@ -582,6 +596,32 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
         duration: const Duration(milliseconds: 260),
         curve: Curves.easeOutCubic,
         child: SizedBox(height: _inlineHeight, child: map),
+      ),
+    );
+  }
+
+  /// The pin's warning, on the full-screen map (below the credit): the same words as under the place field.
+  Widget _warningBanner(ValueListenable<String?> warning) {
+    return Positioned(
+      top: 38.h,
+      left: 8.w,
+      right: 8.w,
+      child: IgnorePointer(
+        child: ValueListenableBuilder<String?>(
+          valueListenable: warning,
+          builder: (BuildContext context, String? text, Widget? _) {
+            if (text == null) return const SizedBox.shrink();
+            return Container(
+              key: const ValueKey<String>('pinWarningBanner'),
+              padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+              decoration: BoxDecoration(
+                color: const Color(0xFFFFF4E0).withValues(alpha: .95),
+                borderRadius: BorderRadius.circular(10.r),
+              ),
+              child: Text(text, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFF7A4A00))),
+            );
+          },
+        ),
       ),
     );
   }
@@ -739,6 +779,7 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
         city: widget.source.city,
         district: _district,
         districtFollowsPin: widget.source.districtFollowsPin,
+        warning: widget.source.warning,
         enabled: widget.source.enabled,
         fullScreen: true,
         mapKey: '${widget.source.mapKey}-full',

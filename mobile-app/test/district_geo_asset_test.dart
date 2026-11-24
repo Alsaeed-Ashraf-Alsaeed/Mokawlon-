@@ -133,14 +133,21 @@ void main() {
     expect(data.sources.firstWhere((DistrictSource s) => s.id == 'o').licence, contains('ODbL'));
   });
 
-  test('every outline is credited on the map by a line the map has: OpenStreetMap\'s (also Kontur\'s, cut from it) or Who\'s On First\'s', () {
+  test('every outline is credited on the map by a line the map has, naming its own source: OpenStreetMap\'s, Kontur\'s with OpenStreetMap, Who\'s On First\'s', () {
     final Set<String> seen = <String>{};
     for (final Map<String, DistrictShape> c in data.cities.values) {
       for (final DistrictShape s in c.values) {
         if (!s.hasOutline) continue;
         seen.add(s.source);
         expect(<String>{'o', 'k', 'w'}, contains(s.source), reason: 'an outline from a source with no credit line');
-        expect(PinMap.creditFor(s.source), s.source == 'w' ? 'حدود الأحياء © Who\'s On First' : 'حدود الأحياء © مساهمو OpenStreetMap');
+        expect(
+          PinMap.creditFor(s.source),
+          s.source == 'w'
+              ? 'حدود الأحياء © Who\'s On First'
+              : s.source == 'k'
+                  ? 'حدود الأحياء © Kontur ومساهمو OpenStreetMap'
+                  : 'حدود الأحياء © مساهمو OpenStreetMap',
+        );
       }
     }
     expect(seen, <String>{'o', 'k', 'w'});

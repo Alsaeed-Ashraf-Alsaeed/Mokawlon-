@@ -136,6 +136,17 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// (the project form picks its city outside this widget) — asks about a pin that no longer fits ([_recheckPin]).
   late String _placeSeen;
 
+  /// The city and district of that last settled place: where «إلغاء» puts the place back to, when a hand-pick under a
+  /// standing pin is refused ([_recheckPin]).
+  String _seenCity = '', _seenDistrict = '';
+
+  /// The place as it stands IS the settled one: nothing about it is «a place changed under a pin» ([_recheckPin]).
+  void _markSeen() {
+    _placeSeen = _placeKey();
+    _seenCity = widget.value.city;
+    _seenDistrict = _district;
+  }
+
   /// The district this picker answers for: the value's, when this picker asks for it. A form that picks its place
   /// itself (`showPlaceField: false`, the project form) has no district field, so a district a search result carried
   /// must neither be stored nor police the taps (review of e8029e847: «يبعد بنحو 14 كم عن حي النرجس» on a form that
@@ -147,6 +158,13 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// The district a pin moved the form's district to, or null: said under the place field while it is true, and
   /// dropped when the author picks the place by hand or takes the pin away.
   String? _followedTo;
+
+  /// What the pin standing now says of itself when it is far from, or outside, the place picked above it: a WARNING in
+  /// the slot where the follow line sits (one or the other, never both), until the next pin, a follow, or a change of the
+  /// place. The pin is never refused or asked about (the owner, 24 Nov 2026: «any tab should be accepted but warn
+  /// only»). [_warningSignal] hands the same text to the full-screen map, where the field is out of sight.
+  String? _warningText;
+  final ValueNotifier<String?> _warningSignal = ValueNotifier<String?>(null);
 
   /// Reads the open data of the districts (once per run) when the picker has a city to use it for: this is the first
   /// place a map «needs» it. Never at start-up: a picker exists only on the form's location step.
@@ -161,7 +179,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   void initState() {
     super.initState();
     // Read now, not on first use: a `late` initialiser is lazy, and by then the place may already have changed.
-    _placeSeen = _placeKey();
+    _markSeen();
     _warm();
   }
 
@@ -170,11 +188,17 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     super.didUpdateWidget(old);
     final String now = _placeKey();
     if (now != _placeSeen) {
-      _placeSeen = now;
+      final String backCity = _seenCity, backDistrict = _seenDistrict;
+      _markSeen();
+      // The place the warning spoke of is not the place now. (Not the signal itself while the tree is built.)
+      if (_warningText != null) {
+        _warningText = null;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _warningSignal.value = null);
+      }
       _warm();
       // After this frame: a dialog cannot be opened while the tree is being built.
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) unawaited(_recheckPin());
+        if (mounted) unawaited(_recheckPin(backCity, backDistrict));
       });
     }
   }
@@ -183,6 +207,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   void dispose() {
     _debounce?.cancel();
     _search.dispose();
+    _warningSignal.dispose();
     super.dispose();
   }
 
@@ -269,8 +294,8 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// and a listing filed under a spelling no picker offers is a listing the
   /// district filter can never return.
   ///
-  /// A result far from the place already picked is asked about, like a tap on the map ([_acceptPin]); declined, the
-  /// list stays so another result can be taken.
+  /// A result far from, or outside, the place already picked is taken with a warning, like a tap on the map
+  /// ([_acceptPin]).
   Future<void> _pickSuggestion(_PlaceSuggestion suggestion) async {
     FocusScope.of(context).unfocus();
     final PropertyLocation v = widget.value;
@@ -294,42 +319,59 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           v.district.trim().isEmpty &&
           // A district only of the city the result is IN: «الروضة، المجمعه» is not Riyadh's الروضة (review of e8029e847).
           PlaceGeo.belongsTo(v.city, suggestion.city, suggestion.lat, suggestion.lng)) {
-        v.district = PlaceSearch.districtIn(v.city, suggestion.districts);
+        final String named = PlaceSearch.districtIn(v.city, suggestion.districts);
+        // The caption is a guess, and the open data knows better: a district it draws an outline for, that does not hold
+        // the result, is not the district of this result (probe A1: «حي العليا» at 13 km from العليا went in, and nobody
+        // was asked). The district stays as it was, empty, for the author to pick.
+        final DistrictShape? shape = named.isEmpty ? null : DistrictGeo.loaded?.of(v.city, named);
+        if (shape == null || !shape.hasOutline || shape.contains(suggestion.lat, suggestion.lng)) v.district = named;
       }
       v.lat = suggestion.lat;
       v.lng = suggestion.lng;
       // The place and the pin came together from one result: not «a place changed under a pin» ([_recheckPin]).
-      _placeSeen = _placeKey();
+      _markSeen();
     });
     _emit();
   }
 
   // ------------------------------------------------------- a pin and its place
 
-  /// Whether a pin at [lat],[lng] is taken.
+  /// Takes the pin at [lat],[lng]. ALWAYS: a pin is never refused and never asked about (the owner, 24 Nov 2026:
+  /// «any tab should be accepted but warn only»); a tap, the full-screen map's tap and a chosen search result all come
+  /// here.
   ///
   /// Where the open data draws an OUTLINE round it, in a district of the picked city, the pin IS in that district and
-  /// the form's district follows it (smallest outline when two hold it): nobody is asked, and [_followLine] says so.
-  /// Anywhere else — a district the data has no outline for, a loose edge, the sea — the author is asked first when the
-  /// pin is far from the place picked above it (pathwalk F25, 23 Nov 2026: «a tap there pins the ad in the wrong
-  /// district with no warning»), and the district does NOT move: a district written from a guess would file the ad under
-  /// the wrong one, which is worse than the question. Only a spot already known is used for the question, so a tap never
-  /// waits on the network.
+  /// the form's district follows it (smallest outline when two hold it, the picked one when it holds it): [_followLine]
+  /// says so. Anywhere else — a district the data has no outline for, a loose edge, the sea — the district does NOT move
+  /// (a district written from a guess would file the ad under the wrong one) and the pin is taken with a WARNING in the
+  /// same place when it is outside the picked district's outline, or far from the picked place ([_warningFor]). Only a
+  /// spot already known is used, so a tap never waits on the network.
   Future<bool> _acceptPin(double lat, double lng, {String? city, String? district}) async {
     final String c = city ?? widget.value.city, d = district ?? _district;
     final String? follows = await _districtUnder(c, lat, lng, d);
     if (!mounted) return false;
     if (follows != null) return _takePin(lat, lng, follows: follows, city: c);
-    final PinVerdict verdict = PlaceGeo.verdict(
-      city: c,
-      district: d,
-      lat: lat,
-      lng: lng,
-      districtSpot: PlaceGeo.cached(c, d),
-    );
-    if (verdict == PinVerdict.fits) return _takePin(lat, lng);
-    final bool keep = await _askFar(verdict, lat, lng, c, d);
-    return keep && _takePin(lat, lng);
+    return _takePin(lat, lng, warning: _warningFor(c, d, lat, lng));
+  }
+
+  /// What a pin that followed nothing says of itself, or null when it fits the place picked above it.
+  ///
+  ///  * the picked district has an OUTLINE (it does not hold the pin: a pin it held would have kept it): outside it, at
+  ///    any distance — the same question picking that district by hand under this pin asks ([_recheckPin]);
+  ///  * a district with no outline, or a city: the distance rule ([PlaceGeo.verdict]), «بنحو N كم».
+  String? _warningFor(String city, String district, double lat, double lng) {
+    final DistrictShape? shape = widget.showPlaceField && district.trim().isNotEmpty ? DistrictGeo.loaded?.of(city, district) : null;
+    if (shape != null && shape.hasOutline) {
+      return 'الدبوس خارج حدود حي ${district.trim()} في $city — تأكد من الموقع أو غيّر الحي';
+    }
+    final PlaceCentre? spot = PlaceGeo.cached(city, district);
+    final PinVerdict verdict = PlaceGeo.verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
+    if (verdict == PinVerdict.fits) return null;
+    final PlaceCentre? ref = spot ?? PlaceGeo.ownCentre(city);
+    final String away = ref == null ? '' : ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
+    final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+    return 'الدبوس يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city} — '
+        'تأكد من الموقع أو غيّر ${ofDistrict ? 'الحي' : 'المدينة'}';
   }
 
   /// The district of [city] whose outline holds the point; null on a form with no district field (the project form), for
@@ -341,7 +383,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     return (await DistrictGeo.ensureLoaded()).districtAt(city, lat, lng, keep: picked);
   }
 
-  bool _takePin(double lat, double lng, {String? follows, String city = ''}) {
+  bool _takePin(double lat, double lng, {String? follows, String city = '', String? warning}) {
     if (!mounted) return false;
     setState(() {
       widget.value.lat = lat;
@@ -350,61 +392,45 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       if (follows != null && city.trim() == widget.value.city.trim() && widget.value.district != follows) {
         widget.value.district = follows;
         _followedTo = follows;
-        // The picker's own answer, to a pin it has just taken: not «a place changed under a pin» ([_recheckPin]).
-        _placeSeen = _placeKey();
+        // The picker's own answer, to a pin it has just taken: not «a place changed under a pin» ([_recheckPin]). Kept as a
+        // statement of that, but REDUNDANT today: a district a pin follows to is one whose outline holds the pin, and
+        // [_recheckPin] says nothing for a pin its district's outline holds (the mutant that drops this line stays green).
+        // The same line in [_pickSuggestion] is NOT redundant.
+        _markSeen();
       } else if (follows == null) {
         // A pin that followed nothing: the line «الحي الآن … لأن الدبوس داخل حدوده» said of the pin before it, and is not
         // true of this one (pathwalk probe P1: it stayed up over a pin 6 km outside every outline).
         _followedTo = null;
       }
+      // One or the other: the follow line, or this pin's warning. A pin that follows, or that fits, has none.
+      _warningText = follows == null ? warning : null;
     });
+    _warningSignal.value = _warningText;
     _emit();
     return true;
   }
 
-  /// «تثبيت هنا» -> true, «اختيار نقطة أخرى» (or a tap outside) -> false.
-  Future<bool> _askFar(PinVerdict verdict, double lat, double lng, String city, String district) async {
-    final PlaceCentre? spot = PlaceGeo.cached(city, district) ?? PlaceGeo.ownCentre(city);
-    final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
-    final String away = spot == null ? '' : ' بنحو ${_km(PlaceGeo.distanceKm(spot.lat, spot.lng, lat, lng))}';
-    final bool? keep = await showDialog<bool>(
-      context: context,
-      builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('الموقع بعيد عن المكان المختار'),
-        content: Text(
-          'الدبوس الذي حدّدته يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '
-          'إن كان ${widget.subject} هناك فعلًا فغيّر ${ofDistrict ? 'الحي' : 'المدينة'} أولًا، وإلا فاختر نقطة أقرب.',
-        ),
-        actions: <Widget>[
-          TextButton(
-            key: const ValueKey<String>('pinFarElsewhere'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('اختيار نقطة أخرى'),
-          ),
-          TextButton(
-            key: const ValueKey<String>('pinFarKeep'),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: const Text('تثبيت هنا'),
-          ),
-        ],
-      ),
-    );
-    return keep ?? false;
-  }
-
   static String _km(double km) => km < 10 ? '${km.toStringAsFixed(1).replaceFirst('.0', '')} كم' : '${km.round()} كم';
 
-  /// The place picked above changed while a pin stood: the author is asked whether to keep the pin when it does not fit
-  /// the new place, because the pin that fitted «الملقا» does not fit «الورود».
+  /// The place picked above changed while a pin stood. The author cannot be left with a place and a pin outside it, so a
+  /// pin that does not fit the new place is asked about, and there are two ways out (the owner, 24 Nov 2026: «the user
+  /// can't pick a district and a pin outside it»):
   ///
-  ///  * a new DISTRICT with an outline: the pin must be inside it, at any distance — a pin 3 km from the centre of a
-  ///    district it is outside of is in another district, and the form would file the ad under the wrong one (probe P2:
-  ///    pin at العليا's centre, then «السليمانية» picked by hand: nobody was asked). Inside it: nothing is said;
+  ///  * «إزالة الدبوس»: the new place stays, the pin goes, and the map frames the new place;
+  ///  * «إلغاء» (or a tap outside the dialog, or back): the place goes BACK to what it was — the city too, if the pick
+  ///    changed it — and the pin stays. The restored place is the settled one, so nothing asks again.
+  ///
+  /// What does not fit:
+  ///
+  ///  * a new DISTRICT with an outline: a pin outside it, at any distance — a pin 3 km from the centre of a district it
+  ///    is outside of is in another district, and the form would file the ad under the wrong one (probe P2: pin at
+  ///    العليا's centre, then «السليمانية» picked by hand: nobody was asked). Inside it: nothing is said;
   ///  * anywhere else (a district with no outline, a city): the distance rule, as before, against the district's spot
   ///    (the geocoder's, waited for: one request, cached) or the city's.
   ///
-  /// «إبقاء الدبوس» keeps the place and the pin as the author chose; no district follows until the pin moves.
-  Future<void> _recheckPin() async {
+  /// On a form whose place is not this picker's own (the project form picks its city itself, `showPlaceField: false`) the
+  /// place cannot be put back from here, so it keeps its old two answers: «إبقاء الدبوس» and «إزالة الدبوس».
+  Future<void> _recheckPin(String backCity, String backDistrict) async {
     final PropertyLocation v = widget.value;
     if (!v.hasPin) return;
     final String city = v.city, district = _district;
@@ -414,9 +440,11 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     bool same() => mounted && v.city == city && _district == district && v.lat == lat && v.lng == lng;
     final DistrictShape? shape = district.trim().isEmpty ? null : (await DistrictGeo.ensureLoaded()).of(city, district);
     if (!same()) return;
-    final String body;
+    final String title, body;
     if (shape != null && shape.hasOutline) {
       if (shape.contains(lat, lng)) return;
+      // At any distance — even 100 m — so it does not say «far».
+      title = 'الدبوس خارج حدود الحي الجديد';
       body = 'الدبوس الحالي خارج حدود حي ${district.trim()} في $city. هل تريد إزالته وتحديد الموقع من جديد؟';
     } else {
       final PlaceCentre? spot = district.trim().isEmpty ? null : await PlaceGeo.districtCentre(city, district);
@@ -426,21 +454,30 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       final PlaceCentre ref = (spot ?? PlaceGeo.ownCentre(city))!;
       final String away = ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
       final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+      title = 'الدبوس بعيد عن المكان الجديد';
       body = 'الدبوس الحالي يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '
           'هل تريد إزالته وتحديد الموقع من جديد؟';
     }
     if (!mounted) return;
+    final bool ownsPlace = widget.showPlaceField;
     final bool? remove = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
-        title: const Text('الدبوس بعيد عن المكان الجديد'),
+        title: Text(title),
         content: Text(body),
         actions: <Widget>[
-          TextButton(
-            key: const ValueKey<String>('pinKeepAfterPlaceChange'),
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: const Text('إبقاء الدبوس'),
-          ),
+          if (ownsPlace)
+            TextButton(
+              key: const ValueKey<String>('pinCancelPlaceChange'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إلغاء'),
+            )
+          else
+            TextButton(
+              key: const ValueKey<String>('pinKeepAfterPlaceChange'),
+              onPressed: () => Navigator.of(ctx).pop(false),
+              child: const Text('إبقاء الدبوس'),
+            ),
           TextButton(
             key: const ValueKey<String>('pinRemoveAfterPlaceChange'),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -449,13 +486,30 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
         ],
       ),
     );
-    if (remove != true || !same()) return;
-    setState(() {
-      v.lat = null;
-      v.lng = null;
-      _followedTo = null;
-    });
-    _emit();
+    if (!same()) return;
+    if (remove == true) {
+      setState(() {
+        v.lat = null;
+        v.lng = null;
+        _followedTo = null;
+        _warningText = null;
+      });
+      _warningSignal.value = null;
+      _emit();
+    } else if (ownsPlace) {
+      // «إلغاء», a tap outside, back: the place as it was, the pin kept. Settled first, so the rebuild this causes does
+      // not ask about it again.
+      setState(() {
+        v.city = backCity;
+        v.district = backDistrict;
+        _followedTo = null;
+        // What the restored place says of the pin standing in it, as it did before the pick.
+        _warningText = _warningFor(backCity, backDistrict, lat, lng);
+        _markSeen();
+      });
+      _warningSignal.value = _warningText;
+      _emit();
+    }
   }
 
   // -------------------------------------------------------------------- build
@@ -480,14 +534,16 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
               widget.value.district = picked.district;
               // The author's own word now, not the pin's.
               _followedTo = null;
+              _warningText = null;
             });
+            _warningSignal.value = null;
             _emit();
           },
         ),
-        // A slot that is always there: Flutter matches an unkeyed child by its place in the list, so a line that came and
-        // went above the map moved everything below it (R9).
-        if (widget.showPlaceField)
-          _followedTo != null && _followedTo == widget.value.district ? _followLine(_followedTo!) : const SizedBox.shrink(),
+        // A slot that is always there, so what comes and goes here does not shift the unkeyed children below it (the search
+        // box and its focus). The map does not rely on this: its KEY is what keeps it (R9, below). It holds the green
+        // follow line OR the amber warning of the pin, never both, and nothing when the pin is as picked.
+        _noteSlot(),
         if (MapsConfig.placesConfigured) ...<Widget>[
           if (widget.showPlaceField) SizedBox(height: 16.h),
           _label('البحث عن الموقع', 'اكتب العنوان واختر من الاقتراحات لتحديد '
@@ -506,9 +562,11 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           ),
           SizedBox(height: 8.h),
           PinMap(
-            // KEYED. The map is a platform view: when its element is thrown away and made again the new view does not apply
-            // the opening camera, and on Android it sat on the whole world (R9). Without a key it is matched by its place in
-            // the list, and anything inserted above it — the line under the district, the suggestions — moved it.
+            // KEYED, and this is the fix for R9. The map is a platform view: when its element is thrown away and made again
+            // the new view does not apply the opening camera, and on Android it sat on the whole world. Without a key it is
+            // matched by its place in the list, and anything inserted above it — the line under the district, the
+            // suggestions — made a new one. With the key the State is found wherever it has moved to. (The constant slots
+            // above do not keep it alone: dropping this key turns the R9 test red.)
             key: const ValueKey<String>('locationPickerPinMap'),
             lat: widget.value.lat,
             lng: widget.value.lng,
@@ -521,6 +579,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
             enabled: widget.enabled,
             subject: widget.subject,
             districtFollowsPin: widget.showPlaceField,
+            warning: _warningSignal,
             onPinned: _acceptPin,
           ),
           if (widget.showPlaceField && (DistrictGeo.loaded?.cityHasOutlines(widget.value.city) ?? false)) _followHint(),
@@ -625,6 +684,36 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     );
   }
 
+  Widget _noteSlot() {
+    if (widget.showPlaceField && _followedTo != null && _followedTo == widget.value.district) return _followLine(_followedTo!);
+    final String? warning = _warningText;
+    return warning == null ? const SizedBox.shrink() : _warningLine(warning);
+  }
+
+  /// A pin far from, or outside, the place picked: said, and taken (the owner: «accepted but warn only»).
+  Widget _warningLine(String text) {
+    return Padding(
+      padding: EdgeInsets.only(top: 8.h),
+      child: Container(
+        key: const ValueKey<String>('pinWarning'),
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFFFF4E0),
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+        child: Row(
+          children: <Widget>[
+            Icon(Icons.warning_amber_rounded, size: 18.r, color: const Color(0xFFB26A00)),
+            SizedBox(width: 8.w),
+            Expanded(
+              child: Text(text, style: TextStyle(fontSize: 12.r, height: 1.5, color: const Color(0xFF7A4A00))),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   /// What a pin did to the district, said right under the district field it changed.
   Widget _followLine(String district) {
     return Padding(
@@ -689,7 +778,9 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
                       widget.value.lat = null;
                       widget.value.lng = null;
                       _followedTo = null;
+                      _warningText = null;
                     });
+                    _warningSignal.value = null;
                     _emit();
                   },
             child: Text('إزالة', style: TextStyle(fontSize: 12.r)),

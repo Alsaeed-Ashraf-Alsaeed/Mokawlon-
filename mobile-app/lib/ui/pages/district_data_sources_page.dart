@@ -114,7 +114,13 @@ class DistrictDataSourcesPage extends StatelessWidget {
       showSnackBar('تعذّر نسخ بيانات الأحياء', context);
       return;
     }
-    await Clipboard.setData(ClipboardData(text: text));
+    // The clipboard can refuse (Android's binder limit, a platform error): said, not swallowed.
+    try {
+      await Clipboard.setData(ClipboardData(text: text));
+    } catch (_) {
+      if (context.mounted) showSnackBar('تعذّر نسخ بيانات الأحياء', context);
+      return;
+    }
     if (!context.mounted) return;
     showSnackBar('تم نسخ بيانات الأحياء بصيغة JSON', context);
   }
