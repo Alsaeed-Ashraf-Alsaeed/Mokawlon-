@@ -20,6 +20,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data.dart' show AllCities;
 import 'package:real_state/data/places.dart';
+import 'package:real_state/data/properties/district_geo.dart';
 import 'package:real_state/data/properties/place_geo.dart';
 
 Map<String, dynamic> _feature(String text, double lng, double lat) => <String, dynamic>{
@@ -41,9 +42,13 @@ http.Client _answering(List<Map<String, dynamic>> features, {List<Uri>? seen, in
 const Duration _fast = Duration(seconds: 5);
 
 void main() {
+  // The open-data asset knows most districts these tests name: it is EMPTY here, so they hold the geocoder path, which
+  // stays for the districts the asset lacks (the asset's own path is held in district_geo_test.dart).
+  setUp(() => DistrictGeo.debugSet(DistrictGeoData.empty()));
   tearDown(() {
     PlaceGeo.forget();
     PlaceGeo.client = http.Client.new;
+    DistrictGeo.forget();
   });
 
   group('distance', () {

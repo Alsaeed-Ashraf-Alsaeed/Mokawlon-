@@ -9,6 +9,7 @@ import 'package:http/http.dart' as http;
 import '../../data.dart' show AllCities;
 import '../arabic_text.dart';
 import '../places.dart';
+import 'district_geo.dart';
 import 'maps_config.dart';
 
 /// What a pin dropped on the map says about the place the author already picked above it.
@@ -28,20 +29,25 @@ enum PinVerdict {
 /// choosing «الرياض / حي الملقا» the map opens over the city centre, and a tap there pins the ad in the wrong district
 /// with no warning»; the owner: «this is very important it has to work perfectly the whole map thing»).
 ///
-/// ## Why a lookup and not a table
+/// ## Where a district is: the open-data asset first, the geocoder for the rest
 ///
-/// [PlaceCentres] knows the cities and says in its own doc that a table of 1,300 district centres would rot, and it
-/// would: nobody here can check them. Mapbox's geocoder already names most of the Riyadh, Jeddah and Dammam
-/// neighbourhoods, in Arabic, with a point. So the district's spot is asked of it ONCE per district per run (one
-/// request, cached — a miss is cached too), the same service and token the address search already uses.
+/// [DistrictGeo] holds the centre, the box and, for most, the OUTLINE of the districts of the catalogue, from open data
+/// (OpenStreetMap contributors, ODbL; the owner chose it on 24 Nov 2026 «now», an official list may come later). It is
+/// read once, the first time a map needs it, and every district it holds is answered from it: no request, no token. The
+/// districts it lacks (the open data has no name for them) are asked of Mapbox's geocoder, ONCE per district per run
+/// (one request, cached — a miss is cached too), the same service and token the address search uses. The geocoder's
+/// neighbourhoods are single points, never outlines.
 ///
-/// ## What is NOT done, and why
+/// ## What a pin does to the district
 ///
-/// The district does not follow the pin. That needs "which district is this point in", and the geocoder cannot say:
-/// its neighbourhoods are single points, not outlines — reverse-geocoding the middle of الملقا returns nothing, and a
-/// point in الورود comes back as المرقب (measured 23 Nov 2026). A district written from that would file ads under
-/// the wrong one, which is worse than the warning. So a pin that is far from the picked place is TOLD to the author
-/// and asked about ([verdict]); the author decides, because the author is the only one who knows.
+///  * a pin inside the OUTLINE of a district of the picked city: the district IS that one, so the form's district
+///    follows the pin ([DistrictGeoData.districtAt]; the picker writes it and says so; overlaps go to the smallest);
+///  * a pin in no known outline (a district with no outline, an edge the open data draws loosely, the sea): the district
+///    does not move, and a pin that is far from the picked place is TOLD to the author and asked about ([verdict]); the
+///    author decides, because the author is the only one who knows.
+///
+/// A district that comes from the geocoder has no outline to be inside of, so it never moves a district: reverse-
+/// geocoding the middle of الملقا returns nothing, and a point in الورود comes back as المرقب (measured 23 Nov 2026).
 class PlaceGeo {
   PlaceGeo._();
 
@@ -91,8 +97,15 @@ class PlaceGeo {
 
   static String _key(String city, String district) => '${city.trim()}|${district.trim()}';
 
-  /// The district's spot if it has been looked up already and was found; never makes a request.
-  static PlaceCentre? cached(String? city, String? district) => _cache[_key(city ?? '', district ?? '')];
+  /// The district's spot if it is known already — from the asset once that is read, else from the geocoder's answer if
+  /// it was looked up and found; never makes a request and never reads the asset.
+  static PlaceCentre? cached(String? city, String? district) =>
+      DistrictGeo.loaded?.of(city, district)?.spot ?? _cache[_key(city ?? '', district ?? '')];
+
+  /// The camera for the picked place AS FAR AS IS KNOWN WITHOUT WAITING: the district's frame when the asset is read
+  /// already, else the city's. A map being built uses it so a second picker opens already over the district.
+  static PlaceCentre? frameNow(String? city, String? district) =>
+      DistrictGeo.loaded?.of(city, district)?.frame ?? PlaceCentres.forCityDistrict(city, district);
 
   /// Great-circle distance in kilometres.
   static double distanceKm(double lat1, double lng1, double lat2, double lng2) {
@@ -105,22 +118,35 @@ class PlaceGeo {
     return 2 * earthKm * math.asin(math.min(1, math.sqrt(a)));
   }
 
-  /// Where the camera should open for the picked place: the district's own spot when the geocoder found it, else the
-  /// city's frame — never the city's centre at a district's zoom, which said «here is the district» and was not.
+  /// Where the camera should open for the picked place: the district's own FRAME (its box, fitted) when the asset knows
+  /// it, else its spot when the geocoder found it, else the city's frame — never the city's centre at a district's zoom,
+  /// which said «here is the district» and was not.
   static Future<PlaceCentre?> centreFor(String city, String district) async {
     final PlaceCentre? cityCentre = PlaceCentres.of(city);
     if (district.trim().isEmpty) return cityCentre;
-    final PlaceCentre? found = await districtCentre(city, district);
+    final DistrictShape? shape = (await DistrictGeo.ensureLoaded()).of(city, district);
+    if (shape != null) return shape.frame;
+    final PlaceCentre? found = await _geocodedCentre(city, district);
     return found ?? PlaceCentres.forCityDistrict(city, district);
   }
 
-  /// The spot of [district] of [city]; null when it is not known (no centre for the city, the geocoder does not name
-  /// it, it answered a district of another place, or the request failed). Cached either way.
+  /// The spot of [district] of [city]: the asset's centre (inside the outline) when it holds the district, else the
+  /// geocoder's; null when neither knows it (no centre for the city, the geocoder does not name it, it answered a
+  /// district of another place, or the request failed).
+  static Future<PlaceCentre?> districtCentre(String city, String district) async {
+    final String c = city.trim(), d = district.trim();
+    if (c.isEmpty || d.isEmpty) return null;
+    final DistrictShape? shape = (await DistrictGeo.ensureLoaded()).of(c, d);
+    if (shape != null) return shape.spot;
+    return _geocodedCentre(c, d);
+  }
+
+  /// The geocoder's answer for a district the asset does not hold: cached, and joined while in flight.
   ///
   /// ONE request per district at a time: a second ask while the first is out joins it ([_inFlight]) instead of starting
   /// its own (review of 2068655fd: a rebuild that removed the pin AND changed the place, and a place picked while the
   /// map was still being made, each asked the geocoder twice for the same spot).
-  static Future<PlaceCentre?> districtCentre(String city, String district) {
+  static Future<PlaceCentre?> _geocodedCentre(String city, String district) {
     final String c = city.trim(), d = district.trim();
     if (c.isEmpty || d.isEmpty || !MapsConfig.configured) return Future<PlaceCentre?>.value(null);
     final String key = _key(c, d);
@@ -262,6 +288,9 @@ class PlaceGeo {
     PlaceCentre? districtSpot,
   }) {
     final bool hasDistrict = district.trim().isNotEmpty;
+    // A pin inside the district's own outline is in it, however far from its centre (a district can be ten kilometres
+    // across): the distance is only for what has no outline to be inside of.
+    if (hasDistrict && (DistrictGeo.loaded?.of(city, district)?.contains(lat, lng) ?? false)) return PinVerdict.fits;
     if (hasDistrict && districtSpot != null) {
       return distanceKm(districtSpot.lat, districtSpot.lng, lat, lng) > districtRadiusKm
           ? PinVerdict.farFromDistrict
