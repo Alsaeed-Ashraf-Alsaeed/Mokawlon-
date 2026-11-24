@@ -20,7 +20,7 @@ export function decisionNote(note: string, max: number = NOTE_MAX): string | nul
 
 /**
  * A failed decision's words: one line, or one for an approval and one for a refusal as the app's queues say them
- * (`approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان'`); `approve` is told to {@link decisionAnswered}.
+ * (`approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان'`); `approve` is told to {@link decisionAnswered}, which has no default for it.
  */
 export type DecisionFailed = string | { approve: string; reject: string };
 
@@ -41,8 +41,20 @@ export type Decided =
  * row stays. By code, never by status alone.
  */
 export function decisionAnswered(
-  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed?: DecisionFailed }, approve = true,
+  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed?: string },
+): Decided;
+export function decisionAnswered(
+  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed: { approve: string; reject: string } }, approve: boolean,
+): Decided;
+// No default for `approve` (the Opus review of round 17, LATER-R3-2): a caller with a pair of lines says which decision it took, or
+// the call does not compile. A pair with no answer to «which» would say the approval's words on a refusal, so it throws, success or not, rather than guess.
+export function decisionAnswered(
+  r: ApiResult<unknown>, copy: { gone: string; goneCodes?: readonly string[]; failed?: DecisionFailed }, approve?: boolean,
 ): Decided {
+  // Whatever the answer is: the slip is the call's, and a success must not hide it until the day a failure shows it.
+  if (typeof copy.failed === "object" && approve === undefined) {
+    throw new Error("decisionAnswered: a failure with a line for each decision must be told which decision was taken");
+  }
   if (r.ok) return { kind: "decided" };
   const { code } = r.error;
   if ((copy.goneCodes ?? ["not_found"]).includes(code)) return { kind: "gone", message: copy.gone };
