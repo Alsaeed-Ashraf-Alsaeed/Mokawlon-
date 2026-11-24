@@ -12,7 +12,7 @@ import { PropertyQueue } from "@/components/admin/PropertyQueue";
 import { PropertyQueueApi } from "@/components/admin/PropertyQueueApi";
 import { AdminShell, NotAllowed, NeedsElevationScreen } from "@/components/admin/AdminShell";
 import { propertyQueuePostgres } from "@/lib/data/propertyQueuePostgres";
-import { queueFilterOfParams } from "@/lib/models/propertyQueueFilter";
+import { filterQuery, queueFilterOfParams } from "@/lib/models/propertyQueueFilter";
 
 export const dynamic = "force-dynamic";
 
@@ -44,27 +44,32 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
     const { tab: asked, cursor, ...narrowing } = await searchParams;
     const tab = queueTab(asked);
+    // The question the address asks, kept across a tab switch as the app keeps its filter (`_selectTab` never touches `_filter` and
+    // reads it again on the way back to «قيد المراجعة»): every tab's link and the history's own carry it, a history read takes none
+    // of it, and an address G13 would refuse carries nothing (it was never asked, so there is nothing to keep).
+    const asks = queueFilterOfParams(narrowing);
+    const question = asks.refused ? {} : filterQuery(asks.filter);
     if (tab !== "pending") {
       const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
       const page = await queueHistoryPostgres("property", tab, after);
       if (!page) redirect(`/login?next=${encodeURIComponent(queueHref("property", tab))}`);
       return (
         <AdminShell title="مراجعة العقارات" lede={LEDE}>
-          <QueueTabs kind="property" active={tab} />
+          <QueueTabs kind="property" active={tab} question={question} />
           {/* Keyed by what was read: a tab or a page is a new list. */}
-          <QueueHistory key={`${tab}:${after ?? ""}`} kind="property" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} />
+          <QueueHistory key={`${tab}:${after ?? ""}`} kind="property" tab={tab} rows={page.rows} next={page.next} paged={after !== null && !page.stale} question={question} />
         </AdminShell>
       );
     }
     // «قيد المراجعة» is searched, filtered and sorted by its address (the owner, 10 Nov 2026): the question is read out of the
     // query under G13's own names, and asked once — core's `propertyQueuePage`, rows and count — unless G13 would refuse it,
     // which is said and never asked. The history tabs take none: G13 refuses them there, and so does this page.
-    const { filter, refused } = queueFilterOfParams(narrowing);
+    const { filter, refused } = asks;
     const read = refused ? undefined : await propertyQueuePostgres(filter);
     if (read === null) redirect("/login?next=%2Fadmin%2Fproperties");
     return (
       <AdminShell title="مراجعة العقارات" lede={LEDE}>
-        <QueueTabs kind="property" active="pending" />
+        <QueueTabs kind="property" active="pending" question={question} />
         <PropertyQueueApi initial={read?.rows ?? []} filter={filter} total={read ? read.total : null} totalCapped={read?.totalCapped ?? false} refused={refused} />
       </AdminShell>
     );

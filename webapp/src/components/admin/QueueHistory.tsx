@@ -7,14 +7,20 @@ import {
   HISTORY_COPY, QUEUE_TABS, queueHref, type HistoryRow, type QueueKind, type QueueTab,
 } from "@/lib/models/queueHistory";
 
-/** G5: the four tabs above a moderator's queue, the report queue's shape; a document load, so Back is a fresh read. */
-export function QueueTabs({ kind, active }: { kind: QueueKind; active: QueueTab }) {
+/**
+ * G5: the four tabs above a moderator's queue, the report queue's shape; a document load, so Back is a fresh read.
+ *
+ * `question` is what «قيد المراجعة» is asking (the properties queue's search, filters and order, as the page read them from its
+ * address): every link carries it, so a moderator who goes to «المنشورة» and back, or taps the tab already open, finds the same
+ * question asked, as the app's `_selectTab` leaves its filter alone. The other queues have no question and pass none.
+ */
+export function QueueTabs({ kind, active, question }: { kind: QueueKind; active: QueueTab; question?: Readonly<Record<string, string>> }) {
   return (
     <nav aria-label="حالة المراجعة" className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5">
       {QUEUE_TABS.map((t) => (
         <a
           key={t.key}
-          href={queueHref(kind, t.key)}
+          href={queueHref(kind, t.key, null, question)}
           aria-current={t.key === active ? "page" : undefined}
           className="pill"
         >
@@ -29,8 +35,10 @@ export function QueueTabs({ kind, active }: { kind: QueueKind; active: QueueTab 
  * G5's history tab: newest changed first, a page at a time. G4: a published row carries G3's «إخفاء المحتوى» and a
  * link to its page; a rejected row its reason; a pending row its badge alone — decisions stay on «قيد المراجعة».
  */
-export function QueueHistory({ kind, tab, rows, next, paged }: {
+export function QueueHistory({ kind, tab, rows, next, paged, question }: {
   kind: QueueKind; tab: QueueTab; rows: HistoryRow[]; next: string | null; paged: boolean;
+  /** The question «قيد المراجعة» is asking, carried by the page's own links so that the way back to it keeps it (see QueueTabs). */
+  question?: Readonly<Record<string, string>>;
 }) {
   return (
     <div>
@@ -73,8 +81,8 @@ export function QueueHistory({ kind, tab, rows, next, paged }: {
       )}
       {(paged || next) && (
         <div className="mt-6 flex gap-5 text-sm">
-          {paged && <a href={queueHref(kind, tab)} className="text-accent">{HISTORY_COPY.first}</a>}
-          {next && <a href={queueHref(kind, tab, next)} className="text-accent">{HISTORY_COPY.next}</a>}
+          {paged && <a href={queueHref(kind, tab, null, question)} className="text-accent">{HISTORY_COPY.first}</a>}
+          {next && <a href={queueHref(kind, tab, next, question)} className="text-accent">{HISTORY_COPY.next}</a>}
         </div>
       )}
     </div>

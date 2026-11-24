@@ -77,6 +77,8 @@ describe("the four pages draw the tab asked for", () => {
   const MOCKED = ["@/lib/auth/adminGate", "@/lib/data/queueHistoryPostgres", "@/lib/data/listingQueuePostgres", "@/lib/data/propertyQueuePostgres",
     "@/lib/data/adQueuePostgres", "@/lib/data/projectQueuePostgres", "@/lib/data/listings", "@/lib/data/properties", "@/lib/data/ads", "@/lib/data/requests"];
   afterEach(() => { vi.resetModules(); for (const m of MOCKED) vi.doUnmock(m); });
+  /** The tabs' props: the properties queue also carries the question «قيد المراجعة» is asking (none here: the default one); the other three have none. */
+  const tabsProps = (kind: string, active: string) => (kind === "property" ? { kind, active, question: {} } : { kind, active });
   const render = async (dir: string, q: { tab?: string; cursor?: string }) =>
     (await import(`@/app/admin/${dir}/page`)).default({ searchParams: Promise.resolve(q) } as never);
 
@@ -84,7 +86,7 @@ describe("the four pages draw the tab asked for", () => {
     const { QueueHistory, QueueTabs } = await import("@/components/admin/QueueHistory");
     for (const [dir, kind] of PAGES) {
       const tree = await render(dir, { tab: "rejected", cursor: "C1" });
-      expect(all(tree, (e) => e.type === QueueTabs).map((e) => e.props), dir).toEqual([{ kind, active: "rejected" }]);
+      expect(all(tree, (e) => e.type === QueueTabs).map((e) => e.props), dir).toEqual([tabsProps(kind, "rejected")]);
       expect(all(tree, (e) => e.type === QueueHistory).map((e) => [e.props.kind, e.props.tab, e.props.next, e.props.paged]), dir)
         .toEqual([[kind, "rejected", "NEXT", true]]);
     }
@@ -105,7 +107,7 @@ describe("the four pages draw the tab asked for", () => {
     for (const [dir, kind] of PAGES) {
       for (const q of [{}, { tab: "pending" }, { tab: "approved" }]) {
         const tree = await render(dir, q);
-        expect(all(tree, (e) => e.type === QueueTabs).map((e) => e.props), `${dir} ${JSON.stringify(q)}`).toEqual([{ kind, active: "pending" }]);
+        expect(all(tree, (e) => e.type === QueueTabs).map((e) => e.props), `${dir} ${JSON.stringify(q)}`).toEqual([tabsProps(kind, "pending")]);
         expect(all(tree, (e) => e.type === QueueHistory)).toEqual([]);
       }
     }

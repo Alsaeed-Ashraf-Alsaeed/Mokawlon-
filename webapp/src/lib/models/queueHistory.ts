@@ -39,10 +39,20 @@ export const QUEUE_PAGE: Record<QueueKind, string> = {
   listing: "/admin/listings", property: "/admin/properties", ad: "/admin/ads", request: "/admin/projects",
 };
 
-/** A tab's address, and a page of it after `cursor`; «قيد المراجعة» is the page itself. */
-export function queueHref(kind: QueueKind, tab: QueueTab, cursor: string | null = null): string {
+/**
+ * A tab's address, and a page of it after `cursor`; «قيد المراجعة» is the page itself.
+ *
+ * `question` is the query of what «قيد المراجعة» is narrowed to and in what order (G13's own names, `filterQuery`), which the
+ * properties queue keeps across a tab switch as the app does (`_selectTab` leaves `_filter` alone and reads it again on the way
+ * back): every link carries it, the open tab's included, and a history page ignores it. Another queue has none and passes none. A
+ * name that is the address's own (`tab`, `cursor`) is never taken from it.
+ */
+export function queueHref(
+  kind: QueueKind, tab: QueueTab, cursor: string | null = null, question: Readonly<Record<string, string>> = {},
+): string {
   const q = new URLSearchParams();
   if (tab !== "pending") q.set("tab", tab);
+  for (const [name, value] of Object.entries(question)) if (name !== "tab" && name !== "cursor") q.set(name, value);
   if (cursor) q.set("cursor", cursor);
   const query = q.toString();
   return query === "" ? QUEUE_PAGE[kind] : `${QUEUE_PAGE[kind]}?${query}`;
