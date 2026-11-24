@@ -8,7 +8,7 @@
 // report idle, so the rule is "one burst per settled camera": the map's own idles buy nothing. A platform view cannot be driven in a
 // widget test, so what is held is the rule itself, on a fake map that answers every repaint with an idle:
 //
-//  * the numbers that define a burst and its guards (6 repaints, 250 ms apart, a chain of at most 40, a 1 s gap, zoom 10), pinned once;
+//  * the numbers that define a burst and its guards (6 repaints, 250 ms apart, a chain of at most 40, a 2 s gap, zoom 10), pinned once;
 //  * the burst: its repaints, its spacing, where it ends, what it ignores, what it swallows, what stops it;
 //  * the scenarios the review of the first rule (a burst on every idle, 6 bursts a map) failed: it spent its budget in about 11 s at the
 //    Kingdom zoom and left the district fly-to and every later pan with nothing;
@@ -57,11 +57,11 @@ Future<void> _run(WidgetTester tester, int ms) async {
 }
 
 void main() {
-  test('a burst is 6 repaints, 250 ms apart; a chain is at most 40 bursts, each within 1 s of the last; nothing below zoom 10', () {
+  test('a burst is 6 repaints, 250 ms apart; a chain is at most 40 bursts, each within 2 s of the last; nothing below zoom 10', () {
     expect(MapLabelsWake.repaintsPerBurst, 6);
     expect(MapLabelsWake.spacing, const Duration(milliseconds: 250));
     expect(MapLabelsWake.maxBursts, 40);
-    expect(MapLabelsWake.chainGap, const Duration(seconds: 1));
+    expect(MapLabelsWake.chainGap, const Duration(seconds: 2));
     expect(MapLabelsWake.minZoom, 10);
   });
 
@@ -227,6 +227,22 @@ void main() {
       await _run(tester, 1000);
     });
 
+    testWidgets('two runaway chains with a quiet gap between them get exactly maxBursts bursts each', (WidgetTester tester) async {
+      final MapLabelsWake wake = MapLabelsWake();
+      final _FakeMap map = _FakeMap(wake, const Duration(milliseconds: 400));
+      map.drift = true;
+      map.settle();
+      await _run(tester, 90000);
+      expect(map.repaints, MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst, reason: 'the first chain');
+      await _run(tester, 30000);
+      expect(map.repaints, MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst, reason: 'a long quiet between the chains');
+      map.settle();
+      await _run(tester, 90000);
+      expect(map.repaints, 2 * MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst, reason: 'the second chain starts from zero, not from what the first left');
+      wake.dispose();
+      await _run(tester, 1000);
+    });
+
     testWidgets('S8. a reader who keeps exploring (60 settles at 60 cameras, 4 s apart) gets all 60 bursts', (WidgetTester tester) async {
       final MapLabelsWake wake = MapLabelsWake();
       final _FakeMap map = _FakeMap(wake, const Duration(milliseconds: 400));
@@ -240,7 +256,7 @@ void main() {
       await _run(tester, 1000);
     });
 
-    testWidgets('a burst that starts 900 ms after the last one ended is in the chain; one that starts 1.1 s after is not', (WidgetTester tester) async {
+    testWidgets('a burst that starts 1.9 s after the last one ended is in the chain; one that starts 2.1 s after is not', (WidgetTester tester) async {
       Future<int> repaintsFor(int gapMs) async {
         int repaints = 0;
         final MapLabelsWake wake = MapLabelsWake();
@@ -253,8 +269,8 @@ void main() {
         return repaints;
       }
 
-      expect(await repaintsFor(900), MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst, reason: '900 ms is not a quiet gap: the 41st is refused');
-      expect(await repaintsFor(1100), (MapLabelsWake.maxBursts + 1) * MapLabelsWake.repaintsPerBurst, reason: '1.1 s is: the chain began again');
+      expect(await repaintsFor(1900), MapLabelsWake.maxBursts * MapLabelsWake.repaintsPerBurst, reason: '1.9 s is not a quiet gap: the 41st is refused');
+      expect(await repaintsFor(2100), (MapLabelsWake.maxBursts + 1) * MapLabelsWake.repaintsPerBurst, reason: '2.1 s is: the chain began again');
     });
 
     testWidgets('leaving the screen cancels the quiet gap too', (WidgetTester tester) async {

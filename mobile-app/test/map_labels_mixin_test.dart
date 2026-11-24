@@ -226,8 +226,9 @@ void main() {
     }
   }
 
-  // The two that run long (minutes of fake time): at the two extremes of the matrix only.
-  for (final (int, int) extreme in <(int, int)>[(0, 0), (400, 300)]) {
+  // The two that run long (minutes of fake time): at the extremes of the matrix only, and where the idle plus the camera read is
+  // nearest the chain gap (800 + 300 ms and 1000 + 0 ms: with a 1 s gap those two repainted 1,788 and 2,364 times in 10 minutes).
+  for (final (int, int) extreme in <(int, int)>[(0, 0), (400, 300), (800, 300), (1000, 0)]) {
     final int lat = extreme.$1, read = extreme.$2;
     final String at = 'idle ${lat}ms, camera read ${read}ms';
 
