@@ -77,7 +77,7 @@ describe("the header's call to action is the app's centre", () => {
     // The app's welcome screen offers «تسجيل الدخول» and «إنشاء حساب»; the site's /login signs a number in and links on.
     const login = web("app/login/page.tsx");
     // The page draws the welcome screen's own head, one title and its line (round 3): «أهلاً بك», then «سجّل دخولك بالجوال للمتابعة».
-    expect(login).toContain('title={stage === "phone" ? WELCOME_TITLE : SIGN_IN_TITLES.code}');
+    expect(login).toContain('title={stage === "phone" ? WELCOME_TITLE : stage === "wall" ? NEW_ACCOUNT_TITLE : SIGN_IN_TITLES.code}');
     expect(web("app/login/layout.tsx")).toContain('title: "تسجيل الدخول",');
     expect(login).toMatch(/<Link href="\/join"[^>]*>\s*إنشاء حساب\s*<\/Link>/);
     expect(existsSync(join(SRC, "app/join/page.tsx"))).toBe(true);

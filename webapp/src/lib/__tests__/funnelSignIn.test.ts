@@ -52,7 +52,8 @@ describe("the words of the first two screens are the app's", () => {
     expect(WALL).toContain("labelText: 'الاسم'");
     expect(WALL).toContain("const Text('إنشاء الحساب')");
     const flow = web("components/auth/PhoneOtpFlow.tsx");
-    expect(flow).toContain('<h2 className="font-semibold">حساب جديد</h2>');
+    // The funnel titles no step, so the flow draws it; /login's page titles the wall itself and tells the flow (loginWall.test.ts).
+    expect(flow).toContain('{!pageTitlesWall && <h2 className="font-semibold">حساب جديد</h2>}');
     expect(flow).toMatch(/لا يوجد حساب على <bdi dir="ltr">\{phone\}<\/bdi>، أنشئ حسابك الآن/);
     expect(flow).toMatch(/<label htmlFor="signup-name" className="mt-4 block font-semibold">\s+الاسم\s+<\/label>/);
     expect(flow).toContain('"إنشاء الحساب"');

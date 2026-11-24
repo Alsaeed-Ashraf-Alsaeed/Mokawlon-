@@ -48,7 +48,7 @@ describe("the words are the app's, each in its Dart line", () => {
     const login = web("app/login/page.tsx");
     const form = web("components/QuoteRequestForm.tsx");
     expect(form).toContain('import { CODE_BUTTON, SIGN_IN_TITLES, SIGN_IN_WORDS } from "@/components/auth/signInWords";');
-    expect(login).toContain('import { CODE_BUTTON, GUEST_ENTRY, SIGN_IN_TITLES, SIGN_IN_WORDS, WELCOME_TITLE } from "@/components/auth/signInWords";');
+    expect(login).toContain('import { CODE_BUTTON, GUEST_ENTRY, NEW_ACCOUNT_TITLE, SIGN_IN_TITLES, SIGN_IN_WORDS, WELCOME_TITLE } from "@/components/auth/signInWords";');
     expect(form).not.toContain("export const SIGN_IN_TITLES");
     expect(form).not.toContain("export const SIGN_IN_WORDS");
     expect(form).not.toContain("export const CODE_BUTTON");
@@ -62,12 +62,12 @@ describe("/login passes them to the flow, names its step, and keeps its other wo
   const login = web("app/login/page.tsx");
 
   it("the flow gets the app's two words and its code button, and tells the page which step it is on", () => {
-    expect(login).toContain("<PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} />");
+    expect(login).toContain("<PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} pageTitlesWall />");
     expect(login).toContain('const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");');
   });
 
-  it("the page draws the welcome screen's head: ONE title and its line, «أهلاً بك» over «سجّل دخولك بالجوال للمتابعة» on the number step, «التحقق من الرقم» alone on the code step (and the wall, which is still the number's step)", () => {
-    expect(login).toContain('title={stage === "phone" ? WELCOME_TITLE : SIGN_IN_TITLES.code}');
+  it("the page draws the welcome screen's head: ONE title and its line, «أهلاً بك» over «سجّل دخولك بالجوال للمتابعة» on the number step, «التحقق من الرقم» alone on the code step, «حساب جديد» on the wall (loginWall.test.ts holds the three drawn)", () => {
+    expect(login).toContain('title={stage === "phone" ? WELCOME_TITLE : stage === "wall" ? NEW_ACCOUNT_TITLE : SIGN_IN_TITLES.code}');
     expect(login).toContain('lede={stage === "phone" ? SIGN_IN_TITLES.phone : undefined}');
     // Not a second title in the card under the page's own (the review's R2-L1): the app has «أهلاً بك» and its line, nothing above them.
     expect(login).not.toContain("<h2");

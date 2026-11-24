@@ -47,6 +47,7 @@ export function PhoneOtpFlow({
   fixedRole,
   onStage,
   words,
+  pageTitlesWall = false,
 }: {
   onSignedIn: (phone: string) => void;
   submitLabel?: string;
@@ -58,6 +59,9 @@ export function PhoneOtpFlow({
   /** Two words the flow says that the app words differently on its own screens (welcome_screen.dart's button, otp_page.dart's label). The public
    *  funnel and /login pass the app's (`@/components/auth/signInWords`); a caller that passes none says the site's. */
   words?: { send?: string; codeLabel?: string };
+  /** The page already titles the new number's wall «حساب جديد» (/login: the app's wall page is titled so in its app bar), so the flow draws no
+   *  heading of its own there. The public funnel titles no step and keeps it. */
+  pageTitlesWall?: boolean;
 }) {
   const [country, setCountry] = useState<Country>(SAUDI);
   const [subscriber, setSubscriber] = useState("");
@@ -292,7 +296,7 @@ export function PhoneOtpFlow({
             <div>
               {/* The app's wall (`signup_wall_page.dart`), word for word: reached only when the code was
                   right and A2 said the number has no account. */}
-              <h2 className="font-semibold">حساب جديد</h2>
+              {!pageTitlesWall && <h2 className="font-semibold">حساب جديد</h2>}
               <p className="mt-1 text-sm text-ink-muted">
                 لا يوجد حساب على <bdi dir="ltr">{phone}</bdi>، أنشئ حسابك الآن
               </p>

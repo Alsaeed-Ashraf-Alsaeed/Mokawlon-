@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
-import { CODE_BUTTON, GUEST_ENTRY, SIGN_IN_TITLES, SIGN_IN_WORDS, WELCOME_TITLE } from "@/components/auth/signInWords";
+import { CODE_BUTTON, GUEST_ENTRY, NEW_ACCOUNT_TITLE, SIGN_IN_TITLES, SIGN_IN_WORDS, WELCOME_TITLE } from "@/components/auth/signInWords";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { safeNext } from "@/lib/safe";
@@ -47,8 +47,8 @@ function LoginInner() {
   // doing (`@/lib/auth/resume`, which says why). Any refusal, or no answer, is the form. Firebase sign-in
   // has no such step (`builtSignIn`, fixed at build).
   const [resuming, setResuming] = useState(builtSignIn === "api");
-  // The step the person is on, told by the flow: its title is the app's (welcome_screen.dart's line under «أهلاً بك», otp_page.dart's app
-  // bar), as the public funnel names it (`QuoteRequestForm`); the new number's wall carries its own «حساب جديد».
+  // The step the person is on, told by the flow: the page titles it as the app titles its screen for it (welcome_screen.dart's «أهلاً بك» and
+  // its line, otp_page.dart's «التحقق من الرقم», signup_wall_page.dart's «حساب جديد»), and the flow draws no heading of its own on the wall.
   const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");
   // Decided once a visit: React runs this effect twice in development, and the second run must not read
   // the first one's mark as a resume a moment ago.
@@ -66,7 +66,7 @@ function LoginInner() {
   return (
     <main>
       <AuthShell
-        title={stage === "phone" ? WELCOME_TITLE : SIGN_IN_TITLES.code}
+        title={stage === "phone" ? WELCOME_TITLE : stage === "wall" ? NEW_ACCOUNT_TITLE : SIGN_IN_TITLES.code}
         lede={stage === "phone" ? SIGN_IN_TITLES.phone : undefined}
         points={[
           {
@@ -102,7 +102,7 @@ function LoginInner() {
           <>
             {/* The app's words on the three steps, the same the public funnel draws: «تسجيل الدخول» on the number step, «أدخل رمز
                 التحقق» over the code, «تأكيد» on its button (welcome_screen.dart, otp_page.dart). */}
-            <PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} />
+            <PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} pageTitlesWall />
             {/* «الدخول كزائر», under the sign-in button as on the welcome screen (`_continueAsGuest`): it leaves sign-in for the home,
                 signed out. Nothing is made and nothing is sent: a plain link. */}
             {stage === "phone" && (

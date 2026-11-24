@@ -27,3 +27,7 @@ export const WELCOME_TITLE = "أهلاً بك";
 /** The welcome screen's way in without an account (welcome_screen.dart: `'الدخول كزائر'`, `_continueAsGuest`): it leaves sign-in for the
  *  app's home, signed out. On the site, the home page (`/`), signed out; there is no account to make. */
 export const GUEST_ENTRY = "الدخول كزائر";
+
+/** The new number's wall page title (signup_wall_page.dart: `AppBar(title: const Text('حساب جديد'))`). On /login the page titles the wall with
+ *  it; the public funnel titles no step, so the flow draws it itself there (`PhoneOtpFlow`'s `pageTitlesWall`). */
+export const NEW_ACCOUNT_TITLE = "حساب جديد";
