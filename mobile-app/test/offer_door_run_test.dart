@@ -203,6 +203,82 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   });
+
+  group('what a sheet does with the door\'s answer (settleOfferSheet)', () {
+    testWidgets('SENT closes with true and forgets the last refusal; a send learned by reading says «تم الإرسال» first', (WidgetTester tester) async {
+      final OfferRefusalMemory memory = OfferRefusalMemory()..remember('counter', 'api:q1', body: 'b', state: 's');
+      final ({bool? popped, List<bool> closed}) out = await _settle(tester, const OfferDoorResult(OfferDoorOutcome.sent), memory);
+      expect(<Object?>[out.popped, out.closed], <Object?>[true, <bool>[true]]);
+      expect(memory.isStuck('counter', 'api:q1', body: 'b', state: 's'), isFalse, reason: 'a send that landed forgets the refusal');
+      expect(find.text(kSentLine), findsNothing, reason: 'said only when the send was learned by reading');
+
+      final OfferRefusalMemory other = OfferRefusalMemory();
+      final ({bool? popped, List<bool> closed}) recovered = await _settle(
+          tester, const OfferDoorResult(OfferDoorOutcome.sent, recovered: true, readDone: true), other);
+      expect(recovered.popped, true);
+      expect(find.text(kSentLine), findsOneWidget, reason: 'the offer is there, and the page says it went');
+    });
+
+    testWidgets('AN OFFER THAT MOVED closes with false after its sentence and REMEMBERS the send it refused', (WidgetTester tester) async {
+      final OfferRefusalMemory memory = OfferRefusalMemory();
+      final ({bool? popped, List<bool> closed}) out = await _settle(
+          tester, OfferDoorResult(OfferDoorOutcome.refusedReadAgain, sentence: 'تغيّر العرض', failure: _fail(409)), memory);
+      expect(<Object?>[out.popped, out.closed], <Object?>[false, <bool>[true]]);
+      expect(find.text('تغيّر العرض'), findsOneWidget);
+      expect(memory.isStuck('counter', 'api:q1', body: 'b', state: 's'), isTrue);
+    });
+
+    testWidgets('ANY OTHER REFUSAL leaves the sheet where it is: it answers false for «not closed», says nothing itself and remembers nothing',
+        (WidgetTester tester) async {
+      for (final OfferDoorOutcome outcome in <OfferDoorOutcome>[OfferDoorOutcome.refusedStay, OfferDoorOutcome.silentNotSent]) {
+        final OfferRefusalMemory memory = OfferRefusalMemory();
+        final ({bool? popped, List<bool> closed}) out = await _settle(tester, OfferDoorResult(outcome, sentence: 'جملة'), memory);
+        expect(out.closed, <bool>[false], reason: '$outcome: the sheet stays');
+        expect(out.popped, isNull, reason: '$outcome: nothing popped');
+        expect(find.text('جملة'), findsNothing, reason: '$outcome: the sheet\'s own error line says it, not the snack bar');
+        expect(memory.isStuck('counter', 'api:q1', body: 'b', state: 's'), isFalse);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  });
+}
+
+/// A sheet, pushed over a page, that settles with [r] when its button is pressed; the route's answer lands in [popped].
+class _Settles extends StatelessWidget {
+  const _Settles({required this.r, required this.memory, required this.closed});
+  final OfferDoorResult r;
+  final OfferRefusalMemory memory;
+  final List<bool> closed;
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+        body: ElevatedButton(
+          onPressed: () => closed.add(settleOfferSheet(context, r, memory: memory, door: 'counter', quote: 'api:q1', body: 'b', state: 's')),
+          child: const Text('settle'),
+        ),
+      );
+}
+
+Future<({bool? popped, List<bool> closed})> _settle(WidgetTester tester, OfferDoorResult r, OfferRefusalMemory memory) async {
+  bool? popped;
+  final List<bool> closed = <bool>[];
+  await tester.pumpWidget(MaterialApp(
+    home: Builder(
+      builder: (BuildContext context) => Scaffold(
+        body: ElevatedButton(
+          onPressed: () async {
+            popped = await Navigator.of(context).push<bool>(MaterialPageRoute<bool>(builder: (_) => _Settles(r: r, memory: memory, closed: closed)));
+          },
+          child: const Text('open'),
+        ),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('open'));
+  await tester.pumpAndSettle();
+  await tester.tap(find.text('settle'));
+  await tester.pumpAndSettle();
+  return (popped: popped, closed: closed);
 }
 
 class _Waiter extends StatefulWidget {

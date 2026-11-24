@@ -50,6 +50,9 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   /// The write lands, and then no answer comes (a timeout after the server committed).
   bool landThenSilent = false;
 
+  /// What lands is another price than the one sent (another phone's counter, committed meanwhile).
+  num? landAs;
+
   /// What the server does as it refuses: a state that moves under the page, so the read after it shows something else.
   void Function()? onRefusal;
 
@@ -70,7 +73,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
       throw refusal!;
     }
     (server['rounds'] as List<dynamic>).add(<String, dynamic>{
-      'by': round.by.name, 'kind': round.kind.name, 'price': round.price, 'note': round.note, 'at': DateTime.now().toIso8601String(),
+      'by': round.by.name, 'kind': round.kind.name, 'price': landAs ?? round.price, 'note': round.note, 'at': DateTime.now().toIso8601String(),
     });
     server['negotiation'] = next.name;
     if (round.kind == RoundKind.counter && round.by == RoundBy.contractor) server['price'] = round.price;
@@ -437,6 +440,26 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       });
     }
+  });
+
+  group('NO ANSWER, and what landed is not what was sent', () {
+    testWidgets('a counter at ANOTHER price landed (another phone\'s): the page does not call this send done, and says the failed line',
+        (WidgetTester tester) async {
+      for (final int doorIndex in <int>[0, 3]) {
+        final _Door door = _doors[doorIndex];
+        final ({_Store store, _Cubit cubit}) w = await _open(tester, door);
+        w.store.landThenSilent = true;
+        w.store.landAs = 39999;
+        await door.open(tester);
+        await door.send(tester);
+        await _frames(tester, 6);
+        expect(find.text(kSentLine), findsNothing, reason: '${door.name}: a round at 39,999 is not the 38,000 sent');
+        expect(find.text(kApiMessages['network']!), findsOneWidget, reason: '${door.name}: the failed line is said');
+        expect(_sheetTitle, findsOneWidget, reason: '${door.name}: the sheet stays');
+        await tester.pumpWidget(const SizedBox.shrink());
+        await tester.pump(const Duration(seconds: 5));
+      }
+    });
   });
 
   group('THE SAME SEND IS NOT OFFERED AGAIN over an offer the read did not change (APP-RE-STUCK, RR9, LP3)', () {
