@@ -43,7 +43,7 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
     // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
     const { tab: asked, cursor, ...narrowing } = await searchParams;
-    const tab = queueTab(asked);
+    const tab = queueTab(asked, "property");
     // The question the address asks, kept across a tab switch as the app keeps its filter (`_selectTab` never touches `_filter` and
     // reads it again on the way back to «قيد المراجعة»): every tab's link and the history's own carry it, a history read takes none
     // of it, and an address G13 would refuse carries nothing (it was never asked, so there is nothing to keep).

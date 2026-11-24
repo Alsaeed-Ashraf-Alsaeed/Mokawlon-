@@ -14,7 +14,7 @@ import { historyRow, type HistoryRow, type HistoryTab, type QueueKind } from "@/
 
 export const HISTORY_PAGE = 50;
 
-type Row = { id: string; status: string; reviewNote: string; title?: string; details?: string; lat?: number | null; lng?: number | null; offerGroup?: string };
+type Row = { id: string; status: string; reviewNote: string; title?: string; details?: string; lat?: number | null; lng?: number | null; offerGroup?: string; dealStatus?: string };
 const READ: Record<QueueKind, (tx: Queryer, tab: HistoryTab, o: { cursor: string | null; limit: number }) => Promise<{ items: Row[]; nextCursor: string | null }>> = {
   listing: listingHistory, property: propertyHistory, ad: adHistory, request: requestHistory,
 };

@@ -4,7 +4,7 @@
 import { ModeratorTakedown } from "@/components/ModeratorTakedown";
 import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import {
-  HISTORY_COPY, QUEUE_TABS, queueHref, type HistoryRow, type QueueKind, type QueueTab,
+  HISTORY_COPY, queueHref, queueTabsOf, type HistoryRow, type QueueKind, type QueueTab,
 } from "@/lib/models/queueHistory";
 
 /**
@@ -17,7 +17,7 @@ import {
 export function QueueTabs({ kind, active, question }: { kind: QueueKind; active: QueueTab; question?: Readonly<Record<string, string>> }) {
   return (
     <nav aria-label="حالة المراجعة" className="mb-7 flex flex-wrap gap-2 border-b border-line/70 pb-5">
-      {QUEUE_TABS.map((t) => (
+      {queueTabsOf(kind).map((t) => (
         <a
           key={t.key}
           href={queueHref(kind, t.key, null, question)}

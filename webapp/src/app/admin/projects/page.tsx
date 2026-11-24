@@ -42,7 +42,7 @@ export default async function AdminProjectsPage({ searchParams }: { searchParams
     // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
     const { tab: asked, cursor } = await searchParams;
-    const tab = queueTab(asked);
+    const tab = queueTab(asked, "request");
     if (tab !== "pending") {
       const after = typeof cursor === "string" && cursor !== "" ? cursor : null;
       const page = await queueHistoryPostgres("request", tab, after);

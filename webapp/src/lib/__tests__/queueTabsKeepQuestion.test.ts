@@ -107,14 +107,14 @@ describe("the tabs and the history's own links draw it", () => {
   const f = queueFilter({ q: "فيلا", licence: "lapsed", priceMax: 900000, sort: "priceAsc" });
   const question = filterQuery(f);
 
-  it("each of the four tabs carries the question, the open one too; without one the links are as they were", () => {
+  it("each of the properties queue's five tabs carries the question, the open one too; without one the links are as they were", () => {
     for (const open of QUEUE_TABS.map((t) => t.key)) {
       const links = tabLinks(question, open);
       expect(links, `${open} open`).toEqual(QUEUE_TABS.map((t) => queueHref("property", t.key, null, question)));
       // The tab already open is a link with the question too: a tap on it asks the same question again, and clears nothing.
       expect(links[QUEUE_TABS.findIndex((t) => t.key === open)]).toContain(`licence=lapsed`);
     }
-    expect(tabLinks()).toEqual(["/admin/properties?tab=all", "/admin/properties", "/admin/properties?tab=published", "/admin/properties?tab=rejected"]);
+    expect(tabLinks()).toEqual(["/admin/properties?tab=all", "/admin/properties", "/admin/properties?tab=published", "/admin/properties?tab=completed", "/admin/properties?tab=rejected"]);
   });
 
   it("the history's «أول القائمة» and «الصفحة التالية» carry it, and the cursor stays the last name", () => {
@@ -207,7 +207,7 @@ describe("THE PAGE: the question in its address is in every link it draws, on ev
   it.each(FILTERS)("THE WAY BACK with %s: «قيد المراجعة» → each other tab → «قيد المراجعة» asks the same question, by the page's own links", async (_name, f) => {
     const start = queueFilterHref(f);
     const first = linksOf(await render("properties", paramsOf(start)));
-    for (const away of ["all", "published", "rejected"] as const) {
+    for (const away of ["all", "published", "completed", "rejected"] as const) {
       read.length = 0;
       const there = await render("properties", paramsOf(first[away]));
       // Paged on, and back to the first page, and the question is still the one that left.

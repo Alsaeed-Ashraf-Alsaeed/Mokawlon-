@@ -9,9 +9,9 @@ import {
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
 
 describe("the tabs and a row", () => {
-  it("the four tabs in the app's order and words; anything else is «قيد المراجعة»", () => {
-    expect(QUEUE_TABS.map((t) => [t.key, t.label])).toEqual([["all", "الكل"], ["pending", "قيد المراجعة"], ["published", "المنشورة"], ["rejected", "المرفوضة"]]);
-    expect([queueTab("all"), queueTab("published"), queueTab("rejected"), queueTab(undefined), queueTab("approved"), queueTab(["all"])])
+  it("the tabs in the app's order and words (the fifth, «المكتملة», is the deal queues' own: queueCompletedTab.test.ts); anything else is «قيد المراجعة»", () => {
+    expect(QUEUE_TABS.map((t) => [t.key, t.label])).toEqual([["all", "الكل"], ["pending", "قيد المراجعة"], ["published", "المنشورة"], ["completed", "المكتملة"], ["rejected", "المرفوضة"]]);
+    expect([queueTab("all", "ad"), queueTab("published", "ad"), queueTab("rejected", "ad"), queueTab(undefined, "ad"), queueTab("approved", "ad"), queueTab(["all"], "ad")])
       .toEqual(["all", "published", "rejected", "pending", "pending", "pending"]);
     expect(HISTORY_COPY).toEqual({ empty: "لا يوجد شيء في هذا التبويب", next: "الصفحة التالية", first: "أول القائمة", reason: "سبب الرفض:", view: "عرض" });
   });
