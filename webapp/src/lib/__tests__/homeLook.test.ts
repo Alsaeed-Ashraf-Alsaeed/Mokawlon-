@@ -196,7 +196,7 @@ describe("on a phone the home folds: the bento two columns, the types three to a
 
 describe("the hero's film is shorter on a phone (worker V12, 19 Nov 2026)", () => {
   const classes = (html: string, open: RegExp) => (open.exec(html)?.[1] ?? "").split(/\s+/).filter(Boolean);
-  it("one 2:1 frame at every width, the phone's room scaled to it, and the caption on the top edge, clear of the card", async () => {
+  it("one 2:1 frame at every width, the phone's room scaled to it, and the caption on the top edge from 360px (below that the frame is too short for it to stay clear of the card, so it is not drawn)", async () => {
     const html = await draw();
     const frame = classes(html, /<div class="(pf [^"]*)"/);
     expect(frame.filter((c) => c.includes("aspect-"))).toEqual(["aspect-[2/1]"]);
@@ -211,7 +211,7 @@ describe("the hero's film is shorter on a phone (worker V12, 19 Nov 2026)", () =
     // The caption rides the top edge on a phone and the bottom row from sm; the card keeps the bottom row: at the RIGHT (`start`) on a phone, its width capped
     // clear of Mapbox's wordmark and «i» at the top left (round 18, F3: mapOrnaments.test.ts measures it), and at the left (`end`) from sm.
     const caption = classes(html, /<p class="(absolute [^"]*bg-black\/45[^"]*)"/);
-    expect(caption).toEqual(expect.arrayContaining(["top-3", "start-3", "sm:top-auto", "sm:bottom-6", "sm:start-6"]));
+    expect(caption).toEqual(expect.arrayContaining(["top-3", "start-3", "sm:top-auto", "sm:bottom-6", "sm:start-6", "max-[360px]:hidden"]));
     expect(caption.filter((c) => /^bottom-/.test(c))).toEqual([]);
     expect(classes(html, /<div class="(pf-card [^"]*)"/)).toEqual(expect.arrayContaining(["bottom-3", "start-3", "sm:bottom-6", "sm:start-auto", "sm:end-6"]));
     // And the film sits closer under the promises on a phone.

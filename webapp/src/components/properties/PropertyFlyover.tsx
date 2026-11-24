@@ -332,8 +332,13 @@ export function PropertyFlyover() {
       {/* The caption, which is the one thing here that is not decoration: it
           says what the film is showing while it shows it. On a phone it rides
           the top edge: the bottom row is too narrow for it and the card both
-          (they overlapped at 390). */}
-      <p className="absolute start-3 top-3 rounded-full bg-black/45 px-3.5 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm sm:bottom-6 sm:start-6 sm:top-auto sm:text-xs">
+          (they overlapped at 390). It is NOT drawn below 360px: there the frame
+          is 261px wide at 320 and 130px tall, the card (96px) leaves 23px above
+          it, and the caption (28px at the top edge, 162px wide in the last
+          stage) lies over the card's title for any width, and under Mapbox's
+          wordmark. Shortening it cannot clear the card, so it goes; the film
+          still plays without it, and the hero above it says the same in words. */}
+      <p className="absolute start-3 top-3 rounded-full bg-black/45 px-3.5 py-1.5 text-[11px] font-semibold text-white/90 backdrop-blur-sm max-[360px]:hidden sm:bottom-6 sm:start-6 sm:top-auto sm:text-xs">
         {stage === "map"
           ? "من خريطة المملكة…"
           : stage === "pin"

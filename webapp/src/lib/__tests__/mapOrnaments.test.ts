@@ -25,8 +25,8 @@
  *
  * Nothing here makes a request: markup rendered to a string, and sources read.
  */
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
@@ -47,6 +47,7 @@ import { FILM_CORNERS, PICKER_CORNERS } from "@/components/map/mapLayout";
 import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
 import { STATIC_MAP_BOX, staticMapSize } from "@/lib/maps";
 import { ornaments, overlap, type Box } from "./mapboxCss";
+import { findMapSources, siteMapSources } from "./mapSources";
 import { compiled } from "./tailwindCompile";
 
 const WEB = join(__dirname, "..", "..", "..");
@@ -112,20 +113,29 @@ describe("Mapbox's own corners paint above anything of ours that has no z-index"
     }
   });
 
-  it("the site builds its maps in four files, and each is covered below (a fifth must be added here)", () => {
-    const files = (dir: string): string[] =>
-      readdirSync(dir).flatMap((name) => {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) return name === "__tests__" ? [] : files(path);
-        return /\.tsx?$/.test(name) ? [path] : [];
-      });
-    const building = files(SRC).filter((f) => /new\s+(?:gl|mapboxgl)\.Map\(\{/.test(read(f))).map((f) => relative(SRC, f)).sort();
-    expect(building).toEqual([
+  it("the site builds its maps in four files, and each is covered below (a fifth must be added here), however it names what it got from the loader", () => {
+    const { builders, loaders } = siteMapSources(SRC);
+    expect(builders).toEqual([
       "components/map/LocationPicker.tsx",
       "components/map/PropertiesMap.tsx",
       "components/map/SavedLocationMap.tsx",
       "components/properties/PropertyFlyover.tsx",
     ]);
+    // And no other file takes Mapbox GL in at run time: the loader's own, and these four.
+    expect(loaders).toEqual([...builders, "lib/mapbox/gl.ts"].sort());
+  });
+
+  it("CONTROL: the finder sees a map built through `new lib.Map(`, through a name taken out of the loader, and through a plain import; not one that a comment mentions", () => {
+    const found = findMapSources({
+      "a/ViaLib.tsx": 'import { loadMapboxGL } from "@/lib/mapbox/gl";\nconst lib = await loadMapboxGL();\nconst m = new lib.Map({ container: box.current });',
+      "a/Destructured.tsx": 'const { Map: GL } = await loadMapboxGL();\nnew GL({ container: el.current });',
+      "a/Plain.tsx": 'import mapboxgl from "mapbox-gl";\nnew mapboxgl.Map({ container: node.current });',
+      "a/Dynamic.tsx": 'const gl = (await import("mapbox-gl")).default;\nnew gl.Map({ container: ref.current });',
+      "a/Comment.tsx": "// build it with new gl.Map({ container: x.current }) and loadMapboxGL(), as the board does\n/* new lib.Map({ container: y.current }) */\nexport const nothing = 1;",
+      "a/TypeOnly.tsx": 'import type { Map } from "mapbox-gl";\nexport type M = Map;',
+    });
+    expect(found.builders).toEqual(["a/Destructured.tsx", "a/Dynamic.tsx", "a/Plain.tsx", "a/ViaLib.tsx"]);
+    expect(found.loaders).toEqual(["a/Destructured.tsx", "a/Dynamic.tsx", "a/Plain.tsx", "a/ViaLib.tsx"]);
   });
 });
 
@@ -393,7 +403,50 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
         }
       }
     });
+
+    // The caption (the review of round 18, LATER-R2-2): after F3 the card is at the right on a phone, under the caption's end of the top edge. At 320 the frame is
+    // 261x130 and the card (96px) leaves 23px above it: the caption (28px at the top edge, 162px wide in the last stage, measured in Chrome) lay over the card's title
+    // by 139x19 and under the wordmark by 8.5x21 (BASE: 66x19, and the same 8.5x21). Shortening it cannot clear the card, which is as far right as it is, so it is not
+    // drawn below 360px (`max-[360px]:hidden`); from 360 the frame is tall enough for both and wide enough for the caption beside the wordmark, as measured.
+    describe("the caption", () => {
+      const caption = { w: 163, h: 28.5 };
+      const captionClasses = (/<p class="(absolute [^"]*bg-black\/45[^"]*)"/.exec(markup)?.[1] ?? "").split(/\s+/).filter(Boolean);
+      const hiddenBelow = Number(/^max-\[(\d+)px\]:hidden$/.exec(captionClasses.find((c) => /^max-\[\d+px\]:hidden$/.test(c)) ?? "")?.[1]);
+      /** The caption's box at the top end of the frame (`start-3 top-3`, so the right, on this RTL page), at its widest. */
+      const captionBox = (frame: { w: number; h: number }): Box => ({ x: frame.w - 12 - caption.w, y: 12, ...caption });
+
+      it("below a width it is not drawn: the class says which, and the stylesheet makes it `display: none` under exactly that width", async () => {
+        expect(hiddenBelow).toBe(360);
+        const css = await compiled([`max-[${hiddenBelow}px]:hidden`]);
+        expect(css).toMatch(new RegExp(`@media \\(width < ${hiddenBelow}px\\)\\s*\\{[^}]*display:\\s*none`));
+      });
+
+      it("CONTROL: drawn at 320 it would lie over the card's title (139x19 as measured) and under the wordmark (8px of 8.5)", () => {
+        const frame = frameAt(320);
+        const card = cardBox(cardClasses, frame, "base");
+        const over = overlap(captionBox(frame), card);
+        expect([Math.round(over.w), Math.round(over.h)]).toEqual([141, 19]);
+        expect(Math.round(overlap(captionBox(frame), topLeft.wordmark).w)).toBe(8);
+      });
+
+      it("where it is drawn (360 and up) it meets neither the wordmark nor the «i» nor the card; where it is not (below 360) there is nothing to meet", () => {
+        for (const viewport of [320, 340, 359, 360, 375, 390, 414, 430, 600]) {
+          const frame = frameAt(viewport);
+          const drawn = viewport >= hiddenBelow;
+          expect(drawn, `${viewport}px: drawn`).toBe(viewport >= 360);
+          if (!drawn) continue;
+          const box = captionBox(frame);
+          const card = cardBox(cardClasses, frame, "base");
+          expect([overlap(box, topLeft.wordmark), overlap(box, topLeft.info), overlap(box, card)], `${viewport}px`).toEqual([{ w: 0, h: 0 }, { w: 0, h: 0 }, { w: 0, h: 0 }]);
+        }
+      });
+
+      it("from sm it is on the bottom row at the right and the card at the left: apart, and the hiding rule is far below that width", () => {
+        expect(captionClasses).toEqual(expect.arrayContaining(["sm:bottom-6", "sm:start-6", "sm:top-auto"]));
+        expect(hiddenBelow).toBeLessThan(640);
+      });
   });
+    });
 
   // The wordmark and the «i» are now at the frame's top-left corner, a few pixels from its arc, and the frame clips to it (`overflow-hidden`). The review of round 17
   // (R2-L2) sampled the emblem's disk against the arc: nothing is cut up to a radius of 40 px, the faint outline is first nicked at 44 and the fill at 46 (48 cuts 1.2 px
