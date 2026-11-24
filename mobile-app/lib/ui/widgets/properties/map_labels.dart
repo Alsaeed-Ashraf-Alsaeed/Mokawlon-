@@ -3,6 +3,8 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 
+import 'package:flutter/foundation.dart' show protected;
+import 'package:flutter/widgets.dart' show State, StatefulWidget;
 import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart' hide Settings, Size;
 
 import '../../../data/properties/maps_config.dart';
@@ -59,5 +61,28 @@ class MapLabelsWake {
   void dispose() {
     _timer?.cancel();
     _timer = null;
+  }
+}
+
+/// A screen that draws a Mapbox map and wants its street names on it: mix this into the map's `State`, give it
+/// [repaintMap], and call [labelsIdle] from the map's `onMapIdleListener`. Every `MapWidget` in the app does
+/// (`map_labels_wiring_test.dart` reads the sources and refuses one that does not), and leaving the screen stops the burst.
+mixin MapLabelsWokenWhenIdle<T extends StatefulWidget> on State<T> {
+  final MapLabelsWake _labelsWake = MapLabelsWake();
+
+  /// The map's repaint, or null while the map is still being made (`_map?.triggerRepaint`).
+  @protected
+  Future<void> Function()? get repaintMap;
+
+  /// The map reported idle.
+  void labelsIdle() {
+    final Future<void> Function()? repaint = repaintMap;
+    if (repaint != null) _labelsWake.idle(repaint);
+  }
+
+  @override
+  void dispose() {
+    _labelsWake.dispose();
+    super.dispose();
   }
 }

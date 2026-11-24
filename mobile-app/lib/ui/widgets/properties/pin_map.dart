@@ -110,7 +110,7 @@ class PinMap extends StatefulWidget {
   State<PinMap> createState() => _PinMapState();
 }
 
-class _PinMapState extends State<PinMap> {
+class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   /// The camera this map opens on — see the note at its use.
   ///
   /// The pin wins when there is one; otherwise the city picked above, and only
@@ -137,7 +137,6 @@ class _PinMapState extends State<PinMap> {
   double _lift = MapOrnaments.above(8 + 40);
 
   MapboxMap? _map;
-  final MapLabelsWake _wake = MapLabelsWake();
   PointAnnotationManager? _pins;
   PointAnnotation? _pin;
   Uint8List? _icon;
@@ -176,10 +175,7 @@ class _PinMapState extends State<PinMap> {
   }
 
   @override
-  void dispose() {
-    _wake.dispose();
-    super.dispose();
-  }
+  Future<void> Function()? get repaintMap => _map?.triggerRepaint;
 
   /// Flies to the place picked above: the DISTRICT's own spot when the geocoder names it ([PlaceGeo.centreFor], one
   /// request per district, cached), else the city's frame (pathwalk F25: it used to be the city's centre at a
@@ -416,10 +412,7 @@ class _PinMapState extends State<PinMap> {
           onMapCreated: _onMapCreated,
           onStyleLoadedListener: _onStyleLoaded,
           // Street names are drawn late unless the map is asked to repaint once it has settled (see [MapLabelsWake]).
-          onMapIdleListener: (MapIdleEventData _) {
-            final MapboxMap? map = _map;
-            if (map != null) _wake.idle(map.triggerRepaint);
-          },
+          onMapIdleListener: (MapIdleEventData _) => labelsIdle(),
           // Built once in the initialiser, never in `build`.
           //
           // `MapWidget` re-applies `viewport` whenever it is not `==` the

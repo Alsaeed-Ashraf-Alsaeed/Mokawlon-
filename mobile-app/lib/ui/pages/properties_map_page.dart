@@ -86,7 +86,8 @@ class PropertiesMapPage extends StatefulWidget {
   State<PropertiesMapPage> createState() => _PropertiesMapPageState();
 }
 
-class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWhenShown<PropertiesMapPage> {
+class _PropertiesMapPageState extends State<PropertiesMapPage>
+    with ReadsAgainWhenShown<PropertiesMapPage>, MapLabelsWokenWhenIdle<PropertiesMapPage> {
   static const String _sourceId = 'properties';
   static const String _clusterLayer = 'property-clusters';
   static const String _clusterCountLayer = 'property-cluster-count';
@@ -201,6 +202,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
     _sheet.dispose();
     super.dispose();
   }
+
+  @override
+  Future<void> Function()? get repaintMap => _map?.triggerRepaint;
 
   /// A pin is a popup's worth of a property, not the property: the page
   /// needs its photos, description and phone, so it is fetched by id (G5)
@@ -890,7 +894,11 @@ class _PropertiesMapPageState extends State<PropertiesMapPage> with ReadsAgainWh
                   // Idle only, never "camera changed": nothing in Dart moves with the camera any more, so a pan is
                   // the map's own work, with no platform round trip and no rebuild in it. The sheet's viewport is
                   // read once the camera settles.
-                  onMapIdleListener: (MapIdleEventData _) => _settled(),
+                  // Street names are drawn late unless the map is asked to repaint once it has settled (see [MapLabelsWake]).
+                  onMapIdleListener: (MapIdleEventData _) {
+                    labelsIdle();
+                    unawaited(_settled());
+                  },
                   // The cards: the renderer asks for the image of each card it wants to place, and says when it
                   // no longer draws one.
                   onStyleImageMissingListener: (StyleImageMissingEventData e) {
