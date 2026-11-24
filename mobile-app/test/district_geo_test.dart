@@ -176,6 +176,18 @@ void main() {
       expect(s.areaKm2, closeTo(11.0 * 10.1 - 2.2 * 2.02, 1.5), reason: 'the hole is taken off the area');
     });
 
+    test('a pin inside the PICKED district\'s own outline keeps it, however many smaller outlines hold it too (probe P3)', () {
+      final DistrictGeoData d = _data();
+      expect(d.districtAt('الرياض', 24.65, 46.65, keep: 'العليا'), 'العليا', reason: 'inside العليا and the smaller الملقا: the picked one');
+      expect(d.districtAt('الرياض', 24.65, 46.65, keep: ' العليا '), 'العليا', reason: 'the catalogue\'s trimmed spelling');
+      expect(d.districtAt('الرياض', 24.65, 46.65), 'الملقا', reason: 'nothing picked: the smallest');
+      expect(d.districtAt('الرياض', 24.65, 46.65, keep: ''), 'الملقا');
+      expect(d.districtAt('الرياض', 24.65, 46.65, keep: 'حطين'), 'الملقا', reason: 'the picked outline does not hold the pin: the smallest');
+      expect(d.districtAt('الرياض', 24.65, 46.65, keep: 'النرجس'), 'الملقا', reason: 'a point has no outline to hold it');
+      expect(d.districtAt('الرياض', 24.65, 46.65, keep: 'لا يوجد'), 'الملقا');
+      expect(d.districtAt('الرياض', 24.72, 46.75, keep: 'العليا'), isNull, reason: 'the picked one does not hold a pin outside every outline');
+    });
+
     test('the SMALLEST outline that holds the pin wins; two alike go to the first name; no outline, none', () {
       final DistrictGeoData d = _data();
       expect(d.districtAt('الرياض', 24.65, 46.65), 'الملقا', reason: 'inside both: the nested, smaller one');
@@ -339,6 +351,46 @@ void main() {
       await _tapNoQuestion(tester, 24.77, 46.62);
       expect(v.district, 'حطين');
       expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+    });
+
+    testWidgets('a pin inside the picked district\'s outline keeps it though a SMALLER outline holds it too (probe P3)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.65, 46.65); // inside العليا AND the smaller الملقا nested in it
+      expect(v.district, 'العليا', reason: 'the pin moved the district to a neighbour it overlaps');
+      expect(find.text('حي العليا'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+      expect(v.lat, 24.65);
+    });
+
+    testWidgets('on the REAL asset: a pin inside جرول\'s own outline stays in جرول, not in the smaller overlapping الطندباوي', (WidgetTester tester) async {
+      DistrictGeo.debugSet(DistrictGeoData.parse(File('assets/places/district_geo.json').readAsStringSync()));
+      expect(DistrictGeo.loaded!.districtAt('مكـة المكرمة', 21.42196, 39.81311), 'الطندباوي', reason: 'the premise: two outlines hold the pin');
+      final PropertyLocation v = PropertyLocation(city: 'مكـة المكرمة', district: 'جرول');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 21.42196, 39.81311);
+      expect(v.district, 'جرول');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+      // Nothing picked: the pin picks the smaller, as before.
+      final PropertyLocation none = PropertyLocation(city: 'مكـة المكرمة');
+      await _pump(tester, none);
+      await _tapNoQuestion(tester, 21.42196, 39.81311);
+      expect(none.district, 'الطندباوي');
+    });
+
+    testWidgets('the line «الحي الآن …» is gone when the NEXT pin follows nothing (probe P1)', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.65, 46.65);
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsOneWidget);
+      // 6.1 km from الملقا's centre, in no outline: taken with no question, and the line must not outlive the pin it spoke of.
+      await _tapNoQuestion(tester, 24.705, 46.66);
+      expect(v.district, 'الملقا');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing, reason: 'the line spoke of the pin before');
+      // A pin that follows again brings it back.
+      await _tapNoQuestion(tester, 24.77, 46.62);
+      expect(v.district, 'حطين');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsOneWidget);
     });
 
     testWidgets('picking the place by hand drops the line; the pin row «إزالة» too', (WidgetTester tester) async {

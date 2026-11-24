@@ -130,6 +130,20 @@ void main() {
     }
   });
 
+  test('a pin in two outlines answers the smaller, and the PICKED district\'s own when it holds the pin (probe P3: جرول / الطندباوي)', () {
+    // 21.42196,39.81311 is inside both جرول (OpenStreetMap, larger) and الطندباوي (a smaller overlapping outline).
+    expect(data.districtAt('مكـة المكرمة', 21.42196, 39.81311), 'الطندباوي');
+    expect(data.districtAt('مكـة المكرمة', 21.42196, 39.81311, keep: 'جرول'), 'جرول');
+    expect(data.districtAt('مكـة المكرمة', 21.42196, 39.81311, keep: 'الطندباوي'), 'الطندباوي');
+    // Every outline district, asked at its own centre with itself picked, answers itself.
+    for (final MapEntry<String, Map<String, DistrictShape>> city in data.cities.entries) {
+      for (final MapEntry<String, DistrictShape> e in city.value.entries) {
+        if (!e.value.hasOutline) continue;
+        expect(data.districtAt(city.key, e.value.lat, e.value.lng, keep: e.key), e.key, reason: '${city.key} / ${e.key}');
+      }
+    }
+  });
+
   test('the whole asset is read through the app\'s loader exactly as the file says', () async {
     TestWidgetsFlutterBinding.ensureInitialized();
     DistrictGeo.forget();

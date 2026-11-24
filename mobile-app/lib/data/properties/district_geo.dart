@@ -151,12 +151,20 @@ class DistrictGeoData {
 
   /// The district of [city] whose outline holds the point, or null when none does.
   ///
-  /// Outlines overlap at the edges (hand-drawn in open data, and a district inside another's ring). The SMALLEST one
-  /// wins — the more specific answer — and an exact tie goes to the first name in order, so the same pin answers the
-  /// same district on every phone and every run.
-  String? districtAt(String? city, double lat, double lng) {
+  /// [keep] is the district the author has already picked: when ITS outline holds the point it is the answer, however
+  /// many smaller outlines hold it too (open data overlaps at the edges, and a district inside another's ring; a pin
+  /// inside the picked district's own outline must not leave it, pathwalk probe P3: جرول's pin moved to الطندباوي).
+  ///
+  /// Otherwise, outlines overlap and the SMALLEST one wins — the more specific answer — and an exact tie goes to the
+  /// first name in order, so the same pin answers the same district on every phone and every run.
+  String? districtAt(String? city, double lat, double lng, {String? keep}) {
     final Map<String, DistrictShape>? districts = cities[(city ?? '').trim()];
     if (districts == null) return null;
+    final String picked = (keep ?? '').trim();
+    if (picked.isNotEmpty) {
+      final DistrictShape? own = districts[picked];
+      if (own != null && own.hasOutline && own.contains(lat, lng)) return picked;
+    }
     String? best;
     double bestArea = double.infinity;
     for (final MapEntry<String, DistrictShape> e in districts.entries) {

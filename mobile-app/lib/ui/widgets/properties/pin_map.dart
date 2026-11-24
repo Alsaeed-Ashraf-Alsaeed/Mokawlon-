@@ -731,7 +731,7 @@ class _FullScreenPinMapState extends State<_FullScreenPinMap> {
           if (taken && mounted) {
             // The form follows the pin to the district whose outline holds it; so does this map's outline and title.
             final String? under = widget.source.districtFollowsPin
-                ? DistrictGeo.loaded?.districtAt(widget.source.city, lat, lng)
+                ? DistrictGeo.loaded?.districtAt(widget.source.city, lat, lng, keep: _district)
                 : null;
             setState(() {
               _lat = lat;

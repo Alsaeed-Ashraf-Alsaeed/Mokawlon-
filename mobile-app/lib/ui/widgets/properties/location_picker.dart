@@ -284,7 +284,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       if (fillsCity && city.isNotEmpty) v.city = city;
       // The OUTLINE the result sits in is the district, whatever the geocoder called it; the geocoder's caption is only
       // for a result in no known outline. Read here, with the city now set (the data was read when the pin was taken).
-      final String? under = widget.showPlaceField ? DistrictGeo.loaded?.districtAt(v.city, suggestion.lat, suggestion.lng) : null;
+      final String? under = widget.showPlaceField ? DistrictGeo.loaded?.districtAt(v.city, suggestion.lat, suggestion.lng, keep: v.district) : null;
       if (under != null) {
         if (v.district != under) {
           v.district = under;
@@ -315,7 +315,7 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   /// waits on the network.
   Future<bool> _acceptPin(double lat, double lng, {String? city, String? district}) async {
     final String c = city ?? widget.value.city, d = district ?? _district;
-    final String? follows = await _districtUnder(c, lat, lng);
+    final String? follows = await _districtUnder(c, lat, lng, d);
     if (!mounted) return false;
     if (follows != null) return _takePin(lat, lng, follows: follows, city: c);
     final PinVerdict verdict = PlaceGeo.verdict(
@@ -332,9 +332,11 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
 
   /// The district of [city] whose outline holds the point; null on a form with no district field (the project form), for
   /// no city, and where no outline holds it. Reads the open data the first time (a local asset: no network).
-  Future<String?> _districtUnder(String city, double lat, double lng) async {
+  ///
+  /// [picked] is the district already chosen: a pin inside ITS outline keeps it (see [DistrictGeoData.districtAt]).
+  Future<String?> _districtUnder(String city, double lat, double lng, String picked) async {
     if (!widget.showPlaceField || city.trim().isEmpty) return null;
-    return (await DistrictGeo.ensureLoaded()).districtAt(city, lat, lng);
+    return (await DistrictGeo.ensureLoaded()).districtAt(city, lat, lng, keep: picked);
   }
 
   bool _takePin(double lat, double lng, {String? follows, String city = ''}) {
@@ -346,6 +348,10 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       if (follows != null && city.trim() == widget.value.city.trim() && widget.value.district != follows) {
         widget.value.district = follows;
         _followedTo = follows;
+      } else if (follows == null) {
+        // A pin that followed nothing: the line «الحي الآن … لأن الدبوس داخل حدوده» said of the pin before it, and is not
+        // true of this one (pathwalk probe P1: it stayed up over a pin 6 km outside every outline).
+        _followedTo = null;
       }
     });
     _emit();
