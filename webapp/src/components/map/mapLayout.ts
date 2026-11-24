@@ -41,10 +41,13 @@ export const PICKER_CORNERS: MapFurniture = { zoom: "top-right", credit: "bottom
 
 /**
  * The landing page's film, which has no zoom control (nobody drives it). Mapbox's wordmark and credit are at the TOP LEFT: the one
- * corner of its 2:1 frame that nothing of ours is in at any width. The listing card is at the bottom left (`end` on this RTL page)
- * and the caption at the top right on a phone and the bottom right from `sm`; at the bottom left the wordmark and the «i» were
- * drawn across the card (the app's fixE3 puts nothing of ours over them, and lifts them above an overlay along the foot; here
- * they move to the free corner instead of lifting the card clear of a 73px stack, which would float it mid-frame at 180px).
+ * corner of its 2:1 frame that nothing of ours is in at any width. The wordmark and the «i» stack down it (the wordmark 88x23 at 6,10 and
+ * the «i» 24x24 at 10,39: the box to x 94 and y 63). The caption is at the top right on a phone and the bottom right from `sm`; the
+ * listing card is at the bottom RIGHT on a phone (`start` on this RTL page) with its width capped 7.5rem short of the frame's, so its
+ * left edge is never nearer than 108px to the left: clear of that stack at every phone width, whatever its height (the card stood at the
+ * bottom left, and in a 158px frame its top edge met the «i» by 22x14px, measured in a browser, round 18, F3); from `sm` the frame is tall
+ * enough for it at the bottom left. The app's fixE3 puts nothing of ours over the wordmark and the «i» and lifts them above an overlay along
+ * the foot; here they sit in the free corner and nothing of ours is moved into it.
  */
 export const FILM_CORNERS: Pick<MapFurniture, "credit" | "logo"> = { credit: "top-left", logo: "top-left" };
 

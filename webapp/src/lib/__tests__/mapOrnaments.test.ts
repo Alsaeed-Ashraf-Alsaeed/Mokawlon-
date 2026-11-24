@@ -46,6 +46,7 @@ import { SavedLocationMap } from "@/components/map/SavedLocationMap";
 import { FILM_CORNERS, PICKER_CORNERS } from "@/components/map/mapLayout";
 import { PropertyFlyover } from "@/components/properties/PropertyFlyover";
 import { STATIC_MAP_BOX, staticMapSize } from "@/lib/maps";
+import { ornaments, overlap, type Box } from "./mapboxCss";
 import { compiled } from "./tailwindCompile";
 
 const WEB = join(__dirname, "..", "..", "..");
@@ -311,11 +312,81 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
     return [...corners].sort();
   }
 
-  it("what is anchored in a corner: the card at the bottom left, the caption at the top right on a phone and the bottom right from sm; the top left is free at both", () => {
-    expect(occupied("base")).toEqual(["bottom-left", "top-right"]);
+  it("what is anchored in a corner: the card at the bottom right on a phone and the bottom left from sm, the caption at the top right on a phone and the bottom right from sm; the top left is free at both", () => {
+    expect(occupied("base")).toEqual(["bottom-right", "top-right"]);
     expect(occupied("sm")).toEqual(["bottom-left", "bottom-right"]);
     for (const bp of ["base", "sm"] as const) expect(occupied(bp), bp).not.toContain(FILM_CORNERS.logo);
     expect(FILM_CORNERS.credit).toBe(FILM_CORNERS.logo);
+  });
+
+  // F3 (the lead's look in a real browser, round 18): the corner table above says nothing of SIZE, and a card that is anchored at the bottom still reaches up
+  // into the top-left corner where the frame is short. At 375 and 390 the frame is only 316x158 and 331x166 and the card at the bottom left met the «i» by 22x14px
+  // and 22x7px. Mapbox paints over it, so the «i» was pressable, but the app's rule (fixE3) is that nothing of ours lies under or over the wordmark and the «i».
+  // So the corner is MEASURED: the boxes of the wordmark and the «i» are computed from Mapbox's own stylesheet (mapboxCss.ts), the card's from its classes
+  // (the side it is anchored to, and the widest it can be: its cap), and the card is taken at the tallest it has been measured (97px), and must meet neither.
+  // The frame is the viewport less 59px (316 at 375, 331 at 390, as measured) and `aspect-[2/1]` tall.
+  describe("the listing card meets neither the wordmark nor the «i»", () => {
+    const CARD_HEIGHT = 97;
+    const cardClasses = (/class="(pf-card [^"]*)"/.exec(markup)?.[1] ?? "").split(/\s+/).filter(Boolean);
+    /** The card's box in a frame, from the classes it has at that width: where it is anchored (`start` is the right, `end` the left, on this RTL page), and
+     *  the widest it can be (its cap, `max-w-[15rem]` or `max-w-[min(15rem,calc(100%-7.5rem))]`, as a content-sized box at its widest). */
+    function cardBox(classes: string[], frame: { w: number; h: number }, bp: "base" | "sm", height = CARD_HEIGHT): Box {
+      const own = new Map<string, string>();
+      for (const pass of bp === "sm" ? ["", "sm:"] : [""]) {
+        for (const c of classes) {
+          const t = pass ? (c.startsWith(pass) ? c.slice(pass.length) : "") : c.includes(":") ? "" : c;
+          const m = /^(bottom|start|end|max-w)-(.+)$/.exec(t);
+          if (m) own.set(m[1], m[2]);
+        }
+      }
+      const unit = (v: string) => (/^\d+(\.\d+)?$/.test(v) ? Number(v) * 4 : NaN);
+      const cap = own.get("max-w") ?? "";
+      const capPx = /^\[(\d+(?:\.\d+)?)rem\]$/.test(cap)
+        ? Number(/^\[(\d+(?:\.\d+)?)rem\]$/.exec(cap)![1]) * 16
+        : (() => {
+            const m = /^\[min\((\d+(?:\.\d+)?)rem,calc\(100%-(\d+(?:\.\d+)?)rem\)\)\]$/.exec(cap);
+            return m ? Math.min(Number(m[1]) * 16, frame.w - Number(m[2]) * 16) : NaN;
+          })();
+      const inset = unit(own.get("bottom") ?? "");
+      const side = unit(own.get("start") ?? "") >= 0 ? ("right" as const) : unit(own.get("end") ?? "") >= 0 ? ("left" as const) : null;
+      expect([Number.isFinite(inset), Number.isFinite(capPx), side !== null], `the card's anchor and cap at ${bp}: ${classes.join(" ")}`).toEqual([true, true, true]);
+      const edge = side === "right" ? unit(own.get("start")!) : unit(own.get("end")!);
+      return { x: side === "right" ? frame.w - edge - capPx : edge, y: frame.h - inset - height, w: capPx, h: height };
+    }
+    const frameAt = (viewport: number) => ({ w: viewport - 59, h: (viewport - 59) / 2 });
+    const { topLeft } = ornaments();
+    const meets = (card: Box) => [overlap(card, topLeft.wordmark), overlap(card, topLeft.info)];
+
+    it("the boxes: the wordmark 88x23 at (6,10) and the «i» 24x24 at (10,39), read from Mapbox's stylesheet", () => {
+      expect(topLeft.wordmark).toEqual({ x: 6, y: 10, w: 88, h: 23 });
+      expect(topLeft.info).toEqual({ x: 10, y: 39, w: 24, h: 24 });
+    });
+
+    it("CONTROL: the card as it was (bottom left, 15rem) meets the «i» by 22x14px at 375 and 22x7px at 390, the lead's measures; it did not at 1440", () => {
+      const old = ["bottom-3", "end-3", "max-w-[15rem]", "sm:bottom-6", "sm:end-6"];
+      expect(overlap(cardBox(old, frameAt(375), "base"), topLeft.info)).toEqual({ w: 22, h: 14 });
+      const at390 = overlap(cardBox(old, frameAt(390), "base"), topLeft.info);
+      expect([at390.w, Math.round(at390.h)]).toEqual([22, 7]);
+      expect(meets(cardBox(old, { w: 1000, h: 500 }, "sm"))).toEqual([{ w: 0, h: 0 }, { w: 0, h: 0 }]);
+    });
+
+    it("on a phone the card meets neither at 375 and 390 (the measured widths), 360 and 320, at its widest and tallest", () => {
+      for (const viewport of [375, 390, 360, 320]) {
+        const box = cardBox(cardClasses, frameAt(viewport), "base");
+        expect(meets(box), `${viewport}px: ${JSON.stringify(box)}`).toEqual([{ w: 0, h: 0 }, { w: 0, h: 0 }]);
+        // Clear by HORIZONTAL room, whatever its height: its left edge is right of the wordmark's right edge.
+        expect(box.x, `${viewport}px`).toBeGreaterThan(topLeft.wordmark.x + topLeft.wordmark.w);
+      }
+    });
+
+    it("from sm it is at the bottom left and meets neither, even twice as tall as it was measured", () => {
+      for (const viewport of [640, 768, 1024, 1440]) {
+        const frame = { w: Math.min(viewport - 59, 1100), h: Math.min(viewport - 59, 1100) / 2 };
+        for (const height of [CARD_HEIGHT, CARD_HEIGHT * 2]) {
+          expect(meets(cardBox(cardClasses, frame, "sm", height)), `${viewport}px, ${height}px tall`).toEqual([{ w: 0, h: 0 }, { w: 0, h: 0 }]);
+        }
+      }
+    });
   });
 
   // The wordmark and the «i» are now at the frame's top-left corner, a few pixels from its arc, and the frame clips to it (`overflow-hidden`). The review of round 17

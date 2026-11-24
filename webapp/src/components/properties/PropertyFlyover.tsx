@@ -317,8 +317,10 @@ export function PropertyFlyover() {
           </div>
         </div>
 
-        {/* The listing card the whole flight was looking for. */}
-        <div className="pf-card absolute bottom-3 end-3 max-w-[15rem] rounded-2xl border border-white/15 bg-white/95 p-3 text-start shadow-float backdrop-blur sm:bottom-6 sm:end-6 sm:p-3.5">
+        {/* The listing card the whole flight was looking for. On a phone it stands at the bottom RIGHT (`start`, this page being RTL) with its width capped
+            7.5rem short of the frame's, so its left edge is never nearer than 108px to the left, where Mapbox's wordmark and «i» stack down to 63px
+            (FILM_CORNERS): clear of them at every phone width whatever its height. At the bottom left it met the «i» by 22x14px in a 158px frame. */}
+        <div className="pf-card absolute bottom-3 start-3 max-w-[min(15rem,calc(100%-7.5rem))] rounded-2xl border border-white/15 bg-white/95 p-3 text-start shadow-float backdrop-blur sm:bottom-6 sm:start-auto sm:end-6 sm:max-w-[15rem] sm:p-3.5">
           <p className="text-[13px] font-extrabold text-ink">فيلا · حي النرجس</p>
           <p className="mt-0.5 text-[11px] text-ink-muted">الرياض · 420 م² · 5 غرف</p>
           <p className="mt-2 text-base font-extrabold tabular-nums text-accent">
