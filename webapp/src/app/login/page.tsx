@@ -7,7 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
-import { CODE_BUTTON, SIGN_IN_TITLES, SIGN_IN_WORDS } from "@/components/auth/signInWords";
+import { CODE_BUTTON, GUEST_ENTRY, SIGN_IN_TITLES, SIGN_IN_WORDS, WELCOME_TITLE } from "@/components/auth/signInWords";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { safeNext } from "@/lib/safe";
@@ -100,10 +100,25 @@ function LoginInner() {
           </div>
         ) : (
           <>
-            {stage !== "wall" && <h2 className="mb-4 text-lg font-bold">{SIGN_IN_TITLES[stage]}</h2>}
+            {/* The welcome screen's head, as the app draws it: «أهلاً بك», and under it «سجّل دخولك بالجوال للمتابعة». The code step is
+                titled «التحقق من الرقم» (otp_page.dart); the new number's wall carries its own «حساب جديد». */}
+            {stage === "phone" && (
+              <div className="mb-4">
+                <h2 className="text-2xl font-bold">{WELCOME_TITLE}</h2>
+                <p className="mt-1.5 text-sm text-ink-muted">{SIGN_IN_TITLES.phone}</p>
+              </div>
+            )}
+            {stage === "code" && <h2 className="mb-4 text-lg font-bold">{SIGN_IN_TITLES.code}</h2>}
             {/* The app's words on the three steps, the same the public funnel draws: «تسجيل الدخول» on the number step, «أدخل رمز
                 التحقق» over the code, «تأكيد» on its button (welcome_screen.dart, otp_page.dart). */}
             <PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} />
+            {/* «الدخول كزائر», under the sign-in button as on the welcome screen (`_continueAsGuest`): it leaves sign-in for the home,
+                signed out. Nothing is made and nothing is sent: a plain link. */}
+            {stage === "phone" && (
+              <Link href="/" spinner={false} className="mt-3 block py-3 text-center font-semibold text-accent">
+                {GUEST_ENTRY}
+              </Link>
+            )}
           </>
         )}
       </AuthShell>

@@ -19,3 +19,11 @@ export const CODE_BUTTON = "تأكيد";
 /** The two words the app says on its own screens where the site's flow says its own by default: the welcome screen's button
  *  (welcome_screen.dart) and the code page's label (otp_page.dart). */
 export const SIGN_IN_WORDS = { send: "تسجيل الدخول", codeLabel: "أدخل رمز التحقق" } as const;
+
+/** The welcome screen's big title (welcome_screen.dart: `'أهلاً بك'`), over the line above. The funnel names its step by that line alone;
+ *  /login draws both, as the app's sign-in page does. */
+export const WELCOME_TITLE = "أهلاً بك";
+
+/** The welcome screen's way in without an account (welcome_screen.dart: `'الدخول كزائر'`, `_continueAsGuest`): it leaves sign-in for the
+ *  app's home, signed out. On the site, the home page (`/`), signed out; there is no account to make. */
+export const GUEST_ENTRY = "الدخول كزائر";
