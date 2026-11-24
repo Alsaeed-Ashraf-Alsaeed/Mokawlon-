@@ -23,7 +23,7 @@
  * page's alone.
  */
 import { askMyAccountId } from "@/lib/api/ownAdvert";
-import { browserStorage, isApiId } from "@/lib/guestSaved";
+import { browserStorage, isApiId } from "@/lib/browserStorage";
 
 /** What this account has pressed and the list has not taken: `true` a save, `false` an unsave, by the thing's id. */
 export type Marks = Readonly<Record<string, boolean>>;

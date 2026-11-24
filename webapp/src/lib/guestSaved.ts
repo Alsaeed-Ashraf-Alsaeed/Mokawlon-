@@ -20,6 +20,7 @@
  */
 import { saveItem } from "@/lib/api/saved";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
+import { browserStorage, isApiId } from "@/lib/browserStorage";
 
 /** The app's preferences key for the projects shortlist (`savedRequests`, its API build's `.api`). */
 export const GUEST_SAVED_KEY = "savedRequests.api";
@@ -30,20 +31,6 @@ export const GUEST_CONTRACTORS_KEY = "savedContractors.api";
 
 /** The app's scoped key for an account's own list: here, the mark that this account has inherited on this browser. */
 export const accountKey = (account: string, key: string = GUEST_SAVED_KEY): string => `${key}|${account}`;
-
-/** One of the API's own ids — a uuid, the only shape L2 takes (saved_remote.dart's `isApiId`). */
-export function isApiId(id: unknown): id is string {
-  return typeof id === "string" && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
-}
-
-/** The browser's storage, or none (no window, or a browser that refuses it). */
-export function browserStorage(): Storage | null {
-  try {
-    return typeof window === "undefined" ? null : window.localStorage;
-  } catch {
-    return null;
-  }
-}
 
 /** The guest's saved ids (the projects', or another list's by `key`): the API's alone, each once; an unreadable or foreign
  *  list is none. */

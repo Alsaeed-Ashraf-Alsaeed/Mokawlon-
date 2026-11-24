@@ -12,7 +12,8 @@ import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 import { OwnCardContext, type OwnCardState } from "./ownCard";
-import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
+import { browserStorage } from "@/lib/browserStorage";
+import { GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
 import { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
 
 /*

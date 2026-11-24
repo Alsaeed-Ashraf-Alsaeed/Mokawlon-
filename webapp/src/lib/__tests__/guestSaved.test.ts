@@ -7,7 +7,6 @@ import {
   GUEST_SAVED_KEY,
   accountKey,
   handGuestSavedOnce,
-  isApiId,
   readGuestSaved,
   toggledGuest,
   writeGuestSaved,
@@ -69,17 +68,6 @@ describe("the guest's list in this browser", () => {
     expect(readGuestSaved(memory(true))).toEqual([]);
     expect(() => writeGuestSaved([A], memory(true))).not.toThrow();
     expect(readGuestSaved(null)).toEqual([]);
-  });
-
-  it("an id is the API's uuid, as saved_remote.dart's isApiId", () => {
-    expect(dart("data/api/saved_remote.dart")).toContain(
-      "RegExp(r'^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$', caseSensitive: false);",
-    );
-    expect(isApiId(A)).toBe(true);
-    expect(isApiId(A.toUpperCase())).toBe(true);
-    expect(isApiId("+9665XXXXXXXX|2026-11-19")).toBe(false);
-    expect(isApiId(`${A}x`)).toBe(false);
-    expect(isApiId(7)).toBe(false);
   });
 
   it("a save joins the end, an unsave leaves the rest as they were", () => {

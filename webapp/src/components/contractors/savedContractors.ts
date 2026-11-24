@@ -23,9 +23,9 @@
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import type { ApiResult } from "@/lib/api/client";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
+import { browserStorage } from "@/lib/browserStorage";
 import {
   GUEST_CONTRACTORS_KEY,
-  browserStorage,
   handGuestContractorsOnce,
   readGuestSaved,
   toggledGuest,
