@@ -10,6 +10,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/ui/widgets/quotes/offer_path.dart';
 import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
 
 const String _me = '+966500000001';
@@ -37,10 +38,20 @@ ServiceApplication _q({
 Map<String, dynamic> _ask(num price, {String note = 'هل يمكن أقل؟'}) =>
     <String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': price, 'note': note, 'at': _at(const Duration(hours: 5))};
 
+/// The contractor's path as the page draws it ([offerPathItems], the list the customer's card draws too).
+List<OfferPathItem> _items(ServiceApplication q, {Widget? answers, Widget? visit, Widget? outcome, int offers = 5}) =>
+    offerPathItems(q,
+        viewerIsCustomer: false,
+        now: _now,
+        myPhone: _me,
+        others: offers,
+        projectClosed: !_project(offers: offers).isOpen,
+        answers: answers,
+        visit: visit,
+        outcome: outcome);
+
 List<String> _titles(ServiceApplication q, {Widget? answers, Widget? visit, Widget? outcome, int offers = 5}) =>
-    quoteJourneySteps(q, _project(offers: offers), now: _now, myPhone: _me, answers: answers, visit: visit, outcome: outcome)
-        .map((QuoteStep s) => s.title)
-        .toList();
+    _items(q, answers: answers, visit: visit, outcome: outcome, offers: offers).map((OfferPathItem s) => s.title).toList();
 
 Future<void> _pump(WidgetTester tester, ServiceApplication q, {Widget? answers, Widget? visit, Widget? outcome}) async {
   tester.view.devicePixelRatio = 3;
@@ -65,26 +76,26 @@ Future<void> _pump(WidgetTester tester, ServiceApplication q, {Widget? answers, 
 void main() {
   test('THE PATH, in order: sent (price, days, among how many), each exchange, then the customer\'s decision; one offer '
       'alone says no «بين»', () {
-    final List<QuoteStep> steps =
-        quoteJourneySteps(_q(rounds: <Map<String, dynamic>>[_ask(32000)]), _project(), now: _now, myPhone: _me);
-    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»).
-    expect(steps.map((QuoteStep s) => s.title).toList(), <String>['أرسلت عرضك', 'اقترح العميل 32,000 ريال', 'قرار العميل']);
-    expect(steps.first.sub, startsWith('36,000 ريال · 21 يومًا · '));
+    final List<OfferPathItem> steps = _items(_q(rounds: <Map<String, dynamic>>[_ask(32000)]));
+    // price talks (owner 18 Nov): the moves read as sentences, the card's words («اقترح العميل …», «اقترحتَ …», «بانتظار رد المقاول»);
+    // the offer's own step says what it was sent at, as the customer's card does (offrw B2: one path builder for both sides).
+    expect(steps.map((OfferPathItem s) => s.title).toList(),
+        <String>['أرسلتَ عرضك بـ 36,000 ريال · 21 يومًا', 'اقترح العميل 32,000 ريال', 'قرار العميل']);
+    expect(steps.first.sub, startsWith('منذ '));
     expect(steps.first.sub, endsWith('بين 5 عروض'));
     // No «صالح حتى»: an offer never expires (the owner, 16 Nov 2026: «the offer should never expire»).
     expect(steps.last.sub, 'يقبل العرض أو يختار غيره');
-    expect(quoteJourneySteps(_q(), _project(offers: 1), now: _now, myPhone: _me).first.sub, isNot(contains('بين')));
+    expect(_items(_q(), offers: 1).first.sub, isNot(contains('بين')));
   });
 
   test('THE STEP THAT WAITS: the customer\'s counter holds the answers only while the answer is the contractor\'s; a '
       'counter of the contractor\'s own waits on the customer and holds nothing', () {
     const Widget answers = SizedBox(key: ValueKey<String>('answers'));
-    QuoteStep at(ServiceApplication q, int i) =>
-        quoteJourneySteps(q, _project(), now: _now, myPhone: _me, answers: answers)[i];
-    final QuoteStep theirs = at(_q(rounds: <Map<String, dynamic>>[_ask(32000)]), 1);
+    OfferPathItem at(ServiceApplication q, int i) => _items(q, answers: answers)[i];
+    final OfferPathItem theirs = at(_q(rounds: <Map<String, dynamic>>[_ask(32000)]), 1);
     expect(theirs.now, isTrue);
     expect(theirs.child, same(answers));
-    final QuoteStep mine = at(
+    final OfferPathItem mine = at(
         _q(rounds: <Map<String, dynamic>>[
           _ask(32000),
           <String, dynamic>{'by': 'contractor', 'kind': 'counter', 'price': 34000, 'at': _at(const Duration(hours: 2))},
@@ -102,8 +113,7 @@ void main() {
       () {
     const Widget outcome = SizedBox(key: ValueKey<String>('outcome'));
     expect(_titles(_q(status: 'approved'), outcome: outcome).last, 'العميل قبل عرضك');
-    expect(quoteJourneySteps(_q(status: 'approved'), _project(), now: _now, myPhone: _me, outcome: outcome).last.child,
-        same(outcome));
+    expect(_items(_q(status: 'approved'), outcome: outcome).last.child, same(outcome));
     // Refused on its own, and turned out by a hire of another (the owner, 17 Nov 2026: «refused or better status (not picked)»).
     expect(_titles(_q(status: 'rejected')).last, 'رفض العميل عرضك');
     expect(_titles(_q(status: 'rejected', extra: <String, dynamic>{'lostToHire': true})).last, 'اختار العميل عرضًا آخر');
@@ -118,11 +128,11 @@ void main() {
     ServiceApplication visit(bool mine) =>
         _q(extra: <String, dynamic>{'visitAt': at.toIso8601String(), 'visitStatus': 'proposed', 'visitProposedByMe': mine});
     expect(_titles(visit(false)), isNot(contains('العميل اقترح زيارة الموقع')), reason: 'no card: no step');
-    final QuoteStep theirs = quoteJourneySteps(visit(false), _project(), now: _now, myPhone: _me, visit: card)[1];
+    final OfferPathItem theirs = _items(visit(false), visit: card)[1];
     expect(theirs.title, 'العميل اقترح زيارة الموقع');
     expect(theirs.sub, '18 نوفمبر — بانتظار تأكيدك');
     expect(theirs.now, isTrue);
-    final QuoteStep mine = quoteJourneySteps(visit(true), _project(), now: _now, myPhone: _me, visit: card)[1];
+    final OfferPathItem mine = _items(visit(true), visit: card)[1];
     expect(mine.title, 'اقترحت زيارة الموقع');
     expect(mine.now, isFalse);
   });

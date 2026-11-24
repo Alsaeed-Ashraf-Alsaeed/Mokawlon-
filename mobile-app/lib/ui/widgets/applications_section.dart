@@ -2258,21 +2258,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 application: _mine!,
                 project: widget.askedService,
                 myPhone: userPhone ?? '',
-                // The customer's price waits on the contractor: the three answers. After a refusal, by either side, either
-                // may name a new price (0489: «… and so on till one agrees»); the contractor's door to it is here.
-                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer
-                    ? _priceAnswers(_mine!)
-                    : _mine!.canCounterAs(RoundBy.contractor) && _mine!.latestRound?.kind == RoundKind.declined
-                        ? Align(
-                            alignment: AlignmentDirectional.centerStart,
-                            child: OutlinedButton.icon(
-                              key: const ValueKey<String>('priceNewAfterDecline'),
-                              onPressed: _roundBusyFor == _mine!.quoteKey ? null : () => _openCounterSheet(_mine!),
-                              icon: Icon(Icons.swap_horiz, size: 16.r),
-                              label: Text(kNewPriceTitle, style: TextStyle(fontSize: 12.r)),
-                            ),
-                          )
-                        : null,
+                // The customer's price waits on the contractor: the three answers, in the step that waits.
+                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer ? _priceAnswers(_mine!) : null,
+                // «سعر جديد» from the start (plan §6.4; 0489: «… and so on till one agrees»): whenever the contractor may move
+                // (S1, S2, a refusal) and nothing waits on their answer, in the decision step, which is what waits.
+                newPrice: _mine!.canCounterAs(RoundBy.contractor) && !(_mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer)
+                    ? Align(
+                        alignment: AlignmentDirectional.centerStart,
+                        child: OutlinedButton.icon(
+                          key: const ValueKey<String>('priceNewAfterDecline'),
+                          onPressed: _roundBusyFor == _mine!.quoteKey ? null : () => _openCounterSheet(_mine!),
+                          icon: Icon(Icons.swap_horiz, size: 16.r),
+                          label: Text(kNewPriceTitle, style: TextStyle(fontSize: 12.r)),
+                        ),
+                      )
+                    : null,
                 // The other half of the same arrangement the customer sees on their copy of this offer.
                 visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)
                     ? SiteVisitCard(
@@ -2728,6 +2728,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   application: application,
                   viewerIsCustomer: _isOwner,
                   myPhone: userPhone ?? '',
+                  projectClosed: !widget.askedService.isOpen,
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
                   answers: _isOwner && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)

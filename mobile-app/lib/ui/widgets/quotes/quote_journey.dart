@@ -6,20 +6,13 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
-import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
-import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
-import '../applications_section.dart' show kNotPickedClosedLine, kRefusedClosedLine, kWithdrawnClosedLine, myQuoteStatus;
-import '../project_card.dart' show offersCountLabel;
+import '../applications_section.dart' show myQuoteStatus;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
-import 'negotiation_thread.dart' show talkRoundSentence;
-import 'path_step.dart';
+import 'offer_path.dart';
 import 'quote_terms.dart';
 
 const Color _amber = Color(0xFFB26A00);
-const Color _blue = Color(0xFF1565C0);
-const Color _green = Color(0xFF2E7D32);
-const Color _red = Color(0xFFC62828);
 
 /// «28 نوفمبر».
 String quoteDateWord(DateTime d) {
@@ -29,155 +22,11 @@ String quoteDateWord(DateTime d) {
   return '${d.day} ${months[d.month - 1]}';
 }
 
-String _ago(String iso, {DateTime? now}) {
-  final DateTime? d = DateTime.tryParse(iso);
-  return d == null ? '' : arabicRelativeTime(d, now: now);
-}
-
-/// One step of [QuoteJourney]'s path.
-typedef QuoteStep = ({String title, String sub, IconData icon, Color colour, bool now, Widget? child});
-
-/// The steps of the contractor's own offer, in the order they happened, then what waits: the offer sent; each
-/// exchange on the price; the site visit; and the customer's decision (or its outcome). [answers] sits in the step
-/// that waits on the contractor's answer, [visit] in the visit's step, [outcome] in an accepted offer's last step.
-List<QuoteStep> quoteJourneySteps(
-  ServiceApplication q,
-  AskedService project, {
-  required DateTime now,
-  required String myPhone,
-  Widget? answers,
-  Widget? visit,
-  Widget? outcome,
-}) {
-  final List<QuoteStep> steps = <QuoteStep>[];
-  final int others = project.applicationsCount;
-  // The offer as it was sent: a talk that moved the price has moved it from this (0489), and where nobody can say what it
-  // was any more, no price is said rather than the one that stands now ([ServiceApplication.offeredTerms]).
-  final ({num price, int days})? sent = q.offeredTerms;
-  steps.add((
-    title: 'أرسلت عرضك',
-    sub: <String>[
-      if (sent != null && sent.price > 0) formatRiyals(sent.price),
-      if (sent != null && sent.days > 0) quoteDaysLabel(sent.days),
-      _ago(q.date, now: now),
-      if (others > 1) 'بين ${offersCountLabel(others)}',
-    ].where((String s) => s.isNotEmpty).join(' · '),
-    icon: Icons.send,
-    colour: AppTheme.accent,
-    now: false,
-    child: null,
-  ));
-
-  final bool answerWaits = q.awaitingRoundFrom == RoundBy.contractor && q.canAnswer && answers != null;
-  for (int i = 0; i < q.rounds.length; i++) {
-    final QuoteRound r = q.rounds[i];
-    final bool customer = r.by == RoundBy.customer;
-    final bool last = i == q.rounds.length - 1;
-    // The same sentence the customer's card says, in the contractor's words (the owner, 18 Nov 2026: «fill it with all the
-    // details with proper understandable details»): who did what, at what price.
-    final String title = talkRoundSentence(q.rounds, i, viewerIsCustomer: false);
-    final IconData icon;
-    Color colour;
-    switch (r.kind) {
-      case RoundKind.counter:
-        icon = Icons.forum;
-        colour = customer ? _amber : AppTheme.accent;
-      case RoundKind.accepted:
-        icon = Icons.handshake_outlined;
-        colour = _green;
-      case RoundKind.declined:
-        icon = Icons.do_not_disturb_on_outlined;
-        colour = Colors.blueGrey.shade600;
-    }
-    // The answers sit in the step that waits on the contractor: the customer's price, or — after a refusal, by either side —
-    // the last step, where the contractor may name a new price (0489).
-    final bool waits = last && ((answerWaits && customer) || (r.kind == RoundKind.declined && answers != null && q.canCounter));
-    steps.add((
-      title: title,
-      sub: <String>[if (r.note.trim().isNotEmpty) '«${r.note.trim()}»', _ago(r.at, now: now)]
-          .where((String s) => s.isNotEmpty)
-          .join(' · '),
-      icon: icon,
-      colour: colour,
-      now: waits,
-      child: waits ? answers : null,
-    ));
-  }
-
-  if (visit != null) {
-    // The visit's day on Riyadh's clock, as its card says it ([formatVisitMoment]): an instant between 21:00 and midnight UTC
-    // is the next day there.
-    final DateTime? instant = q.visitDateTime;
-    final DateTime? at = instant == null ? null : riyadhClock(instant);
-    final bool mine = q.visitIsMine(myPhone);
-    final bool waitsOnMe = q.visitStatus == SiteVisitStatus.proposed && !mine;
-    steps.add((
-      title: switch (q.visitStatus) {
-        SiteVisitStatus.confirmed => 'زيارة الموقع مؤكدة',
-        SiteVisitStatus.proposed => mine ? 'اقترحت زيارة الموقع' : 'العميل اقترح زيارة الموقع',
-        _ => 'زيارة الموقع',
-      },
-      sub: switch (q.visitStatus) {
-        SiteVisitStatus.proposed when at != null =>
-          '${quoteDateWord(at)} — ${mine ? 'بانتظار رد العميل' : 'بانتظار تأكيدك'}',
-        SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
-        _ => 'اقترح موعدًا لترى الموقع قبل التنفيذ',
-      },
-      icon: Icons.event,
-      colour: _blue,
-      now: waitsOnMe,
-      child: visit,
-    ));
-  }
-
-  switch (q.status) {
-    // An offer never expires (the owner, 16 Nov 2026: «the offer should never expire»): a pending one
-    // waits on the customer's decision however long ago it was sent.
-    case ServiceApplicationStatus.pending:
-      steps.add((
-        title: 'قرار العميل',
-        sub: 'يقبل العرض أو يختار غيره',
-        icon: Icons.flag_outlined,
-        colour: Colors.grey.shade600,
-        now: false,
-        child: null,
-      ));
-    case ServiceApplicationStatus.approved:
-      steps.add((
-        title: 'العميل قبل عرضك',
-        sub: 'تواصل مع العميل في المحادثة لبدء التنفيذ',
-        icon: Icons.check_circle,
-        colour: _green,
-        now: true,
-        child: outcome,
-      ));
-    // Turned out by a hire of another offer, «لم يتم اختيار عرضك», or refused on its own (the owner, 17 Nov 2026, first-hand:
-    // «refused or better status (not picked)»). Turned out, it is closed for good, whatever the project's state (18 Nov 2026,
-    // first-hand: «all the other offers should be closed and can't be modified»; 0485). Refused on its own, it is closed for good
-    // too, and no other offer is sent on the project (the owner, 23 Nov 2026, first-hand: «if the offer is refused the contractor
-    // can't edit it anymore and send other offers»; 0510), whatever the project's state.
-    case ServiceApplicationStatus.rejected:
-      final bool notPicked = q.notPicked;
-      steps.add((
-        title: notPicked ? 'اختار العميل عرضًا آخر' : 'رفض العميل عرضك',
-        sub: notPicked ? kNotPickedClosedLine : kRefusedClosedLine,
-        icon: notPicked ? Icons.do_not_disturb_on_outlined : Icons.cancel_outlined,
-        colour: notPicked ? Colors.grey.shade700 : _red,
-        now: true,
-        child: null,
-      ));
-    // Withdrawn, it is closed for good on the project as well (the owner, 23 Nov 2026: «they will not be able to apply again for
-    // this»; 0510). The customer still sees it, last among the offers, marked withdrawn.
-    case ServiceApplicationStatus.withdrawn:
-      steps.add((title: 'سحبت العرض', sub: kWithdrawnClosedLine, icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true, child: null));
-  }
-  return steps;
-}
-
 /// «عرضي على هذا المشروع», design C (the owner, 16 Nov 2026: «C», of seven rendered): the offer's path first («مسار
-/// عرضك»: what happened, and what waits now, with its buttons in its step), then the offer as sent («العرض كما أرسلته»:
-/// the price as sent and how it is priced, when the work runs, the warranty and the price lines; plan §4), the
-/// milestones with their amounts as they stand now, and the contractor's message.
+/// عرضك»: what happened, and what waits now, with its buttons in its step; [offerPathItems], the same list the customer's card
+/// draws), then the offer as sent («العرض كما أرسلته»: the price as it was sent and how it is priced), «تفاصيل عرضك» (the offer
+/// as it stands now: when the work runs, the warranty, the price lines, and «تحديث التفاصيل»), the milestones with their
+/// amounts as they stand now, and the contractor's message (plan §6.8).
 class QuoteJourney extends StatelessWidget {
   const QuoteJourney({
     super.key,
@@ -185,8 +34,11 @@ class QuoteJourney extends StatelessWidget {
     required this.project,
     required this.myPhone,
     this.answers,
+    this.newPrice,
     this.visit,
     this.outcome,
+    this.onSetPrice,
+    this.onUpdateDetails,
     this.now,
   });
 
@@ -199,11 +51,22 @@ class QuoteJourney extends StatelessWidget {
   /// The answers to the customer's price (accept, decline, another price): drawn in the step that waits on them.
   final Widget? answers;
 
+  /// «سعر جديد»: the contractor's own door to a new price (S1, S2, S6; §6.4), drawn in the decision step, which is what waits.
+  final Widget? newPrice;
+
   /// The site visit's own card ([SiteVisitCard]): drawn in the visit's step. Null: no visit step.
   final Widget? visit;
 
   /// An accepted offer's commission: drawn in its last step.
   final Widget? outcome;
+
+  /// «حدد السعر»: opens the sheet that sets what the offer was sent without. Null: no button (a locked offer, or the sheet is
+  /// not wired). Drawn in the pseudo-step while a price or a period is owed, and, for an offer with a length and no dates, as
+  /// «حدد مواعيد التنفيذ» under that length.
+  final VoidCallback? onSetPrice;
+
+  /// «تحديث التفاصيل»: opens the sheet for the message, the warranty and the names. Null: no button.
+  final VoidCallback? onUpdateDetails;
 
   /// The clock the validity is read on; tests pass one.
   final DateTime? now;
@@ -211,40 +74,71 @@ class QuoteJourney extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final ServiceApplication q = application;
-    final List<QuoteStep> steps =
-        quoteJourneySteps(q, project,
-            now: now ?? DateTime.now(), myPhone: myPhone, answers: answers, visit: visit, outcome: outcome);
+    final DateTime clock = now ?? DateTime.now();
+    final List<OfferPathItem> steps = offerPathItems(
+      q,
+      viewerIsCustomer: false,
+      now: clock,
+      myPhone: myPhone,
+      others: project.applicationsCount,
+      projectClosed: !project.isOpen,
+      answers: answers,
+      visit: visit,
+      outcome: outcome,
+      newPrice: newPrice,
+      onSetPrice: onSetPrice,
+    );
     final String today = riyadhToday(now);
-    // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, the
-    // period, the warranty or the lines, so the price said here is the one sent ([ServiceApplication.offeredTerms]), and none
-    // where nobody can say it any more, rather than the one that stands now.
+    // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, so the
+    // price said here is the one sent ([ServiceApplication.offeredTerms]), and none where nobody can say it any more, rather
+    // than the one that stands now. «بعد المعاينة» where it was sent with no price (a «حدد السعر» step set it later).
     final ({num price, int days})? sent = q.offeredTerms;
     final num sentPrice = sent?.price ?? 0;
-    final int sentDays = sent?.days ?? 0;
+    final bool sentPriceless = offerSentWithoutPrice(q);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _section('مسار عرضك', Icons.route_outlined, <Widget>[
-          for (int i = 0; i < steps.length; i++) _step(steps[i], last: i == steps.length - 1, index: i),
-        ], key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
+        _section('مسار عرضك', Icons.route_outlined, offerPathStepWidgets(steps, contractorPage: true),
+            key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
         _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
-          if (sentPrice > 0) _kv('السعر', formatRiyals(sentPrice), bold: true, key: 'quoteSentPrice'),
+          if (sentPriceless)
+            _kv('السعر', 'بعد المعاينة', key: 'quoteSentPrice')
+          else if (sentPrice > 0)
+            _kv('السعر', formatRiyals(sentPrice), bold: true, key: 'quoteSentPrice'),
           // The sheet's own two words, where there are lines for the choice to be about.
-          if (sentPrice > 0 && q.hasBreakdown)
+          if (sentPrice > 0 && !sentPriceless && q.hasBreakdown)
             _kv('طريقة التسعير', q.priceMode == QuotePriceMode.parts ? 'سعر بالبنود' : 'سعر إجمالي',
                 icon: Icons.tune, key: 'quoteSentMode'),
+        ], key: const ValueKey<String>('quoteJourneySent')),
+        // «تفاصيل عرضك» (plan §6.8): the offer as it stands now. A «تحديث التفاصيل» or a «حدد السعر» changes these, never the
+        // sent price above.
+        _section('تفاصيل عرضك', Icons.list_alt_outlined, <Widget>[
           if (q.hasPeriod)
             _kv('مدة التنفيذ', quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod')
-          else if (sentDays > 0)
-            _kv('مدة التنفيذ', quoteDaysLabel(sentDays), icon: Icons.timer_outlined, key: 'quoteSentPeriod'),
-          _kv('أُرسل', _ago(q.date), icon: Icons.send_outlined),
+          else if (offerHasLengthOnly(q))
+            // An offer filed before the period (0501): its length, and, for its contractor, the way to give it dates (CO38).
+            _lengthRow(q)
+          else
+            _kv('مدة التنفيذ', 'بعد المعاينة', icon: Icons.date_range_outlined, key: 'quoteSentPeriod'),
           if (q.warranty.isNotEmpty)
             _block('الضمان', q.warranty, icon: Icons.verified_user_outlined, key: 'quoteSentWarranty'),
           if (q.hasBreakdown) ...<Widget>[
             Divider(height: 20.h),
             _breakdown(q),
           ],
-        ], key: const ValueKey<String>('quoteJourneySent')),
+          if (onUpdateDetails != null) ...<Widget>[
+            SizedBox(height: 8.h),
+            Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const ValueKey<String>('quoteUpdateDetails'),
+                onPressed: onUpdateDetails,
+                icon: Icon(Icons.edit_note_outlined, size: 17.r),
+                label: Text(kUpdateDetailsButton, style: TextStyle(fontSize: 12.r)),
+              ),
+            ),
+          ],
+        ], key: const ValueKey<String>('quoteJourneyDetails')),
         // Out of «العرض كما أرسلته» (plan §14.3): a price talk re-splits the milestones' amounts (0489), so they are drawn as
         // they stand now, each with its end date.
         if (q.isStaged)
@@ -263,6 +157,27 @@ class QuoteJourney extends StatelessWidget {
       ],
     );
   }
+
+  /// «المدة: 21 يومًا», and under it «حدد مواعيد التنفيذ» for the contractor.
+  Widget _lengthRow(ServiceApplication q) => Padding(
+        key: const ValueKey<String>('quoteSentPeriod'),
+        padding: EdgeInsets.symmetric(vertical: 4.h),
+        child: Row(children: <Widget>[
+          Icon(Icons.timer_outlined, size: 15.r, color: AppTheme.textFaint),
+          SizedBox(width: 6.w),
+          Expanded(
+            child: Text(offerLengthLine(q.durationDays),
+                key: const ValueKey<String>('quoteLengthOnly'),
+                style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700, color: AppTheme.textPrimary)),
+          ),
+          if (onSetPrice != null)
+            TextButton(
+              key: const ValueKey<String>('quoteSetDates'),
+              onPressed: onSetPrice,
+              child: Text(kSetDatesButton, style: TextStyle(fontSize: 12.r)),
+            ),
+        ]),
+      );
 
   /// How the offer stands ([myQuoteStatus]), at the path's head.
   Widget _status(ServiceApplication q) {
@@ -297,20 +212,6 @@ class QuoteJourney extends StatelessWidget {
           SizedBox(height: 10.h),
           ...children,
         ]),
-      );
-
-  /// One step ([PathStep], the look the customer's card of the offer shares: the owner, 23 Nov 2026).
-  Widget _step(QuoteStep s, {required bool last, required int index}) => PathStep(
-        key: ValueKey<String>('quoteStep$index'),
-        title: s.title,
-        sub: s.sub,
-        icon: s.icon,
-        colour: s.colour,
-        now: s.now,
-        last: last,
-        tag: s.now && s.child != null && s.colour == _amber ? 'بانتظار ردك' : '',
-        tagKey: const ValueKey<String>('quoteStepWaitsOnYou'),
-        child: s.child,
       );
 
   Widget _kv(String k, String v, {bool bold = false, IconData? icon, String? key}) => Padding(

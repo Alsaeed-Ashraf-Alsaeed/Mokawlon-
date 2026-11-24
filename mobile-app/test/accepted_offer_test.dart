@@ -42,7 +42,7 @@ import 'package:real_state/ui/pages/chat_room_page.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart' show myQuoteStatus, offerStandingWord;
 import 'package:real_state/ui/widgets/chat/chat_about.dart';
-import 'package:real_state/ui/widgets/quotes/quote_journey.dart' show quoteJourneySteps;
+import 'package:real_state/ui/widgets/quotes/offer_path.dart' show offerPathItems;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -269,7 +269,7 @@ void main() {
     expect(myQuoteStatus(hired).label, 'تم قبول عرضك');
 
     String last(ServiceApplication q, AskedService p) {
-      final step = quoteJourneySteps(q, p, now: DateTime(2026, 11, 17), myPhone: '').last;
+      final step = offerPathItems(q, viewerIsCustomer: false, now: DateTime(2026, 11, 17), projectClosed: !p.isOpen).last;
       return '${step.title} | ${step.sub}';
     }
 

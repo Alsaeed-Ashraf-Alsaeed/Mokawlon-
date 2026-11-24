@@ -421,7 +421,7 @@ void main() {
         _texts(tester, 'quoteSentPeriod'),
         find.byKey(const ValueKey<String>('quoteSentMode')).evaluate().length,
         find.byKey(const ValueKey<String>('quoteSentWarranty')).evaluate().length,
-      ], <Object>[<String>['مدة التنفيذ', '21 يومًا'], 0, 0]);
+      ], <Object>[<String>['المدة: 21 يومًا'], 0, 0], reason: 'an offer with a length and no dates says «المدة: N يومًا» (plan §6.8)');
 
       await _pumpJourney(tester, _offer(lines: _lines150, filedPrice: 150000));
       expect(_texts(tester, 'quoteSentMode'), <String>['طريقة التسعير', 'سعر إجمالي']);

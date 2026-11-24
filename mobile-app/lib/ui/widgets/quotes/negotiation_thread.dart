@@ -5,13 +5,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/service_application_model.dart';
-import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import '../applications_section.dart' show kNotPickedClosedLine, kRefusedClosedLine, kWithdrawnClosedLine;
-import 'path_step.dart';
-import 'quote_journey.dart' show quoteDateWord;
+import 'offer_path.dart';
 import 'quote_terms.dart';
 
 // The price talk in words, for either side (the owner, 18 Nov 2026, first-hand: «in the offers page of the one who
@@ -23,13 +21,22 @@ import 'quote_terms.dart';
 /// The offer's own move, first in the talk: «أرسل المقاول عرضه بـ 200,000 ريال · من 1 ديسمبر إلى 31 ديسمبر» to the
 /// customer, «أرسلتَ عرضك بـ …» to the contractor (plan §4). The price only where [ServiceApplication.offeredTerms] still
 /// knows it; the period always, since a talk never moves it (0501); an offer filed before the period says its days instead,
-/// where they are known. [today] is the Riyadh day the year of a day is said against.
+/// where they are known. Sent with the price or the period blank, it says so: «… · السعر بعد المعاينة», «… · المدة بعد
+/// المعاينة» (CO4, CO5): what the contractor set later is its own step on the path. [today] is the Riyadh day the year of a
+/// day is said against.
 String talkOfferSentence(ServiceApplication q, {required bool viewerIsCustomer, String? today}) {
   final ({num price, int days})? terms = q.offeredTerms;
+  final bool noPrice = offerSentWithoutPrice(q);
+  final bool noPeriod = offerSentWithoutPeriod(q);
   return <String>[
     viewerIsCustomer ? 'أرسل المقاول عرضه' : 'أرسلتَ عرضك',
-    if (terms != null && terms.price > 0) ' بـ ${formatRiyals(terms.price)}',
-    if (q.hasPeriod)
+    if (noPrice)
+      ' · $kPricePending'
+    else if (terms != null && terms.price > 0)
+      ' بـ ${formatRiyals(terms.price)}',
+    if (noPeriod)
+      ' · $kPeriodPending'
+    else if (q.hasPeriod)
       ' · ${quotePeriodLabel(q.startsOn, q.endsOn, today: today ?? riyadhToday())}'
     else if (terms != null && terms.days > 0)
       ' · ${quoteDaysLabel(terms.days)}',
@@ -132,7 +139,6 @@ const String kCustomerNotPickedLine = 'أُغلق هذا العرض بعد قب�
 const String kCustomerWithdrawnLine = 'لم يعد بإمكانك قبول هذا العرض، ولا يمكن للمقاول التقديم على مشروعك مرة أخرى';
 
 const Color _amber = Color(0xFFB26A00);
-const Color _blue = Color(0xFF1565C0);
 const Color _green = Color(0xFF2E7D32);
 const Color _red = Color(0xFFC62828);
 
@@ -155,6 +161,7 @@ class NegotiationThread extends StatelessWidget {
     this.answers,
     this.visit,
     this.myPhone = '',
+    this.projectClosed = false,
     this.now,
   });
 
@@ -174,6 +181,9 @@ class NegotiationThread extends StatelessWidget {
   /// The reader's phone: whose proposal a visit is, where the server did not say ([ServiceApplication.visitIsMine]).
   final String myPhone;
 
+  /// The project has left the open state: a booked visit a closing ended reads «أُلغيت المعاينة» (5.3).
+  final bool projectClosed;
+
   /// The clock the times are read on; tests pass one.
   final DateTime? now;
 
@@ -189,24 +199,22 @@ class NegotiationThread extends StatelessWidget {
         : state == 'بانتظار ردك' || state == kLastRoundLine
             ? _amber
             : AppTheme.textSecondary;
-    final RoundBy me = viewerIsCustomer ? RoundBy.customer : RoundBy.contractor;
     // The answers sit in the last move when it is the other side's price that waits on the viewer.
-    final bool answersInStep = answers != null && q.rounds.isNotEmpty && q.awaitingRoundFrom == me;
-
-    final List<Widget> steps = <Widget>[
-      PathStep(
-        key: const ValueKey<String>('talkMove0'),
-        title: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: riyadhToday(now)),
-        titleKey: const ValueKey<String>('talkSentence0'),
-        sub: talkAgo(q.date, now: now),
-        subKey: const ValueKey<String>('talkTime0'),
-        icon: Icons.send,
-        colour: AppTheme.accent,
+    final bool answersInStep = answers != null && offerAnswersWait(q, viewerIsCustomer: viewerIsCustomer);
+    // The ONE path both sides draw (offer_path.dart): the offer sent, every move of the price talk and every other step of the
+    // offer merged by their moment, the visit by its own, what still waits, and the outcome.
+    final List<Widget> steps = offerPathStepWidgets(
+      offerPathItems(
+        q,
+        viewerIsCustomer: viewerIsCustomer,
+        now: now ?? DateTime.now(),
+        myPhone: myPhone,
+        projectClosed: projectClosed,
+        answers: answers,
+        visit: visit,
       ),
-      for (int i = 0; i < q.rounds.length; i++) _round(q, i, waits: answersInStep && i == q.rounds.length - 1),
-      if (visit != null) _visit(q),
-      _outcome(q),
-    ];
+      contractorPage: false,
+    );
 
     return Container(
       key: const ValueKey<String>('talkBox'),
@@ -272,75 +280,6 @@ class NegotiationThread extends StatelessWidget {
           ...steps,
         ],
       ),
-    );
-  }
-
-  /// Move [i] of the talk: its sentence, its time, its message, in the contractor's path's colours — the other side's price
-  /// amber, the viewer's own the accent, an agreement green, a refusal of a price grey.
-  Widget _round(ServiceApplication q, int i, {required bool waits}) {
-    final QuoteRound r = q.rounds[i];
-    final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
-    final (IconData icon, Color colour) = switch (r.kind) {
-      RoundKind.counter => (Icons.forum, mine ? AppTheme.accent : _amber),
-      RoundKind.accepted => (Icons.handshake_outlined, _green),
-      RoundKind.declined => (Icons.do_not_disturb_on_outlined, Colors.blueGrey.shade600),
-    };
-    return PathStep(
-      key: ValueKey<String>('talkMove${i + 1}'),
-      title: talkRoundSentence(q.rounds, i, viewerIsCustomer: viewerIsCustomer),
-      titleKey: ValueKey<String>('talkSentence${i + 1}'),
-      sub: talkAgo(r.at, now: now),
-      subKey: ValueKey<String>('talkTime${i + 1}'),
-      note: r.note.trim(),
-      noteKey: ValueKey<String>('talkNote${i + 1}'),
-      icon: icon,
-      colour: colour,
-      now: waits,
-      child: waits ? answers : null,
-    );
-  }
-
-  /// The site visit while one is in play, its card in its step, as the contractor's path draws it.
-  Widget _visit(ServiceApplication q) {
-    // The visit's day on Riyadh's clock, as its card and the contractor's path say it: an instant between 21:00 and midnight
-    // UTC is the next day there.
-    final DateTime? instant = q.visitDateTime;
-    final DateTime? at = instant == null ? null : riyadhClock(instant);
-    final bool mine = q.visitIsMine(myPhone);
-    final String other = viewerIsCustomer ? 'المقاول' : 'العميل';
-    return PathStep(
-      key: const ValueKey<String>('offerPathVisit'),
-      title: switch (q.visitStatus) {
-        SiteVisitStatus.confirmed => 'زيارة الموقع مؤكدة',
-        SiteVisitStatus.proposed => mine ? 'اقترحت زيارة الموقع' : '$other اقترح زيارة الموقع',
-        _ => 'زيارة الموقع',
-      },
-      sub: switch (q.visitStatus) {
-        SiteVisitStatus.proposed when at != null => '${quoteDateWord(at)} — ${mine ? 'بانتظار رد $other' : 'بانتظار تأكيدك'}',
-        SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
-        _ => '',
-      },
-      icon: Icons.event,
-      colour: _blue,
-      now: q.visitStatus == SiteVisitStatus.proposed && !mine,
-      child: visit,
-    );
-  }
-
-  /// The last step: the decision, or what became of the offer ([offerOutcomeStep]).
-  Widget _outcome(ServiceApplication q) {
-    final ({String title, String sub, IconData icon, Color colour, bool now}) o =
-        offerOutcomeStep(q, viewerIsCustomer: viewerIsCustomer);
-    return PathStep(
-      key: const ValueKey<String>('offerPathOutcome'),
-      title: o.title,
-      titleKey: const ValueKey<String>('offerPathOutcomeTitle'),
-      sub: o.sub,
-      subKey: const ValueKey<String>('offerPathOutcomeSub'),
-      icon: o.icon,
-      colour: o.colour,
-      now: o.now,
-      last: true,
     );
   }
 }

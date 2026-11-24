@@ -18,7 +18,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
-import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
+import 'package:real_state/ui/widgets/quotes/offer_path.dart';
 
 final DateTime _now = DateTime(2026, 11, 19, 12);
 String _ago(Duration d) => _now.subtract(d).toIso8601String();
@@ -214,22 +214,30 @@ void main() {
       'apiId': 'p1', 'customerPhone': '', 'date': _ago(const Duration(days: 3)), 'isOpen': true, 'status': 'open',
       'services': <String>['سباك'], 'applicationsCount': 1,
     });
-    final List<QuoteStep> steps =
-        quoteJourneySteps(_q(_whole, price: 38000, days: 30), project, now: _now, myPhone: '');
-    expect(steps.map((QuoteStep s) => s.title).toList(), <String>[
-      'أرسلت عرضك',
+    final List<OfferPathItem> steps = offerPathItems(_q(_whole, price: 38000, days: 30),
+        viewerIsCustomer: false, now: _now, others: project.applicationsCount, projectClosed: !project.isOpen);
+    expect(steps.map((OfferPathItem s) => s.title).toList(), <String>[
+      'أرسلتَ عرضك بـ 40,000 ريال · 45 يومًا',
       'اقترح العميل 36,000 ريال',
       'رفضتَ السعر المقترح 36,000 ريال',
       'اقترحتَ 38,000 ريال · 30 يومًا',
       'وافق العميل على سعرك 38,000 ريال',
       'قرار العميل',
     ]);
-    expect(steps.map((QuoteStep s) => s.sub).toList().sublist(0, 5), <String>[
-      '40,000 ريال · 45 يومًا · منذ يومين',
-      '«ميزانيتي محدودة» · منذ 5 ساعات',
-      '«لا يغطي التكلفة» · منذ 4 ساعات',
-      '«هذا أقل سعر» · منذ 3 ساعات',
+    // The time under each step, and each message in its own bubble (the customer's card draws the same).
+    expect(steps.map((OfferPathItem s) => s.sub).toList().sublist(0, 5), <String>[
+      'منذ يومين',
+      'منذ 5 ساعات',
+      'منذ 4 ساعات',
+      'منذ 3 ساعات',
       'منذ ساعة',
+    ]);
+    expect(steps.map((OfferPathItem s) => s.note).toList().sublist(0, 5), <String>[
+      '',
+      'ميزانيتي محدودة',
+      'لا يغطي التكلفة',
+      'هذا أقل سعر',
+      '',
     ]);
   });
 }

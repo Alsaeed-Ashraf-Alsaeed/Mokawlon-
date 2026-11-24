@@ -14,7 +14,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/riyadh_time.dart';
 import 'package:real_state/ui/widgets/quotes/offer_updates.dart';
-import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
+import 'package:real_state/ui/widgets/quotes/offer_path.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 
 ServiceApplication _offer(String visitAt, {String status = 'proposed', bool? mine = false}) =>
@@ -112,9 +112,9 @@ void main() {
       'apiId': 'p-1', 'customerPhone': '', 'date': '2026-11-20T10:00:00.000Z', 'serviceDetails': 'ترميم', 'status': 'open',
       'isOpen': true, 'services': <String>['سباكة'],
     });
-    final QuoteStep visit = quoteJourneySteps(_offer('2026-11-23T22:30:00.000Z'), project,
-            now: DateTime.utc(2026, 11, 22, 9), myPhone: '', visit: const SizedBox())
-        .singleWhere((QuoteStep s) => s.title == 'العميل اقترح زيارة الموقع');
+    final OfferPathItem visit = offerPathItems(_offer('2026-11-23T22:30:00.000Z'),
+            viewerIsCustomer: false, now: DateTime.utc(2026, 11, 22, 9), projectClosed: !project.isOpen, visit: const SizedBox())
+        .singleWhere((OfferPathItem s) => s.title == 'العميل اقترح زيارة الموقع');
     expect(visit.sub, '24 نوفمبر — بانتظار تأكيدك', reason: 'the day in Riyadh, not the UTC 23rd');
   });
 

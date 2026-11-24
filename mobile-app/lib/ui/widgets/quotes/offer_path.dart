@@ -1,0 +1,516 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The ONE path both sides draw (offrw B2, plan §6.6, §3.4, §13.1 items 10-11): «مسار عرضك» on the contractor's own page
+// ([QuoteJourney]) and «مسار العرض» on the customer's card ([NegotiationThread]) read the same list, built here, in the
+// reader's own words:
+//
+//   the offer SENT · every price round AND every other step of the offer (`changes`: «حدد السعر», «تحديث التفاصيل», the one
+//   re-split) merged by their moment · the site visit by ITS moment · what still waits (a price or a period left for the
+//   visit) · the outcome, last.
+//
+// A step's ordinal skips (a step a change and a change back left empty is void and spends its ordinal), so nothing here
+// counts 1..n. The days a step carries are DAYS ([OfferChange.startsOn]), never read through the phone's zone.
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/offer_change_model.dart';
+import '../../../data/models/service_application_model.dart';
+import '../../../data/riyadh_time.dart' show riyadhClock;
+import '../../../styles/app_theme.dart';
+import '../project_card.dart' show offersCountLabel;
+import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'negotiation_thread.dart' show offerOutcomeStep, talkAgo, talkOfferSentence, talkRoundSentence;
+import 'path_step.dart';
+import 'quote_journey.dart' show quoteDateWord;
+import 'quote_terms.dart';
+
+const Color _amber = Color(0xFFB26A00);
+const Color _blue = Color(0xFF1565C0);
+const Color _green = Color(0xFF2E7D32);
+
+/// What a step of the path is.
+enum OfferPathKind { sent, round, change, visit, pending, outcome }
+
+/// The path's pseudo-step while a price or a period is still owed (CO4, CO5): «السعر بعد المعاينة», «المدة بعد المعاينة»,
+/// «السعر والمدة بعد المعاينة».
+const String kPricePending = 'السعر بعد المعاينة';
+const String kPeriodPending = 'المدة بعد المعاينة';
+const String kPriceAndPeriodPending = 'السعر والمدة بعد المعاينة';
+
+/// The contractor's button in that step.
+const String kSetPriceButton = 'حدد السعر';
+
+/// «تحديث التفاصيل»: the button of the section that holds the offer as it stands now.
+const String kUpdateDetailsButton = 'تحديث التفاصيل';
+
+/// The visit's step once its proposal's day has gone (5.4) and once a closing ended it (5.3).
+const String kVisitExpiredTitle = 'انتهى الموعد المقترح';
+const String kVisitProposeAnother = 'اقترح موعدًا آخر';
+const String kVisitEndedTitle = 'أُلغيت المعاينة';
+
+/// One step of the path, ready to draw: the words in the reader's voice, its look, and the widget that sits in it (the
+/// answers to a price that waits, the visit's card, the contractor's buttons).
+class OfferPathItem {
+  const OfferPathItem({
+    required this.kind,
+    required this.title,
+    required this.icon,
+    required this.colour,
+    this.sub = '',
+    this.note = '',
+    this.tag = '',
+    this.now = false,
+    this.child,
+    this.round,
+    this.ordinal,
+  });
+
+  final OfferPathKind kind;
+  final String title;
+  final String sub;
+
+  /// The message the step carried: drawn in «» in the step's bubble. '' for none.
+  final String note;
+
+  /// «بانتظار ردك», on the contractor's step that waits on their answer. '' for none.
+  final String tag;
+
+  final IconData icon;
+  final Color colour;
+  final bool now;
+  final Widget? child;
+
+  /// A round's place in [ServiceApplication.rounds]; a change's [OfferChange.ordinal].
+  final int? round;
+  final int? ordinal;
+}
+
+/// Whether the viewer's own answers (accept, refuse, another price) belong in a step of the path: the other side's price
+/// waits on them and it can still be answered.
+bool offerAnswersWait(ServiceApplication q, {required bool viewerIsCustomer}) =>
+    q.rounds.isNotEmpty &&
+    q.canAnswer &&
+    q.awaitingRoundFrom == (viewerIsCustomer ? RoundBy.customer : RoundBy.contractor);
+
+/// Whether the offer was SENT with its price blank («السعر بعد المعاينة»): no price now and no round to have set one, or a
+/// «حدد السعر» step that set it.
+bool offerSentWithoutPrice(ServiceApplication q) =>
+    q.changes.any((OfferChange c) => c.kind == OfferChangeKind.priced && c.changes('price')) ||
+    (!q.hasPrice && q.offeredTerms != null && q.offeredTerms!.price <= 0 && q.rounds.isEmpty);
+
+/// Whether the offer was SENT with its period blank («المدة بعد المعاينة»): a «حدد السعر» step set it, or it has neither dates
+/// nor days. An offer with a LENGTH and no dates (one filed before the period, 0501) is not blank: it says its days.
+bool offerSentWithoutPeriod(ServiceApplication q) =>
+    q.changes.any((OfferChange c) => c.kind == OfferChangeKind.priced && c.changes('period')) ||
+    (!q.hasPeriod && !q.hasDuration && (q.offeredTerms?.days ?? 0) <= 0);
+
+/// Whether the offer's price is still owed now.
+bool offerPriceOwed(ServiceApplication q) => !q.hasPrice;
+
+/// Whether the offer's period is still owed now: no dates and no length either.
+bool offerPeriodOwed(ServiceApplication q) => !q.hasPeriod && !q.hasDuration;
+
+/// A length and no dates: an offer filed before the period (OD13, CO38). It says «المدة: N يومًا» and may be given dates.
+bool offerHasLengthOnly(ServiceApplication q) => !q.hasPeriod && q.hasDuration;
+
+/// «المدة: 21 يومًا».
+String offerLengthLine(int days) => 'المدة: ${quoteDaysLabel(days)}';
+
+/// «حدد مواعيد التنفيذ»: the button of a length-only offer (CO38).
+const String kSetDatesButton = 'حدد مواعيد التنفيذ';
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The words of a step of the offer that is not a price round
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// The fields a «تحديث التفاصيل» step names, in the order the sub-line lists them.
+const List<(String, String)> _detailFields = <(String, String)>[
+  ('message', 'الرسالة'),
+  ('warranty', 'الضمان'),
+  ('stage_titles', 'أسماء المراحل'),
+  ('line_labels', 'أسماء البنود'),
+];
+
+/// A step of the offer ([OfferChange]) in the reader's words: its title, the line under it before the time, and the message
+/// it carried (only a changed MESSAGE has one). No counts of milestones are said (17 Nov 2026). [today] is the Riyadh day a
+/// date's year is said against.
+({String title, String sub, String note}) offerChangeWords(OfferChange c,
+    {required bool viewerIsCustomer, required String today}) {
+  final bool customer = viewerIsCustomer;
+  String day(DateTime d) => quoteDayLabel(offerChangeDayOf(d), today: today);
+  switch (c.kind) {
+    case OfferChangeKind.priced:
+      final bool price = c.changes('price') && c.price != null;
+      final String period = c.changes('period') && c.startsOn != null && c.endsOn != null
+          ? 'من ${day(c.startsOn!)} إلى ${day(c.endsOn!)}'
+          : '';
+      if (price) {
+        return (
+          title: '${customer ? 'حدد المقاول السعر' : 'حددتَ السعر'}: ${formatRiyals(c.price!)}${period.isEmpty ? '' : ' · $period'}',
+          sub: '',
+          note: '',
+        );
+      }
+      if (period.isNotEmpty) {
+        return (title: '${customer ? 'حدد المقاول مدة التنفيذ' : 'حددتَ مدة التنفيذ'} · $period', sub: '', note: '');
+      }
+      // Only the milestones' or the parts' amounts were set (a period given to an offer that was priced).
+      return (title: customer ? 'حدد المقاول مبالغ عرضه' : 'حددتَ مبالغ عرضك', sub: '', note: '');
+    case OfferChangeKind.resplit:
+      final String on = c.price != null && c.price! > 0 ? ' ${formatRiyals(c.price!)}' : '';
+      return (
+        title: customer
+            ? 'أعاد المقاول توزيع مبالغ عرضه على السعر المتفق عليه$on'
+            : 'أعدتَ توزيع مبالغ عرضك على السعر المتفق عليه$on',
+        sub: '',
+        note: '',
+      );
+    case OfferChangeKind.details:
+      final List<(String, String)> named = <(String, String)>[
+        for (final (String, String) f in _detailFields)
+          if (c.changes(f.$1)) f,
+      ];
+      final String note = c.changes('message') ? (c.message ?? '').trim() : '';
+      if (named.length == 1) {
+        switch (named.single.$1) {
+          case 'message':
+            return (title: customer ? 'عدّل المقاول رسالة عرضه' : 'عدّلتَ رسالة عرضك', sub: '', note: note);
+          case 'warranty':
+            final String w = (c.warranty ?? '').trim();
+            // A cleared warranty is its own sentence («حذف»), a changed one says what it is now.
+            return w.isEmpty
+                ? (title: customer ? 'حذف المقاول ضمان عرضه' : 'حذفتَ ضمان عرضك', sub: '', note: '')
+                : (title: customer ? 'عدّل المقاول ضمان عرضه' : 'عدّلتَ ضمان عرضك', sub: 'الضمان: $w', note: '');
+          case 'stage_titles':
+            return (title: customer ? 'عدّل المقاول أسماء المراحل' : 'عدّلتَ أسماء المراحل', sub: '', note: '');
+          case 'line_labels':
+            return (title: customer ? 'عدّل المقاول أسماء البنود' : 'عدّلتَ أسماء البنود', sub: '', note: '');
+        }
+      }
+      // Several in one step, or a name this build does not know: «تفاصيل عرضه», with what changed listed under it.
+      return (
+        title: customer ? 'عدّل المقاول تفاصيل عرضه' : 'عدّلتَ تفاصيل عرضك',
+        sub: named.map(((String, String) f) => f.$2).join(' · '),
+        note: note,
+      );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The builder
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// What order two steps that happened at the same moment keep: a price round, then a step of the offer, then the visit. The
+/// schedule talk's rows (push 4b) join the merge in [_events] with the next rank, 3.
+const int _rankRound = 0, _rankChange = 1, _rankVisit = 2;
+
+class _Event {
+  _Event(this.at, this.rank, this.ordinal, this.seq, this.item);
+  final DateTime at;
+  final int rank;
+  final int ordinal;
+  final int seq;
+  final OfferPathItem item;
+}
+
+/// The offer's path for [viewerIsCustomer], oldest first (§3.4): the offer sent; the price rounds and the offer's `changes`
+/// merged by their moment, ties broken by (kind, ordinal) so the order is the same on every phone; the visit by its OWN moment
+/// (a visit before a price-setting sits before it, a proposed one still ahead sits last); the pseudo-step while the price or
+/// the period is owed; and the outcome.
+///
+/// The widgets the caller owns sit in the step they answer: [answers] in the round that waits on the viewer, [visit] (the
+/// visit's card) in the visit's step, [outcome] (an accepted offer's commission) in the contractor's last step, [newPrice]
+/// («سعر جديد», the contractor's) in the decision step that waits on the customer, and [onSetPrice] («حدد السعر») in the
+/// contractor's pseudo-step. [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
+/// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
+List<OfferPathItem> offerPathItems(
+  ServiceApplication q, {
+  required bool viewerIsCustomer,
+  required DateTime now,
+  String myPhone = '',
+  int others = 0,
+  bool projectClosed = false,
+  Widget? answers,
+  Widget? visit,
+  Widget? outcome,
+  Widget? newPrice,
+  VoidCallback? onSetPrice,
+}) {
+  final String today = riyadhToday(now);
+  final bool waits = answers != null && offerAnswersWait(q, viewerIsCustomer: viewerIsCustomer);
+  final List<OfferPathItem> path = <OfferPathItem>[];
+
+  // 1. The offer sent. Where the price or the period was left blank the sentence says so; the contractor's also says among how
+  // many offers it stands.
+  path.add(OfferPathItem(
+    kind: OfferPathKind.sent,
+    title: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: today),
+    sub: <String>[
+      talkAgo(q.date, now: now),
+      if (!viewerIsCustomer && others > 1) 'بين ${offersCountLabel(others)}',
+    ].where((String s) => s.isNotEmpty).join(' · '),
+    icon: Icons.send,
+    colour: AppTheme.accent,
+  ));
+
+  // 2. Everything that happened after, by its moment. A row whose moment does not read takes the one before it in its own list
+  // (so a list keeps its own order); the visit's moment is its own, and one that does not read sits last.
+  final List<_Event> events = <_Event>[];
+  int seq = 0;
+  DateTime carry = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  for (int i = 0; i < q.rounds.length; i++) {
+    final QuoteRound r = q.rounds[i];
+    carry = DateTime.tryParse(r.at)?.toUtc() ?? carry;
+    final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
+    final (IconData icon, Color colour) = switch (r.kind) {
+      RoundKind.counter => (Icons.forum, mine ? AppTheme.accent : _amber),
+      RoundKind.accepted => (Icons.handshake_outlined, _green),
+      RoundKind.declined => (Icons.do_not_disturb_on_outlined, Colors.blueGrey.shade600),
+    };
+    final bool holdsAnswers = waits && i == q.rounds.length - 1;
+    events.add(_Event(
+      carry,
+      _rankRound,
+      i + 1,
+      seq++,
+      OfferPathItem(
+        kind: OfferPathKind.round,
+        title: talkRoundSentence(q.rounds, i, viewerIsCustomer: viewerIsCustomer),
+        sub: talkAgo(r.at, now: now),
+        note: r.note.trim(),
+        // The contractor's step that waits on them says so.
+        tag: holdsAnswers && !viewerIsCustomer && r.by == RoundBy.customer ? 'بانتظار ردك' : '',
+        icon: icon,
+        colour: colour,
+        now: holdsAnswers,
+        child: holdsAnswers ? answers : null,
+        round: i,
+        ordinal: i + 1,
+      ),
+    ));
+  }
+  carry = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  for (final OfferChange c in q.changes) {
+    carry = c.when?.toUtc() ?? carry;
+    final ({String title, String sub, String note}) words =
+        offerChangeWords(c, viewerIsCustomer: viewerIsCustomer, today: today);
+    events.add(_Event(
+      carry,
+      _rankChange,
+      c.ordinal,
+      seq++,
+      OfferPathItem(
+        kind: OfferPathKind.change,
+        title: words.title,
+        sub: <String>[words.sub, talkAgo(c.at, now: now)].where((String s) => s.isNotEmpty).join(' · '),
+        note: words.note,
+        icon: switch (c.kind) {
+          OfferChangeKind.priced => Icons.sell_outlined,
+          OfferChangeKind.resplit => Icons.balance_outlined,
+          OfferChangeKind.details => Icons.edit_note_outlined,
+        },
+        colour: switch (c.kind) {
+          OfferChangeKind.details => Colors.blueGrey.shade600,
+          _ => AppTheme.accent,
+        },
+        child: null,
+        ordinal: c.ordinal,
+      ),
+    ));
+  }
+  // 4b: the schedule talk's rows (`q.schedule`) are added to [events] here, with rank 3 and their own ordinal.
+  final OfferPathItem? visitItem = _visitItem(q,
+      viewerIsCustomer: viewerIsCustomer, now: now, myPhone: myPhone, card: visit, projectClosed: projectClosed);
+  if (visitItem != null) {
+    events.add(_Event(
+      q.visitDateTime?.toUtc() ?? DateTime.utc(9999),
+      _rankVisit,
+      0,
+      seq++,
+      visitItem,
+    ));
+  }
+  events.sort((_Event a, _Event b) {
+    final int byAt = a.at.compareTo(b.at);
+    if (byAt != 0) return byAt;
+    final int byRank = a.rank.compareTo(b.rank);
+    if (byRank != 0) return byRank;
+    final int byOrdinal = a.ordinal.compareTo(b.ordinal);
+    return byOrdinal != 0 ? byOrdinal : a.seq.compareTo(b.seq);
+  });
+  path.addAll(events.map((_Event e) => e.item));
+
+  // 3. What still waits: a price or a period left for the visit. Only while the offer can still be decided.
+  final bool priceOwed = offerPriceOwed(q);
+  final bool periodOwed = offerPeriodOwed(q);
+  if (q.isPending && (priceOwed || periodOwed)) {
+    final String title = priceOwed && periodOwed
+        ? kPriceAndPeriodPending
+        : priceOwed
+            ? kPricePending
+            : kPeriodPending;
+    path.add(OfferPathItem(
+      kind: OfferPathKind.pending,
+      title: title,
+      sub: viewerIsCustomer
+          ? (priceOwed && periodOwed ? 'بانتظار تحديد السعر والمدة' : priceOwed ? 'بانتظار تحديد السعر' : 'بانتظار تحديد المدة')
+          : 'يُبلَّغ العميل عند تحديده',
+      icon: Icons.hourglass_top_outlined,
+      colour: viewerIsCustomer ? Colors.grey.shade600 : _amber,
+      now: !viewerIsCustomer,
+      child: !viewerIsCustomer && onSetPrice != null
+          ? Align(
+              alignment: AlignmentDirectional.centerStart,
+              child: OutlinedButton.icon(
+                key: const ValueKey<String>('offerPathSetPrice'),
+                onPressed: onSetPrice,
+                icon: Icon(Icons.sell_outlined, size: 16.r),
+                label: Text(kSetPriceButton, style: TextStyle(fontSize: 12.r)),
+              ),
+            )
+          : null,
+    ));
+  }
+
+  // 4. The outcome, last: the decision while it waits, or what became of the offer.
+  final ({String title, String sub, IconData icon, Color colour, bool now}) o =
+      offerOutcomeStep(q, viewerIsCustomer: viewerIsCustomer);
+  path.add(OfferPathItem(
+    kind: OfferPathKind.outcome,
+    title: o.title,
+    sub: o.sub,
+    icon: o.icon,
+    colour: o.colour,
+    now: o.now,
+    child: viewerIsCustomer
+        ? null
+        : q.isApproved
+            ? outcome
+            : q.isPending
+                ? newPrice
+                : null,
+  ));
+  return path;
+}
+
+/// The visit's step: with its card where the caller has one (today's rule: a step only where its card is drawn), and, without
+/// one, the line of a visit a closing ended. An expired proposal says so and offers another.
+OfferPathItem? _visitItem(
+  ServiceApplication q, {
+  required bool viewerIsCustomer,
+  required DateTime now,
+  required String myPhone,
+  required Widget? card,
+  required bool projectClosed,
+}) {
+  // The visit's day on Riyadh's clock, as its card says it: an instant between 21:00 and midnight UTC is the next day there.
+  final DateTime? instant = q.visitDateTime;
+  final DateTime? at = instant == null ? null : riyadhClock(instant);
+  final bool mine = q.visitIsMine(myPhone);
+  final String other = viewerIsCustomer ? 'المقاول' : 'العميل';
+  final bool proposed = q.visitStatus == SiteVisitStatus.proposed;
+  final bool expired = proposed && instant != null && !instant.isAfter(now);
+  // A closing (a refusal, a withdrawal, the project closed, a block) ends a booked visit and keeps its moment (5.3).
+  final bool ended = card == null &&
+      q.visitStatus == SiteVisitStatus.none &&
+      at != null &&
+      (!q.isPending || projectClosed);
+  if (ended) {
+    return OfferPathItem(
+      kind: OfferPathKind.visit,
+      title: kVisitEndedTitle,
+      sub: quoteDateWord(at),
+      icon: Icons.event_busy_outlined,
+      colour: Colors.grey.shade600,
+    );
+  }
+  if (card == null) return null;
+  if (expired && at != null) {
+    return OfferPathItem(
+      kind: OfferPathKind.visit,
+      title: kVisitExpiredTitle,
+      sub: '${quoteDateWord(at)} — $kVisitProposeAnother',
+      icon: Icons.event_busy_outlined,
+      colour: Colors.grey.shade600,
+      child: card,
+    );
+  }
+  return OfferPathItem(
+    kind: OfferPathKind.visit,
+    title: switch (q.visitStatus) {
+      SiteVisitStatus.confirmed => 'زيارة الموقع مؤكدة',
+      SiteVisitStatus.proposed => mine ? 'اقترحت زيارة الموقع' : '$other اقترح زيارة الموقع',
+      _ => 'زيارة الموقع',
+    },
+    sub: switch (q.visitStatus) {
+      SiteVisitStatus.proposed when at != null => '${quoteDateWord(at)} — ${mine ? 'بانتظار رد $other' : 'بانتظار تأكيدك'}',
+      SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
+      // The contractor's own path invites a visit; the customer's card says nothing more.
+      _ => viewerIsCustomer ? '' : 'اقترح موعدًا لترى الموقع قبل التنفيذ',
+    },
+    icon: Icons.event,
+    colour: _blue,
+    now: proposed && !mine,
+    child: card,
+  );
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Drawing
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// The path's steps as [PathStep]s, keyed as each page's tests have always found them: the card of an offer ([NegotiationThread],
+/// whichever side reads it) `talkMove<n>` (with `talkSentence<n>`, `talkTime<n>`, `talkNote<n>`), `offerPathVisit`,
+/// `offerPathPending` and `offerPathOutcome`; the contractor's own page ([QuoteJourney], [contractorPage]) `quoteStep<n>` and
+/// `quoteStepWaitsOnYou`, n being the step's place in [items].
+List<Widget> offerPathStepWidgets(List<OfferPathItem> items, {required bool contractorPage}) => <Widget>[
+      for (int i = 0; i < items.length; i++) _stepFor(items[i], i, last: i == items.length - 1, contractorPage: contractorPage),
+    ];
+
+Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contractorPage}) {
+  if (contractorPage) {
+    return PathStep(
+      key: ValueKey<String>('quoteStep$i'),
+      title: s.title,
+      sub: s.sub,
+      note: s.note,
+      icon: s.icon,
+      colour: s.colour,
+      now: s.now,
+      last: last,
+      tag: s.tag,
+      tagKey: const ValueKey<String>('quoteStepWaitsOnYou'),
+      child: s.child,
+    );
+  }
+  final bool talk = s.kind == OfferPathKind.sent || s.kind == OfferPathKind.round || s.kind == OfferPathKind.change;
+  return PathStep(
+    key: ValueKey<String>(switch (s.kind) {
+      OfferPathKind.visit => 'offerPathVisit',
+      OfferPathKind.pending => 'offerPathPending',
+      OfferPathKind.outcome => 'offerPathOutcome',
+      _ => 'talkMove$i',
+    }),
+    title: s.title,
+    titleKey: talk
+        ? ValueKey<String>('talkSentence$i')
+        : s.kind == OfferPathKind.outcome
+            ? const ValueKey<String>('offerPathOutcomeTitle')
+            : null,
+    sub: s.sub,
+    subKey: talk
+        ? ValueKey<String>('talkTime$i')
+        : s.kind == OfferPathKind.outcome
+            ? const ValueKey<String>('offerPathOutcomeSub')
+            : null,
+    note: s.note,
+    noteKey: s.note.isEmpty ? null : ValueKey<String>('talkNote$i'),
+    icon: s.icon,
+    colour: s.colour,
+    now: s.now,
+    last: last,
+    child: s.child,
+  );
+}

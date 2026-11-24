@@ -28,7 +28,8 @@ ServiceApplication _offer(String status,
         {String id = 'q', bool lostToHire = false, int hoursAgo = 5, num price = 40000, List<Map<String, dynamic>>? rounds}) =>
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': id, 'contractorPhone': '', 'contractorName': 'مقاول $id', 'status': status, 'price': price, 'durationDays': 0,
-      'message': 'عرض', 'date': _ago(Duration(hours: hoursAgo)), 'lostToHire': lostToHire,
+      // A period: an offer with none says «المدة بعد المعاينة» (offrw B2, CO5) and waits on «حدد السعر», which these tests are not about.
+      'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'message': 'عرض', 'date': _ago(Duration(hours: hoursAgo)), 'lostToHire': lostToHire,
       if (rounds != null) 'rounds': rounds,
     });
 
@@ -85,7 +86,7 @@ void main() {
           (WidgetTester tester) async {
         await _pump(tester, NegotiationThread(application: _offer(c.status, lostToHire: c.lost), viewerIsCustomer: true, now: _now));
         expect(_text('offerPathTitle'), 'مسار العرض');
-        expect(_steps(tester), <String>['أرسل المقاول عرضه بـ 40,000 ريال', c.title]);
+        expect(_steps(tester), <String>['أرسل المقاول عرضه بـ 40,000 ريال · من 1 ديسمبر إلى 31 ديسمبر', c.title]);
         expect(_text('offerPathOutcomeSub'), c.sub);
         expect(tester.widget<PathStep>(find.byKey(const ValueKey<String>('offerPathOutcome'))).now, c.now);
         expect(tester.widget<PathStep>(find.byKey(const ValueKey<String>('offerPathOutcome'))).last, isTrue);
@@ -109,7 +110,7 @@ void main() {
       ));
       // The price moved and the server did not say what it was sent at, so the first step names none (offeredTerms).
       expect(_steps(tester), <String>[
-        'أرسل المقاول عرضه',
+        'أرسل المقاول عرضه · من 1 ديسمبر إلى 31 ديسمبر',
         'اقترحتَ 36,000 ريال',
         'اقترح المقاول 38,000 ريال',
         'زيارة الموقع',
