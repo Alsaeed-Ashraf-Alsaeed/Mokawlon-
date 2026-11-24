@@ -66,8 +66,8 @@ function LoginInner() {
   return (
     <main>
       <AuthShell
-        title="تسجيل الدخول"
-        lede="أدخل رقم جوالك وسنرسل لك كود تحقق عبر واتساب."
+        title={stage === "phone" ? WELCOME_TITLE : SIGN_IN_TITLES.code}
+        lede={stage === "phone" ? SIGN_IN_TITLES.phone : undefined}
         points={[
           {
             t: "إعلاناتك في مكان واحد",
@@ -100,15 +100,6 @@ function LoginInner() {
           </div>
         ) : (
           <>
-            {/* The welcome screen's head, as the app draws it: «أهلاً بك», and under it «سجّل دخولك بالجوال للمتابعة». The code step is
-                titled «التحقق من الرقم» (otp_page.dart); the new number's wall carries its own «حساب جديد». */}
-            {stage === "phone" && (
-              <div className="mb-4">
-                <h2 className="text-2xl font-bold">{WELCOME_TITLE}</h2>
-                <p className="mt-1.5 text-sm text-ink-muted">{SIGN_IN_TITLES.phone}</p>
-              </div>
-            )}
-            {stage === "code" && <h2 className="mb-4 text-lg font-bold">{SIGN_IN_TITLES.code}</h2>}
             {/* The app's words on the three steps, the same the public funnel draws: «تسجيل الدخول» on the number step, «أدخل رمز
                 التحقق» over the code, «تأكيد» on its button (welcome_screen.dart, otp_page.dart). */}
             <PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} />

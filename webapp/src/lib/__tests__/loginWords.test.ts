@@ -66,16 +66,22 @@ describe("/login passes them to the flow, names its step, and keeps its other wo
     expect(login).toContain('const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");');
   });
 
-  it("the step's title is the app's over the form: the welcome head on the number step, «التحقق من الرقم» on the code step, and the new number's wall carries its own «حساب جديد»", () => {
-    expect(login).toContain('{stage === "code" && <h2 className="mb-4 text-lg font-bold">{SIGN_IN_TITLES.code}</h2>}');
-    expect(login).toContain('{stage === "phone" && (');
-    expect(login).toContain('<p className="mt-1.5 text-sm text-ink-muted">{SIGN_IN_TITLES.phone}</p>');
-    // No title on the wall: neither stage's.
-    expect(login).not.toContain('{stage !== "wall" &&');
+  it("the page draws the welcome screen's head: ONE title and its line, «أهلاً بك» over «سجّل دخولك بالجوال للمتابعة» on the number step, «التحقق من الرقم» alone on the code step (and the wall, which is still the number's step)", () => {
+    expect(login).toContain('title={stage === "phone" ? WELCOME_TITLE : SIGN_IN_TITLES.code}');
+    expect(login).toContain('lede={stage === "phone" ? SIGN_IN_TITLES.phone : undefined}');
+    // Not a second title in the card under the page's own (the review's R2-L1): the app has «أهلاً بك» and its line, nothing above them.
+    expect(login).not.toContain("<h2");
+    expect(login).not.toContain("أدخل رقم جوالك وسنرسل لك كود تحقق عبر واتساب.");
+    expect(login).not.toContain('title="تسجيل الدخول"');
+    // The app's hierarchy, read from its Dart: the title large and bold, its line smaller and grey, the code page's title in its app bar.
+    expect(WELCOME).toMatch(/'أهلاً بك',\n\s+textAlign: TextAlign\.right,\n\s+style: TextStyle\(\n\s+fontSize: 26\.r,\n\s+fontWeight: FontWeight\.bold,/);
+    expect(WELCOME).toMatch(/'سجّل دخولك بالجوال للمتابعة',\n\s+textAlign: TextAlign\.right,\n\s+style: TextStyle\(fontSize: 14\.r, color: Colors\.black54\),/);
+    expect(OTP).toMatch(/title: Text\(\n\s+'التحقق من الرقم',/);
+    // The browser tab keeps the page's name.
+    expect(web("app/login/layout.tsx")).toContain('title: "تسجيل الدخول",');
   });
 
-  it("the page's own name, its lede, and the sign-up line stay (the app's sign-up line is the same two phrases)", () => {
-    expect(login).toContain('title="تسجيل الدخول"');
+  it("the sign-up line stays: the welcome screen's two phrases", () => {
     expect(login).toMatch(/ليس لديك حساب؟\{" "\}\s+<Link href="\/join"[^>]*>\s*إنشاء حساب\s*<\/Link>/);
   });
 
@@ -86,7 +92,12 @@ describe("/login passes them to the flow, names its step, and keeps its other wo
     const { default: LoginPage } = await import("@/app/login/page");
     const html = renderToStaticMarkup(createElement(LoginPage));
     for (const word of ["سجّل دخولك بالجوال للمتابعة", "رقم الجوال", ">تسجيل الدخول<", "ليس لديك حساب؟", "إنشاء حساب"]) expect(html, word).toContain(word);
-    for (const old of ["إرسال الكود", "كود التحقق"]) expect(html, old).not.toContain(old);
+    for (const old of ["إرسال الكود", "كود التحقق", "أدخل رقم جوالك وسنرسل لك كود تحقق عبر واتساب"]) expect(html, old).not.toContain(old);
+    // One title and its line, as the welcome screen: a single h1, «أهلاً بك» once, and no h2 in the card.
+    expect(html.match(/<h1/g)).toHaveLength(1);
+    expect(html.match(/أهلاً بك/g)).toHaveLength(1);
+    expect(html).not.toContain("<h2");
+    expect(html).toMatch(/<h1[^>]*>أهلاً بك<\/h1><p[^>]*>سجّل دخولك بالجوال للمتابعة<\/p>/);
     vi.unstubAllEnvs();
     vi.unstubAllGlobals();
   });
@@ -114,7 +125,7 @@ describe("«أهلاً بك» over the number step, and «الدخول كزائ�
     const w = await import("@/components/auth/signInWords");
     expect([w.WELCOME_TITLE, w.GUEST_ENTRY]).toEqual(["أهلاً بك", "الدخول كزائر"]);
     const login = web("app/login/page.tsx");
-    expect(login).toContain("<h2 className=\"text-2xl font-bold\">{WELCOME_TITLE}</h2>");
+    expect(login).toContain("WELCOME_TITLE");
     expect(login).toMatch(/\{stage === "phone" && \(\s+<Link href="\/" spinner=\{false\} className="[^"]*">\s+\{GUEST_ENTRY\}\s+<\/Link>\s+\)\}/);
     // A plain link: no handler, no sign-in call, nothing sent.
     expect(login).not.toMatch(/<Link href="\/"[^>]*onClick/);

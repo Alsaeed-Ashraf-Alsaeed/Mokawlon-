@@ -35,7 +35,8 @@ export function AuthShell({
   points,
 }: {
   title: string;
-  lede: string;
+  /** The line under the title; none where the page has none (the app's code page has the title alone). */
+  lede?: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
   points: { t: string; d: string }[];
@@ -59,7 +60,7 @@ export function AuthShell({
 
         <div className="stagger-in w-full max-w-md">
           <h1 className="text-balance text-h1 font-extrabold">{title}</h1>
-          <p className="mt-4 text-lede leading-relaxed text-ink-muted">{lede}</p>
+          {lede && <p className="mt-4 text-lede leading-relaxed text-ink-muted">{lede}</p>}
 
           <div className="glass mt-9 rounded-[var(--radius-hero)] p-6 sm:p-8">{children}</div>
 
