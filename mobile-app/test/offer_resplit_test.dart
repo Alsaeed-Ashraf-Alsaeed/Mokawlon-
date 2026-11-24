@@ -240,6 +240,20 @@ void main() {
       expect(edits.resplits.single.lineAmounts, <num>[25000, 15000], reason: 'by place, amounts only');
     });
 
+    testWidgets('IN «سعر إجمالي» THE PARTS ARE AN EXPLANATION: they are neither drawn nor sent, though they differ from the price too',
+        (WidgetTester tester) async {
+      final OfferTestEdits edits = OfferTestEdits();
+      await pumpOfferPage(
+          tester, OfferTestQuotes()..mine = _agreed(stages: <num>[25000, 10000], lines: <num>[20000, 10000]), edits);
+      await _open(tester);
+      expect(keyed('priceSheetPart-1'), findsNothing);
+      expect(keyed('priceSheetPartsSum'), findsNothing);
+      await typeIn(tester, keyed('priceSheetStage-k2'), '15000');
+      await _send(tester);
+      expect(edits.resplits.single.stageAmounts, isNotNull);
+      expect(edits.resplits.single.lineAmounts, isNull);
+    });
+
     testWidgets('BOTH LISTS when both are off: both are drawn, both must add up, both are sent', (WidgetTester tester) async {
       final OfferTestEdits edits = OfferTestEdits();
       await pumpOfferPage(

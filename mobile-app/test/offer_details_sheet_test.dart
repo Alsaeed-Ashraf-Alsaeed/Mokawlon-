@@ -607,6 +607,25 @@ void main() {
       expect(find.text(kSentLine), findsNothing);
     });
 
+    testWidgets('NO ANSWER and nothing written, over an offer that ALREADY has a details step: the old step is not evidence of this save',
+        (WidgetTester tester) async {
+      final OfferTestEdits edits = OfferTestEdits()..failWith = const ApiException(0, 'network');
+      final OfferTestQuotes quotes = OfferTestQuotes()
+        ..mine = offerTestOffer(
+          warranty: 'سنة على التنفيذ',
+          changes: <Map<String, dynamic>>[
+            <String, dynamic>{'ordinal': 1, 'kind': 'details', 'changed': <String>['message'], 'at': '2026-11-23T10:00:00.000Z'},
+          ],
+        );
+      await pumpOfferPage(tester, quotes, edits);
+      await _open(tester);
+      await typeIn(tester, keyed('detailsSheetWarranty'), 'سنتان');
+      await _send(tester);
+      expect(find.text(kSentLine), findsNothing, reason: 'the step that was there before the sheet opened proves nothing');
+      expect(_error(tester), QuoteFailure.of(const ApiException(0, 'network')).sentence);
+      expect(keyed('detailsSheetSend'), findsOneWidget);
+    });
+
     testWidgets('THE VERY SAME SAVE, refused, is not offered again over an offer that did not change (APP-RE-STUCK); a different one is',
         (WidgetTester tester) async {
       final OfferTestEdits edits = OfferTestEdits()..failWith = conflict('details_full');
