@@ -141,10 +141,51 @@ describe.each(QUEUES)("the $kind queue's history, drawn", ({ kind, page, rows })
     }
   });
 
+  it("the person line draws the account's picture where it has one, the person mark where it has none, 24 wide as the app's 12-radius avatar", () => {
+    const footer = (r: HistoryRow) => drawn[r.id].slice(drawn[r.id].indexOf("data-queue-footer"));
+    const live = (id: string) => rows.find((r) => r.id === id)!;
+    const withPicture = { property: ["p-live", "owner.webp"], ad: ["a-live", "pub.webp"] } as Record<string, [string, string]>;
+    if (withPicture[kind]) {
+      const [id, file] = withPicture[kind];
+      expect(footer(live(id))).toContain(`<img src="https://files.mokawlon.com/public/${file}" alt=""/>`);
+      expect(footer(live(id))).not.toContain("data-publisher-mark");
+    } else {
+      const id = kind === "listing" ? "l-live" : "r-live";
+      expect(footer(live(id))).toContain('data-publisher-mark="person"');
+      expect(footer(live(id))).toContain('style="width:24px;height:24px"');
+      expect(footer(live(id))).not.toContain("<img");
+    }
+  });
+
   it("an empty tab says so, and nothing else", () => {
     const empty = draw(kind, []);
     expect(empty).toContain(HISTORY_COPY.empty);
     expect(empty).not.toContain("data-queue-footer");
+  });
+});
+
+describe("a row the queue named nobody on draws its name line alone", () => {
+  it.each([
+    ["property", historyRow("property", queuedProperty({ id: "p1", ownerId: "" }), NAMES)],
+    ["listing", historyRow("listing", queuedListing({ id: "l1", sellerId: "" }), NAMES)],
+    ["ad", historyRow("ad", queuedAd({ id: "a1", publisherId: "" }), NAMES)],
+    ["request", historyRow("request", queuedRequest({ id: "r1", customerId: "" }), NAMES)],
+  ] as const)("%s: the words, no picture and no tap", (kind, row) => {
+    const html = draw(kind, [row]);
+    const footer = html.slice(html.indexOf("data-queue-footer"));
+    expect(footer).toContain(`<p data-queue-person="" class="text-[13px] leading-relaxed text-ink-muted">${row.person.line}</p>`);
+    expect(footer).not.toContain("/people/");
+    expect(footer).not.toContain("data-publisher-mark");
+    expect(footer).not.toContain("<img");
+  });
+});
+
+describe("the footer's frame", () => {
+  it("is the bordered card under the tile, and the person line is drawn at the app's size", () => {
+    expect(SITE("components/admin/QueueHistory.tsx")).toContain('data-queue-footer="" className="flex flex-col gap-2 rounded-2xl border border-line bg-card px-4 py-3"');
+    expect(SITE("components/admin/QueuePersonLine.tsx")).toContain('size={24} mark="person" stars={null}');
+    // 12.r radius at the 400-wide design is a 24-wide picture.
+    expect(APP("ui/widgets/moderation/queue_person_line.dart")).toContain("RemoteAvatar(url: who.imageUrl, radius: 12.r,");
   });
 });
 
