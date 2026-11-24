@@ -290,3 +290,37 @@ describe("the saved location's picture is asked for at its box's own proportions
     }
   });
 });
+
+describe("the saved picture's frame has the app's corner, 12 px, so its rounded edge does not cut Mapbox's wordmark or attribution out of the image's corners", () => {
+  // Mapbox draws its wordmark at the picture's bottom-left and its attribution at the bottom-right, inside the image, a few pixels from
+  // the edges. The frame clips the picture to its own rounded corner (`overflow-hidden`): at 24 px (`rounded-panel`) that edge cuts a
+  // band of about 11 px at 3 px above the foot, at 12 px (the app's `12.r`) about 4 px (the Opus review of batch MP, L5, by geometry).
+  const DART_RADIUS = /child: ClipRRect\(\n\s+borderRadius: BorderRadius\.circular\((\d+)\.r\),/;
+
+  it("the app clips the picture to 12.r", () => {
+    const d = dart("ui/widgets/properties/saved_location_map.dart");
+    expect(d).toContain("      child: ClipRRect(\n        borderRadius: BorderRadius.circular(12.r),\n        child: Stack(children: <Widget>[");
+    expect(DART_RADIUS.exec(d)?.[1]).toBe("12");
+  });
+
+  for (const [what, mapsUrl] of [["link", "https://maps.example/x"], ["button", ""]] as const) {
+    it(`the frame (${what}) has one rounded class, \`rounded-xl\`, and the site's stylesheet makes it the app's 12 px`, async () => {
+      const out = renderToStaticMarkup(createElement(SavedLocationMap, { lat: 24.8075, lng: 46.6355, mapsUrl }));
+      const frame = (/data-saved-location="true"[^>]*? class="([^"]*)"/.exec(out)?.[1] ?? "").split(/\s+/);
+      expect(frame.filter((c) => /(^|:)rounded/.test(c))).toEqual(["rounded-xl"]);
+      // The value is the site's own: its globals.css compiled with Tailwind (no network; the theme's rem is 16 px, the root has no font-size).
+      const globals = read(join(SRC, "app/globals.css"));
+      expect(globals).not.toMatch(/\bhtml\s*\{[^}]*font-size/);
+      const { compile } = await import("tailwindcss");
+      const load = async (id: string, base: string) => {
+        const path = id === "tailwindcss" ? join(WEB, "node_modules/tailwindcss/index.css") : join(base, id);
+        return { path, base: join(path, ".."), content: read(path) };
+      };
+      const css = (await compile(globals, { base: join(SRC, "app"), loadStylesheet: load, loadModule: async () => { throw new Error("no plugin"); } })).build(["rounded-xl"]);
+      expect(css).toMatch(/\.rounded-xl \{\s*border-radius: var\(--radius-xl\);\s*\}/);
+      const rem = /--radius-xl:\s*([\d.]+)rem;/.exec(css)?.[1];
+      expect(rem, "the theme's xl radius, in rem").toBeDefined();
+      expect(Math.round(Number(rem) * 16)).toBe(Number(DART_RADIUS.exec(dart("ui/widgets/properties/saved_location_map.dart"))?.[1]));
+    });
+  }
+});

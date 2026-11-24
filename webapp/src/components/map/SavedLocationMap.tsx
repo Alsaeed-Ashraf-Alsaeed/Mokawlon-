@@ -130,7 +130,9 @@ export function SavedLocationMap({
       )}
     </>
   );
-  const frame = `lift relative block overflow-hidden rounded-panel border border-card-edge shadow-soft ${className}`;
+  // 12px, the app's `ClipRRect(borderRadius: BorderRadius.circular(12.r))`, and not the panel's 24: Mapbox's wordmark (bottom-left) and
+  // attribution (bottom-right) are drawn INSIDE the picture, a few pixels from its corners, and a larger rounded edge clips them.
+  const frame = `lift relative block overflow-hidden rounded-xl border border-card-edge shadow-soft ${className}`;
 
   return (
     <>
