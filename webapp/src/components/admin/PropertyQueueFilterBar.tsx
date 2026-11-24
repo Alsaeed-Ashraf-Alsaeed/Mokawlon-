@@ -88,7 +88,8 @@ export function PropertyQueueFilterBar({
         </AnimatePresence>
       </form>
 
-      <div className="flex flex-wrap items-center gap-2">
+      {/* `relative`: on a phone the sort menu is placed against this row (see SortMenu), so it can never leave it. */}
+      <div data-queue-actions="" className="relative flex flex-wrap items-center gap-2">
         <button
           type="button"
           data-queue-filters=""
@@ -138,6 +139,15 @@ export function PropertyQueueFilterBar({
 /**
  * «ترتيب: الأقدم أولاً» and the nine orders (the app's `PopupMenuButton`): the one in force marked, a pick asks at once,
  * Escape or a press outside closes it and asks nothing. The button says the order's name, as the app's does.
+ *
+ * WHERE THE MENU SITS (round 16 Q's review, LATER 8): the menu is 18rem wide, and the button it opens from starts well in from the
+ * row's start edge (after «تصفية»), so a menu hung from the button's own start edge reached about 40 px past the other edge of a
+ * 375 px screen. Below `sm` the menu is therefore placed against the ROW (`data-queue-actions`, which is `relative`): its start
+ * edge is the row's start edge, and its width is `min(18rem, 100%)` of the row, so it is never wider than the row nor outside
+ * it, on any phone, in either direction (logical `start-0`, no left or right). Its top is left `auto`, which is the place it
+ * would have had in the button's own flow: directly under the button, whichever line of the row the button is on. From `sm` the
+ * row has the room (a row of 600 px or more holds the button's start offset and the menu, 18rem = 288 px, with 300 to spare), so the
+ * menu hangs from the button itself (`sm:relative` on the wrapper) at `sm:w-72`.
  */
 function SortMenu({ sort, onSort }: { sort: PropertyQueueSort; onSort: (sort: PropertyQueueSort) => void }) {
   const [open, setOpen] = useState(false);
@@ -159,7 +169,7 @@ function SortMenu({ sort, onSort }: { sort: PropertyQueueSort; onSort: (sort: Pr
     };
   }, [open]);
   return (
-    <div ref={box} className="relative min-w-0">
+    <div ref={box} className="min-w-0 sm:relative">
       <button
         type="button"
         data-queue-sort=""
@@ -177,7 +187,7 @@ function SortMenu({ sort, onSort }: { sort: PropertyQueueSort; onSort: (sort: Pr
           <motion.div
             role="menu"
             aria-label={COPY.sort}
-            className="absolute start-0 top-[calc(100%+0.4rem)] z-30 w-[min(18rem,calc(100vw-2.5rem))] origin-top-right rounded-2xl border border-white/60 bg-surface/95 p-1.5 shadow-[var(--shadow-float)] backdrop-blur-md"
+            className="absolute start-0 z-30 mt-[0.4rem] w-[min(18rem,100%)] sm:w-72 origin-top-right rounded-2xl border border-white/60 bg-surface/95 p-1.5 shadow-[var(--shadow-float)] backdrop-blur-md"
             initial={reduced ? { opacity: 0 } : { opacity: 0, y: -8, scale: 0.95 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduced ? { opacity: 0 } : { opacity: 0, y: -6, scale: 0.97 }}
