@@ -172,12 +172,39 @@ void main() {
       expect(<bool>[m.isStuck('counter', 'api:q1', body: 'a', state: 's'), m.isStuck('counter', 'api:q1', body: 'b', state: 's')], <bool>[false, true]);
     });
 
-    test('an offer\'s state is its life, price, rounds, steps and visit: a round or a price moves it, a re-read of the same does not', () {
+    test('an offer\'s state is its life, price, rounds, steps and visit: each moves it alone, and a re-read of the same does not', () {
       final String base = offerStateFingerprint(_offer());
-      expect(offerStateFingerprint(_offer()), base);
-      expect(offerStateFingerprint(_offer(price: 41000)), isNot(base));
-      expect(offerStateFingerprint(_offer(status: 'withdrawn')), isNot(base));
+      expect(offerStateFingerprint(_offer()), base, reason: 'a read that changed nothing');
+      expect(offerStateFingerprint(_offer(price: 41000)), isNot(base), reason: 'the price');
+      expect(offerStateFingerprint(_offer(status: 'withdrawn')), isNot(base), reason: 'its life');
       expect(offerStateFingerprint(_offer(rounds: <Map<String, dynamic>>[_round('customer', 'counter', price: 36000)])), isNot(base));
+      // The rounds alone: the same life, price and negotiation, one round more.
+      final String one = offerStateFingerprint(_offer(rounds: <Map<String, dynamic>>[_round('customer', 'counter', price: 36000)]));
+      final String two = offerStateFingerprint(_offer(rounds: <Map<String, dynamic>>[
+        _round('customer', 'counter', price: 36000),
+        _round('contractor', 'counter', price: 38000),
+      ]));
+      expect(two, isNot(one), reason: 'a round that landed under the page moves the state');
+      // The steps alone: the same offer with a details step.
+      ServiceApplication withSteps(List<int> ordinals) => ServiceApplication.fromJson(<String, dynamic>{
+            'apiId': 'q1', 'contractorPhone': '', 'status': 'pending', 'message': 'عرض', 'price': 40000,
+            'date': DateTime(2026, 8, 20).toIso8601String(), 'negotiation': 'none', 'rounds': <Map<String, dynamic>>[],
+            'changes': <Map<String, dynamic>>[
+              for (final int o in ordinals)
+                <String, dynamic>{'ordinal': o, 'kind': 'details', 'changed': <String>['message'], 'message': 'رسالة', 'at': DateTime(2026, 8, 21).toIso8601String()},
+            ],
+          });
+      expect(offerStateFingerprint(withSteps(<int>[1])), isNot(offerStateFingerprint(withSteps(<int>[]))), reason: 'a step is a move');
+      expect(offerStateFingerprint(withSteps(<int>[1, 3])), isNot(offerStateFingerprint(withSteps(<int>[1, 2]))), reason: 'ordinals skip: they are the key');
+      // The visit alone.
+      ServiceApplication withVisit(String status, String at) => ServiceApplication.fromJson(<String, dynamic>{
+            'apiId': 'q1', 'contractorPhone': '', 'status': 'pending', 'message': 'عرض', 'price': 40000,
+            'date': DateTime(2026, 8, 20).toIso8601String(), 'negotiation': 'none', 'rounds': <Map<String, dynamic>>[],
+            'visitStatus': status, 'visitAt': at, 'visitProposedByMe': false,
+          });
+      final String proposed = offerStateFingerprint(withVisit('proposed', '2026-12-01T10:00:00.000Z'));
+      expect(offerStateFingerprint(withVisit('confirmed', '2026-12-01T10:00:00.000Z')), isNot(proposed), reason: 'the visit\'s status');
+      expect(offerStateFingerprint(withVisit('proposed', '2026-12-02T10:00:00.000Z')), isNot(proposed), reason: 'the visit\'s moment');
     });
   });
 
