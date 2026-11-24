@@ -208,11 +208,12 @@ describe("the hero's film is shorter on a phone (worker V12, 19 Nov 2026)", () =
     const settled = /@keyframes pf-settle\{[\s\S]*?to\s*\{[^}]*scale\(([\d.]+)\)/.exec(phone)?.[1];
     const drifting = /@keyframes pf-drift\{\s*from\{[^}]*scale\(([\d.]+)\)/.exec(phone)?.[1];
     expect([rest, settled, drifting]).toEqual([".5", ".5", ".5"]);
-    // The caption rides the top edge on a phone and the bottom row from sm; the card keeps the bottom row.
+    // The caption rides the top edge on a phone and the bottom row from sm; the card keeps the bottom row: at the RIGHT (`start`) on a phone, its width capped
+    // clear of Mapbox's wordmark and «i» at the top left (round 18, F3: mapOrnaments.test.ts measures it), and at the left (`end`) from sm.
     const caption = classes(html, /<p class="(absolute [^"]*bg-black\/45[^"]*)"/);
     expect(caption).toEqual(expect.arrayContaining(["top-3", "start-3", "sm:top-auto", "sm:bottom-6", "sm:start-6"]));
     expect(caption.filter((c) => /^bottom-/.test(c))).toEqual([]);
-    expect(classes(html, /<div class="(pf-card [^"]*)"/)).toEqual(expect.arrayContaining(["bottom-3", "end-3", "sm:bottom-6", "sm:end-6"]));
+    expect(classes(html, /<div class="(pf-card [^"]*)"/)).toEqual(expect.arrayContaining(["bottom-3", "start-3", "sm:bottom-6", "sm:start-auto", "sm:end-6"]));
     // And the film sits closer under the promises on a phone.
     expect(html).toContain('<div class="mx-auto mt-10 max-w-5xl sm:mt-14"><div class="film-tilt glass');
   });
