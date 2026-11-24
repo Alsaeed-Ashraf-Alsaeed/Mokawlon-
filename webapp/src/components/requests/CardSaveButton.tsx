@@ -42,18 +42,23 @@ export const savedProjects = (() => {
   let ids: Ids = null;
   let inflight: Promise<void> | null = null;
   let unwatch: (() => void) | null = null;
+  // Moves each time the copy is forgotten: an answer to a read begun before that is dropped, not drawn for the next page.
+  let epoch = 0;
   const listeners = new Set<() => void>();
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
+    const mine = epoch;
     // A guest who has just signed in: their saved projects join the account's first, once, so the one read holds them.
     inflight ??= handGuestSavedOnce()
       .catch(() => 0)
       .then(() => savedIds("request"))
       .then((r) => {
+        if (mine !== epoch) return;
         ids = r.ok ? new Set(r.data.ids) : null;
       })
       .catch(() => {})
       .finally(() => {
+        if (mine !== epoch) return;
         inflight = null;
         emit();
       });
@@ -70,6 +75,15 @@ export const savedProjects = (() => {
       if (ids === null) void load();
       return () => {
         listeners.delete(listener);
+        if (listeners.size > 0) return;
+        // The page's last bookmark is gone: the copy goes with it, as the contractors' does (`signedInContractors`). The next page, or the
+        // next account signed in on this browser, reads its own list once on mount and never filters by this one's (the round 17 review's
+        // B1: «الطلبات المحفوظة» dropped a project bookmarked elsewhere because it trusted a copy read on the board).
+        unwatch?.();
+        unwatch = null;
+        ids = null;
+        inflight = null;
+        epoch += 1;
       };
     },
     snapshot: (): Ids => ids,
@@ -85,6 +99,7 @@ export const savedProjects = (() => {
     reset() {
       ids = null;
       inflight = null;
+      epoch += 1;
       unwatch?.();
       unwatch = null;
     },
