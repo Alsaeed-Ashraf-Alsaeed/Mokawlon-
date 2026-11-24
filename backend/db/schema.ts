@@ -2256,6 +2256,28 @@ export interface SaveNotices {
   targetId: string;
 }
 
+export interface ScheduleRounds {
+  applicationId: string;
+  /**
+   * 0514: clock_timestamp() read AFTER the locks, so a move that waited behind a hire is written after what it waited for; the path sorts by (at, kind, ordinal).
+   */
+  at: Timestamp;
+  byRole: string;
+  endsOn: Timestamp | null;
+  kind: string;
+  note: Generated<string>;
+  ordinal: number;
+  shiftDays: number | null;
+  stageDates: Json | null;
+  startsOn: Timestamp | null;
+  wasEndsOn: Timestamp | null;
+  wasStartsOn: Timestamp | null;
+  /**
+   * 0514: txid_current() of the transaction that wrote the row, the TOP-LEVEL id (a row written inside a savepoint carries the subtransaction in xmin). The only reader is trg_proposed_stages_offer, which lets the customer's acceptance move the milestones' dates in that same transaction. Not published by any reader.
+   */
+  xact: Generated<Int8>;
+}
+
 export interface Sessions {
   accountId: string;
   appBuild: number | null;
@@ -2647,6 +2669,7 @@ export interface DB {
   savedProperties: SavedProperties;
   savedRequests: SavedRequests;
   saveNotices: SaveNotices;
+  scheduleRounds: ScheduleRounds;
   sessions: Sessions;
   signupTickets: SignupTickets;
   specFields: SpecFields;
