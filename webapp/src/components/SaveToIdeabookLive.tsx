@@ -99,10 +99,13 @@ export function SaveToIdeabookLive({ photo, say = sayAlert }: { photo: PhotoToSa
 
   if (!who) return null;
 
-  /** A refusal: the app's two sentences as its alert toast (nothing inline beside them), the site's own two inline. */
+  /** A refusal: the app's two sentences as its alert toast (nothing inline beside them: an earlier line of the site's own is cleared first, the
+   *  round 18 review's L2), the site's own two inline. */
   function refuse(why: Refusal) {
-    if (why === "book_full" || why === "shelf_full") say(APP_SAID[why]);
-    else setError(SITE_SAID[why]);
+    if (why === "book_full" || why === "shelf_full") {
+      setError(null);
+      say(APP_SAID[why]);
+    } else setError(SITE_SAID[why]);
   }
 
   async function toggleIn(book: ShelfBook) {

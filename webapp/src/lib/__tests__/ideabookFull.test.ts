@@ -252,6 +252,15 @@ describe("a new book on a full shelf: the app's sentence before anything is sent
     expect([s.said, s.inline()]).toEqual([[SHELF_FULL], []]);
   });
 
+  it("the sentence leaves no older inline line under it: a failed save's «تعذر حفظ الصورة» is gone once the shelf says it is full (the round 18 review's L2)", async () => {
+    server({ shelf: [{ id: BOOK, title: "المطبخ", photos: 10, holds: false }, ...shelf(19)], book: pics(10), put: { status: 500 } });
+    const s = await sheet();
+    await s.press("المطبخ");
+    expect([s.said, s.inline()], "the failed save").toEqual([[], ["تعذر حفظ الصورة"]]);
+    await s.create("الحادي والعشرون");
+    expect([s.said, s.inline()], "now the shelf is full: the sentence alone").toEqual([[SHELF_FULL], []]);
+  });
+
   it("any other refusal of a new book says the site's own line, inline, and not the sentence", async () => {
     server({ shelf: shelf(3), put: { status: 409, body: { error: { code: "conflict", reason: "unknown_subject" } } } });
     const s = await sheet();
