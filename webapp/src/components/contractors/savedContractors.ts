@@ -26,7 +26,7 @@
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import type { ApiResult } from "@/lib/api/client";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
-import { CONTRACTOR_MARKS_KEY, applyMarks, clearMark, keepMark, knownFirst, resendMarks, type Marks } from "@/lib/savedPending";
+import { CONTRACTOR_MARKS_KEY, applyMarks, clearMark, inOrder, keepMark, knownFirst, resendMarks, type Marks } from "@/lib/savedPending";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 
@@ -91,6 +91,10 @@ export function signedInContractors(deps: SignedInDeps = {
 }): IdsStore {
   let ids: Ids = null;
   let inflight: Promise<void> | null = null;
+  // What the visitor pressed while the read was out, laid over its answer as the unsent marks are: the answer may have been written before the
+  // press was sent (the line of sends, `inOrder`, sends the press after a resend still out), and a heart must not go back to what the list said
+  // at the moment (the app: `_edits` / `_editedAt`, «an unsave … made while the list was read, is not taken back in by the union»).
+  let pressed: Record<string, boolean> = {};
   let stop: (() => void) | null = null;
   // Moves each time the copy is forgotten: an answer to a read begun before that is dropped.
   let epoch = 0;
@@ -100,11 +104,12 @@ export function signedInContractors(deps: SignedInDeps = {
     const mine = epoch;
     // What the last visit pressed and the list did not take, sent again first (the app's «what is still to send goes first»), and laid
     // over the answer.
+    if (!inflight) pressed = {};
     inflight ??= (deps.resend ? deps.resend().catch((): Marks => ({})) : Promise.resolve({} as Marks))
       .then((marks) => deps.read().then((r) => ({ r, marks })))
       .then(({ r, marks }) => {
         if (mine !== epoch) return;
-        if (r.ok) ids = applyMarks(r.data.ids, marks);
+        if (r.ok) ids = applyMarks(r.data.ids, { ...marks, ...pressed });
         else if (r.status === 401) ids = null;
       })
       .catch(() => {})
@@ -128,11 +133,13 @@ export function signedInContractors(deps: SignedInDeps = {
         stop = null;
         ids = null;
         inflight = null;
+        pressed = {};
         epoch += 1;
       };
     },
     snapshot: () => ids,
     set(id, on) {
+      if (inflight) pressed[id] = on;
       const next = new Set(ids ?? []);
       if (on) next.add(id);
       else next.delete(id);
@@ -142,6 +149,7 @@ export function signedInContractors(deps: SignedInDeps = {
     reset() {
       ids = null;
       inflight = null;
+      pressed = {};
       epoch += 1;
       stop?.();
       stop = null;
@@ -252,13 +260,17 @@ export async function sendContractor(
   id: string, on: boolean, send: Senders = liveSenders,
   pending: { keep: typeof keepMark; clear: typeof clearMark } = { keep: keepMark, clear: clearMark },
 ): Promise<Sent> {
-  const out = await sendRaw(id, on, send);
-  // Under the account the PAGE already holds (`viewerAccount`, read once at mount), so a press that failed for want of a network, or on an
-  // ended session, is kept all the same: `GET /me` fails the same way, and asking it now would keep nothing (the review's S1).
-  const scoped = knownFirst(() => viewerAccount.snapshot());
-  if (out === "refused") await pending.keep(CONTRACTOR_MARKS_KEY, id, on, scoped);
-  else await pending.clear(CONTRACTOR_MARKS_KEY, id, scoped);
-  return out;
+  // In the one line of this list's sends, behind a resend of the same thing that is still out (`inOrder`, the app's `_enqueue`): the
+  // press, and what it keeps or clears, is done before the next send reads the marks.
+  return inOrder(CONTRACTOR_MARKS_KEY, async () => {
+    const out = await sendRaw(id, on, send);
+    // Under the account the PAGE already holds (`viewerAccount`, read once at mount), so a press that failed for want of a network, or on an
+    // ended session, is kept all the same: `GET /me` fails the same way, and asking it now would keep nothing (the review's S1).
+    const scoped = knownFirst(() => viewerAccount.snapshot());
+    if (out === "refused") await pending.keep(CONTRACTOR_MARKS_KEY, id, on, scoped);
+    else await pending.clear(CONTRACTOR_MARKS_KEY, id, scoped);
+    return out;
+  });
 }
 
 /**

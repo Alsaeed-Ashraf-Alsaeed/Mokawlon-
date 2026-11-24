@@ -165,11 +165,29 @@ export async function clearMark(listKey: string, id: string, deps: PendingDeps =
   }
 }
 
+/** One line of sends for each list: the end of the last one queued, which never rejects. */
+const lines = new Map<string, Promise<void>>();
+
+/**
+ * Runs `task` after every send queued before it for this list, and tells its answer: ONE LINE for the presses and the resends of a list, as
+ * the app's `_enqueue` is one line for both (`SavedIdStore`: «Sends [id]'s still-to-send change after every send queued before it»). Without
+ * it a resend of a save that is still out and the visitor's own unsave of the same thing reach the server in either order, and a PUT that
+ * lands after the DELETE saves the thing again, undoing the visitor's unsave (the round 17 review's L5). A task that fails does not stop the
+ * line; one that never answers holds the ones behind it, as a send that never answers does the app's.
+ */
+export function inOrder<T>(listKey: string, task: () => Promise<T>): Promise<T> {
+  const run = (lines.get(listKey) ?? Promise.resolve()).then(task);
+  lines.set(listKey, run.then(() => undefined, () => undefined));
+  return run;
+}
+
 /**
  * What is still to send, sent, one after another, in the order pressed (the app's `_enqueue`: a save and its undo at once could reach
- * the server in either order). `send` answers whether the list took it: `"taken"` (including a thing gone, which the app takes as
- * done) and `"self"` drop the mark, `"refused"` keeps it. The marks still held come back, to be laid over the list the server
- * answers. Nothing is asked when this browser holds none. Never throws.
+ * the server in either order), in the same line as the visitor's own presses (`inOrder`). What is sent is read when its turn comes (the
+ * app's `_send`: «what is sent is read when its turn comes, so a later edit is the one sent»): a press made meanwhile has changed the
+ * mark, or taken it away, and the mark that is there then is the one that counts. `send` answers whether the list took it: `"taken"`
+ * (including a thing gone, which the app takes as done) and `"self"` drop the mark, `"refused"` keeps it. The marks still held come back,
+ * to be laid over the list the server answers. Nothing is asked when this browser holds none. Never throws.
  */
 export async function resendMarks(
   listKey: string,
@@ -180,15 +198,21 @@ export async function resendMarks(
     if (!deps.store || !holdsMarks(deps.store, listKey)) return {};
     const account = await deps.account();
     if (!account) return {};
-    for (const [id, saving] of Object.entries(readMarks(deps.store, listKey, account))) {
-      if ((await send(id, saving)) === "refused") continue;
-      // Read again before dropping it: a press made while this one was out is a newer mark, and stays.
-      const now = { ...readMarks(deps.store, listKey, account) };
-      if (now[id] !== saving) continue;
-      delete now[id];
-      writeMarks(deps.store, listKey, account, now);
+    const store = deps.store;
+    for (const id of Object.keys(readMarks(store, listKey, account))) {
+      await inOrder(listKey, async () => {
+        // Read at its turn: a press taken since has cleared this mark, and one refused since has put its own value in its place.
+        const saving = readMarks(store, listKey, account)[id];
+        if (saving === undefined) return;
+        if ((await send(id, saving)) === "refused") return;
+        // Read again before dropping it: a press made while this one was out is a newer mark, and stays.
+        const now = { ...readMarks(store, listKey, account) };
+        if (now[id] !== saving) return;
+        delete now[id];
+        writeMarks(store, listKey, account, now);
+      });
     }
-    return readMarks(deps.store, listKey, account);
+    return readMarks(store, listKey, account);
   } catch {
     return {};
   }
