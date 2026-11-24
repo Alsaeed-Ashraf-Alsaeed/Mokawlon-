@@ -27,7 +27,7 @@ vi.mock("@/components/nav/AppLink", async () => {
 vi.mock("@/components/nav/ReadsAgainWhenShown", () => ({ ReadsAgainWhenShown: function Island() { return createElement("i", { "data-reads-again": "" }); } }));
 vi.mock("next/image", async () => {
   const react = await import("react");
-  return { default: ({ src, alt }: { src: string; alt: string }) => react.createElement("img", { src, alt }) };
+  return { default: ({ src, alt, priority }: { src: string; alt: string; priority?: boolean }) => react.createElement("img", { src, alt, "data-priority": priority ? "" : undefined }) };
 });
 vi.mock("@/components/ModeratorTakedown", async () => {
   const react = await import("react");
@@ -131,6 +131,25 @@ describe("THE VIEW, drawn", () => {
     expect(decode(html)).toContain(`<a href="/admin/listings?tab=published&cursor=C+1"`.replace("listings", "properties"));
     expect(html).toContain(`>${HISTORY_COPY.back}</a>`);
     expect(html.match(/data-reads-again/g)).toHaveLength(1);
+  });
+
+  it("the title is the view's heading, and the photographs are lazy but the first: that one is loaded at once and names the advert, the rest name nothing", () => {
+    const property = view("property", advertSheet("property", queuedProperty({ title: "فيلا العنوان" }), NAMES));
+    expect(property).toMatch(/<h2 data-advert-title="" class="[^"]*">فيلا العنوان<\/h2>/);
+    expect(property.match(/<img src="https:\/\/files\.mokawlon\.com\/public\/p\d\.webp"[^>]*>/g)).toEqual([
+      '<img src="https://files.mokawlon.com/public/p1.webp" alt="فيلا العنوان" data-priority=""/>',
+      '<img src="https://files.mokawlon.com/public/p2.webp" alt=""/>',
+    ]);
+    expect(view("listing", advertSheet("listing", queuedListing({ title: "عنوان العرض" }), NAMES))).toMatch(/<h2 data-advert-title="" class="[^"]*">عنوان العرض<\/h2>/);
+    expect(view("listing", advertSheet("listing", queuedListing({ title: "" }), NAMES))).toMatch(/<h2 data-advert-title="" class="[^"]*">بدون عنوان<\/h2>/);
+    expect(view("ad", advertSheet("ad", queuedAd({ title: "عنوان الإعلان" }), NAMES))).toMatch(/<h2 data-advert-title="" class="[^"]*">عنوان الإعلان<\/h2>/);
+    expect(view("request", advertSheet("request", queuedRequest(), NAMES))).toContain("data-advert-title");
+  });
+
+  it("«فال» is drawn beside the advertiser only where the server's mark says it is current; never a number of it as a badge's words", () => {
+    const fal = (falVerified: boolean) => view("property", advertSheet("property", queuedProperty({ checks: { adLicenceChecked: true, falVerified, nafathVerified: true, falHidden: false } }), NAMES));
+    expect(fal(true)).toContain("/official/fal.png");
+    expect(fal(false)).not.toContain("/official/fal.png");
   });
 
   it("a property whose licence lapsed says so, and carries no verified mark; one with no photographs, no pin and no description draws none of them", () => {
