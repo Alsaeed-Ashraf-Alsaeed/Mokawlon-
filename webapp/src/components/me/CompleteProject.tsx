@@ -61,7 +61,9 @@ import { LazyBoxBoundary } from "@/components/LazyBoxBoundary";
 
 /** The review's box, the chat's own: fetched the first time it opens, never on the page's first paint. If its code cannot be fetched,
  *  `next/dynamic` (React.lazy) rethrows while the page renders; the card's LazyBoxBoundary catches it, so the page stays: the box
- *  closes and the card says the box's own failure sentence (`RATE_SEND_FAILED`). Not a retry: a failed chunk is never fetched again. */
+ *  closes and, for a press on «قيّم المقاول», the card says the box's own failure sentence (`RATE_SEND_FAILED`); a box the card
+ *  opened by itself closes without a word, as the app's does when what it needs cannot be had. Not a retry: a failed chunk is never
+ *  fetched again. */
 const RateBox = dynamic<RateBoxProps>(() => import("@/components/chat/RateInChat").then((m) => m.RateBox), { ssr: false });
 
 /** What the server read of the hire for the card (the new backend's alone). */
@@ -213,6 +215,13 @@ export function ReviewDoorView({ door, act, review, name, projectId, projectTitl
   // The box's code is fetched once it is first opened, and kept so it can close with its own exit.
   const [wanted, setWanted] = useState(false);
   if (door.open && !wanted) setWanted(true);
+  // Whether «قيّم المقاول» has been pressed. The box opens by itself only at the card's first draw (the step that finished the project
+  // asks for it), before any press, so while this is false an open box is the one that opened by itself. The app opens its composer
+  // by itself too (`_openReviewComposer` after `_finishAlone` and `_acceptCloseFromCard`), and when what it needs cannot be had it
+  // offers nothing, says nothing, and logs the failure (`_askReviewStanding`: «the review store could not be asked», `debugPrint`).
+  // So a box nobody pressed that cannot load closes without a word (the boundary has told the console), and the failure sentence is
+  // for a press: the visitor asked, and is told.
+  const pressed = useRef(false);
   const account = review?.account ?? null;
   return (
     <>
@@ -223,7 +232,10 @@ export function ReviewDoorView({ door, act, review, name, projectId, projectTitl
             state={door.sending ? "busy" : "idle"}
             doneLabel=""
             variant="outline"
-            onClick={() => act("open")}
+            onClick={() => {
+              pressed.current = true;
+              act("open");
+            }}
             className="min-h-11 w-full justify-center rounded-2xl px-5 text-sm font-bold sm:w-auto sm:min-w-44"
           >
             <RateIcon />
@@ -236,7 +248,7 @@ export function ReviewDoorView({ door, act, review, name, projectId, projectTitl
           open={door.open}
           onFailed={() => {
             act("close");
-            toast(RATE_SEND_FAILED, { tone: "error", duration: SAID_MS });
+            if (pressed.current) toast(RATE_SEND_FAILED, { tone: "error", duration: SAID_MS });
           }}
         >
           <RateBox

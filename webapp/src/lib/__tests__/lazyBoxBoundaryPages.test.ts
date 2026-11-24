@@ -8,6 +8,8 @@
 // the module the box lives in throws when it is imported): the page does not throw, so the route's error screen (`error.tsx`) is never
 // reached; the box closes, which also ends the button's spinner; and the app's sentence is said once per press, because React keeps the
 // lazy's rejection and the bundler never fetches the chunk again (nothing here retries it).
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { Component, act, createElement, useState, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
@@ -133,13 +135,48 @@ describe("the hired card's review door", () => {
     expect(said.toasts).toEqual([[RATE_SEND_FAILED, { tone: "error", duration: 4000 }]]);
   });
 
-  it("the box that opens by itself the moment the project is finished (the store asks for the rating at once) fails the same way, at first paint", async () => {
+  // P-L3 (the Opus review of batch P, round 2). The box that opens by itself the moment the project is finished is not a press: the
+  // visitor asked for nothing, and «تعذر إضافة التقييم» would say a rating failed that nobody was adding. The app, when what its
+  // composer needs cannot be had, offers nothing, says nothing and logs (`_askReviewStanding`), so the site's box closes without a
+  // word, the boundary has told the console, and the button stays for a press, which says the sentence.
+  it("the box that opens by itself the moment the project is finished fails at first paint WITHOUT a word: the page stays, the door closes, the console is told", async () => {
     expect(openAtFirst.open).toBe(true);
     await render(createElement(Harness, { first: openAtFirst }));
     expect(routeErrors).toBe(0);
     expect(html(container)).toContain("<p>the project page</p>");
+    expect(button("data-hire-step")).toBeDefined();
     expect(elements(container).find((e) => "data-open" in e.attrs)?.attrs["data-open"]).toBe("false");
-    expect(said.toasts.map(([text]) => text)).toEqual([RATE_SEND_FAILED]);
+    expect(said.toasts, "nothing was pressed: nothing is said").toEqual([]);
+    const told = (console.error as unknown as { mock: { calls: unknown[][] } }).mock.calls.filter((c) => c[0] === "lazy box failed");
+    expect(told, "the trace the app keeps with debugPrint").toHaveLength(1);
+  });
+
+  it("after the box that opened by itself failed, a PRESS says the sentence, once, and the door closes again", async () => {
+    await render(createElement(Harness, { first: openAtFirst }));
+    expect(said.toasts).toEqual([]);
+    await tap(button("data-hire-step")!);
+    expect(said.toasts).toEqual([[RATE_SEND_FAILED, { tone: "error", duration: 4000 }]]);
+    expect(elements(container).find((e) => "data-open" in e.attrs)?.attrs["data-open"]).toBe("false");
+    expect(routeErrors).toBe(0);
+  });
+
+  it("the press that failed is the press's: a second press says it again, and only presses say it", async () => {
+    await render(createElement(Harness, { first: openAtFirst }));
+    await tap(button("data-hire-step")!);
+    await tap(button("data-hire-step")!);
+    expect(said.toasts.map(([text]) => text)).toEqual([RATE_SEND_FAILED, RATE_SEND_FAILED]);
+  });
+
+  it("the app: its box opened by itself offers nothing, says nothing and logs when it cannot be had; a press does not (applications_section.dart)", () => {
+    const app = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/applications_section.dart"), "utf8");
+    // The whole catch: it logs, it offers nothing, and it ends there (no snackbar between its last line and the closing brace).
+    expect(app).toContain(
+      "    } catch (e) {\n      debugPrint('applications_section: the review store could not be asked: $e');\n      standing = ReviewStanding.none;\n    }\n" +
+        "    if (!mounted) return;\n    setState(() => _review = standing);",
+    );
+    expect(app).toContain("    if (me == null || !_mayReview(approved) || !mounted) return;\n");
+    expect(app).toContain("    if (_canReview(approved)) await _askReviewStanding(approved);\n    await _openReviewComposer(approved);");
+    expect(app).toContain("onPressed: () => _openReviewComposer(approved),");
   });
 
   it("pressed again it says it again", async () => {
