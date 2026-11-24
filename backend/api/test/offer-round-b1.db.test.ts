@@ -290,8 +290,13 @@ describe('D15 — the closed-state codes, by the quote\'s status, to its contrac
 });
 
 describe('the locks of a round and of a first send, both orders (0512, H1, H-5)', () => {
-  /** How many backends are queued on a lock right now (pg_locks, not granted): this suite runs one file at a time on its own database. */
-  const queued = async (): Promise<number> => Number((await owner!.query('SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted')).rows[0].n);
+  /** How many backends are queued on a lock right now in THIS database. pg_locks is cluster-wide (a probe waiting in a second database of
+   *  the same container counted, and the review's run failed a test that passes alone, LOW-5), and its `database` column is NULL for the
+   *  waiter on a transaction id (the second backend in a queue), so a filter on it would count the first waiter only: the backend's own
+   *  database is read from pg_stat_activity, which shows the owner every session's pid and database. */
+  const queued = async (): Promise<number> => Number((await owner!.query(
+    `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
+      WHERE NOT l.granted AND a.datname = current_database()`)).rows[0].n);
   const waitQueued = async (k: number): Promise<boolean> => { for (let i = 0; i < 300; i++) { if (await queued() >= k) return true; await sleep(50); } return false; };
   /** A third connection that holds the project's row, as another door in the middle of its work does. */
   async function holding(req: string): Promise<pg.Client> {

@@ -613,8 +613,12 @@ talk's; a parts price whose lines do not add up to the price the round sets is 4
 whole) is still taken and reduced to its amounts. A decline carries no number: its price, `durationDays` and lists are ignored, and
 no round writes days (`durationDays` is accepted and ignored). A counter is refused at the twentieth round (`rounds_full`): the
 twentieth is only an answer. The customer's counter and acceptance are 409 `contractor_away` while the contractor is suspended. A
-closed quote answers by its state: 409 `quote_refused`, `quote_withdrawn`, `not_picked` or `already_approved`. The first send's
-message is at most 500 code points (it was 1000), and the first send takes the project's row before it inserts (`quote_send_lock`),
+closed quote answers its CONTRACTOR by its state: 409 `quote_refused`, `quote_withdrawn`, `not_picked` or `already_approved` (those are
+the contractor's sentences: the customer is answered `not_pending` as before). A parts price's lines are held to the price a round sets
+only when the round sent `lineAmounts` (today's app sends none). The first send's
+message is at most 500 code points (it was 1000; **a window until the app counts code points too**: today's field counts graphemes, so a
+vowelled or emoji-rich message of 500 graphemes or fewer and more than 500 code points is a 400 `validation_failed`, and the app's
+counter moves to code points with the offer sheet), and the first send takes the project's row before it inserts (`quote_send_lock`),
 so two sends on one project queue instead of deadlocking. Every notification row carries `applicationId` (the offer a notice about an
 offer is about, else null).
 
