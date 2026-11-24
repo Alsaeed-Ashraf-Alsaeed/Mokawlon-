@@ -40,9 +40,14 @@
 --         accepted and stored the note on an acceptance).
 --      h. THE COMMENT CORRECTS 0510's: see (a).
 --      And, new from the reviews:
---      i. `rec_days` IS 0 ALWAYS (case 2.6): the door never writes a round's days and never moves the quote's `duration_days`, which the
---         period trigger (0501) owns once there are dates and a client's days never overrode. (A site build still sends durationDays; it
---         is accepted and ignored. An acceptance that carries days different from the counter it answers is still refused as before.)
+--      i. `rec_days` IS 0 ALWAYS (case 2.6): the door never writes a round's days and a client's days never move the quote's
+--         `duration_days`, which the period trigger (0501) owns once there are dates. (A site build still sends durationDays; it is
+--         accepted and ignored. An acceptance that carries days different from the counter it answers is still refused as before.)
+--         ONE EXCEPTION, the review's LOW-2: a counter LOADED from the old store may carry days (the door never writes them, so no
+--         counter filed since this migration does). Its acceptance, on an offer that has NO period (no start and no end date), sets the
+--         offer's `duration_days` to them, as 0489's acceptance did: nothing else owns the length of such an offer, the thread still
+--         shows «60 days» on the accepted counter, and the hire's agreed days follow the offer. With dates the period trigger owns the
+--         length and the accepted counter's days are not applied.
 --      j. p_seen_rounds (case 1.2): the number of rounds the caller's page had read. When given and not equal to the rounds read under
 --         the locks, `talk_moved`: nothing is written, nobody is told, and the page reads again. A build that sends none is not asked.
 --      k. contractor_away (Q14a, the owner: «you pick is good»): the CUSTOMER's counter and acceptance are refused `contractor_away`
@@ -77,11 +82,15 @@
 -- 5. quote_send_lock(request) — a LOCK-ONLY definer, the first-send door's first statement (H-5, live today). A first send is an INSERT: its
 --    BEFORE trigger (0444) reads the project FOR SHARE and its AFTER trigger (0324) UPDATEs it, so two first sends on one project, by two
 --    contractors or by one on two devices, each held FOR SHARE and waited on the other's UPDATE: 40P01, a 500. The fix takes the caller's own
---    account FOR SHARE (accounts first, 0444) and then the PROJECT FOR UPDATE before the INSERT, so every first send queues behind the project
---    row and the loser reads the winner's committed row. IT IS A DEFINER because the app role cannot take that lock itself: `requests_own` is a
+--    account FOR SHARE (accounts first, 0444) and then the PROJECT FOR NO KEY UPDATE before the INSERT, so every first send queues behind the
+--    project row and the loser reads the winner's committed row. (FOR NO KEY UPDATE, the review's LOW-4: it conflicts with the gate's FOR SHARE,
+--    the count trigger's UPDATE, another send's lock and the round door's and the hire's FOR UPDATE, which is every lock this ordering needs, and
+--    it does not hold up the foreign-key checks of saved_requests, conversations, request_invitations and request_photos, which FOR UPDATE does.) IT IS A DEFINER because the app role cannot take that lock itself: `requests_own` is a
 --    FOR ALL policy on the customer's own rows, so a contractor's SELECT … FOR UPDATE on someone else's project returns no row and locks nothing
---    (measured: SELECT sees the project, FOR UPDATE and FOR SHARE see none). It locks only a project that takes offers (open, not deleted, not the
---    caller's own), the very row the gate trigger locks FOR SHARE for a first send already. It writes nothing and answers nothing.
+--    (measured: SELECT sees the project, FOR UPDATE and FOR SHARE see none). It locks any project that is not deleted and not the caller's own,
+--    WHATEVER ITS STATUS (the review's LOW-4: a project its customer reopens between this statement and core's read would otherwise be sent
+--    on with no lock, the microsecond window back), the very row the gate trigger locks FOR SHARE for a first send already. It writes nothing
+--    and answers nothing.
 --
 -- NOTICES: a refused round tells nobody and writes nothing, as before; the person who acted, a deleted account and ETL mode are told
 -- nothing, as before. COST: the lists read proposed_stages and quote_price_lines by their keys (at most twelve and twenty rows) and only when
@@ -203,16 +212,17 @@ BEGIN
   -- ACCOUNTS FIRST (0444): the caller's own row FOR SHARE, which an edit, a suspension or a deletion of it holds FOR NO KEY UPDATE, so a
   -- send waits for one that is open and reads the account as it left it.
   PERFORM 1 FROM accounts WHERE id = me FOR SHARE;
-  -- THEN THE PROJECT FOR UPDATE: only a project that takes offers and is not the caller's own. A project that does not (closed, deleted,
-  -- unknown) has nothing to queue for: the send is refused by name after this, writing nothing.
+  -- THEN THE PROJECT FOR NO KEY UPDATE: any project that is not deleted and not the caller's own, whatever its status (a closed one the
+  -- customer reopens a moment later must already be held, and a send to it that is refused by name afterwards simply lets go with the
+  -- transaction). It conflicts with the gate's FOR SHARE, the count trigger's UPDATE, the round door's and the hire's FOR UPDATE, and itself.
   IF p_request IS NOT NULL THEN
     PERFORM 1 FROM requests
-     WHERE id = p_request AND status = 'open' AND deleted_at IS NULL AND customer_id <> me
-       FOR UPDATE;
+     WHERE id = p_request AND deleted_at IS NULL AND customer_id <> me
+       FOR NO KEY UPDATE;
   END IF;
 END $$;
 COMMENT ON FUNCTION quote_send_lock(uuid) IS
-  '0512 (H-5): the first send''s first statement: the caller''s account FOR SHARE, then the project FOR UPDATE (only one that takes offers and is not the caller''s own), so every send on a project queues behind its row instead of upgrading a FOR SHARE (the gate, 0444) against another''s UPDATE (the counter, 0324) in a deadlock. A definer because the app role''s SELECT … FOR UPDATE on another customer''s project locks nothing under requests_own. Writes nothing, answers nothing. Called by core''s fileQuote.';
+  '0512 (H-5): the first send''s first statement: the caller''s account FOR SHARE, then the project FOR NO KEY UPDATE (any project that is not deleted and not the caller''s own, whatever its status), so every send on a project queues behind its row instead of upgrading a FOR SHARE (the gate, 0444) against another''s UPDATE (the counter, 0324) in a deadlock. A definer because the app role''s SELECT … FOR UPDATE on another customer''s project locks nothing under requests_own. Writes nothing, answers nothing. Called by core''s fileQuote.';
 REVOKE ALL ON FUNCTION quote_send_lock(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION quote_send_lock(uuid) TO mokawlon_app;
 
@@ -433,12 +443,16 @@ BEGIN
   next_ := CASE p_kind WHEN 'counter' THEN 'countered'::negotiation_status
                        WHEN 'accepted' THEN 'agreed'::negotiation_status
                        ELSE 'declined'::negotiation_status END;
-  -- The quote's price moves with the contractor's counter and with any acceptance (a decline's rec_price is 0, and `duration_days` is
-  -- the period trigger's, never this door's).
+  -- The quote's price moves with the contractor's counter and with any acceptance (a decline's rec_price is 0). Its `duration_days` is the
+  -- period trigger's, never a client's: the one case this door writes it is an acceptance of a LOADED counter that carried days, on an
+  -- offer with no period (1i, the review's LOW-2); with dates the period trigger (which fires on this UPDATE) sets it from them.
   UPDATE applications
      SET negotiation = next_,
          price = CASE WHEN (p_kind = 'accepted' OR role_ = 'contractor') AND coalesce(rec_price, 0) > 0
-                      THEN rec_price ELSE price END
+                      THEN rec_price ELSE price END,
+         duration_days = CASE WHEN p_kind = 'accepted' AND coalesce(counter_days, 0) > 0
+                                   AND a.starts_on IS NULL AND a.ends_on IS NULL
+                              THEN counter_days ELSE duration_days END
    WHERE id = a.id;
 
   IF app_is_etl() THEN RETURN next_; END IF;
@@ -475,6 +489,7 @@ COMMENT ON FUNCTION application_round(uuid, round_kind, numeric, integer, text, 
   'price (stages_mismatch); every notice says the price and the message. 0512 (the owner, 23 Nov 2026): locks the project, then '
   'the quote, then writes the contractor''s new amounts by key (p_stage_amounts, p_line_amounts: stages_changed, lines_changed; a '
   'customer sending them is quote_is_yours); p_seen_rounds names the talk the page read (talk_moved); the customer''s counter and '
-  'acceptance wait while the contractor is suspended (contractor_away); the row''s days are 0 and its moment is read after the '
-  'locks; the notice carries the offer''s id. Correcting 0510''s comment on request_invite: the price talk did NOT take the project '
+  'acceptance wait while the contractor is suspended (contractor_away); the row''s days are 0 (an acceptance of a LOADED counter that '
+  'carried days sets an offer that has no period to them; with dates the period trigger owns the length) and its moment is read '
+  'after the locks; the notice carries the offer''s id. Correcting 0510''s comment on request_invite: the price talk did NOT take the project '
   'first while core called quote_stages_set before it; it does now.';

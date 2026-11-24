@@ -349,13 +349,33 @@ describe('0512 DAYS the door writes no days', () => {
       assert.equal(await days(t.q), was);
       assert.equal(Number((await db.query("SELECT duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted'", [t.q])).rows[0].duration_days), 0);
     }
-    // A legacy counter that carried days: an acceptance naming other days is still refused as before; naming its own, or none, passes.
-    const t = await talk(200000);
-    await inEtl("INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note) VALUES ($1, 1, $2, 'customer', 'counter', 180000, 60, 'من الأرشيف')", [t.q, t.customer]);
-    await inEtl("UPDATE applications SET negotiation = 'countered' WHERE id = $1", [t.q]);
-    assert.deepEqual(await refused(t.contractor, t.q, 'accepted', 0, '', { days: 61 }), named('22023', 'accept_carries_no_number'));
-    assert.equal(await round(t.contractor, t.q, 'accepted', 0, '', { days: 60 }), 'agreed');
-    assert.equal(await days(t.q), 0, 'the quote\'s days: the accepted legacy days were not written to it (the period trigger owns them)');
+    // A LOADED counter that carried days (the door never writes any, so only the loader's rows do), the review's LOW-2. An acceptance naming
+    // other days is still refused as before; naming its own, or none, passes. And the acceptance ADOPTS those days on an offer with NO
+    // period (nothing else owns its length, the thread still shows «60 days» on the accepted counter, and the hire's days follow the offer);
+    // on an offer WITH dates the period trigger owns the length and the counter's days are not applied.
+    const loaded = async (period) => {
+      const u = await talk(200000);
+      if (period) await inEtl('UPDATE applications SET starts_on = $2, ends_on = $3 WHERE id = $1', [u.q, '2027-03-01', '2027-03-31']);
+      await inEtl("INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note) VALUES ($1, 1, $2, 'customer', 'counter', 180000, 60, 'من الأرشيف')", [u.q, u.customer]);
+      await inEtl("UPDATE applications SET negotiation = 'countered' WHERE id = $1", [u.q]);
+      return u;
+    };
+    const noDates = await loaded(false);
+    assert.deepEqual(await refused(noDates.contractor, noDates.q, 'accepted', 0, '', { days: 61 }), named('22023', 'accept_carries_no_number'));
+    assert.equal(await days(noDates.q), 0, 'a refused acceptance moved the days');
+    assert.equal(await round(noDates.contractor, noDates.q, 'accepted', 0, '', { days: 60 }), 'agreed');
+    assert.equal(await days(noDates.q), 60, 'the accepted legacy counter\'s days were not adopted by an offer with no period');
+    assert.equal(Number((await db.query("SELECT duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted'", [noDates.q])).rows[0].duration_days), 0, 'the round itself still stores none');
+    const dated = await loaded(true);
+    assert.equal(await days(dated.q), 31, 'the fixture: the period trigger set the days from the dates');
+    assert.equal(await round(dated.contractor, dated.q, 'accepted'), 'agreed');
+    assert.equal(await days(dated.q), 31, 'the accepted counter\'s days overrode the period\'s own length');
+    // A counter filed through the door carries none, so an acceptance of it adopts none, with or without a period.
+    const fresh = await talk(200000);
+    await inEtl('UPDATE applications SET duration_days = 45 WHERE id = $1', [fresh.q]);
+    assert.equal(await round(fresh.customer, fresh.q, 'counter', 180000, 'ميزانيتي', { days: 90 }), 'countered');
+    assert.equal(await round(fresh.contractor, fresh.q, 'accepted'), 'agreed');
+    assert.equal(await days(fresh.q), 45);
   });
 });
 
@@ -375,6 +395,21 @@ describe('0512 STALE the talk the page read', () => {
     // An old build sends none: it is not asked.
     assert.equal(await round(t.contractor, t.q, 'counter', 170000, 'أقل ما عندي'), 'countered');
     assert.equal(await count(t.q), 3);
+  });
+
+  test('STALE (the review\'s LOW-1): a page that read 19 rounds of a talk that has 20 is told the talk moved, not that the rounds are full', async () => {
+    const t = await talk(200000);
+    for (let i = 0; i < 19; i++)
+      assert.equal(await round(i % 2 ? t.contractor : t.customer, t.q, 'counter', 150000 + 1000 * i, `جولة ${i + 1}`), 'countered', `round ${i + 1}`);
+    assert.equal(await round(t.contractor, t.q, 'accepted'), 'agreed', 'the twentieth round: the talk is full');
+    assert.equal(await count(t.q), 20);
+    const before_ = await told(t);
+    // The page still showed 19 rounds: it is stale, and the staleness is what it needs to hear (it will read again and find the talk over).
+    for (const [who, kind, price] of [[t.customer, 'counter', 140000], [t.contractor, 'counter', 141000], [t.customer, 'declined', 0]])
+      assert.deepEqual(await refused(who, t.q, kind, price, 'جولة', { seen: 19 }), MOVED, `${kind} on a page that read 19`);
+    // The control: the page that read all twenty is told the plain truth.
+    assert.deepEqual(await refused(t.customer, t.q, 'counter', 140000, 'جولة', { seen: 20 }), FULL);
+    assert.deepEqual(await told(t), before_);
   });
 });
 
@@ -400,6 +435,12 @@ describe('0512 SUSP the contractor is away', () => {
     assert.deepEqual(await refused(t.customer, t.q, 'counter', 170000, 'ميزانيتي'), AWAY);
     assert.deepEqual(await refused(t.customer, t.q, 'accepted'), AWAY);
     assert.equal(await count(t.q), 1);
+    assert.deepEqual(await told(t), before_);
+    // The refusal's ORDER (the review's LOW-1): the contractor's absence is asked before the talk's own rules, so a customer's counter at
+    // the price already on the table, and one with no message, are answered «away», not `same_price` or `round_needs_note`: the page that
+    // draws «غير متاح» for the offer must not be told something it cannot act on.
+    assert.deepEqual(await refused(t.customer, t.q, 'counter', 190000, 'نفس السعر'), AWAY, 'the price already on the table');
+    assert.deepEqual(await refused(t.customer, t.q, 'counter', 170000, ''), AWAY, 'no message');
     assert.deepEqual(await told(t), before_);
     // The refusal's order: a closed project is told first (the customer cannot be told «away» of a quote that no longer stands).
     // A decline is saying no: it passes, and tells the contractor.
@@ -716,6 +757,21 @@ describe('0512 TC one terms check', () => {
   });
 });
 
+describe('0512 TC-DATES-ONLY-LINES the schedule\'s accept is not refused for a sum its customer cannot mend', () => {
+  test('TC-DATES-ONLY (the review\'s LOW-1): lines_required and total_required are lines rules too: a parts price with no line, and lines that explain a total with no total, pass a dates-only check and are asked by the full one', async () => {
+    const check = (who, q, ...rest) => refusal(() => asApp(who, `SELECT quote_terms_check($1${rest.map((_, i) => `, $${i + 2}`).join('')})`, [q, ...rest]));
+    const t = await talk(200000);
+    await inEtl("UPDATE applications SET price_mode = 'parts' WHERE id = $1", [t.q]);
+    assert.deepEqual(await linesOf(t.q), [], 'the fixture: a parts price with no line');
+    assert.deepEqual(await check(t.contractor, t.q, false, false, false), named('23514', 'lines_required'), 'the control: the full check asks');
+    assert.equal(await check(t.contractor, t.q, false, false, true), null, 'a dates-only check asked for the lines');
+    const u = await talk(0);
+    await putLines(u.q, [{ label: 'مواد', amount: 400 }]);
+    assert.deepEqual(await check(u.contractor, u.q, false, false, false), named('23514', 'total_required'), 'the control: the full check asks');
+    assert.equal(await check(u.contractor, u.q, false, false, true), null, 'a dates-only check asked for the total');
+  });
+});
+
 describe('0512 SEND the first send\'s lock', () => {
   const waitBlocked = async (pid) => {
     for (let i = 0; i < 200; i++) {
@@ -787,7 +843,32 @@ describe('0512 SEND the first send\'s lock', () => {
     } finally { await holder.end().catch(() => {}); await closeAll(a); }
   });
 
-  test('SEND: it locks only a project that takes offers and is not the caller\'s own; it writes nothing, answers nothing; an unsigned caller is refused', async () => {
+  test('SEND: its lock conflicts with every lock a first send and the round door meet: the gate\'s FOR SHARE, the count trigger\'s UPDATE (FOR NO KEY UPDATE), the round door\'s FOR UPDATE and another send\'s own; and not with a foreign key\'s FOR KEY SHARE (the review\'s LOW-4)', async () => {
+    const t = await talk(200000);
+    const a = await opened(t.contractor);
+    try {
+      await a.c.query(LOCK, [t.req]);                                   // the sender holds the project; not committed
+      const probe = async (mode, wait) => {
+        const c = new pg.Client({ connectionString: OWNER_URL }); await c.connect();
+        try {
+          await c.query('BEGIN');
+          const pid = (await c.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+          const going = settle(c.query(`SELECT 1 FROM requests WHERE id = $1 ${mode}`, [t.req]));
+          if (!wait) { assert.equal((await going).ok, true, `${mode} was held up by the lock`); return false; }
+          const queued = await waitBlocked(pid);
+          // Let go of the waiter (the sender still holds the row): cancel its statement, which `settle` has already taken as answered.
+          await db.query('SELECT pg_cancel_backend($1)', [pid]); await going;
+          return queued;
+        } finally { await c.query('ROLLBACK').catch(() => {}); await c.end().catch(() => {}); }
+      };
+      assert.equal(await probe('FOR SHARE', true), true, 'the gate\'s FOR SHARE (0444) did not queue behind the sender');
+      assert.equal(await probe('FOR NO KEY UPDATE', true), true, 'the count trigger\'s UPDATE (0324) did not queue behind the sender');
+      assert.equal(await probe('FOR UPDATE', true), true, 'the round door\'s and the hire\'s FOR UPDATE did not queue behind the sender');
+      assert.equal(await probe('FOR KEY SHARE', false), false, 'a foreign key\'s check was held up (FOR UPDATE would have held it up)');
+    } finally { await closeAll(a); }
+  });
+
+  test('SEND: it locks any project that is not deleted and not the caller\'s own, WHATEVER ITS STATUS (the review\'s LOW-4); it writes nothing, answers nothing; an unsigned caller is refused', async () => {
     const t = await talk(200000);
     const lockable = async (who, req) => {
       const x = await opened(who);
@@ -795,8 +876,13 @@ describe('0512 SEND the first send\'s lock', () => {
     };
     assert.equal(await lockable(t.contractor, t.req), true, 'the control: an open project of another is locked');
     assert.equal(await lockable(t.customer, t.req), false, 'the caller\'s own project was locked');
-    await db.query("UPDATE requests SET status = 'closed' WHERE id = $1", [t.req]);
-    assert.equal(await lockable(t.contractor, t.req), false, 'a closed project was locked');
+    // A project closed at this instant may be reopened by its customer before core reads it: it is held already, or the send would go on
+    // unlocked and two of them are back to the lock upgrade that deadlocks. Any status; a deleted one has nothing to queue for.
+    for (const status of ['closed', 'pending', 'rejected', 'inProgress'])
+      {
+        await db.query('UPDATE requests SET status = $2 WHERE id = $1', [t.req, status]);
+        assert.equal(await lockable(t.contractor, t.req), true, `a ${status} project was not locked`);
+      }
     await db.query("UPDATE requests SET status = 'open', deleted_at = now() WHERE id = $1", [t.req]);
     assert.equal(await lockable(t.contractor, t.req), false, 'a deleted project was locked');
     assert.equal((await asApp(t.contractor, LOCK, ['00000000-0000-4000-8000-000000000000'])).rowCount, 1, 'an unknown project is not an error');
