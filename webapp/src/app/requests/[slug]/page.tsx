@@ -244,8 +244,9 @@ export default async function RequestPage({ params }: Params) {
           </div>
 
           <aside className="space-y-4 lg:sticky lg:top-[calc(var(--header-h)+7rem)] lg:self-start">
-            {/* Gone with nothing in it: the readiness hidden from the publisher and the save drawn for nobody signed in leave
-                no empty card behind. */}
+            {/* Gone with nothing in it: the readiness and the save both hidden from the publisher leave no empty card behind. The
+                save's room is in the server's HTML (`SaveDoorRoom`), so this card is here from the first paint for everybody else,
+                a guest too (drawn as not saved: a tap says «سجل الدخول لاستخدام حسابك»), and does not appear on hydration. */}
             {(readiness !== null || (actions.save && itemId)) && (
               <div className="panel rise-in p-5 shadow-lift [&:not(:has(>:not(:empty)))]:hidden">
                 {/* The app's readiness card, to everyone but the project's own publisher (the owner, 16 Nov 2026: «remove

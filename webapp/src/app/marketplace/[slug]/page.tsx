@@ -332,10 +332,12 @@ export default async function ListingPage({ params }: Params) {
               </HiddenFromOwner>
             )}
 
-            {/* The app's bar: the heart and «مشاركة». The heart (SITE-SAVE-LISTING) to everyone signed in but the seller, by the
-                API's id (L2/L3, kind listing): none on one's own listing (the app's `!ownHeld && !_own`; the owner, 23 Nov 2026,
-                pathwalk item 19: «nothing an owner cannot use on his own item»), drawn once the owner-only read has said it is
-                not the visitor's, or has been silent for 3 s. The gate draws nothing to a visitor signed out, as on every page. */}
+            {/* The app's bar: the heart and «مشاركة». The heart (SITE-SAVE-LISTING) to everyone but the seller, by the API's id
+                (L2/L3, kind listing): a guest sees it too, drawn as not saved, and a tap says «سجل الدخول لاستخدام حسابك» and saves
+                nothing (the owner, 24 Nov 2026; the app's `signedInOrToast`). None on one's own listing (the app's `!ownHeld &&
+                !_own`; the owner, 23 Nov 2026, pathwalk item 19: «nothing an owner cannot use on his own item»), drawn once the
+                owner-only read has said it is not the visitor's, or has been silent for 3 s. Its room is in the server's HTML
+                (`SaveDoorRoom`), so «مشاركة» keeps its width when the heart arrives. */}
             <div className="mt-3 flex flex-wrap items-center gap-3">
               {signInFrom(process.env) === "api" && l.advertKey && (
                 <HiddenFromOwner owned={{ listingId: l.advertKey }} waits readsEarly>

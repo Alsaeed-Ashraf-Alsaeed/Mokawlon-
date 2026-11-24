@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { RateBoxBody } from "@/components/chat/RateInChat";
-import { RateCustomerView } from "@/components/RateCustomerCard";
+import { RateCustomerView, rateCustomerLine } from "@/components/RateCustomerCard";
 import { ProjectChip, RatingBoxHeader } from "@/components/ratings/RatingBoxHeader";
 import { rateStart } from "@/lib/models/chatAbout";
 import { RATE_CUSTOMER_PURPOSE, RATE_CUSTOMER_TITLE, REVIEW_COPY, rateCustomerBoxTitle } from "@/lib/models/reviewCompose";
@@ -170,6 +170,10 @@ describe("the project's card, opened", () => {
     expect(open).toContain(`>${RATE_CUSTOMER_PURPOSE}</p>`);
     expect(open).toContain('<span class="line-clamp-2 min-w-0 flex-1">ترميم مطبخ</span>');
     expect(open).not.toContain('<h2 class="font-bold">');
+    // «How it ended» is the closed card's line: the opened card is the box, whose head says what the rating is for (the review's L1).
+    expect(closed).toContain(rateCustomerLine("completed"));
+    expect(open).not.toContain(rateCustomerLine("completed"));
+    expect(view({ open: true, status: "closed", customerName: "خالد" })).not.toContain(rateCustomerLine("closed"));
     expect(open).toContain(REVIEW_COPY.send);
   });
 

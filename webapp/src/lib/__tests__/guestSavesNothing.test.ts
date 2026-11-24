@@ -7,7 +7,7 @@
 // left where it is, unread: not shown, not handed to the account at sign-in. The site did the same thing in this browser (a guest's projects
 // and contractors under the app's own keys, taken by the account at sign-in); that is gone. Held here: the Dart rules the removal follows,
 // and that nothing on the site reads, writes, clears or hands over the old keys.
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
@@ -138,5 +138,155 @@ describe("the site: no guest list, no hand-over, and the old keys are left alone
     const text = readFileSync(join(SRC, "lib/browserStorage.ts"), "utf8");
     expect(text).toContain("export function isApiId(");
     expect(text).toContain("export function browserStorage(");
+  });
+});
+
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// THE RULE, NOT JUST THE NAMES (the Opus review of batch G, S1). The scan above bans old NAMES; a guest list read back through the marks'
+// own constant, or kept under a name nobody banned, would pass it. These drive the real code against storages that RECORD every touch,
+// localStorage and sessionStorage both, and hold what is touched: a signed-in visitor's flow touches no key but `<marks' key>|<account>|pending`,
+// and a guest's first paint and presses touch nothing at all.
+// ---------------------------------------------------------------------------------------------------------------------------------
+const A = "0b6f1a52-6c1e-4a57-9a0e-2f3a4b5c6d7e";
+const B = "1c7a2b63-7d2f-4b68-8b1f-3a4b5c6d7e8f";
+const C = "2d8b3c74-8e30-4c79-9c20-4b5c6d7e8f90";
+const ME = "0e9b1c2d-3f40-4a51-8b62-7c83d94ea5f6";
+const settle = async () => {
+  for (let i = 0; i < 12; i++) await new Promise<void>((r) => setTimeout(r, 0));
+};
+
+/** A storage that records every touch, as `<name>.<operation>(<key>)`; `length` and `key(i)` (a scan of every key) are recorded as those. */
+function recording(name: string, touches: string[]): Storage {
+  const data = new Map<string, string>();
+  return {
+    get length() { touches.push(`${name}.length`); return data.size; },
+    clear: () => { touches.push(`${name}.clear()`); data.clear(); },
+    getItem: (k: string) => { touches.push(`${name}.getItem(${k})`); return data.get(k) ?? null; },
+    key: (i: number) => { touches.push(`${name}.key(${i})`); return [...data.keys()][i] ?? null; },
+    removeItem: (k: string) => { touches.push(`${name}.removeItem(${k})`); data.delete(k); },
+    setItem: (k: string, v: string) => { touches.push(`${name}.setItem(${k})`); data.set(k, v); },
+  } as Storage;
+}
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.resetModules();
+});
+
+describe("the rule, driven: what the browser's storages are touched with", () => {
+  const MARK = /^(local|session)\.(getItem|setItem|removeItem)\(savedContractors\.api\|[^|)]+\|pending\)$/;
+  const NAMED = /^(local|session)\.(getItem|setItem|removeItem)\(/;
+
+  /** A signed-in browser with both storages recording, and a server that refuses saves until told to take them. */
+  function signedIn() {
+    const touches: string[] = [];
+    const server = { ids: new Set<string>(), fail: true };
+    const handlers: Record<string, Array<(e: unknown) => void>> = {};
+    const target = {
+      addEventListener: (t: string, h: (e: unknown) => void) => ((handlers[t] ??= []).push(h)),
+      removeEventListener: () => {},
+    };
+    const local = recording("local", touches);
+    const session = recording("session", touches);
+    vi.stubGlobal("document", { cookie: "mk_in=1", visibilityState: "visible", ...target });
+    vi.stubGlobal("window", { localStorage: local, sessionStorage: session, ...target });
+    vi.stubGlobal("localStorage", local);
+    vi.stubGlobal("sessionStorage", session);
+    vi.stubGlobal("fetch", async (input: string | URL, init?: RequestInit) => {
+      const url = String(input).replace(/^\/api\/v1/, "");
+      const method = init?.method ?? "GET";
+      const json = (status: number, body?: unknown) =>
+        new Response(status === 204 ? null : JSON.stringify(body ?? {}), { status, headers: { "Content-Type": "application/json" } });
+      if (url === "/me") return json(200, { id: ME });
+      if (url === "/me/saved/contractor") return json(200, { ids: [...server.ids] });
+      const id = decodeURIComponent(url.split("/").pop() ?? "");
+      if (server.fail) return json(500, { error: { code: "internal" } });
+      if (method === "PUT") server.ids.add(id);
+      if (method === "DELETE") server.ids.delete(id);
+      return json(204);
+    });
+    return { touches, server, local, tab: () => (handlers["visibilitychange"] ?? []).forEach((h) => h({})) };
+  }
+
+  it("a signed-in visitor's whole flow (load, a refused press kept, a resend, a taken press, a sign-out) touches no key but `<marks' key>|<account>|pending`, and never sessionStorage", async () => {
+    const w = signedIn();
+    const m = await import("@/components/contractors/savedContractors");
+    const { forgetOnSignOut } = await import("@/lib/auth/forgetOnSignOut");
+    const ids = m.signedInContractors();
+    const stops = [ids.subscribe(() => {}), m.viewerAccount.subscribe(() => {})];
+    await settle();
+    // A press the server refuses is kept under the account; the server recovers; the page is shown again (the resend); a press it takes.
+    await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
+    expect(w.local.getItem(`savedContractors.api|${ME}|pending`), "the refused press was kept").not.toBeNull();
+    w.server.fail = false;
+    w.tab();
+    await settle();
+    await m.pressHeart(B, true, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
+    await m.pressHeart(C, false, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
+    await forgetOnSignOut();
+    stops.forEach((s) => s());
+    // The flow really touched the marks (not a vacuous pass), and only the marks.
+    const named = w.touches.filter((t) => NAMED.test(t));
+    expect(named.some((t) => t.includes(".setItem(")), "a mark was written").toBe(true);
+    expect(named.filter((t) => !MARK.test(t)), "every key touched by name is a mark of an account").toEqual([]);
+    expect(w.touches.filter((t) => t.startsWith("session.")), "sessionStorage is never touched").toEqual([]);
+    // The scans (`length`, `key(i)`) are what finding a mark costs, and are localStorage's alone.
+    expect(w.touches.filter((t) => !NAMED.test(t) && !/^local\.(length|key\(\d+\))$/.test(t))).toEqual([]);
+  });
+
+  it("a left-over guest list is not touched by that flow: the bare name is never read, written or removed", async () => {
+    const w = signedIn();
+    w.local.setItem("savedContractors.api", JSON.stringify([A]));
+    w.local.setItem("savedRequests.api", JSON.stringify([A]));
+    w.touches.length = 0;
+    const m = await import("@/components/contractors/savedContractors");
+    const { forgetOnSignOut } = await import("@/lib/auth/forgetOnSignOut");
+    const ids = m.signedInContractors();
+    const stops = [ids.subscribe(() => {}), m.viewerAccount.subscribe(() => {})];
+    await settle();
+    await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: m.viewerAccount, say: () => {} });
+    w.tab();
+    await settle();
+    await forgetOnSignOut();
+    stops.forEach((s) => s());
+    expect(w.touches.filter((t) => /savedContractors\.api\)|savedRequests\.api/.test(t)), "the old lists' names").toEqual([]);
+    expect(w.local.getItem("savedContractors.api")).toBe(JSON.stringify([A]));
+    expect(w.local.getItem("savedRequests.api")).toBe(JSON.stringify([A]));
+  });
+
+  it("a guest's doors, drawn and pressed, touch no storage at all (the four guest components, each with the event a browser hands it)", async () => {
+    const touches: string[] = [];
+    const local = recording("local", touches);
+    const session = recording("session", touches);
+    vi.stubGlobal("window", { localStorage: local, sessionStorage: session });
+    vi.stubGlobal("localStorage", local);
+    vi.stubGlobal("sessionStorage", session);
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const said: string[] = [];
+    const { GuestHeart } = await import("@/components/contractors/ContractorHeart");
+    const { GuestBookmark } = await import("@/components/requests/CardSaveButton");
+    const { GuestToggle } = await import("@/components/SaveToggle");
+    const { GuestIdeabookButton } = await import("@/components/SaveToIdeabook");
+    const { SaveToggleButton } = await import("@/components/SaveToggleButton");
+    const { SaveToIdeabookButton } = await import("@/components/SaveToIdeabookButton");
+    const { Bookmark } = await import("@/components/requests/CardSaveButton");
+    const { HeartButton } = await import("@/components/contractors/ContractorHeart");
+    type El = { type: unknown; props: { onPress: (e?: unknown) => void } };
+    const say = () => said.push("said");
+    const doors: El[] = [
+      GuestHeart({ look: "card", say }) as unknown as El,
+      GuestHeart({ look: "page", say }) as unknown as El,
+      GuestBookmark({ say }) as unknown as El,
+      GuestToggle({ kind: "savedProperties", say }) as unknown as El,
+      GuestIdeabookButton({ say }) as unknown as El,
+    ];
+    expect(doors.map((d) => d.type)).toEqual([HeartButton, HeartButton, Bookmark, SaveToggleButton, SaveToIdeabookButton]);
+    // Pressed as a browser presses: with the click event, which the door must not hand on to the sayer.
+    for (const d of doors) d.props.onPress({ type: "click" });
+    expect(said, "each door said its sentence once").toEqual(["said", "said", "said", "said", "said"]);
+    expect(touches, "no touch of localStorage or sessionStorage, not even a scan").toEqual([]);
+    expect(fetcher).not.toHaveBeenCalled();
   });
 });
