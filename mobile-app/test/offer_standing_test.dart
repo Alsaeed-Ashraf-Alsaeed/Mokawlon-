@@ -79,6 +79,8 @@ void main() {
     }
     expect(suggestSplit(<num>[18000, 20000], 38000), <num>[18000, 20000], reason: 'already adds up: unchanged, not re-proportioned');
     expect(suggestSplit(<num>[1, 99999], 100000), <num>[1, 99999], reason: 'adds up with a row at the one-riyal floor');
+    // With a halala fraction the proportional share of the same rows would be [100, 100.5]: the list as it is wins.
+    expect(suggestSplit(<num>[100.5, 100], 200.5), <num>[100.5, 100], reason: 'already adds up: not re-proportioned');
   });
 
   test('TWELVE ROWS at an awkward price: exact, every row at least one, the same answer twice', () {

@@ -231,10 +231,12 @@ void main() {
       await tester.enterText(_messageField, 'بعد المعاينة');
       await tester.pump();
       expect(_text(tester, 'priceSheetStagesSum'), 'المجموع 40,000 من 38,000 ريال · الزيادة 2,000 ريال');
+      expect(tester.widget<Text>(find.byKey(_k('priceSheetStagesSum'))).style!.color, const Color(0xFFB3261E), reason: 'red until it adds up');
       expect(_sendEnabled(tester), isFalse);
       await _tap(tester, auto);
       expect(<String>[_field(tester, 'priceSheetStage-k1'), _field(tester, 'priceSheetStage-k2')], <String>['19,000', '19,000']);
       expect(_text(tester, 'priceSheetStagesSum'), 'المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال');
+      expect(tester.widget<Text>(find.byKey(_k('priceSheetStagesSum'))).style!.color, isNot(const Color(0xFFB3261E)), reason: 'no longer red');
       expect(_sendEnabled(tester), isTrue);
       expect(store.rounds, isEmpty, reason: 'a suggestion is not saved');
       await _tap(tester, auto);
@@ -390,7 +392,7 @@ void main() {
       userPhone = _customer;
       for (final String said in <String>['', 'اتفقنا على هذا السعر']) {
         final _Store store = _Store(rows: <ServiceApplication>[
-          _quote(asCustomer: true, price: 39000, stages: _stages(20000, 19000), rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000, note: 'بعد المعاينة')]),
+          _quote(asCustomer: true, price: 39000, stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000, note: 'بعد المعاينة')]),
         ]);
         await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
         await _tap(tester, find.byKey(_k('priceAccept')));
@@ -490,6 +492,16 @@ void main() {
       quote.rounds.insert(0, QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, price: 36000, at: 'x'));
       await _tap(tester, find.byKey(_k('declineSheetSend')));
       expect(store.seen, <int?>[1]);
+
+      // The acceptance: opened on the rounds there were, handed to the door as such.
+      final ServiceApplication other = _quote(asCustomer: true, price: 39000, rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000)]);
+      final _Store accepting = _Store(rows: <ServiceApplication>[other]);
+      await _pump(tester, _ownApiRow(), _Cubit(accepting, _customer));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      other.rounds.insert(0, QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, price: 36000, at: 'x'));
+      await _tap(tester, _send);
+      expect(accepting.rounds, <String>['api:q1|customer|accepted|39000']);
+      expect(accepting.seen, <int?>[1]);
     });
 
     testWidgets('THE CONTRACTOR typing at or under the customer\'s waiting price is offered the acceptance; over it, nothing; the offer '
