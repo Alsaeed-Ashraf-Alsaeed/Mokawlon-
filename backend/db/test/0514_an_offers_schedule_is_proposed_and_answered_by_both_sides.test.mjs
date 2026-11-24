@@ -286,37 +286,58 @@ describe('0514 SC the door', () => {
   test('SC-AS-CUSTOMER (H3): the customer\'s accept moves the milestones\' dates through the exemption and through nothing else', async () => {
     const t = await talk({ stages: true });
     await propose(t.contractor, t, await day(12), await day(42), { stages: await stageDates(22, 32, 42) });
-    // Without an accepted row of his own in the transaction, a customer cannot touch a milestone: one answer, as before.
-    const direct = (sql, params) => refusal(() => asApp(t.customer, sql, params));
-    assert.equal((await direct("UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1", [t.q]))?.code, '42501', 'a direct UPDATE of a date');
-    assert.equal((await direct("UPDATE proposed_stages SET title = 'x' WHERE application_id = $1", [t.q]))?.code, '42501');
-    assert.equal((await direct("DELETE FROM proposed_stages WHERE application_id = $1", [t.q]))?.code, '42501');
-    // In the transaction of the accept, nothing but the adopted values passes: each forgery is refused and the whole transaction is rolled back.
-    const forge = async (sql) => {
-      await app.query('BEGIN');
+    // TWO LAYERS keep a customer out of a milestone: row security and grants (the app role's own write never reaches the table) and trigger_proposed_stages_offer (what a
+    // DEFINER run by the customer reaches). The first is asserted as the app role; the second as the table's owner carrying the customer's identity, which is exactly what a
+    // definer that wrote the table for him would be: the app role's refusal is not evidence about the trigger.
+    const asApp42501 = (sql) => refusal(() => asApp(t.customer, sql, [t.q]));
+    for (const sql of ['UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1', "UPDATE proposed_stages SET title = 'x' WHERE application_id = $1", 'DELETE FROM proposed_stages WHERE application_id = $1']) {
+      assert.equal((await asApp42501(sql))?.code, '42501', `the app role: ${sql}`);
+    }
+    const asOwnerAsCustomer = async (steps) => {
+      await db.query('BEGIN');
       try {
-        await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [t.customer]);
-        await app.query(SCHED, schedArgs(t.q, 'accepted', {}));
-        await app.query('SAVEPOINT f');
-        const r = await refusal(() => app.query(sql, [t.q]));
-        return r;
-      } finally { await app.query('ROLLBACK'); }
+        await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [t.customer]);
+        return await steps();
+      } finally { await db.query('ROLLBACK'); }
     };
-    assert.equal((await forge("UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1 AND stage_key = 'a'"))?.code, '42501', 'another date than the one adopted');
-    assert.equal((await forge("UPDATE proposed_stages SET title = 'x' WHERE application_id = $1"))?.code, '42501', 'a title');
-    assert.equal((await forge("UPDATE proposed_stages SET amount = 1 WHERE application_id = $1"))?.code, '42501', 'an amount');
-    assert.equal((await forge("UPDATE proposed_stages SET duration_days = duration_days + 1 WHERE application_id = $1 AND stage_key = 'b'"))?.code, '42501', 'a days figure that is not the one computed');
-    assert.equal((await forge("DELETE FROM proposed_stages WHERE application_id = $1 AND stage_key = 'a'"))?.code, '42501', 'a delete');
+    const trigger = (sql) => refusal(() => asOwnerAsCustomer(() => db.query(sql, [t.q])));
+    // With no accepted row of his own in the transaction the trigger refuses him, whatever the statement.
+    for (const sql of ['UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1', "UPDATE proposed_stages SET title = 'x' WHERE application_id = $1",
+                       'DELETE FROM proposed_stages WHERE application_id = $1', 'UPDATE proposed_stages SET ends_on = ends_on WHERE application_id = $1']) {
+      assert.deepEqual(await trigger(sql), named('42501', null), `the trigger, no accepted row: ${sql}`);
+    }
+    // In the transaction of the accept, nothing but the adopted values passes: each forgery is refused by the trigger and the whole transaction is rolled back.
+    const forge = (sql) => refusal(() => asOwnerAsCustomer(async () => {
+      await db.query(SCHED, schedArgs(t.q, 'accepted', {}));
+      await db.query('SAVEPOINT f');
+      await db.query(sql, [t.q]);
+    }));
+    assert.deepEqual(await forge("UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1 AND stage_key = 'a'"), named('42501', null), 'another date than the one adopted');
+    assert.deepEqual(await forge("UPDATE proposed_stages SET title = 'x' WHERE application_id = $1"), named('42501', null), 'a title');
+    assert.deepEqual(await forge("UPDATE proposed_stages SET amount = 1 WHERE application_id = $1"), named('42501', null), 'an amount');
+    assert.deepEqual(await forge("UPDATE proposed_stages SET note = 'x' WHERE application_id = $1"), named('42501', null), 'a note');
+    assert.deepEqual(await forge("UPDATE proposed_stages SET duration_days = duration_days + 1 WHERE application_id = $1 AND stage_key = 'b'"), named('42501', null), 'a days figure that is not the one computed');
+    assert.deepEqual(await forge("DELETE FROM proposed_stages WHERE application_id = $1 AND stage_key = 'a'"), named('42501', null), 'a delete');
+    assert.deepEqual(await forge("INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount, duration_days, note) VALUES ($1, 9, 'z', 'x', 1, 1, '')"), named('42501', null), 'an insert');
     assert.equal((await rowsOf(t.q)).length, 1, 'nothing of the forgeries remained');
-    // The door itself, as the customer: the dates move.
+    // The door itself, as the customer (the app role): the dates move.
     assert.equal(await sched(t.customer, t, 'accepted'), 2);
     assert.deepEqual((await stagesOf(t.q)).map((x) => x.ends), [await day(22), await day(32), await day(42)]);
-    // The exemption is the accepted row's OWN transaction: afterwards, even a write of the very values it adopted is refused (a setting or a row from an earlier
-    // transaction would not be enough).
-    assert.equal((await direct("UPDATE proposed_stages SET ends_on = ends_on WHERE application_id = $1", [t.q]))?.code, '42501', 'the same values, in a later transaction');
-    // A rival's offer is no part of this: the exemption keys on THIS offer's accepted row.
-    const u = await talk({ stages: true });
-    assert.equal((await direct("UPDATE proposed_stages SET ends_on = ends_on + 1 WHERE application_id = $1", [u.q]))?.code, '42501');
+    // The exemption is the accepted row's OWN transaction: afterwards, even a write of the very values it adopted is refused (a row from an earlier transaction is not enough).
+    assert.deepEqual(await trigger('UPDATE proposed_stages SET ends_on = ends_on WHERE application_id = $1'), named('42501', null), 'the same values, in a later transaction');
+    // The same transaction under another identity: the exemption is the OFFER'S customer's, nobody else's.
+    const stranger = await mk('غريب', false);
+    const w = await talk({ stages: true });
+    await propose(w.contractor, w, await day(12), await day(42), { stages: await stageDates(22, 32, 42) });
+    assert.deepEqual(await refusal(async () => {
+      await db.query('BEGIN');
+      try {
+        await db.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [w.customer]);
+        await db.query(SCHED, schedArgs(w.q, 'accepted', {}));
+        await db.query("SELECT set_config('app.account_id',$1,true)", [stranger]);
+        await db.query('UPDATE proposed_stages SET ends_on = ends_on WHERE application_id = $1', [w.q]);
+      } finally { await db.query('ROLLBACK'); }
+    }), named('42501', null), 'a stranger, in the accepted row\'s own transaction');
   });
 
   test('SC-AFTER-START (H4): a proposal accepted after its start has passed moves forward by the delay, the length kept, both directions; a start it did not move is not shifted', async () => {
