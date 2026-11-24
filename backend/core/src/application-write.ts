@@ -690,10 +690,14 @@ export async function fileRound(
       [applicationId, draft.kind, declined ? 0 : draft.price ?? 0, declined ? 0 : draft.durationDays ?? 0, draft.note ?? '',
        stageAmounts === undefined ? null : JSON.stringify(stageAmounts), lineAmounts === undefined ? null : JSON.stringify(lineAmounts),
        draft.seenRounds ?? null]);
-    // 0501, 0512: a re-split meets the offer's period, one end date each, a price each (§14.4), and a parts price's lines add up to the
-    // price the round has just set. The round's own door has held the milestones to the round's price (stages_mismatch). Asked after
-    // it, as the caller, and only when amounts were sent: a round of text and a price alone changes no list.
-    if (amountsSent) await tx.query('SELECT quote_terms_check($1, false, true)', [applicationId]);
+    // 0501, 0512: a re-split meets the offer's period, one end date each, a price each (§14.4). The round's own door has held the
+    // milestones to the round's price (stages_mismatch). Asked after it, as the caller, and only when amounts were sent: a round of
+    // text and a price alone changes no list. A parts price's LINES are held to the price the round has just set only when this round
+    // re-split THE LINES (`lineAmounts`), the third argument: today's app re-splits the milestones alone (it has no line amounts on a
+    // round), and on a parts-priced offer with milestones the lines describe the price as it was sent, so holding them to the new
+    // price refused every counter and acceptance of such an offer with `lines_mismatch`, a sentence the round's sheet cannot act on
+    // (the review's HIGH-1). The rule for everyone, lines included, is a later batch's, once the app sends line amounts.
+    if (amountsSent) await tx.query('SELECT quote_terms_check($1, false, $2)', [applicationId, lineAmounts !== undefined]);
     await tx.query('RELEASE SAVEPOINT quote_round');
     return { outcome: 'filed', negotiation: String(r.negotiation) };
   } catch (err) {
@@ -731,15 +735,23 @@ export async function fileRound(
 }
 
 /**
- * 0512 (case 7.5): WHICH WAY THE QUOTE IS CLOSED. The door says only that the negotiation closed (`quote_negotiable`); the quote's own
- * state says how, and the contractor and the customer are each owed the right sentence: hired (`already_approved`), turned out by
- * another's hire (`not_picked`, asked first: such a quote is `rejected` too), refused (`quote_refused`), withdrawn (`quote_withdrawn`).
- * The same words D13 answers for the same states. Read after the rollback, as the caller (a party reads the quote).
+ * 0512 (case 7.5): WHICH WAY THE QUOTE IS CLOSED, TO ITS CONTRACTOR. The door says only that the negotiation closed (`quote_negotiable`);
+ * the quote's own state says how, and the contractor is owed the right sentence: hired (`already_approved`), turned out by another's hire
+ * (`not_picked`, asked first: such a quote is `rejected` too), refused (`quote_refused`), withdrawn (`quote_withdrawn`). The same words D13
+ * answers for the same states. Read after the rollback, as the caller (a party reads the quote).
+ *
+ * ONLY THE CONTRACTOR IS ANSWERED BY THEM (the review's MEDIUM-1). D15 is both sides' door, and those four are the CONTRACTOR's sentences
+ * («سحبت عرضك…», «قبل العميل عرضك…», «اختار العميل عرضًا آخر…», «رفض العميل هذا العرض…»): said to the customer who just sent a counter on an
+ * offer the contractor withdrew they read as «you withdrew your offer». The customer keeps what they read before 0512, `not_negotiable`,
+ * which the route answers `not_pending` («لم يعد هذا العرض قيد المراجعة»). Reasons in the customer's own voice would be new codes and
+ * sentences in both stacks: a decision for a later batch.
  */
 async function closedBy(tx: Queryer, applicationId: string): Promise<RoundOutcome> {
   const { rows: [q] } = await tx.query(
-    'SELECT status::text AS status, lost_to_hire_at IS NOT NULL AS lost FROM applications WHERE id = $1', [applicationId]);
+    `SELECT status::text AS status, lost_to_hire_at IS NOT NULL AS lost, contractor_id = app_account_id() AS mine
+       FROM applications WHERE id = $1`, [applicationId]);
   if (!q) return { outcome: 'unknown' };
+  if (q.mine !== true) return { outcome: 'not_negotiable' };
   if (q.lost === true) return { outcome: 'not_picked' };
   switch (q.status) {
     case 'approved': return { outcome: 'already_approved' };

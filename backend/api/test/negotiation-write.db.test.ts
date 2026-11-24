@@ -203,8 +203,10 @@ describe('a round in the negotiation (D15)', () => {
     assert.deepEqual(refusal(await round(app, rival, req, q, { kind: 'counter' })), { status: 404, code: 'not_found' });
     assert.deepEqual(refusal(await round(app, customer, NOWHERE, q, { kind: 'counter' })), { status: 404, code: 'not_found' });
     await owner!.query("UPDATE applications SET status = 'rejected', decided_at = now() WHERE id = $1", [q]);
-    // 0512 (case 7.5): a closed quote answers by its own state, not the generic not_pending: this one the customer refused.
-    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter' })), { status: 409, code: 'conflict', reason: 'quote_refused' });
+    // 0512 (case 7.5, the review's MEDIUM-1): a closed quote answers its CONTRACTOR by its own state (this one the customer refused) and the
+    // CUSTOMER, to whom those are the other side's sentences, by the generic not_pending as before.
+    assert.deepEqual(refusal(await round(app, contractor, req, q, { kind: 'counter' })), { status: 409, code: 'conflict', reason: 'quote_refused' });
+    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter' })), { status: 409, code: 'conflict', reason: 'not_pending' });
     } finally { await app.close(); }
   });
 });

@@ -175,6 +175,52 @@ describe('D15 — the round with its amounts, by key (0512)', () => {
     } finally { await app.close(); }
   });
 
+  // THE REVIEW'S HIGH-1. A parts-priced offer with dated milestones is a shape today's form makes (the price is the lines' total, the
+  // milestones divide it). Today's app has no line amounts on a round: its sheet re-splits the MILESTONES and sends the whole list
+  // (`proposedStages`). Core reduces that to stageAmounts, so amounts were "sent" and the terms check held the lines (200,000) to the new
+  // price (180,000): 422 lines_mismatch on a counter and an acceptance the contractor has no way to fix. The lines are held to the new price
+  // only when the round re-split THEM (lineAmounts); until the app sends them, a round of milestones alone is what it was before 0512.
+  test('API-RD-TODAY: today\'s app on a parts-priced offer WITH milestones — the contractor\'s acceptance and counter, proposedStages re-split and no lineAmounts — are 200; lineAmounts that do not add up are still lines_mismatch', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const day = async (k: number) => (await owner!.query("SELECT ((now() AT TIME ZONE 'Asia/Riyadh')::date + $1::int)::text AS d", [k])).rows[0].d as string;
+      /** A pending offer of 200,000 in parts (120,000 + 80,000), dated, with three milestones 80/70/50 (as the form makes it). */
+      async function partsOffer(req: string): Promise<string> {
+        const q = await quote(req, contractor, 200000);
+        await etl("UPDATE applications SET starts_on = $2::date, ends_on = $3::date, price_mode = 'parts', filed_price = 200000 WHERE id = $1", [q, await day(10), await day(40)]);
+        for (const [i, [amount, end]] of ([[80000, 20], [70000, 30], [50000, 40]] as const).entries())
+          await etl('INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount, duration_days, note, ends_on) VALUES ($1, $2, $3, $4, $5, 10, $6, $7::date)',
+            [q, i + 1, `s${i + 1}`, `المرحلة ${i + 1}`, amount, '', await day(end)]);
+        await etl("INSERT INTO quote_price_lines (application_id, ordinal, label, amount) VALUES ($1, 1, 'مصنعية', 120000), ($1, 2, 'مواد', 80000)", [q]);
+        return q;
+      }
+      // What today's app sends (quotes_api.dart roundToApi + stagesToApi): the whole milestone list, re-split to the round's price.
+      const whole = (a: number, b: number, c: number) => [
+        { stageKey: 's1', title: 'المرحلة 1', amount: a, durationDays: 10, note: '' },
+        { stageKey: 's2', title: 'المرحلة 2', amount: b, durationDays: 10, note: '' },
+        { stageKey: 's3', title: 'المرحلة 3', amount: c, durationDays: 10, note: '' }];
+      // The customer counters 180,000; the contractor accepts, re-splitting the milestones as today's accept sheet does.
+      const r1 = await project(), q1 = await partsOffer(r1);
+      assert.equal((await round(app, customer, r1, q1, { kind: 'counter', price: 180000, note: 'ميزانيتي' })).statusCode, 200);
+      const acc = await round(app, contractor, r1, q1, { kind: 'accepted', proposedStages: whole(70000, 60000, 50000) });
+      assert.equal(acc.statusCode, 200, `the acceptance: ${acc.body}`);
+      assert.equal(await priceOf(q1), 180000);
+      assert.deepEqual((await stagesOf(q1)).map((x) => x.amount), [70000, 60000, 50000]);
+      assert.deepEqual((await owner!.query('SELECT amount::float AS a FROM quote_price_lines WHERE application_id = $1 ORDER BY ordinal', [q1])).rows.map((x) => x.a), [120000, 80000],
+        'the lines are the contractor\'s own and describe the price as sent: nothing re-split them');
+      // The contractor's own new price, the same body.
+      const r2 = await project(), q2 = await partsOffer(r2);
+      const c = await round(app, contractor, r2, q2, { kind: 'counter', price: 190000, note: 'خصم', proposedStages: whole(70000, 70000, 50000) });
+      assert.equal(c.statusCode, 200, `the counter: ${c.body}`);
+      assert.equal(await priceOf(q2), 190000);
+      // The control: a round that DOES send line amounts is held to them (the new app, once B2+B5 ships them).
+      const r3 = await project(), q3 = await partsOffer(r3);
+      assert.deepEqual(refusal(await round(app, contractor, r3, q3, { kind: 'counter', price: 190000, note: 'خصم', stageAmounts: [{ stageKey: 's1', amount: 70000 }, { stageKey: 's2', amount: 70000 }, { stageKey: 's3', amount: 50000 }],
+        lineAmounts: [{ ordinal: 1, amount: 120000 }, { ordinal: 2, amount: 80000 }] })), { status: 422, code: 'lines_mismatch', field: 'priceLines' });
+      assert.deepEqual(await rows(q3), [], 'the refused round stayed');
+    } finally { await app.close(); }
+  });
+
   test('API-RD: a decline carries no number — its price and days are dropped before the call; the quote and its days do not move', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
@@ -215,24 +261,30 @@ describe('D15 — the round with its amounts, by key (0512)', () => {
   });
 });
 
-describe('D15 — the closed-state codes, by the quote\'s status (0512, case 7.5)', () => {
-  test('API-RD-CLOSED-CODES: refused, withdrawn, passed over by another\'s hire and hired each answer by their own reason, not the generic not_pending', async (t) => {
+describe('D15 — the closed-state codes, by the quote\'s status, to its contractor (0512, case 7.5; the review\'s MEDIUM-1)', () => {
+  test('API-RD-CLOSED-CODES: refused, withdrawn, passed over by another\'s hire and hired each answer the CONTRACTOR by their own reason; the CUSTOMER keeps the generic not_pending', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const body = { kind: 'counter', price: 150000, note: 'سعر جديد' };
+      // Those four are the CONTRACTOR's sentences («سحبت عرضك…», «قبل العميل عرضك…»): said to the customer who counters an offer the
+      // contractor withdrew they would read «you withdrew your offer». The customer is answered as before 0512: not_pending.
+      const NOT_PENDING = CONFLICT('not_pending');
       const refused = await project(), qRefused = await quote(refused, contractor, 200000);
       assert.equal((await decide(app, refused, qRefused, 'rejected')).statusCode, 200);
-      assert.deepEqual(refusal(await round(app, customer, refused, qRefused, body)), CONFLICT('quote_refused'));
       assert.deepEqual(refusal(await round(app, contractor, refused, qRefused, { ...body, price: 170000 })), CONFLICT('quote_refused'));
+      assert.deepEqual(refusal(await round(app, customer, refused, qRefused, body)), NOT_PENDING, 'the customer who refused it');
 
       const withdrawn = await project(), qWithdrawn = await quote(withdrawn, contractor, 200000);
       assert.equal((await app.inject({ method: 'DELETE', url: `/api/v1/requests/${withdrawn}/applications/me`, headers: contractor.headers })).statusCode, 204);
-      assert.deepEqual(refusal(await round(app, customer, withdrawn, qWithdrawn, body)), CONFLICT('quote_withdrawn'));
+      assert.deepEqual(refusal(await round(app, contractor, withdrawn, qWithdrawn, { ...body, price: 170000 })), CONFLICT('quote_withdrawn'));
+      assert.deepEqual(refusal(await round(app, customer, withdrawn, qWithdrawn, body)), NOT_PENDING, 'the customer of an offer the contractor withdrew');
 
       const hired = await project(), qHired = await quote(hired, contractor, 200000), qRival = await quote(hired, rival, 180000);
       assert.equal((await decide(app, hired, qHired, 'approved')).statusCode, 200);
       assert.deepEqual(refusal(await round(app, contractor, hired, qHired, body)), CONFLICT('already_approved'));
+      assert.deepEqual(refusal(await round(app, customer, hired, qHired, { ...body, price: 140000 })), NOT_PENDING, 'the customer who hired it, from another device');
       assert.deepEqual(refusal(await round(app, rival, hired, qRival, { ...body, price: 170000 })), CONFLICT('not_picked'), 'the rival was passed over by the hire');
+      assert.deepEqual(refusal(await round(app, customer, hired, qRival, { ...body, price: 160000 })), NOT_PENDING, 'the customer of the offer their hire passed over');
     } finally { await app.close(); }
   });
 });

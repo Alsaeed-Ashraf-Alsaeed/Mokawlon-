@@ -640,8 +640,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
       case 'same_price': return fail(reply, 409, 'conflict', { reason: 'same_price' });
       case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
-      // 0512: the quote is closed, and which way (it was the generic `not_pending` for all four): the same words D13 answers for the
-      // same states, so a page that read a hired, refused, withdrawn or passed-over offer is told which.
+      // 0512: the quote is closed, and which way, TO ITS CONTRACTOR (it was the generic `not_pending` for all four): the same words D13
+      // answers for the same states, so a page that read a hired, refused, withdrawn or passed-over offer is told which. The customer is
+      // not answered by them (they are the contractor's sentences): core hands the customer the generic outcome, which falls to the default.
       case 'already_approved': case 'not_picked': case 'quote_refused': case 'quote_withdrawn':
         return fail(reply, 409, 'conflict', { reason: out.outcome });
       // 0512: the offer's milestones or lines are not the ones the amounts were written for; the talk is not the one the page read;

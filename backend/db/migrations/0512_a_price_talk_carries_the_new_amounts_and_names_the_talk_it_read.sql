@@ -5,8 +5,11 @@
 --
 -- THE OWNER, 23 Nov 2026, first-hand: «the offer should be done once and the edit should be in the offer card only», and that in a price
 -- talk the milestones and the parts follow the price («وزّع تلقائيًا»). This is batch B1 of that plan (.git/mokawlon-2a/offrw-plan/PLAN-v2.md
--- §13.1 B1 with §14's additions): the SERVER half that every later batch stands on. Nothing existing is refused by it that a build of today
--- sends: every new argument is optional, every new refusal is a state a page can reach only by being stale.
+-- §13.1 B1 with §14's additions): the SERVER half that every later batch stands on. Every new argument is optional, and a round a build of
+-- today sends in a state it draws is answered as before: a parts-priced offer's milestones re-split WITHOUT line amounts (all today's app can
+-- send) is not held to its lines (the review's HIGH-1: core asks the lines' sum only of a round that sent lineAmounts). What is new is refused
+-- only in a state a page reaches by being stale (talk_moved, stages_changed, lines_changed), by a rule the owner chose (the twentieth round is
+-- an answer; a suspended contractor is not countered), or for a project nobody may see.
 --
 -- 1. application_round — 0489's, restated, DROPPED and made again because its arguments grow (the 0501 pattern for
 --    quote_refiled_tells_customer: a five-argument caller still resolves, so the previous API runs against this schema):
