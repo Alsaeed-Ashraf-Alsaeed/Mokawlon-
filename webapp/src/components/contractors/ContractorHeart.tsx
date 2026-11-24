@@ -55,7 +55,7 @@ export function ContractorHeart({ id, look = "card" }: { id: string; look?: "car
 
 /** A guest's heart: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
 export function GuestHeart({ look, say = saySignInToUse }: { look: "card" | "page"; say?: () => void }) {
-  return <HeartButton saved={false} look={look} onPress={say} />;
+  return <HeartButton saved={false} look={look} onPress={() => say()} />;
 }
 
 /** The heart over the stores a signed-in visitor has. Exported for the tests, which hand it stand-ins. */
@@ -101,6 +101,7 @@ export function HeartButton({ saved, busy = false, look, onPress }: {
   const button = (
     <motion.button
       type="button"
+      data-save-door=""
       onClick={onPress}
       disabled={busy}
       aria-pressed={saved}

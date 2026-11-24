@@ -149,13 +149,13 @@ describe("the card's save button", () => {
   it("a guest's tap says the sentence and sends nothing, reads nothing and writes nothing", async () => {
     const said: string[] = [];
     const { Bookmark } = await import("@/components/requests/CardSaveButton");
-    const el = GuestBookmark({ say: () => said.push("said") }) as unknown as { type: unknown; props: { saved: boolean; busy: boolean; onPress: () => void } };
+    const el = GuestBookmark({ say: () => said.push("said") }) as unknown as { type: unknown; props: { saved: boolean; busy: boolean; onPress: (e?: unknown) => void } };
     expect(el.type).toBe(Bookmark);
     expect([el.props.saved, el.props.busy]).toEqual([false, false]);
-    el.props.onPress();
-    expect(said).toEqual(["said"]);
+    el.props.onPress({ type: "click" });
+    expect(said, "pressed with the click event a browser hands it").toEqual(["said"]);
     const before = toasts.snapshot().length;
-    (GuestBookmark({}) as unknown as { props: { onPress: () => void } }).props.onPress();
+    (GuestBookmark({}) as unknown as { props: { onPress: (e?: unknown) => void } }).props.onPress({ type: "click" });
     const now = toasts.snapshot();
     expect(now.length).toBe(before + 1);
     expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });

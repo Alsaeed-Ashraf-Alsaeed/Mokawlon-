@@ -436,12 +436,12 @@ describe("a guest's «احفظ في دفتر أفكار» saves nothing (the own
     expect(el.type).toBe(SaveToIdeabookButton);
     expect(SAVE_TO_IDEABOOK).toBe("احفظ في دفتر أفكار");
     expect(el.props.label).toBeUndefined();
-    const button = (SaveToIdeabookButton as unknown as (p: object) => { type: string; props: { children: string; onClick: () => void } })({ onPress: el.props.onPress });
+    const button = (SaveToIdeabookButton as unknown as (p: object) => { type: string; props: { children: string; onClick: (e?: unknown) => void } })({ onPress: el.props.onPress });
     expect([button.type, button.props.children]).toEqual(["button", "احفظ في دفتر أفكار"]);
     const fetcher = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     const before = toasts.snapshot().length;
-    button.props.onClick();
+    button.props.onClick({ type: "click" });
     const now = toasts.snapshot();
     expect(now.length).toBe(before + 1);
     expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });

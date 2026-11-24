@@ -129,7 +129,7 @@ export function CardSaveButton({ projectId }: { projectId: string }) {
 
 /** A guest's bookmark: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
 export function GuestBookmark({ say = saySignInToUse }: { say?: () => void }) {
-  return <Bookmark saved={false} busy={false} onPress={say} />;
+  return <Bookmark saved={false} busy={false} onPress={() => say()} />;
 }
 
 function Live({ projectId, own }: { projectId: string; own: OwnCardState }) {

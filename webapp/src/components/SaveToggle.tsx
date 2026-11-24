@@ -30,6 +30,7 @@ import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
 import { useHydrated } from "@/lib/useHydrated";
 import { saySignInToUse } from "@/components/save/signInToUse";
+import { SaveDoorRoom } from "@/components/save/SaveDoorRoom";
 import type { SavedKind } from "@/lib/models/saved";
 import { SaveToggleButton } from "./SaveToggleButton";
 
@@ -54,10 +55,13 @@ export function SaveToggle(props: {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   // Not in the server's HTML, nor before hydration says who is looking: a signed-in visitor's browser must not draw a guest's heart first.
   const hydrated = useHydrated();
-  if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <Heart id={props.itemId} look="page" /> : null;
-  if (builtSignIn === "api" && !marked) return props.itemId && hydrated ? <GuestToggle {...props} /> : null;
+  // The door's room, in the server's HTML and until the door is drawn beside it (`SaveDoorRoom`): the page is cached for everybody and the
+  // door is drawn on the client, so nothing beside it moves when it arrives. A build for the new backend only; an item with no id has no door.
+  const room = builtSignIn === "api" && props.itemId ? <SaveDoorRoom compact={props.compact} /> : null;
+  if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" /></> : null;
+  if (builtSignIn === "api" && !marked) return props.itemId ? (hydrated ? <>{room}<GuestToggle {...props} /></> : room) : null;
   if (builtSignIn === "api" ? !marked : !uid) return null;
-  return <Live {...props} />;
+  return <>{room}<Live {...props} /></>;
 }
 
 /** A guest's toggle: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
@@ -67,5 +71,5 @@ export function GuestToggle({ kind, className, compact, say = saySignInToUse }: 
   compact?: boolean;
   say?: () => void;
 }) {
-  return <SaveToggleButton kind={kind} saved={false} onPress={say} className={className} compact={compact} />;
+  return <SaveToggleButton kind={kind} saved={false} onPress={() => say()} className={className} compact={compact} />;
 }

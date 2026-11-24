@@ -127,7 +127,7 @@ describe("the heart's rules, as the app's", () => {
     expect(heartDart).not.toContain("isGuestUser");
     const src = site("components/contractors/ContractorHeart.tsx");
     expect(src).toContain("return hydrated ? <GuestHeart look={look} /> : null;");
-    expect(src).toContain("return <HeartButton saved={false} look={look} onPress={say} />;");
+    expect(src).toContain("return <HeartButton saved={false} look={look} onPress={() => say()} />;");
     expect(src).toContain("useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false)");
     // And no guest list is left on the site: no store, no key, no storage.
     const store = site("components/contractors/savedContractors.ts");
@@ -150,7 +150,7 @@ describe("the contractor's own page", () => {
     const page = site("app/contractor/[address]/page.tsx");
     expect(page).toMatch(/<HiddenFromOwner owned=\{signIn === "api" && worker\.saveKey \? \{ accountId: worker\.saveKey \} : null\}>\s+\{actions\.save && saveId && <SaveToggle kind="saved" itemId=\{saveId\} \/>\}\s+<\/HiddenFromOwner>/);
     const gate = site("components/SaveToggle.tsx");
-    expect(gate).toContain('if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <Heart id={props.itemId} look="page" /> : null;');
+    expect(gate).toContain('if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <>{room}<Heart id={props.itemId} look="page" /></> : null;');
     expect(gate).toContain('() => import("./contractors/ContractorHeart").then((m) => m.ContractorHeart),');
   });
 });
@@ -260,8 +260,9 @@ describe("a guest's heart saves nothing", () => {
     expect(tree.type).toBe(HeartButton);
     expect(tree.props.saved).toBe(false);
     expect(tree.props.look).toBe("card");
-    (tree.props.onPress as () => void)();
-    (tree.props.onPress as () => void)();
+    // As a browser presses it: with the click event, which the door must not hand on to the sayer (the review's B1).
+    (tree.props.onPress as (e?: unknown) => void)({ type: "click" });
+    (tree.props.onPress as (e?: unknown) => void)({ type: "click" });
     expect(said).toEqual(["said", "said"]);
     // Pressed again it is still not saved: nothing kept it.
     expect(GuestHeart({ look: "page" }).props.saved).toBe(false);
@@ -281,7 +282,7 @@ describe("a guest's heart saves nothing", () => {
     });
     const { GuestHeart } = await import("@/components/contractors/ContractorHeart");
     const before = toasts.snapshot().length;
-    (GuestHeart({ look: "page" }).props.onPress as () => void)();
+    (GuestHeart({ look: "page" }).props.onPress as (e?: unknown) => void)({ type: "click" });
     const now = toasts.snapshot();
     expect(now.length).toBe(before + 1);
     expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });
@@ -558,7 +559,9 @@ describe("the button as drawn", () => {
     expect(card).toContain("group-has-[a:hover]/ctr:-translate-y-1 group-has-[a:focus]/ctr:-translate-y-1");
     expect(card).toContain("motion-reduce:group-has-[a:hover]/ctr:translate-y-0");
     const page = await html({ saved: false, look: "page" });
-    expect(page).not.toContain("data-save");
+    expect(page).not.toContain('data-save=""');
+    // A page's door marks itself as the door its room makes way for (`SaveDoorRoom`): `globals.css` takes the room away beside it.
+    expect(page).toContain('data-save-door=""');
     expect(page).toContain("حفظ");
     expect(await html({ saved: true, look: "page" })).toContain("محفوظ");
   });

@@ -1750,3 +1750,13 @@ button:disabled,
     transform: translateY(-0.375rem);
   }
 }
+
+/*
+ * THE ROOM A SAVE DOOR HOLDS IN THE SERVER'S HTML (`SaveDoorRoom`, round 17's review of batch G, L3). The page is one cached page for every
+ * visitor and the door (a guest's, or a signed-in visitor's once its list is read) is drawn on the client, so without a room the heart's
+ * arrival halves «مشاركة»'s width and the project's save panel appears after the page. The room is an inert, invisible box of the door's own
+ * size, put first; it goes the moment the door is drawn beside it. Unlayered on purpose: it must beat `.btn`'s `display`.
+ */
+[data-save-room]:has(~ [data-save-door]) {
+  display: none;
+}

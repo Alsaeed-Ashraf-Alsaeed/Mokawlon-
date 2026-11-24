@@ -48,6 +48,15 @@ vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
 const cookie = vi.hoisted(() => ({ uid: "", document: "" }));
 vi.mock("@/lib/auth/uidCookie", () => ({ useUidCookie: () => cookie.uid }));
 
+// What a gate drew: the door's ROOM first and the door after it (a fragment of the two, `SaveDoorRoom`), or the room alone before hydration.
+type Drawn = { type?: unknown; props: Record<string, unknown> } | null;
+const split = async (el: Drawn) => {
+  const { Fragment } = await import("react");
+  if (!el || el.type !== Fragment) return { room: null as Drawn, door: el };
+  const [room, door] = el.props.children as [Drawn, Drawn];
+  return { room, door };
+};
+
 const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
 const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
@@ -299,7 +308,7 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
     return SaveToggle({ kind, itemId: C } as never) as unknown as { type?: unknown; props: Record<string, unknown> } | null;
   }
   // Whether a gate's answer is the guest's button: its module is the one the gate just loaded (each call resets them).
-  const isGuest = async (el: { type?: unknown } | null) => el?.type === (await import("@/components/SaveToggle")).GuestToggle;
+  const isGuest = async (el: Drawn) => (await split(el)).door?.type === (await import("@/components/SaveToggle")).GuestToggle;
   it("in a build for the new backend, the API's sign-in mark opens the toggle; with no mark (Firebase's cookie or none) a guest gets the button that only says why", async () => {
     cookie.uid = "+966590008011";
     const guest = await gate("api");
@@ -321,8 +330,9 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
   it("a contractor's heart, in a build for the new backend, is the app's one heart: drawn for a guest too (no mark needed), by the contractor's account id, in the profile's look", async () => {
     for (const mark of ["", "mk_in=1"]) {
       cookie.document = mark;
-      const h = await gate("api", "saved");
-      expect(h?.props, `mark ${JSON.stringify(mark)}`).toEqual({ id: C, look: "page" });
+      const { room, door } = await split(await gate("api", "saved"));
+      expect(door?.props, `mark ${JSON.stringify(mark)}`).toEqual({ id: C, look: "page" });
+      expect(room?.type, "the heart's room comes first").toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
     }
     // The other three kinds draw the guest's button with no mark (a guest saves nothing: it says why on a tap); a contractor's with no id draws nothing.
     cookie.document = "";
@@ -363,14 +373,16 @@ describe("a guest's toggle saves nothing (the owner, 24 Nov 2026: «the user can
     const mod = await import("@/components/SaveToggle");
     hooks.i = 0;
     hooks.server = server;
-    return { mod, el: mod.SaveToggle({ kind, itemId } as never) as unknown as { type: unknown; props: Record<string, unknown> } | null };
+    return { mod, el: mod.SaveToggle({ kind, itemId } as never) as unknown as Drawn };
   }
 
   it("is drawn for a guest, in each of the three kinds, as not saved, and carries its look through", async () => {
     for (const kind of ["savedProperties", "savedGoods", "savedRequests"]) {
       const { mod, el } = await guestGate(kind);
-      expect(el?.type, kind).toBe(mod.GuestToggle);
-      expect(el?.props, kind).toMatchObject({ kind, itemId: C });
+      const { room, door } = await split(el);
+      expect(door?.type, kind).toBe(mod.GuestToggle);
+      expect(door?.props, kind).toMatchObject({ kind, itemId: C });
+      expect(room?.type, `${kind}: the room before the door`).toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
       const { SaveToggleButton } = await import("@/components/SaveToggleButton");
       const drawn = mod.GuestToggle({ kind: kind as never, compact: true }) as unknown as { type: unknown; props: Record<string, unknown> };
       expect(drawn.type).toBe(SaveToggleButton);
@@ -378,9 +390,19 @@ describe("a guest's toggle saves nothing (the owner, 24 Nov 2026: «the user can
     }
   });
 
-  it("is not drawn in the server's HTML, nor before hydration, nor for an item with no id", async () => {
-    expect((await guestGate("savedProperties", C, true)).el).toBeNull();
+  it("the door is not drawn in the server's HTML, nor before hydration: only its room is; and an item with no id has neither", async () => {
+    const { SaveDoorRoom } = await import("@/components/save/SaveDoorRoom");
+    for (const kind of ["savedProperties", "savedGoods", "savedRequests"]) {
+      const { el } = await guestGate(kind, C, true);
+      expect(el?.type, `${kind}: the room alone`).toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
+    }
+    // A contractor's heart is a client-only half (`dynamic`, no server render): the room first, and the heart after it, which draws nothing on the server.
+    const heart = await split((await guestGate("saved", C, true)).el);
+    expect(heart.room?.type).toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
+    expect(heart.door).not.toBeNull();
+    expect(typeof SaveDoorRoom).toBe("function");
     expect((await guestGate("savedProperties", "")).el).toBeNull();
+    expect((await guestGate("saved", "")).el).toBeNull();
   });
 
   it("a tap says the app's sentence as its alert toast and does nothing else: no engine, no request, no storage", async () => {
@@ -391,9 +413,9 @@ describe("a guest's toggle saves nothing (the owner, 24 Nov 2026: «the user can
     // After the gate's own reset: the same module instances it drew from.
     const { SIGN_IN_TO_USE_ACCOUNT } = await import("@/components/save/signInToUse");
     const { toasts } = await import("@/components/ui/toastStore");
-    const button = mod.GuestToggle({ kind: "savedProperties" }) as unknown as { props: { onPress: () => void } };
+    const button = mod.GuestToggle({ kind: "savedProperties" }) as unknown as { props: { onPress: (e?: unknown) => void } };
     const before = toasts.snapshot().length;
-    button.props.onPress();
+    button.props.onPress({ type: "click" });
     const now = toasts.snapshot();
     expect(now.length).toBe(before + 1);
     expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });
@@ -401,7 +423,7 @@ describe("a guest's toggle saves nothing (the owner, 24 Nov 2026: «the user can
     expect(touched).toEqual([]);
     // The gate never names the engine: the lazy half is not fetched for a guest.
     const gateSource = read("components/SaveToggle.tsx");
-    expect(gateSource).toContain('return props.itemId && hydrated ? <GuestToggle {...props} /> : null;');
+    expect(gateSource).toContain("return props.itemId ? (hydrated ? <>{room}<GuestToggle {...props} /></> : room) : null;");
     expect(gateSource).not.toContain("loadSaveEngine");
     expect(read("components/SaveToggleButton.tsx")).not.toMatch(/loadSaveEngine|saveChoice|firebase/);
   });

@@ -43,5 +43,5 @@ export function SaveToIdeabook({ photo }: { photo: PhotoToSave }) {
 
 /** A guest's button: the closed one, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
 export function GuestIdeabookButton({ say = saySignInToUse }: { say?: () => void }) {
-  return <SaveToIdeabookButton onPress={say} />;
+  return <SaveToIdeabookButton onPress={() => say()} />;
 }

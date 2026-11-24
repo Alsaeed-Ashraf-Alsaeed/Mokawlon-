@@ -44,6 +44,7 @@ export function SaveToggleButton({
   return (
     <button
       type="button"
+      data-save-door=""
       onClick={onPress}
       disabled={busy}
       aria-pressed={saved}
