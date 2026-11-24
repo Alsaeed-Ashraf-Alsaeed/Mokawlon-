@@ -292,7 +292,7 @@ describe('D15 — the closed-state codes, by the quote\'s status, to its contrac
 describe('the locks of a round and of a first send, both orders (0512, H1, H-5)', () => {
   /** How many backends are queued on a lock right now in THIS database. pg_locks is cluster-wide (a probe waiting in a second database of
    *  the same container counted, and the review's run failed a test that passes alone, LOW-5), and its `database` column is NULL for the
-   *  waiter on a transaction id (the second backend in a queue), so a filter on it would count the first waiter only: the backend's own
+   *  waiter on a transaction id (the FIRST waiter; the second waits on the tuple, with its database set), so a filter on it would miss that waiter: the backend's own
    *  database is read from pg_stat_activity, which shows the owner every session's pid and database. */
   const queued = async (): Promise<number> => Number((await owner!.query(
     `SELECT count(DISTINCT l.pid)::int AS n FROM pg_locks l JOIN pg_stat_activity a ON a.pid = l.pid
