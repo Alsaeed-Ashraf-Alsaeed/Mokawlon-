@@ -233,29 +233,33 @@ export async function withChanges<T extends { id: string }>(tx: Queryer, items: 
 }
 
 /**
- * HOW MANY OFFERS WAIT for the customer's decision on each of the projects in [requestIds] (0513, case 1.4): the offers still `pending` on a project that is still
- * OPEN, one grouped query for the page. The owner's card says «N عروض بانتظار قرارك» from it; `applicationsCount` counts every quote ever filed, withdrawn and refused ones too,
- * and 0510 keeps a refused one for good, so that number only grows. A project that is CLOSED reads 0, like a taken-down one: its pending offers are not waiting for anything (the
- * customer cannot accept them: `application_decide` answers `not_open`), and a reopened project counts them again (the review's LOW-5). COUNTED, not kept in a column: a counter on
- * the project's row written by a trigger on the offers' status is a 40P01 against every door that takes the project first (a withdrawal and an account's deletion hold only the
- * quote: 0513's header, docs/LESSONS.md). A project with none waiting is 0; one the caller does not own reads 0 too (row security hides its offers).
+ * HOW MANY OFFERS WAIT for the customer's decision on each of the projects in [requestIds] (0513, case 1.4): the offers still `pending` on each, one grouped query for the
+ * page. The owner's card says «N عروض بانتظار قرارك» from it; `applicationsCount` counts every quote ever filed, withdrawn and refused ones too, and 0510 keeps a refused one
+ * for good, so that number only grows. COUNTED, not kept in a column: a counter on the project's row written by a trigger on the offers' status is a 40P01 against every door
+ * that takes the project first (a withdrawal and an account's deletion hold only the quote: 0513's header, docs/LESSONS.md). A project with none waiting is 0; one the caller does
+ * not own reads 0 too (row security hides its offers).
  *
- * THE PLAN IS MEASURED, NOT ASSUMED (the review's NIT-8): as the app's role (row security on) a 50-project page with 200 pending offers each, 60,000 offers in the table, read
- * `applications_request_id_contractor_id_key` through a Bitmap Heap Scan and filtered the status on the heap: 6.9–8.7 ms, 482 buffers. The owner's plan, with no row security, is an
- * Index Only Scan on `applications_for_request (request_id, status, …)`: 1.7 ms. Bounded by the page (at most 50 projects, one statement) and measured, and not worth a
+ * THIS FUNCTION DOES NOT KNOW WHICH PROJECTS ARE OPEN, AND MUST NOT ASK (the re-check's R-1). The owner's card says nothing is waiting on a project that is CLOSED (its offers cannot
+ * be decided: `application_decide` answers `not_open`) or taken down, and the ROUTES that call this hold each project's status already, so they pass only the open ones
+ * (`x.status === 'open'`, D9 and D10), and a reopened project counts again. The same rule as a `JOIN requests r … r.status = 'open'` in this statement was measured and is a
+ * regression: as the app's role the plan then DRIVES FROM `requests`, reads every open project on the board (3,050 on the fixture) and runs the applications policy once per
+ * row: 29-33 ms and 47-62k buffers a page, against the figures below, and it grows with the board, not the page.
+ *
+ * THE PLAN IS MEASURED, NOT ASSUMED: as the app's role (row security on) a 50-project page with 200 pending offers each, 60,000 offers in the table, reads
+ * `applications_request_id_contractor_id_key` through a Bitmap Heap Scan and filters the status on the heap: 6.4-9.0 ms, 482-483 buffers (re-run at the R-1 fix head: `offrw-plan/b4fix/probe-P2-at-head.out`; the owner's plan, with no row security,
+ * is an Index Only Scan on `applications_for_request (request_id, status, …)`: 1.7 ms). Bounded by the page (at most 50 projects, one statement) and measured, and not worth a
  * maintained counter's deadlock; if a page ever needs better, the fix is an index the app's plan can use under row security, not a column.
  *
  * A FUNCTION OF ITS OWN, composed by the owner's two routes (D9, D10) beside their readers, and not a column in the readers' statement: the site's tests fake core's statements by
  * their text, and one of them holds a taken-down project's read to «no `FROM applications` statement» (`takenDownRead.test.ts`, the review's R10), so the owner's reads stay
- * the statements they were, and a project a takedown hid is not asked at all. The site adopts it beside them with its «مشاريعي» (B2+B5).
+ * the statements they were, and a project a takedown hid is not asked at all. The site adopts it beside them with its «مشاريعي» (B2+B5), and with the same filter.
  */
 export async function pendingOffersOf(tx: Queryer, requestIds: string[]): Promise<Map<string, number>> {
   const out = new Map<string, number>(requestIds.map((id) => [id, 0]));
   if (requestIds.length === 0) return out;
   const { rows } = await tx.query(
-    `SELECT a.request_id, count(*)::int AS n
-       FROM applications a JOIN requests r ON r.id = a.request_id AND r.status = 'open'
-      WHERE a.request_id = ANY($1::uuid[]) AND a.status = 'pending' GROUP BY a.request_id`, [requestIds]);
+    `SELECT request_id, count(*)::int AS n FROM applications
+      WHERE request_id = ANY($1::uuid[]) AND status = 'pending' GROUP BY request_id`, [requestIds]);
   for (const r of rows) out.set(String(r.request_id), Number(r.n));
   return out;
 }

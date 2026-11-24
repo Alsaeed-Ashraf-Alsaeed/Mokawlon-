@@ -275,8 +275,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     try {
       return reply.code(200).send(await withActor(r.tx, r.actor, async (tx) => {
         const page = await myRequests(tx, { status, cursor, limit });
-        // 0513 (case 1.4): the offers still waiting for the customer's decision, one grouped query for the page; a project a takedown hid shows none.
-        const waiting = await pendingOffersOf(tx, page.items.filter((x) => !x.takenDown).map((x) => x.id));
+        // 0513 (case 1.4): the offers still waiting for the customer's decision, one grouped query for the page. Only an OPEN project has any waiting: a closed one and one a
+        // takedown hid read 0, decided HERE from the status the page already holds, so the count's statement stays a lookup of the page's own ids (core's pendingOffersOf says why).
+        const waiting = await pendingOffersOf(tx, page.items.filter((x) => !x.takenDown && x.status === 'open').map((x) => x.id));
         return { ...page, items: page.items.map((x) => ({ ...x, pendingOffersCount: waiting.get(x.id) ?? 0 })) };
       }));
     } catch (err) {
@@ -306,7 +307,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     // One transaction: the read, and on a miss the one more key read that says where a REPLACED project went (0511).
     const read = await withActor(r.tx, r.actor, async (tx) => {
       const found = await myRequestOrTakedownById(tx, id);
-      const row = found && { ...found, pendingOffersCount: found.takenDown ? 0 : (await pendingOffersOf(tx, [found.id])).get(found.id) ?? 0 };
+      // Only an open, visible project has offers waiting (D9 says the same, with the same filter).
+      const row = found && { ...found, pendingOffersCount: found.takenDown || found.status !== 'open' ? 0 : (await pendingOffersOf(tx, [found.id])).get(found.id) ?? 0 };
       return row ? { row, replacedBy: null } : { row: null, replacedBy: await replacementOf(tx, id) };
     });
     if (read.row) return reply.code(200).send(read.row);

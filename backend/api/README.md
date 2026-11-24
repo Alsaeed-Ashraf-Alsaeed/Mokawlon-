@@ -629,7 +629,9 @@ the customer. `POST …/applications/me/price` («حدد السعر») takes `pr
 EVERYTHING the offer was sent without (the price; the dates) in one call, once: 409 `already_priced` for a value that exists, 422 `set_price_required` /
 `period_incomplete` for what is missing, the 0501 date and sum rules only of what the call set, 409 `round_open` while a counter waits. WHERE THE PRICE
 STANDS the money split stands: `proposedStages` must be the offer's own milestones (same keys, each its current amount, name and note) with only
-`endsOn` new, else 409 `stages_changed` (field `proposedStages`), and it is written back as the stored list with the dates (the step says `stages`).
+`endsOn` new, else 409 `stages_changed` (field `proposedStages`), and it is written back as the stored list with the dates (the step says `stages`). THE LIST'S
+CONTRACT: every milestone must carry its CURRENT `amount` (an `amount` left out is read as 0, which differs, so it is `stages_changed`); `title` is compared
+trimmed, and `note` only when it is sent (a milestone sent with no `note` keeps its stored one). The offer's own `GET …/applications/me` already says all of it.
 `PATCH …/applications/me/details` («تحديث التفاصيل») takes `message` (10 to 500 code points, checked only when sent), `warranty`, `stageTitles`,
 `lineLabels`: never an amount, a date or a price (the body is closed); 409 `nothing_changed` / `details_full`, 422 `message_short` / `message_long` /
 `stage_unnamed` / `line_unnamed`, 429 `details_limit` (four an hour); a save merges into the latest visible step under fifteen minutes old with no round
@@ -641,7 +643,9 @@ log's steps in order, no ids, no names, the two dates as `YYYY-MM-DD`; a line re
 owner's project reads (D9, D10) carry `pendingOffersCount`, the offers still waiting for a decision (counted, not kept: a counter on the project's row
 deadlocks the round door against a withdrawal, docs/LESSONS.md). `GET /api/v1/admin/applications/:appId` is an elevated moderator's read of one offer's
 path with what each detail step was before, its void steps, and `messages`, every message its contractor wrote (403 `not_elevated` for anybody else, a
-party included). The owner's `pendingOffersCount` is of OPEN projects only (a closed project reads 0).
+party included). The owner's `pendingOffersCount` is of OPEN projects only (a closed project reads 0): the ROUTES (D9, D10) pass only the open, visible
+projects to core's `pendingOffersOf`, whose statement is a plain lookup of the page's own ids (a `JOIN requests` for the status makes the app role's plan scan
+the whole open board: 29-33 ms and 47-62k buffers a page against 7 ms and 483, the re-check's R-1).
 
 **The hire lays the offer's milestones on its dates, and lists them in the chat** (0503; the owner, 20 Nov 2026:
 «these milstoones should be added to the chat», and for an offer accepted after its start, «keep it but add a hint
