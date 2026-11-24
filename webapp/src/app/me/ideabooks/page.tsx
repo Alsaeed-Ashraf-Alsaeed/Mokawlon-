@@ -119,10 +119,10 @@ export default async function IdeabooksPage() {
                             style={{ transform: `scaleX(${Math.min(1, b.count / MAX_IDEABOOK_ITEMS)})` }}
                           />
                         </span>
-                        {/* A book with nothing in it says «فارغ», as the app's card does (`book.isEmpty ? 'فارغ' : …`): the book «دفتر جديد»
-                            has just made. */}
+                        {/* The app's line under a book, byte for byte (`book.isEmpty ? 'فارغ' : '${book.count} صورة'`, ideabooks_page.dart): «فارغ» for
+                            the book «دفتر جديد» has just made, «N صورة» otherwise. The bar beside it is how full the book is. */}
                         <p className="shrink-0 text-sm text-ink-faint tabular-nums">
-                          {b.count === 0 ? EMPTY_BOOK : `${b.count} / ${MAX_IDEABOOK_ITEMS}`}
+                          {b.count === 0 ? EMPTY_BOOK : `${b.count} صورة`}
                         </p>
                       </div>
                     </div>

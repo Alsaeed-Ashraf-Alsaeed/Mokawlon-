@@ -218,8 +218,9 @@ describe("the complaints pages, the legal pages and the idea-book shelf", () => 
     ]);
     const scales = [...html.matchAll(/transform:scaleX\(([\d.]+)\)/g)].map((m) => Number(m[1]));
     expect(scales).toEqual([3 / MAX_IDEABOOK_ITEMS, 0, 1]);
-    // ...beside the count it draws, which stays the app's words.
-    expect(html).toContain(`>3 / ${MAX_IDEABOOK_ITEMS}<`);
+    // ...beside the count it draws, which is the app's line (`'${book.count} صورة'`), not «N / 60» (the review's R2-L7).
+    expect(html).toContain(">3 صورة<");
+    expect(html).not.toContain(`/ ${MAX_IDEABOOK_ITEMS}`);
   });
 
   it("a book with nothing in it, which «دفتر جديد» makes, says «فارغ» as the app's card does, and not «0 / 60»", async () => {
@@ -231,8 +232,9 @@ describe("the complaints pages, the legal pages and the idea-book shelf", () => 
     ]);
     expect(html).toContain(">فارغ<");
     expect(html).not.toContain(">0 / 60<");
+    expect(html).not.toContain(">0 صورة<");
     expect(html.match(/>فارغ</g)).toHaveLength(1);
-    expect(html).toContain(`>3 / ${MAX_IDEABOOK_ITEMS}<`);
+    expect(html).toContain(">3 صورة<");
   });
 });
 
