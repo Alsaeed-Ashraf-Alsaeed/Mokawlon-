@@ -6,6 +6,7 @@
 // 2026): once the map is idle it draws no more frames, and the names wait for a frame it draws for some other reason. The fix is
 // a short burst of repaints each time the map goes idle, a limited number of times. A platform view cannot be driven in a widget
 // test, so what is held is the burst itself: how many repaints, how far apart, how many bursts, and that leaving stops it.
+import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/ui/widgets/properties/map_labels.dart';
 
@@ -67,4 +68,56 @@ void main() {
     expect(tried, MapLabelsWake.repaintsPerBurst);
     wake.dispose();
   });
+
+  group('the mixin every map screen uses', () {
+    testWidgets('before the map exists an idle asks for nothing', (WidgetTester tester) async {
+      final GlobalKey<_ScreenState> screen = GlobalKey<_ScreenState>();
+      await tester.pumpWidget(_Screen(screen));
+      screen.currentState!.labelsIdle();
+      await tester.pump(MapLabelsWake.spacing * (MapLabelsWake.repaintsPerBurst + 2));
+      expect(screen.currentState!.repaints, 0);
+    });
+
+    testWidgets('once the map exists an idle asks for one burst, no more', (WidgetTester tester) async {
+      final GlobalKey<_ScreenState> screen = GlobalKey<_ScreenState>();
+      await tester.pumpWidget(_Screen(screen));
+      screen.currentState!.made = true;
+      screen.currentState!.labelsIdle();
+      await tester.pump(MapLabelsWake.spacing * (MapLabelsWake.repaintsPerBurst + 2));
+      expect(screen.currentState!.repaints, MapLabelsWake.repaintsPerBurst);
+    });
+
+    testWidgets('leaving the screen stops the burst that is running', (WidgetTester tester) async {
+      final GlobalKey<_ScreenState> screen = GlobalKey<_ScreenState>();
+      await tester.pumpWidget(_Screen(screen));
+      final _ScreenState state = screen.currentState!;
+      state.made = true;
+      state.labelsIdle();
+      await tester.pump(MapLabelsWake.spacing * 2);
+      final int before = state.repaints;
+      expect(before, greaterThan(0));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(MapLabelsWake.spacing * 20);
+      expect(state.repaints, before);
+    });
+  });
+}
+
+/// A stand-in for a map screen: the mixin and a counted repaint, with the map "made" on demand.
+class _Screen extends StatefulWidget {
+  const _Screen(GlobalKey<_ScreenState> key) : super(key: key);
+
+  @override
+  State<_Screen> createState() => _ScreenState();
+}
+
+class _ScreenState extends State<_Screen> with MapLabelsWokenWhenIdle<_Screen> {
+  bool made = false;
+  int repaints = 0;
+
+  @override
+  Future<void> Function()? get repaintMap => made ? () async => repaints++ : null;
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
 }
