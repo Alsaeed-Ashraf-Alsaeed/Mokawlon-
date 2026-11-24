@@ -548,7 +548,12 @@ describe("«الطلبات المحفوظة»: the app's own page, in its words,
     const drops = named(tree, "DropRequestWhenUnsaved").map((e) => (e.props as { id: string }).id);
     expect(drops).toEqual([R(1), R(2)]);
     expect(named(tree, "ReadsAgainWhenShown")).toHaveLength(1);
-    expect(named(tree, "GuestSavedHandover")).toHaveLength(1);
+    // NO guest hand-over here: the owner's ruling of 24 Nov 2026 («the user can't save anything unless they are signed in») means nothing
+    // may ADD guest saving, and the guest hand-over is the existing one's to remove, not this page's to run (the review's S3).
+    expect(named(tree, "GuestSavedHandover")).toHaveLength(0);
+    const pageSource = readFileSync(join(__dirname, "..", "..", "app/me/saved-requests/page.tsx"), "utf8");
+    expect(pageSource).not.toContain("GuestSavedHandover");
+    expect(pageSource).not.toContain("guestSaved");
     expect(requests).toContain("_requests = _requests\n          .where((AskedService r) => SavedRequests.instance.contains(SavedRequests.idOf(r)))");
     expect(requests).toContain("with ReadsAgainWhenShown<SavedRequestsPage>");
   });
@@ -560,5 +565,25 @@ describe("«الطلبات المحفوظة»: the app's own page, in its words,
     expect(server.asked).toEqual(["currentPhone", "mySaved (Firebase)"]);
     expect(server.tx).toEqual([]);
     expect(server.pub).toEqual([]);
+  });
+});
+
+// The last row leaves: the app's empty block (round 3, the review's S4).
+describe("«الطلبات المحفوظة»: when the last row leaves the page draws the app's empty block, the very one it draws on load", () => {
+  it("the page hands the list the ids of its rows, how many rows it drew, and the empty element it draws when nothing is bookmarked", async () => {
+    server.role = "contractor";
+    server.ids = { request: [R(1), R(2)] };
+    hold(requestRow(1), requestRow(2));
+    const list = named(await requestsPage(), "SavedProjectsList")[0].props as {
+      ids: string[]; total: number; empty: ReactElement<{ title: string; hint: string; action: ReactElement<{ href: string }> }>;
+    };
+    expect(list.total).toBe(2);
+    expect(list.ids).toHaveLength(2);
+    const w = await import("@/lib/models/savedList");
+    expect([list.empty.props.title, list.empty.props.hint, list.empty.props.action.props.href]).toEqual([w.NO_SAVED_REQUESTS, w.NO_SAVED_REQUESTS_HINT, "/requests"]);
+    // The same block on load, with nothing bookmarked (one block, defined once).
+    server.ids = {};
+    const onLoad = named(await requestsPage(), "EmptyState")[0].props as { title: string; hint: string };
+    expect([onLoad.title, onLoad.hint]).toEqual([list.empty.props.title, list.empty.props.hint]);
   });
 });

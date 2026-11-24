@@ -4,14 +4,13 @@
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { redirect } from "next/navigation";
 import { loadSaved } from "@/lib/data/mySavedPage";
-import { signInFrom } from "@/lib/auth/signInMode";
 import { RequestCard } from "@/components/RequestCard";
 import { DropRequestWhenUnsaved } from "@/components/requests/DropRequestWhenUnsaved";
+import { SavedProjectsList } from "@/components/requests/SavedProjectsList";
 import { MeShell } from "@/components/me/MeShell";
 import { SavedRow } from "@/components/me/SavedRow";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { NO_SAVED_REQUESTS, NO_SAVED_REQUESTS_HINT, SAVED_REQUESTS_TITLE } from "@/lib/models/savedList";
-import { GuestSavedHandover } from "@/components/me/GuestSavedHandover";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
@@ -34,37 +33,46 @@ export default async function SavedRequestsPage() {
   if (found.customer === true) redirect("/me/saved");
   const requests = found.cards.requests;
 
+  // The app's empty block, once: drawn here when nothing is bookmarked, and by the list when the last row leaves (`SavedProjectsList`).
+  const empty = (
+    <EmptyState
+      icon={
+        <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+          <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" />
+        </svg>
+      }
+      title={NO_SAVED_REQUESTS}
+      hint={NO_SAVED_REQUESTS_HINT}
+      action={
+        <Link href="/requests" className="btn btn-primary">
+          تصفح المشاريع
+        </Link>
+      }
+    />
+  );
+
   return (
     <MeShell title={SAVED_REQUESTS_TITLE} wasCustomer={found.customer}>
-      {/* What this browser bookmarked as a guest joins the account first, once (the app's store at sign-in). */}
-      {signInFrom(process.env) === "api" && <GuestSavedHandover />}
       {requests.length === 0 ? (
-        <EmptyState
-          icon={
-            <svg aria-hidden="true" width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
-              <path d="M6.5 3.5h11a1 1 0 0 1 1 1v16l-6.5-4.2-6.5 4.2v-16a1 1 0 0 1 1-1z" />
-            </svg>
-          }
-          title={NO_SAVED_REQUESTS}
-          hint={NO_SAVED_REQUESTS_HINT}
-          action={
-            <Link href="/requests" className="btn btn-primary">
-              تصفح المشاريع
-            </Link>
-          }
-        />
+        empty
       ) : (
-        <SavedRow count={requests.length} wide>
-          {requests.map((card, i) => {
-            const row = <RequestCard key={card.href} request={card} index={i} />;
-            // A bookmark taken off here drops the row at once, as the app's page drops it (`_onSavedChanged`).
-            return card.saveId ? (
-              <DropRequestWhenUnsaved key={card.href} id={card.saveId}>{row}</DropRequestWhenUnsaved>
-            ) : (
-              row
-            );
-          })}
-        </SavedRow>
+        <SavedProjectsList
+          ids={requests.flatMap((card) => (card.saveId ? [card.saveId] : []))}
+          total={requests.length}
+          empty={empty}
+        >
+          <SavedRow count={requests.length} wide>
+            {requests.map((card, i) => {
+              const row = <RequestCard key={card.href} request={card} index={i} />;
+              // A bookmark taken off here drops the row at once, as the app's page drops it (`_onSavedChanged`).
+              return card.saveId ? (
+                <DropRequestWhenUnsaved key={card.href} id={card.saveId}>{row}</DropRequestWhenUnsaved>
+              ) : (
+                row
+              );
+            })}
+          </SavedRow>
+        </SavedProjectsList>
       )}
       {/* Read again, quietly, when the page is shown again (the app's SavedRequestsPage is ReadsAgainWhenShown). */}
       <ReadsAgainWhenShown />
