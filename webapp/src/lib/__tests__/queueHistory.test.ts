@@ -30,6 +30,9 @@ describe("the tabs and a row", () => {
     expect(queueHref("listing", "completed", "C 1", { q: "x" }, "ID-1")).toBe("/admin/listings?tab=completed&q=x&cursor=C+1&view=ID-1");
     expect(queueHref("property", "all", null, { view: "OTHER", tab: "x", cursor: "y" }, "ID-1")).toBe("/admin/properties?tab=all&view=ID-1");
     expect(queueHref("property", "published", "C", {}, null)).toBe("/admin/properties?tab=published&cursor=C");
+    // `view` is the address's own name: a question that names one is never the view, with none asked or with another.
+    expect(queueHref("property", "all", null, { view: "OTHER" })).toBe("/admin/properties?tab=all");
+    expect(queueHref("property", "pending", null, { view: "OTHER", q: "x" })).toBe("/admin/properties?q=x");
   });
   it("badges: the moderation words for an advert, the app's words for a project", () => {
     expect(["pending", "approved", "rejected"].map((s) => statusBadge("listing", s))).toEqual(["قيد المراجعة", "منشور", "مرفوض"]);

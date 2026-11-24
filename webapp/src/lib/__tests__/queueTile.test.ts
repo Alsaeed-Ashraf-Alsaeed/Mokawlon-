@@ -172,6 +172,10 @@ describe("THE SITE: the tile is the board's own card, built from the queue's row
       price: [{ word: "من", figure: "15,000" }, { word: "إلى", figure: "40,000" }], cover: "https://files.mokawlon.com/public/s1.webp", trades: ["سباكة", "بلاط"],
       postedAt: new Date("2026-10-26T22:30:00.000Z"), status: "open", isUrgent: true, applicationsCount: 0, views: 0, photoCount: 1, start: null, saveId: null,
     });
+    // The row's own state is the card's (its badge: «مغلق», «مرفوض»), never «open» for every row.
+    for (const status of ["pending", "rejected", "open", "inProgress", "completed", "closed"]) {
+      expect((tileOf("request", queuedRequest({ status }), NAMES) as { card: { status: string } }).card.status, status).toBe(status);
+    }
     // The first SITE photo is the cover and the count (the card's own: `coverPhoto`), never an inspiration photo.
     const noSite = (tileOf("request", queuedRequest({ sitePhotos: [] }), NAMES) as { card: { cover: string | null; photoCount: number } }).card;
     expect(noSite).toMatchObject({ cover: null, photoCount: 0 });

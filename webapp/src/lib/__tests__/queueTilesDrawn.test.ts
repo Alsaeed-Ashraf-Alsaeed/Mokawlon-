@@ -172,6 +172,10 @@ describe("a row's tile is its queue's card, as the board draws it", () => {
     expect(request).toContain("ترميم وتجديد");
     expect(request).toContain("الرياض، النرجس");
     expect(request).toContain("data-card-urgent");
+    // A project that is not open says what it is on its card, as the app's does: «مغلق», «مرفوض».
+    const closed = draw("request", [historyRow("request", queuedRequest({ id: "r2", status: "closed", isUrgent: false }), NAMES)]);
+    expect(closed).toMatch(/data-card-status="" class="[^"]*" style="[^"]*">مغلق<\/span>/);
+    expect(draw("request", [historyRow("request", queuedRequest({ id: "r3", status: "rejected", isUrgent: false }), NAMES)])).toMatch(/data-card-status="" class="[^"]*" style="[^"]*">مرفوض<\/span>/);
   });
 });
 
