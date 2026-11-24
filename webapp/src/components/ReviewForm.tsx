@@ -26,8 +26,20 @@ import dynamic from "next/dynamic";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
+import { LazyBoxBoundary } from "@/components/LazyBoxBoundary";
 import type { ReviewSubject } from "./reviewForm/reviewFormEngine";
 
+/**
+ * The form's code, fetched when a visitor who might be eligible is here. `next/dynamic` is `React.lazy`: if the fetch fails it is
+ * rethrown while the page renders, to the nearest error boundary, which was the route's `error.tsx` and so the WHOLE contractor
+ * page as its error screen. `LazyBoxBoundary` stands between them: the page stays and the form is not drawn.
+ *
+ * It says nothing. Nobody pressed anything: the form is drawn by itself, and a sentence about a rating that failed to be added would
+ * be about nothing. The app, on the same page (`each_worker_page.dart`'s `_reviewAction`), draws nothing at all until its hire lookup
+ * has answered, and offers nothing when it cannot be had; the form itself draws nothing when its first read fails, too (`ReviewFormLive`).
+ * The boundary tells the console what failed. The app's words for a rating that did not land («تعذر إضافة التقييم، حاول مرة أخرى»,
+ * kRateSendFailed) are the form's own for a SEND that broke, as before. Not a retry: a failed chunk is never fetched again.
+ */
 const Live = dynamic(
   () => import("./ReviewFormLive").then((m) => m.ReviewFormLive),
   { ssr: false },
@@ -40,5 +52,9 @@ export function ReviewForm(props: {
   const uid = useUidCookie();
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
   if (builtSignIn === "api" ? !marked : !uid || (props.subject.from === "firestore" && uid === props.subject.phone)) return null;
-  return <Live {...props} />;
+  return (
+    <LazyBoxBoundary open>
+      <Live {...props} />
+    </LazyBoxBoundary>
+  );
 }
