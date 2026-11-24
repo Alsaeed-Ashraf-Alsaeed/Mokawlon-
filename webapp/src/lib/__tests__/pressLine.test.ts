@@ -408,6 +408,28 @@ describe("S2: a press made while the read is out wins over an older mark the res
   });
 });
 
+describe("S2, the order itself: the press made after the read began is laid LAST, over a mark still held", () => {
+  it("a kept save of A refused again, the visitor unsaves A while the read is out, and the unsave is still out when the read answers: the old mark says «save», the press says «unsave», and the heart shows the press", async () => {
+    const putA = `PUT /me/saved/contractor/${A}`;
+    const delA = `DELETE /me/saved/contractor/${A}`;
+    const w = world({ fail: [putA], hold: [delA], holdRead: true });
+    writeMarks(w.storage, KEY, ME, { [A]: true });
+    const { press, has, leave } = await page(w, false);
+    await settle();
+    expect(w.listReads(), "the read is out").toBe(1);
+    const out = press(A, false);
+    await settle();
+    expect(readMarks(w.storage, KEY, ME), "the unsave is still out: the old mark is still held").toEqual({ [A]: true });
+    w.read.holdRead = false;
+    w.read.release();
+    await settle();
+    expect(has(A), "the later press wins over the older mark").toBe(false);
+    w.release(delA);
+    await out;
+    leave();
+  });
+});
+
 describe("S3: a press waiting in the line is never sent as the next account", () => {
   const putX = `PUT /me/saved/contractor/${X}`;
 
