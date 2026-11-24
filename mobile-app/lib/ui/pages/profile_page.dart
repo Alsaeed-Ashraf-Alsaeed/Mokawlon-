@@ -551,7 +551,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
         if (_isCustomer)
           ProfileTile(
             title: 'مشاريعي',
-            value: 'المشاريع التي نشرتها: تابع عروض المقاولين عليها وعدّلها أو أغلقها',
+            value: 'المشاريع التي نشرتها: تابع عروض المقاولين عليها أو أغلقها',
             icon: Icons.assignment_outlined,
             onTap: _openMyProjects,
           ),
