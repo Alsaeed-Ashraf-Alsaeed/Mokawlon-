@@ -17,7 +17,7 @@ const settle = async () => {
 };
 
 /** A signed-in browser and a server holding `projects`; each request recorded. */
-function world() {
+function world(delayMs = 0) {
   const calls: string[] = [];
   const server = { projects: new Set<string>() };
   const handlers: Record<string, Array<(e: unknown) => void>> = {};
@@ -36,6 +36,8 @@ function world() {
   vi.stubGlobal("fetch", async (input: string | URL) => {
     const url = String(input).replace(/^\/api\/v1/, "");
     calls.push(url);
+    // The server's answer is `delayMs` away: a page can be left while its read is still out.
+    if (delayMs > 0) await new Promise((r) => setTimeout(r, delayMs));
     const body = url === "/me/saved/request" ? { ids: [...server.projects] } : {};
     return new Response(JSON.stringify(body), { status: 200, headers: { "Content-Type": "application/json" } });
   });
@@ -132,5 +134,30 @@ describe("the real project store forgets its copy with its last bookmark", () =>
     await settle();
     expect(projects.snapshot()?.has(P), "the next page asks the server, not the last page's press").toBe(false);
     again();
+  });
+
+  it("a page left while its read is STILL OUT does not jam the store: the next page reads afresh and is told (round 3's R3-L1, the line `inflight = null`)", async () => {
+    // Without it the left page's read stays as the store's `inflight`; its answer is dropped by the epoch and its `finally` returns before
+    // clearing it, so every later page of the tab joins a settled promise: the store never reads again and every project bookmark stays
+    // undrawn until a reload (the review's probe: next page calls=[GET], snapshot=null, listener told=0).
+    const w = world(40);
+    w.server.projects.add(P);
+    const projects = await store();
+    const board = projects.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 5));
+    board(); // the board is left while its saved-projects read is out
+    let told = 0;
+    const next = projects.subscribe(() => { told += 1; });
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.calls, "the next page asks for itself: a second read").toEqual(["/me/saved/request", "/me/saved/request"]);
+    expect([...(projects.snapshot() ?? [])], "and holds the list").toEqual([P]);
+    expect(told, "and its bookmarks are told").toBeGreaterThan(0);
+    // And every later page of the tab.
+    next();
+    const later = projects.subscribe(() => {});
+    await new Promise((r) => setTimeout(r, 200));
+    expect(w.calls).toHaveLength(3);
+    expect([...(projects.snapshot() ?? [])]).toEqual([P]);
+    later();
   });
 });
