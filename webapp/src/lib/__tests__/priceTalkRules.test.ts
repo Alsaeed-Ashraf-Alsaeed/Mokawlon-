@@ -169,6 +169,32 @@ describe("the round as D15 takes it (roundBody, the app's roundToApi)", () => {
   });
 });
 
+describe("what a round sends is the app's: D15's new optional fields (0512, offrw B1) are not sent yet by either", () => {
+  const dart = readFileSync(join(ROOT_DIR, "mobile-app/lib/data/api/quotes_api.dart"), "utf8");
+  const start = dart.indexOf("Map<String, dynamic> roundToApi(");
+  const body = dart.slice(start, dart.indexOf("\n    };", start));
+  it("the app's roundToApi is the five keys it was: the batch that adds the contractor's amounts by key or the rounds the page read turns this red, and the site's roundBody follows it", () => {
+    expect(start).toBeGreaterThan(0);
+    const lines = body.split("\n").map((l) => l.trim()).filter((l) => l !== "");
+    expect(lines).toEqual([
+      "Map<String, dynamic> roundToApi(QuoteRound r, {List<ProposedStage>? stages}) => <String, dynamic>{",
+      "'kind': r.kind.name,",
+      "if (r.kind == RoundKind.counter && r.price > 0) 'price': r.price,",
+      "if (r.kind == RoundKind.counter && r.durationDays > 0) 'durationDays': r.durationDays,",
+      "if (r.note.isNotEmpty) 'note': r.note,",
+      "if (stages != null && r.kind != RoundKind.declined) 'proposedStages': stagesToApi(stages),",
+    ]);
+    for (const key of ["stageAmounts", "lineAmounts", "seenRounds"]) expect(body, key).not.toContain(key);
+  });
+  it("and the site's roundBody, for the fullest round, carries those five keys and none of the three new ones", () => {
+    const stages = [{ id: "k-hadm", title: "الهدم", amount: 95000, durationDays: 3, note: "" }];
+    const sent = roundBody({ kind: "counter", price: 195000, durationDays: 40, note: "آخر سعر", proposedStages: stages });
+    expect(Object.keys(sent)).toEqual(["kind", "price", "durationDays", "note", "proposedStages"]);
+    // The door ignores `durationDays` on every kind since 0512; the app still sends it on a counter, so the site does.
+    expect(Object.keys(roundBody({ kind: "declined", price: 5, durationDays: 7, note: "لا", proposedStages: stages }))).toEqual(["kind", "note"]);
+  });
+});
+
 // The API, stood in: each request recorded as the browser sends it, each answered from the queue.
 const api = vi.hoisted(() => ({ sent: [] as Array<{ url: string; body: unknown }>, answers: [] as Array<{ status: number; body?: unknown }> }));
 beforeEach(() => {
