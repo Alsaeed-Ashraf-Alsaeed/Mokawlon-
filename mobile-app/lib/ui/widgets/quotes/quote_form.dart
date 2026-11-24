@@ -191,6 +191,11 @@ class QuoteSheetValues {
 /// (`kDraftSaveAfter`); at once when the app goes to the background or the sheet closes.
 const Duration kQuoteDraftSaveAfter = Duration(milliseconds: 600);
 
+/// What the first send's sheet says about the offer once it is sent (offrw B2, plan §13.1 item 14, case CO42; the owner, 23 Nov
+/// 2026: «the offer should be done once and the edit should be in the offer card only»). A plain line of the screen, not an
+/// API message.
+const String kQuoteSendOnceNote = 'بعد الإرسال لا يُعدَّل العرض إلا من مساره: سعر جديد، وتحديث التفاصيل';
+
 /// The note over a sheet opened on its kept draft, and its button.
 const String kQuoteDraftRestored = 'استعدنا مسودة عرضك غير المرسل';
 const String kQuoteDraftDiscard = 'تجاهل';
@@ -1154,6 +1159,16 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             key: const ValueKey<String>('quote-summary'),
             textAlign: TextAlign.center,
             style: TextStyle(fontSize: 12.r, color: Colors.black54, fontWeight: FontWeight.w600),
+          ),
+          // Before the send, and still there under the ✓: how the offer is changed once it has gone.
+          Padding(
+            padding: EdgeInsets.only(top: 2.h),
+            child: Text(
+              kQuoteSendOnceNote,
+              key: const ValueKey<String>('quote-send-once-note'),
+              textAlign: TextAlign.center,
+              style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
+            ),
           ),
           SizedBox(height: 8.h),
           if (_error != null) ...<Widget>[

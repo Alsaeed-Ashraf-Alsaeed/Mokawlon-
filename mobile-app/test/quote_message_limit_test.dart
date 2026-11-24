@@ -91,7 +91,7 @@ void main() {
       expect(typed(loaded, _times('ا', 699)).text, _times('ا', 699), reason: 'deleting one: kept as typed, not cut to 500');
       expect(typed(loaded, '${_times('ا', 600)}${_times('ب', 100)}').text, '${_times('ا', 600)}${_times('ب', 100)}',
           reason: 'replacing a part by as many');
-      expect(typed(loaded, '${loaded}ب').text, loaded, reason: 'growing a text already over the limit is refused');
+      expect(typed(loaded, '$loaded ب').text, loaded, reason: 'growing a text already over the limit is refused');
       expect(typed(loaded, _times('ا', 400)).text, _times('ا', 400));
     });
   });
