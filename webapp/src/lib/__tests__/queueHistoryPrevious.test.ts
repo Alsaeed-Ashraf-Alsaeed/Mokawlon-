@@ -49,7 +49,9 @@ describe("the site's history rows", () => {
     expect(row.reason).toBe("صور غير واضحة");
     expect(JSON.stringify(row)).not.toContain(RESENT_AFTER_REFUSAL);
     expect(JSON.stringify(row)).not.toContain("الصور لا تخص الموقع");
-    expect(Object.keys(row).sort()).toEqual(["badge", "hide", "href", "id", "reason", "status", "title"]);
+    // `pin` is the property rows' saved-location map (round 16): a project's row carries none.
+    expect(Object.keys(row).sort()).toEqual(["badge", "hide", "href", "id", "pin", "reason", "status", "title"]);
+    expect(row.pin).toBeNull();
     const live = historyRow("request", { id: "b", status: "open", reviewNote: "", details: "ترميم", previous: { reviewNote: "", reviewedAt: null } } as never);
     expect(live.reason).toBe("");
     expect(live.hide).toBe(true);
