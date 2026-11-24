@@ -93,8 +93,11 @@ describe("the foot hint is drawn over the INLINE map, with the app's sentences",
     for (const full of [false, true]) {
       const [pill] = pills(draw({ ...PIN }, full));
       const classes = /class="([^"]*)"/.exec(pill.attrs)![1].split(/\s+/);
-      const offsets = classes.filter((c) => /^bottom-/.test(c));
-      expect(offsets, `full screen: ${full}`).toEqual(["bottom-[4.5rem]"]);
+      // EVERY class that places the pill vertically, at any width or state: `sm:bottom-[3.75rem]` beside the base one would put it back on the «i» from 640px (the
+      // review of round 18, LATER-R2-3), and so would a `top-`, an `inset-y-` or an `inset-` of any kind. The pill has exactly one, and it is the base one.
+      const vertical = classes.filter((c) => /(^|:)(-?(bottom|top)-|inset-y-|inset-(\d|\[))/.test(c));
+      expect(vertical, `full screen: ${full}`).toEqual(["bottom-[4.5rem]"]);
+      const offsets = vertical;
       const up = Number(/^bottom-\[([\d.]+)rem\]$/.exec(offsets[0])![1]) * 16;
       expect(up, `full screen: ${full}: its foot is above the «i»'s top`).toBeGreaterThanOrEqual(stack + breathing);
       expect(classes.filter((c) => /(^|:)-?z-/.test(c)), `full screen: ${full}`).toEqual([]);

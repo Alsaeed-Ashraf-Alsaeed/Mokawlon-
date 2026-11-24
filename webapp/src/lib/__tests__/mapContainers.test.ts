@@ -19,10 +19,11 @@
  * Mapbox's unlayered rule over them) that shows the old element at height 0 and the new one filling its box; and each of the four maps' containers, read
  * from its source. Nothing makes a request.
  */
-import { readFileSync, readdirSync, statSync } from "node:fs";
-import { join, relative } from "node:path";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { MAPBOX_CSS, declarationsOf } from "./mapboxCss";
+import { siteMapSources } from "./mapSources";
 import { compiled } from "./tailwindCompile";
 
 const WEB = join(__dirname, "..", "..", "..");
@@ -99,15 +100,10 @@ const MAPS = [
 ] as const;
 
 describe("each map's container is `h-full w-full`, a literal that never changes, and its size is on the box around it", () => {
-  it("the maps are these four (a fifth must be added here)", () => {
-    const files = (dir: string): string[] =>
-      readdirSync(dir).flatMap((name) => {
-        const path = join(dir, name);
-        if (statSync(path).isDirectory()) return name === "__tests__" ? [] : files(path);
-        return /\.tsx?$/.test(name) ? [path] : [];
-      });
-    const building = files(SRC).filter((f) => /new\s+(?:gl|mapboxgl)\.Map\(\{/.test(read(f))).map((f) => relative(SRC, f)).sort();
-    expect(building).toEqual(MAPS.map((m) => m.file).sort());
+  it("the maps are these four (a fifth must be added here), found by what every map has and not by the loader's variable name", () => {
+    const { builders, loaders } = siteMapSources(SRC);
+    expect(builders).toEqual(MAPS.map((m) => m.file).sort());
+    expect(loaders).toEqual([...builders, "lib/mapbox/gl.ts"].sort());
   });
 
   for (const { file, ref } of MAPS) {
@@ -141,5 +137,52 @@ describe("each map's container is `h-full w-full`, a literal that never changes,
     expect(film).toMatch(/className=\{`absolute inset-0 transition-opacity duration-\[1200ms\] \$\{\s*mapReady \? "opacity-100" : "opacity-0"\s*\}`\}\s*>\s*\{\/\*[\s\S]*?\*\/\}\s*<div ref=\{canvas\} className="h-full w-full" \/>/);
     // The board's container is the map's own element in a box that is the board's frame (`pm-board`), sized by what holds it.
     expect(read(join(SRC, "components/map/PropertiesMap.tsx"))).toMatch(/<div\s+ref=\{container\}\s+style=\{\{[\s\S]*?\} as React\.CSSProperties\}\s+className="h-full w-full"\s*\/>/);
+  });
+});
+
+// The review of round 18, LATER-R2-1: the tests above hold the element Mapbox is built into and the box around it, and not where the HEIGHT comes from. Take the one class
+// that gives the box its height off (the saved map's holder `h-[min(60dvh,32rem)]`, or the picker's full-screen size class) and the element is 0 px high again in a real
+// browser (350x0 and 364x0), with the whole suite green. Each map's height has a source, and it is held here: the model says it ends with a height, and the source says which.
+describe("each map's box has a height of its own, so the element in it is never 0 px high", () => {
+  const sourceOf = (file: string) => read(join(SRC, file));
+
+  it("the saved map: its holder carries a height utility, `h-[min(60dvh,32rem)]`, and the element in it fills it", async () => {
+    const source = sourceOf("components/map/SavedLocationMap.tsx");
+    const map = source.slice(source.indexOf("function ReadOnlyPinMap"));
+    const holder = /<div className="([^"]*)" aria-busy=\{!ready\}>/.exec(map.slice(map.lastIndexOf("return (")))?.[1] ?? "";
+    expect(holder, "the holder").not.toBe("");
+    const classes = holder.split(/\s+/).filter(Boolean);
+    expect(classes).toContain("h-[min(60dvh,32rem)]");
+    const style = await endsUpWith(classes);
+    expect(style.get("position"), "the holder is the positioned box the wrapper fills").toBe("relative");
+    expect(style.has("height"), "the holder's height").toBe(true);
+    expect(style.get("height")).toContain("60dvh");
+  });
+
+  it("the picker: each of its three sizes gives the sized box a height (`h-[…]`, and `h-full` in a flex item at full screen)", async () => {
+    const source = sourceOf("components/map/LocationPicker.tsx");
+    const table = /const SIZE_CLASS: Record<MapSize, string> = \{([^}]*)\};/.exec(source)?.[1] ?? "";
+    const sizes = Object.fromEntries([...table.matchAll(/(\w+):\s*"([^"]*)"/g)].map((m) => [m[1], m[2]]));
+    expect(Object.keys(sizes).sort(), "the picker's sizes").toEqual(["full", "large", "regular"]);
+    for (const [size, value] of Object.entries(sizes)) {
+      // A height of its own at every width: the unconditional class (a breakpoint's says it at one width only).
+      const base = value.split(/\s+/).filter((c) => c && !c.includes(":"));
+      const style = await endsUpWith(base);
+      expect(style.has("height"), `the ${size} size: "${value}"`).toBe(true);
+    }
+    expect(sizes.regular).toBe("h-[22rem] sm:h-[26rem]");
+    expect(sizes.large).toBe("h-[34rem] sm:h-[40rem]");
+    // At full screen the percentage is of the map's frame, a flex item of the fixed, full-screen column: the frame fills what the title row leaves.
+    expect(sizes.full).toBe("h-full");
+    expect(source).toContain('size === "full" ? "min-h-0 flex-1" : ""');
+    expect(source).toContain('? "fixed inset-0 z-50 flex flex-col bg-ground p-3 sm:p-4"');
+  });
+
+  it("the film: its frame is `aspect-[2/1]` and as wide as the page lets it, which is a height; the board's frame is the screen under the header", async () => {
+    const film = await endsUpWith(["aspect-[2/1]", "w-full"]);
+    expect([film.get("aspect-ratio"), film.get("width")]).toEqual(["2/1", "100%"]);
+    const board = /className="(pm-board [^"]*)"/.exec(sourceOf("components/map/PropertiesMap.tsx"))?.[1] ?? "";
+    expect(board.split(/\s+/)).toEqual(expect.arrayContaining(["relative", "h-[calc(100dvh-var(--header-h))]", "min-h-[30rem]"]));
+    expect((await endsUpWith(board.split(/\s+/).filter((c) => c && !c.includes(":")))).has("height"), "the board's frame").toBe(true);
   });
 });

@@ -19,7 +19,8 @@ export const MAPBOX_CSS = readFileSync(join(WEB, "node_modules/mapbox-gl/dist/ma
 export function declarationsOf(css: string, selector: string): Map<string, string> {
   const out = new Map<string, string>();
   for (const [, selectors, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
-    if (!selectors.split(",").some((s) => s.trim().replaceAll("\\", "") === selector)) continue;
+    // A comma inside a class name is escaped (`.h-\[min\(60dvh\,32rem\)\]`): only an unescaped one ends a selector.
+    if (!selectors.split(/(?<!\\),/).some((s) => s.trim().replaceAll("\\", "") === selector)) continue;
     for (const declaration of body.split(";")) {
       const at = declaration.indexOf(":");
       if (at > 0) out.set(declaration.slice(0, at).trim(), declaration.slice(at + 1).trim());
