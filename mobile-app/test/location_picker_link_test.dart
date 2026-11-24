@@ -30,6 +30,7 @@ Future<PropertyLocation> _pump(WidgetTester tester, {String link = '', bool show
           child: PropertyLocationPicker(
             value: value,
             showPlaceField: showPlaceField,
+            onRestoreCity: (String _) {},
             onChanged: (PropertyLocation _) {},
           ),
         ),

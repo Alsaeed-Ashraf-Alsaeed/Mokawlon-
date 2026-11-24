@@ -43,6 +43,8 @@ class _HostState extends State<_Host> {
             showPlaceField: widget.showPlaceField,
             subject: widget.subject,
             pinRequired: true,
+            // The project form's answer to «إلغاء»: its own city goes back.
+            onRestoreCity: (String city) => setState(() => widget.value.city = city),
             onChanged: (PropertyLocation _) {},
           ),
         ),
@@ -198,17 +200,20 @@ void main() {
   });
 
   group('the place changes under a pin', () {
-    testWidgets('a pin that no longer fits is asked about; «إزالة الدبوس» clears it, «إبقاء الدبوس» keeps it', (WidgetTester tester) async {
+    testWidgets('a pin that no longer fits is asked about, with two answers: «إلغاء» puts the city BACK and keeps the pin, «إزالة الدبوس» keeps the new city and clears the pin', (WidgetTester tester) async {
       final PropertyLocation v = PropertyLocation(city: 'الرياض', lat: 24.75, lng: 46.70);
       final GlobalKey<_HostState> host = await _pump(tester, v);
       v.city = 'جدة';
       host.currentState!.rebuild();
       await tester.pumpAndSettle();
       expect(find.text('الدبوس بعيد عن المكان الجديد'), findsOneWidget);
-      await tester.tap(find.byKey(const ValueKey<String>('pinKeepAfterPlaceChange')));
+      expect(find.descendant(of: find.byType(AlertDialog), matching: find.byType(TextButton)), findsNWidgets(2));
+      expect(find.text('إبقاء الدبوس'), findsNothing);
+      await tester.tap(find.byKey(const ValueKey<String>('pinCancelPlaceChange')));
       await tester.pumpAndSettle();
+      expect(v.city, 'الرياض', reason: '«إلغاء» put the form\'s city back');
       expect(v.hasPin, isTrue);
-      v.city = 'الرياض';
+      expect(find.byType(AlertDialog), findsNothing, reason: 'the restored place asked again');
       host.currentState!.rebuild();
       await tester.pumpAndSettle();
       expect(find.byType(AlertDialog), findsNothing, reason: 'the pin fits Riyadh');
@@ -218,6 +223,7 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('pinRemoveAfterPlaceChange')));
       await tester.pumpAndSettle();
       expect(v.hasPin, isFalse);
+      expect(v.city, 'الدمام');
     });
 
     testWidgets('a pin that still fits the new DISTRICT (its spot looked up) is left alone; one that does not is asked about', (WidgetTester tester) async {

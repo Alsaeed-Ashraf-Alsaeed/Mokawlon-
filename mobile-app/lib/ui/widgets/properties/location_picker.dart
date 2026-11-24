@@ -90,8 +90,9 @@ class PropertyLocationPicker extends StatefulWidget {
     this.enabled = true,
     this.pinRequired = false,
     this.showPlaceField = true,
+    this.onRestoreCity,
     this.subject = 'العقار',
-  });
+  }) : assert(showPlaceField || onRestoreCity != null, 'a form that picks its own city must say how to put it back');
 
   final PropertyLocation value;
 
@@ -105,6 +106,11 @@ class PropertyLocationPicker extends StatefulWidget {
   /// never had one): the pin is the location. A link already stored on [value] is carried through
   /// an edit untouched, not shown and not wiped, and [propertyMapsUrl] still opens it.
   final bool showPlaceField;
+
+  /// For a form that picks the city ITSELF (`showPlaceField: false`, the project form): puts the form's city back to the
+  /// one given when the author answers «إلغاء» to a city changed under a standing pin ([_recheckPin]). The picker cannot
+  /// do it from here, the city is the form's.
+  final ValueChanged<String>? onRestoreCity;
 
   /// What the pin marks, in the words of the form that owns the picker: «العقار» on the property form, «المشروع» on
   /// the project's (pathwalk F06: the project form's map hint said «لتحديد موقع العقار»).
@@ -428,8 +434,8 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
   ///  * anywhere else (a district with no outline, a city): the distance rule, as before, against the district's spot
   ///    (the geocoder's, waited for: one request, cached) or the city's.
   ///
-  /// On a form whose place is not this picker's own (the project form picks its city itself, `showPlaceField: false`) the
-  /// place cannot be put back from here, so it keeps its old two answers: «إبقاء الدبوس» and «إزالة الدبوس».
+  /// A form that picks its own city (the project form) gets the same two answers: «إلغاء» asks it, through
+  /// [PropertyLocationPicker.onRestoreCity], to put the city back.
   Future<void> _recheckPin(String backCity, String backDistrict) async {
     final PropertyLocation v = widget.value;
     if (!v.hasPin) return;
@@ -459,25 +465,17 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
           'هل تريد إزالته وتحديد الموقع من جديد؟';
     }
     if (!mounted) return;
-    final bool ownsPlace = widget.showPlaceField;
     final bool? remove = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: Text(title),
         content: Text(body),
         actions: <Widget>[
-          if (ownsPlace)
-            TextButton(
-              key: const ValueKey<String>('pinCancelPlaceChange'),
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إلغاء'),
-            )
-          else
-            TextButton(
-              key: const ValueKey<String>('pinKeepAfterPlaceChange'),
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: const Text('إبقاء الدبوس'),
-            ),
+          TextButton(
+            key: const ValueKey<String>('pinCancelPlaceChange'),
+            onPressed: () => Navigator.of(ctx).pop(false),
+            child: const Text('إلغاء'),
+          ),
           TextButton(
             key: const ValueKey<String>('pinRemoveAfterPlaceChange'),
             onPressed: () => Navigator.of(ctx).pop(true),
@@ -496,18 +494,20 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       });
       _warningSignal.value = null;
       _emit();
-    } else if (ownsPlace) {
-      // «إلغاء», a tap outside, back: the place as it was, the pin kept. Settled first, so the rebuild this causes does
-      // not ask about it again.
+    } else {
+      // «إلغاء», a tap outside, back: the place as it was, the pin kept. Settled first, so the rebuild this causes does not
+      // ask about it again.
       setState(() {
         v.city = backCity;
-        v.district = backDistrict;
+        if (widget.showPlaceField) v.district = backDistrict;
         _followedTo = null;
         // What the restored place says of the pin standing in it, as it did before the pick.
-        _warningText = _warningFor(backCity, backDistrict, lat, lng);
+        _warningText = _warningFor(backCity, widget.showPlaceField ? backDistrict : '', lat, lng);
         _markSeen();
       });
       _warningSignal.value = _warningText;
+      // The form that owns the city puts it back (the project form); this picker's own place is already back.
+      widget.onRestoreCity?.call(backCity);
       _emit();
     }
   }

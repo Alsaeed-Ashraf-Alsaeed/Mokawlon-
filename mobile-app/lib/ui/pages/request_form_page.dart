@@ -1638,6 +1638,8 @@ class _RequestFormPageState extends State<RequestFormPage> {
         value: _location..city = _city,
         enabled: !_busy,
         showPlaceField: false,
+        // «إلغاء» to a city changed under a standing pin: the form's own city goes back.
+        onRestoreCity: (String city) => setState(() => _city = city),
         // «المشروع», not «العقار» (pathwalk F06): the map's hint and its full-screen title name what the pin marks.
         subject: 'المشروع',
         onChanged: (PropertyLocation next) => setState(() {

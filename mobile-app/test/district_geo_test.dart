@@ -104,6 +104,7 @@ class _HostState extends State<_Host> {
             value: widget.value,
             showPlaceField: widget.showPlaceField,
             pinRequired: true,
+            onRestoreCity: (String city) => setState(() => widget.value.city = city),
             // The form's own answer to a change: it rebuilds, so the picker's didUpdateWidget runs after its own writes.
             onChanged: (PropertyLocation _) {
               emitted++;
