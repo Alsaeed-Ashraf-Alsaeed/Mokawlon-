@@ -279,6 +279,8 @@ export const NO_TRANSITION = {
     requests_saved_tells: by('trg_saved_project_tells_savers', TELLS_PROJECT_SAVERS),
   },
   reviews: { reviews_rating_delta_edit: by('trg_rating_delta', COUNTS_BY_DELTA) },
+  // 0514: the schedule talk's rows are a record, never changed (the loader writes none: there is no Firestore source).
+  schedule_rounds: { schedule_rounds_append_only: by('deny_change', REFUSES) },
   sponsored_ads: {
     sponsored_ads_republish_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     sponsored_ads_tell_moderators_again: by('trg_submission_tells_moderators', TELLS_AGAIN),
