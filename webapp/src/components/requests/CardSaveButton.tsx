@@ -13,20 +13,22 @@ import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 import { OwnCardContext, type OwnCardState } from "./ownCard";
 import { browserStorage, GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
+import { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
 
-/**
+/*
  * The project card's save button, at the end of its last line: the app's `SaveRequestButton`
  * (`mobile-app/lib/ui/widgets/request/save_request_button.dart`) — a bookmark, not a heart («how a contractor keeps
  * work they intend to answer»), its tooltips and its confirmation word for word.
  *
  * ONE read for a whole board: every card on the page asks the same store, which reads the visitor's saved projects once
  * (`GET /me/saved/request`) and again only when the tab is shown again (the site's «reads again when shown»), never once
- * per card. A guest's is the app's too («Works for guests»): kept in this browser (`guestProjects`), read from it with no
+ * per card, and forgets it with the page's last bookmark (a new page reads its own). A guest's is the app's too («Works for guests»): kept in this browser (`guestProjects`), read from it with no
  * request at all, and taken by the account the guest signs in as, once (`handGuestSavedOnce`, before the board's one
  * read). Drawn on the new backend's build alone, as the site's other save buttons are
  * (`SaveToggle`); a guest's, and a Firebase build's, draws nothing and costs nothing.
  */
-import { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
+
+/** The words, the app's, one definition (`@/lib/models/savedWords`), re-exported for the tests and for whoever imported them here. */
 export { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS };
 
 /** The app's SnackBar after a toggle the server took (or a guest's, kept in this browser), as the site's toast: one
