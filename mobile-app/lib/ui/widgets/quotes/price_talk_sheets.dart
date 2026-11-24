@@ -788,6 +788,8 @@ class _AcceptSheetState extends State<_AcceptSheet> {
       title: acceptPriceLabel(widget.application.standingPrice),
       error: _error,
       children: <Widget>[
+        // Room for the field's floating label under the title (drawn in the phone's face: it sat on the title's line).
+        SizedBox(height: 8.h),
         _MessageField(controller: _note, hint: kAcceptMessageField, onChanged: () => setState(() {})),
       ],
       button: ProfileActionButton(
