@@ -13,13 +13,13 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { approvedQuote, listQuotes, quoteWithRounds, myOffers, moderatorOffer, withChanges, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
+import { approvedQuote, listQuotes, quoteWithRounds, myOffers, moderatorOffer, withChanges, withSchedule, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
 import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { TALLY_SCHEMA } from '../../core/src/ratings.ts';
-import { PROPOSED_STAGES_OUT, ROUND_OUT, CHANGES_OUT, MODERATOR_CHANGE_OUT, MODERATOR_MESSAGE_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
+import { PROPOSED_STAGES_OUT, ROUND_OUT, CHANGES_OUT, SCHEDULE_OUT, MODERATOR_CHANGE_OUT, MODERATOR_MESSAGE_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -98,8 +98,10 @@ export const MY_OFFERS_PAGE = {
       // The negotiation inline, as D11's (18 Nov 2026: the card says what the customer did). By ROLE, never an account id.
       thread: { type: 'array', items: ROUND_OUT },
       // 0513: what the contractor did to the offer outside the talk (the path merges it with `thread` by `at`). No ids, no names.
-      changes: CHANGES_OUT },
-      required: [...QUOTE_ROW.required, 'request', 'chip', 'thread', 'changes'] } },
+      changes: CHANGES_OUT,
+      // 0514: the schedule talk («موعد جديد»), composed beside `changes`. No ids, no names.
+      schedule: SCHEDULE_OUT },
+      required: [...QUOTE_ROW.required, 'request', 'chip', 'thread', 'changes', 'schedule'] } },
     nextCursor: { type: ['string', 'null'] },
     // How many of the caller's offers each of «عروضي»'s chips holds, on the first page; `null` on every later one.
     counts: { type: ['object', 'null'],
@@ -121,8 +123,8 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   // rounds on one screen, and a D18 per quote would be a request per row.
   const LISTED_QUOTE = {
     ...QUOTE_ROW,
-    properties: { ...QUOTE_ROW.properties, thread: { type: 'array', items: ROUND_OUT }, changes: CHANGES_OUT },
-    required: [...QUOTE_ROW.required, 'thread', 'changes'],
+    properties: { ...QUOTE_ROW.properties, thread: { type: 'array', items: ROUND_OUT }, changes: CHANGES_OUT, schedule: SCHEDULE_OUT },
+    required: [...QUOTE_ROW.required, 'thread', 'changes', 'schedule'],
   } as const;
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
@@ -163,8 +165,8 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   app.get('/api/v1/requests/:id/applications/:appId', {
     schema: {
       params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
-      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: CHANGES_OUT },
-                          required: ['quote', 'rounds', 'changes'] }, ...REFUSALS },
+      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: CHANGES_OUT, schedule: SCHEDULE_OUT },
+                          required: ['quote', 'rounds', 'changes', 'schedule'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
@@ -201,7 +203,7 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
       // 0513: each offer carries what its contractor did to it outside the talk, composed beside the reader (withChanges says why).
       const out = await withActor(r.tx, r.actor, async (tx) => {
         const page = await myOffers(tx, { status, filter, sort, cursor, limit });
-        return { ...page, items: await withChanges(tx, page.items) };
+        return { ...page, items: await withSchedule(tx, await withChanges(tx, page.items)) };
       });
       return reply.code(200).send(out);
     } catch (err) {
@@ -223,14 +225,14 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   const MODERATOR_OFFER = {
     type: 'object',
     properties: {
-      quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: { type: 'array', items: MODERATOR_CHANGE_OUT },
+      quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: { type: 'array', items: MODERATOR_CHANGE_OUT }, schedule: SCHEDULE_OUT,
       messages: { type: 'array', items: MODERATOR_MESSAGE_OUT },
       request: { type: 'object',
         properties: { id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' }, deleted: { type: 'boolean' },
                       customerId: { type: 'string' }, customerName: { type: 'string' } },
         required: ['id', 'slug', 'status', 'deleted', 'customerId', 'customerName'] },
     },
-    required: ['quote', 'rounds', 'changes', 'messages', 'request'],
+    required: ['quote', 'rounds', 'changes', 'schedule', 'messages', 'request'],
   } as const;
   app.get('/api/v1/admin/applications/:appId', {
     schema: {

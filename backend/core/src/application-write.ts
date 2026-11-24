@@ -23,7 +23,7 @@
 
 import type { Queryer } from './properties.ts';
 import { requireNafath } from './nafath.ts';
-import { threadsOf, changesOf, type QuoteRound, type OfferChange } from './quote-rounds.ts';
+import { threadsOf, changesOf, scheduleOf, type QuoteRound, type OfferChange, type ScheduleRow } from './quote-rounds.ts';
 
 // THE COLUMN TYPES ARE THE SCHEMA'S, NOT THIS FILE'S GUESS, and the first draft of this file
 // got seven of them wrong: `materials` and `vat` are ENUMS, not free text, and the five
@@ -487,6 +487,8 @@ export interface MyQuote {
   /** 0513: what the contractor did to this offer outside the price talk, in order: «حدد السعر», «تحديث التفاصيل», the re-split. The path merges
    *  these with the rounds by `at`. No ids, no names. */
   changes: OfferChange[];
+  /** 0514: the offer's schedule talk, in order («موعد جديد», either side). No ids, no names. */
+  schedule: ScheduleRow[];
   filedAt: string;
   decidedAt: string | null;
   /** Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not «لم يتم قبول عرضك». */
@@ -559,6 +561,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     visitProposedByMe: a.visit_mine === true,
     thread: (await threadsOf(tx, [String(a.id)])).get(String(a.id)) ?? [],
     changes: (await changesOf(tx, [String(a.id)])).get(String(a.id)) ?? [],
+    schedule: (await scheduleOf(tx, [String(a.id)])).get(String(a.id)) ?? [],
     filedAt: new Date(a.filed_at as string).toISOString(),
     decidedAt: a.decided_at === null || a.decided_at === undefined
       ? null : new Date(a.decided_at as string).toISOString(),
@@ -887,6 +890,69 @@ export function resplitOffer(tx: Queryer, requestId: string, draft: OfferAmounts
   return offerEdit(tx, requestId, 'SELECT quote_amounts_resplit($1, $2::jsonb, $3::jsonb) AS id',
     [requestId, draft.stageAmounts === undefined ? null : JSON.stringify(draft.stageAmounts),
      draft.lineAmounts === undefined ? null : JSON.stringify(draft.lineAmounts)]);
+}
+
+// ---------------------------------------------------------------------------------------
+// «موعد جديد» — the schedule talk of an offer (0514, offrw B4b; the owner, 23 Nov 2026: «customer and contractor both can suggest a starting and ending
+// time and the other side should approve it»). ONE DOOR, either side's: `application_schedule` does the whole of it (the locks, the rules, the dates, the
+// notice). What core adds is what the plan's §14.3 asks: Nafath first (every move writes to the other side, so every move asks, as a round does), one
+// savepoint, the door's names mapped to outcomes (no refusal is a 500), and the offer's schedule read back for the answer.
+// ---------------------------------------------------------------------------------------
+export type ScheduleKind = 'proposed' | 'accepted' | 'refused';
+export interface ScheduleDraft {
+  kind: ScheduleKind;
+  /** A proposal's period (both). An answer sends none: an accept applies the proposal's. */
+  startsOn?: string; endsOn?: string;
+  /** A contractor's proposal dates every milestone of the offer; a contractor's accept of a customer's proposal carries the fit. Ignored from the customer. */
+  stageDates?: { stageKey: string; endsOn: string }[];
+  /** A proposal's message (required, at most 280 code points); an answer's note (optional). */
+  note?: string;
+  /** How many rows the sending page had read; another number under the lock is `schedule_moved`. */
+  seenRounds?: number;
+}
+export type ScheduleRefusal =
+  | 'unknown' | 'not_open' | 'blocked' | 'contractor_away'
+  | 'schedule_ended' | 'schedule_needs_terms' | 'schedule_moved' | 'schedule_agreed' | 'schedule_not_your_turn' | 'schedule_rounds_full'
+  | 'schedule_nothing_waiting' | 'schedule_unchanged' | 'schedule_note_required' | 'note_too_long' | 'schedule_limit'
+  | 'period_incomplete' | 'period_backwards' | 'period_too_long' | 'period_too_short' | 'start_in_past' | 'start_too_far'
+  | 'stages_undated' | 'stages_changed' | 'stage_outside_period' | 'stage_same_end' | 'period_required'
+  /** The call's own shape is not one a door can read (a list of dates that is not one). The route's schema says it first; the website's server code has no route in front. */
+  | 'shape';
+export type ScheduleOutcome =
+  | { outcome: 'set'; id: string; ordinal: number; schedule: ScheduleRow[] }
+  | { outcome: ScheduleRefusal };
+const SCHEDULE_NAMES: Readonly<Record<string, ScheduleRefusal>> = {
+  quote_is_yours: 'unknown', project_open: 'not_open', schedule_blocked: 'blocked', contractor_away: 'contractor_away',
+  schedule_ended: 'schedule_ended', schedule_needs_terms: 'schedule_needs_terms', schedule_moved: 'schedule_moved', schedule_agreed: 'schedule_agreed',
+  schedule_not_your_turn: 'schedule_not_your_turn', schedule_rounds_full: 'schedule_rounds_full', schedule_nothing_waiting: 'schedule_nothing_waiting',
+  schedule_unchanged: 'schedule_unchanged', schedule_note_required: 'schedule_note_required', schedule_note_long: 'note_too_long', schedule_limit: 'schedule_limit',
+  period_incomplete: 'period_incomplete', applications_period_order: 'period_backwards', applications_period_length: 'period_too_long',
+  period_too_short: 'period_too_short', start_in_past: 'start_in_past', start_too_far: 'start_too_far',
+  stages_undated: 'stages_undated', stages_changed: 'stages_changed', stage_outside_period: 'stage_outside_period', stage_same_end: 'stage_same_end',
+  period_required: 'period_required',
+  // Unreachable through the door as written (the shape is checked above them and the key set is the offer's own), and answered by name if a row loaded outside it ever reaches one.
+  schedule_shape: 'shape', schedule_required: 'shape',
+  schedule_rounds_last_is_an_answer: 'schedule_rounds_full', schedule_rounds_ordinal_check: 'schedule_rounds_full',
+};
+export async function scheduleRound(tx: Queryer, requestId: string, applicationId: string, draft: ScheduleDraft): Promise<ScheduleOutcome> {
+  // 0498: every move writes to the other side, so every move asks for Nafath first (the door asks again, at the database).
+  await requireNafath(tx);
+  const { rows: [pair] } = await tx.query('SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
+  if (!pair) return { outcome: 'unknown' };
+  await tx.query('SAVEPOINT quote_schedule');
+  try {
+    const { rows: [r] } = await tx.query(
+      'SELECT application_schedule($1, $2, $3::date, $4::date, $5::jsonb, $6, $7::int) AS ordinal',
+      [applicationId, draft.kind, draft.startsOn ?? null, draft.endsOn ?? null,
+       draft.stageDates === undefined ? null : JSON.stringify(draft.stageDates), draft.note ?? null, draft.seenRounds ?? null]);
+    await tx.query('RELEASE SAVEPOINT quote_schedule');
+    return { outcome: 'set', id: applicationId, ordinal: Number(r.ordinal), schedule: (await scheduleOf(tx, [applicationId])).get(applicationId) ?? [] };
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT quote_schedule');
+    const outcome = SCHEDULE_NAMES[String((err as { constraint?: string } | null)?.constraint ?? '')];
+    if (!outcome) throw err;
+    return { outcome };
+  }
 }
 
 export type VisitMove = 'proposed' | 'confirmed' | 'declined';

@@ -208,3 +208,38 @@ export const OFFER_AMOUNTS_BODY = {
   anyOf: [{ required: ['stageAmounts'] }, { required: ['lineAmounts'] }],
   properties: { stageAmounts: STAGE_AMOUNTS_IN, lineAmounts: LINE_AMOUNTS_IN },
 } as const;
+
+/**
+ * 0514 (offrw B4b): one move in an offer's schedule talk, as every reader of an offer answers it (D11, D12, D18, D19, the approved quote, the moderator's read): no ids, no
+ * names; every date `YYYY-MM-DD` (never an instant). `by` is the side that moved. `startsOn`/`endsOn`: a proposal's dates, an acceptance's ADOPTED dates, null on a refusal;
+ * `wasStartsOn`/`wasEndsOn`/`shiftDays`: an acceptance only (the dates it replaced, and the days a lapsed start was moved forward by, 0 when none); `stageDates`: a
+ * contractor's proposal and an acceptance of an offer with milestones, null otherwise; `note`: the message or the reason ('' when none).
+ */
+export const SCHEDULE_ROW_OUT = {
+  type: 'object',
+  properties: {
+    ordinal: { type: 'integer' }, kind: { type: 'string', enum: ['proposed', 'accepted', 'refused'] }, by: { type: 'string', enum: ['contractor', 'customer'] },
+    startsOn: { type: ['string', 'null'] }, endsOn: { type: ['string', 'null'] },
+    wasStartsOn: { type: ['string', 'null'] }, wasEndsOn: { type: ['string', 'null'] }, shiftDays: { type: ['integer', 'null'] },
+    stageDates: { type: ['array', 'null'], items: { type: 'object', properties: { stageKey: { type: 'string' }, endsOn: { type: 'string' } }, required: ['stageKey', 'endsOn'] } },
+    note: { type: 'string' }, at: { type: 'string' },
+  },
+  required: ['ordinal', 'kind', 'by', 'startsOn', 'endsOn', 'wasStartsOn', 'wasEndsOn', 'shiftDays', 'stageDates', 'note', 'at'],
+} as const;
+export const SCHEDULE_OUT = { type: 'array', items: SCHEDULE_ROW_OUT } as const;
+
+/** POST …/applications/:appId/schedule — «موعد جديد», either side's (0514). A proposal names both dates and a message; an answer sends neither dates nor lists. */
+export const SCHEDULE_BODY = {
+  type: 'object', additionalProperties: false, required: ['kind'],
+  properties: {
+    kind: { type: 'string', enum: ['proposed', 'accepted', 'refused'] },
+    startsOn: { type: 'string', format: 'date' }, endsOn: { type: 'string', format: 'date' },
+    stageDates: {
+      type: 'array', maxItems: 12,
+      items: { type: 'object', additionalProperties: false, required: ['stageKey', 'endsOn'],
+        properties: { stageKey: { type: 'string', minLength: 1, maxLength: 60 }, endsOn: { type: 'string', format: 'date' } } } },
+    // 280 code points at the door; the schema's `maxLength` counts UTF-16 units only for a bound it could never exceed (a code point is one or two): 560 is the unit bound.
+    note: { type: 'string', maxLength: 560 },
+    seenRounds: { type: 'integer', minimum: 0, maximum: 10 },
+  },
+} as const;

@@ -108,3 +108,48 @@ export async function moderatorMessagesOf(tx: Queryer, id: string): Promise<Mode
     'SELECT ordinal, message, at FROM offer_message_log WHERE application_id = $1 ORDER BY ordinal', [id]);
   return rows.map((x) => ({ ordinal: Number(x.ordinal), message: String(x.message), at: new Date(x.at as string).toISOString() }));
 }
+
+/**
+ * One move in an offer's SCHEDULE TALK (0514, offrw B4b; the owner, 23 Nov 2026: either side may suggest a start and an end, and the other approves). What a
+ * reader publishes: no ids, no names, no images, and every date as `YYYY-MM-DD` (never an instant: a phone west of UTC would draw the day before). `by` is the side
+ * that moved. A `proposed` row carries the dates proposed (and a contractor's the milestones' end dates); an `accepted` row the dates ADOPTED, the dates they replaced
+ * and the days a lapsed start was moved forward by (`shiftDays`, 0 when none); a `refused` row no date. `note` is the message (a proposal's) or the reason (an answer's).
+ * At most ten rows an offer, and the table's `xact` is not here: nothing published says which transaction wrote a row.
+ */
+export interface ScheduleRow {
+  ordinal: number;
+  kind: 'proposed' | 'accepted' | 'refused';
+  by: 'contractor' | 'customer';
+  startsOn: string | null;
+  endsOn: string | null;
+  wasStartsOn: string | null;
+  wasEndsOn: string | null;
+  shiftDays: number | null;
+  stageDates: { stageKey: string; endsOn: string }[] | null;
+  note: string;
+  at: string;
+}
+const scheduleRowOf = (x: Record<string, unknown>): ScheduleRow => ({
+  ordinal: Number(x.ordinal), kind: String(x.kind) as ScheduleRow['kind'], by: String(x.by_role) as ScheduleRow['by'],
+  startsOn: orNull(x.starts_on as string | null | undefined), endsOn: orNull(x.ends_on as string | null | undefined),
+  wasStartsOn: orNull(x.was_starts_on as string | null | undefined), wasEndsOn: orNull(x.was_ends_on as string | null | undefined),
+  shiftDays: x.shift_days === null || x.shift_days === undefined ? null : Number(x.shift_days),
+  // The stored list is the door's own ([{stageKey, endsOn}]); each entry is mapped by name, so nothing else a row might carry is published.
+  stageDates: Array.isArray(x.stage_dates)
+    ? (x.stage_dates as Record<string, unknown>[]).map((s) => ({ stageKey: String(s.stageKey), endsOn: String(s.endsOn) })) : null,
+  note: String(x.note ?? ''), at: new Date(x.at as string).toISOString(),
+});
+/**
+ * The schedule rows of every offer in [ids] in order, in ONE query, by the table's key (at most ten an offer). Read as the CALLER: the table's policy admits the offer's two
+ * parties and an elevated moderator, so a rival, a stranger and a moderator who has not elevated read none, whatever they ask. Columns are named, and `xact` is not one.
+ */
+export async function scheduleOf(tx: Queryer, ids: string[]): Promise<Map<string, ScheduleRow[]>> {
+  const out = new Map<string, ScheduleRow[]>(ids.map((id) => [id, []]));
+  if (ids.length === 0) return out;
+  const { rows } = await tx.query(
+    `SELECT application_id, ordinal, kind, by_role, starts_on::text AS starts_on, ends_on::text AS ends_on,
+            was_starts_on::text AS was_starts_on, was_ends_on::text AS was_ends_on, shift_days, stage_dates, note, at
+       FROM schedule_rounds WHERE application_id = ANY($1::uuid[]) ORDER BY application_id, ordinal`, [ids]);
+  for (const x of rows) out.get(String(x.application_id))?.push(scheduleRowOf(x));
+  return out;
+}

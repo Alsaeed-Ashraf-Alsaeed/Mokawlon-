@@ -17,7 +17,7 @@ import type { Queryer } from './properties.ts';
 import { decodeCursor, decodeOrder, cursorFor, BadCursorError, type OrderKey } from './cursor.ts';
 import type { QuoteMaterials, QuoteVat, ApplicationStatus, NegotiationStatus, VisitStatus, ProposedStage, QuotePriceMode, PriceLine } from './application-write.ts';
 import { PROPOSED_STAGES_SQL, stagesOf, QUOTE_TERMS_SQL, quoteTermsOf } from './application-write.ts';
-import { threadsOf, changesOf, moderatorChangesOf, moderatorMessagesOf, type QuoteRound, type OfferChange, type ModeratorOfferChange, type ModeratorOfferMessage } from './quote-rounds.ts';
+import { threadsOf, changesOf, scheduleOf, moderatorChangesOf, moderatorMessagesOf, type QuoteRound, type OfferChange, type ScheduleRow, type ModeratorOfferChange, type ModeratorOfferMessage } from './quote-rounds.ts';
 import { cutText } from './text.ts';
 import type { RatingTally } from './ratings.ts';
 
@@ -73,7 +73,7 @@ export interface QuoteRow {
   warranty: string;
 }
 
-export type { QuoteRound, OfferChange } from './quote-rounds.ts';
+export type { QuoteRound, OfferChange, ScheduleRow } from './quote-rounds.ts';
 
 // THE COST BREAKDOWN IS THE QUOTE'S PARTIES' (the owner, 29 September 2026: the project's
 // customer sees it, and nobody else). The four `cost_*` columns go to every reader of this string
@@ -140,7 +140,7 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
 });
 
 /** A quote on D11: the row, and its negotiation inline (H5-1d), and (0513) what its contractor did to it outside the talk, in order. */
-export interface ListedQuote extends QuoteRow { thread: QuoteRound[]; changes: OfferChange[] }
+export interface ListedQuote extends QuoteRow { thread: QuoteRound[]; changes: OfferChange[]; /** 0514: the schedule talk, in order. */ schedule: ScheduleRow[] }
 
 /** D11's page: the largest a caller may ask for, and what the site and the app draw. */
 export const QUOTES_PAGE = 50;
@@ -181,9 +181,10 @@ export async function listQuotes(
   const page = rows.slice(0, limit);
   const threads = await threadsOf(tx, page.map((r) => String(r.id)));
   const changes = await changesOf(tx, page.map((r) => String(r.id)));
+  const schedules = await scheduleOf(tx, page.map((r) => String(r.id)));
   const last = page[page.length - 1];
   return {
-    items: page.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [], changes: changes.get(String(r.id)) ?? [] })),
+    items: page.map((r) => ({ ...quoteRow(r), thread: threads.get(String(r.id)) ?? [], changes: changes.get(String(r.id)) ?? [], schedule: schedules.get(String(r.id)) ?? [] })),
     nextCursor: rows.length > limit && last ? cursorFor(last, 'D11') : null,
   };
 }
@@ -202,7 +203,8 @@ export async function approvedQuote(tx: Queryer, requestId: string): Promise<Lis
   if (!r) return null;
   const threads = await threadsOf(tx, [String(r.id)]);
   const changes = await changesOf(tx, [String(r.id)]);
-  return { ...quoteRow(r), thread: threads.get(String(r.id)) ?? [], changes: changes.get(String(r.id)) ?? [] };
+  const schedule = await scheduleOf(tx, [String(r.id)]);
+  return { ...quoteRow(r), thread: threads.get(String(r.id)) ?? [], changes: changes.get(String(r.id)) ?? [], schedule: schedule.get(String(r.id)) ?? [] };
 }
 
 /**
@@ -211,13 +213,14 @@ export async function approvedQuote(tx: Queryer, requestId: string): Promise<Lis
  */
 export async function quoteWithRounds(
   tx: Queryer, requestId: string, applicationId: string,
-): Promise<{ quote: QuoteRow; rounds: QuoteRound[]; changes: OfferChange[] } | null> {
+): Promise<{ quote: QuoteRow; rounds: QuoteRound[]; changes: OfferChange[]; schedule: ScheduleRow[] } | null> {
   const { rows: [r] } = await tx.query(
     `SELECT ${QUOTE_COLUMNS} ${QUOTE_FROM} WHERE a.id = $1 AND a.request_id = $2`, [applicationId, requestId]);
   if (!r) return null;
   return {
     quote: quoteRow(r), rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [],
     changes: (await changesOf(tx, [applicationId])).get(applicationId) ?? [],
+    schedule: (await scheduleOf(tx, [applicationId])).get(applicationId) ?? [],
   };
 }
 
@@ -230,6 +233,15 @@ export async function quoteWithRounds(
 export async function withChanges<T extends { id: string }>(tx: Queryer, items: T[]): Promise<(T & { changes: OfferChange[] })[]> {
   const changes = await changesOf(tx, items.map((x) => x.id));
   return items.map((x) => ({ ...x, changes: changes.get(x.id) ?? [] }));
+}
+
+/**
+ * THE SCHEDULE TALK OF EACH OFFER of a page, for «عروضي»'s answer (0514, offrw B4b): composed by the ROUTE beside `myOffers` and `withChanges`, for the reason `withChanges`
+ * gives (the site's pins on what its in-process page costs). D11, D12 and D18 carry `schedule` inside their readers. One query for the page, by the table's key.
+ */
+export async function withSchedule<T extends { id: string }>(tx: Queryer, items: T[]): Promise<(T & { schedule: ScheduleRow[] })[]> {
+  const schedule = await scheduleOf(tx, items.map((x) => x.id));
+  return items.map((x) => ({ ...x, schedule: schedule.get(x.id) ?? [] }));
 }
 
 /**
@@ -278,6 +290,8 @@ export interface ModeratorOffer {
   quote: QuoteRow;
   rounds: QuoteRound[];
   changes: ModeratorOfferChange[];
+  /** 0514: the offer's schedule talk, in order (a moderator reads it as the parties do). */
+  schedule: ScheduleRow[];
   /** Every message the contractor wrote through «تحديث التفاصيل», in order (0513's offer_message_log). */
   messages: ModeratorOfferMessage[];
   request: { id: string; slug: string; status: string; deleted: boolean; customerId: string; customerName: string };
@@ -297,6 +311,7 @@ export async function moderatorOffer(tx: Queryer, applicationId: string): Promis
     quote: quoteRow(r),
     rounds: (await threadsOf(tx, [applicationId])).get(applicationId) ?? [],
     changes: await moderatorChangesOf(tx, applicationId),
+    schedule: (await scheduleOf(tx, [applicationId])).get(applicationId) ?? [],
     messages: await moderatorMessagesOf(tx, applicationId),
     request: { id: String(r.request_id), slug: String(r.request_slug), status: String(r.request_status), deleted: r.request_deleted === true,
                customerId: String(r.customer_id), customerName: String(r.customer_name ?? '') },

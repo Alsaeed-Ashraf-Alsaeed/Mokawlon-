@@ -60,6 +60,8 @@ const List<String> _wireCodes = <String>[
   'note_required', 'price_required', 'note_too_long',
   // 0513 (offrw B4a): «حدد السعر»'s and «تحديث التفاصيل»'s own 422s and 429 (their 409 reasons are CONFLICT reasons, below).
   'set_price_required', 'message_short', 'message_long', 'stage_unnamed', 'details_limit',
+  // 0514 (offrw B4b): «موعد جديد»'s own 422s and 429 (its 409 reasons are CONFLICT reasons, below).
+  'period_too_short', 'schedule_note_required', 'schedule_limit',
   // 0501 (the offer sheet, owner 20-21 Nov): D13's terms by name. Its 409 `round_open` is a CONFLICT reason (below).
   'line_unnamed', 'line_amount', 'too_many_lines', 'lines_required', 'lines_mismatch', 'total_required',
   'period_incomplete', 'period_backwards', 'period_too_long', 'start_in_past', 'start_too_far', 'warranty_too_long',
@@ -313,6 +315,48 @@ void main() {
     expect(<String>{...reasons.values, ...codes.values}.length, reasons.length + codes.length, reason: 'two refusals read the same');
     // The words the door was handed before this batch still read as they did: the parts' name is the existing `line_unnamed`.
     expect(kApiMessages['line_unnamed'], 'اكتب اسمًا لكل بند');
+  });
+
+  // 0514 (offrw B4b), written out — not read from the table under test: «موعد جديد», the schedule talk. The plan's §14.3.5 words (drafts: the owner sees every one on
+  // the phones). A 409 reason is read from kApiConflictMessages; the 422s and the 429 from kApiMessages by their code.
+  test('0514: «موعد جديد» says what it means, each refusal its own sentence, in the table apiMessage reads for its status', () {
+    String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    final Map<String, String> reasons = <String, String>{
+      'schedule_not_your_turn': 'لا يمكنك اقتراح موعد جديد قبل رد الطرف الآخر على موعدك الأخير',
+      'schedule_nothing_waiting': 'لا يوجد موعد مقترح بانتظار ردك',
+      'schedule_agreed': 'تم الاتفاق على موعد العرض، ولا يمكن تغييره',
+      'schedule_rounds_full': 'بلغ التفاوض على موعد هذا العرض حدّه من الجولات',
+      'schedule_moved': 'تغيّر التفاوض على الموعد قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى',
+      'schedule_unchanged': 'هذا هو الموعد الحالي، اختر مواعيد مختلفة',
+      'schedule_needs_terms': 'لم يُحدَّد سعر هذا العرض أو مدته بعد. يحددهما المقاول من «حدد السعر»',
+      'schedule_ended': 'انتهى هذا العرض، فلا يمكن تغيير موعده',
+    };
+    for (final MapEntry<String, String> e in reasons.entries) {
+      expect(conflict(e.key), e.value, reason: e.key);
+      expect(kApiConflictMessages[e.key], e.value, reason: '${e.key} is a conflict reason: apiMessage reads kApiConflictMessages for a 409');
+      expect(kApiMessages.containsKey(e.key), isFalse, reason: '${e.key} is a 409 reason only: no code of that name in the main table');
+    }
+    final Map<String, String> codes = <String, String>{
+      'period_too_short': 'المدة أقصر من عدد مراحل العرض',
+      'schedule_note_required': 'اكتب رسالة مع الموعد الجديد',
+      'schedule_limit': 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل',
+    };
+    for (final MapEntry<String, String> e in codes.entries) {
+      expect(kApiMessages[e.key], e.value, reason: e.key);
+      expect(kApiConflictMessages.containsKey(e.key), isFalse, reason: '${e.key} is a code of its own, not a 409 reason');
+    }
+    expect(apiMessage(const ApiException(429, 'schedule_limit')), codes['schedule_limit']);
+    expect(apiMessage(const ApiException(422, 'schedule_note_required', extra: <String, dynamic>{'field': 'note'})), codes['schedule_note_required']);
+    expect(apiMessage(const ApiException(422, 'period_too_short', extra: <String, dynamic>{'field': 'endsOn'})), codes['period_too_short']);
+    // Two refusals, two sentences: a schedule's message is not the price talk's («مع السعر»), and its meter is not the details' or the withdrawal's.
+    expect(kApiMessages['schedule_note_required'], isNot(kApiMessages['note_required']));
+    expect(kApiMessages['schedule_limit'], isNot(kApiMessages['details_limit']));
+    expect(kApiMessages['schedule_limit'], isNot(kApiMessages['withdraw_limit']));
+    expect(<String>{...reasons.values, ...codes.values}.length, reasons.length + codes.length, reason: 'two refusals read the same');
+    // The words this door reuses read as they did: the milestones' own conflict, the suspended contractor, the closed project and the block.
+    expect(conflict('stages_changed'), 'تغيّرت مراحل العرض، أعد فتح الصفحة ثم حاول مرة أخرى');
+    expect(conflict('contractor_away'), 'المقاول غير متاح حاليًا');
+    expect(conflict('not_open'), 'لم يعد هذا الطلب يستقبل عروضًا');
   });
 
   test('the sentence is by code, never by status: two 409s and two 401s read differently', () {

@@ -35,10 +35,10 @@ import { oneGallery, photosSchema } from './photo-schema.ts';
 import { repeatsAPhoto, type DraftPhoto } from '../../core/src/photo-list.ts';
 import { decideRequest, requestQueue, requestHistory, type RequestDecision } from '../../core/src/request-admin.ts';
 import { inviteContractor, recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
-import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
+import { decideApplication, fileRound, scheduleRound, setVisit, type RoundDraft, type ScheduleDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT, PRICE_LINES_IN, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED, STAGE_AMOUNTS_IN, LINE_AMOUNTS_IN,
-  CHANGES_OUT, OFFER_PRICE_BODY, OFFER_DETAILS_BODY, OFFER_AMOUNTS_BODY } from './quote-schema.ts';
+  CHANGES_OUT, SCHEDULE_OUT, SCHEDULE_BODY, OFFER_PRICE_BODY, OFFER_DETAILS_BODY, OFFER_AMOUNTS_BODY } from './quote-schema.ts';
 
 // WHICH GALLERY a photograph refusal is about, read off the body that earned it, so the form can
 // turn that gallery red (owner, 15 Nov 2026: «show each error … the field should be red»). The
@@ -420,6 +420,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       visitProposedByMe: { type: 'boolean' }, thread: { type: 'array', items: ROUND_OUT },
       // 0513: what the contractor did to the offer outside the talk (the path merges it with `thread` by `at`).
       changes: CHANGES_OUT,
+      // 0514: the schedule talk («موعد جديد»), in order, both sides' moves. No ids, no names.
+      schedule: SCHEDULE_OUT,
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not refused on its own.
       lostToHire: { type: 'boolean' },
@@ -428,7 +430,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       ...QUOTE_TERMS_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'filedAt', 'lostToHire', 'proposedStages',
+               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'schedule', 'filedAt', 'lostToHire', 'proposedStages',
                ...QUOTE_TERMS_REQUIRED],
   } as const;
 
@@ -501,6 +503,18 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'not_agreed': return fail(reply, 409, 'conflict', { reason: 'not_agreed' });
       case 'nothing_to_resplit': return fail(reply, 409, 'conflict', { reason: 'nothing_to_resplit' });
       case 'already_resplit': return fail(reply, 409, 'conflict', { reason: 'already_resplit' });
+      // 0514 (offrw B4b; the owner, 23 Nov 2026): «موعد جديد», the schedule talk of an offer. The state and the talk are 409s by their reasons (a page re-reads on each);
+      // the fields are 422s by their names. `schedule_limit` is a 429, like the other meters here. A contractor is refused for a suspended account only on the customer's moves.
+      case 'contractor_away': return fail(reply, 409, 'conflict', { reason: 'contractor_away' });
+      case 'schedule_ended': case 'schedule_needs_terms': case 'schedule_moved': case 'schedule_agreed': case 'schedule_not_your_turn':
+      case 'schedule_rounds_full': case 'schedule_nothing_waiting': case 'schedule_unchanged':
+        return fail(reply, 409, 'conflict', { reason: outcome });
+      case 'schedule_note_required': return fail(reply, 422, 'schedule_note_required', { field: 'note' });
+      case 'note_too_long': return fail(reply, 422, 'note_too_long', { field: 'note' });
+      case 'period_too_short': return fail(reply, 422, 'period_too_short', { field: 'endsOn' });
+      case 'schedule_limit': return fail(reply, 429, 'schedule_limit');
+      // The call's own shape: the schema refuses it first over HTTP; the website's server code has no schema in front.
+      case 'shape': return fail(reply, 400, 'validation_failed', { issues: ['stageDates is not a list of {stageKey, endsOn}'] });
       default: return fail(reply, 409, 'conflict', { reason: 'not_undecided' });
     }
   };
@@ -767,6 +781,27 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         return fail(reply, 400, 'validation_failed', { issues: [`an acceptance carries no price or duration of its own; the counter's ${out.accepted} is what is accepted`] });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
     }
+  });
+
+  // «موعد جديد» (0514, offrw B4b; the owner, 23 Nov 2026: «customer and contractor both can suggest a starting and ending time and the other side should approve it»):
+  // the schedule talk of an offer, ONE door for both sides (as D15 is the price talk's). A proposal names a start, an end and a message (a contractor's also every
+  // milestone's end date); the other side answers «accepted» (which applies it, in one transaction), «refused», or proposes back. Ten rows, the tenth an answer; the
+  // agreed schedule is final; proposals are metered (a 429). 200 `{ id, schedule }`: the offer's id and every row it now has. A stranger or no such offer: 404.
+  app.post('/api/v1/requests/:id/applications/:appId/schedule', {
+    schema: {
+      params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
+      body: SCHEDULE_BODY,
+      response: { 200: { type: 'object', properties: { id: { type: 'string' }, schedule: SCHEDULE_OUT }, required: ['id', 'schedule'] }, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id, appId } = req.params as { id: string; appId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => scheduleRound(tx, id, appId, req.body as ScheduleDraft));
+    if (out.outcome === 'stages_undated' || out.outcome === 'stage_outside_period' || out.outcome === 'stage_same_end' || out.outcome === 'period_required') {
+      return fail(reply, 422, out.outcome, { field: 'stageDates' });                 // the milestone dates are this door's own list, not `proposedStages`
+    }
+    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome, out.outcome === 'stages_changed' ? 'stageDates' : undefined);
+    return reply.code(200).send({ id: out.id, schedule: out.schedule });
   });
 
   // D17 — a site visit: propose (with the moment), or answer the other side's proposal.

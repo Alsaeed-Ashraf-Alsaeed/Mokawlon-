@@ -109,6 +109,12 @@ const Map<String, String> kApiMessages = <String, String>{
   'stage_unnamed': 'اكتب اسمًا لكل مرحلة',
   // «تحديث التفاصيل»'s 429: four saves an hour, every one of them told to the customer (the withdrawal's budget, 0307, for this door).
   'details_limit': 'حدّثت تفاصيل عرضك مرات كثيرة. حاول مرة أخرى بعد قليل',
+  // 0514 (offrw B4b, the owner, 23 Nov 2026: «customer and contractor both can suggest a starting and ending time and the other side should approve it»):
+  // «موعد جديد»'s own 422s and 429 (its 409 reasons are CONFLICT reasons, in the other table). A customer's period with fewer days than the offer has
+  // milestones, a proposal with no message (`note_required` says «مع السعر»), and four proposals an hour per side (the meter of the withdrawal, for this door).
+  'period_too_short': 'المدة أقصر من عدد مراحل العرض',
+  'schedule_note_required': 'اكتب رسالة مع الموعد الجديد',
+  'schedule_limit': 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
   'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
@@ -258,6 +264,17 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'already_resplit': 'أعدتَ توزيع المبالغ على السعر المتفق عليه من قبل',
   'not_agreed': 'لم يُتفق على سعر هذا العرض بعد',
   'nothing_to_resplit': 'مبالغ العرض تساوي السعر المتفق عليه، فلا حاجة لإعادة توزيعها',
+  // 0514 (offrw B4b): «موعد جديد», the schedule talk of an offer, for a page that read an older talk than the server holds (the page reads again at once).
+  // A proposal waits for the other side's answer; there is none waiting to answer; the agreed schedule is final; ten rows is the most; the page read another talk;
+  // the dates are the offer's own; the offer has no price or no dates yet («حدد السعر» sets them first); the offer is over (refused, withdrawn, passed over, hired).
+  'schedule_not_your_turn': 'لا يمكنك اقتراح موعد جديد قبل رد الطرف الآخر على موعدك الأخير',
+  'schedule_nothing_waiting': 'لا يوجد موعد مقترح بانتظار ردك',
+  'schedule_agreed': 'تم الاتفاق على موعد العرض، ولا يمكن تغييره',
+  'schedule_rounds_full': 'بلغ التفاوض على موعد هذا العرض حدّه من الجولات',
+  'schedule_moved': 'تغيّر التفاوض على الموعد قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى',
+  'schedule_unchanged': 'هذا هو الموعد الحالي، اختر مواعيد مختلفة',
+  'schedule_needs_terms': 'لم يُحدَّد سعر هذا العرض أو مدته بعد. يحددهما المقاول من «حدد السعر»',
+  'schedule_ended': 'انتهى هذا العرض، فلا يمكن تغيير موعده',
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',

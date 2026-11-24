@@ -164,6 +164,8 @@ const APP_DEFINERS = [
   { sig: 'quote_price_set(uuid,numeric,text,jsonb,date,date,jsonb)', call: 'quote_price_set($1)', open: null },
   { sig: 'quote_details_set(uuid,text,text,jsonb,jsonb)', call: 'quote_details_set($1)', open: null },
   { sig: 'quote_amounts_resplit(uuid,jsonb,jsonb)', call: 'quote_amounts_resplit($1)', open: null },
+  // 0514: one move in an offer's schedule talk, either side's (a quote id and a kind; a stranger, or no session, is the one refusal quote_is_yours / not_signed_in).
+  { sig: 'application_schedule(uuid,text,date,date,jsonb,text,integer)', call: "application_schedule($1, 'refused')", open: null },
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -1280,8 +1282,10 @@ describe('every table can be addressed and secured', () => {
     // `mokawlon_app` 114 -> 115: `offer_message_log` (0513, the review's HIGH-1), every message a contractor wrote through «تحديث التفاصيل», in order. Granted
     // SELECT under ONE policy, `app_is_moderator()`: a party to the offer is a `mokawlon_app` connection too and reads none of it (column grants cannot tell a
     // moderator from a party, so the record is a table of its own); the other two roles read none.
+    // `mokawlon_app` 115 -> 116: `schedule_rounds` (0514), the schedule talk of an offer, read under its policies (the offer's contractor, its project's
+    // customer, an elevated moderator); the other two roles read none.
     const EXPECTED_READABLE = {
-      mokawlon_app: 115, mokawlon_worker: 0, mokawlon_ro: 76,
+      mokawlon_app: 116, mokawlon_worker: 0, mokawlon_ro: 76,
     };
     const rels_total = (role) => EXPECTED_READABLE[role];
     const lastSeen = {};
@@ -3150,6 +3154,8 @@ describe('nothing is declared and then forgotten', () => {
       'quote_send_lock',                                 // 0512 (H-5): the first send's lock: the account FOR SHARE, then the project FOR UPDATE
       'offer_edit_lock',                                 // 0513: the first step of the three doors below: the project, then the quote, then the state
       'quote_price_set', 'quote_details_set', 'quote_amounts_resplit',   // 0513: «حدد السعر», «تحديث التفاصيل», the one re-split of an agreed offer
+      'application_schedule',                              // 0514: one move in an offer's schedule talk, by either side
+      'notice_first_name',                                 // 0514: how a notice names the customer to a contractor: his first name, or «العميل"
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
@@ -3853,7 +3859,7 @@ describe('a grant cannot be talked into anything', () => {
       ['ar_fold(text)', 'text', '946b8ade68d1b69f3c91a00061e95d42', 'i', 'sql', true, false, ''],
       ['complaint_digest(text,text,text,complaint_category,text,text,text,text)', 'bytea', '7788d984c44bb3f93576b43c83f354f2', 'i', 'sql', false, false, ''],
       ['complaint_phone(text)', 'text', '8057566e9044fc1cf2146bfd00f1fc84', 'i', 'plpgsql', false, false, ''],
-      ['first_name_of(text)', 'text', '8be1c6bb2cd5d4b65f033442c4ab1dbb', 'i', 'sql', false, false, ''],
+      ['first_name_of(text)', 'text', '7f569f08890205a26ce7ad4880896c28', 'i', 'sql', false, false, ''],   // 0514: «أم» joins the two-word starters; every stored poster_first_name is derived again in the same migration
       ['job_key(uuid)', 'text', 'a116845971eeaa26ce2816faa7ddc261', 'i', 'sql', false, false, ''],
       ['jsonb_key_count(jsonb)', 'integer', 'b5ac636e01124394faf94e26ecc6e5b2', 'i', 'sql', false, false, ''],
       ['message_preview(text,text)', 'text', '026f3d6ee25004a70a0f016e8c13b5fa', 'i', 'sql', false, false, ''],
@@ -3939,7 +3945,10 @@ describe('a grant cannot be talked into anything', () => {
         'notice_money', 'notice_quote',
         // 0503: a day as a notice says it, «10 ديسمبر», written into the winner's notice and the offer card's sentence when the
         // hire is made. Both are messages about a moment, so a new rule must not re-word the ones already written.
-        'notice_day']],
+        'notice_day',
+        // 0514: the customer's first name as a contractor's notice says it, written into the notice's body when the notice is written; a later rule on first
+        // names must not re-word the notices already written.
+        'notice_first_name']],
       ['decides WHETHER or WHERE a write happens — a guard, a lookup, a limit, a configured ceiling — and its '
        + 'answer is not the value stored',
        ['app_is_etl', 'app_is_moderator', 'app_session_assert', 'app_is_system', 'blocked_between', 'conversation_blocked',

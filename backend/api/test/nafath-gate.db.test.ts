@@ -286,6 +286,11 @@ const doors = (): Door[] => [
   { what: 'an offer\'s amounts re-split', twin: sureBuilder,
     call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/requests/${F.offerProject}/applications/me/amounts`, headers: who.headers,
       payload: { stageAmounts: [{ stageKey: 's1', amount: 1000 }] } }) },
+  // 0514: «موعد جديد», the schedule talk: every move writes to the other side, so every move asks. The twin's own offer has no dates, so the verified call
+  // is answered `schedule_needs_terms` (a 409): past the gate, which is all this list asks.
+  { what: 'a schedule move («موعد جديد»)', twin: sureBuilder,
+    call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/requests/${F.offerProject}/applications/${F.sureOffer}/schedule`, headers: who.headers,
+      payload: { kind: 'proposed', startsOn: isoDay(5), endsOn: isoDay(35), note: 'أحتاج هذا الموعد' } }) },
   { what: 'a hire', twin: sure,
     call: (app, who) => app.inject({ method: 'POST', url: `/api/v1/requests/${F.plainProject}/applications/${F.quoteOnPlain}/decision`,
       headers: who.headers, payload: { decision: 'approved' } }) },
@@ -356,6 +361,12 @@ describe('0498 over HTTP: nobody publishes anything or contacts anyone without N
       assert.deepEqual(await asDb(builder, sql, params), { code: '42501', constraint: 'nafath_required' }, `${what}: an unverified contractor, straight at the database`);
       const verified = await asDb(sureBuilder, sql, params);
       assert.notEqual(verified?.constraint, 'nafath_required', `${what}: a verified contractor was refused for Nafath`);
+    }
+    // 0514: the schedule door asks Nafath first, whichever way it is reached, and before it reads the quote (so it tells a stranger nothing about it).
+    for (const kind of ['proposed', 'accepted', 'refused']) {
+      const sql = `SELECT application_schedule($1, '${kind}', $2::date, $3::date, NULL, 'x')`;
+      assert.deepEqual(await asDb(builder, sql, [F.builderOffer, isoDay(5), isoDay(35)]), { code: '42501', constraint: 'nafath_required' }, `a schedule ${kind}: an unverified contractor, straight at the database`);
+      assert.notEqual((await asDb(sureBuilder, sql, [F.sureOffer, isoDay(5), isoDay(35)]))?.constraint, 'nafath_required', `a schedule ${kind}: a verified contractor was refused for Nafath`);
     }
     // And with the switch off nobody is asked, the unverified contractor included.
     await switchTo(null);
