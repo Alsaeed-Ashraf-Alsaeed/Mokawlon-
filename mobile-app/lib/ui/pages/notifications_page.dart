@@ -233,7 +233,8 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
   /// What a tapped row opens: [resolveNotificationTarget], which a push tap
   /// reaches too, so the inbox and the tray resolve a target one way.
   Future<Widget?> resolveTarget(NotificationModel notification) =>
-      resolveNotificationTarget(context, notification.targetType, notification.targetId, type: notification.type);
+      resolveNotificationTarget(context, notification.targetType, notification.targetId,
+          type: notification.type, applicationId: notification.applicationId);
 
   @override
   Widget build(BuildContext context) {
@@ -660,8 +661,11 @@ Future<Widget?> _openListing(BuildContext context, {String? byId, String? byLega
 /// [type], the notice's kind, picks between a project's two pages for a contractor (the owner, 16 Nov 2026: the quote
 /// lives on «عرضي على هذا المشروع»): a notice about their quote ([opensMyQuote]) opens the quote's page, any other the
 /// project's.
+///
+/// [applicationId], the offer a notice about an offer is about: the customer's tap opens the offers list scrolled to it and
+/// marking it (offrw B2, case CU30). Null or an offer the list does not hold opens the list as it always did.
 Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetType, String? targetId,
-    {NotificationType? type}) async {
+    {NotificationType? type, String? applicationId}) async {
   final String id = targetId ?? '';
   switch (targetType) {
     case NotificationTarget.worker:
@@ -708,7 +712,9 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       if (mine == null && await opensMyQuote(users, type, request)) return MyQuotePage(askedService: request);
       // The reader's own: a notice about one of its offers opens the offers, on their own page since 17 Nov 2026.
       // A project a report's takedown hid is read to its owner (0511), read-only: its page, never its offers (it has none to act on).
-      if (mine != null && !mine.takenDown && opensProjectOffers(type, mine)) return ProjectOffersPage(askedService: mine);
+      if (mine != null && !mine.takenDown && opensProjectOffers(type, mine)) {
+        return ProjectOffersPage(askedService: mine, focusApplicationId: applicationId ?? '');
+      }
       return FullAskedServcePoge(askedService: request);
     case NotificationTarget.sponsoredAd:
       // Both cubits are read *before* the await, not after: this widget can

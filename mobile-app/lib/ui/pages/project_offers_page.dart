@@ -35,13 +35,17 @@ const String kProjectOffersTitle = 'العروض على هذا المشروع';
 /// hire's own cards (its completion, its cancel, the review and the payment plan) stay on the project page
 /// ([ApplicationsSection.drawsHire]). Read again when the page is shown again and when a push is heard.
 class ProjectOffersPage extends StatefulWidget {
-  const ProjectOffersPage({super.key, required this.askedService, this.focusContractorId = ''});
+  const ProjectOffersPage({super.key, required this.askedService, this.focusContractorId = '', this.focusApplicationId = ''});
 
   final AskedService askedService;
 
   /// Opened from a conversation's «عرض المقاول» (the chat's offer row, 17 Nov 2026): that contractor's offer, scrolled into
   /// view and marked ([ApplicationsSection.focusContractorId]). '' from anywhere else.
   final String focusContractorId;
+
+  /// Opened from a notice about one offer (its `applicationId`): that offer, scrolled into view and marked
+  /// ([ApplicationsSection.focusApplicationId]). '' from anywhere else, and for a notice that names none.
+  final String focusApplicationId;
 
   @override
   State<ProjectOffersPage> createState() => _ProjectOffersPageState();
@@ -83,6 +87,7 @@ class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWh
               readsAgain: _reads,
               drawsHire: false,
               focusContractorId: widget.focusContractorId,
+              focusApplicationId: widget.focusApplicationId,
             ),
         ],
       ),

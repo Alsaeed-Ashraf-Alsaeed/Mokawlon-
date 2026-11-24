@@ -352,6 +352,7 @@ class ApplicationsSection extends StatefulWidget {
     this.drawsHire = true,
     this.hiredOnly = false,
     this.focusContractorId = '',
+    this.focusApplicationId = '',
     this.milestones,
   }) : super(key: key);
 
@@ -363,6 +364,10 @@ class ApplicationsSection extends StatefulWidget {
   /// first-hand: «… should navigate to the contractor offer card»): the offer of this contractor (by account) is scrolled into
   /// view once the offers land, and drawn with the accent's edge. '' for none.
   final String focusContractorId;
+
+  /// The offer a notice about it named (its `applicationId`, the API's id of the quote): scrolled into view and marked, as
+  /// [focusContractorId] does for a conversation's. '' for none; an id no loaded offer carries marks nothing.
+  final String focusApplicationId;
 
   /// «العرض المقبول» (`AcceptedOfferPage`; the owner, 17 Nov 2026, first-hand: «show all the offers buttons should move to show
   /// the accepted offer, that when pressed the button opens the accepted offer card with the status accepted and going with a
@@ -461,7 +466,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   bool _focusShown = false;
 
   bool _focuses(ServiceApplication application) =>
-      widget.focusContractorId.isNotEmpty && application.contractorId == widget.focusContractorId;
+      (widget.focusContractorId.isNotEmpty && application.contractorId == widget.focusContractorId) ||
+      (widget.focusApplicationId.isNotEmpty && application.apiId == widget.focusApplicationId);
 
   /// Whether the completion write is in flight, so the button cannot be
   /// double-tapped into two notifications.

@@ -385,6 +385,11 @@ class NotificationModel {
   final String? targetId;
   final String? targetType;
 
+  /// The OFFER a notice about an offer is about (B1's `applicationId` on every round notice, B4's on «حدد السعر» and «تحديث
+  /// التفاصيل»; `targetId` stays the project), or null for every other notice and every row an older server wrote. The offers
+  /// list a tap opens scrolls to it and marks it (offrw B2, plan §13.1 item 15, case CU30).
+  final String? applicationId;
+
   /// Phone of the user whose action caused this, or `null` for a system notice
   /// that nobody triggered (the welcome entry).
   ///
@@ -409,6 +414,7 @@ class NotificationModel {
     required this.createdAt,
     this.targetId,
     this.targetType,
+    this.applicationId,
     this.actorPhone,
   });
 
@@ -430,6 +436,7 @@ class NotificationModel {
       createdAt: parseNotificationDate(e['createdAt']),
       targetId: _asNullableString(e['targetId']),
       targetType: _asNullableString(e['targetType']),
+      applicationId: _asNullableString(e['applicationId']),
       actorPhone: _asNullableString(e['actorPhone']),
     );
   }
@@ -447,6 +454,7 @@ class NotificationModel {
       createdAt: createdAt,
       targetId: targetId,
       targetType: targetType,
+      applicationId: applicationId,
       actorPhone: actorPhone,
     );
   }
