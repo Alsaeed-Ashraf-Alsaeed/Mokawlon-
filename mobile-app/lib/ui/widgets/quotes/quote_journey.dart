@@ -66,7 +66,8 @@ class QuoteJourney extends StatelessWidget {
   /// «حدد مواعيد التنفيذ» under that length.
   final VoidCallback? onSetPrice;
 
-  /// «تحديث التفاصيل»: opens the sheet for the message, the warranty and the names. Null: no button.
+  /// «تحديث التفاصيل»: opens the sheet for the message, the warranty and the names. Null: no button (and, over a locked offer,
+  /// [lockLine] says why in its place).
   final VoidCallback? onUpdateDetails;
 
   /// Why the contractor's doors on the offer are shut (`offerActionsLock`: a project closed, taken down, a block), said in the
@@ -134,6 +135,13 @@ class QuoteJourney extends StatelessWidget {
             Divider(height: 20.h),
             _breakdown(q),
           ],
+          // The details' lock line, in its button's place: once. An offer with a length and no dates already draws the lock under that
+          // length, and says the same thing.
+          if (onUpdateDetails == null && q.isPending && lockLine != null && !(offerHasLengthOnly(q) && onSetPrice == null))
+            Padding(
+              padding: EdgeInsets.only(top: 8.h),
+              child: OfferLockLine(lockLine!, key: const ValueKey<String>('quoteDetailsLock')),
+            ),
           if (onUpdateDetails != null) ...<Widget>[
             SizedBox(height: 8.h),
             Align(

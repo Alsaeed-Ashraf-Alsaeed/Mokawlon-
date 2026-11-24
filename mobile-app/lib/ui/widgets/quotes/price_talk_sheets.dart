@@ -114,7 +114,7 @@ Future<bool> showNewPriceSheet(
   required bool asContractor,
   ReadOffer? readAgain,
 }) async {
-  final Object? out = await _sheet<Object?>(
+  final Object? out = await showOfferSheet<Object?>(
     context,
     (BuildContext _) => _AmountsSheet(
       usersCubit: usersCubit,
@@ -147,7 +147,7 @@ Future<bool> showAcceptPriceSheet(
   required bool asContractor,
   ReadOffer? readAgain,
 }) async =>
-    await _sheet<bool>(
+    await showOfferSheet<bool>(
           context,
           (BuildContext _) => asContractor && acceptNeedsResplit(application)
               ? _AmountsSheet(
@@ -176,7 +176,7 @@ Future<bool> showDeclinePriceSheet(
   bool asContractor = false,
   ReadOffer? readAgain,
 }) async =>
-    await _sheet<bool>(
+    await showOfferSheet<bool>(
       context,
       (BuildContext _) => _DeclineSheet(
           usersCubit: usersCubit,
@@ -187,7 +187,8 @@ Future<bool> showDeclinePriceSheet(
     ) ??
     false;
 
-Future<T?> _sheet<T>(BuildContext context, WidgetBuilder builder) =>
+/// The modal sheet every offer sheet rises in (the details sheet and the re-split sheet use it too).
+Future<T?> showOfferSheet<T>(BuildContext context, WidgetBuilder builder) =>
     // Each sheet owns its fields and disposes them itself, once its route is gone (rev22, API-ONLY O-2).
     showModalBottomSheet<T>(
       context: context,
@@ -201,7 +202,8 @@ Future<T?> _sheet<T>(BuildContext context, WidgetBuilder builder) =>
 /// An amount of riyals as the offer's sheet types one: any digits, grouped as typed («38,000»), at most nine of them.
 List<TextInputFormatter> get _amountFormatters => <TextInputFormatter>[GroupedDigitsFormatter(9)];
 
-InputDecoration _field(String hint, {String? suffix}) => InputDecoration(
+/// A sheet's field: its hint is its label, white on the sheet's ground.
+InputDecoration offerSheetField(String hint, {String? suffix}) => InputDecoration(
       labelText: hint,
       suffixText: suffix,
       filled: true,
@@ -209,11 +211,12 @@ InputDecoration _field(String hint, {String? suffix}) => InputDecoration(
       border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r), borderSide: BorderSide.none),
     );
 
-const Color _errorRed = Color(0xFFB3261E);
-const Color _amber = Color(0xFF9A6700);
+/// The sheets' red (a sum off, a refusal) and amber (a warning asked once).
+const Color kOfferSheetRed = Color(0xFFB3261E);
+const Color kOfferSheetAmber = Color(0xFF9A6700);
 
 /// A sheet's frame: its title, a line under it, its fields, a refusal, and its button.
-Widget _frame(
+Widget offerSheetFrame(
   BuildContext context, {
   required String title,
   String? line,
@@ -246,11 +249,11 @@ Widget _frame(
               ...children,
               if (error != null) ...<Widget>[
                 SizedBox(height: 6.h),
-                Text(error, key: const ValueKey<String>('priceSheetError'), style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
+                Text(error, key: const ValueKey<String>('priceSheetError'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
               ],
               if (stuck) ...<Widget>[
                 SizedBox(height: 6.h),
-                Text(kStuckLine, key: const ValueKey<String>('offerStuckLine'), style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
+                Text(kStuckLine, key: const ValueKey<String>('offerStuckLine'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
               ],
               SizedBox(height: 10.h),
               button,
@@ -283,7 +286,7 @@ class _MessageField extends StatelessWidget {
           minLines: 2,
           maxLines: 4,
           onChanged: (_) => onChanged(),
-          decoration: _field(hint),
+          decoration: offerSheetField(hint),
         ),
         Align(
           alignment: AlignmentDirectional.centerEnd,
@@ -291,7 +294,7 @@ class _MessageField extends StatelessWidget {
             '$n / ${QuoteRound.maxNoteLength}',
             key: const ValueKey<String>('priceSheetCount'),
             textDirection: TextDirection.ltr,
-            style: TextStyle(fontSize: 10.5.r, color: n > QuoteRound.maxNoteLength ? _errorRed : Colors.black45),
+            style: TextStyle(fontSize: 10.5.r, color: n > QuoteRound.maxNoteLength ? kOfferSheetRed : Colors.black45),
           ),
         ),
       ],
@@ -379,7 +382,7 @@ class _AmountList {
                   onChanged: (_) => onChanged(),
                   // «المبلغ» says itself inside an empty box and never floats: the row's name over the box is its label, and a
                   // floating one sat on the «حتى» line above it.
-                  decoration: _field('المبلغ', suffix: 'ريال').copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),
+                  decoration: offerSheetField('المبلغ', suffix: 'ريال').copyWith(floatingLabelBehavior: FloatingLabelBehavior.never),
                 ),
               ],
             ),
@@ -387,7 +390,7 @@ class _AmountList {
         Text(
           stagesSumLine(sum, price),
           key: ValueKey<String>('priceSheet${name == 'stages' ? 'Stages' : 'Parts'}Sum'),
-          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: sum == price ? MyStyles.c2 : _errorRed),
+          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: sum == price ? MyStyles.c2 : kOfferSheetRed),
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -401,7 +404,7 @@ class _AmountList {
         if (cannotSplit)
           Text(kCannotSplitLine,
               key: ValueKey<String>('priceSheetCannotSplit${name == 'stages' ? 'Stages' : 'Parts'}'),
-              style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
+              style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
       ];
 }
 
@@ -546,14 +549,14 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
                 Text(
                   'يختلف هذا السعر كثيرًا عن السعر الحالي ${formatRiyals(_standing)}. تأكد من الرقم قبل الإرسال.',
                   key: const ValueKey<String>('priceConfirmBigJump'),
-                  style: MyStyles.textsmall.copyWith(color: _errorRed, fontWeight: FontWeight.bold),
+                  style: MyStyles.textsmall.copyWith(color: kOfferSheetRed, fontWeight: FontWeight.bold),
                 ),
               ],
               if (differ) ...<Widget>[
                 SizedBox(height: 8.h),
                 Text(kBreakdownMismatchTitle,
                     key: const ValueKey<String>('priceConfirmPartsTitle'),
-                    style: MyStyles.textsmall.copyWith(color: _amber, fontWeight: FontWeight.bold)),
+                    style: MyStyles.textsmall.copyWith(color: kOfferSheetAmber, fontWeight: FontWeight.bold)),
                 Text(breakdownMismatchText(_parts!.sum, price),
                     key: const ValueKey<String>('priceConfirmParts'), style: MyStyles.textsmall.copyWith(color: Colors.black87)),
               ],
@@ -663,7 +666,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     if (!waits) {
       if (widget.asContractor) return null;
       return Text('سعر العرض الحالي ${formatRiyals(_standing)} لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
-          key: const ValueKey<String>('priceCrossHint'), style: TextStyle(fontSize: 11.5.r, color: _amber));
+          key: const ValueKey<String>('priceCrossHint'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber));
     }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -673,7 +676,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
               ? 'العميل اقترح ${formatRiyals(_standing)}، وهو لا يقل عن السعر الذي كتبته. اقبله مباشرة بدل اقتراح سعر أقل.'
               : 'سعر المقاول ${formatRiyals(_standing)} لا يزيد على ما كتبته. اقبله مباشرة بدل اقتراح سعر أعلى.',
           key: const ValueKey<String>('priceCrossHint'),
-          style: TextStyle(fontSize: 11.5.r, color: _amber),
+          style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber),
         ),
         Align(
           alignment: AlignmentDirectional.centerStart,
@@ -712,7 +715,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     final _AmountList? stages = _stages;
     final _AmountList? parts = _parts;
     final bool accepting = widget.accepting;
-    return _frame(
+    return offerSheetFrame(
       context,
       title: accepting ? acceptPriceLabel(standing) : kNewPriceTitle,
       line: accepting
@@ -730,7 +733,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             textDirection: TextDirection.ltr,
             textAlign: TextAlign.right,
             onChanged: (_) => setState(() {}),
-            decoration: _field(kNewPriceField, suffix: 'ريال'),
+            decoration: offerSheetField(kNewPriceField, suffix: 'ريال'),
           ),
           if (crossing != null) ...<Widget>[SizedBox(height: 6.h), crossing],
           SizedBox(height: 10.h),
@@ -762,10 +765,10 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             onAuto: () => setState(() => parts.autoSplit(atPrice)),
           ),
           if (!parts.allPositive)
-            Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: _errorRed)),
+            Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
           if (_partsDiffer)
             Text(breakdownMismatchText(parts.sum, atPrice),
-                key: const ValueKey<String>('priceSheetPartsDiffer'), style: TextStyle(fontSize: 11.5.r, color: _amber)),
+                key: const ValueKey<String>('priceSheetPartsDiffer'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber)),
         ],
         ..._legacyLines(),
       ],
@@ -875,7 +878,7 @@ class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptS
 
   @override
   Widget build(BuildContext context) {
-    return _frame(
+    return offerSheetFrame(
       context,
       title: acceptPriceLabel(widget.application.standingPrice),
       error: _error,
@@ -981,7 +984,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
 
   @override
   Widget build(BuildContext context) {
-    return _frame(
+    return offerSheetFrame(
       context,
       title: kDeclinePriceLabel,
       line: 'رفض السعر المقترح ${formatRiyals(widget.application.standingPrice)}',
@@ -994,7 +997,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
         key: const ValueKey<String>('declineSheetSend'),
         text: kDeclinePriceLabel,
         icon: Icons.close,
-        color: _errorRed,
+        color: kOfferSheetRed,
         busy: _sending,
         enabled: !metered && !_stuck,
         onTap: _send,

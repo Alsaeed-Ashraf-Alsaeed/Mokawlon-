@@ -54,6 +54,7 @@ import 'moderation/moderation_menu.dart';
 import 'quotes/accepted_offer_band.dart';
 import 'quotes/offer_card_parts.dart';
 import 'quotes/offer_actions_lock.dart';
+import 'quotes/offer_details_sheet.dart';
 import 'quotes/offer_door_run.dart';
 import 'quotes/price_talk_sheets.dart';
 import 'quotes/quote_journey.dart';
@@ -1068,6 +1069,26 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         ),
       ),
     );
+    if (!mounted) return;
+    await _load();
+  }
+
+  /// «تحديث التفاصيل» (plan §3.3 A7; B4a's door): the contractor's message, warranty and milestone and part names, changed after the offer
+  /// was sent. The door of its section on the offer's page; null where the offer is not pending or is locked.
+  VoidCallback? _detailsDoor(ServiceApplication offer) => offerMayChange(offer, widget.askedService) ? _openDetailsSheet : null;
+
+  /// The sheet of «تحديث التفاصيل»: Nafath first (it tells the customer), then the sheet over the offer as the page last read it; the
+  /// page reads once after it, whatever came of it.
+  Future<void> _openDetailsSheet() async {
+    if (!await requireNafath(context) || !mounted) return;
+    final ServiceApplication? offer = _mine;
+    if (offer == null || !offerMayChange(offer, widget.askedService)) {
+      // The offer moved under the page (closed, withdrawn, hired): read it, do not open a sheet over what is not.
+      await _load();
+      return;
+    }
+    await showOfferDetailsSheet(context,
+        usersCubit: _usersCubit, askedService: widget.askedService, application: offer, readAgain: () => _readOffer(offer));
     if (!mounted) return;
     await _load();
   }
@@ -2360,6 +2381,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 // «حدد السعر», where the price or the period is still owed (a site visit first), and its lock line where the
                 // project is closed, taken down or blocked.
                 onSetPrice: _setPriceDoor(_mine!),
+                // «تحديث التفاصيل» for a pending offer in any talk state; shut with the lock line where the project is closed,
+                // taken down or blocked.
+                onUpdateDetails: _detailsDoor(_mine!),
                 lockLine: offerActionsLock(_mine!, widget.askedService),
               ),
             ),
