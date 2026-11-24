@@ -121,6 +121,16 @@ export const SIGN_IN_MESSAGES: Readonly<Record<string, string>> = {
   note_required: "اكتب رسالة مع السعر",
   price_required: "اكتب السعر الذي تقترحه",
   note_too_long: "الرسالة أطول من 280 حرفًا",
+  // 0513 (offrw B4a, the owner, 23 Nov 2026: the offer is sent once and its edit is in the offer card only). «حدد السعر»'s own 422: a price SET
+  // for an offer sent with none, in words that say so (`price_required` above says «تقترحه»: a price proposed in the talk).
+  set_price_required: "اكتب السعر الذي تحدده لهذا العرض",
+  // «تحديث التفاصيل»'s 422s: the message is ten to five hundred code points (the one limit of the offer's message at every door), and every
+  // milestone has a name (the parts' is `line_unnamed`, below). The plan's §6.10 sentences.
+  message_short: "اكتب رسالة أوضح للعميل",
+  message_long: "الرسالة أطول من 500 حرف",
+  stage_unnamed: "اكتب اسمًا لكل مرحلة",
+  // «تحديث التفاصيل»'s 429: four saves an hour, every one of them told to the customer (the withdrawal's budget, 0307, for this door).
+  details_limit: "حدّثت تفاصيل عرضك مرات كثيرة. حاول مرة أخرى بعد قليل",
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
   toggle_limit: "فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً",
   // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
@@ -239,6 +249,17 @@ export const SIGN_IN_CONFLICTS: Readonly<Record<string, string>> = {
   talk_moved: "تغيّر التفاوض على هذا العرض قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى",
   // 0512 (Q14a): the contractor's account is suspended, so the customer's counter and acceptance wait until it ends.
   contractor_away: "المقاول غير متاح حاليًا",
+  // 0513 (offrw B4a): the offer card's three doors, for a page that read an older offer than the server holds (the page reads again at once).
+  // «حدد السعر» is once: the price and the period are set, and a new price is the talk's «سعر جديد» (§6.10's sentence).
+  already_priced: "تم تحديد السعر والمدة من قبل. أي سعر جديد يكون من «سعر جديد»",
+  // «تحديث التفاصيل»: a save with nothing new, and the twenty it takes.
+  nothing_changed: "لم تغيّر شيئًا في تفاصيل العرض",
+  details_full: "بلغ عرضك الحد الأقصى من تحديثات التفاصيل",
+  // The one re-split of an agreed offer's amounts: done already (the plan's draft), the price is not agreed yet, or the amounts already add up
+  // to it. The last two are for a page that read an older offer: the sheet is offered only to an agreed offer whose amounts do not add up.
+  already_resplit: "أعدتَ توزيع المبالغ على السعر المتفق عليه من قبل",
+  not_agreed: "لم يُتفق على سعر هذا العرض بعد",
+  nothing_to_resplit: "مبالغ العرض تساوي السعر المتفق عليه، فلا حاجة لإعادة توزيعها",
   // D17's (H5-1d, 0262): a visit is arranged on a quote still in play, answered by the other
   // side, and only when one is proposed.
   quote_not_live: "لم يعد هذا العرض قائمًا لترتيب معاينة",
