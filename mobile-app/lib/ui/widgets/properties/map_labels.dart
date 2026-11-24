@@ -42,7 +42,11 @@ Future<void> localizeMapLabels(MapboxMap map) async {
 ///
 /// [maxBursts] guards against a RUNAWAY chain only (a camera that moves by itself on every read, which would otherwise repaint
 /// for ever). It counts bursts that start within [chainGap] of the previous burst's end; a burst that starts after a quieter
-/// gap starts the count again, so a reader who keeps exploring is never starved.
+/// gap starts the count again. It holds only while the idle that follows a burst (the map's idle latency plus the camera read)
+/// arrives sooner than [chainGap] after the burst's end: a slower one finds the quiet gap already over and the count already
+/// zero, and the chain is no longer bounded. So [chainGap] is 2 s, against the 0.15 to 0.4 s measured for the idle and a camera
+/// read of a few hundred ms. A reader's own settles are seldom closer than a burst plus a gap (1.5 s + 2 s); closer ones chain,
+/// and 40 of those in a row wait for one quiet gap.
 /// It reads and writes nothing: a repaint is all it is.
 class MapLabelsWake {
   /// A burst is [repaintsPerBurst] repaints [spacing] apart (1.5 s of drawing).
@@ -52,8 +56,9 @@ class MapLabelsWake {
   /// The longest chain of bursts, each starting within [chainGap] of the last one's end, that a map gets.
   static const int maxBursts = 40;
 
-  /// A quiet gap this long after a burst ends the chain.
-  static const Duration chainGap = Duration(seconds: 1);
+  /// A quiet gap this long after a burst ends the chain. It must be longer than the idle that follows a burst plus the camera
+  /// read (see above), or the guard guards nothing: with 1 s, an idle at 700 ms and a read at 300 ms repainted 1,788 times in 10 min.
+  static const Duration chainGap = Duration(seconds: 2);
 
   /// Below this zoom there is nothing to wake: the Standard style's `road-label` layer starts at zoom 10 (its style JSON,
   /// 24 Nov 2026), so a burst at a country or region zoom repaints a map that has no street names to show.
