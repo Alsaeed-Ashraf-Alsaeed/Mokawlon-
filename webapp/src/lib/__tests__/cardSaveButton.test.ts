@@ -16,7 +16,9 @@ vi.mock("@/lib/api/saved", () => ({
   unsaveItem: vi.fn(async () => ({ ok: true, data: {} })),
 }));
 
-import { CardSaveButton, SAVED_SAID, SAVED_SAID_MS, SAVE_TIP, savedProjects, sayToggled } from "@/components/requests/CardSaveButton";
+import { CardSaveButton, GuestBookmark, SAVED_SAID, SAVED_SAID_MS, SAVE_TIP, savedProjects, sayToggled } from "@/components/requests/CardSaveButton";
+import { SIGN_IN_TO_USE_ACCOUNT } from "@/components/save/signInToUse";
+import { toasts } from "@/components/ui/toastStore";
 
 const dart = readFileSync(join(__dirname, "..", "..", "..", "..", "mobile-app/lib/ui/widgets/request/save_request_button.dart"), "utf8");
 
@@ -45,7 +47,7 @@ describe("the card's save button", () => {
     expect(dart).toContain("duration: const Duration(seconds: 2),");
     const src = readFileSync(join(__dirname, "..", "..", "components/requests/CardSaveButton.tsx"), "utf8");
     expect(src).toContain('import { toast, type ToastOptions } from "@/components/ui/toastStore";');
-    expect(src).toMatch(/if \(!taken\) store\.set\(projectId, !on\);\s+else sayToggled\(on\);/);
+    expect(src).toMatch(/if \(!taken\) savedProjects\.set\(projectId, !on\);\s+else sayToggled\(on\);/);
     expect(src).not.toMatch(/setSaid|role="status"|aria-live/);
   });
 
@@ -85,6 +87,8 @@ describe("the card's save button", () => {
       vi.setSystemTime(Date.now() + 5_000);
       doc.fire("visibilitychange");
       await vi.waitFor(() => expect(api.reads).toBe(2));
+      // The read has come back (a read still out is never asked twice).
+      await new Promise((r) => setTimeout(r, 0));
       // The same return heard twice is one read.
       win.fire("pageshow", { persisted: true });
       expect(api.reads).toBe(2);
@@ -116,8 +120,47 @@ describe("the card's save button", () => {
     expect(api.reads).toBe(1);
   });
 
-  it("draws nothing on a build that is not the new backend's, signed in or not, and reads nothing (a guest's, in the new backend's build: guestSaved.test.ts)", () => {
+  it("draws nothing on a build that is not the new backend's, signed in or not, and reads nothing", () => {
     expect(renderToStaticMarkup(createElement(CardSaveButton, { projectId: "p1" }))).toBe("");
+    expect(api.reads).toBe(0);
+  });
+
+  it("a guest sees the bookmark drawn as not saved, and a tap saves nothing and says why: the app's door asks `signedInOrToast` first", () => {
+    expect(dart).toContain("// A guest saves nothing: the heart stays, drawn as not saved, and the tap says why (the owner, 24 Nov 2026).");
+    expect(dart).toContain("final String? owner = signedInOrToast(context);\n            if (owner == null) return;");
+    expect(dart).toContain("final bool nowSaved = await SavedRequests.instance.toggle(\n              id,\n              ownerPhone: owner,");
+    expect(dart).not.toContain("isGuestUser");
+    const html = renderToStaticMarkup(createElement(GuestBookmark, {}));
+    expect(html).toContain('aria-pressed="false"');
+    expect(html).toContain(`aria-label="${SAVE_TIP.off}"`);
+    expect(html).toContain('data-save=""');
+    expect(html).toContain('fill="none"');
+    const src = readFileSync(join(__dirname, "..", "..", "components/requests/CardSaveButton.tsx"), "utf8");
+    // Nothing on a Firebase build, nor on one's own project where the board knows it is (ownCard.ts; the app's `viewerOwnsRequest`), nor drawn
+    // while the board has asked and not been answered (`own` is then «waiting»), nor in the server's HTML or before hydration says who is looking.
+    expect(src).toContain('if (builtSignIn !== "api" || own === true) return null;');
+    expect(src).toContain("return hydrated && own === false ? <GuestBookmark /> : null;");
+    expect(src).toContain("if (ids === null || own !== false) return null;");
+    for (const gone of ["guestProjects", "GUEST_SAVED_KEY", "readGuestSaved", "writeGuestSaved", "handGuest", "browserStorage", "localStorage"]) {
+      expect(src, gone).not.toContain(gone);
+    }
+  });
+
+  it("a guest's tap says the sentence and sends nothing, reads nothing and writes nothing", async () => {
+    const said: string[] = [];
+    const { Bookmark } = await import("@/components/requests/CardSaveButton");
+    const el = GuestBookmark({ say: () => said.push("said") }) as unknown as { type: unknown; props: { saved: boolean; busy: boolean; onPress: () => void } };
+    expect(el.type).toBe(Bookmark);
+    expect([el.props.saved, el.props.busy]).toEqual([false, false]);
+    el.props.onPress();
+    expect(said).toEqual(["said"]);
+    const before = toasts.snapshot().length;
+    (GuestBookmark({}) as unknown as { props: { onPress: () => void } }).props.onPress();
+    const now = toasts.snapshot();
+    expect(now.length).toBe(before + 1);
+    expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });
+    const { saveItem, unsaveItem } = await import("@/lib/api/saved");
+    expect([saveItem, unsaveItem].map((f) => (f as unknown as { mock: { calls: unknown[] } }).mock.calls.length)).toEqual([0, 0]);
     expect(api.reads).toBe(0);
   });
 });

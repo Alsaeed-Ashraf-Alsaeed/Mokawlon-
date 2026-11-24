@@ -12,7 +12,6 @@ import { MeShell } from "@/components/me/MeShell";
 import { SavedRow } from "@/components/me/SavedRow";
 import { EmptyState } from "@/components/layout/EmptyState";
 import { NO_SAVED_CONTRACTORS, NO_SAVED_CONTRACTORS_HINT, SAVED_TAB, SAVED_TITLE } from "@/lib/models/savedList";
-import { GuestSavedHandover } from "@/components/me/GuestSavedHandover";
 import { ReadsAgainWhenShown } from "@/components/nav/ReadsAgainWhenShown";
 
 export const dynamic = "force-dynamic";
@@ -32,8 +31,6 @@ export default async function SavedPage() {
 
   return (
     <MeShell title={SAVED_TITLE} wasCustomer={found.customer}>
-      {/* What this browser saved as a guest joins the account first, once (the app's store at sign-in). */}
-      {signInFrom(process.env) === "api" && <GuestSavedHandover />}
       {nothing ? (
         // Nothing saved in any list: the app's first tab is the contractors', so its empty state is what an empty list says.
         <EmptyState

@@ -10,10 +10,10 @@ import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { EASE, FAST, MEDIUM, seconds } from "@/lib/motion";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
+import { useHydrated } from "@/lib/useHydrated";
+import { saySignInToUse } from "@/components/save/signInToUse";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 import { OwnCardContext, type OwnCardState } from "./ownCard";
-import { browserStorage } from "@/lib/browserStorage";
-import { GUEST_SAVED_KEY, handGuestSavedOnce, readGuestSaved, toggledGuest, writeGuestSaved } from "@/lib/guestSaved";
 import { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
 
 /*
@@ -23,16 +23,16 @@ import { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
  *
  * ONE read for a whole board: every card on the page asks the same store, which reads the visitor's saved projects once
  * (`GET /me/saved/request`) and again only when the tab is shown again (the site's «reads again when shown»), never once
- * per card, and forgets it with the page's last bookmark (a new page reads its own). A guest's is the app's too («Works for guests»): kept in this browser (`guestProjects`), read from it with no
- * request at all, and taken by the account the guest signs in as, once (`handGuestSavedOnce`, before the board's one
- * read). Drawn on the new backend's build alone, as the site's other save buttons are
- * (`SaveToggle`); a guest's, and a Firebase build's, draws nothing and costs nothing.
+ * per card, and forgets it with the page's last bookmark (a new page reads its own). A GUEST SAVES NOTHING (the owner, 24 Nov 2026: «the user
+ * can't save anything unless they are signed in»; the app's `signedInOrToast`): the bookmark is drawn for a guest as not saved, and a tap says
+ * «سجل الدخول لاستخدام حسابك» and does nothing else (`GuestBookmark`): no list, no browser storage, no request. Drawn on the new backend's build
+ * alone, as the site's other save buttons are (`SaveToggle`); a Firebase build's draws nothing and costs nothing.
  */
 
 /** The words, the app's, one definition (`@/lib/models/savedWords`), re-exported for the tests and for whoever imported them here. */
 export { SAVE_TIP, SAVED_SAID, SAVED_SAID_MS };
 
-/** The app's SnackBar after a toggle the server took (or a guest's, kept in this browser), as the site's toast: one
+/** The app's SnackBar after a toggle the server took, as the site's toast: one
  *  place on the page for every confirmation, read out to a screen reader by the Toaster's live region. */
 export function sayToggled(on: boolean, say: (message: string, options?: ToastOptions) => unknown = toast): void {
   say(on ? SAVED_SAID.on : SAVED_SAID.off, { tone: on ? "success" : "info", duration: SAVED_SAID_MS });
@@ -51,10 +51,7 @@ export const savedProjects = (() => {
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
     const mine = epoch;
-    // A guest who has just signed in: their saved projects join the account's first, once, so the one read holds them.
-    inflight ??= handGuestSavedOnce()
-      .catch(() => 0)
-      .then(() => savedIds("request"))
+    inflight ??= savedIds("request")
       .then((r) => {
         if (mine !== epoch) return;
         ids = r.ok ? new Set(r.data.ids) : null;
@@ -109,46 +106,6 @@ export const savedProjects = (() => {
   };
 })();
 
-/**
- * A guest's saved projects, in this browser (`@/lib/guestSaved`): read from storage when the first card asks, never
- * from the network; another tab's save is heard through the browser's `storage` event. `null` on the server and until
- * read, so a bookmark is never drawn empty and then filled.
- */
-export const guestProjects = (() => {
-  let ids: Ids = null;
-  const listeners = new Set<() => void>();
-  const emit = () => listeners.forEach((l) => l());
-  const heard = (e: StorageEvent) => {
-    if (e.key !== GUEST_SAVED_KEY) return;
-    ids = new Set(readGuestSaved());
-    emit();
-  };
-  return {
-    subscribe(listener: () => void): () => void {
-      listeners.add(listener);
-      if (ids === null && typeof window !== "undefined") {
-        ids = new Set(readGuestSaved());
-        window.addEventListener("storage", heard);
-        queueMicrotask(emit);
-      }
-      return () => {
-        listeners.delete(listener);
-      };
-    },
-    snapshot: (): Ids => ids,
-    set(id: string, on: boolean) {
-      const next = toggledGuest([...(ids ?? readGuestSaved())], id, on);
-      writeGuestSaved(next, browserStorage());
-      ids = new Set(next);
-      emit();
-    },
-    /** Tests only: forget the copy. */
-    reset() {
-      ids = null;
-    },
-  };
-})();
-
 /** A signed-in visitor's toggle, sent to L2/L3: true when the server took it. */
 async function sendSaved(projectId: string, on: boolean): Promise<boolean> {
   const r = on ? await saveItem("request", projectId) : await unsaveItem("request", projectId);
@@ -158,45 +115,56 @@ async function sendSaved(projectId: string, on: boolean): Promise<boolean> {
 
 export function CardSaveButton({ projectId }: { projectId: string }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  // Not in the server's HTML, nor before hydration says who is looking: a signed-in visitor's browser must not draw a guest's bookmark first.
+  const hydrated = useHydrated();
   // None on one's own project, where the board knows it is (`OwnCardContext`): the app's `viewerOwnsRequest`. While the board is
   // still asking (`"waiting"`: the app's pages hold such a control the same way, `OwnHold`) the bookmark is not DRAWN yet, but the
   // visitor's saved list is already being read: `Live` is mounted, and it is `Live` that starts that read, so it runs beside the
   // board's own read and not after it (the Opus review of batch P, S1).
   const own = useContext(OwnCardContext);
   if (builtSignIn !== "api" || own === true) return null;
-  return marked ? <Live projectId={projectId} store={savedProjects} send={sendSaved} own={own} /> : <Live projectId={projectId} store={guestProjects} send={null} own={own} />;
+  if (marked) return <Live projectId={projectId} own={own} />;
+  return hydrated && own === false ? <GuestBookmark /> : null;
 }
 
-type ProjectStore = { subscribe: (l: () => void) => () => void; snapshot: () => Ids; set: (id: string, on: boolean) => void };
+/** A guest's bookmark: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
+export function GuestBookmark({ say = saySignInToUse }: { say?: () => void }) {
+  return <Bookmark saved={false} busy={false} onPress={say} />;
+}
 
-function Live({ projectId, store, send, own }: { projectId: string; store: ProjectStore; send: typeof sendSaved | null; own: OwnCardState }) {
-  const ids = useSyncExternalStore(store.subscribe, store.snapshot, () => null);
-  const reduced = useReducedMotion();
+function Live({ projectId, own }: { projectId: string; own: OwnCardState }) {
+  const ids = useSyncExternalStore(savedProjects.subscribe, savedProjects.snapshot, () => null);
   const [busy, setBusy] = useState(false);
 
   // Nothing until the list is read: a bookmark drawn empty and then filled would say «not saved» about a saved one. Nothing either
   // while the board is still asking whose the card is (`own` is then `"waiting"`): the read above is already out.
   if (ids === null || own !== false) return null;
   const saved = ids.has(projectId);
-  const tip = saved ? SAVE_TIP.on : SAVE_TIP.off;
 
   async function toggle() {
     if (busy) return;
     const on = !saved;
     setBusy(true);
-    store.set(projectId, on);
-    // A guest's is this browser's alone: nothing to send.
-    const taken = send ? await send(projectId, on) : true;
-    if (!taken) store.set(projectId, !on);
+    savedProjects.set(projectId, on);
+    const taken = await sendSaved(projectId, on);
+    if (!taken) savedProjects.set(projectId, !on);
     else sayToggled(on);
     setBusy(false);
   }
+
+  return <Bookmark saved={saved} busy={busy} onPress={toggle} />;
+}
+
+/** The button alone, as the card draws it for a state: no store, no read. */
+export function Bookmark({ saved, busy, onPress }: { saved: boolean; busy: boolean; onPress: () => void }) {
+  const reduced = useReducedMotion();
+  const tip = saved ? SAVE_TIP.on : SAVE_TIP.off;
 
   return (
     <div data-save="" className="absolute bottom-[17px] end-5 z-30 sm:bottom-[21px] sm:end-6">
       <motion.button
         type="button"
-        onClick={toggle}
+        onClick={onPress}
         disabled={busy}
         aria-pressed={saved}
         aria-label={tip}

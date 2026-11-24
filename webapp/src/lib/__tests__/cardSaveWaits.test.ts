@@ -38,17 +38,29 @@ vi.mock("@/lib/api/saved", () => ({
   saveItem: vi.fn(async () => ({ ok: true, data: {} })),
   unsaveItem: vi.fn(async () => ({ ok: true, data: {} })),
 }));
-vi.mock("@/lib/guestSaved", async (original) => ({ ...(await original<object>()), handGuestSavedOnce: async () => 0 }));
 
 import { CardSaveButton, savedProjects } from "@/components/requests/CardSaveButton";
 
 type El = ReactElement<Record<string, unknown>>;
 type Fn = (props: Record<string, unknown>) => unknown;
-/** What the button comes to when drawn: the button itself, then the component it hands the card to (`Live`), run in place. */
+/** What the button comes to when drawn: the components it hands the card to (`Live`, then `Bookmark`), each run in place, down to the markup. */
 function drawn(): unknown {
-  const top = CardSaveButton({ projectId: "p1" }) as unknown as El | null;
-  if (!isValidElement(top)) return top;
-  return (top.type as Fn)(top.props);
+  let node: unknown = CardSaveButton({ projectId: "p1" });
+  while (isValidElement(node) && typeof (node as El).type === "function") node = ((node as El).type as Fn)((node as El).props);
+  return node;
+}
+/** The `button` element somewhere in what was drawn (the mock draws `motion.button` as a plain one). */
+function buttonOf(node: unknown): El | null {
+  if (Array.isArray(node)) {
+    for (const n of node) {
+      const found = buttonOf(n);
+      if (found) return found;
+    }
+    return null;
+  }
+  if (!isValidElement(node)) return null;
+  const el = node as El;
+  return el.type === "button" ? el : buttonOf(el.props.children);
 }
 const settle = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
@@ -101,11 +113,22 @@ describe("a signed-in visitor's saved list is read at once, whatever the board's
     expect(hooks.reads).toBe(0);
   });
 
-  it("a guest's card, which is never told «waiting», still reads its own browser's list and draws no network read", async () => {
+  it("a guest's card is never told «waiting»: it draws the bookmark as not saved at once, with no saved read at all", async () => {
     hooks.marked = false;
     hooks.context = false;
-    drawn();
+    const bookmark = drawn();
+    expect(isValidElement(bookmark)).toBe(true);
+    expect(buttonOf(bookmark)?.props["aria-pressed"]).toBe(false);
     await settle();
     expect(hooks.reads).toBe(0);
+    expect(savedProjects.snapshot()).toBeNull();
+  });
+
+  it("and is drawn for nobody on its own card, nor while the board waits, as a signed-in visitor's is not", () => {
+    hooks.marked = false;
+    hooks.context = true;
+    expect(drawn()).toBeNull();
+    hooks.context = "waiting";
+    expect(drawn()).toBeNull();
   });
 });
