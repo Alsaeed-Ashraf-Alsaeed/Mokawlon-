@@ -14,15 +14,24 @@
  * and the Live half asks the API — no Firebase at all.
  *
  * A CONTRACTOR'S heart there is not this toggle's (`ContractorHeart`): it is the app's one heart (`SaveContractorButton`), which
- * works for a guest too, keeps a guest's in this browser, shares one copy of the list with the cards on the same page, and
- * says the app's words. So for that kind the mark does not gate it: the heart itself draws for a guest and for an account.
+ * shares one copy of the list with the cards on the same page and says the app's words. So for that kind the mark does not gate it:
+ * the heart itself draws for a guest and for an account.
+ *
+ * A GUEST SAVES NOTHING (the owner, 24 Nov 2026: «the user can't save anything unless they are signed in»): in a build for the new
+ * backend the property's, the listing's and the project's toggle are drawn for a guest too, as not saved (the app: «A guest sees the
+ * heart, drawn as not saved, and a tap saves nothing and says «سجل الدخول لاستخدام حسابك»»), after hydration only, and a tap says the
+ * sentence and nothing else: no list, no storage, no request, and the lazy half (the engine) is never fetched for them. A Firebase
+ * build still draws nothing for a signed-out visitor.
  */
 import { useSyncExternalStore } from "react";
 import dynamic from "next/dynamic";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { useUidCookie } from "@/lib/auth/uidCookie";
+import { useHydrated } from "@/lib/useHydrated";
+import { saySignInToUse } from "@/components/save/signInToUse";
 import type { SavedKind } from "@/lib/models/saved";
+import { SaveToggleButton } from "./SaveToggleButton";
 
 const Live = dynamic(
   () => import("./SaveToggleLive").then((m) => m.SaveToggleLive),
@@ -43,7 +52,20 @@ export function SaveToggle(props: {
 }) {
   const uid = useUidCookie();
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  // Not in the server's HTML, nor before hydration says who is looking: a signed-in visitor's browser must not draw a guest's heart first.
+  const hydrated = useHydrated();
   if (builtSignIn === "api" && props.kind === "saved") return props.itemId ? <Heart id={props.itemId} look="page" /> : null;
+  if (builtSignIn === "api" && !marked) return props.itemId && hydrated ? <GuestToggle {...props} /> : null;
   if (builtSignIn === "api" ? !marked : !uid) return null;
   return <Live {...props} />;
+}
+
+/** A guest's toggle: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
+export function GuestToggle({ kind, className, compact, say = saySignInToUse }: {
+  kind: SavedKind;
+  className?: string;
+  compact?: boolean;
+  say?: () => void;
+}) {
+  return <SaveToggleButton kind={kind} saved={false} onPress={say} className={className} compact={compact} />;
 }

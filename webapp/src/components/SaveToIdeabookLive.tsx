@@ -21,6 +21,7 @@ import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MAX_IDEABOOK_ITEMS } from "@/lib/models/idea";
 import { loadSaveSheetEngine } from "./ideabookSave/saveSheetChoice";
+import { SAVE_TO_IDEABOOK, SaveToIdeabookButton } from "./SaveToIdeabookButton";
 import { MAX_BOOKS, type PhotoToSave, type Refusal, type ShelfBook } from "./ideabookSave/saveSheetEngine";
 
 /** `isString('title', 60)`. */
@@ -130,13 +131,7 @@ export function SaveToIdeabookLive({ photo }: { photo: PhotoToSave }) {
 
   if (!open) {
     return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="btn btn-outline w-full"
-      >
-        {saved ? `محفوظ في ${saved}` : "احفظ في دفتر أفكار"}
-      </button>
+      <SaveToIdeabookButton label={saved ? `محفوظ في ${saved}` : SAVE_TO_IDEABOOK} onPress={() => setOpen(true)} />
     );
   }
 

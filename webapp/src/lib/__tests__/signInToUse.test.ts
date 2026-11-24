@@ -53,6 +53,9 @@ describe("every save door of the app asks first, and every one has its door on t
   const ask = "final String? owner = signedInOrToast(context);\n            if (owner == null) return;";
   const doors: Array<[string, string, string[]]> = [
     ["the heart on a contractor", "ui/widgets/request/save_contractor_button.dart", ["components/contractors/ContractorHeart.tsx"]],
+    ["the heart on a property", "ui/widgets/properties/save_property_button.dart", ["components/SaveToggle.tsx"]],
+    ["the heart on a listing", "ui/widgets/marketplace/save_listing_button.dart", ["components/SaveToggle.tsx"]],
+    ["the bookmark on a project", "ui/widgets/request/save_request_button.dart", ["components/requests/CardSaveButton.tsx", "components/SaveToggle.tsx"]],
   ];
   for (const [name, dart, files] of doors) {
     it(`${name}: the app says why and saves nothing, and the site's door says the same`, () => {
@@ -61,4 +64,17 @@ describe("every save door of the app asks first, and every one has its door on t
       for (const f of files) expect(site(f), f).toContain("saySignInToUse");
     });
   }
+
+  it("«احفظ في دفتر»: the sheet is the one door into a book, a guest is not shown it, and the site's button says the sentence instead of opening it", () => {
+    const sheet = lib("ui/widgets/ideas/save_to_ideabook_sheet.dart");
+    expect(sheet).toContain("final String? account = signedInOrToast(context);\n  if (account == null) return;\n  await showModalBottomSheet<void>(");
+    expect(site("components/SaveToIdeabook.tsx")).toContain("saySignInToUse");
+  });
+
+  it("«دفاتر أفكاري»: «+» saves nothing for a guest (the site has no «+»: a book is made by saving a photo into it), and the guest's page asks him to sign in (the site's /me pages send a guest to /login)", () => {
+    const page = lib("ui/pages/ideabooks_page.dart");
+    expect(page).toContain("final String? owner = signedInOrToast(context);\n    if (owner == null) return;\n    if (Ideabooks.instance.isFull) {");
+    expect(page).toContain("title: guest ? kSignInToUseAccount : 'لا توجد دفاتر بعد',");
+    expect(site("app/me/ideabooks/page.tsx")).toContain('if (!read) redirect("/login?next=%2Fme%2Fideabooks");');
+  });
 });

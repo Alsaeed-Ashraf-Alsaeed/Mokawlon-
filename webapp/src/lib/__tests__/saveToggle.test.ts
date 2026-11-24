@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0 }));
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, effects: new Set<number>(), e: 0, server: false }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
   useState: (initial: unknown) => {
@@ -18,7 +18,8 @@ vi.mock("react", async (original) => ({
   },
   // Each effect runs once, on the first render, as a mount effect does.
   useEffect: (fn: () => void) => { const k = hooks.e++; if (!hooks.effects.has(k)) { hooks.effects.add(k); fn(); } },
-  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+  // The client's snapshot, or the server's (and a hydrating first render's) when `hooks.server` says so.
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown, server?: () => unknown) => (hooks.server && server ? server() : snapshot()),
   // The page's held context (`HiddenFromOwner readsEarly`): none here, so nothing is held.
   useContext: () => false,
 }));
@@ -61,6 +62,8 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   if (!node || typeof node !== "object" || !("props" in node)) return out;
   const el = node as El;
   if (pick(el)) out.push(el);
+  // The button the component hands to the page's one button component has no state: it is run in place, down to its `button`.
+  if (typeof el.type === "function" && (el.type as { name?: string }).name === "SaveToggleButton") all((el.type as (p: object) => unknown)(el.props), pick, out);
   all(el.props.children, pick, out);
   return out;
 }
@@ -83,7 +86,7 @@ function api(answer: (method: string, path: string) => { status: number; body?: 
 }
 
 beforeEach(() => {
-  hooks.states = []; hooks.effects.clear();
+  hooks.states = []; hooks.effects.clear(); hooks.server = false;
   fb.user = { uid: "+966590008011" }; fb.docs = {}; fb.reads = []; fb.writes = []; fb.fail = null;
   cookie.uid = ""; cookie.document = "";
 });
@@ -293,13 +296,19 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
     vi.resetModules();
     const { SaveToggle } = await import("@/components/SaveToggle");
     hooks.i = 0;
-    return SaveToggle({ kind, itemId: C } as never) as unknown as { props: Record<string, unknown> } | null;
+    return SaveToggle({ kind, itemId: C } as never) as unknown as { type?: unknown; props: Record<string, unknown> } | null;
   }
-  it("in a build for the new backend, the API's sign-in mark opens it; Firebase's cookie does not", async () => {
+  // Whether a gate's answer is the guest's button: its module is the one the gate just loaded (each call resets them).
+  const isGuest = async (el: { type?: unknown } | null) => el?.type === (await import("@/components/SaveToggle")).GuestToggle;
+  it("in a build for the new backend, the API's sign-in mark opens the toggle; with no mark (Firebase's cookie or none) a guest gets the button that only says why", async () => {
     cookie.uid = "+966590008011";
-    expect(await gate("api")).toBeNull();
+    const guest = await gate("api");
+    expect(guest).not.toBeNull();
+    expect(await isGuest(guest)).toBe(true);
     cookie.document = "mk_in=1";
-    expect(await gate("api")).not.toBeNull();
+    const live = await gate("api");
+    expect(live).not.toBeNull();
+    expect(await isGuest(live)).toBe(false);
   });
   it("in a Firebase build, Firebase's cookie opens it, as before; the mark alone does not", async () => {
     cookie.document = "mk_in=1";
@@ -315,10 +324,9 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
       const h = await gate("api", "saved");
       expect(h?.props, `mark ${JSON.stringify(mark)}`).toEqual({ id: C, look: "page" });
     }
-    // The other three kinds keep their mark; a contractor's with no id draws nothing.
+    // The other three kinds draw the guest's button with no mark (a guest saves nothing: it says why on a tap); a contractor's with no id draws nothing.
     cookie.document = "";
-    expect(await gate("api", "savedRequests")).toBeNull();
-    expect(await gate("api", "savedGoods")).toBeNull();
+    for (const kind of ["savedRequests", "savedGoods", "savedProperties"]) expect(await isGuest(await gate("api", kind)), kind).toBe(true);
     const { SaveToggle } = await import("@/components/SaveToggle");
     hooks.i = 0;
     expect(SaveToggle({ kind: "saved", itemId: "" })).toBeNull();
@@ -327,9 +335,75 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
     const dart = repo("mobile-app/lib/ui/widgets/request/save_contractor_button.dart");
     const [, on, off] = /tooltip: saved \? '([^']+)' : '([^']+)'/.exec(dart) ?? [];
     expect([on, off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
-    // The words live in one module (`savedWords.ts`, also the heart's and the card bookmark's); the toggle's table takes them from it.
+    // The words live in one module (`savedWords.ts`, also the heart's and the card bookmark's); the toggle's table (now in the button the
+    // gate and the live half share: `SaveToggleButton.tsx`) takes them from it.
     expect(read("lib/models/savedWords.ts")).toContain(`export const HEART_TIP = { on: "${on}", off: "${off}" } as const;`);
-    expect(read("components/SaveToggleLive.tsx")).toContain("  saved: HEART_TIP,\n");
+    expect(read("components/SaveToggleButton.tsx")).toContain("  saved: HEART_TIP,\n");
+  });
+});
+
+describe("a guest's toggle saves nothing (the owner, 24 Nov 2026: «the user can't save anything unless they are signed in»)", () => {
+  const dartOf = (p: string) => repo(`mobile-app/lib/ui/widgets/${p}`);
+  const ASK = "final String? owner = signedInOrToast(context);\n            if (owner == null) return;";
+
+  it("the app's property and listing hearts stay on screen for a guest, ask first, and file the save under the account alone", () => {
+    for (const [dart, store] of [["properties/save_property_button.dart", "SavedProperties"], ["marketplace/save_listing_button.dart", "SavedListings"]]) {
+      const d = dartOf(dart);
+      expect(d, dart).toContain("// A guest saves nothing: the heart stays, drawn as not saved, and the tap says why (the owner, 24 Nov 2026).");
+      expect(d, dart).toContain(ASK);
+      expect(d, dart).toContain(`final bool nowSaved = await ${store}.instance.toggle(`);
+      expect(d, dart).not.toContain("isGuestUser");
+    }
+  });
+
+  async function guestGate(kind: string, itemId = C, server = false) {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    vi.stubGlobal("document", { get cookie() { return ""; } });
+    vi.resetModules();
+    const mod = await import("@/components/SaveToggle");
+    hooks.i = 0;
+    hooks.server = server;
+    return { mod, el: mod.SaveToggle({ kind, itemId } as never) as unknown as { type: unknown; props: Record<string, unknown> } | null };
+  }
+
+  it("is drawn for a guest, in each of the three kinds, as not saved, and carries its look through", async () => {
+    for (const kind of ["savedProperties", "savedGoods", "savedRequests"]) {
+      const { mod, el } = await guestGate(kind);
+      expect(el?.type, kind).toBe(mod.GuestToggle);
+      expect(el?.props, kind).toMatchObject({ kind, itemId: C });
+      const { SaveToggleButton } = await import("@/components/SaveToggleButton");
+      const drawn = mod.GuestToggle({ kind: kind as never, compact: true }) as unknown as { type: unknown; props: Record<string, unknown> };
+      expect(drawn.type).toBe(SaveToggleButton);
+      expect(drawn.props).toMatchObject({ kind, saved: false, compact: true });
+    }
+  });
+
+  it("is not drawn in the server's HTML, nor before hydration, nor for an item with no id", async () => {
+    expect((await guestGate("savedProperties", C, true)).el).toBeNull();
+    expect((await guestGate("savedProperties", "")).el).toBeNull();
+  });
+
+  it("a tap says the app's sentence as its alert toast and does nothing else: no engine, no request, no storage", async () => {
+    const sent = api(() => ({ status: 500 }));
+    const touched: string[] = [];
+    vi.stubGlobal("window", { get localStorage(): Storage { touched.push("storage"); throw new Error("a guest has no list"); } });
+    const { mod } = await guestGate("savedProperties");
+    // After the gate's own reset: the same module instances it drew from.
+    const { SIGN_IN_TO_USE_ACCOUNT } = await import("@/components/save/signInToUse");
+    const { toasts } = await import("@/components/ui/toastStore");
+    const button = mod.GuestToggle({ kind: "savedProperties" }) as unknown as { props: { onPress: () => void } };
+    const before = toasts.snapshot().length;
+    button.props.onPress();
+    const now = toasts.snapshot();
+    expect(now.length).toBe(before + 1);
+    expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });
+    expect(sent).toEqual([]);
+    expect(touched).toEqual([]);
+    // The gate never names the engine: the lazy half is not fetched for a guest.
+    const gateSource = read("components/SaveToggle.tsx");
+    expect(gateSource).toContain('return props.itemId && hydrated ? <GuestToggle {...props} /> : null;');
+    expect(gateSource).not.toContain("loadSaveEngine");
+    expect(read("components/SaveToggleButton.tsx")).not.toMatch(/loadSaveEngine|saveChoice|firebase/);
   });
 });
 
@@ -471,7 +545,7 @@ describe("the four pages hand the toggle the build's key", () => {
   });
   it("the listing's words are the app's SaveListingButton tooltip (save_listing_button.dart)", () => {
     const dart = repo("mobile-app/lib/ui/widgets/marketplace/save_listing_button.dart");
-    const site = read("components/SaveToggleLive.tsx");
+    const site = read("components/SaveToggleButton.tsx");
     const [, on, off] = /tooltip: saved \? '([^']+)' : '([^']+)'/.exec(dart) ?? [];
     expect([on, off]).toEqual(["إزالة من المفضلة", "حفظ في المفضلة"]);
     expect(read("lib/models/savedWords.ts")).toContain(`export const HEART_TIP = { on: "${on}", off: "${off}" } as const;`);

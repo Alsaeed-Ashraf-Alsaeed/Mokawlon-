@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { filesWhere, names, specifiers, staticReach, staticSpecifiers } from "./codeScan";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, deps: [] as Array<unknown[] | undefined>, e: 0 }));
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, deps: [] as Array<unknown[] | undefined>, e: 0, server: false }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
   useState: (initial: unknown) => {
@@ -25,7 +25,8 @@ vi.mock("react", async (original) => ({
     hooks.deps[k] = deps;
     effect();
   },
-  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+  // The client's snapshot, or the server's (and a hydrating first render's) when `hooks.server` says so.
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown, server?: () => unknown) => (hooks.server && server ? server() : snapshot()),
 }));
 const cookie = vi.hoisted(() => ({ uid: "", document: "" }));
 vi.mock("@/lib/auth/uidCookie", () => ({ useUidCookie: () => cookie.uid }));
@@ -83,6 +84,7 @@ vi.mock("@/components/ideabookSave/saveSheetChoice", () => ({
 
 const SRC = join(__dirname, "..", "..");
 const read = (p: string) => readFileSync(join(SRC, p), "utf8");
+const repo = (p: string) => readFileSync(join(SRC, "..", "..", p), "utf8");
 const isFirebase = (spec: string) => spec === "firebase" || spec.startsWith("firebase/") || spec.startsWith("@firebase/");
 const ON_DEMAND: Record<string, string[]> = { "components/ideabookSave/saveSheetChoice.ts": ["loadSaveSheetEngine"] };
 
@@ -92,6 +94,8 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   if (!node || typeof node !== "object" || !("props" in node)) return out;
   const el = node as El;
   if (pick(el)) out.push(el);
+  // The button the component hands to the page's one button component has no state: it is run in place, down to its `button`.
+  if (typeof el.type === "function" && (el.type as { name?: string }).name === "SaveToIdeabookButton") all((el.type as (p: object) => unknown)(el.props), pick, out);
   all(el.props.children, pick, out);
   return out;
 }
@@ -374,25 +378,79 @@ describe("the sheet asks only its engine (SaveToIdeabookLive)", () => {
 });
 
 describe("the gate in front of the sheet (SaveToIdeabook)", () => {
-  async function gate(built: string | undefined) {
+  async function gate(built: string | undefined, server = false) {
     vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", built);
     vi.stubGlobal("document", { get cookie() { return cookie.document; } });
     vi.resetModules();
-    const { SaveToIdeabook } = await import("@/components/SaveToIdeabook");
+    const mod = await import("@/components/SaveToIdeabook");
     hooks.i = 0;
-    return SaveToIdeabook({ photo: API_PHOTO });
+    hooks.server = server;
+    const el = mod.SaveToIdeabook({ photo: API_PHOTO }) as unknown as { type?: unknown; props: Record<string, unknown> } | null;
+    hooks.server = false;
+    return { el, guest: el !== null && el.type === mod.GuestIdeabookButton };
   }
-  it("in a build for the new backend, the API's sign-in mark opens it; Firebase's cookie does not", async () => {
+  it("in a build for the new backend, the API's sign-in mark opens the sheet; with none (Firebase's cookie or none) a guest gets the button that only says why", async () => {
     cookie.uid = "+966590008011";
-    expect(await gate("api")).toBeNull();
+    const guest = await gate("api");
+    expect(guest.el).not.toBeNull();
+    expect(guest.guest).toBe(true);
     cookie.document = "mk_in=1";
-    expect(await gate("api")).not.toBeNull();
+    const member = await gate("api");
+    expect(member.el).not.toBeNull();
+    expect(member.guest).toBe(false);
   });
-  it("in a Firebase build, Firebase's cookie opens it, as before; the mark alone does not", async () => {
+  it("in a Firebase build, Firebase's cookie opens it, as before; the mark alone does not, and nobody sees a guest's button", async () => {
     cookie.document = "mk_in=1";
-    expect(await gate("")).toBeNull();
+    expect((await gate("")).el).toBeNull();
     cookie.uid = "+966590008011";
-    expect(await gate("")).not.toBeNull();
+    const member = await gate("");
+    expect(member.el).not.toBeNull();
+    expect(member.guest).toBe(false);
+    cookie.uid = "";
+    cookie.document = "";
+    expect((await gate("")).el).toBeNull();
+  });
+  it("a guest's button is not in the server's HTML, nor drawn before hydration says who is looking", async () => {
+    expect((await gate("api", true)).el).toBeNull();
+    cookie.document = "mk_in=1";
+    expect((await gate("api", true)).el).toBeNull();
+  });
+});
+
+describe("a guest's «احفظ في دفتر أفكار» saves nothing (the owner, 24 Nov 2026: «the user can't save anything unless they are signed in»)", () => {
+  it("the app's door into a book shows a guest no sheet: it says «سجل الدخول لاستخدام حسابك» and saves nothing", () => {
+    const sheet = repo("mobile-app/lib/ui/widgets/ideas/save_to_ideabook_sheet.dart");
+    expect(sheet).toContain("final String? account = signedInOrToast(context);\n  if (account == null) return;\n  await showModalBottomSheet<void>(");
+    expect(sheet).toContain("THE ONE DOOR INTO A BOOK, for the gallery's tiles, the photo's page, a contractor's portfolio and the home carousel: a guest");
+  });
+
+  it("the site's button is the closed one, its tap says the sentence as the alert toast and fetches nothing: no sheet, no shelf read, no engine", async () => {
+    vi.stubEnv("MOKAWLON_BUILT_FOR_SIGN_IN", "api");
+    vi.stubGlobal("document", { get cookie() { return ""; } });
+    vi.resetModules();
+    const { GuestIdeabookButton } = await import("@/components/SaveToIdeabook");
+    const { SaveToIdeabookButton, SAVE_TO_IDEABOOK } = await import("@/components/SaveToIdeabookButton");
+    const { SIGN_IN_TO_USE_ACCOUNT } = await import("@/components/save/signInToUse");
+    const { toasts } = await import("@/components/ui/toastStore");
+    const el = GuestIdeabookButton({}) as unknown as { type: unknown; props: { onPress: () => void; label?: string } };
+    expect(el.type).toBe(SaveToIdeabookButton);
+    expect(SAVE_TO_IDEABOOK).toBe("احفظ في دفتر أفكار");
+    expect(el.props.label).toBeUndefined();
+    const button = (SaveToIdeabookButton as unknown as (p: object) => { type: string; props: { children: string; onClick: () => void } })({ onPress: el.props.onPress });
+    expect([button.type, button.props.children]).toEqual(["button", "احفظ في دفتر أفكار"]);
+    const fetcher = vi.fn();
+    vi.stubGlobal("fetch", fetcher);
+    const before = toasts.snapshot().length;
+    button.props.onClick();
+    const now = toasts.snapshot();
+    expect(now.length).toBe(before + 1);
+    expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });
+    expect(fetcher).not.toHaveBeenCalled();
+    // The gate never names the sheet's engine: nothing of it is fetched for a guest.
+    const gateSource = read("components/SaveToIdeabook.tsx");
+    expect(gateSource).toContain("if (builtSignIn === \"api\" && !marked) return hydrated ? <GuestIdeabookButton /> : null;");
+    expect(gateSource).not.toContain("loadSaveSheetEngine");
+    expect(read("components/SaveToIdeabookButton.tsx")).not.toMatch(/loadSaveSheetEngine|firebase/);
   });
 });
 

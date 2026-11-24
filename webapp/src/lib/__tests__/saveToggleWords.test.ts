@@ -8,8 +8,8 @@
 // a card share (`lib/models/savedWords.ts`): the heart's two tooltips and its two SnackBars (save_property_button.dart,
 // save_listing_button.dart, save_contractor_button.dart: one pair, two seconds), and the bookmark's (save_request_button.dart). A press the
 // list took says its word; one it refused puts the toggle back and says nothing, so the word never contradicts the toggle (the contractor's
-// heart, which keeps a refused press as the app's does, is keptPress.test.ts's). No guest path: the toggle is drawn for a signed-in visitor
-// alone (`SaveToggle`'s gate), as it was. Held by value: the toggle runs as a function with React's state stood in, its engine stood in,
+// heart, which keeps a refused press as the app's does, is keptPress.test.ts's). No guest SAVING: this half is the signed-in visitor's alone
+// (`SaveToggle`'s gate hands a guest the button that only says «سجل الدخول لاستخدام حسابك», saveToggle.test.ts). Held by value: the toggle runs as a function with React's state stood in, its engine stood in,
 // and the toast recorded.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -49,6 +49,8 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   if (!node || typeof node !== "object" || !("props" in node)) return out;
   const el = node as El;
   if (pick(el)) out.push(el);
+  // The button the toggle hands to the one button component (`SaveToggleButton`, shared with the guest's) has no state: run in place.
+  if (typeof el.type === "function" && (el.type as { name?: string }).name === "SaveToggleButton") all((el.type as (p: object) => unknown)(el.props), pick, out);
   all(el.props.children, pick, out);
   return out;
 }
@@ -183,8 +185,8 @@ describe("held while the owner-only read is out (INT-L2, the review's L1): the l
   });
 });
 
-describe("signed-in only: no guest path is added", () => {
-  it("the gate still draws the toggle for an account alone, and the engines are the build's, not the browser's storage", () => {
+describe("signed-in only: the live half saves for an account alone, and no guest saving is added", () => {
+  it("the live half is reached for an account alone, and the engines are the build's, not the browser's storage", () => {
     const gate = site("components/SaveToggle.tsx");
     expect(gate).toContain('if (builtSignIn === "api" ? !marked : !uid) return null;');
     const live = site("components/SaveToggleLive.tsx");

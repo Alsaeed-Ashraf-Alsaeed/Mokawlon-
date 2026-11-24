@@ -24,8 +24,9 @@
  * carries nothing but a timestamp — the id is the content. A shortlist says who
  * somebody is considering hiring, so none of them is world-readable.
  *
- * Signed-out visitors see nothing rather than a heart that scolds them; the
- * app's device-local guest shortlist has no web equivalent to promise.
+ * A signed-out visitor is not asked anything here (`SaveToggle` draws the button for them, as not saved, and its tap says «سجل الدخول
+ * لاستخدام حسابك»): the app's guest saves nothing (the owner, 24 Nov 2026), so there is no list of theirs to read or keep.
+ * This half is the signed-in visitor's alone. In a Firebase build a signed-out visitor still sees nothing.
  *
  * On the new backend (W-2u) every one of the four is keyed by the API's own id
  * of the thing, and the toggle asks the build's engine (`save/saveChoice.ts`):
@@ -37,20 +38,11 @@ import { useContext, useEffect, useState } from "react";
 import { loadSaveEngine } from "./save/saveChoice";
 import { OwnHeldContext } from "./ownHeld";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
-import { HEART_SAID, HEART_SAID_MS, HEART_TIP, SAVED_SAID, SAVED_SAID_MS, SAVE_TIP } from "@/lib/models/savedWords";
+import { HEART_SAID, HEART_SAID_MS, SAVED_SAID, SAVED_SAID_MS } from "@/lib/models/savedWords";
 import type { SavedKind } from "@/lib/models/saved";
+import { SaveToggleButton } from "./SaveToggleButton";
 
 export type { SavedKind } from "@/lib/models/saved";
-
-/** The tooltips, the app's: the heart's on a contractor, a property advert and a marketplace listing (save_contractor_button.dart,
- *  save_property_button.dart, save_listing_button.dart: one pair), and the project bookmark's (save_request_button.dart: «حفظ الطلب» and
- *  «إزالة من الطلبات المحفوظة»). One definition (`@/lib/models/savedWords`), also the heart's and the card bookmark's. */
-const TITLE: Record<SavedKind, { on: string; off: string }> = {
-  saved: HEART_TIP,
-  savedProperties: HEART_TIP,
-  savedGoods: HEART_TIP,
-  savedRequests: SAVE_TIP,
-};
 
 /** The SnackBar after a press, the app's: «تمت الإضافة إلى المفضلة» / «تمت الإزالة من المفضلة» for the three hearts, «حُفظ الطلب — تجده في
  *  «الطلبات المحفوظة»» / «أُزيل الطلب من المحفوظة» for the project's bookmark, two seconds. */
@@ -119,45 +111,5 @@ export function SaveToggleLive({
     }
   }
 
-  const label = saved ? TITLE[kind].on : TITLE[kind].off;
-
-  return (
-    <button
-      type="button"
-      onClick={toggle}
-      disabled={busy}
-      aria-pressed={saved}
-      aria-label={label}
-      title={label}
-      className={
-        className ||
-        (compact
-          ? `grid size-9 place-items-center rounded-full border backdrop-blur transition-colors duration-fast ${
-              saved
-                ? "border-red-200 bg-red-50 text-red-600"
-                : "border-line bg-card/90 text-ink-faint hover:text-accent"
-            }`
-          : `btn flex-1 border text-sm ${
-              saved
-                ? "border-red-200 bg-red-50 text-red-600 hover:bg-red-100"
-                : "border-line bg-card text-ink-muted hover:border-accent/40 hover:text-accent"
-            }`)
-      }
-    >
-      <svg
-        aria-hidden="true"
-        width="16"
-        height="16"
-        viewBox="0 0 24 24"
-        fill={saved ? "currentColor" : "none"}
-        stroke="currentColor"
-        strokeWidth="1.9"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      >
-        <path d="M12 20.3 4.6 13a4.7 4.7 0 0 1 6.6-6.6l.8.8.8-.8A4.7 4.7 0 0 1 19.4 13z" />
-      </svg>
-      {!compact && (saved ? "محفوظ" : "حفظ")}
-    </button>
-  );
+  return <SaveToggleButton kind={kind} saved={saved} busy={busy} onPress={toggle} className={className} compact={compact} />;
 }

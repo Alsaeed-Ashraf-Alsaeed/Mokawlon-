@@ -37,7 +37,7 @@
  * cannot use on his own item»): a signed-in visitor sees them once the answer says the item is not theirs, or once the silence
  * has lasted `OWN_HOLD_MS` (the app's `kOwnHoldFor`, 3 s: a dead or hanging network must not leave a stranger's advert without
  * its heart), and a late «yes» takes them away again. A guest is nobody's owner and is asked nothing, and no hold starts for
- * one: a guest's are drawn at once (they draw nothing for a guest anyway); an answer that says nothing either way (a refusal,
+ * one: a guest's are drawn at once (the heart and the bookmark are drawn for a guest too, as not saved, the owner's ruling of 24 Nov 2026: a tap says «سجل الدخول لاستخدام حسابك»); an answer that says nothing either way (a refusal,
  * no network) is «not theirs», as the app reads it. «مراسلة» does NOT wait: it is a buyer's main action, so it is drawn at once and
  * hidden when the answer says it is theirs (the app lane, 23 Nov 2026).
  */
