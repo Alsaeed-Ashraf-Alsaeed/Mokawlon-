@@ -38,6 +38,7 @@ vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
 
 import { QueueAdvertView } from "@/components/admin/QueueAdvertView";
 import { HISTORY_COPY, advertSheet, queueHref, type QueueKind } from "@/lib/models/queueHistory";
+import { tileOf } from "@/lib/models/queueTile";
 import { NAMES, WHO, queuedAd, queuedListing, queuedProperty, queuedRequest } from "./queueRows";
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
@@ -123,7 +124,10 @@ describe("THE VIEW, drawn", () => {
     expect(html).toContain("+966552170093");
     expect(html).toContain("الترخيص: 7000012345 حتى 2027-06-30");
     expect(html).toContain("فال: 1100012345");
-    expect(html).toContain("✓ نفاذ");
+    // «نفاذ» is the badge every viewer reads (LATER-5), not a check; the checks that remain are what else was checked.
+    expect(html).toContain("/official/nafath.png");
+    expect(html).not.toContain("✓ نفاذ");
+    expect(html).toContain("✓ ترخيص الإعلان لدى الهيئة");
     expect(html).toContain("⚠ أفصح عن نزاع: نزاع على حد الأرض مع الجار");
     expect(html).toContain("إعلان موثّق");
     expect(html).toContain("موثّق من الهيئة العامة للعقار");
@@ -165,6 +169,35 @@ describe("THE VIEW, drawn", () => {
     expect(queueHref("property", "published", "C 1")).toBe("/admin/properties?tab=published&cursor=C+1");
     // The way back and the way left are one address.
     expect(decode(html)).toContain('<a href="/admin/properties?tab=published&cursor=C+1" data-advert-view-back=""');
+  });
+
+  it("«نفاذ» is the badge the site draws everywhere (OfficialBadge), beside the advertiser and before «فال», and never a check (LATER-5; the owner, 21 Nov 2026: every viewer sees every badge)", () => {
+    const checks = (nafathVerified: boolean, falVerified = false, advertiserRole = "broker") => ({ checks: { adLicenceChecked: true, falVerified, nafathVerified, falHidden: false }, advertiserRole });
+    const verified = view("property", advertSheet("property", queuedProperty(checks(true, true)), NAMES));
+    const compliance = verified.slice(verified.indexOf("data-compliance"));
+    expect(compliance.indexOf("/official/nafath.png")).toBeGreaterThan(-1);
+    expect(compliance.indexOf("/official/nafath.png")).toBeLessThan(compliance.indexOf("/official/fal.png"));
+    // Beside «المعلن», in the advertiser's own line, and no check of the word at all, ticked or crossed.
+    expect(compliance.indexOf("المعلن:")).toBeLessThan(compliance.indexOf("/official/nafath.png"));
+    expect(compliance.indexOf("/official/nafath.png")).toBeLessThan(compliance.indexOf("الترخيص:"));
+    expect(verified).not.toMatch(/[✓✗] نفاذ/);
+    // Not verified: no badge, and no crossed check in its place (a badge says what is so).
+    const plain = view("property", advertSheet("property", queuedProperty(checks(false)), NAMES));
+    expect(plain).not.toContain("/official/nafath.png");
+    expect(plain).not.toMatch(/[✓✗] نفاذ/);
+    // The other checks stay: what the Authority said of the ad's licence, and a broker's FAL.
+    expect(plain).toContain("✓ ترخيص الإعلان لدى الهيئة");
+    expect(plain).toContain("✗ فال");
+    // A «مطلوب» has no licence to check: with نفاذ no longer a check, its checks line is not drawn empty.
+    const wanted = view("property", advertSheet("property", queuedProperty({ offerGroup: "wanted", adLicenseNumber: "", adLicenseExpiry: null, advertiserRole: "owner", checks: { adLicenceChecked: false, falVerified: false, nafathVerified: true, falHidden: false } }), NAMES));
+    expect(wanted).toContain("/official/nafath.png");
+    expect(wanted).not.toContain("data-checks");
+  });
+
+  it("the badge is the component the advert's page draws, from the mark the server sends", () => {
+    expect(SITE("components/admin/QueueAdvertView.tsx")).toContain('{nafath && <OfficialBadge mark="nafath" size={16} />}');
+    expect(SITE("app/properties/[id]/page.tsx")).toContain('{p.publisherNafath && <OfficialBadge mark="nafath" size={16} />}');
+    expect(SITE("lib/models/queueTile.ts")).toContain("nafath: (r as QueuedProperty).checks.nafathVerified");
   });
 
   it("a property whose licence lapsed says so, and carries no verified mark; one with no photographs, no pin and no description draws none of them", () => {
@@ -220,6 +253,59 @@ describe("THE VIEW, drawn", () => {
     expect(request).toContain('data-takedown="request:');
     expect(request).not.toContain("الصور لا تخص الموقع");
     expect(request).not.toContain("سبب الرفض السابق");
+  });
+});
+
+describe("THE VIEW'S LAYOUT (LATER-6): two columns from lg, as the advert's own page has them, so a wide screen is used", () => {
+  const sheets = {
+    property: advertSheet("property", queuedProperty(), NAMES), listing: advertSheet("listing", queuedListing(), NAMES),
+    ad: advertSheet("ad", queuedAd(), NAMES), request: advertSheet("request", queuedRequest(), NAMES),
+  } as const;
+  it.each(Object.entries(sheets))("%s: the way back, then the advert's column, then the rail with the footer", (kind, sheet) => {
+    const html = view(kind as QueueKind, sheet);
+    const at = (needle: string) => html.indexOf(needle);
+    expect(html).toContain('<article data-advert-view="' + sheet.id + '" data-advert-kind="' + kind + '">');
+    expect(html).not.toContain("max-w-3xl");
+    expect(html).toContain('<div data-advert-grid="" class="mt-6 grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]">');
+    expect(html).toContain('<aside data-advert-side="" class="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">');
+    const order = ["data-advert-view-back", 'data-advert-main=""', "data-advert-title", 'data-advert-side=""', 'data-queue-footer=""'].map(at);
+    expect(order.every((i) => i > -1)).toBe(true);
+    expect(order).toEqual([...order].sort((a, b) => a - b));
+    // The advert's own words are in its column, the footer in the rail.
+    const main = html.slice(at('data-advert-main=""'), at('data-advert-side=""'));
+    const side = html.slice(at('data-advert-side=""'));
+    expect(main).toContain("data-advert-title");
+    expect(main).not.toContain("data-queue-footer");
+    expect(side).toContain("data-queue-footer");
+    expect(side).not.toContain("data-advert-title");
+  });
+
+  it("a property's compliance facts are in the rail, over the footer", () => {
+    const html = view("property", sheets.property);
+    const side = html.slice(html.indexOf('data-advert-side=""'));
+    expect(side.indexOf("data-compliance")).toBeGreaterThan(-1);
+    expect(side.indexOf("data-compliance")).toBeLessThan(side.indexOf("data-queue-footer"));
+    expect(html.slice(0, html.indexOf('data-advert-side=""'))).not.toContain("data-compliance");
+    // The others have no compliance block: their rail is the footer alone.
+    for (const kind of ["listing", "ad", "request"] as const) expect(view(kind, sheets[kind]), kind).not.toContain("data-compliance");
+  });
+
+  it("the grid is the advert page's own (its columns and its sticky rail), the lg breakpoint and the 22rem rail", () => {
+    const page = SITE("app/properties/[id]/page.tsx");
+    expect(page).toContain("lg:grid-cols-[minmax(0,1fr)_22rem]");
+    expect(page).toContain("lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start");
+  });
+
+  it("a project's view has a heading, the project card's own: its type's name, else its trades, else «طلب مشروع»", () => {
+    const heading = (html: string) => /<h2 data-advert-title="" class="[^"]*">([^<]*)<\/h2>/.exec(html)?.[1];
+    expect(heading(view("request", advertSheet("request", queuedRequest(), NAMES)))).toBe("ترميم وتجديد");
+    expect(heading(view("request", advertSheet("request", queuedRequest({ projectTypeKey: null }), NAMES)))).toBe("سباكة · بلاط");
+    expect(heading(view("request", advertSheet("request", queuedRequest({ projectTypeKey: null }), { ...NAMES, trades: [] })))).toBe("طلب مشروع");
+    // The tile above it says the same words, and the place line is under the heading, not the heading.
+    expect(heading(view("request", advertSheet("request", queuedRequest(), NAMES)))).toBe((tileOf("request", queuedRequest(), NAMES) as { card: { title: string } }).card.title);
+    const html = view("request", advertSheet("request", queuedRequest(), NAMES));
+    expect(html.indexOf("data-advert-title")).toBeLessThan(html.indexOf("data-advert-place"));
+    expect(html).toMatch(/<p data-advert-place="" class="[^"]*">الرياض · 2026-10-27 · ⚡ عاجل<\/p>/);
   });
 });
 

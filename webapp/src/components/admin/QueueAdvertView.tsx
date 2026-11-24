@@ -41,13 +41,13 @@ function Photos({ srcs, title }: { srcs: readonly string[]; title: string }) {
 
 const chip = "rounded-full bg-accent-soft px-3 py-1 text-xs font-semibold text-accent";
 
-/** A property, read-only, from the queue's row: what the pending card shows a moderator, the advert's page's order. */
+/** A property's words, photographs and pin, read-only, from the queue's row, in the advert's page's order: the main column. */
 function PropertyBody({ p }: { p: PropertyRowApi }) {
   const live = queueAdLicenceLive(p);
   const place = [p.city, p.district].filter(Boolean).join(" — ");
   return (
     <>
-      <div className="mt-6 flex flex-wrap items-center gap-2">
+      <div className="flex flex-wrap items-center gap-2">
         {p.offerLabel && <span className={chip}>{p.offerLabel}</span>}
         {live && <OfficialBadge mark="rega" text={VERIFIED_BY_REGA} />}
         <span className={chip}>{p.typeLabel}</span>
@@ -66,23 +66,38 @@ function PropertyBody({ p }: { p: PropertyRowApi }) {
           alt={`موقع ${p.title} على الخريطة`} className="mt-5"
         />
       )}
-      {/* What an approval vouches for, as the pending queue's card has it: every number a moderator reads, each beside its badge. */}
-      <div className={`mt-5 rounded-card p-4 text-sm leading-relaxed ${p.licence?.lapsed ? "bg-red-50 text-red-900" : "bg-tint/40 text-ink-muted"}`}>
-        <p>
-          المعلن: {p.advertiser}
-          {p.falVerified && <> <OfficialBadge mark="fal" size={16} /></>}
+    </>
+  );
+}
+
+/**
+ * What an approval vouches for, as the pending queue's card has it: every number a moderator reads, each beside its badge. The advertiser's
+ * badges are the site's own (`OfficialBadge`, the component the advert's page draws): «نفاذ» when the account is verified through النفاذ, «فال» when a
+ * broker's licence is current at the Authority, never a number, and every viewer reads every badge, a moderator and the review queue included (the
+ * owner, 21 Nov 2026). «نفاذ» is not a check here: the check line says what else was checked.
+ */
+function PropertyCompliance({ p, nafath }: { p: PropertyRowApi; nafath: boolean }) {
+  const live = queueAdLicenceLive(p);
+  const checks = p.checks.filter((c) => c.label !== COPY.checkNafath);
+  return (
+    <div data-compliance="" className={`rounded-card p-4 text-sm leading-relaxed ${p.licence?.lapsed ? "bg-red-50 text-red-900" : "bg-tint/40 text-ink-muted"}`}>
+      <p className="flex flex-wrap items-center gap-x-1.5">
+        <span>المعلن: {p.advertiser}</span>
+        {nafath && <OfficialBadge mark="nafath" size={16} />}
+        {p.falVerified && <OfficialBadge mark="fal" size={16} />}
+      </p>
+      {p.contactPhone && <p>{COPY.contact}: <span dir="ltr">{p.contactPhone}</span></p>}
+      {p.licence && (
+        <p className="flex items-center gap-1.5">
+          {live && <OfficialBadge mark="rega" size={18} labelled={false} />}
+          <span>{p.licence.lapsed ? COPY.licenceLapsed : licenceLine(p.licence)}</span>
         </p>
-        {p.contactPhone && <p>{COPY.contact}: <span dir="ltr">{p.contactPhone}</span></p>}
-        {p.licence && (
-          <p className="flex items-center gap-1.5">
-            {live && <OfficialBadge mark="rega" size={18} labelled={false} />}
-            <span>{p.licence.lapsed ? COPY.licenceLapsed : licenceLine(p.licence)}</span>
-          </p>
-        )}
-        {p.fal && <p>فال: {p.fal}</p>}
-        {drawLicenceBadges(queueLicenceBadges(p), "my-1.5")}
+      )}
+      {p.fal && <p>فال: {p.fal}</p>}
+      {drawLicenceBadges(queueLicenceBadges(p), "my-1.5")}
+      {checks.length > 0 && (
         <ul className="my-1.5 flex flex-wrap gap-1.5" data-checks>
-          {p.checks.map((c) => (
+          {checks.map((c) => (
             <li
               key={c.label}
               data-check={c.ok === null ? "state" : c.ok ? "ok" : "no"}
@@ -92,12 +107,13 @@ function PropertyBody({ p }: { p: PropertyRowApi }) {
             </li>
           ))}
         </ul>
-        {p.dispute && <p>{COPY.disputePrefix}{p.dispute}</p>}
-      </div>
-    </>
+      )}
+      {p.dispute && <p>{COPY.disputePrefix}{p.dispute}</p>}
+    </div>
   );
 }
 
+/** The advert's words and photographs: the main column. */
 function Body({ sheet }: { sheet: AdvertSheet }) {
   const b = sheet.body;
   switch (b.kind) {
@@ -107,7 +123,7 @@ function Body({ sheet }: { sheet: AdvertSheet }) {
       const l = b.row;
       return (
         <>
-          <div className="mt-6 flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {l.offerLabel && <span className={chip}>{l.offerLabel}</span>}
             {l.typeLabel && <span className={chip}>{l.typeLabel}</span>}
           </div>
@@ -127,7 +143,7 @@ function Body({ sheet }: { sheet: AdvertSheet }) {
       const a = b.row;
       return (
         <>
-          <h2 data-advert-title="" className="mt-6 text-h2 font-extrabold">{a.title}</h2>
+          <h2 data-advert-title="" className="text-h2 font-extrabold">{a.title}</h2>
           <p className="mt-3 whitespace-pre-line leading-relaxed text-ink-muted">{a.details}</p>
           <div className="mt-5"><Photos srcs={a.photos} title={a.title} /></div>
           <p className="mt-4 text-xs text-ink-faint">
@@ -141,11 +157,13 @@ function Body({ sheet }: { sheet: AdvertSheet }) {
       const r = b.row;
       return (
         <>
-          <p data-advert-title="" className="mt-6 text-xs text-ink-faint">
+          {/* The heading is the project card's own (`projectCardTitle`), as the other views have one; under it the place and the day. */}
+          <h2 data-advert-title="" className="text-h2 font-extrabold">{b.title}</h2>
+          <p data-advert-place="" className="mt-2 text-xs text-ink-faint">
             {r.place ?? PROJECT_QUEUE_COPY.noPlace} · {r.day}
             {r.isUrgent && <> · {PROJECT_QUEUE_COPY.urgent}</>}
           </p>
-          <p className="mt-2 whitespace-pre-line leading-relaxed">{r.details}</p>
+          <p className="mt-3 whitespace-pre-line leading-relaxed">{r.details}</p>
           {r.services.length > 0 && (
             <ul className="mt-3 flex flex-wrap gap-1.5">
               {r.services.map((s) => <li key={s} className={chip}>{s}</li>)}
@@ -170,24 +188,35 @@ function Body({ sheet }: { sheet: AdvertSheet }) {
  * row has them, the publisher's name line, the badge, the reason on a refused one, and on a live one G3's «إخفاء المحتوى». No chat, no
  * contact bar, no heart: contact is through the app, and the server finds the other party of a chat from a LIVE advert alone.
  *
+ * Two columns from `lg`, as the advert's own page has them (the page's grid, its rail sticky): the advert's words and photographs, and beside
+ * them the compliance facts (a property's) over the footer. Below `lg` they stack in that order. The way back is above both.
+ *
  * One page of the tab is read, as the list's own (a moderator's row has no read of its own by id); a row no longer on it is said by the
- * page. Shown again, it reads itself again, as the app's page does (`ReadsAgainWhenShown`).
+ * page. Shown again, it reads itself again, as the app's page does (`ReadsAgainWhenShown`). After a takedown it leaves for the list.
  */
 export function QueueAdvertView({ kind, sheet, back }: { kind: QueueKind; sheet: AdvertSheet; back: string }) {
+  const b = sheet.body;
   return (
-    <article data-advert-view={sheet.id} data-advert-kind={kind} className="max-w-3xl">
+    <article data-advert-view={sheet.id} data-advert-kind={kind}>
       <ReadsAgainWhenShown />
       <a href={back} data-advert-view-back="" className="inline-flex items-center gap-1.5 text-sm text-accent underline underline-offset-4">
         {HISTORY_COPY.back}
       </a>
-      <Body sheet={sheet} />
-      <div data-queue-footer="" className="mt-6 flex flex-col gap-2 rounded-2xl border border-line bg-card px-4 py-3">
-        <QueuePersonLine person={sheet.person} />
-        <span data-queue-row-badge="" className="self-start rounded-full bg-tint px-3 py-1 text-xs font-semibold text-accent">{sheet.badge}</span>
-        {sheet.reason !== "" && (
-          <p className="text-sm text-red-700"><span className="font-medium">{HISTORY_COPY.reason}</span> {sheet.reason}</p>
-        )}
-        {sheet.hide && <div className="mt-1"><ModeratorTakedown kind={kind} id={sheet.id} after={{ leave: back }} /></div>}
+      <div data-advert-grid="" className="mt-6 grid gap-x-10 gap-y-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div data-advert-main="" className="min-w-0">
+          <Body sheet={sheet} />
+        </div>
+        <aside data-advert-side="" className="flex min-w-0 flex-col gap-4 lg:sticky lg:top-[calc(var(--header-h)+1.5rem)] lg:self-start">
+          {b.kind === "property" && <PropertyCompliance p={b.row} nafath={b.nafath} />}
+          <div data-queue-footer="" className="flex flex-col gap-2 rounded-2xl border border-line bg-card px-4 py-3">
+            <QueuePersonLine person={sheet.person} />
+            <span data-queue-row-badge="" className="self-start rounded-full bg-tint px-3 py-1 text-xs font-semibold text-accent">{sheet.badge}</span>
+            {sheet.reason !== "" && (
+              <p className="text-sm text-red-700"><span className="font-medium">{HISTORY_COPY.reason}</span> {sheet.reason}</p>
+            )}
+            {sheet.hide && <div className="mt-1"><ModeratorTakedown kind={kind} id={sheet.id} after={{ leave: back }} /></div>}
+          </div>
+        </aside>
       </div>
     </article>
   );

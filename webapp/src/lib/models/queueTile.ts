@@ -168,10 +168,12 @@ export function personOf(kind: QueueKind, r: QueuedRow, names: RowNames): Histor
 
 /** The advert a tap on the tile opens, as the queue's own row has it: what the row carries, labelled as the pending queue labels it. */
 export type SheetBody =
-  | { kind: "property"; row: PropertyRowApi }
+  /** `nafath`: the publisher's account is verified through النفاذ: drawn as the badge every viewer reads (the owner, 21 Nov 2026), beside the advertiser. */
+  | { kind: "property"; row: PropertyRowApi; nafath: boolean }
   | { kind: "listing"; row: ListingRowApi; photos: string[] }
   | { kind: "ad"; row: AdRowApi }
-  | { kind: "request"; row: ProjectRowApi };
+  /** `title`: the project card's own heading (`projectCardTitle`): the project type's name, else its trades, else «طلب مشروع». */
+  | { kind: "request"; row: ProjectRowApi; title: string };
 
 export interface AdvertSheet {
   id: string;
@@ -188,10 +190,13 @@ export interface AdvertSheet {
 /** The sheet of a row: the pending queue's own row models (`propertyRow`, `listingRow`, `adRow`, `projectRow`) over the same row. */
 export function bodyOf(kind: QueueKind, r: QueuedRow, names: RowNames): SheetBody {
   switch (kind) {
-    case "property": return { kind, row: propertyRow(r as QueuedProperty, names) };
+    case "property": return { kind, row: propertyRow(r as QueuedProperty, names), nafath: (r as QueuedProperty).checks.nafathVerified };
     case "listing": return { kind, row: listingRow(r as QueuedListing, names.city), photos: (r as QueuedListing).photos };
     case "ad": return { kind, row: adRow(r as QueuedAd, names.city) };
     // No line about an earlier refusal: the app draws it on the WAITING row alone, and neither its history footer nor the page a tile opens has it.
-    case "request": return { kind, row: { ...projectRow(r as QueuedRequest, { place: names.city, services: names.trades }), previousLine: null } };
+    case "request": {
+      const q = r as QueuedRequest;
+      return { kind, row: { ...projectRow(q, { place: names.city, services: names.trades }), previousLine: null }, title: projectCardTitle(q.projectTypeKey, names.trades) };
+    }
   }
 }
