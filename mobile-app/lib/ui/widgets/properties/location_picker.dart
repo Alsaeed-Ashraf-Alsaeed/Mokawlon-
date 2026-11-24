@@ -298,6 +298,8 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       }
       v.lat = suggestion.lat;
       v.lng = suggestion.lng;
+      // The place and the pin came together from one result: not «a place changed under a pin» ([_recheckPin]).
+      _placeSeen = _placeKey();
     });
     _emit();
   }
@@ -348,6 +350,8 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
       if (follows != null && city.trim() == widget.value.city.trim() && widget.value.district != follows) {
         widget.value.district = follows;
         _followedTo = follows;
+        // The picker's own answer, to a pin it has just taken: not «a place changed under a pin» ([_recheckPin]).
+        _placeSeen = _placeKey();
       } else if (follows == null) {
         // A pin that followed nothing: the line «الحي الآن … لأن الدبوس داخل حدوده» said of the pin before it, and is not
         // true of this one (pathwalk probe P1: it stayed up over a pin 6 km outside every outline).
@@ -390,9 +394,16 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
 
   static String _km(double km) => km < 10 ? '${km.toStringAsFixed(1).replaceFirst('.0', '')} كم' : '${km.round()} كم';
 
-  /// The place picked above changed while a pin stood: when the pin is now far from the new place, the author is asked
-  /// whether to keep it, because the pin that fitted «الملقا» does not fit «الورود». The geocoder's spot for the new
-  /// district is waited for (one request, cached).
+  /// The place picked above changed while a pin stood: the author is asked whether to keep the pin when it does not fit
+  /// the new place, because the pin that fitted «الملقا» does not fit «الورود».
+  ///
+  ///  * a new DISTRICT with an outline: the pin must be inside it, at any distance — a pin 3 km from the centre of a
+  ///    district it is outside of is in another district, and the form would file the ad under the wrong one (probe P2:
+  ///    pin at العليا's centre, then «السليمانية» picked by hand: nobody was asked). Inside it: nothing is said;
+  ///  * anywhere else (a district with no outline, a city): the distance rule, as before, against the district's spot
+  ///    (the geocoder's, waited for: one request, cached) or the city's.
+  ///
+  /// «إبقاء الدبوس» keeps the place and the pin as the author chose; no district follows until the pin moves.
   Future<void> _recheckPin() async {
     final PropertyLocation v = widget.value;
     if (!v.hasPin) return;
@@ -401,20 +412,29 @@ class _PropertyLocationPickerState extends State<PropertyLocationPicker> {
     // The pin as it was when the question was raised: one placed while the spot was looked up, or while the dialog is
     // open, is the author's newer answer and is not judged by this one's.
     bool same() => mounted && v.city == city && _district == district && v.lat == lat && v.lng == lng;
-    final PlaceCentre? spot = district.trim().isEmpty ? null : await PlaceGeo.districtCentre(city, district);
+    final DistrictShape? shape = district.trim().isEmpty ? null : (await DistrictGeo.ensureLoaded()).of(city, district);
     if (!same()) return;
-    final PinVerdict verdict = PlaceGeo.verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
-    if (verdict == PinVerdict.fits) return;
-    final PlaceCentre ref = (spot ?? PlaceGeo.ownCentre(city))!;
-    final String away = ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
-    final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+    final String body;
+    if (shape != null && shape.hasOutline) {
+      if (shape.contains(lat, lng)) return;
+      body = 'الدبوس الحالي خارج حدود حي ${district.trim()} في $city. هل تريد إزالته وتحديد الموقع من جديد؟';
+    } else {
+      final PlaceCentre? spot = district.trim().isEmpty ? null : await PlaceGeo.districtCentre(city, district);
+      if (!same()) return;
+      final PinVerdict verdict = PlaceGeo.verdict(city: city, district: district, lat: lat, lng: lng, districtSpot: spot);
+      if (verdict == PinVerdict.fits) return;
+      final PlaceCentre ref = (spot ?? PlaceGeo.ownCentre(city))!;
+      final String away = ' بنحو ${_km(PlaceGeo.distanceKm(ref.lat, ref.lng, lat, lng))}';
+      final bool ofDistrict = verdict == PinVerdict.farFromDistrict;
+      body = 'الدبوس الحالي يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '
+          'هل تريد إزالته وتحديد الموقع من جديد؟';
+    }
     if (!mounted) return;
     final bool? remove = await showDialog<bool>(
       context: context,
       builder: (BuildContext ctx) => AlertDialog(
         title: const Text('الدبوس بعيد عن المكان الجديد'),
-        content: Text('الدبوس الحالي يبعد$away عن ${ofDistrict ? 'حي ${district.trim()} في $city' : city}. '
-            'هل تريد إزالته وتحديد الموقع من جديد؟'),
+        content: Text(body),
         actions: <Widget>[
           TextButton(
             key: const ValueKey<String>('pinKeepAfterPlaceChange'),

@@ -455,6 +455,97 @@ void main() {
     });
   });
 
+  group('a district picked BY HAND under a pin that stands (probe P2)', () {
+    const String askTitle = 'الدبوس بعيد عن المكان الجديد';
+
+    testWidgets('a district WITH an outline that does not hold the pin asks, at any distance; «إزالة» removes the pin, «إبقاء» keeps both', (WidgetTester tester) async {
+      // 24.705,46.66 is 6.1 km from العليا's centre (inside the 7 km the old rule allowed) and 500 m outside its outline.
+      expect(PlaceGeo.distanceKm(24.65, 46.65, 24.705, 46.66), lessThan(PlaceGeo.districtRadiusKm), reason: 'the premise');
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.705, lng: 46.66);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      expect(find.byType(AlertDialog), findsNothing);
+      v.district = 'العليا';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.text(askTitle), findsOneWidget);
+      expect(find.text('الدبوس الحالي خارج حدود حي العليا في الرياض. هل تريد إزالته وتحديد الموقع من جديد؟'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('pinKeepAfterPlaceChange')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('pinRemoveAfterPlaceChange')), findsOneWidget);
+
+      // «إبقاء الدبوس»: both stay as chosen, and no district follows the kept pin.
+      await tester.tap(find.byKey(const ValueKey<String>('pinKeepAfterPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isTrue);
+      expect(v.district, 'العليا');
+      expect(find.byKey(const ValueKey<String>('districtFollowsPin')), findsNothing);
+      expect(find.byType(AlertDialog), findsNothing);
+
+      // Another district by hand: asked again; «إزالة الدبوس» takes the pin away.
+      v.district = 'الملقا';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.text('الدبوس الحالي خارج حدود حي الملقا في الرياض. هل تريد إزالته وتحديد الموقع من جديد؟'), findsOneWidget);
+      await tester.tap(find.byKey(const ValueKey<String>('pinRemoveAfterPlaceChange')));
+      await tester.pumpAndSettle();
+      expect(v.hasPin, isFalse);
+      expect(v.district, 'الملقا');
+    });
+
+    testWidgets('a district whose outline HOLDS the pin is silent', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.65, lng: 46.65);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      for (final String d in <String>['الملقا', 'العليا']) {
+        v.district = d;
+        host.currentState!.rebuild();
+        await tester.pumpAndSettle();
+        expect(find.byType(AlertDialog), findsNothing, reason: 'the pin is inside $d');
+        expect(v.hasPin, isTrue);
+      }
+    });
+
+    testWidgets('a district with NO outline keeps the distance rule: far asks (the old words), near is silent', (WidgetTester tester) async {
+      // النرجس is a point (24.85,46.65). 24.77,46.62 is about 9 km from it, 24.80,46.65 about 5.5 km.
+      final PropertyLocation far = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.77, lng: 46.62);
+      final GlobalKey<_HostState> host = await _pump(tester, far);
+      far.district = 'النرجس';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.text(askTitle), findsOneWidget);
+      expect(find.textContaining('الدبوس الحالي يبعد بنحو'), findsOneWidget);
+      expect(find.textContaining('عن حي النرجس في الرياض'), findsOneWidget);
+      expect(find.textContaining('خارج حدود'), findsNothing, reason: 'there is no outline to be outside of');
+      await tester.tap(find.byKey(const ValueKey<String>('pinKeepAfterPlaceChange')));
+      await tester.pumpAndSettle();
+
+      final PropertyLocation near = PropertyLocation(city: 'الرياض', district: 'حطين', lat: 24.80, lng: 46.65);
+      final GlobalKey<_HostState> host2 = await _pump(tester, near);
+      near.district = 'النرجس';
+      host2.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('on the REAL asset, the probe: pin at العليا\'s centre, then السليمانية picked by hand, asks', (WidgetTester tester) async {
+      DistrictGeo.debugSet(DistrictGeoData.parse(File('assets/places/district_geo.json').readAsStringSync()));
+      final DistrictShape olaya = DistrictGeo.loaded!.of('الرياض', 'العليا')!;
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا', lat: olaya.lat, lng: olaya.lng);
+      final GlobalKey<_HostState> host = await _pump(tester, v);
+      v.district = 'السليمانية';
+      host.currentState!.rebuild();
+      await tester.pumpAndSettle();
+      expect(find.text('الدبوس الحالي خارج حدود حي السليمانية في الرياض. هل تريد إزالته وتحديد الموقع من جديد؟'), findsOneWidget);
+    });
+
+    testWidgets('a pin the picker itself took (it followed the district) is not asked about', (WidgetTester tester) async {
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'حطين');
+      await _pump(tester, v);
+      await _tapNoQuestion(tester, 24.65, 46.65);
+      expect(v.district, 'الملقا');
+      await tester.pumpAndSettle();
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+  });
+
   group('the map: opened over the district, re-framed, outlined, credited', () {
     testWidgets('it follows the district\'s BOX when the district changes, and draws that district\'s outline', (WidgetTester tester) async {
       final List<PlaceCentre> followed = <PlaceCentre>[];
