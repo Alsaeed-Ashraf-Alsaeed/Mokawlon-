@@ -62,8 +62,8 @@ describe("the app's rule, line by line (the Dart this holds the site to)", () =>
   const button = dart("ui/widgets/request/save_contractor_button.dart");
 
   it("a signed-in save is kept on the device and marked as still to send BEFORE it is sent; a guest's is refused outright, so it is never marked (the owner, 24 Nov 2026)", () => {
-    expect(store).toContain("if (phone.isEmpty || ownerPhone.isEmpty || !_saved.add(phone)) return;\n    _mark(phone, saving: true);");
-    expect(store).toContain("if (ownerPhone.isEmpty || !_saved.remove(phone)) return;\n    _mark(phone, saving: false);");
+    expect(store).toContain("if (phone.isEmpty || !_mine(ownerPhone) || !_saved.add(phone)) return;\n    _mark(phone, saving: true);");
+    expect(store).toContain("if (!_mine(ownerPhone) || !_saved.remove(phone)) return;\n    _mark(phone, saving: false);");
     expect(store).toContain("// Persisted and announced first, so the heart fills immediately and the\n    // save survives a failed mirror.");
   });
 

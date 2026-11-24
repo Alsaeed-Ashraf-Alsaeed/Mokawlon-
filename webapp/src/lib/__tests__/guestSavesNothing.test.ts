@@ -30,10 +30,11 @@ describe("the app: with no account the stores hold nothing, load nothing and wri
   const saved = dart("logic/favourites/saved_contractors.dart");
   const books = dart("logic/ideas/ideabooks_store.dart");
 
-  it("the saved lists refuse an empty owner at every write, read nothing for no owner, and write nothing to the device", () => {
-    expect(saved).toContain("if (phone.isEmpty || ownerPhone.isEmpty) return false;");
-    expect(saved).toContain("if (phone.isEmpty || ownerPhone.isEmpty || !_saved.add(phone)) return;");
-    expect(saved).toContain("if (ownerPhone.isEmpty || !_saved.remove(phone)) return;");
+  it("the saved lists refuse a write that is not for the account they were loaded for (an empty one, a guest's, included), read nothing for no owner, and write nothing to the device", () => {
+    expect(saved).toContain("bool _mine(String ownerPhone) => ownerPhone.isNotEmpty && ownerPhone == _owner;");
+    expect(saved).toContain("if (phone.isEmpty || !_mine(ownerPhone)) return false;");
+    expect(saved).toContain("if (phone.isEmpty || !_mine(ownerPhone) || !_saved.add(phone)) return;");
+    expect(saved).toContain("if (!_mine(ownerPhone) || !_saved.remove(phone)) return;");
     expect(saved).toContain("    if (owner.isEmpty) {\n      notifyListeners();\n      return;\n    }");
     expect(saved).toContain("    // A guest's list is nothing and stays nothing: not written, under the device's unscoped key or any other.\n    if (_owner.isEmpty) return;");
   });
@@ -46,8 +47,12 @@ describe("the app: with no account the stores hold nothing, load nothing and wri
     expect(saved).toContain("left where it is, unread: it is not shown, and not handed to the account at");
   });
 
-  it("the shelf of ideabooks refuses an empty owner at every write, and loads and writes nothing for a guest", () => {
-    expect(books).toContain("if (ownerPhone.isEmpty || isFull) return null;");
+  it("the shelf of ideabooks refuses a write that is not for the account it was loaded for at every door, and loads and writes nothing for a guest", () => {
+    expect(books).toContain("bool _mine(String ownerPhone) => ownerPhone.isNotEmpty && ownerPhone == _owner;");
+    expect(books).toContain("if (!_mine(ownerPhone) || isFull) return null;");
+    for (const door of ["if (!_mine(ownerPhone) || book == null) return;", "if (!_mine(ownerPhone) || index < 0) return;", "if (!_mine(ownerPhone) || book == null) return false;", "if (!_mine(ownerPhone) || book == null || item == null) return;"]) {
+      expect(books, door).toContain(door);
+    }
     expect(books).toContain("    if (owner.isEmpty) {\n      _reindex();\n      notifyListeners();\n      return;\n    }");
     expect(books).toContain("    // A guest's shelf is nothing and stays nothing: not written, under the device's unscoped key or any other.\n    if (_owner.isEmpty) return;");
   });

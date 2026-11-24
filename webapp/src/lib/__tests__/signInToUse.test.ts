@@ -67,7 +67,7 @@ describe("every save door of the app asks first, and every one has its door on t
 
   it("«احفظ في دفتر»: the sheet is the one door into a book, a guest is not shown it, and the site's button says the sentence instead of opening it", () => {
     const sheet = lib("ui/widgets/ideas/save_to_ideabook_sheet.dart");
-    expect(sheet).toContain("final String? account = signedInOrToast(context);\n  if (account == null) return;\n  await showModalBottomSheet<void>(");
+    expect(sheet).toContain("if (signedInOrToast(context) == null) return;\n  await showModalBottomSheet<void>(");
     expect(site("components/SaveToIdeabook.tsx")).toContain("saySignInToUse");
   });
 });

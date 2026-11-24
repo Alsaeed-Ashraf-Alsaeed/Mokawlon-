@@ -420,7 +420,7 @@ describe("the gate in front of the sheet (SaveToIdeabook)", () => {
 describe("a guest's «احفظ في دفتر أفكار» saves nothing (the owner, 24 Nov 2026: «the user can't save anything unless they are signed in»)", () => {
   it("the app's door into a book shows a guest no sheet: it says «سجل الدخول لاستخدام حسابك» and saves nothing", () => {
     const sheet = repo("mobile-app/lib/ui/widgets/ideas/save_to_ideabook_sheet.dart");
-    expect(sheet).toContain("final String? account = signedInOrToast(context);\n  if (account == null) return;\n  await showModalBottomSheet<void>(");
+    expect(sheet).toContain("if (signedInOrToast(context) == null) return;\n  await showModalBottomSheet<void>(");
     expect(sheet).toContain("THE ONE DOOR INTO A BOOK, for the gallery's tiles, the photo's page, a contractor's portfolio and the home carousel: a guest");
   });
 
