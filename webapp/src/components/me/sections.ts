@@ -45,7 +45,7 @@ export const MY_OFFERS_HINT = "هنا تتابع كل عروضك على المش
  */
 export const ME_SECTIONS: MeSection[] = [
   { href: "/me/offers", title: "عروضي", body: MY_OFFERS_HINT, icon: "tag", group: "listings", role: "contractor" },
-  { href: "/me/requests", title: "مشاريعي", body: "المشاريع التي نشرتها: تابع عروض المقاولين عليها وعدّلها أو أغلقها", icon: "clipboard", group: "listings", role: "customer" },
+  { href: "/me/requests", title: "مشاريعي", body: "المشاريع التي نشرتها: تابع عروض المقاولين عليها أو أغلقها", icon: "clipboard", group: "listings", role: "customer" },
   { href: "/me/ads", title: "إعلاناتي الممولة", body: "إعلاناتك الممولة: تابع مراجعتها وعدّلها أو أعد نشرها", icon: "megaphone", group: "listings" },
   { href: "/me/properties", title: "عقاراتي", body: "إعلاناتك العقارية: تابع مراجعتها وعدّلها وحدّث حالة الصفقة", icon: "home", group: "listings" },
   // One name for this page everywhere: the nav said «إعلاناتي في السوق», the page heading said «عروضي في السوق», and the
