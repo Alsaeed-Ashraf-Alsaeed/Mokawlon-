@@ -271,14 +271,16 @@ void main() {
   test('SAVED, AT LOAD: an API build keeps only the API\'s ids, and writes the list back without the rest', () async {
     // A phone or a `phone|date` under the `.api` key, as a build before SV-2 could leave one: it names
     // nothing the API serves, never syncs, and a saved page would read it Firestore's way.
+    // An account's list: a guest has none (the owner, 24 Nov 2026), so it is the account's own key it reads.
     const String apiId = '01a0c1d2-0000-7000-8000-00000000dd01';
+    const String account = '+966500000001';
     SharedPreferences.setMockInitialValues(<String, Object>{
-      'savedContractors.api': <String>['+966500000001', apiId, '+966500000001|2026-01-01 10:00:00.000'],
+      'savedContractors.api|$account': <String>['+966500000001', apiId, '+966500000001|2026-01-01 10:00:00.000'],
     });
     savedContractorsStore.clearInMemory();
-    await savedContractorsStore.load();
+    await savedContractorsStore.load(owner: account);
     expect(savedContractorsStore.all, <String>[apiId], reason: 'an id the API cannot name stayed on an API build');
-    expect((await SharedPreferences.getInstance()).getStringList('savedContractors.api'), <String>[apiId],
+    expect((await SharedPreferences.getInstance()).getStringList('savedContractors.api|$account'), <String>[apiId],
         reason: 'the drop was not written back, so it repeats on every launch');
   });
 
