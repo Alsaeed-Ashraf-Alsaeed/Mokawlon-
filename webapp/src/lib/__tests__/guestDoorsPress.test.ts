@@ -197,6 +197,11 @@ describe("CONTROL: the same harness sees a request, a toast and a throw", () => 
   it("a signed-in stranger's press on the property heart is sent (PUT), the app's word is said, and nothing throws", async () => {
     const { React, container, doors } = await drawn(DOORS[2], "stranger");
     expect(doors).toHaveLength(1);
+    // The signed-in door has its room first, as the guest's does: the box does not move when the list has been read.
+    const all = elements(container);
+    const rooms = all.filter((n) => "data-save-room" in n.attrs);
+    expect(rooms).toHaveLength(1);
+    expect(all.indexOf(rooms[0])).toBeLessThan(all.indexOf(doors[0]));
     const { toasts } = await import("@/components/ui/toastStore");
     const before = new Set(toasts.snapshot().map((t) => t.id));
     S.calls = [];

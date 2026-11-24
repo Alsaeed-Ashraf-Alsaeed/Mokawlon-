@@ -318,6 +318,10 @@ describe("the gate in front of the toggle (SaveToggle)", () => {
     const live = await gate("api");
     expect(live).not.toBeNull();
     expect(await isGuest(live)).toBe(false);
+    // A signed-in visitor's door has its room too (the same box until its list is read), the room first.
+    const { room, door } = await split(live);
+    expect(room?.type).toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
+    expect(door?.type).not.toBe((await import("@/components/save/SaveDoorRoom")).SaveDoorRoom);
   });
   it("in a Firebase build, Firebase's cookie opens it, as before; the mark alone does not", async () => {
     cookie.document = "mk_in=1";
