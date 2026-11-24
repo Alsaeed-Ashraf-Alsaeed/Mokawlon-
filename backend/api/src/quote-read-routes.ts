@@ -13,13 +13,13 @@
 
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
-import { approvedQuote, listQuotes, quoteWithRounds, myOffers, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
+import { approvedQuote, listQuotes, quoteWithRounds, myOffers, moderatorOffer, MY_OFFER_FILTERS, MY_OFFER_SORTS, MY_OFFER_CHIPS } from '../../core/src/application-read.ts';
 import { APPLICATION_STATUSES, NEGOTIATION_STATUSES, VISIT_STATUSES } from '../../core/src/application-write.ts';
 import { BadCursorError } from '../../core/src/cursor.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
 import { TALLY_SCHEMA } from '../../core/src/ratings.ts';
-import { PROPOSED_STAGES_OUT, ROUND_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
+import { PROPOSED_STAGES_OUT, ROUND_OUT, CHANGES_OUT, MODERATOR_CHANGE_OUT, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
 
 const ERROR_WITH_FIELD = {
   type: 'object',
@@ -96,8 +96,10 @@ export const MY_OFFERS_PAGE = {
       // «ملغي», `cancelled`, the seventh, and «لم يُختر», `notPicked`, the eighth, 17 Nov).
       chip: { type: ['string', 'null'], enum: [...MY_OFFER_CHIPS, null] },
       // The negotiation inline, as D11's (18 Nov 2026: the card says what the customer did). By ROLE, never an account id.
-      thread: { type: 'array', items: ROUND_OUT } },
-      required: [...QUOTE_ROW.required, 'request', 'chip', 'thread'] } },
+      thread: { type: 'array', items: ROUND_OUT },
+      // 0513: what the contractor did to the offer outside the talk (the path merges it with `thread` by `at`). No ids, no names.
+      changes: CHANGES_OUT },
+      required: [...QUOTE_ROW.required, 'request', 'chip', 'thread', 'changes'] } },
     nextCursor: { type: ['string', 'null'] },
     // How many of the caller's offers each of «عروضي»'s chips holds, on the first page; `null` on every later one.
     counts: { type: ['object', 'null'],
@@ -108,7 +110,7 @@ export const MY_OFFERS_PAGE = {
 } as const;
 
 export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
-  const { signedIn } = guards(deps);
+  const { signedIn, elevated } = guards(deps);
   const REFUSALS = { ...errorResponses, 404: ERROR_WITH_FIELD, 409: ERROR_WITH_FIELD } as const;
 
   // ---------------------------------------------------------------------------------------
@@ -119,8 +121,8 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   // rounds on one screen, and a D18 per quote would be a request per row.
   const LISTED_QUOTE = {
     ...QUOTE_ROW,
-    properties: { ...QUOTE_ROW.properties, thread: { type: 'array', items: ROUND_OUT } },
-    required: [...QUOTE_ROW.required, 'thread'],
+    properties: { ...QUOTE_ROW.properties, thread: { type: 'array', items: ROUND_OUT }, changes: CHANGES_OUT },
+    required: [...QUOTE_ROW.required, 'thread', 'changes'],
   } as const;
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
 
@@ -161,7 +163,8 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
   app.get('/api/v1/requests/:id/applications/:appId', {
     schema: {
       params: { type: 'object', required: ['id', 'appId'], properties: { id: UUID, appId: UUID } },
-      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT } }, required: ['quote', 'rounds'] }, ...REFUSALS },
+      response: { 200: { type: 'object', properties: { quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: CHANGES_OUT },
+                          required: ['quote', 'rounds', 'changes'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
@@ -204,5 +207,35 @@ export function registerQuoteReadRoutes(app: FastifyInstance, deps: AuthRouteDep
       if (err instanceof BadCursorError) return fail(reply, 400, 'bad_cursor');
       throw err;
     }
+  });
+  // The moderator's read of ONE offer's whole path (0513, case 4.1): opened from the report card of an offer. The offer, its rounds, and every
+  // step its contractor took outside the talk with what each was before (so every message the offer ever carried is read). Offers have no
+  // takedown (`report_targets` 'offer' has no hide columns, 0120): this READS, and the moderator acts on the account.
+  // THE GUARD IS ELEVATION, answered before any row is looked up (auth-routes.ts: a 404 from an authorisation guard is an oracle), so a
+  // non-moderator, a party to the offer included, gets the 403 every /admin read gives and learns nothing about the id. A moderator
+  // meets one 404 for an offer that is not there. The quote-party policies would let a party read the offer through core; core asks
+  // `app_is_moderator()` itself too (moderatorOffer).
+  const MODERATOR_OFFER = {
+    type: 'object',
+    properties: {
+      quote: QUOTE_ROW, rounds: { type: 'array', items: ROUND_OUT }, changes: { type: 'array', items: MODERATOR_CHANGE_OUT },
+      request: { type: 'object',
+        properties: { id: { type: 'string' }, slug: { type: 'string' }, status: { type: 'string' }, deleted: { type: 'boolean' },
+                      customerId: { type: 'string' }, customerName: { type: 'string' } },
+        required: ['id', 'slug', 'status', 'deleted', 'customerId', 'customerName'] },
+    },
+    required: ['quote', 'rounds', 'changes', 'request'],
+  } as const;
+  app.get('/api/v1/admin/applications/:appId', {
+    schema: {
+      params: { type: 'object', required: ['appId'], properties: { appId: UUID } },
+      response: { 200: MODERATOR_OFFER, ...REFUSALS, 403: ERROR_WITH_FIELD },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { appId } = req.params as { appId: string };
+    const out = await withActor(r.tx, r.actor, (tx) => moderatorOffer(tx, appId));
+    if (!out) return fail(reply, 404, 'not_found');
+    return reply.code(200).send(out);
   });
 }

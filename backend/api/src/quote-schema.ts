@@ -94,7 +94,8 @@ export const PRICE_LINES_OUT = {
   type: 'array',
   items: {
     type: 'object',
-    properties: { label: { type: 'string' }, amount: { type: 'number' } },
+    // 0513 (case 2.7): `legacy: true` on a line read from the old four-way cost_* columns of an offer with no line rows; a real line has none.
+    properties: { label: { type: 'string' }, amount: { type: 'number' }, legacy: { type: 'boolean' } },
     required: ['label', 'amount'],
   },
 } as const;
@@ -124,4 +125,75 @@ export const ROUND_OUT = {
                 kind: { type: 'string' }, price: { type: 'number' }, durationDays: { type: 'integer' },
                 note: { type: 'string' }, at: { type: 'string' } },
   required: ['ordinal', 'byRole', 'kind', 'price', 'durationDays', 'note', 'at'],
+} as const;
+
+/**
+ * 0513 (offrw B4a): one step an offer's contractor took outside the price talk, as every reader of an offer answers it (D11, D12, D18, D19,
+ * the approved quote): «حدد السعر» (`priced`), «تحديث التفاصيل» (`details`), the one re-split of an agreed offer (`resplit`). No ids, no names:
+ * the log has none. `startsOn` and `endsOn` are `YYYY-MM-DD` strings, never instants (a phone west of UTC would draw the day before).
+ * `price`, `startsOn`, `endsOn`, `message` and `warranty` are null where the step did not set them.
+ */
+export const CHANGE_OUT = {
+  type: 'object',
+  properties: {
+    ordinal: { type: 'integer' }, kind: { type: 'string', enum: ['priced', 'details', 'resplit'] },
+    changed: { type: 'array', items: { type: 'string' } },
+    price: { type: ['number', 'null'] }, startsOn: { type: ['string', 'null'] }, endsOn: { type: ['string', 'null'] },
+    message: { type: ['string', 'null'] }, warranty: { type: ['string', 'null'] }, at: { type: 'string' },
+  },
+  required: ['ordinal', 'kind', 'changed', 'price', 'startsOn', 'endsOn', 'message', 'warranty', 'at'],
+} as const;
+export const CHANGES_OUT = { type: 'array', items: CHANGE_OUT } as const;
+/** A moderator's read of a step: the same, plus what each field of a details row was before the row's first save. */
+export const MODERATOR_CHANGE_OUT = {
+  type: 'object',
+  properties: { ...CHANGE_OUT.properties, before: { type: ['object', 'null'], additionalProperties: true } },
+  required: [...CHANGE_OUT.required, 'before'],
+} as const;
+
+/**
+ * 0513: «حدد السعر»'s body. Each field optional; the door says which the offer is missing. The lines and the milestones are D13's own
+ * schemas, so a shape the milestones' and the lines' doors would refuse is a 400 naming the field here. The period is two calendar days.
+ */
+export const OFFER_PRICE_BODY = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    // 0 is allowed here so that a price of nothing reaches the door and is told `set_price_required` in its own sentence, not a 400's.
+    price: { type: 'number', minimum: 0, maximum: 100000000 },
+    priceMode: { type: 'string', enum: ['total', 'parts'] },
+    priceLines: PRICE_LINES_IN,
+    startsOn: { type: 'string', format: 'date' },
+    endsOn: { type: 'string', format: 'date' },
+    proposedStages: PROPOSED_STAGES_IN,
+  },
+} as const;
+
+/**
+ * 0513: «تحديث التفاصيل»'s body. The message is at most 500 CODE POINTS (ajv counts code points, not UTF-16 units) and at least ten after the
+ * client's own trim, which the door counts (the route's `minLength` cannot see a trim, so it asks only that something was sent). The names are
+ * the offer's whole key set, a key and a name each; no amount and no date is a field here, and `additionalProperties: false` says so.
+ */
+export const OFFER_DETAILS_BODY = {
+  type: 'object', additionalProperties: false,
+  properties: {
+    message: { type: 'string', maxLength: 500 },
+    warranty: { type: 'string', maxLength: 120 },
+    stageTitles: {
+      type: 'array', maxItems: 12,
+      items: { type: 'object', additionalProperties: false, required: ['stageKey', 'title'],
+        properties: { stageKey: { type: 'string', minLength: 1, maxLength: 60 }, title: { type: 'string', minLength: 1, maxLength: 120 } } },
+    },
+    lineLabels: {
+      type: 'array', maxItems: 20,
+      items: { type: 'object', additionalProperties: false, required: ['ordinal', 'label'],
+        properties: { ordinal: { type: 'integer', minimum: 1, maximum: 20 }, label: { type: 'string', minLength: 1, maxLength: 60 } } },
+    },
+  },
+} as const;
+
+/** 0513: the one re-split's body: 0512's two amount lists, at least one of them. */
+export const OFFER_AMOUNTS_BODY = {
+  type: 'object', additionalProperties: false,
+  anyOf: [{ required: ['stageAmounts'] }, { required: ['lineAmounts'] }],
+  properties: { stageAmounts: STAGE_AMOUNTS_IN, lineAmounts: LINE_AMOUNTS_IN },
 } as const;

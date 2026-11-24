@@ -26,7 +26,8 @@ import {
   type RequestDraft,
 } from '../../core/src/request-write.ts';
 import {
-  fileQuote, myQuote, withdrawQuote, type QuoteDraft,
+  fileQuote, myQuote, withdrawQuote, setOfferPrice, setOfferDetails, resplitOffer,
+  type QuoteDraft, type OfferPriceDraft, type OfferDetailsDraft, type OfferAmountsDraft,
 } from '../../core/src/application-write.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import { oneGallery, photosSchema } from './photo-schema.ts';
@@ -35,7 +36,8 @@ import { decideRequest, requestQueue, requestHistory, type RequestDecision } fro
 import { inviteContractor, recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
-import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT, PRICE_LINES_IN, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED, STAGE_AMOUNTS_IN, LINE_AMOUNTS_IN } from './quote-schema.ts';
+import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT, PRICE_LINES_IN, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED, STAGE_AMOUNTS_IN, LINE_AMOUNTS_IN,
+  CHANGES_OUT, OFFER_PRICE_BODY, OFFER_DETAILS_BODY, OFFER_AMOUNTS_BODY } from './quote-schema.ts';
 
 // WHICH GALLERY a photograph refusal is about, read off the body that earned it, so the form can
 // turn that gallery red (owner, 15 Nov 2026: «show each error … the field should be red»). The
@@ -172,6 +174,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       projectTypeKey: { type: ['string', 'null'] }, contractScope: { type: ['string', 'null'] },
       budgetMin: { type: 'number' }, budgetMax: { type: 'number' },
       isUrgent: { type: 'boolean' }, applicationsCount: { type: 'integer' }, views: { type: 'integer' },
+      // 0513 (case 1.4): the offers still waiting for the customer's decision; `applicationsCount` counts every quote ever filed.
+      pendingOffersCount: { type: 'integer' },
       tradeIds: { type: 'array', items: { type: 'integer' } },
       // Each photograph beside its upload (H4g-1): the edit form sends each back as its upload,
       // or — `uploadId` null, one the migration carried over as an address — as `{keep: url}` (H4i). The moderator's queue
@@ -405,6 +409,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // H5-1d: whether the caller proposed the visit, and the negotiation in order — what the
       // contractor's own quote needs to answer a round or a visit without a second request.
       visitProposedByMe: { type: 'boolean' }, thread: { type: 'array', items: ROUND_OUT },
+      // 0513: what the contractor did to the offer outside the talk (the path merges it with `thread` by `at`).
+      changes: CHANGES_OUT,
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not refused on its own.
       lostToHire: { type: 'boolean' },
@@ -413,11 +419,13 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       ...QUOTE_TERMS_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'visitProposedByMe', 'thread', 'filedAt', 'lostToHire', 'proposedStages',
+               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'filedAt', 'lostToHire', 'proposedStages',
                ...QUOTE_TERMS_REQUIRED],
   } as const;
 
-  const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string) => {
+  // `field` is the door's own name for the list a refusal is about, where the same reason is about different ones (a milestone name's
+  // door says `stageTitles`, a re-split says `stageAmounts`): the default is D13's and D15's.
+  const quoteRefusal = (reply: Parameters<typeof fail>[0], outcome: string, field?: string) => {
     switch (outcome) {
       // A project that is not there, is withdrawn, or has no quote of the caller's: ONE
       // answer, so this cannot be walked to learn which projects exist.
@@ -439,7 +447,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // The price the two agreed in the talk stands (0489): an edit that moves it is refused, and so are milestones that no
       // longer add up to it.
       case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
-      case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
+      case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: field ?? 'proposedStages' });
       // The milestones (H5-1a, 0303). One key twice is reachable over HTTP — `uniqueItems` compares
       // whole objects; more than twelve is not (`maxItems` refuses first), and is the in-process
       // contract for the website's server code, which calls core with no route in front of it.
@@ -450,8 +458,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'round_open': return fail(reply, 409, 'conflict', { reason: 'round_open', field: 'price' });
       // The rest are the save's own terms, each a 422 by its name with the field it is about, as the milestones' are.
       // More than twenty lines is the in-process contract (`maxItems` refuses first over HTTP), as twelve milestones is.
-      case 'too_many_lines': case 'line_unnamed': case 'line_amount': case 'lines_required': case 'lines_mismatch':
-        return fail(reply, 422, outcome, { field: 'priceLines' });
+      case 'too_many_lines': case 'line_amount': case 'lines_required': case 'lines_mismatch':
+        return fail(reply, 422, outcome, { field: outcome === 'lines_mismatch' ? field ?? 'priceLines' : 'priceLines' });
+      case 'line_unnamed': return fail(reply, 422, outcome, { field: field ?? 'priceLines' });
       case 'total_required': return fail(reply, 422, outcome, { field: 'price' });
       case 'period_incomplete': case 'period_backwards': case 'period_too_long': case 'start_in_past': case 'start_too_far':
         return fail(reply, 422, outcome, { field: 'startsOn' });
@@ -461,6 +470,28 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // The withdrawal budget (0307): every withdrawal tells the customer, so withdraw and re-file
       // are bounded — a 429 by its own name, like D5's `toggle_limit`.
       case 'too_many_withdrawals': return fail(reply, 429, 'withdraw_limit');
+      // 0513 (offrw B4a, the owner, 23 Nov 2026): the offer card's three doors — «حدد السعر», «تحديث التفاصيل», the one re-split of an agreed
+      // offer. A block between the pair (the contractor's own offer: «blocked», the plain sentence the hire's refusal says too).
+      case 'blocked': return fail(reply, 409, 'conflict', { reason: 'blocked' });
+      // «حدد السعر»: the offer has what the door sets (once; the price talk's «سعر جديد» changes a price). A price of nothing is its own 422 (the
+      // round's `price_required` says «تقترحه»: a price proposed, not one set).
+      case 'already_priced': return fail(reply, 409, 'conflict', { reason: 'already_priced' });
+      case 'set_price_required': return fail(reply, 422, 'set_price_required', { field: 'price' });
+      // «تحديث التفاصيل»: a save that changes nothing, the twenty rows it takes, the four an hour (a 429, like the withdrawal's), and the
+      // message's own two bounds (ten and five hundred code points), a milestone with no name.
+      case 'nothing_changed': return fail(reply, 409, 'conflict', { reason: 'nothing_changed' });
+      case 'details_full': return fail(reply, 409, 'conflict', { reason: 'details_full' });
+      case 'details_limit': return fail(reply, 429, 'details_limit');
+      case 'message_short': return fail(reply, 422, 'message_short', { field: 'message' });
+      case 'message_long': return fail(reply, 422, 'message_long', { field: 'message' });
+      case 'stage_unnamed': return fail(reply, 422, 'stage_unnamed', { field: field ?? 'stageTitles' });
+      // The lists the names or the amounts were written for are no longer the offer's (D15's two reasons, here from the offer card's doors).
+      case 'stages_changed': return fail(reply, 409, 'conflict', { reason: 'stages_changed', field: field ?? 'stageAmounts' });
+      case 'lines_changed': return fail(reply, 409, 'conflict', { reason: 'lines_changed', field: field ?? 'lineAmounts' });
+      // The re-split of an agreed offer: the price is not agreed, the amounts already add up, it was done once.
+      case 'not_agreed': return fail(reply, 409, 'conflict', { reason: 'not_agreed' });
+      case 'nothing_to_resplit': return fail(reply, 409, 'conflict', { reason: 'nothing_to_resplit' });
+      case 'already_resplit': return fail(reply, 409, 'conflict', { reason: 'already_resplit' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_undecided' });
     }
   };
@@ -555,6 +586,63 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const out = await withActor(r.tx, r.actor, (tx) => withdrawQuote(tx, id));
     if (out.outcome !== 'withdrawn') return quoteRefusal(reply, out.outcome);
     return reply.code(204).send();
+  });
+
+  // «حدد السعر» (0513, offrw B4a; the owner, 23 Nov 2026: the offer is sent once and its edit is in the offer card only): the contractor's OWN
+  // offer on the project, sent with its price or its period blank (a price after a site visit), takes what it is missing, ALL of it in one call, once.
+  // A value it has is never changed here (`already_priced`): the price talk's «سعر جديد» changes a price. Not a round. The customer is told.
+  // The quote is the caller's own (`/applications/me`), so a customer or a stranger has none: 404. 200 `{ id, changes }`: the offer's id and every
+  // step it now has, so the page draws the new one without a second read.
+  const OFFER_EDIT_OK = { type: 'object', properties: { id: { type: 'string' }, changes: CHANGES_OUT }, required: ['id', 'changes'] } as const;
+  app.post('/api/v1/requests/:id/applications/me/price', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
+      body: OFFER_PRICE_BODY,
+      response: { 200: OFFER_EDIT_OK, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => setOfferPrice(tx, id, (req.body ?? {}) as OfferPriceDraft));
+    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome);
+    return reply.code(200).send({ id: out.id, changes: out.changes });
+  });
+
+  // «تحديث التفاصيل»: the offer's message, warranty, and the milestones' and the parts' names. Never an amount, a date or a price (none is a field: the
+  // body is closed). Each field is checked only when sent. A save that changes nothing, a twenty-first row, a fifth save in an hour: refused by name.
+  // A save merges into the latest step under the door's rules (0513) and EVERY save tells the customer. 200 `{ id, changes }`.
+  app.patch('/api/v1/requests/:id/applications/me/details', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
+      body: OFFER_DETAILS_BODY,
+      response: { 200: OFFER_EDIT_OK, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => setOfferDetails(tx, id, (req.body ?? {}) as OfferDetailsDraft));
+    // The lists a refusal is about are this door's own: the names it carries, not D15's amounts.
+    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome,
+      ({ stage_unnamed: 'stageTitles', stages_changed: 'stageTitles', line_unnamed: 'lineLabels', lines_changed: 'lineLabels' } as Record<string, string>)[out.outcome]);
+    return reply.code(200).send({ id: out.id, changes: out.changes });
+  });
+
+  // The one amounts-only re-split of an AGREED offer whose milestones or parts do not add up to the agreed price (case 8.2): 0512's two lists, by key
+  // and by place; the sums must be the agreed price afterwards. No round, no new price, once. The customer is told. 200 `{ id, changes }`.
+  app.post('/api/v1/requests/:id/applications/me/amounts', {
+    schema: {
+      params: { type: 'object', required: ['id'], properties: { id: { type: 'string', pattern: UUID_PATTERN } } },
+      body: OFFER_AMOUNTS_BODY,
+      response: { 200: OFFER_EDIT_OK, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await signedIn(req, reply); if (!r) return reply;
+    const { id } = req.params as { id: string };
+    const out = await withActor(r.tx, r.actor, (tx) => resplitOffer(tx, id, (req.body ?? {}) as OfferAmountsDraft));
+    // The sums that are still not the agreed price are about the lists this door took, not D13's.
+    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome,
+      out.outcome === 'stages_mismatch' ? 'stageAmounts' : out.outcome === 'lines_mismatch' ? 'lineAmounts' : undefined);
+    return reply.code(200).send({ id: out.id, changes: out.changes });
   });
 
   // D16 — THE DECISION THAT HIRES. The customer's side of a quote: approve one, or turn one

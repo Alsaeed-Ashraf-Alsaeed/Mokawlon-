@@ -16,6 +16,7 @@ import { makeSigner, makeVerifier } from '../src/tokens.ts';
 import { jwkSet } from '../src/jwks.ts';
 import type { AuthDeps } from '../src/auth-config.ts';
 import { describeRejection } from '../../core/src/errors.ts';
+import { moderatorOffer } from '../../core/src/application-read.ts';
 
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
@@ -453,6 +454,25 @@ describe('the moderator\'s read of an offer\'s path — GET /admin/applications/
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/applications/00000000-0000-0000-0000-000000000000', headers: moderator.headers })).statusCode, 404);
       assert.equal((await app.inject({ method: 'GET', url: '/api/v1/admin/applications/not-a-uuid', headers: moderator.headers })).statusCode, 400);
     } finally { await app.close(); }
+  });
+});
+
+describe('the moderator\'s read, in core (0513, case 4.1)', () => {
+  test('API-MOD-OFFER, core: moderatorOffer reads nothing for an account that is not an elevated moderator — an offer\'s own parties included — whatever the route\'s guard did', async (t) => {
+    if (needDb(t)) return;
+    const req = await project(); const q = await quote(req, contractor, 150000);
+    const as = async (who: Who) => {
+      const c = await pool!.connect();
+      try {
+        await c.query('BEGIN');
+        const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id;
+        await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)", [who.id, session]);
+        return await moderatorOffer(c, q);
+      } finally { await c.query('ROLLBACK').catch(() => {}); c.release(); }
+    };
+    await elevate();
+    assert.equal((await as(moderator))?.quote.id, q, 'the control: an elevated moderator reads it');
+    for (const who of [contractor, customer, rival]) assert.equal(await as(who), null, 'a party, or a rival, read the offer through the moderator\'s reader');
   });
 });
 
