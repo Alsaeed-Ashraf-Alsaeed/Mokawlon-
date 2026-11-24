@@ -101,6 +101,31 @@ export function isPublished(kind: QueueKind, status: string): boolean {
   return kind === "request" ? status === "open" : status === "approved";
 }
 
+/** The deal states a public page shows: the views' own list (`deal_status IN ('available', 'reserved')`, 0207), never «not the done one». */
+const OPEN_DEALS: readonly string[] = ["available", "reserved"];
+
+/**
+ * Whether the advert's PUBLIC page can open, which is what «عرض» leads to: the site's page for an advert is read through
+ * `properties_live` / `listings_live` (0207), which hold an advert that is approved, with its deal still open — and, for a property,
+ * with a licence that has not lapsed (`licenceLapsed` is that rule's own negation, `LICENCE_LAPSED_SQL`, a «مطلوب» having none). A done
+ * deal, and an approved advert whose licence has run out, are in neither view, so their page answers 404: no link is drawn to it.
+ * (The app opens the advert from the queue's own row; a moderator's view of any advert by id is a later batch.)
+ *
+ * NOT HELD HERE, because core's queue row does not carry it: an advert its owner paused (`is_active`) or hid (`owner_visible`), and one
+ * past its `expires_at`, are out of the views too and keep their link. A row that does not say its deal, or its licence, has no link: a
+ * missing fact hides, as a value added later does (0207).
+ *
+ * The sponsored adverts and the projects keep what they had: a link on an approved advert and on an open project.
+ */
+export function hasPublicPage(
+  kind: QueueKind, r: { status: string; dealStatus?: string; licenceLapsed?: boolean },
+): boolean {
+  if (!isPublished(kind, r.status)) return false;
+  if (kind !== "property" && kind !== "listing") return true;
+  if (r.dealStatus === undefined || !OPEN_DEALS.includes(r.dealStatus)) return false;
+  return kind === "listing" || r.licenceLapsed === false;
+}
+
 export interface HistoryRow {
   id: string;
   title: string;
@@ -108,7 +133,7 @@ export interface HistoryRow {
   badge: string;
   /** The reason the owner was given, shown on a rejected row; empty otherwise. */
   reason: string;
-  /** The public page, for a published row; null otherwise. */
+  /** The advert's public page, for a row it can open (`hasPublicPage`); null otherwise. */
   href: string | null;
   /** G3's hide, on a published row only. */
   hide: boolean;
@@ -131,7 +156,7 @@ function projectTitle(details: string): string {
 /** One row of core's history (listingHistory, propertyHistory, adHistory, requestHistory) as the list draws it. */
 export function historyRow(
   kind: QueueKind,
-  r: { id: string; status: string; reviewNote: string; title?: string; details?: string; lat?: number | null; lng?: number | null; offerGroup?: string; dealStatus?: string },
+  r: { id: string; status: string; reviewNote: string; title?: string; details?: string; lat?: number | null; lng?: number | null; offerGroup?: string; dealStatus?: string; licenceLapsed?: boolean },
 ): HistoryRow {
   const live = isPublished(kind, r.status);
   return {
@@ -140,7 +165,7 @@ export function historyRow(
     status: r.status,
     badge: statusBadge(kind, r.status, r.dealStatus),
     reason: r.status === "rejected" ? r.reviewNote.trim() : "",
-    href: live ? PUBLIC[kind](r.id) : null,
+    href: hasPublicPage(kind, r) ? PUBLIC[kind](r.id) : null,
     hide: live,
     pin: kind === "property" ? savedPinOf(r.lat, r.lng, r.offerGroup) : null,
   };

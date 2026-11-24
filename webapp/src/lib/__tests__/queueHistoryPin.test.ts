@@ -80,9 +80,10 @@ describe("the history list draws it", () => {
   });
 
   it("a published row draws it beside its «عرض» link and its hide", () => {
-    const html = draw([historyRow("property", rejected({ status: "approved", reviewNote: "" }))]);
+    const html = draw([historyRow("property", rejected({ status: "approved", reviewNote: "", dealStatus: "available", licenceLapsed: false }))]);
     expect(html).toContain("data-saved-location");
-    expect(html).toContain("عرض");
+    expect(html).toContain(`href="/properties/${ID}"`);
+    expect(html).toContain(">عرض</a>");
   });
 
   it("a «مطلوب» row draws its title on the picture", () => {

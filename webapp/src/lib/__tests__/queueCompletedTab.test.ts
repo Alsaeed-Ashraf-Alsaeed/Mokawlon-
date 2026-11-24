@@ -6,7 +6,9 @@
 // المنشورة، المكتملة، المرفوضة; the two queues whose adverts have a deal (`QueueTab.withDeal`) draw all five, the sponsored adverts and the
 // projects four (`withoutDeal`). An approved advert whose deal is done (a property `closed`, a good `sold`) is filed under «المكتملة» and no
 // longer under «المنشورة», and its badge says so, wherever it is listed («الكل» too): «تم البيع / التأجير», «تم البيع». The rest of a
-// row is every history row's: the advertiser's name, the badge, «عرض» and «إخفاء المحتوى» on an approved one, the reason on a rejected one.
+// row is every history row's: the advertiser's name, the badge, «إخفاء المحتوى» on an approved one, the reason on a rejected one. «عرض» is
+// the one difference, and it is the site's, not the app's: the app opens the advert from the queue's own row, where the site's public page
+// reads only the live views, which hold no done deal: a done deal's row has no «عرض» here (queueViewLink.test.ts).
 // Held in four layers: the app (the pins read the Dart), core (the pins read `queue-history.ts`), the site's model and its drawn tabs, and
 // the four pages' walk.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -23,8 +25,11 @@ import { filterQuery, queueFilter } from "@/lib/models/propertyQueueFilter";
 
 // The Firebase halves the pages still import initialise the client on import; nothing here reaches it.
 vi.mock("@/lib/firebase/client", () => ({ db: "the-db", auth: "the-auth" }));
-// A published row's hide is a client component with its own reads; this draws rows.
-vi.mock("@/components/ModeratorTakedown", () => ({ ModeratorTakedown: function Takedown() { return null; } }));
+// A published row's hide is a client component with its own reads; this draws rows, and says where the hide would be.
+vi.mock("@/components/ModeratorTakedown", async () => {
+  const { createElement } = await import("react");
+  return { ModeratorTakedown: function Takedown() { return createElement("i", { "data-takedown": "" }); } };
+});
 
 const ROOT = join(__dirname, "..", "..", "..", "..");
 const APP = (p: string) => readFileSync(join(ROOT, "mobile-app/lib", p), "utf8");
@@ -77,7 +82,7 @@ describe("THE APP: the tabs, who has the fifth, and what a done deal says", () =
     expect(PAGES_DART.request).not.toContain("dealStatus");
   });
 
-  it("a completed row is an approved row: «عرض» and the takedown stay, as `isPublished` says; the reason is a rejected row's", () => {
+  it("a completed row is an approved row, as the app's `isPublished` says (the takedown stays; the site draws no «عرض» for it, see queueViewLink.test.ts); the reason is a rejected row's", () => {
     const takedown = APP("ui/widgets/moderator_takedown.dart");
     expect(takedown).toContain("bool propertyIsLive(Property p) => p.status == PropertyStatus.approved;");
     expect(takedown).toContain("bool listingIsLive(Listing l) => l.status == ListingStatus.approved;");
@@ -168,23 +173,24 @@ describe("THE ROW: a done deal says so, wherever it is listed", () => {
     expect(statusBadge("request", "closed", "sold")).toBe("مغلق");
   });
 
-  it("a row under «المكتملة» is an approved row: its badge says the deal, and it keeps «عرض» and the takedown", () => {
-    expect(historyRow("property", { id: ID, status: "approved", reviewNote: "", title: "فيلا", dealStatus: "closed" }))
-      .toMatchObject({ badge: "تم البيع / التأجير", href: `/properties/${ID}`, hide: true, reason: "" });
+  it("a row under «المكتملة» is an approved row: its badge says the deal and it keeps the takedown, but its public page is not there to open, so no «عرض»", () => {
+    expect(historyRow("property", { id: ID, status: "approved", reviewNote: "", title: "فيلا", dealStatus: "closed", licenceLapsed: false }))
+      .toMatchObject({ badge: "تم البيع / التأجير", href: null, hide: true, reason: "" });
     expect(historyRow("listing", { id: ID, status: "approved", reviewNote: "", title: "أسمنت", dealStatus: "sold" }))
-      .toMatchObject({ badge: "تم البيع", href: `/marketplace/${ID}`, hide: true });
+      .toMatchObject({ badge: "تم البيع", href: null, hide: true });
     // Under «الكل» the same advert says the same; a rejected one with a done deal has its reason, and no hide.
     expect(historyRow("property", { id: ID, status: "rejected", reviewNote: " صور ", title: "فيلا", dealStatus: "closed" }))
       .toMatchObject({ badge: "مرفوض", reason: "صور", href: null, hide: false });
   });
 
-  it("drawn: the done deal's word on the row, «عرض» beside it, and the empty line when the tab has nothing", () => {
-    const rows = [historyRow("property", { id: ID, status: "approved", reviewNote: "", title: "فيلا", dealStatus: "closed" })];
+  it("drawn: the done deal's word on the row and the takedown, and no «عرض» (its page would answer 404); the empty line when the tab has nothing", () => {
+    const rows = [historyRow("property", { id: ID, status: "approved", reviewNote: "", title: "فيلا", dealStatus: "closed", licenceLapsed: false })];
     const html = renderToStaticMarkup(createElement(QueueHistory, { kind: "property", tab: "completed", rows, next: null, paged: false }));
     expect(html).toContain("تم البيع / التأجير");
     expect(html).not.toContain(">منشور<");
-    expect(html).toContain(`href="/properties/${ID}"`);
-    expect(html).toContain(">عرض</a>");
+    expect(html).toContain("data-takedown");
+    expect(html).not.toContain(`href="/properties/${ID}"`);
+    expect(html).not.toContain(">عرض</a>");
     expect(renderToStaticMarkup(createElement(QueueHistory, { kind: "property", tab: "completed", rows: [], next: null, paged: false })))
       .toContain(HISTORY_COPY.empty);
   });
