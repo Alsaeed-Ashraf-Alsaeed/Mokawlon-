@@ -157,6 +157,25 @@ describe("the new backend: the visitor's own inbox, read in their transaction", 
       .toEqual([[ID(2), false, `/properties/${ID(90)}`], [ID(1), true, null]]);
   });
 
+  it("0512 (offrw B1): K1's read carries the offer a notice is about (core's applicationId, null for any other); a tap still opens the project, never the offer, and the page asks nothing more", async () => {
+    // A counter's notice names the offer; any other row (here a notice about the project alone) names none.
+    server.rows = [{ ...coreRow(2, ["request", ID(91)]), application_id: ID(77) }, coreRow(1, ["request", ID(91)])];
+    // The in-process reader the page uses: core's own, on the same rows.
+    const { myNotifications: core } = await import("../../../../backend/core/src/notifications.ts");
+    const asked: string[] = [];
+    const read = await core({ query: async (text: string) => { asked.push(text); return { rows: server.rows }; } } as never, { limit: 20 });
+    expect(read.items.map((n) => [n.id, n.targetType, n.targetId, n.applicationId])).toEqual([[ID(2), "request", ID(91), ID(77)], [ID(1), "request", ID(91), null]]);
+    expect(asked).toHaveLength(1);
+    expect(asked[0]).toContain("n.application_id");
+    // The page: the same two reads as before (K1, then the standings of its targets), a row about an offer pointed where the
+    // other is: the project's door, whose `n=` is its own notice's id.
+    const [list] = listOf(await page());
+    const hrefs = (list.props.initial as Array<{ href: string | null }>).map((v) => v.href);
+    expect(hrefs).toEqual([`/me/notifications/project/${ID(91)}?type=applicationUpdate&n=${ID(2)}`, `/me/notifications/project/${ID(91)}?type=applicationUpdate&n=${ID(1)}`]);
+    expect(server.tx.filter((q) => q.text.includes("FROM notifications"))).toHaveLength(1);
+    expect(server.tx.filter((q) => q.text.includes("FROM notifications"))[0].text).toContain("n.application_id");
+  });
+
   it("the page reads again, quietly, when it is shown again: one ReadsAgainWhenShown in its tree, beside the list", async () => {
     server.rows = [coreRow(1, null)];
     const tree = await page();
