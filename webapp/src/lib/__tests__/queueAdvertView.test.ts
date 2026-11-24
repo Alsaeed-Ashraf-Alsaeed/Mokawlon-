@@ -242,6 +242,15 @@ describe("THE DATA LAYER: one read, the row found in it, nothing per card", () =
     expect(page?.sheet?.body.kind).toBe("property");
   });
 
+  it("a full page of fifty is fifty rows, each named by a lookup and none by a read: the page is the one bounded read, whatever is drawn of it", async () => {
+    core.items = Array.from({ length: 50 }, (_, i) => queuedProperty({ id: `row-${i}` }));
+    const page = await read("property", "all", null, "row-49");
+    expect(page?.rows).toHaveLength(50);
+    expect(page?.sheet?.id).toBe("row-49");
+    expect(core.places).toHaveLength(50);
+    expect(core.calls).toHaveLength(1);
+  });
+
   it("an advert not on the page (it changed since the list was read) is no sheet, and the list is still the page's own", async () => {
     core.items = [queuedProperty({ id: "a" })];
     const page = await read("property", "published", null, "gone");
@@ -269,8 +278,11 @@ describe("THE DATA LAYER: one read, the row found in it, nothing per card", () =
     expect(core.traded).toEqual([]);
     core.items = [queuedAd({ id: "a" })];
     await read("ad", "all", null);
+    core.places.length = 0;
     core.items = [queuedRequest({ id: "a" })];
     await read("request", "all", null);
+    // A project is named by its city AND its district (its card's place line), as the board's is.
+    expect(core.places).toEqual([{ cityId: 3, districtId: 7 }]);
     expect(core.traded).toEqual([[4, 9], [4, 9]]);
     expect(core.calls.map((c) => c[0])).toEqual(["propertyHistory", "listingHistory", "adHistory", "requestHistory"]);
   });
@@ -290,7 +302,7 @@ describe("THE PAGES: the view is the history page's own, behind the gate, and a 
   let reaches = true;
   let sheetOf: ((kind: string) => unknown) | null = null;
   let stale = false;
-  let live: { QueueTabs: unknown; QueueHistory: unknown; QueueAdvertView: unknown; NotAllowed: unknown; NeedsElevationScreen: unknown };
+  let live: { QueueTabs: unknown; QueueHistory: unknown; QueueAdvertView: unknown; AdminShell: unknown; NotAllowed: unknown; NeedsElevationScreen: unknown };
   const queue: unknown[][] = [];
   beforeEach(async () => {
     asked.length = 0;
@@ -317,7 +329,7 @@ describe("THE PAGES: the view is the history page's own, behind the gate, and a 
     vi.doMock("@/lib/data/requests", () => ({ projectsForReview: async () => [], REVIEW_QUEUE_LIMIT: 100 }));
     const shell = await import("@/components/admin/AdminShell");
     const hist = await import("@/components/admin/QueueHistory");
-    live = { ...hist, QueueAdvertView: (await import("@/components/admin/QueueAdvertView")).QueueAdvertView, NotAllowed: shell.NotAllowed, NeedsElevationScreen: shell.NeedsElevationScreen };
+    live = { ...hist, QueueAdvertView: (await import("@/components/admin/QueueAdvertView")).QueueAdvertView, AdminShell: shell.AdminShell, NotAllowed: shell.NotAllowed, NeedsElevationScreen: shell.NeedsElevationScreen };
   });
   const MOCKED = ["@/lib/auth/adminGate", "@/lib/data/queueHistoryPostgres", "@/lib/data/listingQueuePostgres", "@/lib/data/propertyQueuePostgres",
     "@/lib/data/adQueuePostgres", "@/lib/data/projectQueuePostgres", "@/lib/data/listings", "@/lib/data/properties", "@/lib/data/ads", "@/lib/data/requests"];
@@ -348,7 +360,9 @@ describe("THE PAGES: the view is the history page's own, behind the gate, and a 
     const views = of(tree, live.QueueAdvertView);
     expect(views).toHaveLength(1);
     expect(views[0].props).toMatchObject({ kind, sheet: SHEETS[kind], back: queueHref(kind, "published", "C1") });
-    // The advert stands alone, in the page's shell: no list, no tabs, and no queue read.
+    // The advert stands alone, in the page's shell with its title and no queue guidance (what to check before approving is the queue's own,
+    // and this is no queue): no list, no tabs, and no queue read.
+    expect(of(tree, live.AdminShell).map((e) => [typeof e.props.title, e.props.lede])).toEqual([["string", undefined]]);
     expect(of(tree, live.QueueHistory)).toEqual([]);
     expect(of(tree, live.QueueTabs)).toEqual([]);
     expect(queue).toEqual([]);
