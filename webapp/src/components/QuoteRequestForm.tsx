@@ -76,7 +76,9 @@ type Step = "signin" | "name" | "brief";
 export { CODE_BUTTON, SIGN_IN_TITLES, SIGN_IN_WORDS };
 
 /** The rail a visitor who arrives signed out sees: their number, then the project. A signed-in visitor has no rail: the form is the
- *  first thing they see. The code and the wall are the number's step: it is the same question, still being answered. */
+ *  first thing they see. The code and the wall are the number's step: it is the same question, still being answered. A visitor who
+ *  ARRIVED signed out keeps it until the page is left: their own sign-in makes the page read again and hands it a session, and that must
+ *  not take the rail away at the moment its second dot is meant to light («خطوة 2 من 2»). */
 const DOTS = ["signin", "brief"] as const;
 
 /** The account a signed-in new-backend visitor files under: the API knows its name and needs none asked (apiQuoteEngine's). */
@@ -100,6 +102,10 @@ export function QuoteRequestForm({
   sessionPhone?: string | null;
 }) {
   const router = useRouter();
+  /** Whether the visitor ARRIVED signed out, decided once, on the first draw: the rail is theirs for the whole visit. `sessionPhone` is the page's and
+   *  turns non-null when their own sign-in has the page read again (`router.refresh()`), so reading it for the rail took the rail away under them the
+   *  moment the number was proven (the B0 review's L-b). The app has no counterpart to hold it to: its form is reached only signed in. */
+  const [arrivedSignedOut] = useState(sessionPhone === null);
   // The new backend's account of a signed-in visitor needs no read (its API knows the name), so its first paint is the form; on
   // Firebase the account is read once (below) before it is.
   const signedInAtOnce = sessionPhone !== null && builtSignIn === "api";
@@ -216,9 +222,9 @@ export function QuoteRequestForm({
 
   /* ------------------------------------------------------------------- view */
 
-  // The rail: only for a visitor who arrived signed out. Their number is the first dot (the code and the wall are the same question), the
-  // project the second.
-  const showRail = sessionPhone === null;
+  // The rail: only for a visitor who arrived signed out, and for as long as they are on the page. Their number is the first dot (the code and the
+  // wall are the same question), the project the second.
+  const showRail = arrivedSignedOut;
   const dotIndex = view === "brief" ? 1 : 0;
 
   // What the form opens with: the page's `?service` (one trade of the catalogue, as the app's «اطلب عرض سعر» hands one over) and
