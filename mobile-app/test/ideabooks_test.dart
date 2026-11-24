@@ -71,6 +71,7 @@ class _Mirror implements IdeabooksRemote {
   String? stamp;
   final Set<String> taken = <String>{};
   final List<String> sent = <String>[];
+  final List<String> deleted = <String>[];
   final List<Map<String, String>> asked = <Map<String, String>>[];
 
 
@@ -95,7 +96,9 @@ class _Mirror implements IdeabooksRemote {
   }
 
   @override
-  Future<void> delete({required String ownerPhone, required String bookId}) async {}
+  Future<void> delete({required String ownerPhone, required String bookId}) async {
+    deleted.add(bookId);
+  }
 }
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -117,11 +120,13 @@ Future<IdeabooksStore> _shelf(_Mirror mirror, List<Ideabook> books) async {
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
+  late _Mirror shelfMirror;
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
     // An account's shelf: a guest saves nothing (the owner, 24 Nov 2026), so the tests of the shelf are signed in, and its
     // mirror is one the test owns — no network is reached.
-    Ideabooks.instance.remoteForTesting = _Mirror();
+    shelfMirror = _Mirror();
+    Ideabooks.instance.remoteForTesting = shelfMirror;
     Ideabooks.instance.clearInMemory();
     await Ideabooks.instance.load(owner: _owner);
   });
@@ -460,12 +465,61 @@ void main() {
         expect(Ideabooks.instance.bookCount, 1, reason: 'a delete naming no account deletes nothing');
       });
 
-      test('a shelf loaded for nobody writes nothing, whoever a late write names: its key would be the device\'s, which no account reads', () async {
+      // A SHELF IS BOUND TO THE ACCOUNT IT WAS LOADED FOR (the review of 24 Nov 2026): a door naming another account — or one naming an
+      // account where nobody's shelf is held — is refused whole: nothing in memory, nothing sent to the server, nothing written.
+      test('a shelf loaded for nobody refuses every write that names an account: nothing in memory, nothing sent, nothing written', () async {
         Ideabooks.instance.clearInMemory();
         await Ideabooks.instance.load();
         SharedPreferences.setMockInitialValues(<String, Object>{});
-        await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner);
-        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+        shelfMirror.sent.clear();
+        int told = 0;
+        void listener() => told++;
+        Ideabooks.instance.addListener(listener);
+        expect(await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner, photo: photo('a')), isNull);
+        await pumpEventQueue();
+        Ideabooks.instance.removeListener(listener);
+        expect(Ideabooks.instance.isEmpty, isTrue, reason: 'memory');
+        expect(Ideabooks.instance.isSaved(photo('a').id), isFalse);
+        expect(shelfMirror.sent, isEmpty, reason: 'the server');
+        expect((await SharedPreferences.getInstance()).getKeys(), isEmpty, reason: 'the device');
+        expect(told, 0);
+      });
+
+      test('a pull naming an account into a shelf loaded for nobody writes nothing to the device: a shelf under the device\'s own key would be read by no one', () async {
+        shelfMirror.next = IdeabooksPull(books: <Ideabook>[_book(_b1, '2026-10-25T01:00:00.000Z', title: 'من الخادم')]);
+        Ideabooks.instance.clearInMemory();
+        await Ideabooks.instance.load();
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        await Ideabooks.instance.syncFromServer(_owner, force: true);
+        expect((await SharedPreferences.getInstance()).getKeys().where((String k) => !k.endsWith('|syncedAt')), isEmpty,
+            reason: 'the unscoped shelf key stays unwritten');
+      });
+
+      test('a shelf loaded for one account refuses every write that names another: its shelf, the server and the device are as they were', () async {
+        const String other = '+966552160054';
+        final Ideabook book = (await Ideabooks.instance.createBook('أفكاري', ownerPhone: _owner, photo: photo('a')))!;
+        await Ideabooks.instance.setNote(photo('a').id, book.id, 'ملاحظة', ownerPhone: _owner);
+        await pumpEventQueue();
+        shelfMirror.sent.clear();
+        final SharedPreferences prefs = await SharedPreferences.getInstance();
+        final Map<String, Object?> before = <String, Object?>{for (final String k in prefs.getKeys()) k: prefs.get(k)};
+        final String shelf = book.encode();
+
+        expect(await Ideabooks.instance.createBook('كتاب الآخر', ownerPhone: other, photo: photo('b')), isNull);
+        expect(await Ideabooks.instance.save(photo('b'), book.id, ownerPhone: other), isFalse);
+        await Ideabooks.instance.renameBook(book.id, 'اسم الآخر', ownerPhone: other);
+        await Ideabooks.instance.setNote(photo('a').id, book.id, 'ملاحظة الآخر', ownerPhone: other);
+        await Ideabooks.instance.remove(photo('a').id, book.id, ownerPhone: other);
+        await Ideabooks.instance.removeEverywhere(photo('a').id, ownerPhone: other);
+        await Ideabooks.instance.deleteBook(book.id, ownerPhone: other);
+        await pumpEventQueue();
+
+        expect(Ideabooks.instance.bookCount, 1, reason: 'memory: the account\'s one book, no book of the other\'s');
+        expect(Ideabooks.instance.books.single.encode(), shelf, reason: 'untouched: no rename, note, removal or save');
+        expect(shelfMirror.sent, isEmpty, reason: 'the server was sent nothing');
+        expect(shelfMirror.deleted, isEmpty, reason: 'and told to delete nothing');
+        expect(<String, Object?>{for (final String k in prefs.getKeys()) k: prefs.get(k)}, before,
+            reason: 'the device: the same keys with the same shelves, and no key for the other account');
       });
 
       test('CONTROL: the same writes, signed in, change the shelf and write it', () async {

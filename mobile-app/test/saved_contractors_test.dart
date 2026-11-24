@@ -11,29 +11,37 @@ const String _c = '01a0c1d2-0000-7000-8000-0000000000d9';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053';
+const String _other = '+966552160054';
 
-/// L1–L3 that take everything: the store mirrors to it, so no test here reaches for a network.
+/// L1–L3 that take everything: the store mirrors to it, so no test here reaches for a network. Every write is recorded.
 class _Server implements SavedRemote {
   final List<String> list = <String>[];
+  final List<String> calls = <String>[];
 
   @override
   Future<List<String>> fetchSaved(String ownerPhone) async => List<String>.of(list);
 
   @override
   Future<void> save({required String ownerPhone, required String itemId}) async {
+    calls.add('PUT $itemId as $ownerPhone');
     if (!list.contains(itemId)) list.add(itemId);
   }
 
   @override
-  Future<void> unsave({required String ownerPhone, required String itemId}) async => list.remove(itemId);
+  Future<void> unsave({required String ownerPhone, required String itemId}) async {
+    calls.add('DELETE $itemId as $ownerPhone');
+    list.remove(itemId);
+  }
 }
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
+  late _Server server;
 
   setUp(() async {
     SharedPreferences.setMockInitialValues(<String, Object>{});
-    SavedContractors.instance.remoteForTesting = _Server();
+    server = _Server();
+    SavedContractors.instance.remoteForTesting = server;
     SavedContractors.instance.clearInMemory();
     // Somebody is signed in: a guest saves nothing (the owner, 24 Nov 2026), and the guest's tests are their own, below.
     await SavedContractors.instance.load(owner: _me);
@@ -149,11 +157,61 @@ void main() {
       expect(SavedContractors.instance.contains(_a), isTrue);
     });
 
-    test('a store loaded for nobody writes nothing, whoever a late save names: its key would be the device\'s, which no account reads', () async {
+    // A STORE IS BOUND TO THE ACCOUNT IT WAS LOADED FOR (the review of 24 Nov 2026): a door naming another account — or one naming
+    // an account where nobody's list is held — is refused whole: nothing in memory, nothing sent to the server, nothing written.
+    test('a store loaded for nobody refuses a save, an unsave and a toggle that name an account: nothing in memory, nothing sent, nothing written', () async {
       SavedContractors.instance.clearInMemory();
       await SavedContractors.instance.load();
+      server.calls.clear();
+      int told = 0;
+      void listener() => told++;
+      SavedContractors.instance.addListener(listener);
       await SavedContractors.instance.save(_a, ownerPhone: _me);
-      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
+      expect(await SavedContractors.instance.toggle(_b, ownerPhone: _me), isFalse);
+      await SavedContractors.instance.unsave(_a, ownerPhone: _me);
+      await pumpEventQueue();
+      SavedContractors.instance.removeListener(listener);
+      expect(SavedContractors.instance.isEmpty, isTrue, reason: 'memory');
+      expect(server.calls, isEmpty, reason: 'the server');
+      expect(server.list, isEmpty);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty, reason: 'the device');
+      expect(told, 0);
+    });
+
+    test('a sync naming an account into a store loaded for nobody writes nothing to the device: a list under the device\'s own key would be read by no one', () async {
+      server.list.add(_a);
+      SavedContractors.instance.clearInMemory();
+      await SavedContractors.instance.load();
+      await SavedContractors.instance.syncFromServer(_me, force: true);
+      expect((await SharedPreferences.getInstance()).getKeys().where((String k) => !k.endsWith('|syncedAt')), isEmpty,
+          reason: 'the unscoped list key stays unwritten');
+    });
+
+    test('a list loaded for one account refuses a save, an unsave and a toggle that name another: its list, the server and the device are as they were', () async {
+      await SavedContractors.instance.save(_a, ownerPhone: _me);
+      await pumpEventQueue();
+      server.calls.clear();
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final Map<String, Object?> before = <String, Object?>{for (final String k in prefs.getKeys()) k: prefs.get(k)};
+
+      await SavedContractors.instance.save(_b, ownerPhone: _other);
+      expect(await SavedContractors.instance.toggle(_c, ownerPhone: _other), isFalse);
+      expect(await SavedContractors.instance.toggle(_a, ownerPhone: _other), isFalse, reason: 'it did not unsave _a either');
+      await SavedContractors.instance.unsave(_a, ownerPhone: _other);
+      await pumpEventQueue();
+
+      expect(SavedContractors.instance.all, <String>[_a], reason: 'memory: the account\'s own, nothing of the other\'s');
+      expect(server.calls, isEmpty, reason: 'the server was sent nothing, for either account');
+      expect(<String, Object?>{for (final String k in prefs.getKeys()) k: prefs.get(k)}, before,
+          reason: 'the device: the same keys with the same lists, and no key for the other account');
+    });
+
+    test('CONTROL: the account it was loaded for is served: the same calls, naming it, save, send and write', () async {
+      await SavedContractors.instance.save(_a, ownerPhone: _me);
+      await pumpEventQueue();
+      expect(SavedContractors.instance.all, <String>[_a]);
+      expect(server.calls, <String>['PUT $_a as $_me']);
+      expect((await SharedPreferences.getInstance()).getKeys(), isNotEmpty);
     });
 
     test('CONTROL: the same calls, signed in, save and write', () async {

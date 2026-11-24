@@ -250,6 +250,11 @@ class IdeabooksStore extends ChangeNotifier {
     }
   }
 
+  /// Whether [ownerPhone] is the account whose shelf this store holds: a phone, and the one [load] was given ([SavedIdStore]'s
+  /// rule). A guest's shelf is nobody's; a shelf loaded for one account is not written by a door naming another: nothing in memory,
+  /// nothing sent, nothing written to the device.
+  bool _mine(String ownerPhone) => ownerPhone.isNotEmpty && ownerPhone == _owner;
+
   /// Creates a book and returns it, or `null` when the shelf is full. With
   /// [photo] the book is made holding it: «أنشئ واحفظ» is one write to the
   /// mirror, as the site's sheet makes it, where a book made and then saved
@@ -259,8 +264,8 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
     IdeaPhoto? photo,
   }) async {
-    // A guest saves nothing: no account to file the book under.
-    if (ownerPhone.isEmpty || isFull) return null;
+    // A guest saves nothing: no account to file the book under; nor under an account this shelf is not.
+    if (!_mine(ownerPhone) || isFull) return null;
 
     final String now = clock().toString();
     final Ideabook book = Ideabook(
@@ -282,7 +287,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final Ideabook? book = bookById(bookId);
-    if (ownerPhone.isEmpty || book == null) return;
+    if (!_mine(ownerPhone) || book == null) return;
     final String next = Ideabook.cleanTitle(title);
     if (next == book.title) return;
     book.title = next;
@@ -294,7 +299,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final int index = _books.indexWhere((Ideabook book) => book.id == bookId);
-    if (ownerPhone.isEmpty || index < 0) return;
+    if (!_mine(ownerPhone) || index < 0) return;
     _books.removeAt(index);
 
     _reindex();
@@ -318,7 +323,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final Ideabook? book = bookById(bookId);
-    if (ownerPhone.isEmpty || book == null) return false;
+    if (!_mine(ownerPhone) || book == null) return false;
     if (book.contains(photo.id)) return true;
     if (book.isFull) return false;
 
@@ -338,7 +343,7 @@ class IdeabooksStore extends ChangeNotifier {
     required String ownerPhone,
   }) async {
     final Ideabook? book = bookById(bookId);
-    if (ownerPhone.isEmpty || book == null) return;
+    if (!_mine(ownerPhone) || book == null) return;
     final int before = book.items.length;
     book.items.removeWhere((IdeaItem item) => item.id == photoId);
     if (book.items.length == before) return;
@@ -364,7 +369,7 @@ class IdeabooksStore extends ChangeNotifier {
   }) async {
     final Ideabook? book = bookById(bookId);
     final IdeaItem? item = book?.itemFor(photoId);
-    if (ownerPhone.isEmpty || book == null || item == null) return;
+    if (!_mine(ownerPhone) || book == null || item == null) return;
     final String next = Ideabook.cleanNote(note);
     if (next == item.note) return;
     item.note = next;

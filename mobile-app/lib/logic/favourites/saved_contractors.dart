@@ -228,11 +228,17 @@ class SavedIdStore extends ChangeNotifier {
     }
   }
 
+  /// Whether [ownerPhone] is the account whose list this store holds: a phone, and the one [load] was given. A guest's store
+  /// ([load] with no owner) is nobody's, so it answers no to every phone; and a list loaded for one account is not written by a
+  /// door that names another (a session that changed hands, a door that read the wrong phone): nothing in memory, nothing sent to
+  /// the server, nothing written to the device, for [save], [unsave] and [toggle] alike.
+  bool _mine(String ownerPhone) => ownerPhone.isNotEmpty && ownerPhone == _owner;
+
   /// Saves or unsaves, and reports which it did — so the caller can toast the
-  /// right sentence without re-deriving it. Nobody signed in ([ownerPhone] empty): nothing is
-  /// changed and it says `false`; the door has already told the guest to sign in.
+  /// right sentence without re-deriving it. Nobody signed in, or an account that is not this list's
+  /// ([_mine]): nothing is changed and it says `false`; the door has already told the guest to sign in.
   Future<bool> toggle(String phone, {required String ownerPhone}) async {
-    if (phone.isEmpty || ownerPhone.isEmpty) return false;
+    if (phone.isEmpty || !_mine(ownerPhone)) return false;
     if (_saved.contains(phone)) {
       await unsave(phone, ownerPhone: ownerPhone);
       return false;
@@ -242,8 +248,8 @@ class SavedIdStore extends ChangeNotifier {
   }
 
   Future<void> save(String phone, {required String ownerPhone}) async {
-    // A guest saves nothing: no account to file it under.
-    if (phone.isEmpty || ownerPhone.isEmpty || !_saved.add(phone)) return;
+    // A guest saves nothing: no account to file it under; nor does a door name an account this list is not.
+    if (phone.isEmpty || !_mine(ownerPhone) || !_saved.add(phone)) return;
     _mark(phone, saving: true);
 
     // Persisted and announced first, so the heart fills immediately and the
@@ -255,7 +261,7 @@ class SavedIdStore extends ChangeNotifier {
   }
 
   Future<void> unsave(String phone, {required String ownerPhone}) async {
-    if (ownerPhone.isEmpty || !_saved.remove(phone)) return;
+    if (!_mine(ownerPhone) || !_saved.remove(phone)) return;
     _mark(phone, saving: false);
 
     await _persist();
