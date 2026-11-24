@@ -104,6 +104,8 @@ describe("a decision: I11, in the Firebase half's words", () => {
     }
     expect(APP("lib/ui/pages/ad_queue_api_page.dart")).toContain("showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);");
     expect([AD_QUEUE_COPY.approveFailed, AD_QUEUE_COPY.rejectFailed]).toEqual(["تعذر اعتماد الإعلان", "تعذر رفض الإعلان"]);
+    // The half hands the decision it took to the answer, or every failure would say the approval's words.
+    expect(web("components/admin/AdQueueApi.tsx")).toContain('adDecisionBody(status, notes[id] ?? "")), status);');
   });
 
   it("the Firebase half's words, each whole", () => {

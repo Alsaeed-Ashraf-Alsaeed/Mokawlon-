@@ -206,6 +206,8 @@ describe("a decision: G14, in the Firebase half's words", () => {
     // The app's line, word for word, and the site's copy of it.
     expect(APP("lib/ui/pages/property_queue_api_page.dart")).toContain("showAlertToast(approve ? 'تعذر اعتماد الإعلان' : 'تعذر رفض الإعلان', context);");
     expect([PROPERTY_QUEUE_COPY.approveFailed, PROPERTY_QUEUE_COPY.rejectFailed]).toEqual(["تعذر اعتماد الإعلان", "تعذر رفض الإعلان"]);
+    // The half hands the decision it took to the answer, or every failure would say the approval's words.
+    expect(web("components/admin/PropertyQueueApi.tsx")).toContain("/decision`, body), status);");
   });
 
   it("the Firebase half's words, each whole, and its runs", () => {

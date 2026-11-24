@@ -98,6 +98,8 @@ describe("a decision: H11, in the Firebase half's words", () => {
     expect(APP("lib/ui/pages/listing_queue_api_page.dart")).toContain("showAlertToast(approve ? 'تعذر اعتماد العرض' : 'تعذر رفض العرض', context);");
     expect([LISTING_QUEUE_COPY.approveFailed, LISTING_QUEUE_COPY.rejectFailed]).toEqual(["تعذر اعتماد العرض", "تعذر رفض العرض"]);
     expect(LISTING_QUEUE_COPY.failed).toBe(`${DECISION_FAILED}.`);
+    // The half hands the decision it took to the answer, or every failure would say the approval's words.
+    expect(web("components/admin/ListingQueueApi.tsx")).toContain("/decision`, asked.body), status);");
   });
 
   it("the Firebase half's words, each whole, and its runs", () => {
