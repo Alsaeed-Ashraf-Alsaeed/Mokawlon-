@@ -120,15 +120,27 @@ describe("the rail is decided once, from the page's first word, and the sign-in 
 });
 
 describe("the app has no funnel to match: a guest's door is the sign-in toast, and the form is reached only signed in", () => {
-  it("«اطلب عرض سعر» on the profile page tells a guest to sign in and opens nothing; the form reads the signed-in phone", () => {
+  it("«أطلب تنفيذ خدمة أو مشروع» on the profile page tells a guest to sign in and opens nothing; the form reads the signed-in phone and names none of the app's sign-in screens", () => {
     const profile = read("mobile-app/lib/ui/pages/profile_page.dart");
+    // The door's own label, as the app writes it (profile_page.dart, the customer's row that calls `_openAskService`).
+    expect(profile).toContain("            title: 'أطلب تنفيذ خدمة أو مشروع',\n            value: 'اكتب ما تحتاجه، ويرسل لك المقاولون عروض أسعارهم',\n            icon: Icons.home_repair_service,\n            onTap: _openAskService,\n");
     expect(profile).toContain(
       "    final UserModel? user = _user;\n    if (user == null || isGuestUser) {\n      _requireSignIn();\n      return;\n    }\n\n    await showAskServiceSheet(\n",
     );
     expect(profile).toContain("  void _requireSignIn() {\n    showAlertToast(kSignInToUseAccount, context);\n  }\n");
     const formPage = read("mobile-app/lib/ui/pages/request_form_page.dart");
     expect(formPage).toContain("  static String get _sessionPhone => SignedIn.phone;\n");
-    // No sign-in inside the form: none of the sign-in screens is named there, and so there is no step before it to draw a rail for.
-    for (const screen of ["WelcomeScreen", "OtpPage", "SignupWallPage", "PhoneOtp"]) expect(formPage, screen).not.toContain(screen);
+    // No sign-in inside the form: none of the app's sign-in screens is named there, and so there is no step before it to draw a rail for. The
+    // names are the app's real classes (each declared in its own file, read below: a name that is declared nowhere would guard nothing), and
+    // their files, so an import of one is refused as well as a use.
+    const screens = [
+      ["WelcomePage", "welcome_screen.dart"], ["CustomerLoginPage", "customer_login_page.dart"], ["ConstructorLoginPage", "constructor_login_page.dart"],
+      ["OtpPage", "otp_page.dart"], ["SignupWallPage", "signup_wall_page.dart"],
+    ] as const;
+    for (const [screen, file] of screens) {
+      expect(read(`mobile-app/lib/ui/pages/${file}`), `${file} declares ${screen}`).toMatch(new RegExp(`^class ${screen} extends `, "m"));
+      expect(formPage, screen).not.toContain(screen);
+      expect(formPage, file).not.toContain(file);
+    }
   });
 });

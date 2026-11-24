@@ -74,9 +74,6 @@ const bare = (c: string) => {
   }
   return c.slice(cut);
 };
-/** An arbitrary property (`[background:rgba(...)]`, with or without a variant in front): it paints or places whatever it names, so a layer that must paint
- *  nothing and sit nowhere of its own refuses it outright, whatever the property. */
-const isArbitraryProperty = (c: string) => bare(c).startsWith("[");
 /** A class that sizes a box (a height, a width, a cap, an aspect ratio), whatever its prefix. */
 const SIZING = /^(h|min-h|max-h|w|min-w|max-w|size|aspect)-/;
 
@@ -212,17 +209,18 @@ describe("the board's map: the sheet covers the foot, so the controls are lifted
     const layers = [...outside.matchAll(/className="([^"]*(?<![\w-])z-[\w[\]]+[^"]*)"/g)].map((m) => m[1].split(/\s+/).filter(Boolean));
     expect(layers).toHaveLength(4);
     const [bar, sheet, loading, failed] = layers;
-    // The bar: along the TOP, over nothing at the foot, drawing nothing of its own (its children are the glass buttons).
-    expect(bar).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "top-3", "z-[5]"]));
-    expect(bar.filter((c) => isArbitraryProperty(c) || /^(bottom-|bg-|backdrop-|shadow|border|opacity-)/.test(bare(c)))).toEqual([]);
+    // The bar: along the TOP, over nothing at the foot, drawing nothing of its own (its children are the glass buttons). Its classes are EXACTLY
+    // these, so nothing that paints can join them, whatever it is called (`ring-2`, `outline-2`, `inset-shadow-*`, `[background:…]`): a list of
+    // the painting classes to refuse would have to know every name Tailwind has (the review of round 18, LATER-1).
+    expect([...bar].sort()).toEqual(["absolute", "flex", "flex-col", "gap-2", "inset-x-3", "pointer-events-none", "sm:inset-x-5", "top-3", "z-[5]"]);
     // The sheet: along the foot, above Mapbox's corners (10 over 2), which is why they are lifted by its visible height.
     expect(sheet).toEqual(expect.arrayContaining(["absolute", "bottom-0", "z-10"]));
-    // The two covers (pins loading, pins failed): the whole map, pressed through, painting NOTHING: only the card and the spinner
-    // chip they centre draw, and a background, a blur or a shadow on a cover would lie over the corners.
-    for (const [name, cover] of [["loading", loading], ["failed", failed]] as const) {
-      expect(cover, name).toEqual(expect.arrayContaining(["pointer-events-none", "absolute", "inset-0", "z-[6]", "grid", "place-items-center"]));
-      expect(cover.filter((c) => isArbitraryProperty(c) || /^(bg-|backdrop-|shadow|border|opacity-|ring|outline-)/.test(bare(c))), `${name}: a cover that paints`).toEqual([]);
-    }
+    // The two covers (pins loading, pins failed): the whole map, pressed through, painting NOTHING: only the card and the spinner chip they centre
+    // draw, and anything of a cover's own that paints (a background, a blur, a shadow, an inset shadow, a ring, an outline) would lie over the
+    // corners. Each is held to its EXACT classes; the failed cover is the loading one with the room its card keeps from the edges.
+    const COVER = ["absolute", "grid", "inset-0", "place-items-center", "pointer-events-none", "z-[6]"];
+    expect([...loading].sort(), "the loading cover").toEqual(COVER);
+    expect([...failed].sort(), "the failed cover").toEqual([...COVER, "px-6"].sort());
   });
 
   // The cards on the map carry z-indexes (the one last opened 3, inline; the one under a pointer or with focus 4, MapCardStyles), above
@@ -342,6 +340,28 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
     expect(px).toBeGreaterThan(0);
     expect(px).toBeLessThanOrEqual(40);
     // The value is the site's own, read from the compiled stylesheet, so a theme that makes `rounded-panel` bigger shows here as well.
+  });
+
+  // Two more ways to a bigger arc than `rounded-*` (the review of round 18, LATER-2): an arbitrary property on the frame that is not called `border-radius`
+  // (`[border-top-left-radius:48px]` is the wordmark's own corner), and a rule of the film's own `<style>` for the frame, which is unlayered and so beats any
+  // utility. The frame carries no arbitrary property and no inline style, and the film's CSS has no rule whose subject is the frame.
+  it("the frame has no arbitrary property and no inline style, and the film's own stylesheet has no rule for it (the arc is `rounded-panel` alone)", () => {
+    const tag = /<div class="(pf [^"]*)"([^>]*)>/.exec(markup);
+    expect(tag, "the film's frame").not.toBeNull();
+    expect(tag![1].split(/\s+/).filter((c) => bare(c).startsWith("[")), "an arbitrary property on the frame").toEqual([]);
+    // After its classes the frame has the one attribute it has always had; a `style` could say any radius.
+    expect(tag![2].trim()).toBe('aria-hidden="true"');
+    const css = /<style>([\s\S]*?)<\/style>/.exec(markup)?.[1];
+    expect(css, "the film's own <style>").toBeDefined();
+    // Every rule's selectors (a rule's prelude is what stands before its `{`); a selector is for the frame when `.pf` ends it, with or without a
+    // state or an attribute chained on (`.pf`, `.pf:hover`, `div.pf.x`), as `.pf-poster` and `.pf .x` are not.
+    const preludes = [...css!.matchAll(/([^{}]+)\{/g)].flatMap((m) => m[1].split(","));
+    expect(preludes.length, "the stylesheet's rules, read").toBeGreaterThan(10);
+    expect(preludes.map((p) => p.trim()).filter((p) => /(^|[\s>+~])[\w-]*(\.[\w-]+)*\.pf(?![\w-])[^\s>+~]*$/.test(p)), "a rule for the frame").toEqual([]);
+    // CONTROL: the reading does see the frame's own class where a rule names it, and does not take the film's other `pf-` classes for it.
+    const subject = (p: string) => /(^|[\s>+~])[\w-]*(\.[\w-]+)*\.pf(?![\w-])[^\s>+~]*$/.test(p);
+    expect(["  .pf", ".pf:hover", "div.pf.x", ".x > .pf", ".pf::after"].map(subject)).toEqual([true, true, true, true, true]);
+    expect([".pf-poster", ".pf .x", ".pf-world", ".x .pf-pin", "@media (min-width: 640px)"].map(subject)).toEqual([false, false, false, false, false]);
   });
 
   // L2 of the review: what keeps Mapbox's corners (z-index 2, inside the frame) above the vignette, the dimmer and the card, which come
