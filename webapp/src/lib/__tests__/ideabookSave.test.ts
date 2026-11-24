@@ -296,7 +296,9 @@ describe("Firebase's engine: the sheet's reads and writes, as they were", () => 
 describe("the sheet asks only its engine (SaveToIdeabookLive)", () => {
   async function mount() {
     const { SaveToIdeabookLive } = await import("@/components/SaveToIdeabookLive");
-    const draw = () => { hooks.i = 0; hooks.e = 0; return SaveToIdeabookLive({ photo: API_PHOTO }) as unknown; };
+    // What the sheet says as the app's alert toast (the app's two sentences), told by the sayer it is handed.
+    const said: string[] = [];
+    const draw = () => { hooks.i = 0; hooks.e = 0; return SaveToIdeabookLive({ photo: API_PHOTO, say: (m) => said.push(m) }) as unknown; };
     draw(); await settle();
     const buttons = () => all(draw(), (e) => e.type === "button");
     const press = async (label: string) => {
@@ -310,7 +312,7 @@ describe("the sheet asks only its engine (SaveToIdeabookLive)", () => {
       await (form.props.onSubmit as (e: unknown) => Promise<void>)({ preventDefault: () => {} }); await settle(); draw(); await settle();
     };
     const alert = () => all(draw(), (e) => e.props.role === "alert").map((e) => text(e));
-    return { draw, buttons, press, create, alert };
+    return { draw, buttons, press, create, alert, said };
   }
 
   it("draws nothing until the engine says who, nor for nobody; for somebody the button, the books read only once it is opened", async () => {
@@ -341,9 +343,9 @@ describe("the sheet asks only its engine (SaveToIdeabookLive)", () => {
     expect(s.buttons().map(text)).toEqual(["محفوظ في المجلس"]);
   });
 
-  it("each refusal in the sheet's own words, and the page not read again; an engine that does not load is not saved", async () => {
+  it("a save that did not land says the sheet's own line inline, and the page is not read again; an engine that does not load is not saved (the app's «full» sentence is its alert toast: ideabookFull.test.ts)", async () => {
     sheet.books = [{ id: ID(2), title: "المجلس", count: 60, holds: false }];
-    for (const [why, said] of [["book_full", "وصل الدفتر إلى الحد الأقصى 60 صورة"], ["not_saved", "تعذر حفظ الصورة"]] as const) {
+    for (const [why, said] of [["not_saved", "تعذر حفظ الصورة"]] as const) {
       fresh(); sheet.toggle = { ok: false, why };
       const s = await mount();
       await s.press("احفظ في دفتر أفكار"); await s.press("المجلس");
@@ -368,12 +370,13 @@ describe("the sheet asks only its engine (SaveToIdeabookLive)", () => {
     const full = await mount();
     await full.press("احفظ في دفتر أفكار");
     await full.create("الحادي والعشرون");
-    expect([full.alert(), sheet.calls]).toEqual([["وصلت إلى الحد الأقصى 20 دفاتر"], ["shelf api"]]);
+    // The app's sentence, as its alert toast (ideabookFull.test.ts holds the rest): nothing inline beside it, and nothing asked.
+    expect([full.said, full.alert(), sheet.calls]).toEqual([["وصلت إلى الحد الأقصى 20 دفاتر"], [], ["shelf api"]]);
     fresh(); sheet.books = []; sheet.create = { ok: false, why: "shelf_full" };
     const told = await mount();
     await told.press("احفظ في دفتر أفكار");
     await told.create("آخر");
-    expect(told.alert()).toEqual(["وصلت إلى الحد الأقصى 20 دفاتر"]);
+    expect([told.said, told.alert()]).toEqual([["وصلت إلى الحد الأقصى 20 دفاتر"], []]);
   });
 });
 
