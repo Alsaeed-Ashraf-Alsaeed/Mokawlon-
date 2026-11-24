@@ -269,7 +269,8 @@ Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, 
 ///   negotiation, visitStatus by name, lostToHire (0479: a hire of another quote turned it out) · filedAt → date · visitAt,
 ///   `null` → '' · proposedStages,
 ///   each `stageKey` → id · contractorPhone: the caller's own, which the API does not send —
-///   the quote IS the caller's · rounds: none, which D12 does not carry (the negotiation is D18's).
+///   the quote IS the caller's · rounds: none, which D12 does not carry (the negotiation is D18's) · changes: as sent (0513),
+///   priceLines[].legacy kept (a line read from the old `cost_*` columns).
 Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractorPhone = ''}) => <String, dynamic>{
       // The quote's own address (D12's `id`; D11 and D19 set it again from theirs): what a round
       // and a visit are filed by (H5-1d).
@@ -303,7 +304,8 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'endsOn': q['endsOn'],
       'priceLines': <Map<String, dynamic>>[
         for (final Object? l in (q['priceLines'] is List ? q['priceLines'] as List : const <dynamic>[]))
-          if (l is Map) <String, dynamic>{'label': l['label'] ?? '', 'amount': l['amount'] ?? 0},
+          if (l is Map)
+            <String, dynamic>{'label': l['label'] ?? '', 'amount': l['amount'] ?? 0, if (l['legacy'] == true) 'legacy': true},
       ],
       'warranty': q['warranty'] ?? '',
       'visitAt': q['visitAt'] ?? '',
@@ -312,6 +314,10 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       if (q['visitProposedByMe'] is bool) 'visitProposedByMe': q['visitProposedByMe'],
       // The negotiation inline (D11's and D12's `thread`, H5-1d), in the app's own round shape.
       'rounds': threadFromApi(q['thread']),
+      // The offer's other steps (0513's `changes`: «حدد السعر», «تحديث التفاصيل», the re-split): the wire's own shape is the
+      // model's, so the maps pass through and `OfferChange.tryParse` reads them (a void step, an unknown kind, a `schedule`
+      // next to them: dropped there, never an error). A server before 0513 sends none.
+      'changes': q['changes'] is List ? q['changes'] : const <dynamic>[],
       'proposedStages': <Map<String, dynamic>>[
         for (final Object? s in (q['proposedStages'] is List ? q['proposedStages'] as List : const <dynamic>[]))
           if (s is Map)

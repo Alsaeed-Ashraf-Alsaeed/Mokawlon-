@@ -222,6 +222,13 @@ class AskedService {
   /// Absent reads as 0.
   int applicationsCount;
 
+  /// How many of this project's offers still wait for the customer's decision (0513's `pendingOffersCount`, D9 and D10 only:
+  /// the customer's OWN reads). `applicationsCount` counts every quote ever filed, a withdrawn, a refused and a passed-over one
+  /// too, so it only grows; this is what «N عروض بانتظار قرارك» says. Null where the server did not send it (an older server,
+  /// the board's rows, a project a takedown hid), and then the card falls back to nothing rather than to the wrong number. Read
+  /// by `fromJson` and written by [toJson] only when there is one.
+  int? pendingOffersCount;
+
   /// How many distinct signed-in users have opened this request.
   ///
   /// Counted going forward only — rows that predate the count read as 0 and
@@ -443,6 +450,7 @@ class AskedService {
     this.reviewedAt = '',
     this.takenDown = false,
     this.applicationsCount = 0,
+    this.pendingOffersCount,
     this.views = 0,
     List<String>? services,
     this.budgetMin = 0,
@@ -657,6 +665,7 @@ class AskedService {
       'reviewNote': reviewNote,
       'reviewedAt': reviewedAt,
       'applicationsCount': applicationsCount,
+      if (pendingOffersCount != null) 'pendingOffersCount': pendingOffersCount,
       'views': views,
       'services': services,
       'budgetMin': budgetMin,
@@ -699,6 +708,9 @@ class AskedService {
       reviewedAt: asString(e['reviewedAt']),
       takenDown: e['takenDown'] == true,
       applicationsCount: asNum(e['applicationsCount']).toInt(),
+      pendingOffersCount: e['pendingOffersCount'] is num && (e['pendingOffersCount'] as num).isFinite && (e['pendingOffersCount'] as num) >= 0
+          ? (e['pendingOffersCount'] as num).toInt()
+          : null,
       views: asNum(e['views']).toInt(),
       // Anything that is not a non-empty string is dropped rather than
       // stringified: a stray number in this array would render as a trade chip

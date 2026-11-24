@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../text_cut.dart';
 import 'json_parsing.dart';
+import 'offer_change_model.dart';
 
 /// Outcome of a contractor's application to a service request.
 ///
@@ -246,12 +247,18 @@ enum QuotePriceMode { total, parts }
 /// One of the offer's own price lines (0501): a name of the contractor's choosing and its amount. Seen by the project's
 /// customer and the contractor only (`quote_price_lines`' row policies), never by a rival.
 class QuotePriceLine {
-  const QuotePriceLine({required this.label, required this.amount});
+  const QuotePriceLine({required this.label, required this.amount, this.legacy = false});
 
   final String label;
 
   /// Saudi riyals, above zero once it is sent.
   final num amount;
+
+  /// A line READ from the old four-way `cost_*` columns of an offer with no line rows (0513's `priceLines[].legacy`): drawn
+  /// read only, and nothing is ever sent for it — the server ignores `lineLabels` and `lineAmounts` for such an offer, so a
+  /// sheet that sent one would loop on `lines_changed`. A real line is never legacy. Not part of [toJson]: that is the shape
+  /// the offer sheet SENDS, and the API's body refuses a key it does not know.
+  final bool legacy;
 
   /// A line's name, at most: the API's limit (PRICE_LINES_IN, 60).
   static const int maxLabelLength = 60;
@@ -263,12 +270,17 @@ class QuotePriceLine {
     return QuotePriceLine(
       label: asString(json['label']),
       amount: raw <= 0 ? 0 : (raw > kMaxQuotePrice ? kMaxQuotePrice : raw),
+      legacy: json['legacy'] == true,
     );
   }
 }
 
 /// The most price lines an offer carries: the API's (0501, `too_many_lines`).
 const int kMaxPriceLines = 20;
+
+/// The most steps one offer's `changes` carries: twenty details steps, the one «حدد السعر» and the one re-split (0513's
+/// ordinal CHECK is 1..22). A list longer than that came from a server this build does not know, and is cut rather than drawn.
+const int kMaxOfferChanges = 22;
 
 /// A warranty line's length, at most: the API's and the column's (0501, 120 code points).
 const int kMaxWarrantyLength = 120;
@@ -495,7 +507,9 @@ class ServiceApplication {
     this.endsOn = '',
     List<QuotePriceLine>? priceLines,
     this.warranty = '',
+    List<OfferChange>? changes,
   })  : priceLines = <QuotePriceLine>[...(priceLines ?? const <QuotePriceLine>[]).take(kMaxPriceLines)],
+        changes = <OfferChange>[...(changes ?? const <OfferChange>[]).take(kMaxOfferChanges)],
         proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -642,6 +656,13 @@ class ServiceApplication {
   /// Empty on every offer written before this shipped, and on every offer
   /// nobody haggled over — which is most of them.
   final List<QuoteRound> rounds;
+
+  /// The offer's other steps, oldest first (B4a, 0513): «حدد السعر», «تحديث التفاصيل» and the one re-split. NOT rounds of the
+  /// price talk — they never spend its twenty and never decide whose turn it is ([awaitingRoundFrom] reads [rounds] alone) —
+  /// so an old build that does not know them still reads the talk right. Empty on an offer nobody changed, and on one read
+  /// from a server before 0513. The cubit mirrors a step the server took. The ordinals skip (a void step is hidden and
+  /// keeps its number): key on [OfferChange.ordinal], never on a position.
+  final List<OfferChange> changes;
 
   /// Where the haggling stands, denormalised so a card can say so without
   /// walking [rounds]. Mutable: the cubit mirrors a round the server took.
@@ -947,9 +968,12 @@ class ServiceApplication {
         'startsOn': startsOn,
         'endsOn': endsOn,
         'priceLines': <Map<String, dynamic>>[
-          for (final QuotePriceLine l in priceLines) l.toJson(),
+          for (final QuotePriceLine l in priceLines) <String, dynamic>{...l.toJson(), if (l.legacy) 'legacy': true},
         ],
         'warranty': warranty,
+        'changes': <Map<String, dynamic>>[
+          for (final OfferChange c in changes) c.toJson(),
+        ],
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -1037,6 +1061,8 @@ class ServiceApplication {
       ],
       // The server holds it to 120 code points (0501's applications_warranty_length).
       warranty: asString(json['warranty']).trim(),
+      // Whatever cannot be drawn is dropped, a void step and an unknown kind among it; `schedule` is not read (4b).
+      changes: offerChangesFrom(json['changes']),
     );
   }
 }

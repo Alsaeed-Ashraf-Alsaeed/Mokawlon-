@@ -162,6 +162,8 @@ Map<String, dynamic> requestJsonFromMine(
     'takenDown': a['takenDown'] == true,
     'reviewedAt': '',
     'applicationsCount': a['applicationsCount'] ?? 0,
+    // The offers still waiting for the customer's decision (0513), on D9's and D10's rows only; absent from an older server.
+    if (a['pendingOffersCount'] is num) 'pendingOffersCount': a['pendingOffersCount'],
     'views': a['views'] is num ? a['views'] : 0,
     'services': services,
     'budgetMin': a['budgetMin'] ?? 0,
