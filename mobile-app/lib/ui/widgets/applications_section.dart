@@ -29,6 +29,7 @@ import '../../data/models/service_application_model.dart';
 import '../../data/text_cut.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/favourites/bid_defaults.dart';
+import '../../logic/moderation/blocked_users.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../logic/session/signed_in.dart';
@@ -56,6 +57,7 @@ import 'quotes/offer_card_parts.dart';
 import 'quotes/offer_actions_lock.dart';
 import 'quotes/offer_details_sheet.dart';
 import 'quotes/offer_door_run.dart';
+import 'quotes/offer_path.dart' show OfferLockLine;
 import 'quotes/price_talk_sheets.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_terms.dart';
@@ -2369,10 +2371,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 project: widget.askedService,
                 myPhone: userPhone ?? '',
                 // The customer's price waits on the contractor: the three answers, in the step that waits.
-                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer ? _priceAnswers(_mine!) : null,
+                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer && offerActionsLock(_mine!, widget.askedService) == null
+                    ? _priceAnswers(_mine!)
+                    : null,
                 // «سعر جديد» from the start (plan §6.4; 0489: «… and so on till one agrees»): whenever the contractor may move
                 // (S1, S2, a refusal) and nothing waits on their answer, in the decision step, which is what waits.
-                newPrice: _mine!.canCounterAs(RoundBy.contractor) && !(_mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer)
+                newPrice: _mine!.canCounterAs(RoundBy.contractor) &&
+                        !(_mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer) &&
+                        offerActionsLock(_mine!, widget.askedService) == null
                     ? Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: OutlinedButton.icon(
@@ -2651,7 +2657,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // A withdrawn or lapsed offer keeps its profile — the customer may still want the contractor — but loses «قبول»:
     // there is nothing left to accept at that price. Once somebody is hired «قبول» goes from every offer: one hire per
     // project.
-    final bool canAccept = _approvedApplication == null && actionable;
+    // A contractor the customer has blocked (the device's own list: [BlockedUsers]): the offer waits for one decision only, «رفض»;
+    // no counter, no answer and no hire (the server: `blocked`). A block the other way is not on the wire: the 409 says it.
+    final bool pairBlocked = _isOwner && _contractorBlockedByMe(application);
+    final bool canAccept = _approvedApplication == null && actionable && !pairBlocked;
     // Only on offers still worth arranging a visit for. A withdrawn or rejected offer is a record, and asking somebody
     // to a site over one is a wasted morning for both of them. A visit in play — proposed, confirmed, or declined and
     // waiting for another time — is said on the card with its own answers; with none yet, «معاينة» proposes the first.
@@ -2679,7 +2688,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         ),
       // A price of the customer's own, while nobody's price waits: before any, or after a refusal. A contractor's price that
       // waits on the customer is answered on the card instead, with «سعر آخر» among its three answers (0489).
-      if (_isOwner && application.canCounterAs(RoundBy.customer) && application.awaitingRoundFrom == null)
+      if (_isOwner && !pairBlocked && application.canCounterAs(RoundBy.customer) && application.awaitingRoundFrom == null)
         OfferFooterCell(
           key: ValueKey<String>('offerCounter-$key'),
           icon: Icons.swap_horiz,
@@ -2840,6 +2849,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 Text(application.message,
                     style: MyStyles.textsmall
                         .copyWith(color: Colors.black87, fontSize: 12.r)),
+                if (pairBlocked && application.isPending) ...<Widget>[
+                  SizedBox(height: 8.h),
+                  OfferLockLine(kOfferBlockedLine, key: ValueKey<String>('offerBlocked-$key')),
+                ],
                 // «مسار العرض» (the owner, 23 Nov 2026: «make it like the contractor side»): the offer, the price talk, the
                 // visit in play with its card in its step, and what became of the offer — refused or withdrawn included.
                 NegotiationThread(
@@ -2848,7 +2861,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   myPhone: userPhone ?? '',
                   projectClosed: !widget.askedService.isOpen,
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
-                  answers: _isOwner && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
+                  answers: _isOwner && !pairBlocked && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)
                       : null,
                   visit: visitInPlay
@@ -2882,6 +2895,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       ),
     );
   }
+
+  /// The customer has blocked this offer's contractor, as this device knows it ([BlockedUsers], by the account's id; an offer the
+  /// API names no account for cannot be matched).
+  bool _contractorBlockedByMe(ServiceApplication application) =>
+      application.contractorId.isNotEmpty && BlockedUsers.instance.contains(application.contractorId);
 
   bool _canReject(ServiceApplication application) =>
       widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
