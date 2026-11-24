@@ -201,10 +201,12 @@ export interface PlaceLookup {
 }
 
 /**
- * A picked place as G13's ids, by the board's rule (the app's `propertyQueuePlaceIds`): a region's own row is the whole
- * province, `regionId` alone; a city is `cityId`, with `districtId` when a district was picked. Null when the catalogue
- * does not hold the city, or the district in it: such a pick is said, never widened to the city or to anywhere. An empty
- * pick is no place.
+ * A picked place as G13's ids, by the board's rule (the app's `propertyQueuePlaceIds`): a region's own row with no district picked
+ * is the whole province, `regionId` alone; a city is `cityId`, with `districtId` when a district was picked — a region's own row
+ * too, which is the seat city its districts hang on («الرياض» + «العليا»: `cityId` and `districtId`, never `regionId` alone with
+ * the district dropped, which queued the whole province under a district's name; pathwalk F66, the owner's item 16). Null when the
+ * catalogue does not hold the city, or the district in it: such a pick is said, never widened to the city or to anywhere. An
+ * empty pick is no place.
  */
 export function propertyQueuePlaceIds(
   names: PlaceLookup, picked: { city: string; district: string },
@@ -213,9 +215,12 @@ export function propertyQueuePlaceIds(
   if (picked.city.trim() === "") return none;
   const id = names.cityId(picked.city.trim());
   if (id === null) return null;
-  if (names.isRegion(id)) return { regionId: id, cityId: null, districtId: null };
   const district = picked.district.trim();
-  if (district === "") return { regionId: null, cityId: id, districtId: null };
+  if (district === "") {
+    return names.isRegion(id)
+      ? { regionId: id, cityId: null, districtId: null }
+      : { regionId: null, cityId: id, districtId: null };
+  }
   const districtId = names.districtId(id, district);
   return districtId === null ? null : { regionId: null, cityId: id, districtId };
 }

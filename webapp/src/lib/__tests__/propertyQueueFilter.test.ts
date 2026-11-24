@@ -209,27 +209,45 @@ describe("a number field, as the sheet reads it", () => {
 });
 
 describe("a picked place as G13's ids, by the board's rule", () => {
-  // The app's own catalogue for this test: a region's own row (id 1), a city in it (7) with a district (70).
+  // The app's own catalogue for this test: a region's own row (id 1: the seat city, which has districts of its own, 10), a city in it (7)
+  // with a district (70).
   const names: PlaceLookup = {
     cityId: (n) => ({ "منطقة الرياض": 1, "الرياض": 7 } as Record<string, number>)[n] ?? null,
     isRegion: (id) => id === 1,
-    districtId: (city, n) => (city === 7 && n === "النرجس" ? 70 : null),
+    districtId: (city, n) => (city === 7 && n === "النرجس" ? 70 : city === 1 && n === "العليا" ? 10 : null),
   };
-  it("a region's own row is the whole province (regionId alone), a city its cityId and district; one the catalogue does not hold is null, never widened", () => {
+  it("a region's own row is the whole province (regionId alone) while no district is picked, a city its cityId and district; one the catalogue does not hold is null, never widened", () => {
     expect(propertyQueuePlaceIds(names, { city: "", district: "" })).toEqual({ regionId: null, cityId: null, districtId: null });
     expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "" })).toEqual({ regionId: 1, cityId: null, districtId: null });
-    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "النرجس" })).toEqual({ regionId: 1, cityId: null, districtId: null });
     expect(propertyQueuePlaceIds(names, { city: "الرياض", district: "" })).toEqual({ regionId: null, cityId: 7, districtId: null });
     expect(propertyQueuePlaceIds(names, { city: "الرياض", district: "النرجس" })).toEqual({ regionId: null, cityId: 7, districtId: 70 });
     expect(propertyQueuePlaceIds(names, { city: "جدة", district: "" })).toBeNull();
     expect(propertyQueuePlaceIds(names, { city: "الرياض", district: "حي لا يوجد" })).toBeNull();
+  });
+
+  it("F66: a district picked under a region's own row (الرياض + العليا) is asked as city and district, never as regionId alone with the district dropped", () => {
+    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "العليا" })).toEqual({ regionId: null, cityId: 1, districtId: 10 });
+    // Spaces around either name are the picker's, not the catalogue's.
+    expect(propertyQueuePlaceIds(names, { city: " منطقة الرياض ", district: " العليا " })).toEqual({ regionId: null, cityId: 1, districtId: 10 });
+    // A district the region's own row does not hold is said, not widened to the province (the old rule answered regionId 1 for it).
+    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "النرجس" })).toBeNull();
+    // The province itself is still asked as regionId alone, once no district is picked: the same pick with the district cleared.
+    expect(propertyQueuePlaceIds(names, { city: "منطقة الرياض", district: "  " })).toEqual({ regionId: 1, cityId: null, districtId: null });
+  });
+
+  it("the app's lines, whole: the region branch only while no district is picked, the district looked up under the picked row itself", () => {
     for (const line of [
       "if (picked.isEmpty) return (regionId: null, cityId: null, districtId: null);",
       "if (id == null) return null;",
-      "if (names.isRegion(id)) return (regionId: id, cityId: null, districtId: null);",
-      "if (district.isEmpty) return (regionId: null, cityId: id, districtId: null);",
+      "final String district = picked.district.trim();\n  if (district.isEmpty) {\n    return names.isRegion(id)\n        ? (regionId: id, cityId: null, districtId: null)\n        : (regionId: null, cityId: id, districtId: null);\n  }",
+      "final int? districtId = names.districtId(id, district);",
       "return districtId == null ? null : (regionId: null, cityId: id, districtId: districtId);",
     ]) expect(SHEET, line).toContain(line);
+    // The old rule's line, which answered the province for a region's row whatever district was picked, is gone.
+    expect(SHEET).not.toContain("if (names.isRegion(id)) return (regionId: id, cityId: null, districtId: null);");
+    const site = readFileSync(join(__dirname, "..", "models", "propertyQueueFilter.ts"), "utf8");
+    expect(site).toContain("  const district = picked.district.trim();\n  if (district === \"\") {\n    return names.isRegion(id)\n      ? { regionId: id, cityId: null, districtId: null }\n      : { regionId: null, cityId: id, districtId: null };\n  }");
+    expect(site).not.toContain("if (names.isRegion(id)) return { regionId: id, cityId: null, districtId: null };");
   });
 });
 
