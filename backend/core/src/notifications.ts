@@ -33,6 +33,12 @@ export interface Notification {
    */
   targetType: string | null;
   targetId: string | null;
+  /**
+   * 0512 (the offrw plan's case 1.7): the OFFER a notice about an offer is about — null for every other notice. `targetId` stays the
+   * project (every client opens it as one), so a tap on «عرض مقابل جديد» opens the project's offers; this is the id of the one that
+   * changed, for a page that scrolls to it. A notice written before 0512, or about anything else, carries null.
+   */
+  applicationId: string | null;
   // WHO CAUSED IT IS NOT PUBLISHED (a stand-in reviewer's F1, batch J). The row keeps `actor_id`
   // for the database's own rules, but no reader of the inbox or the stream is given it: it carried
   // the CUSTOMER's account id to a contractor on every pre-hire notice (a counter, a proposed visit)
@@ -91,6 +97,9 @@ export const NOTIFICATION_PLACES = [
   'ratingGiven',
 ] as const;
 
+const applicationOf = (r: Record<string, unknown>): string | null =>
+  r.application_id === null || r.application_id === undefined ? null : String(r.application_id);
+
 const row = (r: Record<string, unknown>): Notification => {
   const resolved = r.target_id !== null && r.target_id !== undefined;
   if (r.opens !== null && r.opens !== undefined) {
@@ -98,6 +107,7 @@ const row = (r: Record<string, unknown>): Notification => {
       id: String(r.id), type: String(r.type), title: String(r.title ?? ''), body: String(r.body ?? ''), read: r.read === true,
       createdAt: new Date(r.created_at as string).toISOString(),
       targetType: String(r.opens), targetId: resolved ? String(r.target_id) : null,
+      applicationId: applicationOf(r),
     };
   }
   return {
@@ -113,6 +123,7 @@ const row = (r: Record<string, unknown>): Notification => {
     // row by the ETL (`notifications.mjs`), and opens it.
     targetType: r.target_type === null || r.target_type === undefined ? null : String(r.target_type),
     targetId: resolved ? String(r.target_id) : null,
+    applicationId: applicationOf(r),
   };
 };
 
@@ -143,7 +154,7 @@ export async function myNotifications(tx: Queryer, opts: { cursor?: string | nul
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
   if (opts.cursor && !UUID.test(opts.cursor)) throw new BadCursorError();
   const { rows } = await tx.query(
-    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id, n.opens
+    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id, n.opens, n.application_id
        FROM notifications n
       WHERE ($1::uuid IS NULL OR n.id < $1::uuid)
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)
@@ -190,7 +201,7 @@ export async function deleteNotification(tx: Queryer, id: string): Promise<void>
  * whose actor the caller has blocked, as K1 leaves it out (0337): the stream then writes only the badge. */
 export async function notificationById(tx: Queryer, id: string): Promise<Notification | null> {
   const { rows: [r] } = await tx.query(
-    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id, n.opens FROM notifications n
+    `SELECT n.id, n.type, n.title, n.body, n.read, n.created_at, n.target_type, n.target_id, n.opens, n.application_id FROM notifications n
       WHERE n.id = $1
         AND NOT EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = n.account_id AND b.blocked_id = n.actor_id)`, [id]);
   return r ? row(r) : null;

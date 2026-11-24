@@ -98,7 +98,7 @@ describe('W-8i: a customer invites a contractor to quote', () => {
       assert.equal(items.length, 1);
       const { id: _id, createdAt: _at, ...rest } = items[0];
       assert.deepEqual(rest, { type: 'serviceRequested', title: 'دعوة لتقديم عرض', body: 'دعاك سارة لتقديم عرض على مشروع: ترميم واجهة',
-        read: false, targetType: 'request', targetId: project.open });
+        read: false, targetType: 'request', targetId: project.open, applicationId: null });
       const raw = JSON.stringify(items[0]);
       assert.ok(!raw.includes(who.c.id) && !raw.includes(C.slice(4)), 'the customer\'s id or phone reached the contractor');
       const again = await invite(app, project.open, { contractorId: who.k.id }, who.c.headers);

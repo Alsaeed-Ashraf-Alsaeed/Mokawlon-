@@ -241,6 +241,15 @@ export async function fileQuote(
     'SELECT 1 AS ok FROM contractor_profiles WHERE account_id = app_account_id()');
   if (!pro) return { outcome: 'not_a_contractor' };
 
+  // 0512 (H-5, live before it): THE LOCKS COME BEFORE THE READS. A first send is an INSERT, whose BEFORE trigger (0444) read the
+  // project FOR SHARE and whose AFTER trigger (0324) UPDATEd it, so two first sends on one project, by two contractors or by one on
+  // two devices, each held the share and waited for the other's update: 40P01, a 500. The caller's account FOR SHARE, then the
+  // PROJECT FOR UPDATE, before anything is read or written: every send on a project queues behind its row, and the loser reads the
+  // winner's committed quote below. A definer does it (quote_send_lock): the app role's own SELECT … FOR UPDATE on another
+  // customer's project locks nothing under `requests_own`, so the fix written as a plain query would have done nothing, quietly.
+  // The house order: account, project, quote (the existing quote's FOR UPDATE below is the third).
+  await tx.query('SELECT quote_send_lock($1)', [requestId]);
+
   // The project, and the three questions the gate would raise on — asked first so each has a
   // name. `deleted_at` is checked here because the gate tests it too and a withdrawn project
   // is not a missing one to anybody but this answer.
@@ -325,6 +334,10 @@ export async function fileQuote(
   };
   // «تاريخ البدء مضى» is asked only of dates this save set or moved (§14.9): an offer whose start has passed stays editable.
   const datesChanged = !existing || startsOn !== stored(existing.starts_on) || endsOn !== stored(existing.ends_on);
+  // 0512: and a parts price's lines are held to the standing price only by a save that CHANGED an amount: a new offer, lines sent, the
+  // price moved, or the mode changed. A save of text alone on a row whose lines never added up (a legacy one) is not refused for them.
+  const amountsChanged = !existing || draft.priceLines !== undefined || halalas(price) !== halalas(existing.price)
+    || priceMode !== (existing.price_mode as QuotePriceMode);
 
   // ONE SAVE: the quote, its price lines and its milestones (H5-1a, 0501). A list a door refuses, and terms that do not
   // agree, roll the quote back with them, so a contractor told «refused» has not filed half an offer.
@@ -384,7 +397,7 @@ export async function fileQuote(
 
     // 0501: THE TERMS AGREE, every rule by its name in one place (quote_terms_check), after every write of the save so it
     // reads the whole of it. A refusal is mapped in the catch below.
-    await tx.query('SELECT quote_terms_check($1, $2)', [filed.id, datesChanged]);
+    await tx.query('SELECT quote_terms_check($1, $2, $3)', [filed.id, datesChanged, amountsChanged]);
 
     // THE CUSTOMER IS TOLD OF A NEW QUOTE (0307), with its price — inside the savepoint, so a save
     // refused above has told nobody — and, since NOTIFY-ALL B1 (0376; owner, 6 Nov: every action tells
@@ -603,8 +616,18 @@ export type RoundKind = 'counter' | 'accepted' | 'declined';
 export interface RoundDraft {
   kind: RoundKind; price?: number; durationDays?: number; note?: string;
   /** 0489 (the owner, 18 Nov 2026: «modify the milestones prices so they edit then accept»): the contractor's milestones,
-   *  re-split to the round's price, saved with it in one write. The contractor's own quote alone (quote_stages_set). */
+   *  re-split to the round's price, saved with it in one write. The contractor's own quote alone. SINCE 0512 THIS IS THE OLD
+   *  BODY: an old build sends the whole milestone list, and it is reduced here to `{stageKey, amount}` pairs (stageAmounts), so
+   *  a title or a date it carries can never overwrite what the offer holds. */
   proposedStages?: DraftStage[];
+  /** 0512: the contractor's new MILESTONE amounts, by key, written inside the round door after it has locked the project and
+   *  the quote. Only `amount` is written; a changed key set is `stages_changed`. */
+  stageAmounts?: { stageKey: string; amount: number }[];
+  /** 0512: the contractor's new PRICE LINE amounts, by place (1-based); a changed set of places is `lines_changed`. An offer
+   *  with no line rows (the old cost_* shape) ignores them. */
+  lineAmounts?: { ordinal: number; amount: number }[];
+  /** 0512: how many rounds the page that sent this had read. When the talk has another number, `talk_moved`: nothing written. */
+  seenRounds?: number;
 }
 export type RoundOutcome =
   | { outcome: 'filed'; negotiation: string }
@@ -622,10 +645,21 @@ export type RoundOutcome =
   | { outcome: 'not_open' | 'blocked' | 'already_agreed' | 'price_required' | 'same_price' | 'note_required' | 'note_too_long'
       | 'stages_mismatch' | 'duplicate_stage' | 'too_many_stages' }
   // 0501: a re-split of dated milestones meets the offer's terms (quote_terms_check), by the same names as D13.
-  | { outcome: 'stages_undated' | 'period_required' | 'stage_unpriced' | 'stage_outside_period' | 'stage_same_end' };
+  | { outcome: 'stages_undated' | 'period_required' | 'stage_unpriced' | 'stage_outside_period' | 'stage_same_end' }
+  // 0512: the amounts a round carried meet the terms too (a parts price's lines add up to the new price); a line's amount is above
+  // zero; the milestones or the lines the amounts were written for are no longer the offer's; the page read another talk; and the
+  // contractor's account is suspended (the customer's moves wait).
+  | { outcome: 'lines_mismatch' | 'lines_required' | 'total_required' | 'line_amount' | 'stages_changed' | 'lines_changed'
+      | 'talk_moved' | 'contractor_away' }
+  // 0512 (case 7.5): the quote is closed, and which way: refused, withdrawn, lost to another's hire, or hired (it was `not_negotiable`
+  // for all four, which the route answered as the generic `not_pending`).
+  | { outcome: 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'already_approved' };
 
-/** 0501: the terms a round's re-split can break, by quote_terms_check's names. A round moves no line or date. */
-const ROUND_TERMS = new Set(['stages_undated', 'period_required', 'stage_unpriced', 'stage_outside_period', 'stage_same_end']);
+/** 0501, 0512: the terms a round's amounts can break, by quote_terms_check's names. A round moves no date; it moves the price. */
+const ROUND_TERMS = new Set(['stages_undated', 'period_required', 'stage_unpriced', 'stage_outside_period', 'stage_same_end',
+  'lines_mismatch', 'lines_required', 'total_required']);
+type RoundTermsOutcome = 'stages_undated' | 'period_required' | 'stage_unpriced' | 'stage_outside_period' | 'stage_same_end'
+  | 'lines_mismatch' | 'lines_required' | 'total_required';
 
 export async function fileRound(
   tx: Queryer, requestId: string, applicationId: string, draft: RoundDraft,
@@ -635,39 +669,42 @@ export async function fileRound(
   const { rows: [pair] } = await tx.query(
     'SELECT 1 FROM applications WHERE id = $1 AND request_id = $2', [applicationId, requestId]);
   if (!pair) return { outcome: 'unknown' };
+
+  // 0512 (H1): THE AMOUNTS GO IN AS ARGUMENTS OF THE DOOR, which locks the project, then the quote, and only then writes them. Until
+  // now this function called quote_stages_set FIRST, which locks the quote alone, and the door after it, which locks the project:
+  // the opposite order from a hire or a refusal (project, then quote), so a re-split round and a hire met in a cycle and one of
+  // them was a 500 (40P01). Nothing here takes a lock any more, and nothing is written before the door.
+  //   * A DECLINE carries no number (H2): its price, its days and its lists are dropped before the call, whatever a client sent.
+  //   * The old whole-list body (`proposedStages`) is reduced to `{stageKey, amount}` pairs, so it re-splits without overwriting a
+  //     title or a date; `stageAmounts` wins when both are sent.
+  const declined = draft.kind === 'declined';
+  const stageAmounts = declined ? undefined
+    : draft.stageAmounts ?? draft.proposedStages?.map((st) => ({ stageKey: st.stageKey, amount: Number(st.amount ?? 0) }));
+  const lineAmounts = declined ? undefined : draft.lineAmounts;
+  const amountsSent = stageAmounts !== undefined || lineAmounts !== undefined;
+
   await tx.query('SAVEPOINT quote_round');
   try {
-    // 0489: the re-split milestones FIRST, in the round's savepoint, so the round's sum check reads them and a refused round
-    // takes them back with it. A caller with no quote of their own on the project (the customer) is `unknown`.
-    if (draft.proposedStages !== undefined) {
-      const { rows: [st] } = await tx.query(
-        'SELECT outcome FROM quote_stages_set($1, $2::jsonb)', [requestId, JSON.stringify(draft.proposedStages)]);
-      if (st?.outcome !== 'set') {
-        await tx.query('ROLLBACK TO SAVEPOINT quote_round');
-        switch (st?.outcome) {
-          case 'duplicate_stage': case 'too_many_stages': return { outcome: st.outcome };
-          case 'already_approved': case 'not_undecided': return { outcome: 'not_negotiable' };
-          default: return { outcome: 'unknown' };
-        }
-      }
-    }
     const { rows: [r] } = await tx.query(
-      'SELECT application_round($1, $2::round_kind, $3, $4, $5) AS negotiation',
-      [applicationId, draft.kind, draft.price ?? 0, draft.durationDays ?? 0, draft.note ?? '']);
-    // 0501: a re-split of dated milestones still meets the offer's period, one end date each, a price each (§14.4). The
-    // round's own door has already held them to the round's price (stages_mismatch). Asked after it, as the caller.
-    if (draft.proposedStages !== undefined) await tx.query('SELECT quote_terms_check($1, false)', [applicationId]);
+      'SELECT application_round($1, $2::round_kind, $3, $4, $5, $6::jsonb, $7::jsonb, $8::int) AS negotiation',
+      [applicationId, draft.kind, declined ? 0 : draft.price ?? 0, declined ? 0 : draft.durationDays ?? 0, draft.note ?? '',
+       stageAmounts === undefined ? null : JSON.stringify(stageAmounts), lineAmounts === undefined ? null : JSON.stringify(lineAmounts),
+       draft.seenRounds ?? null]);
+    // 0501, 0512: a re-split meets the offer's period, one end date each, a price each (§14.4), and a parts price's lines add up to the
+    // price the round has just set. The round's own door has held the milestones to the round's price (stages_mismatch). Asked after
+    // it, as the caller, and only when amounts were sent: a round of text and a price alone changes no list.
+    if (amountsSent) await tx.query('SELECT quote_terms_check($1, false, true)', [applicationId]);
     await tx.query('RELEASE SAVEPOINT quote_round');
     return { outcome: 'filed', negotiation: String(r.negotiation) };
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT quote_round');
     const e = err as { constraint?: string; message?: string } | null;
     if (ROUND_TERMS.has(String(e?.constraint ?? ''))) {
-      return { outcome: e!.constraint as 'stages_undated' | 'period_required' | 'stage_unpriced' | 'stage_outside_period' | 'stage_same_end' };
+      return { outcome: e!.constraint as RoundTermsOutcome };
     }
     switch (e?.constraint) {
       case 'quote_is_yours': return { outcome: 'unknown' };
-      case 'quote_negotiable': return { outcome: 'not_negotiable' };
+      case 'quote_negotiable': return closedBy(tx, applicationId);
       case 'rounds_full': return { outcome: 'rounds_full' };
       case 'round_turn': return { outcome: 'not_your_turn' };
       case 'accept_answers_counter': return { outcome: 'nothing_to_accept' };
@@ -680,11 +717,35 @@ export async function fileRound(
       case 'round_needs_note': return { outcome: 'note_required' };
       case 'round_note_long': return { outcome: 'note_too_long' };
       case 'stages_mismatch': return { outcome: 'stages_mismatch' };
+      case 'stages_changed': return { outcome: 'stages_changed' };
+      case 'lines_changed': return { outcome: 'lines_changed' };
+      case 'line_amount': return { outcome: 'line_amount' };
+      case 'talk_moved': return { outcome: 'talk_moved' };
+      case 'contractor_away': return { outcome: 'contractor_away' };
       case 'accept_carries_no_number':
         // «… the counter's 30000.00 / 0 days is what is accepted» — the door's own figures.
         return { outcome: 'accept_carries_no_number', accepted: (e?.message ?? '').replace(/^.*counter's /, '').replace(/ is what is accepted$/, '') };
       default: throw err;
     }
+  }
+}
+
+/**
+ * 0512 (case 7.5): WHICH WAY THE QUOTE IS CLOSED. The door says only that the negotiation closed (`quote_negotiable`); the quote's own
+ * state says how, and the contractor and the customer are each owed the right sentence: hired (`already_approved`), turned out by
+ * another's hire (`not_picked`, asked first: such a quote is `rejected` too), refused (`quote_refused`), withdrawn (`quote_withdrawn`).
+ * The same words D13 answers for the same states. Read after the rollback, as the caller (a party reads the quote).
+ */
+async function closedBy(tx: Queryer, applicationId: string): Promise<RoundOutcome> {
+  const { rows: [q] } = await tx.query(
+    'SELECT status::text AS status, lost_to_hire_at IS NOT NULL AS lost FROM applications WHERE id = $1', [applicationId]);
+  if (!q) return { outcome: 'unknown' };
+  if (q.lost === true) return { outcome: 'not_picked' };
+  switch (q.status) {
+    case 'approved': return { outcome: 'already_approved' };
+    case 'rejected': return { outcome: 'quote_refused' };
+    case 'withdrawn': return { outcome: 'quote_withdrawn' };
+    default: return { outcome: 'not_negotiable' };
   }
 }
 

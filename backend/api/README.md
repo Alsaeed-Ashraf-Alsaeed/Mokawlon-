@@ -604,6 +604,20 @@ talk holds the price, the lines' amounts and the milestones' amounts: an edit th
 read as lines), `filedPrice` (the price as the contractor last sent it; a round moves `price`, never this) and
 `warranty`. A round's re-split (D15) keeps the milestones' dates and meets the same milestone rules.
 
+**A round carries its new amounts, by key, and the page's view of the talk** (0512, offrw B1; the owner, 23 Nov 2026: a price talk's
+milestones and parts follow the price). D15's body gains `stageAmounts` `[{stageKey, amount}]` (at most twelve), `lineAmounts`
+`[{ordinal, amount}]` (at most twenty; the line's 1-based place) and `seenRounds` (the rounds the sending page had read). The round
+door locks the project and then the quote, writes only each amount, by key, and answers 409 `stages_changed` / `lines_changed` when
+the offer's milestones or lines are not the ones the amounts were written for, and 409 `talk_moved` when `seenRounds` is not the
+talk's; a parts price whose lines do not add up to the price the round sets is 422 `lines_mismatch`. The old body (`proposedStages`
+whole) is still taken and reduced to its amounts. A decline carries no number: its price, `durationDays` and lists are ignored, and
+no round writes days (`durationDays` is accepted and ignored). A counter is refused at the twentieth round (`rounds_full`): the
+twentieth is only an answer. The customer's counter and acceptance are 409 `contractor_away` while the contractor is suspended. A
+closed quote answers by its state: 409 `quote_refused`, `quote_withdrawn`, `not_picked` or `already_approved`. The first send's
+message is at most 500 code points (it was 1000), and the first send takes the project's row before it inserts (`quote_send_lock`),
+so two sends on one project queue instead of deadlocking. Every notification row carries `applicationId` (the offer a notice about an
+offer is about, else null).
+
 **The hire lays the offer's milestones on its dates, and lists them in the chat** (0503; the owner, 20 Nov 2026:
 «these milstoones should be added to the chat», and for an offer accepted after its start, «keep it but add a hint
 beside it shifted to this date because the offer is accepted at this time»). D16's hire seeds a dated offer's

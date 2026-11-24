@@ -321,11 +321,21 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
       const id = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json().id as string;
       const round = (payload: object) => app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${id}/rounds`,
         headers: contractor.headers, payload });
+      // 0512 (case 3.2): the old whole-list body is reduced to its AMOUNTS, so a date it carries (here one outside the period) is not
+      // written and cannot refuse the round: the milestone keeps its own end date. (It was 422 stage_outside_period when the round wrote the
+      // list's dates.) The period is still held, over what is STORED: a date that has drifted outside it refuses the next re-split.
+      const asLoader = async (sql: string, params: unknown[]) => {
+        await owner!.query('BEGIN');
+        try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query(sql, params); await owner!.query('COMMIT'); }
+        catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      };
+      await asLoader("UPDATE proposed_stages SET ends_on = $2::date WHERE application_id = $1 AND stage_key = 'a'", [id, await day(21)]);
       assert.deepEqual(refusal(await round({ kind: 'counter', price: 27000, note: 'خصم على المواد',
-        proposedStages: [{ stageKey: 'a', title: 'أ', amount: 9000, endsOn: await day(21) }, { stageKey: 'b', title: 'ب', amount: 18000 }] })),
+        proposedStages: [{ stageKey: 'a', title: 'أ', amount: 9000 }, { stageKey: 'b', title: 'ب', amount: 18000 }] })),
       { status: 422, code: 'stage_outside_period', field: 'proposedStages' });
+      await asLoader("UPDATE proposed_stages SET ends_on = $2::date WHERE application_id = $1 AND stage_key = 'a'", [id, mid]);
       const ok = await round({ kind: 'counter', price: 27000, note: 'خصم على المواد',
-        proposedStages: [{ stageKey: 'a', title: 'أ', amount: 9000 }, { stageKey: 'b', title: 'ب', amount: 18000 }] });
+        proposedStages: [{ stageKey: 'a', title: 'أ', amount: 9000, endsOn: await day(21) }, { stageKey: 'b', title: 'ب', amount: 18000 }] });
       assert.equal(ok.statusCode, 200, ok.body);
       const q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
       assert.deepEqual(termsOf(q).stages, [['a', 9000, mid], ['b', 18000, to]]);

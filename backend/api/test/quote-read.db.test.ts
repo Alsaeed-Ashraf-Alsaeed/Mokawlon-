@@ -443,7 +443,8 @@ describe('«عروضي» — the contractor\'s offers across every project (D19)
     const of = (id: string) => items.find((i) => i.id === id)!;
     const brief = (id: string) => (of(id).thread as any[]).map((x) => [x.byRole, x.kind, x.price, x.durationDays]);
     assert.deepEqual(of(quiet).thread, [], 'an offer with no rounds carries an empty thread, not none');
-    assert.deepEqual(brief(countered), [['customer', 'counter', 45000, 20]]);
+    // 0512 (case 2.6): the round was sent durationDays 20 and the door writes no days: the row carries 0.
+    assert.deepEqual(brief(countered), [['customer', 'counter', 45000, 0]]);
     assert.equal(of(countered).negotiation, 'countered');
     assert.deepEqual(brief(agreed).map(([by, kind]) => [by, kind]),
       [['customer', 'counter'], ['contractor', 'counter'], ['customer', 'accepted']], 'not oldest first, or a round missing');

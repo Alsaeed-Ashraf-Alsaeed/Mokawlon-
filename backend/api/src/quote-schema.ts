@@ -28,6 +28,38 @@ export const PROPOSED_STAGES_IN = {
   },
 } as const;
 
+/**
+ * 0512: a round's new milestone amounts, by key (`stageAmounts`), at most twelve. Only the amount of each is written; the key set
+ * must be the offer's own (`stages_changed`). The limits are `proposed_stages`' own CHECKs. A repeated key is a key set that is not
+ * the offer's, which the door refuses by name.
+ */
+export const STAGE_AMOUNTS_IN = {
+  type: 'array', maxItems: 12,
+  items: {
+    type: 'object', additionalProperties: false, required: ['stageKey', 'amount'],
+    properties: {
+      stageKey: { type: 'string', minLength: 1, maxLength: 60 },
+      amount: { type: 'number', minimum: 0, maximum: 100000000 },
+    },
+  },
+} as const;
+
+/**
+ * 0512: a round's new price-line amounts, by place (`lineAmounts`), at most twenty, the place being the line's 1-based ordinal as
+ * the readers publish it (their order). The set of places must be the offer's own (`lines_changed`); an amount that rounds to no
+ * halala is the door's `line_amount`, as D13's lines.
+ */
+export const LINE_AMOUNTS_IN = {
+  type: 'array', maxItems: 20,
+  items: {
+    type: 'object', additionalProperties: false, required: ['ordinal', 'amount'],
+    properties: {
+      ordinal: { type: 'integer', minimum: 1, maximum: 20 },
+      amount: { type: 'number', exclusiveMinimum: 0, maximum: 100000000 },
+    },
+  },
+} as const;
+
 /** The same milestones as a reader answers them: every field present. */
 export const PROPOSED_STAGES_OUT = {
   type: 'array',

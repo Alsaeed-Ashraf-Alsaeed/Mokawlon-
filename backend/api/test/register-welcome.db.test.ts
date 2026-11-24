@@ -74,7 +74,7 @@ describe('W-8i: a new account is welcomed', () => {
       assert.equal(items.length, 1);
       const { id: _id, createdAt: _at, ...rest } = items[0];
       assert.deepEqual(rest, { type: 'system', title: 'أهلًا بك في مقاولون، سارة',
-        body: 'انشر طلبك الأول وسيصلك إشعار فور تقديم المقاولين لعروضهم', read: false, targetType: 'account', targetId: null });
+        body: 'انشر طلبك الأول وسيصلك إشعار فور تقديم المقاولين لعروضهم', read: false, targetType: 'account', targetId: null, applicationId: null });
       assert.deepEqual(await badge(app, c), { count: 1, capped: false });
       const k = await register(app, K, 'مؤسسة البناء', 'contractor');
       assert.deepEqual((await inbox(app, k)).map((n) => [n.title, n.body]),

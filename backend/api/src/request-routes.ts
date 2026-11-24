@@ -35,7 +35,7 @@ import { decideRequest, requestQueue, requestHistory, type RequestDecision } fro
 import { inviteContractor, recordRequestView, setRequestOpen } from '../../core/src/request-write.ts';
 import { decideApplication, fileRound, setVisit, type RoundDraft, type VisitMove } from '../../core/src/application-write.ts';
 import { UUID_PATTERN } from '../../core/src/ids.ts';
-import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT, PRICE_LINES_IN, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED } from './quote-schema.ts';
+import { PROPOSED_STAGES_IN, PROPOSED_STAGES_OUT, ROUND_OUT, PRICE_LINES_IN, QUOTE_TERMS_OUT, QUOTE_TERMS_REQUIRED, STAGE_AMOUNTS_IN, LINE_AMOUNTS_IN } from './quote-schema.ts';
 
 // WHICH GALLERY a photograph refusal is about, read off the body that earned it, so the form can
 // turn that gallery red (owner, 15 Nov 2026: «show each error … the field should be red»). The
@@ -488,7 +488,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       body: {
         type: 'object', additionalProperties: false,
         properties: {
-          message: { type: 'string', maxLength: 1000 },
+          // 0512 (the lead's ruling, 23 Nov 2026): ONE limit for the offer's message at every door, 500 code points (ajv counts code
+          // points, not UTF-16 units: the app's field and the site's already stop at 500). It was 1000. The COLUMN keeps 0040's 1000: a
+          // loaded or older offer may hold up to that, and a CHECK of 500 would refuse every UPDATE of such a row, a hire's among them.
+          message: { type: 'string', maxLength: 500 },
           price: { type: 'number', minimum: 0, maximum: 100000000 },
           durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
           // 3650, as the column (0040), Firebase's rule and both forms allow — 365 here refused a
@@ -605,8 +608,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           price: { type: 'number', minimum: 0, maximum: 100000000 },
           durationDays: { type: 'integer', minimum: 0, maximum: 3650 },
           note: { type: 'string', maxLength: 280 },
-          // 0489: the contractor's milestones re-split to the round's price, saved with it (owner, 18 Nov 2026).
+          // 0489: the contractor's milestones re-split to the round's price, saved with it (owner, 18 Nov 2026). Since 0512 this is the OLD
+          // body: it is reduced to its amounts by key, so a title or a date it carries overwrites nothing.
           proposedStages: PROPOSED_STAGES_IN,
+          // 0512: the contractor's new amounts, by key and by place, written by the door after it has locked the project and the quote.
+          // A customer sending them is answered as a stranger to the quote (404); a decline ignores them.
+          stageAmounts: STAGE_AMOUNTS_IN,
+          lineAmounts: LINE_AMOUNTS_IN,
+          // 0512 (case 1.2): the number of rounds the sending page had read; another number under the lock is `talk_moved`.
+          seenRounds: { type: 'integer', minimum: 0, maximum: 20 },
         } },
       response: { 200: { type: 'object', properties: { negotiation: { type: 'string' } }, required: ['negotiation'] }, ...REFUSALS },
     },
@@ -630,6 +640,20 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
       case 'same_price': return fail(reply, 409, 'conflict', { reason: 'same_price' });
       case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
+      // 0512: the quote is closed, and which way (it was the generic `not_pending` for all four): the same words D13 answers for the
+      // same states, so a page that read a hired, refused, withdrawn or passed-over offer is told which.
+      case 'already_approved': case 'not_picked': case 'quote_refused': case 'quote_withdrawn':
+        return fail(reply, 409, 'conflict', { reason: out.outcome });
+      // 0512: the offer's milestones or lines are not the ones the amounts were written for; the talk is not the one the page read;
+      // the contractor's account is suspended (the customer's counter and acceptance wait). All a page re-reads on.
+      case 'stages_changed': return fail(reply, 409, 'conflict', { reason: 'stages_changed', field: 'stageAmounts' });
+      case 'lines_changed': return fail(reply, 409, 'conflict', { reason: 'lines_changed', field: 'lineAmounts' });
+      case 'talk_moved': return fail(reply, 409, 'conflict', { reason: 'talk_moved' });
+      case 'contractor_away': return fail(reply, 409, 'conflict', { reason: 'contractor_away' });
+      // 0512: a parts price's lines must add up to the price the round set; a line's amount is above zero.
+      case 'lines_mismatch': case 'lines_required': case 'total_required':
+        return fail(reply, 422, out.outcome, { field: 'priceLines' });
+      case 'line_amount': return fail(reply, 422, 'line_amount', { field: 'lineAmounts' });
       case 'price_required': return fail(reply, 422, 'price_required', { field: 'price' });
       // 0501: a re-split of dated milestones meets the offer's period, by the same names as D13.
       case 'stages_undated': case 'period_required': case 'stage_unpriced': case 'stage_outside_period': case 'stage_same_end':

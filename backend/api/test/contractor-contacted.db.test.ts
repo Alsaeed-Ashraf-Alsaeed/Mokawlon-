@@ -89,7 +89,7 @@ describe('W-8i: C9, a contact tells the contractor', () => {
       assert.equal(items.length, 1);
       const { id: _id, createdAt: _at, ...rest } = items[0];
       assert.deepEqual(rest, { type: 'contactRequest', title: 'تواصل جديد', body: 'سارة فتح تواصلًا معك من خلال ملفك في مقاولون',
-        read: false, targetType: 'worker', targetId: who.k.id });
+        read: false, targetType: 'worker', targetId: who.k.id, applicationId: null });
       const raw = JSON.stringify(items[0]);
       assert.ok(!raw.includes(who.v.id) && !raw.includes(V.slice(4)), 'the caller\'s id or phone reached the contractor');
       // Again the same day: still 204, still one.

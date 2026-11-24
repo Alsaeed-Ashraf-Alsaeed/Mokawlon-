@@ -115,10 +115,14 @@ describe('a round in the negotiation (D15)', () => {
     // twenty rounds, not eight, each counter a new price with a message (the owner, 18 Nov 2026).
     assert.deepEqual(refusal(await round(app, contractor, req, q, { kind: 'counter', price: 13000, note: 'سعر جديد' })), { status: 409, code: 'conflict', reason: 'already_agreed' });
     const capped = await situation(app);
-    for (let i = 0; i < 20; i++) {
+    // 0512: nineteen counters; the twentieth round is an answer only, so a counter there is rounds_full, an acceptance passes, and the
+    // twenty-first is refused whatever it is.
+    for (let i = 0; i < 19; i++) {
       const r20 = await round(app, i % 2 ? contractor : customer, capped.req, capped.q, { kind: 'counter', price: 10000 + 10 * i, note: `جولة ${i + 1}` });
       assert.equal(r20.statusCode, 200, JSON.stringify(r20.json()));
     }
+    assert.deepEqual(refusal(await round(app, contractor, capped.req, capped.q, { kind: 'counter', price: 9000, note: 'جولة أخرى' })), { status: 409, code: 'conflict', reason: 'rounds_full' });
+    assert.equal((await round(app, contractor, capped.req, capped.q, { kind: 'accepted' })).statusCode, 200, 'the twentieth round, an answer');
     assert.deepEqual(refusal(await round(app, customer, capped.req, capped.q, { kind: 'counter', price: 9000, note: 'جولة أخرى' })), { status: 409, code: 'conflict', reason: 'rounds_full' });
     } finally { await app.close(); }
   });
@@ -199,7 +203,8 @@ describe('a round in the negotiation (D15)', () => {
     assert.deepEqual(refusal(await round(app, rival, req, q, { kind: 'counter' })), { status: 404, code: 'not_found' });
     assert.deepEqual(refusal(await round(app, customer, NOWHERE, q, { kind: 'counter' })), { status: 404, code: 'not_found' });
     await owner!.query("UPDATE applications SET status = 'rejected', decided_at = now() WHERE id = $1", [q]);
-    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter' })), { status: 409, code: 'conflict', reason: 'not_pending' });
+    // 0512 (case 7.5): a closed quote answers by its own state, not the generic not_pending: this one the customer refused.
+    assert.deepEqual(refusal(await round(app, customer, req, q, { kind: 'counter' })), { status: 409, code: 'conflict', reason: 'quote_refused' });
     } finally { await app.close(); }
   });
 });
