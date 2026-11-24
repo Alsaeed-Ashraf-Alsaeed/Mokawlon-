@@ -146,8 +146,9 @@ export function PropertyQueueFilterBar({
  * edge is the row's start edge, and its width is `min(18rem, 100%)` of the row, so it is never wider than the row nor outside
  * it, on any phone, in either direction (logical `start-0`, no left or right). Its top is left `auto`, which is the place it
  * would have had in the button's own flow: directly under the button, whichever line of the row the button is on. From `sm` the
- * row has the room (a row of 600 px or more holds the button's start offset and the menu, 18rem = 288 px, with 300 to spare), so the
- * menu hangs from the button itself (`sm:relative` on the wrapper) at `sm:w-72`.
+ * row has the room: the page's gutter there is `sm:px-8` (Container), so the narrowest row is 640 less 64 = 576 px, and the button
+ * starts under 200 px in («تصفية (n)» and the gap are about 130), so 200 + the menu's 18rem = 288 is 488 of 576. The menu then hangs
+ * from the button itself (`sm:relative` on the wrapper) at `sm:w-72`.
  */
 function SortMenu({ sort, onSort }: { sort: PropertyQueueSort; onSort: (sort: PropertyQueueSort) => void }) {
   const [open, setOpen] = useState(false);

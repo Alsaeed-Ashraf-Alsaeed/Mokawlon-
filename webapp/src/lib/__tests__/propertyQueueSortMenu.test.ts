@@ -34,6 +34,7 @@ import { PropertyQueueFilterBar } from "@/components/admin/PropertyQueueFilterBa
 import { queueFilter } from "@/lib/models/propertyQueueFilter";
 
 const SRC = readFileSync(join(__dirname, "..", "..", "components", "admin", "PropertyQueueFilterBar.tsx"), "utf8");
+const CONTAINER = readFileSync(join(__dirname, "..", "..", "components", "layout", "Container.tsx"), "utf8");
 
 let root: Root | null = null;
 let container: FakeNode;
@@ -71,12 +72,24 @@ async function openMenu(): Promise<{ menu: FakeNode; chain: FakeNode[] }> {
 }
 
 /**
- * What a browser answers for «which ancestor does an absolutely positioned box measure its inset and its percentage against»: the
- * nearest ancestor that is positioned, where a class with the `sm:` prefix counts only from the `sm` breakpoint up.
+ * Whether a class is in force at a screen width: a plain class always, a `max-*:` class below that breakpoint (so at a phone), a `sm:` class
+ * from `sm` up. A state variant (`hover:`, `focus:`, …) is not in force until the state is.
  */
-function positionedAgainst(chain: FakeNode[], from: "phone" | "sm"): FakeNode {
-  const positioned = (n: FakeNode) => classes(n).some((c) => ["relative", "absolute", "fixed", "sticky"].includes(c) || (from === "sm" && c === "sm:relative"));
-  return chain.find(positioned)!;
+function inForce(token: string, at: "phone" | "sm"): boolean {
+  const parts = token.split(":");
+  const variants = parts.slice(0, -1);
+  return variants.every((v) => (at === "phone" ? v.startsWith("max-") : v === "sm" || v === "min-sm" || (v.startsWith("max-") && v !== "max-sm")));
+}
+/** A class that makes its element the containing block of an absolutely positioned descendant: a position, or a transform, a filter, a backdrop filter, a will-change, a containment or a perspective. */
+const MAKES_A_CONTAINING_BLOCK = /^(relative|absolute|fixed|sticky|transform(-gpu|-cpu)?|-?(translate|scale|rotate|skew)(-.*)?|filter|blur(-.*)?|backdrop-.*|will-change-.*|contain-.*|perspective(-.*)?)$/;
+
+/**
+ * What a browser answers for «which ancestor does an absolutely positioned box measure its inset and its percentage against»: the
+ * nearest ancestor that has a class making it one, in force at that width, whichever way it is spelled.
+ */
+function positionedAgainst(chain: FakeNode[], at: "phone" | "sm"): FakeNode {
+  const makesOne = (n: FakeNode) => classes(n).some((c) => inForce(c, at) && MAKES_A_CONTAINING_BLOCK.test(c.split(":").pop()!));
+  return chain.find(makesOne)!;
 }
 
 describe("the sort menu, drawn by real React and read as a browser would place it", () => {
@@ -85,23 +98,19 @@ describe("the sort menu, drawn by real React and read as a browser would place i
     const against = positionedAgainst(chain, "phone");
     expect(against.attrs).toHaveProperty("data-queue-actions");
     expect(classes(against)).toContain("relative");
-    // The button's own wrapper is not positioned at phone width, or the menu would be hung from the button again.
+    // The button's own wrapper makes no containing block at phone width, or the menu would be hung from the button again, and its
+    // classes are exactly these two: nothing else can make one by another name (a `max-sm:relative`, a transform, a filter).
     const wrapper = menu.parentNode!;
-    expect(classes(wrapper)).not.toContain("relative");
+    expect(classes(wrapper)).toEqual(["min-w-0", "sm:relative"]);
     expect(wrapper.parentNode, "the wrapper is a child of the row").toBe(against);
+    expect(classes(against)).toEqual(["relative", "flex", "flex-wrap", "items-center", "gap-2"]);
     // Logical start edge, and a width the row caps: never past the row, in either direction.
     expect(classes(menu)).toContain("start-0");
     expect(classes(menu)).toContain("w-[min(18rem,100%)]");
-    // The row is as wide as the page's gutters leave (screen less 40 px), and the menu is the smaller of its own width and that: 288 of
-    // 335 at 375, 288 of 320 at 360, 280 of 280 at 320. Its width is read off the class, not assumed.
+    // Its width is the smaller of 18rem and the ROW (`100%`, the row being what it is positioned against): the cap is read off the class.
     const cap = /^w-\[min\((\d+(?:\.\d+)?)rem,100%\)\]$/.exec(classes(menu).find((c) => c.startsWith("w-[min("))!);
     expect(cap, "a width capped by the row").not.toBeNull();
-    const own = Number(cap![1]) * 16;
-    for (const screen of [375, 360, 320]) {
-      const row = screen - 40;
-      const width = Math.min(own, row);
-      expect(width, `${screen} px`).toBeLessThanOrEqual(row);
-    }
+    expect(Number(cap![1]) * 16, "18rem").toBe(288);
   });
 
   it("FROM sm the menu hangs from the button's own wrapper at 18rem, and the row has the room for it", async () => {
@@ -110,11 +119,14 @@ describe("the sort menu, drawn by real React and read as a browser would place i
     expect(against).toBe(menu.parentNode);
     expect(classes(against)).toContain("sm:relative");
     expect(classes(menu)).toContain("sm:w-72");
-    // 600 px is the narrowest row at sm (640 less 40); the button starts less than 300 px in (the «تصفية» button, however its count reads,
-    // is under 200); the menu is 18rem = 72 x 4 px wide, and the two agree with the phone's own cap.
+    // The narrowest row at `sm` is 640 less the page's gutter there, read off Container (`px-5 sm:px-8`: 576); the button starts under 200
+    // px in (the «تصفية» button, however its count reads, and the gap are about 130); the menu is 18rem = 72 x 4 px wide, the phone's cap too.
+    const gutter = /\bpx-(\d+) sm:px-(\d+)\b/.exec(CONTAINER)!;
+    const rowAtSm = 640 - 2 * Number(gutter[2]) * 4;
     const width = Number(/^sm:w-(\d+)$/.exec(classes(menu).find((c) => c.startsWith("sm:w-"))!)?.[1]) * 4;
     expect(width).toBe(288);
-    expect(300 + width).toBeLessThanOrEqual(600);
+    expect(rowAtSm).toBe(576);
+    expect(200 + width, "the menu from the button fits the narrowest row at sm").toBeLessThanOrEqual(rowAtSm);
   });
 
   it("the menu names no physical inset, no viewport width, and no top: it is under the button where the button's own line left it", async () => {
@@ -128,6 +140,21 @@ describe("the sort menu, drawn by real React and read as a browser would place i
     // Its top is `auto` (its place in the button's flow) with a margin for the gap, not a `top` that measures from a positioned wrapper.
     expect(own).toContain("mt-[0.4rem]");
     expect(own).toContain("absolute");
+  });
+
+  it("CONTROL: the containing-block check sees every spelling a wrapper could make one by, and only those in force at the width", () => {
+    const node = (cls: string) => ({ attrs: { class: cls } }) as unknown as FakeNode;
+    const row = node("relative");
+    const at = (wrapper: string, width: "phone" | "sm") => positionedAgainst([node(wrapper), row], width) === row;
+    // Not in force at a phone: the wrapper is not the containing block, the row is.
+    for (const w of ["min-w-0", "min-w-0 sm:relative", "min-w-0 md:relative", "min-w-0 hover:relative", "min-w-0 sm:transform", "min-w-0 group"]) expect(at(w, "phone"), w).toBe(true);
+    // In force at a phone, however spelled: the wrapper is the containing block, the overflow is back.
+    for (const w of ["max-sm:relative", "relative", "absolute", "sticky", "transform", "translate-x-1", "-translate-y-2", "scale-95", "rotate-3", "filter", "blur-sm", "backdrop-blur-md", "will-change-transform", "contain-paint", "perspective-near", "max-md:relative"]) {
+      expect(at(`min-w-0 ${w}`, "phone"), w).toBe(false);
+    }
+    // From sm, `sm:relative` is the one that holds, and `max-sm:` is not in force.
+    expect(at("min-w-0 sm:relative", "sm")).toBe(false);
+    expect(at("min-w-0 max-sm:relative", "sm")).toBe(true);
   });
 
   it("the file names no physical side anywhere in the bar: logical insets only (RTL); the one physical word is the menu's transform origin", () => {
