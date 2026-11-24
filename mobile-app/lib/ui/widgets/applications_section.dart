@@ -2223,14 +2223,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   QuoteBarDoor? _barDoor() {
     if (isGuestUser || _loading || _error != null || _isOwner || !_isContractor) return null;
     final ServiceApplication? mine = _mine;
-    final bool open = widget.askedService.isOpen;
     return (
       mine: mine,
       // The first send alone: a quote filed is changed from its path («سعر جديد», «تحديث التفاصيل»), never sent again.
       apply: mine == null && myQuoteLockLine(mine, widget.askedService) == null ? _openApplySheet : null,
-      // «سحب العرض», where the page offers it ([withdrawHere]): a quote still waiting, on a project still open; none
-      // while one is under way.
-      withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) && open ? _withdrawMine : null,
+      // «سحب العرض», where the page offers it ([withdrawHere]): whenever the quote is still PENDING, whatever the project
+      // says (closed, finished, cancelled, taken down, a block between the two: plan §13.1 item 12, CO44; the server's
+      // withdrawal takes the quote's own lock and asks nothing of the project, 0307); none while one is under way.
+      withdraw: widget.withdrawHere && !_withdrawing && (mine?.canWithdraw ?? false) ? _withdrawMine : null,
     );
   }
 
