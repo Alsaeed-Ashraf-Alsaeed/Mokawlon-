@@ -98,9 +98,9 @@ class _Cubit extends UsersCubit {
   String get phone => currentUserModel?.phone ?? '';
 }
 
-AskedService _project(String status) => AskedService.fromJson(<String, dynamic>{
+AskedService _project(String status, {String poster = ''}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': status, 'isOpen': false, 'services': <String>['سباكة'],
+      'status': status, 'isOpen': false, 'services': <String>['سباكة'], if (poster.isNotEmpty) 'posterFirstName': poster,
     });
 
 ServiceApplication _quote({String status = 'approved'}) => ServiceApplication.fromJson(<String, dynamic>{
@@ -176,6 +176,21 @@ void main() {
   tearDown(() {
     isGuestUser = wasGuest;
     userPhone = wasPhone;
+  });
+
+  testWidgets('THE BOX NAMES THE CUSTOMER AND THE PROJECT as the customer\'s box names the contractor: «قيّم <the poster\'s first name>», its line, the chip with the project; «قيّم العميل» where the project names no one',
+      (WidgetTester tester) async {
+    await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_quote()]), _Party()), _project('completed', poster: 'سلطان'));
+    await _openSheet(tester);
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, 'قيّم سلطان');
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-purpose'))).data, kRateCustomerPurpose);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('rating-box-project')), matching: find.text('ترميم مطبخ')), findsOneWidget,
+        reason: 'the project\'s label, as the customer\'s box draws it');
+
+    await _pump(tester, _Cubit(_Quotes(<ServiceApplication>[_quote()]), _Party()), _project('completed'));
+    await _openSheet(tester);
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, kRateCustomerTitle, reason: 'a project that names no customer');
+    expect(find.byKey(const ValueKey<String>('rating-box-project')), findsOneWidget);
   });
 
   testWidgets('COMPLETED: «قيّم العميل» under the hired quote in the agreed words; the composer waits for a star, says the '

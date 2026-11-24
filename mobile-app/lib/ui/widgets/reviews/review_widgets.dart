@@ -793,6 +793,99 @@ const String kReviewWordsLabel = 'اكتب تجربتك (اختياري)';
 /// box rating a customer asks it too (the owner, 22 Nov 2026: «14-fix it», the two boxes one shape).
 const String kReviewPledge = 'أقر بأن هذا التقييم يعبّر عن تجربة حقيقية، وأتحمل مسؤوليته كاملة.';
 
+/// The line under the title of the customer's box («قيّم <المقاول>», [ReviewComposerSheet]).
+const String kRateContractorPurpose = 'تقييمك يساعد غيرك على اختيار المقاول المناسب';
+
+/// The line under the title of the contractor's box («قيّم <العميل>», [CustomerReviewSheet]): the same one line, for the rated side.
+const String kRateCustomerPurpose = 'تقييمك يساعد المقاولين الآخرين على معرفة العميل';
+
+/// The contractor's box's title: «قيّم <the customer's name>», or [kRateCustomerTitle] when the name is not known. The customer's box
+/// names the contractor the same way (`قيّم ${contractorName}`). The name is the project's own poster name, with no read of its own.
+String rateCustomerBoxTitle(String customerName) {
+  final String name = customerName.trim();
+  return name.isEmpty ? kRateCustomerTitle : 'قيّم $name';
+}
+
+/// The head of both project boxes, one widget so the two cannot drift (the owner, 24 Nov 2026, fix 14: the contractor's box
+/// named nobody and no project, where the customer's names both): the grabber, the title «قيّم <the person rated>», the line
+/// saying what the rating is for, and — when the project's title is known — the chip naming which job is being asked about, for a
+/// person who worked on the same account twice. Nothing below it: the boxes' stars and the rest are their own.
+class RatingBoxHeader extends StatelessWidget {
+  const RatingBoxHeader({super.key, required this.title, required this.purpose, this.projectSummary = ''});
+
+  final String title;
+  final String purpose;
+
+  /// A one-line excerpt of the project; no chip when empty.
+  final String projectSummary;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Center(
+          child: Container(
+            width: 38.w,
+            height: 4.h,
+            margin: EdgeInsets.only(bottom: 14.h),
+            decoration: BoxDecoration(
+              color: AppTheme.border,
+              borderRadius: BorderRadius.circular(4.r),
+            ),
+          ),
+        ),
+        Text(
+          title,
+          key: const ValueKey<String>('rating-box-title'),
+          textAlign: TextAlign.center,
+          style: AppTheme.title,
+        ),
+        SizedBox(height: 4.h),
+        Text(
+          purpose,
+          key: const ValueKey<String>('rating-box-purpose'),
+          textAlign: TextAlign.center,
+          style: AppTheme.caption,
+        ),
+        if (projectSummary.trim().isNotEmpty) ...<Widget>[
+          SizedBox(height: 10.h),
+          // Named, because a person who worked with the same account twice is being asked about one of those jobs and not the
+          // other.
+          Container(
+            key: const ValueKey<String>('rating-box-project'),
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 7.h),
+            decoration: BoxDecoration(
+              color: AppTheme.tint.withValues(alpha: 0.35),
+              borderRadius: BorderRadius.circular(10.r),
+            ),
+            child: Row(
+              children: <Widget>[
+                Icon(Icons.work_outline, size: 13.r, color: AppTheme.accent),
+                SizedBox(width: 6.w),
+                Expanded(
+                  child: Text(
+                    projectSummary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.right,
+                    style: TextStyle(
+                      fontSize: 11.r,
+                      height: 1.5,
+                      color: AppTheme.textSecondary,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
 /// Why a tap on «أرسل التقييم» sent nothing, said inside the box above the button (key 'rating-box-hint').
 const String kReviewNeedsStars = 'اختر عدد النجوم أولًا';
 const String kReviewNeedsPledge = 'برجاء الموافقة على الإقرار';
@@ -895,10 +988,17 @@ Widget reviewPledgeTile({required bool value, required ValueChanged<bool> onChan
 /// (a star, the confirmation) in the box rather than sending; a rating is published and final (the note says so). Pops with the
 /// composed [RateModel], or with `null` if dismissed; [onSend] sends it from the box ([BoxSend]).
 class CustomerReviewSheet extends StatefulWidget {
-  const CustomerReviewSheet({super.key, required this.raterName, this.onSend});
+  const CustomerReviewSheet({super.key, required this.raterName, this.customerName = '', this.projectSummary = '', this.onSend});
 
   /// The contractor's own name, as the review is stamped locally; the server keeps its own.
   final String raterName;
+
+  /// The customer's name as the door holds it (the project's poster, the chat's other side): «قيّم <name>» heads the box, and
+  /// [kRateCustomerTitle] stands where it is empty. The review names nobody: this is only what the box says.
+  final String customerName;
+
+  /// A one-line excerpt of the project, as the customer's box names it ([ReviewComposerSheet.projectSummary]): the chip under the title.
+  final String projectSummary;
 
   final BoxSend<RateModel>? onSend;
 
@@ -959,7 +1059,11 @@ class _CustomerReviewSheetState extends State<CustomerReviewSheet> with SendsFro
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Text(kRateCustomerTitle, textAlign: TextAlign.center, style: AppTheme.title),
+                  RatingBoxHeader(
+                    title: rateCustomerBoxTitle(widget.customerName),
+                    purpose: kRateCustomerPurpose,
+                    projectSummary: widget.projectSummary,
+                  ),
                   SizedBox(height: 16.h),
                   Center(
                     child: StarInput(
@@ -1146,62 +1250,11 @@ class _ReviewComposerSheetState extends State<ReviewComposerSheet> with SendsFro
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: <Widget>[
-                  Center(
-                    child: Container(
-                      width: 38.w,
-                      height: 4.h,
-                      margin: EdgeInsets.only(bottom: 14.h),
-                      decoration: BoxDecoration(
-                        color: AppTheme.border,
-                        borderRadius: BorderRadius.circular(4.r),
-                      ),
-                    ),
+                  RatingBoxHeader(
+                    title: 'قيّم ${widget.contractorName}',
+                    purpose: kRateContractorPurpose,
+                    projectSummary: widget.projectSummary,
                   ),
-                  Text(
-                    'قيّم ${widget.contractorName}',
-                    textAlign: TextAlign.center,
-                    style: AppTheme.title,
-                  ),
-                  SizedBox(height: 4.h),
-                  Text(
-                    'تقييمك يساعد غيرك على اختيار المقاول المناسب',
-                    textAlign: TextAlign.center,
-                    style: AppTheme.caption,
-                  ),
-                  if (widget.projectSummary.trim().isNotEmpty) ...<Widget>[
-                    SizedBox(height: 10.h),
-                    // Named, because a customer who hired the same contractor
-                    // twice is being asked about one of those jobs and not the
-                    // other.
-                    Container(
-                      padding:
-                          EdgeInsets.symmetric(horizontal: 10.w, vertical: 7.h),
-                      decoration: BoxDecoration(
-                        color: AppTheme.tint.withValues(alpha: 0.35),
-                        borderRadius: BorderRadius.circular(10.r),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(Icons.work_outline,
-                              size: 13.r, color: AppTheme.accent),
-                          SizedBox(width: 6.w),
-                          Expanded(
-                            child: Text(
-                              widget.projectSummary,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              textAlign: TextAlign.right,
-                              style: TextStyle(
-                                fontSize: 11.r,
-                                height: 1.5,
-                                color: AppTheme.textSecondary,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
                   SizedBox(height: 16.h),
                   Center(
                     child: StarInput(

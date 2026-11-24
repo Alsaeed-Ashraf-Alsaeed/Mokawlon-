@@ -11,6 +11,7 @@ import '../../../main.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/project_plan_page.dart';
 import '../../../data/models/service_application_model.dart';
+import '../applications_section.dart' show projectLabelOf;
 
 /// The door into the payment schedule, shown on a project once the customer has
 /// approved a contractor.
@@ -101,6 +102,10 @@ class PlanEntryCard extends StatelessWidget {
                   projectInProgress: askedService.isInProgress,
                   // G6: a handed-over project takes work after the handover.
                   projectCompleted: askedService.isCompleted,
+                  // For the rating box the completion card opens: the poster's first name (the project names no customer) and the
+                  // one-line label of the project, from the project this card was drawn from.
+                  customerName: askedService.posterFirstName,
+                  projectLabel: projectLabelOf(askedService.serviceDetails),
                 ),
               ),
             );

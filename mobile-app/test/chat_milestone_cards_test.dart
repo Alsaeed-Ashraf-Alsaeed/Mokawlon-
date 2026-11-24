@@ -1046,6 +1046,11 @@ void main() {
     await _tap(tester, _key('chatRateButton'));
     expect(find.byType(CustomerReviewSheet), findsOneWidget, reason: 'the contractor rates the customer in the customer\'s box');
     expect(find.byType(ReviewComposerSheet), findsNothing);
+    // The box says who is rated and which project, from what the room holds: the other side's name (the chat's own header) and the
+    // project's title, as the customer's box carries them.
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data, 'قيّم $_name');
+    expect(tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-purpose'))).data, kRateCustomerPurpose);
+    expect(find.descendant(of: find.byKey(const ValueKey<String>('rating-box-project')), matching: find.text('ترميم مطبخ كامل')), findsOneWidget);
     final int reads = plans.said.where((String w) => w == 'page $_chat').length;
     await sendBox(tester);
     expect(ratings.wrote, <String>['of the customer on $_project']);

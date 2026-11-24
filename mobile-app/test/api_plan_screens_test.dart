@@ -178,10 +178,13 @@ Future<void> _settle(WidgetTester tester) async {
 
 /// A project the API answered, opened as [side]: the owner's own project carries their phone, the
 /// accepted quote carries none.
-ProjectPlanPage _apiPage(_Store store, {required String side, String viewer = _customer, bool inProgress = true, bool completed = false}) => ProjectPlanPage(
+ProjectPlanPage _apiPage(_Store store,
+        {required String side, String viewer = _customer, bool inProgress = true, bool completed = false, String customerName = '', String projectLabel = ''}) =>
+    ProjectPlanPage(
       customerPhone: side == 'customer' ? _customer : '', serviceDate: '2026-09-24T10:00:00.000Z',
       contractorPhone: '', contractorName: 'مقاول', viewerPhone: viewer,
       requestId: _p1, viewerSide: side, store: store, projectInProgress: inProgress, projectCompleted: completed,
+      customerName: customerName, projectLabel: projectLabel,
     );
 
 /// A window tall enough that the whole schedule is built — a ListView builds only what shows.
@@ -330,6 +333,38 @@ void main() {
     await tester.pump(const Duration(seconds: 6));
   });
 
+  testWidgets('THE BOXES NAME WHO IS RATED AND THE PROJECT, from what the page was opened with: the contractor\'s «قيّم <the customer>» with the chip, «قيّم العميل» where the page was handed no name, the customer\'s chip too',
+      (WidgetTester tester) async {
+    const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
+    _tall(tester);
+    Future<void> openBox(String side, {String name = '', String label = ''}) async {
+      final _Store store = _Store(api: true, plan: _plan(role: side, statuses: paid, completed: true));
+      await _pump(tester, _apiPage(store, side: side, viewer: side == 'customer' ? _customer : _contractor, customerName: name, projectLabel: label));
+      await tester.tap(find.byKey(const ValueKey<String>('planRateButton')));
+      await _settle(tester);
+    }
+
+    String title() => tester.widget<Text>(find.byKey(const ValueKey<String>('rating-box-title'))).data!;
+    Finder chip(String label) => find.descendant(of: find.byKey(const ValueKey<String>('rating-box-project')), matching: find.text(label));
+
+    await openBox('contractor', name: 'سلطان', label: 'ترميم حمامين');
+    expect(find.byType(CustomerReviewSheet), findsOneWidget);
+    expect(title(), 'قيّم سلطان');
+    expect(chip('ترميم حمامين'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+
+    await openBox('contractor', label: 'ترميم حمامين');
+    expect(title(), kRateCustomerTitle, reason: 'a page opened with no name');
+    expect(chip('ترميم حمامين'), findsOneWidget);
+    await tester.pump(const Duration(seconds: 6));
+
+    await openBox('customer', name: 'سلطان', label: 'ترميم حمامين');
+    expect(find.byType(ReviewComposerSheet), findsOneWidget);
+    expect(title(), 'قيّم مقاول', reason: 'the customer\'s box names the contractor, as it did');
+    expect(chip('ترميم حمامين'), findsOneWidget, reason: 'and now the project, as the other doors\' customer boxes do');
+    await tester.pump(const Duration(seconds: 6));
+  });
+
   testWidgets('THE CUSTOMER\'S card opens «قيّم هذا المقاول»: the contractor\'s four, filed through the same door', (WidgetTester tester) async {
     const List<StageStatus> paid = <StageStatus>[StageStatus.paid, StageStatus.paid];
     _tall(tester);
@@ -464,8 +499,14 @@ void main() {
       return tester.widget<ProjectPlanPage>(find.byType(ProjectPlanPage));
     }
 
-    final ProjectPlanPage api = await opened(AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'customerPhone': '', 'date': 'd', 'status': 'inProgress'}), 'contractor');
+    final ProjectPlanPage api = await opened(
+        AskedService.fromJson(<String, dynamic>{
+          'apiId': _p1, 'customerPhone': '', 'date': 'd', 'status': 'inProgress', 'posterFirstName': 'سلطان', 'serviceDetails': '  ترميم   حمامين  ',
+        }),
+        'contractor');
     expect(<Object>[api.requestId, api.viewerSide, api.projectInProgress], <Object>[_p1, 'contractor', true]);
+    expect(<String>[api.customerName, api.projectLabel], <String>['سلطان', 'ترميم حمامين'],
+        reason: 'the rating box the page opens names the customer and the project from the project this card was drawn from');
     final ProjectPlanPage ended = await opened(AskedService.fromJson(<String, dynamic>{'apiId': _p1, 'customerPhone': '', 'date': 'd', 'status': 'completed'}), 'customer');
     expect(ended.projectInProgress, isFalse, reason: 'the card hands the page the project\'s own state');
     expect(<bool>[api.projectCompleted, ended.projectCompleted], <bool>[false, true], reason: 'G6: the card says when the project was handed over');

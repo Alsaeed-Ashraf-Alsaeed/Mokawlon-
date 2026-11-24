@@ -615,6 +615,8 @@ class PlanCompletionCard extends StatefulWidget {
     required this.onRated,
     required this.onNotTaken,
     this.viewerName = '',
+    this.customerName = '',
+    this.projectLabel = '',
   }) : super(key: key);
 
   final ProjectPlan plan;
@@ -624,6 +626,12 @@ class PlanCompletionCard extends StatefulWidget {
 
   /// The viewer's own name, as the box stamps the review locally (the server keeps its own). A name never gates a rating.
   final String viewerName;
+
+  /// The customer's name and the project's one-line label, as the project the schedule belongs to holds them, for the contractor's box
+  /// to head itself with («قيّم <name>» and the chip); the customer's box takes the label too. Empty where the page was opened with
+  /// neither: the box then says «قيّم العميل» and draws no chip.
+  final String customerName;
+  final String projectLabel;
 
   /// Sends what the box composed: the stars, the words and the rated side's detailed scores. Answers what it came to
   /// ([RatingSend]): on record, which closes the box; refused for good, which closes it too; or worth another try, which the box
@@ -757,9 +765,15 @@ class _PlanCompletionCardState extends State<PlanCompletionCard> {
                 raterName: widget.viewerName,
                 raterImageUrl: '',
                 projectDate: '',
+                projectSummary: widget.projectLabel,
                 onSend: _sendFromBox,
               )
-            : CustomerReviewSheet(raterName: widget.viewerName, onSend: _sendFromBox),
+            : CustomerReviewSheet(
+                raterName: widget.viewerName,
+                customerName: widget.customerName,
+                projectSummary: widget.projectLabel,
+                onSend: _sendFromBox,
+              ),
       );
       _open = false;
       // What the send did, however the box closed: a box swiped away while its send was out still ends in its answer.

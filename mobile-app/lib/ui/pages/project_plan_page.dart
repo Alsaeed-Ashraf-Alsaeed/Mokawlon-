@@ -54,7 +54,14 @@ class ProjectPlanPage extends StatelessWidget {
     this.store,
     this.projectInProgress = true,
     this.projectCompleted = false,
+    this.customerName = '',
+    this.projectLabel = '',
   }) : super(key: key);
+
+  /// The customer's name and the project's one-line label, for the rating box the completion card opens: «قيّم <name>» and the
+  /// chip with the project. The door that holds the project passes them; nothing is read for them.
+  final String customerName;
+  final String projectLabel;
 
   /// G6 (owner, 7 Nov: "Additions as own phase"): the project was handed over, so the customer
   /// may add work after it — new milestones after the handed-over ones, which E2 keeps exactly as
@@ -128,7 +135,9 @@ class ProjectPlanPage extends StatelessWidget {
           proposedStages: proposedStages,
           trade: trade,
           projectInProgress: projectInProgress,
-          projectCompleted: projectCompleted),
+          projectCompleted: projectCompleted,
+          customerName: customerName,
+          projectLabel: projectLabel),
     );
   }
 }
@@ -140,11 +149,15 @@ class _ProjectPlanView extends StatefulWidget {
       required this.proposedStages,
       required this.trade,
       required this.projectInProgress,
-      this.projectCompleted = false})
+      this.projectCompleted = false,
+      this.customerName = '',
+      this.projectLabel = ''})
       : super(key: key);
 
   final bool projectInProgress;
   final bool projectCompleted;
+  final String customerName;
+  final String projectLabel;
 
   final num quotedTotal;
   final List<ProposedStage> proposedStages;
@@ -602,6 +615,8 @@ class _ProjectPlanViewState extends State<_ProjectPlanView> with ReadsAgainWhenS
             isContractor: cubit.isContractor,
             busy: state.saving,
             viewerName: cubit.viewerName,
+            customerName: widget.customerName,
+            projectLabel: widget.projectLabel,
             onRate: (RateModel review) => _rate(cubit, review),
             onRated: () => _said('شكرًا على تقييمك', ok: true),
             onNotTaken: (String say) => _said(say, ok: false),

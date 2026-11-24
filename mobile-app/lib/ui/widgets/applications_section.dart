@@ -209,8 +209,8 @@ UserModel contractorCardOf(ServiceApplication application) => UserModel.fromJson
     });
 
 /// A one-line label for a project's chats: its details on one line, at most 80 characters and an
-/// ellipsis, never half an emoji ([cutText]).
-@visibleForTesting
+/// ellipsis, never half an emoji ([cutText]). The project's one line wherever one is named: a chat's header, the rating boxes'
+/// chip, the payment schedule's door into them (`plan_entry_card.dart`).
 String projectLabelOf(String serviceDetails) {
   final String raw = serviceDetails.trim().replaceAll(RegExp(r'\s+'), ' ');
   return raw.length <= 80 ? raw : '${cutText(raw, 80)}...';
@@ -1457,6 +1457,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       backgroundColor: Colors.transparent,
       builder: (_) => CustomerReviewSheet(
         raterName: me.name,
+        // Who is rated and which project, from the project this page already holds: the poster's first name (the board names no
+        // customer) and the label the customer's box carries.
+        customerName: widget.askedService.posterFirstName,
+        projectSummary: _projectLabel,
         onSend: (RateModel r) => outcome.send(() => _usersCubit.reviewParty(widget.askedService, r)),
       ),
     );

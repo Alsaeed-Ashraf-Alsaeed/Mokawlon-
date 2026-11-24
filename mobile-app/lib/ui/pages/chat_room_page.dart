@@ -531,6 +531,10 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
             )
           : CustomerReviewSheet(
               raterName: me?.name ?? '',
+              // The box names who is rated and which project, from what the room already holds: the other side's name here, and the
+              // title the customer's box carries (no read of its own).
+              customerName: _otherName,
+              projectSummary: title,
               onSend: (RateModel r) => outcome.send(() => _customerReviews.reviewParty(project, r)),
             ),
     );
