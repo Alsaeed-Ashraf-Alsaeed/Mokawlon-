@@ -31,8 +31,13 @@ const Map<String, dynamic> _places = <String, dynamic>{
   'cities': <Map<String, dynamic>>[
     <String, dynamic>{'id': 1, 'name': 'منطقة الرياض', 'regionId': 1, 'isRegion': true},
     <String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false},
+    // A region's own entry that is the seat city its districts hang on (eight of the thirteen are; pathwalk F66).
+    <String, dynamic>{'id': 2, 'name': 'مكة المكرمة', 'regionId': 2, 'isRegion': true},
   ],
-  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 70, 'name': 'النرجس', 'cityId': 7}],
+  'districts': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 70, 'name': 'النرجس', 'cityId': 7},
+    <String, dynamic>{'id': 71, 'name': 'العزيزية', 'cityId': 2},
+  ],
 };
 
 Map<String, dynamic> _row(int i, {String? title}) => <String, dynamic>{
@@ -204,13 +209,35 @@ void main() {
       final PlaceNames n = await _Server((_) => _page(0)).api.places();
       expect(propertyQueuePlaceIds(n, const PlaceSelection()), (regionId: null, cityId: null, districtId: null));
       expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'منطقة الرياض')), (regionId: 1, cityId: null, districtId: null));
-      expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'منطقة الرياض', district: 'النرجس')),
-          (regionId: 1, cityId: null, districtId: null));
       expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'الرياض')), (regionId: null, cityId: 7, districtId: null));
       expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'الرياض', district: 'النرجس')),
           (regionId: null, cityId: 7, districtId: 70));
       expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'جدة')), isNull);
       expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'الرياض', district: 'حي لا يوجد')), isNull);
+    });
+
+    test('A DISTRICT UNDER A REGION\'S OWN ENTRY (pathwalk F66): the seat city and its district, never the whole province under a district\'s name', () async {
+      final PlaceNames n = await _Server((_) => _page(0)).api.places();
+      expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'مكة المكرمة', district: 'العزيزية')),
+          (regionId: null, cityId: 2, districtId: 71),
+          reason: 'regionId alone queued every advert of the province for a district\'s pick');
+      // CONTROL: no district, still the whole province; and a district the entry does not hold is said, not widened.
+      expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'مكة المكرمة')), (regionId: 2, cityId: null, districtId: null));
+      expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'مكة المكرمة', district: 'النرجس')), isNull);
+      expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'منطقة الرياض', district: 'النرجس')), isNull,
+          reason: 'a district that hangs on another city is not this entry\'s');
+      // CONTROL: a city that is no region\'s entry keeps its pair.
+      expect(propertyQueuePlaceIds(n, const PlaceSelection(city: 'الرياض', district: 'النرجس')),
+          (regionId: null, cityId: 7, districtId: 70));
+    });
+
+    test('A DISTRICT UNDER A REGION\'S OWN ENTRY reaches G13 as cityId and districtId, no regionId', () async {
+      final _Server s = _Server((_) => _page(0));
+      final PlaceNames n = await s.api.places();
+      final ({int? regionId, int? cityId, int? districtId}) ids =
+          propertyQueuePlaceIds(n, const PlaceSelection(city: 'مكة المكرمة', district: 'العزيزية'))!;
+      await s.api.search(PropertyQueueFilter(regionId: ids.regionId, cityId: ids.cityId, districtId: ids.districtId));
+      expect(s.asked.last, <String, String>{..._default, 'cityId': '2', 'districtId': '71'});
     });
   });
 

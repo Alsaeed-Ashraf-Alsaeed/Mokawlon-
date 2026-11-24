@@ -23,7 +23,11 @@ const Map<String, dynamic> _places = <String, dynamic>{
     <String, dynamic>{'id': 10, 'name': 'الرياض', 'regionId': 1, 'isRegion': true},
     <String, dynamic>{'id': 11, 'name': 'الخرج', 'regionId': 1, 'isRegion': false},
   ],
-  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 100, 'cityId': 11, 'name': 'النهضة'}],
+  // 101 hangs on a region's own entry, the seat city (254 of the 612 districts do): «الرياض» + «العليا» is a district of it.
+  'districts': <Map<String, dynamic>>[
+    <String, dynamic>{'id': 100, 'cityId': 11, 'name': 'النهضة'},
+    <String, dynamic>{'id': 101, 'cityId': 10, 'name': 'العليا'},
+  ],
 };
 
 Map<String, dynamic> _card(String id, {String type = 'villa', String? expiry = '2027-12-31'}) => <String, dynamic>{
@@ -91,6 +95,50 @@ void main() {
       final PropertiesPage none = await api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'مدينة لا وجود لها');
       expect(s.requests.length, before);
       expect(none.exhausted, isTrue);
+    });
+  });
+
+  group('a district under a region\'s own entry (pathwalk F66)', () {
+    Future<Map<String, String>> asked(Future<void> Function(PropertiesApi api) ask) async {
+      final _Server s = _Server((http.Request req) => _ok(<String, dynamic>{'items': <dynamic>[], 'nextCursor': null}));
+      await ask(s.api());
+      return s.requests.last.url.queryParameters;
+    }
+
+    test('الرياض + العليا carries the district (city= and district=), never region= alone with the district dropped', () async {
+      final Map<String, String> q = await asked((PropertiesApi api) =>
+          api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'الرياض', district: 'العليا'));
+      expect(q['district'], '101', reason: 'the list showed the whole province under a district\'s name');
+      expect(q['city'], '10');
+      expect(q.containsKey('region'), isFalse, reason: 'region= is the whole province: only while no district is picked');
+    });
+
+    test('CONTROL: الرياض alone is still the whole province, region=10, and no district', () async {
+      final Map<String, String> q =
+          await asked((PropertiesApi api) => api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'الرياض'));
+      expect(q['region'], '10');
+      expect(q.containsKey('city') || q.containsKey('district'), isFalse);
+    });
+
+    test('CONTROL: a city that is no region\'s entry keeps its pair: الخرج + النهضة is city=11 and district=100', () async {
+      final Map<String, String> q = await asked((PropertiesApi api) =>
+          api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'الخرج', district: 'النهضة'));
+      expect(<String?>[q['city'], q['district'], q['region']], <String?>['11', '100', null]);
+    });
+
+    test('a district the catalogue does not hold under the seat is not sent: the pick stays the whole province', () async {
+      final Map<String, String> q = await asked((PropertiesApi api) =>
+          api.fetchBoard(offerGroup: PropertyOfferGroup.sale, place: 'الرياض', district: 'النهضة'));
+      expect(<String?>[q['region'], q['district'], q['city']], <String?>['10', null, null],
+          reason: 'النهضة hangs on الخرج, not on الرياض: the board\'s own fallback for a district it cannot name');
+    });
+
+    test('the map\'s pins ask the same question as the list: الرياض + العليا is city= and district=', () async {
+      final _Server s = _Server((http.Request req) =>
+          _ok(<String, dynamic>{'type': 'FeatureCollection', 'truncated': false, 'features': <dynamic>[]}));
+      await s.api().fetchPins(offerGroup: PropertyOfferGroup.sale, place: 'الرياض', district: 'العليا');
+      final Map<String, String> q = s.requests.last.url.queryParameters;
+      expect(<String?>[q['city'], q['district'], q['region']], <String?>['10', '101', null]);
     });
   });
 

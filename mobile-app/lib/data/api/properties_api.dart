@@ -84,8 +84,12 @@ class PropertiesApi implements PropertiesReads {
     final String wanted = AllCities.placeOrNull(place) ?? '';
     final int? cityId = wanted.isEmpty ? null : names.cityId(wanted);
     if (wanted.isNotEmpty && cityId == null) return null;
-    final bool region = cityId != null && names.isRegion(cityId);
-    final int? districtId = cityId == null || region || district.isEmpty ? null : names.districtId(cityId, district);
+    final int? districtId = cityId == null || district.isEmpty ? null : names.districtId(cityId, district);
+    // A region's own entry is the whole province (`region=`) — only while no district is picked. Eight of the thirteen are the
+    // seat city their districts hang on (254 of the 612, «الرياض» alone 112): «الرياض» + «العليا» is that city and that district,
+    // `city=` and `district=` as any other city's pick is, never `region=` with the district dropped, which listed the whole
+    // province under a district's name (pathwalk F66; the server ANDs `city`, `region` and `district` on their own columns).
+    final bool region = cityId != null && names.isRegion(cityId) && districtId == null;
     return <String, Object?>{
       'offerGroup': offerGroup.name,
       if (cityId != null) region ? 'region' : 'city': '$cityId',
