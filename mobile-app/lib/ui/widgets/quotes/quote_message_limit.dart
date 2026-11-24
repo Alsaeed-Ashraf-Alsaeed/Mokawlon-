@@ -18,7 +18,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../data/api/api_messages.dart' show kApiMessages;
+import '../../../data/api/api_messages.dart' show writeFailureText;
 import '../../../data/text_cut.dart';
 
 /// The offer's message, at most, in CODE POINTS (the API's `message` `maxLength` and the `offer_changes.message` CHECK).
@@ -30,12 +30,20 @@ const int kMinQuoteMessage = 10;
 /// What the server counts of [text]: its code points, after the trim the app and the server both apply.
 int quoteMessageLength(String text) => codePointCount(text.trim());
 
+/// The sentences the API says for the two bounds (api_messages.dart, read by their codes as every page reads the table:
+/// `writeFailureText`), so the sheet and the server say the same thing; the words after `otherwise` only stand if the table lost
+/// the code, and a test holds them equal to it.
+const String kQuoteMessageShort = 'اكتب رسالة أوضح للعميل';
+const String kQuoteMessageLong = 'الرسالة أطول من 500 حرف';
+String get quoteMessageShortSentence => writeFailureText('message_short', otherwise: kQuoteMessageShort);
+String get quoteMessageLongSentence => writeFailureText('message_long', otherwise: kQuoteMessageLong);
+
 /// The sentence that says what is wrong with the message, or null: `message_short` under [kMinQuoteMessage] and `message_long`
-/// over [kMaxQuoteMessage], in the API's own words (api_messages.dart) so the sheet and the server say the same thing.
+/// over [kMaxQuoteMessage].
 String? quoteMessageProblem(String text) {
   final int n = quoteMessageLength(text);
-  if (n < kMinQuoteMessage) return kApiMessages['message_short'];
-  if (n > kMaxQuoteMessage) return kApiMessages['message_long'];
+  if (n < kMinQuoteMessage) return quoteMessageShortSentence;
+  if (n > kMaxQuoteMessage) return quoteMessageLongSentence;
   return null;
 }
 
@@ -87,7 +95,7 @@ class QuoteMessageCounter extends StatelessWidget {
               Expanded(
                 child: over
                     ? Text(
-                        kApiMessages['message_long']!,
+                        quoteMessageLongSentence,
                         key: const ValueKey<String>('quote-message-long'),
                         textAlign: TextAlign.right,
                         style: TextStyle(fontSize: 11.5.r, color: Colors.red.shade700),

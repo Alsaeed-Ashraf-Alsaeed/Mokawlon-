@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/service_application_model.dart' show QuotePriceLine;
+import 'package:real_state/data/api/api_messages.dart' show kApiMessages;
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 import 'package:real_state/ui/widgets/quotes/quote_message_limit.dart';
 
@@ -56,8 +57,12 @@ void main() {
       expect(quoteMessageProblem(_times('👍', 9)), _short, reason: 'nine code points are short though eighteen units long');
     });
 
-    test('THE WORDS ARE THE API\'S: the same two sentences the server answers', () {
+    test('THE WORDS ARE THE API\'S: the same two sentences the server answers, and the page\'s own words behind them agree', () {
       expect(_long, 'الرسالة أطول من 500 حرف');
+      expect(quoteMessageLongSentence, kApiMessages['message_long']);
+      expect(quoteMessageShortSentence, kApiMessages['message_short']);
+      expect(kQuoteMessageLong, kApiMessages['message_long'], reason: 'the fallback is the table\'s word for word');
+      expect(kQuoteMessageShort, kApiMessages['message_short']);
       expect(kMaxQuoteMessage, 500);
       expect(kMinQuoteMessage, 10);
     });
