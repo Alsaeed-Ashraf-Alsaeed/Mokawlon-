@@ -175,7 +175,7 @@ class _PinMapState extends State<PinMap> with MapLabelsWokenWhenIdle<PinMap> {
   }
 
   @override
-  Future<void> Function()? get repaintMap => _map?.triggerRepaint;
+  MapboxMap? get labelsMap => _map;
 
   /// Flies to the place picked above: the DISTRICT's own spot when the geocoder names it ([PlaceGeo.centreFor], one
   /// request per district, cached), else the city's frame (pathwalk F25: it used to be the city's centre at a

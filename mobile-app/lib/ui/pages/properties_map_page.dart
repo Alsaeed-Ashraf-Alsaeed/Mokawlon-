@@ -204,7 +204,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
   }
 
   @override
-  Future<void> Function()? get repaintMap => _map?.triggerRepaint;
+  MapboxMap? get labelsMap => _map;
 
   /// A pin is a popup's worth of a property, not the property: the page
   /// needs its photos, description and phone, so it is fetched by id (G5)
@@ -895,8 +895,11 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                   // the map's own work, with no platform round trip and no rebuild in it. The sheet's viewport is
                   // read once the camera settles.
                   // Street names are drawn late unless the map is asked to repaint once it has settled (see [MapLabelsWake]).
+                  // `_settled()` still runs on EVERY idle, a burst's own repaints included: skipping those would leave the sheet's
+                  // count and the cards stale for the length of a burst if the reader moved the camera meanwhile, and the idle
+                  // that ends a burst could not be relied on from here to catch it up (review of 0be51054c, SF1).
                   onMapIdleListener: (MapIdleEventData _) {
-                    labelsIdle();
+                    unawaited(labelsIdle());
                     unawaited(_settled());
                   },
                   // The cards: the renderer asks for the image of each card it wants to place, and says when it
