@@ -150,6 +150,15 @@ what was true before the action, is not finished.
 
 ## A feature is not done until it is in both
 
+**The site is paused again until the app is 100% done, and the push hook does not run its checks. The owner, 24
+November 2026, first-hand, to the site lane: «stop for now and save evrtyhing till we finifh the phone 100% tell the
+agents»; and to pathwalk, asked whether the hook should stop running the site's checks while the site is paused: «yes
+turn off we fisnih the phone 100 then will check the site».** No lane builds a site half now, the site lane included.
+Every app push the site must follow writes its entry in `.git/mokawlon-2a/site-phase2/CATCH-UP.md`, so nothing the
+app changes is lost for when the site resumes. `MK_PREPUSH_WEBAPP=1` runs the site's checks on request; resuming the
+site turns them back on by deleting that gate in `backend/infra/scripts/pre-push`. The paragraphs below are the rules
+of the days the site ran, kept as written for the day it resumes.
+
 **The site has resumed, and the push hook runs its checks again, for every lane. The owner, 23 November 2026,
 first-hand, to the site lane: «continue», and, asked whether to resume the site now (catch it up on everything in
 `.git/mokawlon-2a/site-phase2/CATCH-UP.md` and turn the hook's site checks back on so the two cannot drift again):

@@ -65,19 +65,25 @@ echo "pre-push:"
 # binary, which is the failure this should have. Found while wiring the same
 # check for `backend/api` and hitting the stub there.
 #
-# THE SITE'S CHECKS RUN AGAIN, FOR EVERY LANE (the owner, 23 November 2026, first-hand to the site lane: «continue»,
-# and, asked whether to resume the site now, catch it up on CATCH-UP.md and turn this hook's site checks back on so the
-# two cannot drift again: «Resume the site now»). They were off from 14 to 19 November (the owner: «off yes») and from
-# 20 to 23 November (the owner: «Yes, turn them off»), while nobody could change webapp/ to answer them, and on from 19
-# to 20 November (the owner: «yes»). More than 200 of the site's test files read the app's Dart files to hold the
-# site's words to the app's, so an app change to one of those words is refused here until its site half is in the same
-# push. Only the site lane edits webapp/ (the owner, 19 Nov: «the site is yours»): send it the commit, and push its site
-# half with yours (root AGENTS.md, «A feature is not done until it is in both»). A worktree with no webapp/node_modules,
-# or no backend/api/node_modules (the site's typecheck and accessToken.test.ts load backend/api/src), fails here too:
-# link the main checkout's (`ln -s /Users/elsaid/me/Mokawlon-/webapp/node_modules webapp/node_modules`, and the same
-# for backend/api/node_modules), never npm install.
-run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
-run "webapp tests"        sh -c 'cd webapp && npm test --silent'
+# THE SITE WAITS UNTIL THE APP IS 100% DONE, SO ITS CHECKS ARE OFF AGAIN (the owner, 24 November 2026, first-hand to
+# the site lane: «stop for now and save evrtyhing till we finifh the phone 100% tell the agents»; and to pathwalk, asked
+# whether this hook should stop running the site's checks while the site is paused: «yes turn off we fisnih the phone 100
+# then will check the site»). They ran for every lane from 23 to 24 November (the owner: «Resume the site now») and from
+# 19 to 20 November (the owner: «yes»), and were off from 14 to 19 November (the owner: «off yes») and from 20 to 23
+# November (the owner: «Yes, turn them off»). More than 200 of the site's test files read the app's Dart files to hold
+# the site's words to the app's, so run here an app change to one of those words refuses an APP push whose fix is a
+# site change nobody is making now. The typecheck goes with the tests: it compiles against backend/core's types, so a
+# server change could refuse a push the same way. Each lane writes what its push leaves the site to catch up on in
+# .git/mokawlon-2a/site-phase2/CATCH-UP.md. MK_PREPUSH_WEBAPP=1 runs them (a worktree then needs webapp/node_modules
+# and backend/api/node_modules: link the main checkout's, never npm install); resuming the site turns them back on by
+# deleting this gate, not by setting the variable.
+if [ "${MK_PREPUSH_WEBAPP:-0}" = 1 ]; then
+  run "webapp typecheck"    sh -c 'cd webapp && npx --no-install tsc --noEmit'
+  run "webapp tests"        sh -c 'cd webapp && npm test --silent'
+else
+  printf '  %-34s%s\n' "webapp typecheck + tests" \
+    "OFF — the site waits until the app is 100% done (owner, 24 Nov 2026); MK_PREPUSH_WEBAPP=1 runs them"
+fi
 run "flutter analyze"     sh -c 'cd mobile-app && flutter analyze lib test'
 # THE APP'S TESTS, BOTH BUILDS (owner, 6 November 2026: one full run per push, this one). The root AGENTS.md
 # has always asked for `flutter test` and the API build's own run before a push; until now only an agent's own
