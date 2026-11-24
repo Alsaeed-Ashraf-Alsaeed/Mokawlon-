@@ -675,9 +675,10 @@ export function LocationPicker({
           </div>
         </div>
 
-        {/* The site's own keyboard hint, not the app's words: its sentence is the pill over the map. */}
+        {/* The site's own keyboard hint, not the app's words: its sentence is the pill over the map. Only for a pointer that can
+            press a key: a phone has no Escape, and «تم» above is its way out (the lead's decision, 24 Nov 2026). */}
         {size === "full" && (
-          <p className="mt-2 shrink-0 text-center text-xs text-ink-faint">Esc للخروج</p>
+          <p className="mt-2 hidden shrink-0 text-center text-xs text-ink-faint [@media(pointer:fine)]:block">Esc للخروج</p>
         )}
       </div>
 

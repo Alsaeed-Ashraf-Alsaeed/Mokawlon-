@@ -100,12 +100,34 @@ describe("the full-screen map: the same pill, and «Esc للخروج» apart fro
     expect(html, "the picker is at full screen").toContain("fixed inset-0");
     expect(pills(html).map((p) => p.text)).toEqual([NO_PIN]);
     expect(html.match(/Esc للخروج/g), "one keyboard hint").toHaveLength(1);
-    expect(html).toMatch(/<p class="mt-2 shrink-0 text-center text-xs text-ink-faint">Esc للخروج<\/p>/);
+    expect(html).toMatch(/<p class="mt-2 hidden shrink-0 text-center text-xs text-ink-faint \[@media\(pointer:fine\)\]:block">Esc للخروج<\/p>/);
     expect(pills(draw({ ...PIN }, true)).map((p) => p.text)).toEqual([MOVE]);
   });
 
   it("not at full screen, there is no keyboard hint", () => {
     expect(draw({ ...PIN })).not.toContain("Esc");
+  });
+
+  // The lead's decision (24 Nov 2026, the Opus review of batch M round 2): a phone has no Escape key, so «Esc للخروج» is for a
+  // pointer that is fine (a mouse, a trackpad) only. The classes are Tailwind's: compiled here, with Tailwind itself, so what is
+  // held is the stylesheet they make and not their spelling: hidden by default, `display:block` only inside `(pointer:fine)`,
+  // and written AFTER the default, so it wins at equal specificity.
+  it("«Esc للخروج» is hidden, and shown only for a fine pointer: the stylesheet its classes compile to says so", async () => {
+    const hint = /<p class="([^"]*)">Esc للخروج<\/p>/.exec(draw({ lat: null, lng: null }, true));
+    expect(hint, "the keyboard hint").not.toBeNull();
+    const classes = hint![1].split(/\s+/);
+    expect(classes).toContain("hidden");
+    const { compile } = await import("tailwindcss");
+    const never = async () => {
+      throw new Error("a stylesheet or a plugin was asked for");
+    };
+    const css = (await compile("@tailwind utilities;", { loadStylesheet: never, loadModule: never })).build(classes);
+    const hidden = css.indexOf(".hidden {");
+    expect(hidden, "the default").toBeGreaterThan(-1);
+    expect(css.slice(hidden, css.indexOf("}", hidden))).toContain("display: none");
+    const media = /@media \(pointer:fine\) \{\s*\.\\\[\\@media\\\(pointer\\:fine\\\)\\\]\\:block \{\s*display: block;\s*\}\s*\}/.exec(css);
+    expect(media, `the fine-pointer rule in:\n${css}`).not.toBeNull();
+    expect(media!.index, "after the default").toBeGreaterThan(hidden);
   });
 });
 
@@ -113,7 +135,9 @@ describe("the site's lines and the app's", () => {
   it("the site: one pill, over the map, from `pinHint`; the keyboard hint is a string of its own", () => {
     expect(PICKER).toContain("{pinHint(subject, hasPin)}");
     expect(PICKER.match(/pinHint\(/g)).toHaveLength(1);
-    expect(PICKER).toContain('<p className="mt-2 shrink-0 text-center text-xs text-ink-faint">Esc للخروج</p>');
+    expect(PICKER).toContain(
+      '<p className="mt-2 hidden shrink-0 text-center text-xs text-ink-faint [@media(pointer:fine)]:block">Esc للخروج</p>',
+    );
     expect(PICKER).not.toContain("· Esc");
   });
 
