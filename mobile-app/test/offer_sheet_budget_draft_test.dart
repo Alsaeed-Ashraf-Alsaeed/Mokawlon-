@@ -17,6 +17,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/api_messages.dart' show kApiConflictMessages, kApiGenericMessage;
 import 'package:real_state/data/api/contractor_quotes.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
@@ -566,8 +567,8 @@ void main() {
       expect(_textOf(tester, _keyed('quote-total')), '');
     });
 
-    testWidgets('«أرسلت عرضك من قبل» (`quote_sent_once`, B3\'s refusal) FORGETS THE DRAFT, and the sheet closing unsent keeps '
-        'nothing back: the offer is on the server', (WidgetTester tester) async {
+    testWidgets('«أرسلت عرضك من قبل» (`quote_sent_once`, B3\'s refusal) FORGETS THE DRAFT, and the sheet, closed by the refusal, '
+        'keeps nothing back: the offer is on the server', (WidgetTester tester) async {
       final _Quotes quotes = _Quotes()
         ..failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'quote_sent_once'});
       await _pump(tester, _row(), quotes);
@@ -577,26 +578,26 @@ void main() {
       await _frames(tester);
       expect(await _kept(_me, _p1), isNotNull, reason: 'CONTROL: kept while typed');
       await tester.tap(find.text('إرسال العرض'));
-      await _frames(tester, 6);
+      await _frames(tester, 8);
       expect(quotes.filed, 1);
-      expect(find.byIcon(Icons.error_outline), findsOneWidget, reason: 'CONTROL: the refusal is said, the sheet stays');
-      expect(await _draftKeys(), isEmpty, reason: 'the offer exists: no draft of it');
-      await _close(tester);
-      expect(await _draftKeys(), isEmpty, reason: 'the closing sheet hands over what it holds, and none of it is kept');
+      expect(find.byType(QuoteFormSheet), findsNothing, reason: 'a 409 closes the sheet: the offer is not what the page showed');
+      expect(find.text(kApiGenericMessage), findsOneWidget, reason: 'the refusal is said (B3 adds this reason its own sentence)');
+      expect(await _draftKeys(), isEmpty, reason: 'the offer exists: no draft of it, and the closing sheet hands over none to keep');
     });
 
-    testWidgets('ANOTHER REFUSAL KEEPS THE DRAFT, as it did: only a refusal that says the offer exists forgets it',
-        (WidgetTester tester) async {
+    testWidgets('ANOTHER REFUSAL KEEPS THE DRAFT, as it did: only a refusal that says the offer exists forgets it, and the sheet a '
+        '409 closes hands its words over to be kept', (WidgetTester tester) async {
       final _Quotes quotes = _Quotes()..failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'});
       await _pump(tester, _row(), quotes);
       await _openSheet(tester);
       await _typeIn(tester, _hinted(_messageHint), _message);
       await _typeIn(tester, _keyed('quote-total'), '150000');
       await tester.tap(find.text('إرسال العرض'));
-      await _frames(tester, 6);
+      await _frames(tester, 8);
       expect(quotes.filed, 1);
+      expect(find.byType(QuoteFormSheet), findsNothing, reason: 'closed by the refusal');
+      expect(find.text(kApiConflictMessages['not_open']!), findsOneWidget);
       expect((await _kept(_me, _p1))?['values']['total'], 150000);
-      await _close(tester);
       expect((await _kept(_me, _p1))?['values']['message'], _message);
     });
 

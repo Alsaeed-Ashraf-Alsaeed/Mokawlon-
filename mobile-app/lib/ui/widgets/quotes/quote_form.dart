@@ -29,6 +29,7 @@ import '../project_card.dart' show projectPriceSentence, projectStartWindow;
 import '../project_plan/plan_widgets.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
+import 'offer_door_run.dart';
 import 'quote_message_limit.dart';
 import 'quote_terms.dart';
 import '../../../styles/app_theme.dart';
@@ -289,6 +290,7 @@ class QuoteFormSheet extends StatefulWidget {
     this.project,
     this.draft,
     this.onDraft,
+    this.refusedAlready,
   });
 
   /// A new offer's standing answers, whether or not the sheet opens on a [draft]: «تجاهل» goes back to them, and whether this
@@ -316,6 +318,10 @@ class QuoteFormSheet extends StatefulWidget {
   /// goes to the background or the sheet closes unsent: the values, or null when they are [initial]'s again (nothing worth
   /// keeping) or the draft was set aside with «تجاهل». Never once the offer was sent.
   final void Function(QuoteSheetValues? values)? onDraft;
+
+  /// Whether sending [values] would be the very send this door was just refused over the very same project (the refusal's memory,
+  /// `OfferRefusalMemory`): then the send is not offered and «تعذر حفظ هذا التعديل» says why. Null never says it.
+  final bool Function(QuoteSheetValues values)? refusedAlready;
 
   @override
   State<QuoteFormSheet> createState() => _QuoteFormSheetState();
@@ -348,7 +354,7 @@ class _StageRow {
   }
 }
 
-class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObserver {
+class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObserver, OfferMeterWait<QuoteFormSheet> {
   static const Color _ground = Color(0xFFF4F7F5);
   static const Color _line = Color(0xFFE3E9E5);
   static const Color _fill = Color(0xFFF1F4F2);
@@ -645,6 +651,20 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
       await Future<void>.delayed(kQuoteSentHold);
       if (!mounted) return;
       Navigator.of(context).pop();
+    } on QuoteSendRefused catch (e) {
+      // The door's own answer (plan §13.1 items 6-8): an offer that MOVED closes the sheet after its sentence (the opener reads
+      // once), any other refusal says it here, and a 429 makes the send wait.
+      if (!mounted) return;
+      if (e.closeSheet) {
+        sayOfferLine(context, e.sentence);
+        Navigator.of(context).pop();
+        return;
+      }
+      setState(() {
+        _sending = false;
+        _error = e.sentence;
+      });
+      if (e.wait) startMeterWait();
     } on StateError catch (e) {
       // Already the sentence to show (the API's refusal by name, api_messages.dart), never dressed up as a retry.
       if (mounted) {
@@ -1171,6 +1191,13 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             ),
           ),
           SizedBox(height: 8.h),
+          if (_stuck) ...<Widget>[
+            Text(kStuckLine,
+                key: const ValueKey<String>('offerStuckLine'),
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 12.r, color: Colors.red.shade700)),
+            SizedBox(height: 8.h),
+          ],
           if (_error != null) ...<Widget>[
             Container(
               padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
@@ -1217,9 +1244,14 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
 
   /// «إرسال العرض», which shrinks to a circle with a spinner as the offer goes and turns into a ✓ once it went (the owner,
   /// 15 Nov 2026).
+  /// The very send this door was just refused, over the very same project (APP-RE-STUCK): not offered again.
+  bool get _stuck => widget.refusedAlready?.call(_values) ?? false;
+
   Widget _sendButton() {
     final double height = 50.h;
     final bool round = _sending || _sent;
+    // A send that waits after a 429, or that would be the one just refused, cannot be pressed.
+    final bool blocked = metered || _stuck;
     return LayoutBuilder(
       builder: (BuildContext _, BoxConstraints box) => Center(
         child: AnimatedContainer(
@@ -1228,7 +1260,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
           width: round ? height : box.maxWidth,
           height: height,
           decoration: BoxDecoration(
-            color: MyStyles.c2,
+            color: blocked ? MyStyles.c2.withAlpha(120) : MyStyles.c2,
             borderRadius: BorderRadius.circular(round ? height / 2 : 14.r),
             boxShadow: <BoxShadow>[
               BoxShadow(color: MyStyles.c2.withAlpha(_sent ? 90 : 50), blurRadius: _sent ? 16 : 8, offset: const Offset(0, 3)),
@@ -1238,7 +1270,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             type: MaterialType.transparency,
             child: InkWell(
               borderRadius: BorderRadius.circular(round ? height / 2 : 14.r),
-              onTap: round ? null : _submit,
+              onTap: round || blocked ? null : _submit,
               child: Center(
                 child: AnimatedSwitcher(
                   duration: const Duration(milliseconds: 240),

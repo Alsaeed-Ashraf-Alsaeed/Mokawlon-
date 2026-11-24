@@ -179,6 +179,25 @@ bool settleOfferSheet(
   }
 }
 
+/// What an `onSend` of a sheet that is not a price-talk sheet throws when its door was refused (a sheet that cannot pop with an
+/// answer, like the first send's form): [sentence] is what to say; [closeSheet] closes it (the offer moved: the opener reads
+/// once after it); [wait] keeps it open with the send waiting after a 429. Built from an [OfferDoorResult] by [refusalOf].
+class QuoteSendRefused implements Exception {
+  const QuoteSendRefused(this.sentence, {this.closeSheet = false, this.wait = false});
+
+  final String sentence;
+  final bool closeSheet;
+  final bool wait;
+
+  @override
+  String toString() => 'QuoteSendRefused($sentence)';
+}
+
+/// The exception a door's answer becomes for a sheet whose send throws: null when the write [OfferDoorOutcome.sent].
+QuoteSendRefused? refusalOf(OfferDoorResult r) => r.outcome == OfferDoorOutcome.sent
+    ? null
+    : QuoteSendRefused(r.sentence ?? kOfferSendFailedLine, closeSheet: r.outcome == OfferDoorOutcome.refusedReadAgain, wait: r.wait);
+
 /// The sentence a refused write is said in: a snack bar on the page's own messenger, which survives the sheet that closes
 /// beside it. A plain function so every door says a refusal the same way.
 void sayOfferLine(BuildContext context, String line) {

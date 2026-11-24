@@ -7,8 +7,10 @@ import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/api/customer_quotes.dart' show QuotesOnPage;
 import '../../data/api/page.dart' show PageCursor;
 import '../../data/api/project_reviews.dart';
+import '../../data/api/quote_failure.dart';
 import '../../data/api/milestones_api.dart' show MilestoneStore, MilestonesApi, milestoneFailureText;
 import 'dart:async';
+import 'dart:convert';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
@@ -49,6 +51,7 @@ import '../../data/models/content_report_model.dart';
 import 'moderation/moderation_menu.dart';
 import 'quotes/accepted_offer_band.dart';
 import 'quotes/offer_card_parts.dart';
+import 'quotes/offer_door_run.dart';
 import 'quotes/price_talk_sheets.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_terms.dart';
@@ -910,29 +913,61 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 ? QuoteDrafts.forget(account: account, project: project)
                 : QuoteDrafts.write(account: account, project: project, values: v));
           },
+          refusedAlready: (QuoteSheetValues v) => _usersCubit.offerRefusals
+              .isStuck('send', project, body: _sendFingerprint(v), state: _sendState()),
           onSend: (QuoteSheetValues v) async {
-            try {
-              await _usersCubit.applyToAskedServiceFromCubit(
-                askedService: widget.askedService,
-                message: v.message.trim(),
-                price: v.price,
-                durationDays: v.hasPeriod ? quotePeriodDays(v.startsOn, v.endsOn) : 0,
-                priceMode: v.mode,
-                priceLines: v.pricedLines,
-                startsOn: v.startsOn,
-                endsOn: v.endsOn,
-                warranty: v.warranty,
-                proposedStages: v.stages,
-              );
-            } catch (_) {
-              // «أرسلت عرضك من قبل» (B3's `quote_sent_once`): the offer is on the server, so no draft of it is kept. The
+            // The cubit's own refusals (nothing was sent) carry no detail; a stale one from another door must not be read as theirs.
+            _usersCubit.lastQuoteFailureDetail = null;
+            String? own;
+            final OfferDoorResult r = await runOfferDoor(
+              door: () async {
+                try {
+                  await _usersCubit.applyToAskedServiceFromCubit(
+                    askedService: widget.askedService,
+                    message: v.message.trim(),
+                    price: v.price,
+                    durationDays: v.hasPeriod ? quotePeriodDays(v.startsOn, v.endsOn) : 0,
+                    priceMode: v.mode,
+                    priceLines: v.pricedLines,
+                    startsOn: v.startsOn,
+                    endsOn: v.endsOn,
+                    warranty: v.warranty,
+                    proposedStages: v.stages,
+                  );
+                  return true;
+                } on StateError catch (e) {
+                  // The API's refusal by name, or the cubit's own guard (which leaves no status): either way the sentence.
+                  if (_usersCubit.lastQuoteFailureDetail == null) own = e.message;
+                  return false;
+                } catch (_) {
+                  return false;
+                }
+              },
+              failure: () => own != null
+                  ? QuoteFailure(status: 400, code: 'refused', sentence: own!)
+                  : _usersCubit.lastQuoteFailureDetail,
+              // No answer: the page reads BEFORE it speaks, and an offer of mine on the project now is the send (an offer is
+              // sent once, so there was none before).
+              readFresh: () async {
+                await _load();
+                return mounted ? _mine : null;
+              },
+              sentEvidence: (ServiceApplication _) => true,
+              otherwise: 'تعذر إرسال عرضك، حاول مرة أخرى',
+            );
+            if (r.outcome != OfferDoorOutcome.sent) {
+              // «أرسلت عرضك من قبل» (B3's `quote_sent_once`): the offer is on the server already, so no draft of it is kept. The
               // sentence is the sheet's to show; the draft is not.
-              if (_usersCubit.lastQuoteFailureDetail?.reason == 'quote_sent_once') {
+              if (r.failure?.reason == 'quote_sent_once') {
                 alreadySent = true;
                 await QuoteDrafts.forget(account: account, project: project);
               }
-              rethrow;
+              if (r.outcome == OfferDoorOutcome.refusedReadAgain) {
+                _usersCubit.offerRefusals.remember('send', project, body: _sendFingerprint(v), state: _sendState());
+              }
+              throw refusalOf(r)!;
             }
+            _usersCubit.offerRefusals.forget('send', project);
             // Sent: no draft is kept of it.
             await QuoteDrafts.forget(account: account, project: project);
             submitted = true;
@@ -951,6 +986,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       );
     }
   }
+
+  /// What the first send would send, as a string: every field of the sheet's values.
+  String _sendFingerprint(QuoteSheetValues v) => jsonEncode(v.toJson());
+
+  /// The project as a refusal of the first send can depend on it: its status and how many offers it holds.
+  String _sendState() => '${widget.askedService.status.name}|${widget.askedService.applicationsCount}|${_mine == null}';
 
   // ------------------------------------------------------------------ customer
 
