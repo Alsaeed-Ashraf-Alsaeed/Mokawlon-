@@ -221,6 +221,24 @@ describe("the message box holds D13's 500 code points, not 500 UTF-16 units (051
     expect(messageBox(draw()).props.value).toBe([...chars.slice(0, 250), "\u0635", ...chars.slice(251)].join(""));
   });
 
+  it("the full-box rule counts code points, not UTF-16 units: a letter swapped for an emoji is taken, an emoji swapped for two letters is refused, a marked letter's neighbour too (S1, R2-L2)", async () => {
+    const letters = Array.from(PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A");
+    const full = letters.join("");
+    const emojiIn = [...letters.slice(0, 250), EMOJI, ...letters.slice(251)].join("");
+    const { draw } = await sheet({ initial: { message: full, total: 12500 } });
+    // 500 code points either way, one more UTF-16 unit: taken.
+    typeIn(draw(), emojiIn);
+    expect(messageBox(draw()).props.value === emojiIn).toBe(true);
+    expect(counter(draw())).toEqual(["500/500"]);
+    // The box now holds an emoji (501 units): the emoji swapped for two letters is 501 code points on the same units: refused, the emoji stays.
+    typeIn(draw(), [...letters.slice(0, 250), "\u0635\u0635", ...letters.slice(251)].join(""));
+    expect(messageBox(draw()).props.value === emojiIn).toBe(true);
+    expect(counter(draw())).toEqual(["500/500"]);
+    // A marked letter (3 code points) typed into the middle of the full box is refused whole, none of it kept.
+    typeIn(draw(), Array.from(emojiIn).slice(0, 100).join("") + MARKED + Array.from(emojiIn).slice(100).join(""));
+    expect(messageBox(draw()).props.value === emojiIn).toBe(true);
+  });
+
   it("an older message over 500 takes no letter in its middle either (700 stays 700)", async () => {
     const old = PLAIN.repeat(400) + "\u0628".repeat(299) + "\u062A";
     const { draw } = await sheet({ initial: { message: old, total: 12500 } });
@@ -277,6 +295,14 @@ describe("a refused keystroke leaves the caret where it was, as the app's field 
     box.value = [...chars.slice(0, n), put, ...chars.slice(n)].join("");
     box.selectionStart = box.selectionEnd = chars.slice(0, n).join("").length + put.length;
   }
+  /** What the person did: DROPPED `put` into the box after the `n`th letter of what it showed. The browser leaves the dropped text SELECTED: the selection
+   *  starts at the drop point and ends where what came in ends (Chrome and Firefox; the review of round 17's B1, R2-L1). */
+  function dropAt(box: ReturnType<typeof fakeBox>, shown: string, n: number, put: string) {
+    const chars = Array.from(shown);
+    box.value = [...chars.slice(0, n), put, ...chars.slice(n)].join("");
+    box.selectionStart = chars.slice(0, n).join("").length;
+    box.selectionEnd = box.selectionStart + put.length;
+  }
   /** What React and the browser do when the box's text is not what was typed: the textarea is set back to the drawn text, which
    *  moves the caret to its end. */
   function reactResets(box: ReturnType<typeof fakeBox>, drawn: string) {
@@ -313,6 +339,26 @@ describe("a refused keystroke leaves the caret where it was, as the app's field 
       await settle();
       expect(box.value === shown, `${Array.from(shown).length} code points, ${put.length} typed at ${n}`).toBe(true);
       expect([box.selectionStart, box.selectionEnd], `caret after typing at ${n}`).toEqual([caret, caret]);
+    }
+  });
+
+  it("text DROPPED into a full box is refused and the caret goes back to the drop point, not to the start of the selection less what came in (the caret is read at selectionEnd)", async () => {
+    const old = PLAIN.repeat(400) + "\u0628".repeat(299) + "\u062A";
+    for (const [shown, n, put, caret] of [
+      [full, 250, "\u0635\u0635", 250], [full, 100, "\u{1F600}", 100], [full, 0, PLAIN.repeat(30), 0], [old, 350, "\u0635\u0635\u0635", 350],
+    ] as Array<[string, number, string, number]>) {
+      hooks.states = [];
+      const { draw } = await sheet({ initial: { message: shown, total: 12500 } });
+      const box = fakeBox(shown, n);
+      dropAt(box, shown, n, put);
+      // The drop leaves a SELECTION (start at the drop point, end after the dropped text): the two offsets differ, as the browser's do.
+      expect(box.selectionEnd - box.selectionStart).toBe(put.length);
+      change(draw(), box);
+      reactResets(box, messageBox(draw()).props.value as string);
+      await settle();
+      expect(box.value === shown, `${put.length} units dropped at ${n}`).toBe(true);
+      expect(box.set, `the caret after a drop at ${n}`).toEqual([caret]);
+      expect([box.selectionStart, box.selectionEnd]).toEqual([caret, caret]);
     }
   });
 

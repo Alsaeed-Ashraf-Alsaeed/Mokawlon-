@@ -260,7 +260,10 @@ describe("D15's refusals since 0512 (offrw B1)", () => {
     expect(apiMessage({ code: "conflict", reason: "talk_moved" })).not.toBe(apiMessage({ code: "conflict", reason: "stages_changed" }));
   });
 
-  it("a quote that is closed answers by its state, not the generic «لم يعد هذا العرض قيد المراجعة»", () => {
+  // What this holds is the TABLE the contractor is answered from: four sentences of their own, none of them the generic line. It does not say who is answered by
+  // them: the server's own tests hold that (API-RD-CLOSED-CODES), and a CUSTOMER whose rival's offer has closed is answered the generic `not_pending` line (the
+  // review of round 17's B1, R2-L4), so a pin here must not claim the customer too.
+  it("a quote that is closed answers its CONTRACTOR by its state, with four sentences of their own and not the generic «لم يعد هذا العرض قيد المراجعة»", () => {
     const generic = apiMessage({ code: "conflict", reason: "not_pending" });
     for (const reason of CLOSED_STATES) {
       expect(apiMessage({ code: "conflict", reason }), reason).not.toBe(GENERIC_MESSAGE);

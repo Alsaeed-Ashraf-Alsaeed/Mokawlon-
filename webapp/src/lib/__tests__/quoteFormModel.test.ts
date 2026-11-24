@@ -613,6 +613,46 @@ describe("the offer's message is held to D13's limit in code points (0512, offrw
     expect(quoteMessageTyped(short, pasted) === Array.from(pasted).slice(0, 500).join("")).toBe(true);
   });
 
+  // The review of round 17's B1 (R2-L2): the cases above hold the full-box rule with letters of ONE UTF-16 unit and ONE code point, so a rule that counted the
+  // growth in UTF-16 units (`typed.length > before.length`) passed every one of them. These swap what the box holds for something that is the same size in one
+  // unit and a different size in the other: an emoji (2 units, 1 code point), a letter with two marks (3 code points, 3 units), a joined family (5 code points, 8 units).
+  it("a full box takes a swap that keeps its code points whatever the UTF-16 units, and refuses one that adds a code point even when the units stay the same", () => {
+    const swap = (list: string[], n: number, count: number, put: string) => [...list.slice(0, n), put, ...list.slice(n + count)].join("");
+    const chars = Array.from(PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A");
+    const full = chars.join("");
+    // A letter swapped for an emoji: the same 500 code points, one more UTF-16 unit. Let through.
+    const emojiIn = swap(chars, 250, 1, EMOJI);
+    expect([points(emojiIn), emojiIn.length - full.length]).toEqual([500, 1]);
+    expect(quoteMessageTyped(full, emojiIn) === emojiIn).toBe(true);
+    // An emoji swapped for two letters, in a box of 499 letters and the emoji: one more code point, the SAME units (2 for 2). Refused.
+    const box = swap(chars.slice(0, 499), 250, 0, EMOJI);
+    const twoLetters = swap(chars.slice(0, 499), 250, 0, "\u0635\u0635");
+    expect([points(box), points(twoLetters), box.length, twoLetters.length]).toEqual([500, 501, 501, 501]);
+    expect(quoteMessageTyped(box, twoLetters) === box).toBe(true);
+    // The same box takes the emoji swapped for ONE letter (one fewer code point) and for another emoji (the same size).
+    expect(quoteMessageTyped(box, swap(chars.slice(0, 499), 250, 0, "\u0635")) === swap(chars.slice(0, 499), 250, 0, "\u0635")).toBe(true);
+    expect(quoteMessageTyped(box, box.replace(EMOJI, "\u{1F601}")) === box.replace(EMOJI, "\u{1F601}")).toBe(true);
+    // Letters with their marks: 166 of them and two plain letters make 500. One more marked letter (3 code points) in the middle or at the end is refused; a marked
+    // letter swapped for three plain ones keeps the size and is let through, for four it is one over and refused, for one it is two under and let through.
+    const marked = Array.from(MARKED.repeat(166) + PLAIN.repeat(2));
+    const markedBox = marked.join("");
+    expect(points(markedBox)).toBe(500);
+    expect(quoteMessageTyped(markedBox, at(markedBox, 249, MARKED)) === markedBox).toBe(true);
+    expect(quoteMessageTyped(markedBox, markedBox + MARKED) === markedBox).toBe(true);
+    const threeFor = swap(marked, 0, 3, PLAIN.repeat(3));
+    expect(quoteMessageTyped(markedBox, threeFor) === threeFor).toBe(true);
+    expect(quoteMessageTyped(markedBox, swap(marked, 0, 3, PLAIN.repeat(4))) === markedBox).toBe(true);
+    expect(quoteMessageTyped(markedBox, swap(marked, 0, 3, PLAIN)) === swap(marked, 0, 3, PLAIN)).toBe(true);
+    // A box of a hundred joined families (500 code points, 800 units): a letter anywhere is refused; a family swapped for five letters is let through, for six it is refused.
+    const families = FAMILY.repeat(100);
+    expect([points(families), families.length]).toEqual([500, 800]);
+    expect(quoteMessageTyped(families, at(families, 250, PLAIN)) === families).toBe(true);
+    expect(quoteMessageTyped(families, families + PLAIN) === families).toBe(true);
+    const five = families.replace(FAMILY, PLAIN.repeat(5));
+    expect(quoteMessageTyped(families, five) === five).toBe(true);
+    expect(quoteMessageTyped(families, families.replace(FAMILY, PLAIN.repeat(6))) === families).toBe(true);
+  });
+
   it("where the caret goes when the box refused the change: back where it was before the keystroke; a cut paste clamps it; a change taken whole moves nothing (the app's formatter keeps the old value and its caret)", () => {
     const full = PLAIN.repeat(250) + "\u0628".repeat(249) + "\u062A";
     const typedAt = (text: string, n: number, put: string) => ({ typed: at(text, n, put), caret: n + put.length });
