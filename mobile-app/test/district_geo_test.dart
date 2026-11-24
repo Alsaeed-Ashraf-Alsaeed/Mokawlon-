@@ -708,6 +708,22 @@ void main() {
       expect(find.byKey(const ValueKey<String>('districtCredit')), findsNothing);
     });
 
+    testWidgets('the FULL-SCREEN map keeps the picked district for a pin inside it, as the form does (R1), though a smaller outline holds it too', (WidgetTester tester) async {
+      final List<String> outlines = <String>[];
+      PinMap.debugOutline = outlines.add;
+      final PropertyLocation v = PropertyLocation(city: 'الرياض', district: 'العليا');
+      await _pump(tester, v);
+      await tester.tap(find.byTooltip('ملء الشاشة'));
+      await tester.pumpAndSettle();
+      final PinMap full = tester.widgetList<PinMap>(find.byType(PinMap)).single;
+      final Future<bool> taken = Future<bool>.value(full.onPinned(24.65, 46.65)); // inside العليا and the smaller الملقا
+      await tester.pumpAndSettle();
+      expect(await taken, isTrue);
+      expect(v.district, 'العليا', reason: 'the form kept it');
+      expect(find.text('موقع العقار في العليا — الرياض'), findsOneWidget, reason: 'and so does the full-screen title');
+      expect(outlines.last, DistrictGeo.loaded!.of('الرياض', 'العليا')!.geoJson);
+    });
+
     testWidgets('a map opened over a district reads the asset ONCE and never before a map needs it', (WidgetTester tester) async {
       DistrictGeo.forget();
       final _Bundle bundle = _Bundle(_fixture);
