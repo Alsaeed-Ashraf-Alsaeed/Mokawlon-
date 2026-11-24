@@ -52,7 +52,8 @@ export default async function AdminListingsPage({ searchParams }: { searchParams
   // On the new backend (W-12d): core's H10 as the moderator; the decision is the API's H11, from the browser. Nothing
   // of Firebase's is read.
   if (gate.state === "api") {
-    // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
+    // G5: «الكل» «المنشورة» «المكتملة» «المرفوضة» are the history (the fifth tab, «المكتملة», is this queue's: its adverts have a deal),
+    // newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
     const { tab: asked, cursor } = await searchParams;
     const tab = queueTab(asked, "listing");

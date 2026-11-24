@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // G5 (owner, 6 Nov: "do all of them"): the four moderator queues' tabs — «الكل» «قيد المراجعة» «المنشورة» «المرفوضة»,
-// opening on «قيد المراجعة» — and a history row as the site draws it. The words are agreed with phone (7 Nov); the
+// opening on «قيد المراجعة» — and a history row as the site draws it. (Two of the queues have a fifth, below.) The words are agreed with phone (7 Nov); the
 // requests' badges are the app's AskedServiceStatus.label (askedService.ts's STATUS_LABEL). G4: a published row
 // carries G3's «إخفاء المحتوى»; a rejected row its reason; no decision outside «قيد المراجعة».
 //
@@ -20,6 +20,13 @@ import { savedPinOf, type SavedPin } from "./savedLocation";
 export type QueueTab = "all" | "pending" | "published" | "completed" | "rejected";
 export type HistoryTab = Exclude<QueueTab, "pending">;
 export type QueueKind = TakedownKind;
+/** The queues whose adverts have a deal, and so a «المكتملة» tab. */
+export type DealQueueKind = "property" | "listing";
+/**
+ * The history tabs a queue has: «المكتملة» only on a queue with a deal. Core throws for it on the sponsored adverts and the projects
+ * (`queue-history.ts`, a programming error there), so the type refuses it, and a read of those queues cannot be asked it.
+ */
+export type HistoryTabOf<K extends QueueKind> = K extends DealQueueKind ? HistoryTab : Exclude<HistoryTab, "completed">;
 
 /** The tabs in the order both front ends draw them (the app's `QueueTab`, queue_tabs.dart). */
 export const QUEUE_TABS: readonly { key: QueueTab; label: string }[] = [
@@ -31,7 +38,7 @@ export const QUEUE_TABS: readonly { key: QueueTab; label: string }[] = [
 ];
 
 /** The queues whose adverts have a deal, and so a «المكتملة» tab (the app's `QueueTab.withDeal`; `withoutDeal` for the others). */
-const WITH_DEAL: readonly QueueKind[] = ["property", "listing"];
+const WITH_DEAL: readonly QueueKind[] = ["property", "listing"] satisfies readonly DealQueueKind[];
 
 /** The tabs a queue draws: «المكتملة» only where adverts have a deal. */
 export const queueTabsOf = (kind: QueueKind): readonly { key: QueueTab; label: string }[] =>
@@ -49,8 +56,8 @@ export const HISTORY_COPY = {
  * The tab a query names, «قيد المراجعة» for anything else (the queue the page always opened on). «المكتملة» is a tab of the queues
  * that have it only: core refuses it for the others (a programming error there), so an address that asks it of them opens the queue.
  */
-export function queueTab(raw: string | string[] | undefined, kind: QueueKind): QueueTab {
-  return typeof raw === "string" && raw !== "pending" && queueTabsOf(kind).some((t) => t.key === raw) ? (raw as QueueTab) : "pending";
+export function queueTab<K extends QueueKind>(raw: string | string[] | undefined, kind: K): "pending" | HistoryTabOf<K> {
+  return typeof raw === "string" && raw !== "pending" && queueTabsOf(kind).some((t) => t.key === raw) ? (raw as HistoryTabOf<K>) : "pending";
 }
 
 /** Each queue's own page on the site. */

@@ -42,6 +42,7 @@ vi.mock("../../../../backend/core/src/ad-write.ts", () => ({ adHistory: async ()
 vi.mock("../../../../backend/core/src/request-admin.ts", () => ({ requestHistory: async () => ({ items: [], nextCursor: null }) }));
 
 import { HISTORY_PAGE, queueHistoryPostgres } from "@/lib/data/queueHistoryPostgres";
+import { queueTab } from "@/lib/models/queueHistory";
 
 const ID = "01890a5d-ac96-774b-bcce-b302099e0001";
 const property = (over: Record<string, unknown> = {}) => ({ id: ID, status: "approved", dealStatus: "closed", reviewNote: "", title: "فيلا", offerGroup: "sale", lat: null, lng: null, ...over });
@@ -85,6 +86,28 @@ describe("one bounded page of «المكتملة», through core's own history r
     expect(core.asked.map((a) => (a.opts as { cursor: string | null }).cursor)).toEqual(["FORGED", null]);
     expect(page).toMatchObject({ stale: true });
     expect(page!.rows).toHaveLength(1);
+  });
+
+  it("TYPES (checked by `tsc --noEmit`, the gate): «المكتملة» is no history tab of the sponsored adverts or the projects, where core throws for it", () => {
+    const never = false as boolean;
+    if (never) {
+      // @ts-expect-error the sponsored adverts have no deal, and so no such tab
+      void queueHistoryPostgres("ad", "completed", null);
+      // @ts-expect-error nor have the projects
+      void queueHistoryPostgres("request", "completed", null);
+      void queueHistoryPostgres("property", "completed", null);
+      void queueHistoryPostgres("listing", "completed", null);
+      for (const kind of ["ad", "request"] as const) void queueHistoryPostgres(kind, "published", null);
+      // A tab read out of an address is typed by the queue it was read for: the ads' cannot be «المكتملة».
+      const adsTab: "pending" | "all" | "published" | "rejected" = queueTab("completed", "ad");
+      const goodsTab: "pending" | "all" | "published" | "completed" | "rejected" = queueTab("completed", "listing");
+      // @ts-expect-error a goods' tab is not an ads' tab
+      const wrong: "pending" | "all" | "published" | "rejected" = queueTab("completed", "listing");
+      void adsTab; void goodsTab; void wrong;
+    }
+    // At run time, what the address says is what the type promised.
+    expect([queueTab("completed", "ad"), queueTab("completed", "request"), queueTab("completed", "property"), queueTab("completed", "listing")])
+      .toEqual(["pending", "pending", "completed", "completed"]);
   });
 
   it("no sign-in that reaches the database is null, as for every tab", async () => {

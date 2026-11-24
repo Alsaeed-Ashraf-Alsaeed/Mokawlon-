@@ -8,7 +8,8 @@ import {
 } from "@/lib/models/queueHistory";
 
 /**
- * G5: the four tabs above a moderator's queue, the report queue's shape; a document load, so Back is a fresh read.
+ * G5: the tabs above a moderator's queue, the report queue's shape — four, and a fifth, «المكتملة», on the queues whose adverts have a
+ * deal (the properties' and the goods': `queueTabsOf`); a document load, so Back is a fresh read.
  *
  * `question` is what «قيد المراجعة» is asking (the properties queue's search, filters and order, as the page read them from its
  * address): every link carries it, so a moderator who goes to «المنشورة» and back, or taps the tab already open, finds the same

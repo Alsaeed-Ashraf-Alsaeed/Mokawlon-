@@ -40,7 +40,8 @@ export default async function AdminPropertiesPage({ searchParams }: { searchPara
   // On the new backend (W-12e): core's G13 as the moderator; the decision is the API's G14, from the browser. Nothing
   // of Firebase's is read. Unpaged at fifty (0327): a full page says there may be more.
   if (gate.state === "api") {
-    // G5: «الكل» «المنشورة» «المرفوضة» are the history, newest changed first and paged (core's history, in-process);
+    // G5: «الكل» «المنشورة» «المكتملة» «المرفوضة» are the history (the fifth tab, «المكتملة», is this queue's: its adverts have a deal),
+    // newest changed first and paged (core's history, in-process);
     // «قيد المراجعة» is the queue below, as it was. G4: a published row carries G3's hide.
     const { tab: asked, cursor, ...narrowing } = await searchParams;
     const tab = queueTab(asked, "property");

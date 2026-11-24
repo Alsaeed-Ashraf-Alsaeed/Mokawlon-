@@ -10,7 +10,7 @@ import { requestHistory } from "../../../../backend/core/src/request-admin.ts";
 import { BadCursorError } from "../../../../backend/core/src/cursor.ts";
 import type { Queryer } from "../../../../backend/core/src/properties.ts";
 import { asVisitor } from "@/lib/auth/account";
-import { historyRow, type HistoryRow, type HistoryTab, type QueueKind } from "@/lib/models/queueHistory";
+import { historyRow, type HistoryRow, type HistoryTab, type HistoryTabOf, type QueueKind } from "@/lib/models/queueHistory";
 
 export const HISTORY_PAGE = 50;
 
@@ -22,11 +22,13 @@ const READ: Record<QueueKind, (tx: Queryer, tab: HistoryTab, o: { cursor: string
 /**
  * G5: one page of a queue's history tab, as the moderator (core's xHistory, in-process), or null when no sign-in
  * reaches the database. A cursor the core did not mint (an edited address) is the tab's first page, said by `stale`.
+ * «المكتملة» is a tab of the properties' and the goods' queues only, and the type says so (`HistoryTabOf`): core throws for it on
+ * the others.
  */
-export async function queueHistoryPostgres(
-  kind: QueueKind, tab: HistoryTab, cursor: string | null,
+export async function queueHistoryPostgres<K extends QueueKind>(
+  kind: K, tab: HistoryTabOf<K>, cursor: string | null,
 ): Promise<{ rows: HistoryRow[]; next: string | null; stale: boolean } | null> {
-  const read = (c: string | null) => asVisitor((tx) => READ[kind](tx, tab, { cursor: c, limit: HISTORY_PAGE }));
+  const read = (c: string | null) => asVisitor((tx) => READ[kind](tx, tab as HistoryTab, { cursor: c, limit: HISTORY_PAGE }));
   let stale = false;
   let found;
   try {
