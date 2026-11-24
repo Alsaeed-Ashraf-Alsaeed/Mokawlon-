@@ -217,6 +217,22 @@ export function inOrder<T>(listKey: string, task: () => Promise<T>, ifDropped: T
 }
 
 /**
+ * This account's marks as they stand NOW, for the list a read has just answered to be laid over with: the app checks `_pending` when the answer
+ * comes (`_pending[id] != false`), not as it stood when the read began (the round 18 review's R2-B1: a press whose send timed out while the read
+ * waited for the line keeps its mark only after the resend had handed its own over). Asks nothing when this browser holds no mark; the account is
+ * the page's (`knownFirst`), so a visitor with a mark and a page that knows whose it is costs no request. Never throws.
+ */
+export async function currentMarks(listKey: string, deps: PendingDeps = live): Promise<Marks> {
+  try {
+    if (!deps.store || !holdsMarks(deps.store, listKey)) return {};
+    const account = await deps.account();
+    return account ? readMarks(deps.store, listKey, account) : {};
+  } catch {
+    return {};
+  }
+}
+
+/**
  * What is still to send, sent, one after another, in the order pressed (the app's `_enqueue`: a save and its undo at once could reach
  * the server in either order), in the same line as the visitor's own presses (`inOrder`). What is sent is read when its turn comes (the
  * app's `_send`: «what is sent is read when its turn comes, so a later edit is the one sent»): a press made meanwhile has changed the

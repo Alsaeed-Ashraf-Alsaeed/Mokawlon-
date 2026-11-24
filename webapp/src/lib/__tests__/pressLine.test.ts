@@ -138,6 +138,7 @@ async function page(w?: World, own = true) {
     ? m.signedInContractors({
       resend: () => p.resendMarks(KEY, (id, on) => m.sendRaw(id, on)),
       line: () => p.lineEnd(KEY),
+      marksNow: () => p.currentMarks(KEY, p.knownFirst(() => m.viewerAccount.snapshot())),
       read: () => savedIds("contractor"),
       watch: (again) => { shown = again; return () => {}; },
     })
@@ -292,6 +293,53 @@ describe("S1: each send is bounded at the app's twenty seconds, and a late send 
     expect(readMarks(w.storage, KEY, ME)).toEqual({});
     expect(said).toEqual(["A", "B"]);
     off();
+  });
+});
+
+describe("R2-B1: the marks are laid over the answer as they stand when it comes (the review of round 2)", () => {
+  // A press whose send times out while a read waits for the line keeps its mark only AFTER the resend handed its own marks over, and it was made before
+  // the read began (so it is not in `pressed`). The app checks `_pending` when the answer comes; the site laid the marks it had been handed.
+  for (const on of [true, false]) {
+    for (const own of [true, false]) {
+      it(`${on ? "a save" : "an unsave"} that never answers, the page shown again while it waits, twenty seconds, the read answers: the heart is as pressed, its mark kept and its word said (${own ? "explicit deps" : "the production stores"})`, async () => {
+        vi.useFakeTimers();
+        const call = `${on ? "PUT" : "DELETE"} /me/saved/contractor/${A}`;
+        const w = world({ never: [call] });
+        if (!on) w.lists.A.add(A);
+        const { press, said, has, shown, leave } = await page(w, own);
+        await vi.advanceTimersByTimeAsync(0);
+        const out = press(A, on);
+        await vi.advanceTimersByTimeAsync(0);
+        shown();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(w.listReads(), "the read is waiting for the send").toBe(1);
+        await vi.advanceTimersByTimeAsync(20_000);
+        expect(await out).toBe("refused");
+        await vi.advanceTimersByTimeAsync(10);
+        expect(w.listReads(), "the read has answered").toBe(2);
+        expect([has(A), w.lists.A.has(A)], "the heart as pressed; the server never got it").toEqual([on, !on]);
+        expect(readMarks(w.storage, KEY, ME), "kept, to be sent at the next read").toEqual({ [A]: on });
+        expect(said).toEqual([`A ${on}`]);
+        leave();
+      });
+    }
+  }
+
+  it("CONTROL: a press the server TOOK meanwhile needs no mark: the heart is as pressed and nothing is kept", async () => {
+    vi.useFakeTimers();
+    const call = `PUT /me/saved/contractor/${A}`;
+    const w = world({ hold: [call] });
+    const { press, has, shown, leave } = await page(w, false);
+    await vi.advanceTimersByTimeAsync(0);
+    const out = press(A, true);
+    await vi.advanceTimersByTimeAsync(0);
+    shown();
+    await vi.advanceTimersByTimeAsync(0);
+    w.release(call);
+    await out;
+    await vi.advanceTimersByTimeAsync(10);
+    expect([has(A), w.lists.A.has(A), readMarks(w.storage, KEY, ME)]).toEqual([true, true, {}]);
+    leave();
   });
 });
 

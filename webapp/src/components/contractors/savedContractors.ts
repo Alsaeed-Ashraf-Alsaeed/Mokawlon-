@@ -26,7 +26,7 @@
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import type { ApiResult } from "@/lib/api/client";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
-import { CONTRACTOR_MARKS_KEY, SEND_TIMEOUT_MS, applyMarks, clearMark, inOrder, keepMark, knownFirst, lineEnd, resendMarks, withinTime, type Marks } from "@/lib/savedPending";
+import { CONTRACTOR_MARKS_KEY, SEND_TIMEOUT_MS, applyMarks, clearMark, currentMarks, inOrder, keepMark, knownFirst, lineEnd, resendMarks, withinTime, type Marks } from "@/lib/savedPending";
 import { signInHands } from "@/lib/auth/signedInMark";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
@@ -76,6 +76,10 @@ export interface SignedInDeps {
   /** The end of the line of sends as it stands when the read is about to go out (`lineEnd`): the read waits for it, as the app's `syncFromServer`
    *  awaits `_sending` before `fetchSaved`, so a press still out is on the server before the list is asked for. Absent: nothing to wait for. */
   line?: () => Promise<void>;
+  /** The marks as they stand when the read ANSWERS, to lay over its list (`currentMarks`, under the page's account): the app checks `_pending` then. A
+   *  press whose send timed out while the read waited keeps its mark only after the resend handed its own over, so those are not enough. Absent:
+   *  the resend's. */
+  marksNow?: () => Promise<Marks>;
   read: () => ReturnType<typeof savedIds>;
   /** Calls `again` each time the page is shown again; returns the stop. */
   watch: (again: () => void) => () => void;
@@ -91,6 +95,7 @@ const liveWatch = (again: () => void): (() => void) =>
 export function signedInContractors(deps: SignedInDeps = {
   resend: () => resendMarks(CONTRACTOR_MARKS_KEY, (id, on) => sendRaw(id, on)),
   line: () => lineEnd(CONTRACTOR_MARKS_KEY),
+  marksNow: () => currentMarks(CONTRACTOR_MARKS_KEY, knownFirst(() => viewerAccount.snapshot())),
   read: () => savedIds("contractor"),
   watch: liveWatch,
 }): IdsStore {
@@ -107,16 +112,22 @@ export function signedInContractors(deps: SignedInDeps = {
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
     const mine = epoch;
+    // Whose sign-in this read is for: an answer that comes after it has changed hands is not drawn (`signInHands`).
+    const born = signInHands();
     // What the last visit pressed and the list did not take, sent again first (the app's «what is still to send goes first»), and laid
     // over the answer.
     if (!inflight) pressed = {};
     inflight ??= (deps.resend ? deps.resend().catch((): Marks => ({})) : Promise.resolve({} as Marks))
       // Then the presses already waiting in the line (a read that goes out first is answered before they land), and then the one read.
       .then(async (marks) => { await deps.line?.(); return { r: await deps.read(), marks }; })
-      .then(({ r, marks }) => {
+      .then(async ({ r, marks }) => {
         if (mine !== epoch) return;
-        if (r.ok) ids = applyMarks(r.data.ids, { ...marks, ...pressed });
-        else if (r.status === 401) ids = null;
+        if (r.ok) {
+          // The marks as they stand now, then what was pressed since the read began, last (the app checks `_pending` when the answer comes).
+          const held = deps.marksNow ? await deps.marksNow() : marks;
+          if (mine !== epoch || signInHands() !== born) return;
+          ids = applyMarks(r.data.ids, { ...held, ...pressed });
+        } else if (r.status === 401) ids = null;
       })
       .catch(() => {})
       .finally(() => {
