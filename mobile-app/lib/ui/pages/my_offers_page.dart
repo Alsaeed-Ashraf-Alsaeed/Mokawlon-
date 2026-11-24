@@ -9,6 +9,7 @@ import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/models/my_offer.dart';
+import '../../data/models/service_application_model.dart';
 import '../../logic/chat_cubit/chat_cubit.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart' show userPhone;
@@ -18,6 +19,7 @@ import '../../styles/app_theme.dart';
 import '../widgets/applications_section.dart' show kWithdrawConfirmLine;
 import '../widgets/home/animations.dart';
 import '../widgets/list_footer.dart';
+import '../widgets/quotes/offer_door_run.dart';
 import '../widgets/quotes/offer_updates.dart';
 import '../widgets/quotes/quote_widgets.dart';
 import 'chat_room_page.dart';
@@ -172,22 +174,39 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
     );
     if (confirmed != true || !mounted) return;
 
-    try {
-      await _usersCubit.withdrawOfferFromCubit(offer);
-    } on StateError catch (e) {
-      // The cubit's refusals are user-facing Arabic already — on the API a named one: a quote the
-      // customer has decided on, or withdrawn too often inside the hour (0307).
-      if (!mounted) return;
-      showAlertToast(e.message, context);
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      showAlertToast('تعذر سحب العرض، حاول مرة أخرى', context);
+    _usersCubit.lastQuoteFailureDetail = null;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async {
+        try {
+          await _usersCubit.withdrawOfferFromCubit(offer);
+          return true;
+        } catch (_) {
+          // The cubit's refusals are user-facing Arabic already — on the API a named one: a quote the customer has decided on, or
+          // withdrawn too often inside the hour (0307); its status and reason are in `lastQuoteFailureDetail`.
+          return false;
+        }
+      },
+      failure: () => _usersCubit.lastQuoteFailureDetail,
+      // No answer: the list is read again BEFORE the failed line, and the offer withdrawn in it is the withdrawal.
+      readFresh: () async {
+        await _loadMore(reset: true);
+        for (final MyOffer o in _usersCubit.myOffers) {
+          if (o.key == offer.key) return o.application;
+        }
+        return null;
+      },
+      sentEvidence: (ServiceApplication fresh) => fresh.isWithdrawn,
+      otherwise: 'تعذر سحب العرض، حاول مرة أخرى',
+    );
+    if (!mounted) return;
+    if (r.outcome == OfferDoorOutcome.sent) {
+      setState(() {});
+      showDoneToast('تم سحب عرضك', context);
       return;
     }
-    if (!mounted) return;
-    setState(() {});
-    showDoneToast('تم سحب عرضك', context);
+    // Said first; the list is read again only when the offer moved under it (a 409, a 404), once, and never after a meter.
+    sayOfferLine(context, r.sentence ?? kOfferSendFailedLine);
+    if (r.outcome == OfferDoorOutcome.refusedReadAgain) await _loadMore(reset: true);
   }
 
   /// Opens the project an offer was filed on. The one read this screen makes.

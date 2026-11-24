@@ -740,28 +740,42 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
     if (confirmed != true || !mounted) return;
     setState(() => _withdrawing = true);
-    try {
-      await _usersCubit.withdrawOfferFromCubit(MyOffer(
-        application: mine,
-        customerPhone: '',
-        serviceDate: mine.date,
-        projectApiId: widget.askedService.apiId,
-      ));
-    } on StateError catch (e) {
-      if (!mounted) return;
-      setState(() => _withdrawing = false);
-      showAlertToast(e.message, context);
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _withdrawing = false);
-      showAlertToast('تعذر سحب العرض، حاول مرة أخرى', context);
-      return;
-    }
+    _usersCubit.lastQuoteFailureDetail = null;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () => _landed(() => _usersCubit.withdrawOfferFromCubit(MyOffer(
+            application: mine,
+            customerPhone: '',
+            serviceDate: mine.date,
+            projectApiId: widget.askedService.apiId,
+          ))),
+      failure: () => _usersCubit.lastQuoteFailureDetail,
+      readFresh: () => _readOffer(mine),
+      sentEvidence: (ServiceApplication fresh) => fresh.isWithdrawn,
+      otherwise: 'تعذر سحب العرض، حاول مرة أخرى',
+    );
     if (!mounted) return;
     setState(() => _withdrawing = false);
-    showDoneToast('تم سحب عرضك', context);
-    await _load();
+    if (r.outcome == OfferDoorOutcome.sent) {
+      showDoneToast('تم سحب عرضك', context);
+      if (!r.readDone) await _load();
+      return;
+    }
+    // A refusal is said first; only an offer that moved is read again (a 409, a 404), once: a meter, or a refusal of the body
+    // itself, left the offer as it was, and no answer was read before it was said.
+    sayOfferLine(context, r.sentence ?? kOfferSendFailedLine);
+    if (r.outcome == OfferDoorOutcome.refusedReadAgain) await _load();
+  }
+
+  /// A cubit door that throws a StateError when it is refused, as a door the helper runs: true when it landed, false when it did
+  /// not (the refusal's status and reason are in `lastQuoteFailureDetail`; a cubit guard of its own leaves none, and is read as
+  /// no answer, read before it is said).
+  Future<bool> _landed(Future<void> Function() door) async {
+    try {
+      await door();
+      return true;
+    } catch (_) {
+      return false;
+    }
   }
 
   void _readAgainHeard() {
@@ -1045,38 +1059,33 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (status != SiteVisitStatus.declined && (!await requireNafath(context) || !mounted)) return;
 
     setState(() => _visitBusyFor = application.quoteKey);
-    try {
-      await _usersCubit.setSiteVisitFromCubit(
-        askedService: widget.askedService,
-        application: application,
-        status: status,
-        visitAt: visitAt,
-        actorName: me.name,
-        whenLabel: whenLabel,
-      );
-    } on StateError catch (e) {
-      // The API's refusal by name (H5-1d) — the moment not ahead, nothing proposed to answer, one's
-      // own proposal, a quote no longer live — said as it is, and the quote read again.
-      if (!mounted) return;
-      setState(() => _visitBusyFor = null);
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(e.message)));
-      await _load();
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      setState(() => _visitBusyFor = null);
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر حفظ موعد المعاينة، حاول مرة أخرى')),
-      );
-      return;
-    }
-
+    _usersCubit.lastQuoteFailureDetail = null;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () => _landed(() => _usersCubit.setSiteVisitFromCubit(
+            askedService: widget.askedService,
+            application: application,
+            status: status,
+            visitAt: visitAt,
+            actorName: me.name,
+            whenLabel: whenLabel,
+          )),
+      failure: () => _usersCubit.lastQuoteFailureDetail,
+      readFresh: () => _readOffer(application),
+      // The visit the read shows is the one sent: its status, and, for a proposal or a confirmation, the very moment.
+      sentEvidence: (ServiceApplication fresh) =>
+          fresh.visitStatus == status &&
+          (status == SiteVisitStatus.declined || _sameMoment(fresh.visitDateTime, DateTime.tryParse(visitAt))),
+      otherwise: 'تعذر حفظ موعد المعاينة، حاول مرة أخرى',
+    );
     if (!mounted) return;
     setState(() => _visitBusyFor = null);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(done)),
-    );
+    // The API's refusal by name (H5-1d) — the moment not ahead, nothing proposed to answer, one's own proposal, a quote no longer
+    // live — said as it is, and the quote read again only when it moved (a 409, a 404).
+    sayOfferLine(context, r.outcome == OfferDoorOutcome.sent ? done : (r.sentence ?? kOfferSendFailedLine));
+    if (r.outcome == OfferDoorOutcome.refusedReadAgain) await _load();
   }
+
+  bool _sameMoment(DateTime? a, DateTime? b) => a != null && b != null && a.isAtSameMomentAs(b);
 
   /// The offer being turned down, while its decision is on the way: one at a time.
   ServiceApplication? _rejectingFor;
@@ -1110,23 +1119,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (confirmed != true || !mounted) return;
 
     setState(() => _rejectingFor = application);
-    bool done = false;
-    String said;
-    try {
-      await _usersCubit.rejectApplicationFromCubit(askedService: widget.askedService, application: application);
-      done = true;
-      said = 'تم رفض العرض';
-    } on StateError catch (e) {
-      // The API's refusal by name — the offer withdrawn meanwhile, someone hired, the project
-      // closed — and the list read again, since what it refused has changed.
-      said = e.message;
-    } catch (_) {
-      said = 'تعذر رفض العرض';
-    }
+    _usersCubit.lastQuoteFailureDetail = null;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () => _landed(() => _usersCubit.rejectApplicationFromCubit(askedService: widget.askedService, application: application)),
+      failure: () => _usersCubit.lastQuoteFailureDetail,
+      readFresh: () => _readOffer(application),
+      sentEvidence: (ServiceApplication fresh) => fresh.status == ServiceApplicationStatus.rejected,
+      otherwise: 'تعذر رفض العرض',
+    );
     if (!mounted) return;
     setState(() => _rejectingFor = null);
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(said)));
-    if (!done) await _load();
+    // The API's refusal by name — the offer withdrawn meanwhile, someone hired, the project closed — said first; the list is read
+    // again only when what it refused has changed (a 409, a 404), and not when a meter said «not so often».
+    sayOfferLine(context, r.outcome == OfferDoorOutcome.sent ? 'تم رفض العرض' : (r.sentence ?? kOfferSendFailedLine));
+    if (r.outcome == OfferDoorOutcome.refusedReadAgain) await _load();
   }
 
   /// A question asked before the hire's own confirmation, answered «متابعة» or «إلغاء».
@@ -1221,28 +1227,27 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
     if (confirmed != true || !mounted) return;
 
-    try {
-      await _usersCubit.approveApplicationFromCubit(
-        askedService: widget.askedService,
-        application: application,
-        allApplications: _applications,
-      );
-    } on StateError catch (e) {
-      // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project
-      // closed — said as it is, and the list read again, since what it refused has changed.
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.message)),
-      );
-      await _load();
-      return;
-    } catch (_) {
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text('تعذر قبول الطلب، حاول مرة أخرى')),
-      );
+    _usersCubit.lastQuoteFailureDetail = null;
+    final OfferDoorResult hired = await runOfferDoor(
+      door: () => _landed(() => _usersCubit.approveApplicationFromCubit(
+            askedService: widget.askedService,
+            application: application,
+            allApplications: _applications,
+          )),
+      failure: () => _usersCubit.lastQuoteFailureDetail,
+      readFresh: () => _readOffer(application),
+      sentEvidence: (ServiceApplication fresh) => fresh.status == ServiceApplicationStatus.approved,
+      otherwise: 'تعذر قبول الطلب، حاول مرة أخرى',
+    );
+    if (!mounted) return;
+    if (hired.outcome != OfferDoorOutcome.sent) {
+      // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and
+      // the list read again ONLY when what it refused has changed (a 409, a 404): a meter or a refusal of the body left it as it was.
+      sayOfferLine(context, hired.sentence ?? kOfferSendFailedLine);
+      if (hired.outcome == OfferDoorOutcome.refusedReadAgain) await _load();
       return;
     }
+    // A hire learned by reading after no answer: the cubit never mirrored it, so the page already holds what the read brought.
 
     if (!mounted) return;
     setState(() {});
