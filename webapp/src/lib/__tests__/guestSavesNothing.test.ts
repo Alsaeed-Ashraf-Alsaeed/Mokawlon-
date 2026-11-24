@@ -50,7 +50,14 @@ describe("the app: with no account the stores hold nothing, load nothing and wri
   it("the shelf of ideabooks refuses a write that is not for the account it was loaded for at every door, and loads and writes nothing for a guest", () => {
     expect(books).toContain("bool _mine(String ownerPhone) => ownerPhone.isNotEmpty && ownerPhone == _owner;");
     expect(books).toContain("if (!_mine(ownerPhone) || isFull) return null;");
-    for (const door of ["if (!_mine(ownerPhone) || book == null) return;", "if (!_mine(ownerPhone) || index < 0) return;", "if (!_mine(ownerPhone) || book == null) return false;", "if (!_mine(ownerPhone) || book == null || item == null) return;"]) {
+    // Each door by its own line AND the line after it (the first line alone repeats across doors, so one door losing it would not show).
+    for (const door of [
+      "if (!_mine(ownerPhone) || book == null) return;\n    final String next = Ideabook.cleanTitle(title);",
+      "if (!_mine(ownerPhone) || index < 0) return;\n    _books.removeAt(index);",
+      "if (!_mine(ownerPhone) || book == null) return false;\n    if (book.contains(photo.id)) return true;",
+      "if (!_mine(ownerPhone) || book == null) return;\n    final int before = book.items.length;",
+      "if (!_mine(ownerPhone) || book == null || item == null) return;\n    final String next = Ideabook.cleanNote(note);",
+    ]) {
       expect(books, door).toContain(door);
     }
     expect(books).toContain("    if (owner.isEmpty) {\n      _reindex();\n      notifyListeners();\n      return;\n    }");
