@@ -47,6 +47,9 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   final List<String> rounds = <String>[];
   final List<String> notes = <String>[];
   final List<String?> stages = <String?>[];
+
+  /// The rounds the sending page had read, as each round was filed (0512's `seenRounds`).
+  final List<int?> seen = <int?>[];
   final List<String> approved = <String>[];
 
   /// The milestones the last round was filed with, as the cubit handed them to the API.
@@ -56,6 +59,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
       {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async {
     rounds.add('${quote.quoteKey}|${round.by.name}|${round.kind.name}|${round.price}|${round.durationDays}');
+    seen.add(seenRounds);
     notes.add(round.note);
     // A milestone's end date, where it has one, after «@»: a round moves none (0501).
     this.stages.add(stages?.map((ProposedStage s) => '${s.id}=${s.amount}${s.hasEnd ? '@${s.endsOn}' : ''}').join(','));
@@ -549,6 +553,95 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireOverOwnPrice')), findsNothing);
       expect(find.text('قبول المقاول'), findsOneWidget);
       await _tap(tester, find.text('إلغاء'));
+    });
+  });
+
+  // APP-GET (offrw B2, §13.1 item 1, H-4): the twentieth round is an ANSWER only, on BOTH cards. Without the switch from canCounter
+  // to canAnswer at the three widgets, the nineteenth round's counter could never be accepted or refused in the app.
+  group('the last rounds: nineteen counters, twenty rounds', () {
+    /// [n] rounds, alternating, the LAST by [lastBy]: every one a counter at its own price.
+    List<Map<String, dynamic>> talk(int n, String lastBy, {String lastKind = 'counter'}) => <Map<String, dynamic>>[
+          for (int i = 0; i < n; i++)
+            _r(
+              (n - 1 - i).isEven ? lastBy : (lastBy == 'customer' ? 'contractor' : 'customer'),
+              i == n - 1 ? lastKind : 'counter',
+              price: i == n - 1 && lastKind == 'declined' ? 0 : 30000 + i,
+              note: 'جولة ${i + 1}',
+              hoursAgo: 40 - i,
+            ),
+        ];
+    final Finder lastRound = find.text('هذه آخر جولة: اقبل السعر أو ارفضه');
+    final Finder over = find.text('انتهت جولات التفاوض');
+
+    testWidgets('THE CUSTOMER\'S CARD: the contractor\'s counter at 18 rounds has the three answers; at 19 «قبول» and «رفض» stay and '
+        '«سعر آخر» goes — the twentieth round can only be an answer — with «هذه آخر جولة»; at 20 none, «انتهت جولات التفاوض», and the hire '
+        'stays', (WidgetTester tester) async {
+      userPhone = _customer;
+      Future<void> card(List<Map<String, dynamic>> rounds) =>
+          _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[_listed('q1', rounds: rounds)]), _customer));
+      final Finder counter = find.byKey(const ValueKey<String>('priceCounter'));
+      final Finder footerCounter = find.byKey(const ValueKey<String>('offerCounter-api:q1'));
+
+      await card(talk(18, 'contractor'));
+      expect(_answers(), <int>[1, 1, 1]);
+      expect(<int>[lastRound.evaluate().length, over.evaluate().length], <int>[0, 0]);
+
+      await card(talk(19, 'contractor'));
+      expect(_answers(), <int>[1, 1, 0], reason: 'accept and refuse are the twentieth round; a counter would be rounds_full');
+      expect(counter, findsNothing);
+      expect(footerCounter, findsNothing, reason: 'nor a «سعر مقابل» in the footer');
+      expect(lastRound, findsOneWidget);
+      expect(over, findsNothing);
+
+      await card(talk(20, 'contractor'));
+      expect(_answers(), <int>[0, 0, 0]);
+      expect(footerCounter, findsNothing);
+      expect(over, findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('offerAccept-api:q1')), findsOneWidget, reason: 'CONTROL: the hire stays');
+
+      // The nineteenth round a refusal: nothing to answer and no counter left, so the talk is over — and the hire stays.
+      await card(talk(19, 'contractor', lastKind: 'declined'));
+      expect(_answers(), <int>[0, 0, 0]);
+      expect(footerCounter, findsNothing);
+      expect(over, findsOneWidget);
+    });
+
+    testWidgets('THE CONTRACTOR\'S PAGE: the customer\'s counter at 18 rounds has the three answers; at 19 «قبول» and «رفض» stay and '
+        '«سعر آخر» goes; at 20 none; and after a refusal at 19 no «سعر جديد»', (WidgetTester tester) async {
+      userPhone = _contractor;
+      Future<void> page(List<Map<String, dynamic>> rounds) =>
+          _pump(tester, _publicApiRow(), _Cubit(_Store(mine: _mine(rounds: rounds)), _contractor));
+      final Finder newPrice = find.byKey(const ValueKey<String>('priceNewAfterDecline'));
+
+      await page(talk(18, 'customer'));
+      expect(_answers(), <int>[1, 1, 1]);
+
+      await page(talk(19, 'customer'));
+      expect(_answers(), <int>[1, 1, 0], reason: 'accept and refuse are the twentieth round; a counter would be rounds_full');
+      expect(find.text('قبول السعر 30,018 ريال'), findsOneWidget, reason: 'the acceptance says the price on the table');
+      expect(newPrice, findsNothing);
+
+      await page(talk(20, 'customer'));
+      expect(_answers(), <int>[0, 0, 0]);
+      expect(newPrice, findsNothing);
+
+      await page(talk(19, 'customer', lastKind: 'declined'));
+      expect(_answers(), <int>[0, 0, 0]);
+      expect(newPrice, findsNothing, reason: 'a new price at 19 rounds would be the twentieth: rounds_full');
+
+      // CONTROL: the same refusal at 17 rounds leaves the contractor «سعر جديد».
+      await page(talk(17, 'customer', lastKind: 'declined'));
+      expect(newPrice, findsOneWidget);
+    });
+
+    testWidgets('THE ANSWER AT THE NINETEENTH ROUND IS FILED: accepting it reaches the store as a round (the cubit asks canAnswer, '
+        'not canCounter), with the page\'s own count of rounds', (WidgetTester tester) async {
+      userPhone = _customer;
+      final _Store store = _Store(rows: <ServiceApplication>[_listed('q1', rounds: talk(19, 'contractor'))]);
+      await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+      await _tap(tester, find.byKey(const ValueKey<String>('priceAccept')));
+      expect(store.rounds.last, 'api:q1|customer|accepted|30018|0', reason: 'the twentieth round, an acceptance of the price on the table');
+      expect(store.seen, <int?>[19], reason: 'the round carries the 19 rounds the page had read: the door\'s talk_moved check');
     });
   });
 

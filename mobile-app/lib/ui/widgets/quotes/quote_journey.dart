@@ -68,7 +68,7 @@ List<QuoteStep> quoteJourneySteps(
     child: null,
   ));
 
-  final bool answerWaits = q.awaitingRoundFrom == RoundBy.contractor && q.canCounter && answers != null;
+  final bool answerWaits = q.awaitingRoundFrom == RoundBy.contractor && q.canAnswer && answers != null;
   for (int i = 0; i < q.rounds.length; i++) {
     final QuoteRound r = q.rounds[i];
     final bool customer = r.by == RoundBy.customer;

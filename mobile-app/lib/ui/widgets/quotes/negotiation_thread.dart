@@ -186,7 +186,7 @@ class NegotiationThread extends StatelessWidget {
     final String? state = talked ? talkStateLine(q, viewerIsCustomer: viewerIsCustomer) : null;
     final Color stateTone = q.isAgreed
         ? _green
-        : state == 'بانتظار ردك'
+        : state == 'بانتظار ردك' || state == kLastRoundLine
             ? _amber
             : AppTheme.textSecondary;
     final RoundBy me = viewerIsCustomer ? RoundBy.customer : RoundBy.contractor;

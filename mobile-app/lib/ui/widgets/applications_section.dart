@@ -845,13 +845,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     await _load();
   }
 
-  /// The three answers to a price that waits on the viewer: «قبول السعر X ريال», «رفض السعر», «سعر آخر».
+  /// The three answers to a price that waits on the viewer: «قبول السعر X ريال», «رفض السعر», «سعر آخر». The last is offered only
+  /// while a counter may still be filed: at nineteen rounds the twentieth can only be an answer (0512), so a «سعر آخر» there
+  /// would be refused `rounds_full`, and the two answers stand alone.
   Widget _priceAnswers(ServiceApplication application) => CounterAnswers(
         acceptLabel: acceptPriceLabel(application.standingPrice),
         busy: _roundBusyFor == application.quoteKey,
         onAccept: () => _acceptPrice(application),
         onDecline: () => _declinePrice(application),
-        onCounter: () => _openCounterSheet(application),
+        onCounter: application.canCounter ? () => _openCounterSheet(application) : null,
       );
 
   Future<void> _openApplySheet() async {
@@ -2216,7 +2218,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 myPhone: userPhone ?? '',
                 // The customer's price waits on the contractor: the three answers. After a refusal, by either side, either
                 // may name a new price (0489: «… and so on till one agrees»); the contractor's door to it is here.
-                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canCounter
+                answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer
                     ? _priceAnswers(_mine!)
                     : _mine!.canCounterAs(RoundBy.contractor) && _mine!.latestRound?.kind == RoundKind.declined
                         ? Align(
@@ -2685,7 +2687,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   viewerIsCustomer: _isOwner,
                   myPhone: userPhone ?? '',
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
-                  answers: _isOwner && application.awaitingRoundFrom == RoundBy.customer && application.canCounter
+                  answers: _isOwner && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)
                       : null,
                   visit: visitInPlay
@@ -2760,7 +2762,7 @@ class CounterAnswers extends StatelessWidget {
     required this.busy,
     required this.onAccept,
     required this.onDecline,
-    required this.onCounter,
+    this.onCounter,
   });
 
   static const String declineLabel = kDeclinePriceLabel;
@@ -2770,7 +2772,10 @@ class CounterAnswers extends StatelessWidget {
   final bool busy;
   final VoidCallback onAccept;
   final VoidCallback onDecline;
-  final VoidCallback onCounter;
+
+  /// «سعر آخر»; null where no counter may be filed any more (nineteen rounds: the twentieth is an answer only), and the button
+  /// is not drawn.
+  final VoidCallback? onCounter;
 
   @override
   Widget build(BuildContext context) {
@@ -2813,11 +2818,13 @@ class CounterAnswers extends StatelessWidget {
       onPressed: busy ? null : onDecline,
       child: Text(declineLabel, textAlign: TextAlign.center, style: style),
     );
-    final Widget counter = OutlinedButton(
-      key: const ValueKey<String>('priceCounter'),
-      onPressed: busy ? null : onCounter,
-      child: Text(counterLabel, textAlign: TextAlign.center, style: style),
-    );
+    final Widget? counter = onCounter == null
+        ? null
+        : OutlinedButton(
+            key: const ValueKey<String>('priceCounter'),
+            onPressed: busy ? null : onCounter,
+            child: Text(counterLabel, textAlign: TextAlign.center, style: style),
+          );
     return LayoutBuilder(
       builder: (BuildContext context, BoxConstraints constraints) {
         final double half = (constraints.maxWidth - gap) / 2;
@@ -2827,7 +2834,9 @@ class CounterAnswers extends StatelessWidget {
           children: <Widget>[
             accept,
             SizedBox(height: 8.h),
-            if (fits)
+            if (counter == null)
+              decline
+            else if (fits)
               Row(
                 children: <Widget>[
                   Expanded(child: decline),
