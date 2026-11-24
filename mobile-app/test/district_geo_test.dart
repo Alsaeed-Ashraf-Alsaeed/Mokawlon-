@@ -30,6 +30,7 @@ import 'package:real_state/data/properties/property_schema.dart' show PropertyOf
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone, isGuestUser;
+import 'package:real_state/ui/pages/district_data_sources_page.dart';
 import 'package:real_state/ui/pages/property_form_page.dart';
 import 'package:real_state/ui/widgets/properties/location_picker.dart';
 import 'package:real_state/ui/widgets/properties/pin_map.dart';
@@ -581,6 +582,41 @@ void main() {
       expect(writes.sent.single.district, 'الملقا', reason: 'what is SENT is what the form shows');
       expect(writes.sent.single.lat, 24.65);
       await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
+  group('the credit page', () {
+    testWidgets('names each source with its licence, and says the district data is available under the ODbL', (WidgetTester tester) async {
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => const MaterialApp(
+          locale: Locale('ar'),
+          home: Directionality(textDirection: TextDirection.rtl, child: DistrictDataSourcesPage()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('مصادر بيانات الأحياء'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('districtDataOdbl')), findsOneWidget);
+      expect(find.text('بيانات الأحياء متاحة بموجب رخصة قاعدة البيانات المفتوحة (ODbL).'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('districtSource-o')), findsOneWidget);
+      expect(find.text('OpenStreetMap'), findsOneWidget);
+      expect(find.text('الترخيص: ODbL 1.0'), findsOneWidget);
+      expect(find.text('© مساهمو OpenStreetMap'), findsOneWidget);
+      expect(find.text('https://www.openstreetmap.org/copyright'), findsOneWidget);
+    });
+
+    testWidgets('an asset that could not be read says so, and still states the licence of the data', (WidgetTester tester) async {
+      DistrictGeo.debugSet(DistrictGeoData.empty());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => const MaterialApp(
+          locale: Locale('ar'),
+          home: Directionality(textDirection: TextDirection.rtl, child: DistrictDataSourcesPage()),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('تعذّر عرض قائمة المصادر'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('districtDataOdbl')), findsOneWidget);
     });
   });
 
