@@ -116,6 +116,12 @@ describe("the site: no guest list, no hand-over, and the old keys are left alone
     expect(projects).toContain("redirect(");
   });
 
+  it("the account read the hand-over made (`myAccount`, B1) is deleted with it: nothing else read it", () => {
+    expect(readFileSync(join(SRC, "lib/api/reviewReplies.ts"), "utf8")).not.toContain("myAccount");
+    const users = sources().filter((f) => /\bmyAccount\b/.test(readFileSync(f, "utf8"))).map((f) => relative(SRC, f));
+    expect(users).toEqual([]);
+  });
+
   it("the two helpers other code uses live on, in a module of their own", () => {
     const text = readFileSync(join(SRC, "lib/browserStorage.ts"), "utf8");
     expect(text).toContain("export function isApiId(");
