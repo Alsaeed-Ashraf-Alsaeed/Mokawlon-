@@ -357,6 +357,12 @@ describe("the landing page's film: Mapbox's wordmark and credit are at the TOP L
     const { topLeft } = ornaments();
     const meets = (card: Box) => [overlap(card, topLeft.wordmark), overlap(card, topLeft.info)];
 
+    it("the frame is `aspect-[2/1]` and as wide as the page lets it (a flow box, no height of its own), which is what the heights below are taken from", () => {
+      const frame = (/<div class="(pf [^"]*)"/.exec(markup)?.[1] ?? "").split(/\s+/).filter(Boolean);
+      expect(frame).toEqual(expect.arrayContaining(["aspect-[2/1]", "w-full"]));
+      expect(frame.map(bare).filter((c) => /^(h|min-h|max-h|size)-/.test(c)), "a height of its own").toEqual([]);
+    });
+
     it("the boxes: the wordmark 88x23 at (6,10) and the «i» 24x24 at (10,39), read from Mapbox's stylesheet", () => {
       expect(topLeft.wordmark).toEqual({ x: 6, y: 10, w: 88, h: 23 });
       expect(topLeft.info).toEqual({ x: 10, y: 39, w: 24, h: 24 });
