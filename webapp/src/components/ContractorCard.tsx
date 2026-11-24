@@ -33,7 +33,8 @@ import { DropWhenUnsaved } from "@/components/contractors/DropWhenUnsaved";
  * shape, and on the new platform no address carries a phone (`contractorCard.ts`).
  *
  * The heart (the app's `SaveContractorButton`, drawn on its card at the end of the top row) is a sibling of the link, never
- * inside it, over the card's end corner, and makes the name's row room once it is drawn. It draws on the new backend's cards
+ * inside it, over the card's end corner, and the name's row keeps its room whenever the card names the account (`saveId`), so the
+ * name does not re-wrap when the heart arrives (it draws after the list is read: round 16's review of batch H, L5). It draws on the new backend's cards
  * alone (the card names the contractor's account, `saveId`) and costs the page no read of its own per card
  * (`ContractorHeart`). `dropWhenUnsaved` is the saved list's: the row leaves as its heart is taken off.
  */
@@ -74,7 +75,7 @@ export function ContractorCard({
             <div className="min-w-0 flex-1">
               {/* The name whole on up to two lines, then cut: one cut line said «مؤسسة ضحـ…» at three cards to a row (V6's look
                   pass, 19 Nov 2026). The badge sits on its first line. */}
-              <div className="flex items-start gap-1.5 transition-[padding] duration-fast group-has-[[data-save]]/ctr:pe-8">
+              <div className={`flex items-start gap-1.5${worker.saveId ? " pe-8" : ""}`}>
                 <h3 data-card-name className="line-clamp-2 min-w-0 text-[17px] font-bold leading-snug text-ink">
                   {worker.name}
                 </h3>

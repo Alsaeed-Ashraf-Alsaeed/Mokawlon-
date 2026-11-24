@@ -606,11 +606,25 @@ describe("the card", () => {
     expect(all(wrapper.props.children, (e) => e.type === ContractorHeart || e.type === CardLink)).toHaveLength(2);
   });
 
-  it("a card with no account id draws no heart, and the name's row makes room only once a heart is drawn", async () => {
+  it("a card with no account id draws no heart and reserves no room for one", async () => {
     const { ContractorHeart } = await import("@/components/contractors/ContractorHeart");
     const tree = await draw(cardFromUser(userFromJson({ name: "مؤسسة البناء" }, "+9665XXXXXXXX")));
     expect(all(tree, (e) => e.type === ContractorHeart)).toEqual([]);
-    expect(site("components/ContractorCard.tsx")).toContain("group-has-[[data-save]]/ctr:pe-8");
+    const row = all(tree, (e) => e.type === "div" && String(e.props.className).includes("items-start"))[0];
+    expect(String(row.props.className)).not.toContain("pe-8");
+  });
+
+  it("the name's row keeps the heart's room from the FIRST frame whenever the card names its account, so the name does not re-wrap when the heart arrives (H-L5)", async () => {
+    const tree = await draw(contractorCardFromCore(core(), names));
+    const row = all(tree, (e) => e.type === "div" && String(e.props.className).includes("items-start"))[0];
+    expect(String(row.props.className), "reserved, not made once the heart is drawn").toContain("pe-8");
+    expect(site("components/ContractorCard.tsx")).not.toContain("group-has-[[data-save]]/ctr:pe-8");
+    // And in the server's HTML, where no heart is: the room is already there.
+    vi.stubGlobal("document", { cookie: "" });
+    const { ContractorCard } = await import("@/components/ContractorCard");
+    const html = renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: contractorCardFromCore(core(), names) })));
+    expect(html).toContain('<div class="flex items-start gap-1.5 pe-8">');
+    expect(html).not.toContain('data-save=""');
   });
 
   it("the saved list's card leaves with its heart (`dropWhenUnsaved`); every other list's stays", async () => {
