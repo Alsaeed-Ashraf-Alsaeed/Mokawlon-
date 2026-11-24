@@ -1063,6 +1063,25 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     if (!done) await _load();
   }
 
+  /// A question asked before the hire's own confirmation, answered «متابعة» or «إلغاء».
+  Future<bool> _askBeforeHire(String key, String line) async {
+    final bool? goOn = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: ValueKey<String>(key),
+          content: Text(line, style: MyStyles.textsmall.copyWith(color: Colors.black87)),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
+            TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('متابعة')),
+          ],
+        ),
+      ),
+    );
+    return goOn == true;
+  }
+
   Future<void> _approve(ServiceApplication application) async {
     // Belt and braces behind the button logic: one hire per project. A second
     // approval would mean two hire records, two review entitlements and two
@@ -1080,24 +1099,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // the plan's C7). Asked first, in so many words.
     final QuoteRound? last = application.latestRound;
     if (application.awaitingRoundFrom == RoundBy.contractor && last != null && last.hasPrice) {
-      final bool? goOn = await showDialog<bool>(
-        context: context,
-        builder: (ctx) => Directionality(
-          textDirection: TextDirection.rtl,
-          child: AlertDialog(
-            key: const ValueKey<String>('hireOverOwnPrice'),
-            content: Text(
-              hireOverOwnPriceLine(last.price, application.price),
-              style: MyStyles.textsmall.copyWith(color: Colors.black87),
-            ),
-            actions: <Widget>[
-              TextButton(onPressed: () => Navigator.of(ctx).pop(false), child: const Text('إلغاء')),
-              TextButton(onPressed: () => Navigator.of(ctx).pop(true), child: const Text('متابعة')),
-            ],
-          ),
-        ),
-      );
-      if (goOn != true || !mounted) return;
+      if (!await _askBeforeHire('hireOverOwnPrice', hireOverOwnPriceLine(last.price, application.price)) || !mounted) return;
+    }
+    // The price the customer refused still stands (LD-1): «قبول» is at it, and says so before it goes on.
+    if (application.customerRefusedStandingPrice) {
+      if (!await _askBeforeHire('hireRefusedPrice', hireRefusedPriceLine(application.price)) || !mounted) return;
     }
 
     // The quotes on pages not drawn may be pending too, and the server declines every one with the
@@ -2714,6 +2720,10 @@ String hireMovesDatesLine(ServiceApplication application, {required String today
 /// Asked before a hire while the customer's own price waits on the contractor: the hire is at the contractor's price.
 String hireOverOwnPriceLine(num mine, num theirs) =>
     'سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}. متابعة؟';
+
+/// Asked before a hire at a price the customer refused (LD-1): the contractor's price stands after a refusal, and «قبول» is at it.
+String hireRefusedPriceLine(num price) =>
+    'سيتم قبول العرض بالسعر ${formatRiyals(price)} الذي رفضته. متابعة؟';
 
 /// The three answers to a price that waits on the viewer, either side (0489; the owner, 18 Nov 2026): «قبول السعر X ريال»
 /// full width, first, then «رفض السعر» and «سعر آخر» side by side where each label fits its half at the text size the phone

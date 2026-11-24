@@ -240,7 +240,8 @@ class NegotiationThread extends StatelessWidget {
               children: <Widget>[
                 if (q.hasPrice)
                   Text(
-                    'السعر الحالي: ${formatRiyals(q.price)}',
+                    // After the customer refused this very price it still stands, and the card says so (LD-1).
+                    'السعر الحالي: ${formatRiyals(q.price)}${viewerIsCustomer && q.customerRefusedStandingPrice ? ' (رفضته)' : ''}',
                     key: const ValueKey<String>('talkCurrent'),
                     style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.w800, color: AppTheme.textPrimary),
                   ),

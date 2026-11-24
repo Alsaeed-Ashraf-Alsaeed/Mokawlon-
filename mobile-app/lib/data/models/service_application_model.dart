@@ -858,6 +858,21 @@ class ServiceApplication {
   /// agreed price stands until the customer hires on it or refuses the offer.
   bool get isAgreed => latestRound?.kind == RoundKind.accepted;
 
+  /// The customer refused the price that stands (offrw B2, LD-1; DECISIONS B1): the latest round is the customer's refusal of the
+  /// contractor's counter, and the number does not move on a refusal (0512, H2), so the contractor's price is still the offer's.
+  /// The card says «السعر الحالي X (رفضته)» and the hire asks to confirm, naming it: the customer must never discover afterwards
+  /// that «قبول» was at the price they had turned down.
+  bool get customerRefusedStandingPrice {
+    if (!_negotiable || !hasPrice || rounds.length < 2) return false;
+    final QuoteRound last = rounds.last;
+    final QuoteRound before = rounds[rounds.length - 2];
+    return last.kind == RoundKind.declined &&
+        last.by == RoundBy.customer &&
+        before.kind == RoundKind.counter &&
+        before.by == RoundBy.contractor &&
+        before.price == price;
+  }
+
   /// Whether the milestones carry amounts, so a price the contractor proposes or anyone agrees must be met by them (0489,
   /// `stages_mismatch`: the door asks only when they sum above zero).
   bool get stagesPriced => isStaged && stagedTotal > 0;
