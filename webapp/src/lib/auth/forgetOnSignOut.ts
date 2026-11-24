@@ -23,8 +23,8 @@ export async function forgetOnSignOut(options: { presses?: boolean } = {}): Prom
   }
   if (options.presses === false) return;
   try {
-    const [{ forgetAllMarks }, { GUEST_CONTRACTORS_KEY }] = await Promise.all([import("@/lib/savedPending"), import("@/lib/guestSaved")]);
-    forgetAllMarks([GUEST_CONTRACTORS_KEY]);
+    const { CONTRACTOR_MARKS_KEY, forgetAllMarks } = await import("@/lib/savedPending");
+    forgetAllMarks([CONTRACTOR_MARKS_KEY]);
   } catch {
     // The same: a press left, not a sign-out refused.
   }

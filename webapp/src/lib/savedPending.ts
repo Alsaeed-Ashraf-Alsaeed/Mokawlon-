@@ -25,6 +25,15 @@
 import { askMyAccountId } from "@/lib/api/ownAdvert";
 import { browserStorage, isApiId } from "@/lib/browserStorage";
 
+/**
+ * The list the contractor hearts' marks are kept under: the app's own name for the contractors' list in its API build (`savedContractors`
+ * and `.api`, `SavedIdStore._base`), so a mark is at `savedContractors.api|<account id>|pending`, as the app's is at `'$_key|pending'`
+ * (`_key` = `'$_base|$_owner'`). This is the SIGNED-IN visitor's key and never a guest's: a guest has no list (the owner, 24 Nov 2026:
+ * «the user can't save anything unless they are signed in»), and the bare name, which was the guest's list before that rule, is left
+ * where it is on a device that holds one, unread (`guestSavesNothing.test.ts`). Every key made from it names an account.
+ */
+export const CONTRACTOR_MARKS_KEY = "savedContractors.api";
+
 /** What this account has pressed and the list has not taken: `true` a save, `false` an unsave, by the thing's id. */
 export type Marks = Readonly<Record<string, boolean>>;
 

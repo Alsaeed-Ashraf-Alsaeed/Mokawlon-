@@ -3,8 +3,8 @@
 // المؤلف: السيد بدير
 //
 // THE HEART ON A CONTRACTOR (the app's SaveContractorButton, on the directory's card, the home's strip and the contractor's own
-// page): its words held to the Dart, its rules (nothing on one's own card, nothing for a row with no account id, a guest's kept in
-// this browser), the ONE read a page makes for every heart on it, and what a press does. The components run as functions, their
+// page): its words held to the Dart, its rules (nothing on one's own card, nothing for a row with no account id, a guest's heart drawn as
+// not saved that says «سجل الدخول لاستخدام حسابك» and saves nothing), the ONE read a page makes for every heart on it, and what a press does. The components run as functions, their
 // state held by stand-ins for React's hooks, as saveToggle.test.ts does, so a press is the handler the browser calls.
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0 }));
+const hooks = vi.hoisted(() => ({ states: [] as unknown[], i: 0, server: false }));
 vi.mock("react", async (original) => ({
   ...(await original<object>()),
   useState: (initial: unknown) => {
@@ -20,7 +20,8 @@ vi.mock("react", async (original) => ({
     if (!(k in hooks.states)) hooks.states[k] = typeof initial === "function" ? (initial as () => unknown)() : initial;
     return [hooks.states[k], (v: unknown) => { hooks.states[k] = typeof v === "function" ? (v as (p: unknown) => unknown)(hooks.states[k]) : v; }];
   },
-  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+  // The client's snapshot, or the server's (and a hydrating first render's) when `hooks.server` says this is a server render.
+  useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown, server?: () => unknown) => (hooks.server && server ? server() : snapshot()),
 }));
 vi.mock("@/components/nav/CardLink", async () => {
   const react = await import("react");
@@ -36,7 +37,6 @@ import {
   HEART_SAID_MS,
   HEART_TIP,
   dropped,
-  guestContractorsStore,
   heartState,
   pressHeart,
   sayHeart,
@@ -73,7 +73,7 @@ function all(node: unknown, pick: (el: El) => boolean, out: El[] = []): El[] {
   return out;
 }
 
-beforeEach(() => { hooks.states = []; hooks.i = 0; });
+beforeEach(() => { hooks.states = []; hooks.i = 0; hooks.server = false; });
 afterEach(() => { vi.unstubAllGlobals(); vi.unstubAllEnvs(); vi.resetModules(); });
 
 describe("the heart says what the app's says", () => {
@@ -120,11 +120,21 @@ describe("the heart's rules, as the app's", () => {
     expect(heartState(null, null, C1)).toBeNull();
   });
 
-  it("works for a guest, saving on this device alone: no account's phone is sent, the list is this browser's", () => {
-    expect(heartDart).toContain("ownerPhone: isGuestUser ? '' : (userPhone ?? ''),");
+  it("a guest sees the heart drawn as not saved, and a tap saves nothing and says why: the app's door asks `signedInOrToast` first", () => {
+    expect(heartDart).toContain("// A guest saves nothing: the heart stays, drawn as not saved, and the tap says why (the owner, 24 Nov 2026).");
+    expect(heartDart).toContain("final String? owner = signedInOrToast(context);\n            if (owner == null) return;");
+    expect(heartDart).toContain("final bool nowSaved = await SavedContractors.instance.toggle(\n              id,\n              ownerPhone: owner,");
+    expect(heartDart).not.toContain("isGuestUser");
     const src = site("components/contractors/ContractorHeart.tsx");
-    expect(src).toContain("<HeartLive id={id} look={look} store={guestContractors} send={null} viewer={NOBODY} />");
+    expect(src).toContain("return hydrated ? <GuestHeart look={look} /> : null;");
+    expect(src).toContain("return <HeartButton saved={false} look={look} onPress={say} />;");
     expect(src).toContain("useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false)");
+    // And no guest list is left on the site: no store, no key, no storage.
+    const store = site("components/contractors/savedContractors.ts");
+    for (const gone of ["guestContractors", "GUEST_CONTRACTORS_KEY", "readGuestSaved", "writeGuestSaved", "handGuest", "browserStorage"]) {
+      expect(store, gone).not.toContain(gone);
+      expect(src, gone).not.toContain(gone);
+    }
   });
 
   it("is on the directory's card and the home's strip in the app, and on every site card (the one ContractorCard) that names an account", () => {
@@ -151,20 +161,19 @@ describe("a signed-in visitor's list: ONE read for the page, however many hearts
     const log = { order: [] as string[], reads: 0, watches: 0, stops: 0 };
     const w = { list: first, answer: null as null | (() => ReturnType<SignedInDeps["read"]>), again: null as null | (() => void), log };
     const deps: SignedInDeps = {
-      hand: async () => (log.order.push("hand"), 0),
       read: () => { log.order.push("read"); log.reads += 1; return w.answer ? w.answer() : Promise.resolve(ok(w.list)); },
       watch: (again) => { log.watches += 1; w.again = again; return () => { log.stops += 1; w.again = null; }; },
     };
     return { w, deps };
   }
 
-  it("the guest's list joins the account first, then one L1 read serves twelve hearts; one later asks nothing", async () => {
+  it("one L1 read serves twelve hearts, and nothing is asked first (no guest list joins the account); one later asks nothing", async () => {
     const { w, deps } = world();
     const store = signedInContractors(deps);
     expect(store.snapshot()).toBeNull();
     const offs = Array.from({ length: 12 }, () => store.subscribe(() => {}));
     await vi.waitFor(() => expect(store.snapshot()).not.toBeNull());
-    expect(w.log.order).toEqual(["hand", "read"]);
+    expect(w.log.order).toEqual(["read"]);
     expect([...(store.snapshot() ?? [])]).toEqual([C1, C3]);
     store.subscribe(() => {});
     expect(w.log.reads).toBe(1);
@@ -243,49 +252,41 @@ describe("a signed-in visitor's list: ONE read for the page, however many hearts
   });
 });
 
-describe("a guest's list: this browser's storage, with no request at all", () => {
-  function browser(start: string[] = []) {
-    const b = { stored: start, reads: 0, writes: [] as string[][], heard: null as null | (() => void), stops: 0 };
-    const store = guestContractorsStore({
-      read: () => (b.reads += 1, [...b.stored]),
-      write: (ids) => { b.writes.push(ids); b.stored = ids; },
-      hear: (changed) => { b.heard = changed; return () => { b.stops += 1; b.heard = null; }; },
+describe("a guest's heart saves nothing", () => {
+  it("is drawn as not saved, and its tap says the app's sentence and does nothing else", async () => {
+    const { GuestHeart, HeartButton } = await import("@/components/contractors/ContractorHeart");
+    const said: string[] = [];
+    const tree = GuestHeart({ look: "card", say: () => said.push("said") }) as unknown as El;
+    expect(tree.type).toBe(HeartButton);
+    expect(tree.props.saved).toBe(false);
+    expect(tree.props.look).toBe("card");
+    (tree.props.onPress as () => void)();
+    (tree.props.onPress as () => void)();
+    expect(said).toEqual(["said", "said"]);
+    // Pressed again it is still not saved: nothing kept it.
+    expect(GuestHeart({ look: "page" }).props.saved).toBe(false);
+  });
+
+  it("touches no storage and sends no request: a tap on the live one says the sentence once per tap, as the app's alert toast", async () => {
+    const { SIGN_IN_TO_USE_ACCOUNT } = await import("@/components/save/signInToUse");
+    const { toasts } = await import("@/components/ui/toastStore");
+    const fetcher = vi.fn();
+    const touched: string[] = [];
+    vi.stubGlobal("fetch", fetcher);
+    vi.stubGlobal("window", {
+      get localStorage(): Storage {
+        touched.push("storage");
+        throw new Error("a guest has no list");
+      },
     });
-    return { b, store };
-  }
-
-  it("read from storage when the first heart asks, once for the page; null before, so no heart is drawn empty and then filled", () => {
-    const { b, store } = browser([C1]);
-    expect(store.snapshot()).toBeNull();
-    const offs = [store.subscribe(() => {}), store.subscribe(() => {}), store.subscribe(() => {})];
-    expect([...(store.snapshot() ?? [])]).toEqual([C1]);
-    expect(b.reads).toBe(1);
-    offs.forEach((off) => off());
-    expect(b.stops).toBe(1);
-    expect(store.snapshot()).toBeNull();
-  });
-
-  it("a press is written to storage and kept in the copy; another tab's save is heard", async () => {
-    const { b, store } = browser();
-    let heard = 0;
-    store.subscribe(() => { heard += 1; });
-    store.set(C1, true);
-    store.set(C2, true);
-    store.set(C1, false);
-    expect(b.writes).toEqual([[C1], [C1, C2], [C2]]);
-    expect([...(store.snapshot() ?? [])]).toEqual([C2]);
-    const before = heard;
-    b.stored = [C3];
-    b.heard?.();
-    expect([...(store.snapshot() ?? [])]).toEqual([C3]);
-    expect(heard).toBe(before + 1);
-  });
-
-  it("the live one reads and writes the app's key for the list, and hears that key's change alone", () => {
-    const src = site("components/contractors/savedContractors.ts");
-    expect(src).toContain("read: () => readGuestSaved(browserStorage(), GUEST_CONTRACTORS_KEY),");
-    expect(src).toContain("write: (ids) => writeGuestSaved(ids, browserStorage(), GUEST_CONTRACTORS_KEY),");
-    expect(src).toContain("if (e.key === GUEST_CONTRACTORS_KEY) changed();");
+    const { GuestHeart } = await import("@/components/contractors/ContractorHeart");
+    const before = toasts.snapshot().length;
+    (GuestHeart({ look: "page" }).props.onPress as () => void)();
+    const now = toasts.snapshot();
+    expect(now.length).toBe(before + 1);
+    expect(now[now.length - 1]).toMatchObject({ message: SIGN_IN_TO_USE_ACCOUNT, tone: "error", duration: 4000 });
+    expect(fetcher).not.toHaveBeenCalled();
+    expect(touched).toEqual([]);
   });
 });
 
@@ -344,7 +345,7 @@ describe("the visitor's own account: ONE read for the page", () => {
 });
 
 describe("what a press does", () => {
-  function parts(sendAnswer: Sent | null, start: string[] = [C1]) {
+  function parts(sendAnswer: Sent, start: string[] = [C1]) {
     const log: string[] = [];
     let ids: Set<string> = new Set(start);
     const store: IdsStore = {
@@ -356,7 +357,7 @@ describe("what a press does", () => {
     const learned: string[] = [];
     const viewer: ViewerStore = { subscribe: () => () => {}, snapshot: () => null, learn: (id) => learned.push(id), reset: () => {} };
     const sent: Array<[string, boolean]> = [];
-    const send = sendAnswer === null ? null : async (id: string, on: boolean) => (log.push("send"), sent.push([id, on]), sendAnswer);
+    const send = async (id: string, on: boolean) => (log.push("send"), sent.push([id, on]), sendAnswer);
     const said: boolean[] = [];
     return { store, viewer, send, log, learned, sent, said, ids: () => ids, run: (id: string, on: boolean) => pressHeart(id, on, { store, send, viewer, say: (o) => said.push(o) }) };
   }
@@ -371,14 +372,6 @@ describe("what a press does", () => {
     await p.run(C1, false);
     expect(p.said).toEqual([true, false]);
     expect(p.ids().has(C1)).toBe(false);
-  });
-
-  it("a guest's press is this browser's alone: nothing is sent, and the word is said", async () => {
-    const p = parts(null);
-    expect(await p.run(C2, true)).toBe("taken");
-    expect(p.sent).toEqual([]);
-    expect(p.said).toEqual([true]);
-    expect(p.ids().has(C2)).toBe(true);
   });
 
   it("a refusal keeps the heart as pressed and the word is said, as the app's SnackBar always is; only a refusal as one's own profile takes the heart away, teaches the page whose it is, and says nothing (H-L2: kept-press.test.ts holds the rest)", async () => {
@@ -452,14 +445,25 @@ describe("the heart over its stores (HeartLive), and the choice between a guest'
   };
   const nobody: ViewerStore = { subscribe: () => () => {}, snapshot: () => null, learn: () => {}, reset: () => {} };
 
-  it("a guest gets the browser's list and sends nothing; a signed-in visitor gets the account's list, sent to L2/L3", async () => {
+  it("a guest gets the heart that only says why; a signed-in visitor gets the account's list, sent to L2/L3", async () => {
     const guest = await load("");
-    const g = guest.ContractorHeart({ id: C1 }) as unknown as El;
-    expect([g.props.store === guest.guestContractors, g.props.send, g.props.viewer === guest.NOBODY]).toEqual([true, null, true]);
+    const g = guest.ContractorHeart({ id: C1, look: "card" }) as unknown as El;
+    expect([g.type === guest.GuestHeart, g.props]).toEqual([true, { look: "card" }]);
     const member = await load("mk_in=1");
     const m = member.ContractorHeart({ id: C1 }) as unknown as El;
     expect([m.props.store === member.savedContractors, m.props.send === member.sendContractor, m.props.viewer === member.viewerAccount]).toEqual([true, true, true]);
     expect(member.ContractorHeart({ id: "" })).toBeNull();
+    expect((await load("")).ContractorHeart({ id: "" })).toBeNull();
+  });
+
+  it("a guest's heart is not in the server's HTML, nor drawn before hydration says who is looking; a signed-in visitor's browser never draws it first", async () => {
+    const guest = await load("");
+    hooks.server = true;
+    expect(guest.ContractorHeart({ id: C1 })).toBeNull();
+    const member = await load("mk_in=1");
+    expect(member.ContractorHeart({ id: C1 })).toBeNull();
+    hooks.server = false;
+    expect((member.ContractorHeart({ id: C1 }) as unknown as El).type).toBe(member.HeartLive);
   });
 
   it("draws nothing on a Firebase build, where a card is addressed by a phone that names nothing the API serves", async () => {
@@ -476,7 +480,7 @@ describe("the heart over its stores (HeartLive), and the choice between a guest'
       hooks.i = 0;
       const f = fakeStore(ids ?? []);
       const store = ids === null ? { ...f.store, snapshot: () => null } : f.store;
-      const tree = HeartLive({ id, look: "card", store, send: null, viewer });
+      const tree = HeartLive({ id, look: "card", store, send: async () => "taken", viewer });
       return all(tree, (e) => e.type === HeartButton)[0]?.props ?? null;
     };
     expect(draw([C1], C1)?.saved).toBe(true);
@@ -642,6 +646,7 @@ describe("the card", () => {
 
   it("the card's markup around the link is its wrapper alone: no heart is in the server's HTML (it draws on the client, once the list is read)", async () => {
     vi.stubGlobal("document", { cookie: "" });
+    hooks.server = true;
     const { ContractorCard } = await import("@/components/ContractorCard");
     const html = renderToStaticMarkup(createElement("ul", null, createElement(ContractorCard, { worker: contractorCardFromCore(core(), names) })));
     expect(html).not.toContain('data-save=""');

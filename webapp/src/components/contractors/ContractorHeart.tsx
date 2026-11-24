@@ -8,11 +8,11 @@ import { AnimatePresence, motion, useReducedMotion } from "motion/react";
 import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { holdsSignIn, subscribeToMark } from "@/lib/auth/signedInMark";
 import { EASE, MEDIUM, FAST, seconds } from "@/lib/motion";
+import { useHydrated } from "@/lib/useHydrated";
+import { saySignInToUse } from "@/components/save/signInToUse";
 import {
   HEART_TIP,
-  NOBODY,
   heartState,
-  guestContractors,
   pressHeart,
   savedContractors,
   sendContractor,
@@ -27,15 +27,16 @@ import {
  * on the directory's card (contractor_card.dart), the home's strip (rated_workers_carousel.dart) and the contractor's own page
  * (each_worker_page.dart): its tooltips and its confirmation word for word, a filled heart in the app's red once saved.
  *
- *  - WHO SEES IT: everybody, a guest too (the app: «Works for guests: the shortlist is device-local first»; a guest's is kept in
- *    this browser, read with no request at all, and taken by the account they sign in as); a moderator as anybody. NOT on the
- *    visitor's own card or profile («saving yourself to your own shortlist is nonsense»: `viewerIsContractor`), nor for a row
- *    with no account id of its own («a row with none offers no heart»), nor on a Firebase build (a card there is addressed by
- *    a phone, which names nothing the API serves).
- *  - WHAT A PRESS DOES: the heart changes at once, and a signed-in visitor's is sent (PUT or DELETE /me/saved/contractor/:id);
+ *  - WHO SEES IT: everybody, a guest too, who sees it drawn as not saved (the app: «A guest sees the heart, drawn as not saved, and a
+ *    tap saves nothing and says «سجل الدخول لاستخدام حسابك»»; the owner, 24 Nov 2026: «the user can't save anything unless they are
+ *    signed in»); a moderator as anybody. NOT on the visitor's own card or profile («saving yourself to your own shortlist is
+ *    nonsense»: `viewerIsContractor`), nor for a row with no account id of its own («a row with none offers no heart»), nor on a
+ *    Firebase build (a card there is addressed by a phone, which names nothing the API serves).
+ *  - WHAT A PRESS DOES: for a guest, says «سجل الدخول لاستخدام حسابك» and nothing else (no list, no storage, no request). For a signed-in
+ *    visitor the heart changes at once, and is sent (PUT or DELETE /me/saved/contractor/:id);
  *    the heart STAYS as pressed, whatever the list answers, and the word shows for two seconds, as the app's SnackBar always
- *    does; a press the list did not take is kept in this browser and sent again at the next read (`savedPending.ts`, the app's
- *    `_pending`). The save tells the CONTRACTOR
+ *    does; a press the list did not take is kept in this browser, under the account's own key, and sent again at the next read
+ *    (`savedPending.ts`, the app's `_pending`). The save tells the CONTRACTOR
  *    («أُضيف ملفك إلى المفضلة», once per saver, from the database's own trigger, never who) and nobody else.
  *  - ONE COPY PER PAGE (`savedContractors.ts`): every heart on a page reads the same list, so saving from the profile fills the
  *    card behind it, and one read serves them all — never one per card.
@@ -45,20 +46,24 @@ import {
  */
 export function ContractorHeart({ id, look = "card" }: { id: string; look?: "card" | "page" }) {
   const marked = useSyncExternalStore(subscribeToMark, () => holdsSignIn(document.cookie), () => false);
+  // Not in the server's HTML, nor before hydration says who is looking: a signed-in visitor's browser must not draw a guest's heart first.
+  const hydrated = useHydrated();
   if (builtSignIn !== "api" || !id) return null;
-  return marked ? (
-    <HeartLive id={id} look={look} store={savedContractors} send={sendContractor} viewer={viewerAccount} />
-  ) : (
-    <HeartLive id={id} look={look} store={guestContractors} send={null} viewer={NOBODY} />
-  );
+  if (marked) return <HeartLive id={id} look={look} store={savedContractors} send={sendContractor} viewer={viewerAccount} />;
+  return hydrated ? <GuestHeart look={look} /> : null;
 }
 
-/** The heart over the stores it is given: a signed-in visitor's, or a guest's. Exported for the tests, which hand it stand-ins. */
+/** A guest's heart: drawn as not saved, and a tap says why nothing is saved (`signedInOrToast`) and does nothing else. */
+export function GuestHeart({ look, say = saySignInToUse }: { look: "card" | "page"; say?: () => void }) {
+  return <HeartButton saved={false} look={look} onPress={say} />;
+}
+
+/** The heart over the stores a signed-in visitor has. Exported for the tests, which hand it stand-ins. */
 export function HeartLive({ id, look, store, send, viewer }: {
   id: string;
   look: "card" | "page";
   store: IdsStore;
-  send: ((id: string, on: boolean) => Promise<Sent>) | null;
+  send: (id: string, on: boolean) => Promise<Sent>;
   viewer: ViewerStore;
 }) {
   const ids = useSyncExternalStore(store.subscribe, store.snapshot, () => null);

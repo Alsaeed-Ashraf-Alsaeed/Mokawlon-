@@ -87,7 +87,7 @@ describe("the sign-out", () => {
     expect(site("components/auth/SignInEnded.tsx")).toContain("void forgetOnSignOut({ presses: false });");
     const helper = site("lib/auth/forgetOnSignOut.ts");
     expect(helper).toContain("if (options.presses === false) return;");
-    expect(helper).toContain("forgetAllMarks([GUEST_CONTRACTORS_KEY]);");
+    expect(helper).toContain("forgetAllMarks([CONTRACTOR_MARKS_KEY]);");
   });
 
   it("end to end, the real stores: after the sign-out the same account's next page sends nothing it had kept", async () => {

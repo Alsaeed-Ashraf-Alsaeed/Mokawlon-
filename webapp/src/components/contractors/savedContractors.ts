@@ -10,12 +10,15 @@
  * screen updates every other copy of that contractor on screen at once». The site's hearts do the same through one copy
  * per page, never one read per card:
  *
- *  - `savedContractors`, a signed-in visitor's: ONE `GET /me/saved/contractor` (L1) for every heart on the page (after the
- *    guest list this browser holds joined the account, `handGuestContractorsOnce`, as the app's store inherits the device's
- *    list at sign-in), read again when the page is shown again (`watchShown`, one watch for the page);
- *  - `guestContractors`, a guest's: read from this browser's storage, with no request at all (the app: «Works for guests: the
- *    shortlist is device-local first»);
+ *  - `savedContractors`, a signed-in visitor's: ONE `GET /me/saved/contractor` (L1) for every heart on the page, after what the
+ *    last visit pressed and the list did not take was sent again (`savedPending.ts`), read again when the page is shown again
+ *    (`watchShown`, one watch for the page);
  *  - `viewerAccount`, the visitor's own account id, one `GET /me` (B1) for the page: no heart on one's own card.
+ *
+ * A GUEST HAS NO LIST (the owner, 24 Nov 2026: «the user can't save anything unless they are signed in»; saved_contractors.dart: with
+ * nobody signed in the store holds nothing, loads nothing and writes nothing). The heart is drawn for a guest, as not saved, and a tap
+ * says «سجل الدخول لاستخدام حسابك» (`saySignInToUse`) and saves nothing: no store here, no browser storage, no request. A list a guest
+ * kept in this browser before that rule is left where it is, unread, as the app leaves its device's.
  *
  * Each copy is forgotten when the last heart of the page is gone, so the next page, or the next account signed in on this
  * browser, asks afresh and never draws the last one's list (the W-2u review's lesson, `apiSaveEngine`).
@@ -23,15 +26,7 @@
 import { saveItem, savedIds, unsaveItem } from "@/lib/api/saved";
 import type { ApiResult } from "@/lib/api/client";
 import { askMyAccountId } from "@/lib/api/ownAdvert";
-import { browserStorage } from "@/lib/browserStorage";
-import {
-  GUEST_CONTRACTORS_KEY,
-  handGuestContractorsOnce,
-  readGuestSaved,
-  toggledGuest,
-  writeGuestSaved,
-} from "@/lib/guestSaved";
-import { applyMarks, clearMark, keepMark, knownFirst, resendMarks, type Marks } from "@/lib/savedPending";
+import { CONTRACTOR_MARKS_KEY, applyMarks, clearMark, keepMark, knownFirst, resendMarks, type Marks } from "@/lib/savedPending";
 import { watchShown } from "@/components/nav/ReadsAgainWhenShown";
 import { toast, type ToastOptions } from "@/components/ui/toastStore";
 
@@ -41,8 +36,8 @@ import { HEART_SAID, HEART_SAID_MS, HEART_TIP } from "@/lib/models/savedWords";
  *  where the property and listing toggles read them too. */
 export { HEART_SAID, HEART_SAID_MS, HEART_TIP };
 
-/** The app's SnackBar after a press the list took (or a guest's, kept in this browser), as the site's toast: one place on the
- *  page for every confirmation, read out to a screen reader by the Toaster's live region. */
+/** The app's SnackBar after a press, as the site's toast: one place on the page for every confirmation, read out to a screen reader
+ *  by the Toaster's live region. */
 export function sayHeart(on: boolean, say: (message: string, options?: ToastOptions) => unknown = toast): void {
   say(on ? HEART_SAID.on : HEART_SAID.off, { tone: on ? "success" : "info", duration: HEART_SAID_MS });
 }
@@ -74,10 +69,8 @@ export interface IdsStore {
 
 /** What the signed-in store asks of the world, so a test hands it stand-ins. */
 export interface SignedInDeps {
-  /** The guest list's hand-over to the account, before the one read (its count is not needed here). */
-  hand: () => Promise<number>;
-  /** The presses the list did not take (H-L2), sent again after the hand-over and before the one read; what is still unsent comes
-   *  back and is laid over the list the server answers, as the app's device list holds it until it is taken. Absent: none. */
+  /** The presses the list did not take (H-L2), sent again before the one read; what is still unsent comes back and is laid over the
+   *  list the server answers, as the app's device list holds it until it is taken. Absent: none. */
   resend?: () => Promise<Marks>;
   read: () => ReturnType<typeof savedIds>;
   /** Calls `again` each time the page is shown again; returns the stop. */
@@ -92,8 +85,7 @@ const liveWatch = (again: () => void): (() => void) =>
  * keeping what it had until the answer (a read that fails keeps the copy; L1's 401 takes it away, as nobody is signed in).
  */
 export function signedInContractors(deps: SignedInDeps = {
-  hand: () => handGuestContractorsOnce(),
-  resend: () => resendMarks(GUEST_CONTRACTORS_KEY, (id, on) => sendRaw(id, on)),
+  resend: () => resendMarks(CONTRACTOR_MARKS_KEY, (id, on) => sendRaw(id, on)),
   read: () => savedIds("contractor"),
   watch: liveWatch,
 }): IdsStore {
@@ -106,11 +98,9 @@ export function signedInContractors(deps: SignedInDeps = {
   const emit = () => listeners.forEach((l) => l());
   const load = (): Promise<void> => {
     const mine = epoch;
-    // A guest who has just signed in: their hearts join the account's first, once, so the one read holds them. Then what the last
-    // visit pressed and the list did not take, sent again (the app's «what is still to send goes first»), and laid over the answer.
-    inflight ??= deps.hand()
-      .catch(() => 0)
-      .then(() => (deps.resend ? deps.resend().catch((): Marks => ({})) : ({} as Marks)))
+    // What the last visit pressed and the list did not take, sent again first (the app's «what is still to send goes first»), and laid
+    // over the answer.
+    inflight ??= (deps.resend ? deps.resend().catch((): Marks => ({})) : Promise.resolve({} as Marks))
       .then((marks) => deps.read().then((r) => ({ r, marks })))
       .then(({ r, marks }) => {
         if (mine !== epoch) return;
@@ -159,71 +149,6 @@ export function signedInContractors(deps: SignedInDeps = {
   };
 }
 
-/** What the guest store asks of the browser. */
-export interface GuestDeps {
-  read: () => string[];
-  write: (ids: string[]) => void;
-  /** Hears another tab's save; returns the stop. */
-  hear: (changed: () => void) => () => void;
-}
-
-const liveGuest: GuestDeps = {
-  read: () => readGuestSaved(browserStorage(), GUEST_CONTRACTORS_KEY),
-  write: (ids) => writeGuestSaved(ids, browserStorage(), GUEST_CONTRACTORS_KEY),
-  hear: (changed) => {
-    if (typeof window === "undefined") return () => {};
-    const heard = (e: StorageEvent) => {
-      if (e.key === GUEST_CONTRACTORS_KEY) changed();
-    };
-    window.addEventListener("storage", heard);
-    return () => window.removeEventListener("storage", heard);
-  },
-};
-
-/**
- * A guest's hearted contractors, in this browser: read from storage when the first heart asks, never from the network;
- * another tab's save is heard through the browser's `storage` event. `null` on the server and until read, so a heart is never
- * drawn empty and then filled.
- */
-export function guestContractorsStore(deps: GuestDeps = liveGuest): IdsStore {
-  let ids: Ids = null;
-  let stop: (() => void) | null = null;
-  const listeners = new Set<() => void>();
-  const emit = () => listeners.forEach((l) => l());
-  return {
-    subscribe(listener) {
-      listeners.add(listener);
-      if (ids === null) {
-        ids = new Set(deps.read());
-        stop = deps.hear(() => {
-          ids = new Set(deps.read());
-          emit();
-        });
-        queueMicrotask(emit);
-      }
-      return () => {
-        listeners.delete(listener);
-        if (listeners.size > 0) return;
-        stop?.();
-        stop = null;
-        ids = null;
-      };
-    },
-    snapshot: () => ids,
-    set(id, on) {
-      const next = toggledGuest([...(ids ?? deps.read())], id, on);
-      deps.write(next);
-      ids = new Set(next);
-      emit();
-    },
-    reset() {
-      stop?.();
-      stop = null;
-      ids = null;
-    },
-  };
-}
-
 /** The visitor's own account, as the page learns it: the id, or `null` while nothing says it. */
 export interface ViewerStore {
   subscribe(listener: () => void): () => void;
@@ -232,14 +157,6 @@ export interface ViewerStore {
   learn(id: string): void;
   reset(): void;
 }
-
-/** The nobody of a guest's page: no account to compare, so no card is anybody's own. */
-export const NOBODY: ViewerStore = {
-  subscribe: () => () => {},
-  snapshot: () => null,
-  learn: () => {},
-  reset: () => {},
-};
 
 /**
  * The signed-in visitor's own account id, for the heart to leave itself off their own card (the app's `viewerIsContractor`,
@@ -299,7 +216,6 @@ export function viewerAccountStore(
 }
 
 export const savedContractors = signedInContractors();
-export const guestContractors = guestContractorsStore();
 export const viewerAccount = viewerAccountStore();
 
 /** What the list answered to a signed-in press: taken, refused as the visitor's own profile (409 `self`), or refused. */
@@ -340,14 +256,15 @@ export async function sendContractor(
   // Under the account the PAGE already holds (`viewerAccount`, read once at mount), so a press that failed for want of a network, or on an
   // ended session, is kept all the same: `GET /me` fails the same way, and asking it now would keep nothing (the review's S1).
   const scoped = knownFirst(() => viewerAccount.snapshot());
-  if (out === "refused") await pending.keep(GUEST_CONTRACTORS_KEY, id, on, scoped);
-  else await pending.clear(GUEST_CONTRACTORS_KEY, id, scoped);
+  if (out === "refused") await pending.keep(CONTRACTOR_MARKS_KEY, id, on, scoped);
+  else await pending.clear(CONTRACTOR_MARKS_KEY, id, scoped);
   return out;
 }
 
 /**
- * What a press does, in the app's order (`onPressed`): the heart changes at once; the signed-in visitor's is sent (a guest's
- * is this browser's alone: nothing to send); and the word is said, ALWAYS, as the app's SnackBar is: the app never puts the heart back
+ * What a signed-in visitor's press does, in the app's order (`onPressed`, after `signedInOrToast` let it through; a guest's press never
+ * gets here: it is said and dropped at the door, `saySignInToUse`): the heart changes at once and is sent; and the word is said, ALWAYS,
+ * as the app's SnackBar is: the app never puts the heart back
  * (its `SavedIdStore` keeps the save on the device and sends it again), so a press the list did not take is kept
  * (`sendContractor`) and the heart stays as pressed. The one exception is a press refused as the visitor's own profile (409 `self`),
  * which the site can tell and the app cannot: nothing is kept for it, the heart leaves with the page's account learned, and nothing is
@@ -358,13 +275,13 @@ export async function pressHeart(
   on: boolean,
   { store, send, viewer, say = sayHeart }: {
     store: IdsStore;
-    send: ((id: string, on: boolean) => Promise<Sent>) | null;
+    send: (id: string, on: boolean) => Promise<Sent>;
     viewer: ViewerStore;
     say?: (on: boolean) => void;
   },
 ): Promise<Sent> {
   store.set(id, on);
-  const out: Sent = send ? await send(id, on) : "taken";
+  const out = await send(id, on);
   if (out === "self") {
     store.set(id, !on);
     viewer.learn(id);

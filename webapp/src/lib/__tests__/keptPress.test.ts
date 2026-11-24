@@ -42,6 +42,9 @@ function memory(): Storage & { data: Map<string, string> } {
     setItem: (k: string, v: string) => void data.set(k, v),
   } as Storage & { data: Map<string, string> };
 }
+/** The page's viewer where no account is compared: nothing is anybody's own (the press tests below do not teach the page whose it is). */
+const NOBODY = { subscribe: () => () => {}, snapshot: () => null, learn: () => {}, reset: () => {} };
+
 function deps(store: Storage | null, account: string | null = ME) {
   const calls = { account: 0 };
   const d: PendingDeps = { store, account: async () => (calls.account++, account) };
@@ -58,9 +61,9 @@ describe("the app's rule, line by line (the Dart this holds the site to)", () =>
   const api = dart("data/api/saved_api.dart");
   const button = dart("ui/widgets/request/save_contractor_button.dart");
 
-  it("a signed-in save is kept on the device and marked as still to send BEFORE it is sent; a guest's is never marked", () => {
-    expect(store).toContain("if (phone.isEmpty || !_saved.add(phone)) return;\n    if (ownerPhone.isNotEmpty) _mark(phone, saving: true);");
-    expect(store).toContain("if (!_saved.remove(phone)) return;\n    if (ownerPhone.isNotEmpty) _mark(phone, saving: false);");
+  it("a signed-in save is kept on the device and marked as still to send BEFORE it is sent; a guest's is refused outright, so it is never marked (the owner, 24 Nov 2026)", () => {
+    expect(store).toContain("if (phone.isEmpty || ownerPhone.isEmpty || !_saved.add(phone)) return;\n    _mark(phone, saving: true);");
+    expect(store).toContain("if (ownerPhone.isEmpty || !_saved.remove(phone)) return;\n    _mark(phone, saving: false);");
     expect(store).toContain("// Persisted and announced first, so the heart fills immediately and the\n    // save survives a failed mirror.");
   });
 
@@ -86,7 +89,7 @@ describe("the app's rule, line by line (the Dart this holds the site to)", () =>
     expect(button).toContain("nowSaved ? 'تمت الإضافة إلى المفضلة' : 'تمت الإزالة من المفضلة',");
     // The store's `save` and `unsave` END with `return _enqueue(...)`, so the button's `await toggle` returns once the send is DONE (the
     // review's L2: it is not before it): after it, the SnackBar, whatever `_send` answered (it never throws; a failure keeps the mark).
-    expect(store).toContain("    if (ownerPhone.isEmpty) return;\n    return _enqueue(phone, ownerPhone);");
+    expect(store).toContain("    await _persist();\n    notifyListeners();\n\n    return _enqueue(phone, ownerPhone);");
     expect(store).toContain("/// Never throws. Taken — including a thing gone or yourself, which SavedApi takes as done — the");
   });
 });
@@ -134,7 +137,7 @@ describe("the marks, in this browser", () => {
     writeMarks(s, "savedRequests.api", ME, { [A]: true });
     expect(holdsMarks(s, KEY), "another list's").toBe(false);
     s.setItem(`${KEY}|${ME}`, JSON.stringify([A]));
-    expect(holdsMarks(s, KEY), "the hand-over's mark is not a press").toBe(false);
+    expect(holdsMarks(s, KEY), "a key that is not a press (the old hand-over's mark, left in a browser that ran one) is not one").toBe(false);
     s.setItem(pendingKey(KEY, ME), "{}");
     expect(holdsMarks(s, KEY), "empty").toBe(false);
     writeMarks(s, KEY, ME, { [A]: true });
@@ -202,19 +205,18 @@ describe("what is still to send goes first, one after another", () => {
   });
 });
 
-describe("the signed-in store: what is still to send is sent after the hand-over and before the one read, then laid over the answer", () => {
-  it("hand-over, resend, read, in that order; a save the list lacks is in, an unsave it still holds is out", async () => {
+describe("the signed-in store: what is still to send is sent before the one read, then laid over the answer", () => {
+  it("resend, then read, in that order; a save the list lacks is in, an unsave it still holds is out", async () => {
     const { signedInContractors } = await import("@/components/contractors/savedContractors");
     const order: string[] = [];
     const store = signedInContractors({
-      hand: async () => (order.push("hand"), 0),
       resend: async () => (order.push("resend"), { [A]: true, [B]: false }),
       read: async () => (order.push("read"), { ok: true, status: 200, data: { ids: [B, C] } }),
       watch: () => () => {},
     });
     const off = store.subscribe(() => {});
     await settle();
-    expect(order).toEqual(["hand", "resend", "read"]);
+    expect(order).toEqual(["resend", "read"]);
     expect([...(store.snapshot() ?? [])].sort()).toEqual([A, C].sort());
     off();
   });
@@ -222,13 +224,11 @@ describe("the signed-in store: what is still to send is sent after the hand-over
   it("a resend that fails still reads the list; one with no `resend` dep reads as before", async () => {
     const { signedInContractors } = await import("@/components/contractors/savedContractors");
     const failing = signedInContractors({
-      hand: async () => 0,
       resend: async () => { throw new Error("boom"); },
       read: async () => ({ ok: true, status: 200, data: { ids: [C] } }),
       watch: () => () => {},
     });
     const plain = signedInContractors({
-      hand: async () => 0,
       read: async () => ({ ok: true, status: 200, data: { ids: [C] } }),
       watch: () => () => {},
     });
@@ -281,7 +281,7 @@ describe("end to end, the real stores against a server that refuses and then tak
     await settle();
     expect([...(ids.snapshot() ?? [])]).toEqual([]);
     const said: boolean[] = [];
-    const out = await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: m.NOBODY, say: (o) => said.push(o) });
+    const out = await m.pressHeart(A, true, { store: ids, send: m.sendContractor, viewer: NOBODY, say: (o) => said.push(o) });
     expect(out).toBe("refused");
     expect(said, "the app's SnackBar, whatever the mirror answered").toEqual([true]);
     expect(ids.snapshot()?.has(A), "the heart stays").toBe(true);
@@ -306,7 +306,7 @@ describe("end to end, the real stores against a server that refuses and then tak
     const off = ids.subscribe(() => {});
     await settle();
     expect(ids.snapshot()?.has(B)).toBe(true);
-    await m.pressHeart(B, false, { store: ids, send: m.sendContractor, viewer: m.NOBODY, say: () => {} });
+    await m.pressHeart(B, false, { store: ids, send: m.sendContractor, viewer: NOBODY, say: () => {} });
     expect(readMarks(w.store, KEY, ME)).toEqual({ [B]: false });
     // Still refused at the next read: the list still holds B, and the mark lays the visitor's unsave over it.
     w.tab();
@@ -323,8 +323,8 @@ describe("end to end, the real stores against a server that refuses and then tak
     const ids = m.signedInContractors();
     const off = ids.subscribe(() => {});
     await settle();
-    expect(w.calls, "no mark, no guest list: the account is not asked").toEqual(["GET /me/saved/contractor"]);
-    await m.pressHeart(C, true, { store: ids, send: m.sendContractor, viewer: m.NOBODY, say: () => {} });
+    expect(w.calls, "no mark: the account is not asked").toEqual(["GET /me/saved/contractor"]);
+    await m.pressHeart(C, true, { store: ids, send: m.sendContractor, viewer: NOBODY, say: () => {} });
     expect(w.calls.slice(1)).toEqual([`PUT /me/saved/contractor/${C}`]);
     expect(w.store.data.size).toBe(0);
     off();
