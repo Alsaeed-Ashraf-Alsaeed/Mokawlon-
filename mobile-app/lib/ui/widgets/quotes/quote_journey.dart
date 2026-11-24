@@ -39,6 +39,7 @@ class QuoteJourney extends StatelessWidget {
     this.outcome,
     this.onSetPrice,
     this.onUpdateDetails,
+    this.lockLine,
     this.now,
   });
 
@@ -68,6 +69,10 @@ class QuoteJourney extends StatelessWidget {
   /// «تحديث التفاصيل»: opens the sheet for the message, the warranty and the names. Null: no button.
   final VoidCallback? onUpdateDetails;
 
+  /// Why the contractor's doors on the offer are shut (`offerActionsLock`: a project closed, taken down, a block), said in the
+  /// place a button would be: the pseudo-step's, and under the length of an offer that has no dates. Null: nothing is shut.
+  final String? lockLine;
+
   /// The clock the validity is read on; tests pass one.
   final DateTime? now;
 
@@ -87,6 +92,7 @@ class QuoteJourney extends StatelessWidget {
       outcome: outcome,
       newPrice: newPrice,
       onSetPrice: onSetPrice,
+      lockLine: lockLine,
     );
     final String today = riyadhToday(now);
     // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, so the
@@ -115,9 +121,11 @@ class QuoteJourney extends StatelessWidget {
         _section('تفاصيل عرضك', Icons.list_alt_outlined, <Widget>[
           if (q.hasPeriod)
             _kv('مدة التنفيذ', quotePeriodWithDays(q, today: today), icon: Icons.date_range_outlined, key: 'quoteSentPeriod')
-          else if (offerHasLengthOnly(q))
+          else if (offerHasLengthOnly(q)) ...<Widget>[
             // An offer filed before the period (0501): its length, and, for its contractor, the way to give it dates (CO38).
-            _lengthRow(q)
+            _lengthRow(q),
+            if (onSetPrice == null && q.isPending && lockLine != null) _lengthLock(lockLine!),
+          ]
           else
             _kv('مدة التنفيذ', 'بعد المعاينة', icon: Icons.date_range_outlined, key: 'quoteSentPeriod'),
           if (q.warranty.isNotEmpty)
@@ -177,6 +185,12 @@ class QuoteJourney extends StatelessWidget {
               child: Text(kSetDatesButton, style: TextStyle(fontSize: 12.r)),
             ),
         ]),
+      );
+
+  /// The lock under the length of an offer with no dates, where its «حدد مواعيد التنفيذ» would be.
+  Widget _lengthLock(String line) => Padding(
+        padding: EdgeInsets.only(top: 4.h, bottom: 4.h),
+        child: OfferLockLine(line, key: const ValueKey<String>('quoteSetDatesLock')),
       );
 
   /// How the offer stands ([myQuoteStatus]), at the path's head.

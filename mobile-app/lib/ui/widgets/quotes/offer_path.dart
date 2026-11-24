@@ -223,7 +223,8 @@ class _Event {
 /// The widgets the caller owns sit in the step they answer: [answers] in the round that waits on the viewer, [visit] (the
 /// visit's card) in the visit's step, [outcome] (an accepted offer's commission) in the contractor's last step, [newPrice]
 /// («سعر جديد», the contractor's) in the decision step that waits on the customer, and [onSetPrice] («حدد السعر») in the
-/// contractor's pseudo-step. [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
+/// contractor's pseudo-step, or [lockLine] in its place where the contractor's doors are shut (the project closed, taken down,
+/// a block: `offerActionsLock`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
 /// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
 List<OfferPathItem> offerPathItems(
   ServiceApplication q, {
@@ -237,6 +238,7 @@ List<OfferPathItem> offerPathItems(
   Widget? outcome,
   Widget? newPrice,
   VoidCallback? onSetPrice,
+  String? lockLine,
 }) {
   final String today = riyadhToday(now);
   final bool waits = answers != null && offerAnswersWait(q, viewerIsCustomer: viewerIsCustomer);
@@ -360,14 +362,18 @@ List<OfferPathItem> offerPathItems(
       icon: Icons.hourglass_top_outlined,
       colour: viewerIsCustomer ? Colors.grey.shade600 : _amber,
       now: !viewerIsCustomer,
-      child: !viewerIsCustomer && onSetPrice != null
-          ? _PathButton(
-              buttonKey: const ValueKey<String>('offerPathSetPrice'),
-              label: kSetPriceButton,
-              icon: Icons.sell_outlined,
-              onPressed: onSetPrice,
-            )
-          : null,
+      child: viewerIsCustomer
+          ? null
+          : onSetPrice != null
+              ? _PathButton(
+                  buttonKey: const ValueKey<String>('offerPathSetPrice'),
+                  label: kSetPriceButton,
+                  icon: Icons.sell_outlined,
+                  onPressed: onSetPrice,
+                )
+              : lockLine != null
+                  ? OfferLockLine(lockLine, key: const ValueKey<String>('offerPathLock'))
+                  : null,
     ));
   }
 
@@ -512,6 +518,28 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
 
 /// A button that sits in a step of the path, at the start of its row. A widget of its own so that building the list of steps
 /// reads no screen size: only drawing does.
+/// Why the contractor's doors on the offer are shut, in the place the button would have been: a grey line with a lock.
+class OfferLockLine extends StatelessWidget {
+  const OfferLockLine(this.line, {super.key});
+
+  final String line;
+
+  @override
+  Widget build(BuildContext context) => Container(
+        padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+        decoration: BoxDecoration(
+          color: Colors.grey.shade100,
+          borderRadius: BorderRadius.circular(10.r),
+          border: Border.all(color: Colors.black12),
+        ),
+        child: Row(children: <Widget>[
+          Icon(Icons.lock_outline, size: 15.r, color: Colors.grey.shade600),
+          SizedBox(width: 6.w),
+          Expanded(child: Text(line, textAlign: TextAlign.right, style: TextStyle(fontSize: 12.r, color: Colors.grey.shade700, height: 1.4))),
+        ]),
+      );
+}
+
 class _PathButton extends StatelessWidget {
   const _PathButton({required this.buttonKey, required this.label, required this.icon, required this.onPressed});
 
