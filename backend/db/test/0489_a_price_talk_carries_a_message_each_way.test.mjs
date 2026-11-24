@@ -100,6 +100,8 @@ const ownerStages = async (q, amounts) => {
       [q, i + 1, `s${i + 1}`, `المرحلة ${i + 1}`, amount]);
 };
 
+// 0512: the quoted message in a round's notice is isolated (U+2068 … U+2069); by code point, never typed.
+const FSI = String.fromCodePoint(0x2068), PDI = String.fromCodePoint(0x2069);
 const NEEDS_NOTE = named('22023', 'round_needs_note'), LONG = named('22023', 'round_note_long');
 const NEEDS_PRICE = named('22023', 'round_needs_price'), SAME = named('23514', 'same_price');
 const AGREED = named('23514', 'round_agreed'), FULL = named('23514', 'rounds_full'), MISMATCH = named('23514', 'stages_mismatch');
@@ -129,7 +131,7 @@ describe('0489 a price talk carries a message each way', () => {
     // A decline with a reason carries it to the notice.
     assert.equal(await round(t.customer, t.q, 'counter', 185000, 'آخر سعر عندي'), 'countered');
     assert.equal(await round(t.contractor, t.q, 'declined', 0, 'المواد غالية هذه الأيام'), 'declined');
-    assert.equal((await bodies(t.customer)).at(-1), `${NAMES.contractor} لم يوافق على السعر المقترح 185,000 ريال: "المواد غالية هذه الأيام"`);
+    assert.equal((await bodies(t.customer)).at(-1), `${NAMES.contractor} لم يوافق على السعر المقترح 185,000 ريال: "${FSI}المواد غالية هذه الأيام${PDI}"`);
     // And a reason over 280 is refused there too.
     assert.equal(await round(t.customer, t.q, 'counter', 186000, 'عرض أخير'), 'countered');
     assert.deepEqual(await refused(t.contractor, t.q, 'declined', 0, at281), LONG);
@@ -174,10 +176,14 @@ describe('0489 a price talk carries a message each way', () => {
     assert.deepEqual([(await inbox(t.customer)).length, (await inbox(t.contractor)).length], told, 'a refused move told somebody');
   });
 
-  test('C cap: twenty rounds alternating are taken, the twenty-first is rounds_full', async () => {
+  test('C cap: nineteen counters alternating are taken, the twentieth round is an answer, the twenty-first is rounds_full', async () => {
+    // 0512: a counter is refused at the twentieth ordinal (the twentieth round is only ever an answer: 0512's own CAP test holds the rest).
     const t = await talk(200000);
-    for (let i = 0; i < 20; i++)
+    for (let i = 0; i < 19; i++)
       assert.equal(await round(i % 2 ? t.contractor : t.customer, t.q, 'counter', 150000 + 1000 * i, `جولة ${i + 1}`), 'countered', `round ${i + 1}`);
+    assert.equal(await count(t.q), 19);
+    assert.deepEqual(await refused(t.contractor, t.q, 'counter', 100000, 'جولة أخرى'), FULL, 'a counter at the twentieth');
+    assert.equal(await round(t.contractor, t.q, 'accepted'), 'agreed', 'the twentieth round, an answer');
     assert.equal(await count(t.q), 20);
     assert.deepEqual(await refused(t.customer, t.q, 'counter', 100000, 'جولة أخرى'), FULL);
     assert.deepEqual(await refused(t.customer, t.q, 'accepted'), FULL, 'the cap answers an acceptance too');
@@ -205,14 +211,17 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal(await round(b.customer, b.q, 'accepted'), 'agreed');
     assert.deepEqual(await offer(b.q), [190000, 'agreed']);
 
-    // A customer's acceptance is asked too: milestones moved off the contractor's price after it are refused.
+    // A customer's acceptance is NOT asked (0512): milestones moved off the contractor's price after it do not refuse it.
     const c = await talk(200000);
     await ownerStages(c.q, [100000, 100000]);
     assert.equal(await round(c.customer, c.q, 'counter', 180000, 'ميزانيتي ١٨٠ ألف'), 'countered');
     assert.equal(await setStages(c.contractor, c.req, [95000, 95000]), 'set');
     assert.equal(await round(c.contractor, c.q, 'counter', 190000, 'نلتقي في المنتصف'), 'countered');
     await inEtl('UPDATE proposed_stages SET amount = 100000 WHERE application_id = $1 AND ordinal = 1', [c.q]);
-    assert.deepEqual(await refused(c.customer, c.q, 'accepted'), MISMATCH);
+    // 0512 (the cases review's 1.1): the CUSTOMER's acceptance is not asked: the milestones are the contractor's to mend, and the customer
+    // cannot. (0489 refused it here.) The contractor's own are asked as before (above).
+    assert.equal(await round(c.customer, c.q, 'accepted'), 'agreed');
+    assert.deepEqual(await offer(c.q), [190000, 'agreed']);
 
     // Milestones with no amounts are a schedule, not a split of the price: not asked.
     const d = await talk(200000);
@@ -248,19 +257,20 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal(await round(t.contractor, t.q, 'counter', 190000, '  سعر نهائي للمشروع  '), 'countered');
     let got = await inbox(t.customer);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id, x.target_id]),
-      [['عرض مقابل جديد', `${NAMES.contractor} يقترح 190,000 ريال: "سعر نهائي للمشروع"`, t.contractor, t.req]]);
+      [['عرض مقابل جديد', `${NAMES.contractor} يقترح 190,000 ريال: "${FSI}سعر نهائي للمشروع${PDI}"`, t.contractor, t.req]]);
     assert.deepEqual(await inbox(t.contractor), [], 'the actor was told of their own counter');
     // A long message is cut at a word, with «…», at 60.
     const long = 'السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين بدلًا من ثلاثة أشهر كاملة';
     assert.equal(await round(t.customer, t.q, 'counter', 1750000.4, long), 'countered');
     got = await inbox(t.contractor);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id]),
-      [['عرض مقابل جديد', `${NAMES.customer} يقترح 1,750,000 ريال: "السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…"`, t.customer]]);
+      [['عرض مقابل جديد', `${NAMES.customer} يقترح 1,750,000.40 ريال: "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
     // The acceptance names the price agreed; the actor is told nothing.
     assert.equal(await round(t.contractor, t.q, 'accepted'), 'agreed');
     got = await inbox(t.customer);
     assert.deepEqual(got.at(-1).title, 'تم قبول العرض المقابل');
-    assert.deepEqual(got.at(-1).body, `${NAMES.contractor} وافق على سعرك 1,750,000 ريال`);
+    // 0512 (case 5.7): the halalas read as the card reads them (0489 rounded 1,750,000.40 to 1,750,000 in the push).
+    assert.deepEqual(got.at(-1).body, `${NAMES.contractor} وافق على سعرك 1,750,000.40 ريال`);
     assert.equal((await inbox(t.contractor)).length, 1, 'the accepter was told of their own acceptance');
     // A decline names the price it turned down: the latest counter's, not the offer's.
     const d = await talk(200000);

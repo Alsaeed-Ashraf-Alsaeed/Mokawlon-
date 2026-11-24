@@ -1489,6 +1489,10 @@ export interface NegotiationRounds {
 export interface Notifications {
   accountId: string;
   actorId: string | null;
+  /**
+   * 0512: the offer (applications.id) a notice about an offer is about, NULL for every other notice; target_id stays the PROJECT, which every client opens as one. Written only by the definer that writes the notice; no foreign key and no index (target_id has none): read with the row, never searched by. Not a payload: the push opens the notifications page, and the page opens the offer.
+   */
+  applicationId: string | null;
   body: Generated<string>;
   bySystem: Generated<boolean>;
   createdAt: Generated<Timestamp>;

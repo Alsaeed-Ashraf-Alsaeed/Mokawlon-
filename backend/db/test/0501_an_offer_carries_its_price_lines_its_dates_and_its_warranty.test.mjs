@@ -200,7 +200,7 @@ describe('0501 G — what the app role may write', () => {
               has_function_privilege('mokawlon_worker', f, 'EXECUTE') AS worker,
               has_function_privilege('mokawlon_ro', f, 'EXECUTE') AS ro
          FROM unnest(ARRAY['quote_price_lines_set(uuid,jsonb)', 'quote_stages_set(uuid,jsonb)',
-                           'quote_terms_check(uuid,boolean)', 'quote_refiled_tells_customer(uuid,numeric)']) AS f ORDER BY f`);
+                           'quote_terms_check(uuid,boolean,boolean,boolean)', 'quote_refiled_tells_customer(uuid,numeric)']) AS f ORDER BY f`);
     assert.deepEqual(rows.filter((r) => !(r.app && !r.worker && !r.ro)), []);
     const { rows: [t] } = await db.query(
       `SELECT has_function_privilege('mokawlon_app', 'trg_applications_period_days()', 'EXECUTE') AS days,
@@ -335,7 +335,9 @@ describe('0501 M — a milestone\'s end date, through its door', () => {
 
 describe('0501 T — quote_terms_check, every rule by its name', () => {
   /** The contractor's quote set to `cols` (ETL), with `lines` and `stages` in its tables, then checked as `who`. */
-  const terms = async ({ cols = '', lines = [], stages = [], changed = false, who = 'contractor', price = 1000 } = {}) => {
+  // 0512: the check is one function with two more parameters; `amounts` (default true here, as core asks it of a save that sent amounts) is
+  // p_amounts_changed: the lines of a parts price are held to the standing price only then.
+  const terms = async ({ cols = '', lines = [], stages = [], changed = false, amounts = true, who = 'contractor', price = 1000 } = {}) => {
     const q = await quoteOf(await project('pending', price));
     if (cols) await asEtl(`UPDATE applications SET ${cols} WHERE id = $1`, [q]);
     for (const [i, [label, amount]] of lines.entries()) {
@@ -345,7 +347,7 @@ describe('0501 T — quote_terms_check, every rule by its name', () => {
       await asEtl(`INSERT INTO proposed_stages (application_id, ordinal, stage_key, title, amount, ends_on)
                    VALUES ($1, $2, $3, $3, $4, $5::date)`, [q, i + 1, `s${i}`, amount, endsOn]);
     }
-    return raised(() => asApp(id[who], 'SELECT quote_terms_check($1, $2)', [q, changed]));
+    return raised(() => asApp(id[who], 'SELECT quote_terms_check($1, $2, $3)', [q, changed, amounts]));
   };
   const period = "starts_on = '2031-01-01', ends_on = '2031-01-31'";
 
@@ -359,11 +361,14 @@ describe('0501 T — quote_terms_check, every rule by its name', () => {
     assert.equal(await terms({ cols: "price_mode = 'parts'" }), 'lines_required');
     assert.equal(await terms({ cols: "price_mode = 'parts'", lines: [['المصنعية', 600], ['المواد', 300]] }), 'lines_mismatch');
     assert.equal(await terms({ cols: "price_mode = 'parts'", lines: [['المصنعية', 600], ['المواد', 400]] }), null);
-    // A round moved the price to 900; the lines still describe the 1,000 that was sent.
+    // A round moved the price to 900. 0512 (the lines rule, H-3): the lines are held to the STANDING price, not to the 1,000 that was sent
+    // (filed_price), which refused the very round that re-split them: lines that add up to 900 pass, lines that add up to the sent 1,000 do not.
+    assert.equal(await terms({ cols: "price_mode = 'parts', filed_price = 1000, price = 900", lines: [['المصنعية', 900]] }), null);
     assert.equal(await terms({ cols: "price_mode = 'parts', filed_price = 1000, price = 900", lines: [['المصنعية', 600], ['المواد', 400]] }),
-      null);
-    assert.equal(await terms({ cols: "price_mode = 'parts', filed_price = 1000, price = 900", lines: [['المصنعية', 900]] }),
       'lines_mismatch');
+    // And only when the call changed an amount: a write of text on a row whose lines never added up is not refused for them.
+    assert.equal(await terms({ cols: "price_mode = 'parts'", lines: [['المصنعية', 600], ['المواد', 300]], amounts: false }), null);
+    assert.equal(await terms({ cols: "price_mode = 'parts'", amounts: false }), 'lines_required', 'a parts price with no line is asked as ever');
   });
 
   test('a total: lines that explain it need a total; lines that do not add up to it are the sheet\'s question, not a refusal', async () => {

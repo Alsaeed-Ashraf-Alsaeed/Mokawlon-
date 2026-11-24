@@ -143,8 +143,8 @@ describe('0358 an acceptance answers the latest round', () => {
     assert.deepEqual(await rounds(again), ['customer:counter', 'contractor:accepted']);
   });
 
-  test('the function is executable by the app alone, as 0356 granted it', async () => {
-    const { rows } = await db.query(`SELECT r AS role, has_function_privilege(r, 'application_round(uuid, round_kind, numeric, integer, text)', 'EXECUTE') AS can
+  test('the function is executable by the app alone, as 0356 granted it (0512: the 8-argument one, the only one)', async () => {
+    const { rows } = await db.query(`SELECT r AS role, has_function_privilege(r, 'application_round(uuid, round_kind, numeric, integer, text, jsonb, jsonb, integer)', 'EXECUTE') AS can
       FROM unnest(ARRAY['mokawlon_app','mokawlon_worker','mokawlon_ro']) r ORDER BY r`);
     assert.deepEqual(rows.map((x) => `${x.role}:${x.can}`), ['mokawlon_app:true', 'mokawlon_ro:false', 'mokawlon_worker:false']);
     const { rows: [f] } = await db.query("SELECT prosrc FROM pg_proc WHERE proname = 'application_round'");

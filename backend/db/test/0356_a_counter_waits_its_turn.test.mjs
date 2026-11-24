@@ -162,10 +162,12 @@ describe('0356 a counter waits its turn', () => {
 
   test('the cap and the quote\'s state are refused first, under their own names', async () => {
     const q = await situation();
-    // 0489: twenty rounds, not eight.
-    for (let i = 0; i < 20; i++) assert.equal(await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i), 'filed:countered');
-    // The twentieth was the contractor's, so a 21st by the contractor is out of turn AND past the cap: the cap answers.
+    // 0489: twenty rounds, not eight; 0512: nineteen counters, the twentieth round is an answer.
+    for (let i = 0; i < 19; i++) assert.equal(await round(i % 2 ? ids.contractor : ids.customer, q, 'counter', 100 + i), 'filed:countered');
+    // The nineteenth was the customer's, so the contractor's counter at the twentieth is in turn and past the cap: the cap answers; and the
+    // customer's own, out of turn AND past the cap, is answered by the cap too (asked before the turn).
     assert.equal(await round(ids.contractor, q, 'counter', 1), '23514:rounds_full');
+    assert.equal(await round(ids.customer, q, 'counter', 2), '23514:rounds_full');
     const closed = await situation();
     await round(ids.customer, closed, 'counter', 14000);
     await db.query("UPDATE applications SET status = 'approved', decided_at = now() WHERE id = $1", [closed]);

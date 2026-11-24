@@ -156,6 +156,8 @@ const APP_DEFINERS = [
   // 0501: a quote's price lines, replaced whole, on the milestones' terms: the caller's own quote on the project, and
   // no quote of theirs there is `unknown`.
   { sig: 'quote_price_lines_set(uuid,jsonb)', call: "quote_price_lines_set($1, '[]'::jsonb)", open: null },
+  // 0512: the first send's lock — a definer that only locks (the caller's account FOR SHARE, then the project FOR UPDATE).
+  { sig: 'quote_send_lock(uuid)', call: 'quote_send_lock($1)', open: null },
   // 38 (0268): a milestone's evidence — the contractor's own `stage_evidence` uploads, the
   // whole set replaced. Keyed by the milestone; the caller is a ROLE on the plan.
   { sig: 'plan_stage_photos_set(uuid,uuid[])', call: 'plan_stage_photos_set($1, ARRAY[$1]::uuid[])', open: null },
@@ -309,7 +311,8 @@ const APP_DEFINERS = [
   { sig: 'application_requote(uuid)', call: 'application_requote($1)', open: null },
   // 35 (0262): a round in the negotiation, and a site visit — each refuses a caller who is
   // not a party with the same «no such quote» a missing quote gets.
-  { sig: 'application_round(uuid,round_kind,numeric,integer,text)',
+  // 0512: the door grew three optional arguments (the amounts by key, the rounds the page read): ONE function, the 8-argument one.
+  { sig: 'application_round(uuid,round_kind,numeric,integer,text,jsonb,jsonb,integer)',
     call: "application_round($1, 'counter'::round_kind, 1, 0, '')", open: null },
   // The audit strips spaces from `regprocedure::text`, so the spelling here is the stripped
   // one. `visit_moment_label` is NOT in this list: it is a plain IMMUTABLE sql function, not a
@@ -3132,6 +3135,7 @@ describe('nothing is declared and then forgotten', () => {
       'quote_stages_set',                                // H5-1a: a quote's milestones, through a door (0303)
       'quote_price_lines_set',                           // 0501: a quote's price lines, through a door
       'quote_terms_check',                               // 0501: a save's terms checked together, by name
+      'quote_send_lock',                                 // 0512 (H-5): the first send's lock: the account FOR SHARE, then the project FOR UPDATE
       'plan_stage_photos_set',                             // 38: a milestone's evidence (0268)
       'review_write', 'review_reply',                      // 39: a review and its reply (0271)
       'review_written_by_me',                              // and the rule the door and the button's question share (0313)
@@ -3236,6 +3240,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
+      'notice_money', 'notice_quote',                     // 0512: a notice's money (two decimals only when not zero) and its quoted message (isolated)
       'notice_day',                                       // 0503: a day as a notice says it, «10 ديسمبر»
       'message_preview', 'trg_messages_insert', 'trg_messages_fanout',
       'trg_messages_immutable', 'trg_messages_withdrawn',
@@ -3915,6 +3920,9 @@ describe('a grant cannot be talked into anything', () => {
         // 0454: what a notice quotes, cut at a word with «…», written into the notice's body when the notice is written. A notice
         // is a message about a moment, so a new rule must not re-cut the notices already written.
         'notice_cut',
+        // 0512: the money and the quoted message of a round's notice, written into the notice's body when the notice is written. A notice
+        // is a message about a moment, so a new rule must not re-word the notices already written (as notice_cut, above).
+        'notice_money', 'notice_quote',
         // 0503: a day as a notice says it, «10 ديسمبر», written into the winner's notice and the offer card's sentence when the
         // hire is made. Both are messages about a moment, so a new rule must not re-word the ones already written.
         'notice_day']],
@@ -4081,6 +4089,8 @@ describe('a grant cannot be talked into anything', () => {
         'quote_price_lines_set',
         // 0501: the terms check writes nothing and answers nothing: it raises under a name or returns, read once by core.
         'quote_terms_check',
+        // 0512: the first send's lock writes nothing and answers nothing: it takes two row locks and returns.
+        'quote_send_lock',
         // 38: a milestone's evidence, on the same terms — its own rows, an outcome and a count
         // the caller acts on once (0268).
         'plan_stage_photos_set',
