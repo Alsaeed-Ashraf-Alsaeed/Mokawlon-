@@ -7,6 +7,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useRef, useState } from "react";
 import { AppLink as Link } from "@/components/nav/AppLink";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
+import { CODE_BUTTON, SIGN_IN_TITLES, SIGN_IN_WORDS } from "@/components/auth/signInWords";
 import { AuthShell } from "@/components/auth/AuthShell";
 import { Skeleton } from "@/components/ui/Skeleton";
 import { safeNext } from "@/lib/safe";
@@ -46,6 +47,9 @@ function LoginInner() {
   // doing (`@/lib/auth/resume`, which says why). Any refusal, or no answer, is the form. Firebase sign-in
   // has no such step (`builtSignIn`, fixed at build).
   const [resuming, setResuming] = useState(builtSignIn === "api");
+  // The step the person is on, told by the flow: its title is the app's (welcome_screen.dart's line under «أهلاً بك», otp_page.dart's app
+  // bar), as the public funnel names it (`QuoteRequestForm`); the new number's wall carries its own «حساب جديد».
+  const [stage, setStage] = useState<"phone" | "code" | "wall">("phone");
   // Decided once a visit: React runs this effect twice in development, and the second run must not read
   // the first one's mark as a resume a moment ago.
   const mayResume = useRef<boolean | null>(null);
@@ -95,7 +99,12 @@ function LoginInner() {
             <p className="text-center text-sm text-ink-faint">جارٍ التحميل…</p>
           </div>
         ) : (
-          <PhoneOtpFlow onSignedIn={() => router.replace(next)} />
+          <>
+            {stage !== "wall" && <h2 className="mb-4 text-lg font-bold">{SIGN_IN_TITLES[stage]}</h2>}
+            {/* The app's words on the three steps, the same the public funnel draws: «تسجيل الدخول» on the number step, «أدخل رمز
+                التحقق» over the code, «تأكيد» on its button (welcome_screen.dart, otp_page.dart). */}
+            <PhoneOtpFlow onSignedIn={() => router.replace(next)} submitLabel={CODE_BUTTON} onStage={setStage} words={SIGN_IN_WORDS} />
+          </>
         )}
       </AuthShell>
     </main>

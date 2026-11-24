@@ -25,7 +25,7 @@ const WALL = dart("signup_wall_page.dart");
 
 describe("the words of the first two screens are the app's", () => {
   it("the welcome screen's title, label and button, and the code page's title, prompt, button and resend, each in its Dart line", async () => {
-    const { SIGN_IN_TITLES, SIGN_IN_WORDS, CODE_BUTTON } = await import("@/components/QuoteRequestForm");
+    const { SIGN_IN_TITLES, SIGN_IN_WORDS, CODE_BUTTON } = await import("@/components/auth/signInWords");
     expect(WELCOME).toContain(`'${SIGN_IN_TITLES.phone}',`);
     expect(WELCOME).toContain("'رقم الجوال',");
     expect(WELCOME).toContain(`'${SIGN_IN_WORDS.send}',`);
@@ -42,8 +42,8 @@ describe("the words of the first two screens are the app's", () => {
     expect(flow).toMatch(/onClick=\{\(\) => void send\(\)\}[^<]*>\s*إعادة إرسال الرمز\s*<\/button>/);
     expect(flow).toContain('{words?.codeLabel ?? "كود التحقق"}');
     expect(flow).toContain('words?.send ?? "إرسال الكود"');
-    // /login keeps the site's own two words (no `words` passed there).
-    expect(web("app/login/page.tsx")).not.toContain("words=");
+    // /login says the same two words (round 17, the lead's decision on this batch's open question: loginWords.test.ts holds it); the flow's
+    // own words stay for a caller that passes none.
   });
 
   it("the new number's wall: «حساب جديد», «لا يوجد حساب على …، أنشئ حسابك الآن», «الاسم», «إنشاء الحساب»", () => {

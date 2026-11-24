@@ -55,8 +55,8 @@ export function PhoneOtpFlow({
   fixedRole?: AccountRole;
   /** The step the person is on, told when it changes: the public funnel names it in the app's words (welcome_screen.dart, otp_page.dart). */
   onStage?: (stage: "phone" | "code" | "wall") => void;
-  /** Two words the flow says that the app words differently on its own screens (welcome_screen.dart's button, otp_page.dart's label); /login keeps
-   *  the site's. The public funnel passes the app's. */
+  /** Two words the flow says that the app words differently on its own screens (welcome_screen.dart's button, otp_page.dart's label). The public
+   *  funnel and /login pass the app's (`@/components/auth/signInWords`); a caller that passes none says the site's. */
   words?: { send?: string; codeLabel?: string };
 }) {
   const [country, setCountry] = useState<Country>(SAUDI);

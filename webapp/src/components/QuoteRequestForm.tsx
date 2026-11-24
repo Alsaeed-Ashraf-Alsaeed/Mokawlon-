@@ -56,6 +56,7 @@ import { builtSignIn } from "@/lib/auth/builtSignIn";
 import { loadQuoteEngine } from "@/components/quote/quoteChoice";
 import type { QuoteAccount } from "@/components/quote/quoteEngine";
 import { PhoneOtpFlow } from "@/components/auth/PhoneOtpFlow";
+import { CODE_BUTTON, SIGN_IN_TITLES, SIGN_IN_WORDS } from "@/components/auth/signInWords";
 import type { RequestOwner } from "@/components/me/requestEngine";
 import { ACCOUNT_UNREAD } from "@/lib/models/requestStart";
 import { PLACES } from "@/lib/cities";
@@ -70,13 +71,9 @@ const RequestForm = dynamic(() => import("@/components/me/RequestForm").then((m)
  *  and the project form. */
 type Step = "signin" | "name" | "brief";
 
-/** The step titles, the app's: the welcome screen's (welcome_screen.dart) and the code page's (otp_page.dart). The wall carries its own «حساب جديد». */
-export const SIGN_IN_TITLES = { phone: "سجّل دخولك بالجوال للمتابعة", code: "التحقق من الرقم" } as const;
-/** The code step's button (otp_page.dart: «تأكيد»). */
-export const CODE_BUTTON = "تأكيد";
-/** The two words the app says on its own screens where the site's login says its own: the welcome screen's button (welcome_screen.dart) and the code
- *  page's label (otp_page.dart). */
-export const SIGN_IN_WORDS = { send: "تسجيل الدخول", codeLabel: "أدخل رمز التحقق" } as const;
+/** The step titles, the app's (welcome_screen.dart, otp_page.dart), the code step's button and the two words the app says differently from
+ *  the flow's own: shared with `/login` (`@/components/auth/signInWords`), and re-exported here for the funnel's tests. */
+export { CODE_BUTTON, SIGN_IN_TITLES, SIGN_IN_WORDS };
 
 /** The rail a visitor who arrives signed out sees: their number, then the project. A signed-in visitor has no rail: the form is the
  *  first thing they see. The code and the wall are the number's step: it is the same question, still being answered. */
