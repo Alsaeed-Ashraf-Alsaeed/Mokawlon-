@@ -219,7 +219,7 @@ void main() {
   // well as for a full book, and the sheet said «الدفتر ممتلئ — الحد 60 صورة» for both.
   group('the save sheet\'s «full»', () {
     const String fullToast = 'الدفتر ممتلئ — الحد $kMaxIdeabookItems صورة';
-    final IdeaPhoto other = IdeaPhoto(
+    const IdeaPhoto other = IdeaPhoto(
       imageUrl: 'https://files.example.invalid/ideas/owner-2.webp',
       title: 'مطبخ',
       note: '',
