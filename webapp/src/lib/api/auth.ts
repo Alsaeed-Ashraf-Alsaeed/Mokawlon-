@@ -27,7 +27,7 @@ const post = <T>(path: string, body: unknown, fetcher?: typeof fetch) => sendOnc
  * the gap before the counter moved would go out under them with the old count (the round 18 review's R2-L4). A try that fails (a wrong code) has moved it
  * too: what waited for the last account does not wait for the next.
  */
-const signInBegins = signInChangedHands;
+const signInBegins = (): void => signInChangedHands();
 
 const unexpected = (status: number): Failed => ({ ok: false, status, error: { code: "internal" } });
 const isId = (v: unknown): v is string => typeof v === "string" && v.length > 0;
