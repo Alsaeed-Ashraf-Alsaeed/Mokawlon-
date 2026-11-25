@@ -47,6 +47,33 @@ void main() {
     }
   });
 
+  // B-L-5 (the review): the dual takes its construct form — loses its «ن» — wherever it is followed by what it counts or by a scale
+  // word: «مئتا ألف ريال», not «مئتان ألف ريال»; «ألفا» and «مليونا» before a noun. (The units' «اثنان» is not touched: «ريالان» is the
+// noun's own dual, a grammar call for the owner; 202 riyals reads as it did.)
+  test('THE DUAL IS IN THE CONSTRUCT before a noun or a scale word: «مئتا ألف ريال», «مئتا مليون ريال», «ألفا ريال», «مليونا ريال»', () {
+    final Map<num, String> expected = <num, String>{
+      2000: 'ألفا ريال',
+      200000: 'مئتا ألف ريال',
+      2000000: 'مليونا ريال',
+      200000000: 'مئتا مليون ريال',
+      // A dual that ends a number and is followed by what it counts, or sits just before a scale word inside it.
+      2200000: 'مليونان ومئتا ألف ريال',
+      2002000: 'مليونان وألفا ريال',
+      500200: 'خمسمئة ألف ومئتا ريال',
+      200200000: 'مئتا مليون ومئتا ألف ريال',
+      // A dual that is NOT before a noun or a scale word keeps its «ن»: it stands alone, or a «و» follows it.
+      2500000: 'مليونان وخمسمئة ألف ريال',
+      200500: 'مئتا ألف وخمسمئة ريال',
+      2: 'ريالان',
+    };
+    for (final MapEntry<num, String> e in expected.entries) {
+      expect(riyalsInWords(e.key), e.value, reason: '${e.key}');
+    }
+    expect(arabicNumberWords(200000), 'مئتا ألف', reason: 'the number alone: the scale word follows the hundreds');
+    expect(arabicNumberWords(200), 'مئتان', reason: 'nothing follows: the dual stands');
+    expect(arabicNumberWords(2000), 'ألفان');
+  });
+
   test('HALALAS follow after «و»; an amount of halalas alone says only them', () {
     expect(riyalsInWords(1000.50), 'ألف ريال وخمسون هللة');
     expect(riyalsInWords(38000.01), 'ثمانية وثلاثون ألف ريال وهللة واحدة');

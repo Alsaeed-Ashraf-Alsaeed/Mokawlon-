@@ -40,12 +40,13 @@ String _below1000(int n) {
   return parts.join(' و');
 }
 
-/// A group of thousands or millions: one and two have their own words, three to ten take the plural, the rest the singular.
+/// A group of thousands or millions: one and two have their own words, three to ten take the plural, the rest the singular. The
+/// singular follows the group's number directly, so a dual that ends it takes its construct form: «مئتا ألف», «مئتا مليون» (B-L-5).
 String _scaled(int n, {required String one, required String two, required String plural, required String singular}) {
   if (n == 1) return one;
   if (n == 2) return two;
   if (n >= 3 && n <= 10) return '${_below1000(n)} $plural';
-  return '${_below1000(n)} $singular';
+  return '${_construct(_below1000(n))} $singular';
 }
 
 /// A whole number from 0 to 999,999,999 in words; «صفر» for zero.
@@ -62,8 +63,9 @@ String arabicNumberWords(int n) {
   return parts.join(' و');
 }
 
-/// «مئتان» → «مئتا» and the like where the noun follows directly: the dual loses its «ن» before what it counts.
-String _beforeNoun(String words) {
+/// «مئتان» → «مئتا» and the like where what it counts, or a scale word, follows directly: the dual loses its «ن» (the construct).
+/// Only a dual that ENDS [words] does: one that a «و» follows stands («مليونان ومئتا ألف»).
+String _construct(String words) {
   for (final String dual in const <String>['ألفان', 'مليونان', 'مئتان']) {
     if (words == dual || words.endsWith(' $dual') || words.endsWith('و$dual')) {
       return words.substring(0, words.length - 1);
@@ -99,5 +101,5 @@ String _noun(int n,
   // Three to ten take the opposite gender of what they count: a halala is feminine, so «خمس هللات», where a riyal is «خمسة ريالات».
   if (n <= 10) return '${feminine ? _feminine[n - 3] : arabicNumberWords(n)} $plural';
   final String words = arabicNumberWords(n);
-  return '${_beforeNoun(words)} $plain';
+  return '${_construct(words)} $plain';
 }
