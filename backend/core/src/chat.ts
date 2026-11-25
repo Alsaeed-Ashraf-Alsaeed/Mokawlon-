@@ -681,7 +681,8 @@ const ADVERT_SOURCE: Record<Advert['kind'], { view: string; owner: string }> = {
  * J2 by advert (owner, 27 Oct 2026): «مراسلة المعلن» on a property, a listing or a sponsored ad (the last since 10 Nov:
  * contact is through the app only, so the ad's call button gives way to this one). The owner is found HERE, from the live
  * view as the caller reads it — the detail's own set (D1) — so an advert pending or rejected, paused, closed or sold,
- * expired, its licence lapsed, deleted, or whose owner is suspended or deleted is `unknown`, the 404 every other miss is.
+ * expired, its licence lapsed, deleted, or whose owner is suspended or deleted is `unknown`, the 404 every other miss is —
+ * EXCEPT a closed property, for the person who took it: they are answered with their existing thread (`openTakenPropertyThread`).
  * The rest is `openThread`'s: the caller's own advert is `self`, a pair with a block and no thread `blocked`, an owner no
  * longer an account `unknown`; a pair blocked AFTER their thread exists is answered with that thread, `created: false`,
  * as by account (0150: a block is checked on creation only), its `otherId` null, and J3 then answers 404, the thread
@@ -701,7 +702,13 @@ export async function openThreadByAdvert(
   if (m?.ok !== true) return { outcome: 'rate_limited' };
   const src = ADVERT_SOURCE[advert.kind];
   const { rows: [ad] } = await tx.query(`SELECT ${src.owner} AS owner_id, title FROM ${src.view} WHERE id = $1`, [advert.id]);
-  if (!ad) return { outcome: 'unknown' };
+  if (!ad) {
+    // THE TAKER OF A CLOSED PROPERTY opens THEIR chat with its publisher, never a new one (the owner, 25 Nov 2026, pathwalk
+    // F34/item 26: «it should just open the chat»). The advert left the live set when the deal closed it, so the live read above
+    // finds nothing; this finds the thread that already exists. Nothing is created, so a pair that has no thread about the
+    // advert gets the 404 every other miss gets, and a stranger never reaches here as anything but that 404.
+    return advert.kind === 'property' ? openTakenPropertyThread(tx, advert.id) : { outcome: 'unknown' };
+  }
   const summary = projectSummary?.trim() ? projectSummary : String(ad.title ?? '');
   const out = await openThread(tx, String(ad.owner_id), summary, null, advert);
   // S-A (0396), S-G1 (0413): a property's or a listing's contact is written down once the thread is open, so the owner can later
@@ -712,6 +719,30 @@ export async function openThreadByAdvert(
     await tx.query('SELECT advert_contact_note($1, $2)', [advert.kind, advert.id]);
   }
   return out;
+}
+
+/**
+ * The thread of the person who TOOK a closed property with its publisher: found, never made. The advert must be CLOSED and the caller
+ * the taker of the confirmed deal that closed it and was never reopened (the page's own gate, `CLOSED_PARTY_GATE` in
+ * property-detail.ts, minus the owner's arm: the owner has no chat with themselves). The thread is the deal's own
+ * ([dealThreadSql]: the pair's thread about this advert, else the pair's general or oldest one), read under the caller's row
+ * security, so a deal always names a thread the taker can already open. Answers like J2: `otherId` null when a block has closed
+ * the thread since, as `openThread` answers it.
+ */
+async function openTakenPropertyThread(tx: Queryer, advertId: string): Promise<OpenOutcome> {
+  const { rows: [taken] } = await tx.query(
+    `SELECT p.owner_id FROM properties p
+      WHERE p.id = $1 AND p.status = 'approved' AND p.deal_status = 'closed' AND p.deleted_at IS NULL AND p.owner_visible
+        AND EXISTS (SELECT 1 FROM property_deals d
+                     WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL)`,
+    [advertId]);
+  if (!taken) return { outcome: 'unknown' };
+  const { rows: [t] } = await tx.query(
+    `SELECT ${dealThreadSql('LEAST(app_account_id(), $2::uuid)', 'GREATEST(app_account_id(), $2::uuid)', 'property', '$1::uuid')} AS id`,
+    [advertId, String(taken.owner_id)]);
+  if (!t || t.id === null || t.id === undefined) return { outcome: 'unknown' };
+  const id = String(t.id);
+  return { outcome: 'opened', id, created: false, otherId: await threadOther(tx, id) };
 }
 
 /**

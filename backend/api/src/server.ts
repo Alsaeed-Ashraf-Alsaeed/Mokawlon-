@@ -38,7 +38,7 @@ import {
   type Sort as ListSort,
 } from '../../core/src/listings.ts';
 import {
-  resolveProperty, propertyById, PROPERTY_DETAIL_SCHEMA, loadSpecCatalogue,
+  resolveProperty, resolveClosedProperty, propertyById, PROPERTY_DETAIL_SCHEMA, loadSpecCatalogue,
 } from '../../core/src/property-detail.ts';
 import { parseSpecFilter, BadSpecFilterError } from '../../core/src/property-spec-filter.ts';
 import {
@@ -1601,6 +1601,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     return { items: await similarProperties(deps.db, hit.id) };
   });
 
+  // ONE ADVERT'S PAGE, AS WHOEVER ASKS (the owner, 25 Nov 2026, pathwalk F34: «the owner and the buyer can still open the
+  // advertise»). A live advert is everybody's, as it was. A CLOSED one is its owner's and its taker's alone: the viewer is read
+  // (a guest on the pool, as nobody; a signed-in caller inside `withActor`, as themselves), and only after the live set found
+  // nothing is the caller asked whether the closed advert is theirs ([CLOSED_PARTY_GATE], one rule for the resolver and the
+  // read). Anyone else, and every guest, meets the 404 an advert that never existed answers. The answer turns on the caller, so
+  // it is kept out of any shared cache (`perCaller`).
   app.get('/api/v1/properties/:slugOrId', {
     schema: {
       params: {
@@ -1614,6 +1620,7 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
         // All declared: an undeclared status is serialised by no schema at all,
         // and this is a route whose body carries a contact number.
         301: ERROR_ONLY,
+        401: ERROR_ONLY,
         404: ERROR_ONLY,
         503: ERROR_ONLY,
       },
@@ -1621,21 +1628,33 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   }, async (req, reply) => {
     if (!deps.db) return reply.code(503).send({ error: { code: 'not_configured' } });
     const { slugOrId } = req.params as { slugOrId: string };
+    perCaller(reply);
+    const who = await viewer(req, reply); if (!who) return reply;
 
-    const hit = await resolveProperty(deps.db, slugOrId);
-    if (hit === null) return reply.code(404).send({ error: { code: 'not_found' } });
-
-    if (hit.matchedBy === 'legacy' && hit.slug !== null) {
+    // The answer is worked out inside the caller's own transaction and SENT after it: nothing is replied to while it is open.
+    const found = await asCaller(who, deps.db, async (db): Promise<
+      { is: 'miss' } | { is: 'moved'; slug: string } | { is: 'page'; page: NonNullable<Awaited<ReturnType<typeof propertyById>>> }> => {
+      const hit = await resolveProperty(db, slugOrId);
+      if (hit === null) {
+        // A guest has no closed advert: the 404 is the live set's, and nothing more is asked.
+        const closed = who.guest ? null : await resolveClosedProperty(db, slugOrId);
+        if (closed === null) return { is: 'miss' };
+        const page = await propertyById(db, closed.id, true);
+        return page === null ? { is: 'miss' } : { is: 'page', page };
+      }
       // 301, not 302: the address moved at cutover and will not move back.
+      if (hit.matchedBy === 'legacy' && hit.slug !== null) return { is: 'moved', slug: hit.slug };
+      const page = await propertyById(db, hit.id);
+      return page === null ? { is: 'miss' } : { is: 'page', page };
+    });
+    if (found.is === 'miss') return reply.code(404).send({ error: { code: 'not_found' } });
+    if (found.is === 'moved') {
       return reply
         .code(301)
-        .header('location', `/api/v1/properties/${encodeURIComponent(hit.slug)}`)
+        .header('location', `/api/v1/properties/${encodeURIComponent(found.slug)}`)
         .send({ error: { code: 'moved' } });
     }
-
-    const body = await propertyById(deps.db, hit.id);
-    if (body === null) return reply.code(404).send({ error: { code: 'not_found' } });
-    return body;
+    return found.page;
   });
 
   return app;

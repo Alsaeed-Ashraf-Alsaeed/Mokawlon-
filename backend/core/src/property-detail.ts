@@ -144,6 +144,41 @@ export async function resolveProperty(
   return live.rows.length > 0 ? seen(live.rows[0], 'legacy') : null;
 }
 
+/**
+ * WHO MAY OPEN A CLOSED ADVERT (the owner, 25 Nov 2026, pathwalk F34: «the owner and the buyer can still open the advertise»).
+ * `properties_live` hides a closed advert from everybody, so the person who TOOK a property read «لم يعد هذا العنصر متاحًا»
+ * from the chat that was about it. A closed advert is now opened by its OWNER and by its TAKER, and by nobody else: a stranger,
+ * a guest and a person who only contacted it all meet the same miss as an advert that never existed.
+ *
+ * ONE GATE, WRITTEN ONCE, used by the resolver and by the read, so the two cannot name different sets. `p` is the `properties` row:
+ *   - approved, closed, not deleted: the advert as it was published, no longer on any board;
+ *   - the caller is its owner, or the TAKER of the confirmed deal that closed it and was never reopened (`reopened_at IS NULL`: the
+ *     very definition «عقاراتي» names a taker by, 0424). An advert closed by hand names no taker, so only its owner opens it;
+ *   - for the taker, the owner is still visible (`owner_visible`): a suspended or deleted publisher's advert is nobody else's to
+ *     read, as the live set says. The row policy (`properties_board`, `property_deals_party`) bounds it again underneath.
+ * `app_account_id()` is NULL for a guest, so a guest matches neither arm. Read as the CALLER, never on the pool.
+ */
+export const CLOSED_PARTY_GATE = `p.status = 'approved' AND p.deal_status = 'closed' AND p.deleted_at IS NULL
+   AND (p.owner_id = app_account_id()
+        OR (p.owner_visible AND EXISTS (SELECT 1 FROM property_deals d
+             WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL)))`;
+
+/**
+ * The closed advert `address` names, when the caller may open it ([CLOSED_PARTY_GATE]): by id or by its canonical slug. A legacy address
+ * is not resolved here: it answers a redirect only for a live advert, and a closed one has no old link worth keeping. Call it only
+ * AFTER {@link resolveProperty} found nothing, and as the caller.
+ */
+export async function resolveClosedProperty(
+  db: Queryer, address: string,
+): Promise<{ id: string; slug: string | null; matchedBy: 'id' | 'slug' } | null> {
+  const byId = UUID.test(address);
+  const { rows } = await db.query(
+    `SELECT p.id, p.slug FROM properties p WHERE ${byId ? 'p.id = $1::uuid' : 'p.slug = $1'} AND ${CLOSED_PARTY_GATE}`, [address]);
+  if (rows.length === 0) return null;
+  const r = rows[0];
+  return { id: String(r.id), slug: r.slug === null || r.slug === undefined ? null : String(r.slug), matchedBy: byId ? 'id' : 'slug' };
+}
+
 // ---------------------------------------------------------------------------
 // The spec catalogue
 // ---------------------------------------------------------------------------
@@ -354,6 +389,11 @@ export interface PropertyDetail {
   advertiserRatings: RatingSummary;
   /** The public view counter (`content_view_counts`); 0 when nobody has counted one. */
   views: number;
+  /**
+   * True only on a CLOSED advert read by the person who took it (25 Nov 2026): the page then offers «مراسلة», which opens THEIR chat with
+   * the publisher and never a new one (`openThreadByAdvert`). False for a live advert, for its owner and for everyone else.
+   */
+  takenByYou: boolean;
 }
 
 function iso(v: unknown): string {
@@ -407,8 +447,28 @@ function withPublishedCounts(
  * person's live adverts (S-C2, 0429). The id still travels nowhere.
  */
 export async function propertyById(
-  db: Queryer, id: string,
+  db: Queryer, id: string, closedParty = false,
 ): Promise<PropertyDetail | null> {
+  // `closedParty` reads the CLOSED advert its owner or its taker may open ([CLOSED_PARTY_GATE], re-asked HERE, so this read is
+  // never the one that forgot it): from `properties` instead of the live view, and told who is asking. Two fixed texts, never built
+  // from a request. What the live-only definers below answer for a closed advert is nothing (the name, the profile card), and the
+  // page reads that as no name.
+  const source = closedParty ? 'properties' : 'properties_live';
+  const gate = closedParty ? `AND ${CLOSED_PARTY_GATE}` : '';
+  const takenByYou = closedParty
+    ? `(p.owner_id <> app_account_id() AND EXISTS (SELECT 1 FROM property_deals d
+         WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL))`
+    : 'false';
+  // THE PUBLISHER'S NAME AND PICTURE. A live advert reads them through the definers the live page has always used (the name REGA
+  // requires, 0215; the profile card, 0427), which answer only for a row `properties_live` shows. A closed advert is no such row, so
+  // its party reads them from the account itself, AS THEMSELVES: `accounts_read` admits the account of the person you have a
+  // conversation with (the taker has the one the deal was agreed in) and your own, and nothing else, so what comes back is what the chat
+  // already shows. Only those two columns, never a phone or an id. The advertiser's ratings are not read there (the profile door is
+  // live-only too): the page draws none for a closed advert, rather than «لا تقييمات» over a publisher who has some.
+  const advertiser = closedParty
+    ? { name: `(SELECT nullif(app_trim(a.name), '') FROM accounts a WHERE a.id = p.owner_id)`,
+        image: `(SELECT nullif(app_trim(a.image_url), '') FROM accounts a WHERE a.id = p.owner_id)` }
+    : { name: 'property_advertiser_name(p.id)', image: 'pub.image_url' };
   const { rows } = await db.query(
     `SELECT p.id, p.slug, p.title, p.description, p.property_type, p.offer_type,
             p.offer_group, p.advertiser_role, p.city_id,
@@ -430,19 +490,20 @@ export async function propertyById(
             (SELECT q.ad_licence_check_id IS NOT NULL FROM properties q WHERE q.id = p.id) AS ad_licence_checked,
             p.has_disputes, p.rights_notes, p.specs,
             p.posted_at,
-            property_advertiser_name(p.id) AS advertiser_name,
-            pub.image_url AS advertiser_image, ${ratingSummaryColumns('pub')},
+            ${advertiser.name} AS advertiser_name,
+            ${advertiser.image} AS advertiser_image, ${ratingSummaryColumns('pub')},
             COALESCE((SELECT v.views FROM content_view_counts v
                        WHERE v.target = 'property' AND v.content_id = p.id), 0) AS views,
+            ${takenByYou} AS taken_by_you,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             COALESCE((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id),
                      '{}') AS images
-       FROM properties_live p
+       FROM ${source} p
        -- S-C3: the header the profile shows through this door (0427); no row for a miss, so a LEFT join.
        LEFT JOIN LATERAL public_profile('property', p.id::text) pub ON true
-      WHERE p.id = $1::uuid`, [id]);
+      WHERE p.id = $1::uuid ${gate}`, [id]);
   if (rows.length === 0) return null;
   const r = rows[0];
 
@@ -496,6 +557,7 @@ export async function propertyById(
     advertiserImageUrl: str(r.advertiser_image),
     advertiserRatings: ratingSummaryFrom(r),
     views: Number(r.views ?? 0),
+    takenByYou: r.taken_by_you === true,
   };
 }
 
@@ -560,6 +622,7 @@ export const PROPERTY_DETAIL_SCHEMA = {
     advertiserImageUrl: { type: ['string', 'null'] },
     advertiserRatings: RATING_SUMMARY_SCHEMA,
     views: { type: 'integer' },
+    takenByYou: { type: 'boolean' },
   },
   required: ['id', 'title', 'postedAt', 'specs', 'images'],
 } as const;

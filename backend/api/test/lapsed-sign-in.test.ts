@@ -7,7 +7,8 @@
 // when they began to leave out the caller's blocked advertisers (W-8a), C1 when the directory left out the caller's
 // blocked contractors (W-8b), C7 when the gallery left out their photographs (W-8c), I1 when the sponsored strip left out
 // their blocked publishers' ads (W-8f), O1b when a report could name content (REPORT-BY-CONTENT), H1 and H2 when the
-// market left out the caller's blocked sellers (W-8a, RBC-c), D2b with D2's list of its customer's ratings (0391), and the list is held, below, to
+// market left out the caller's blocked sellers (W-8a, RBC-c), D2b with D2's list of its customer's ratings (0391), G5 when a closed
+// advert began to open for its owner and its taker (the owner, 25 Nov 2026), and the list is held, below, to
 // every route of src/ that takes a guest through either guard.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -44,6 +45,8 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['P1e', 'GET', `/api/v1/profiles/by-property/${ID}/projects`, undefined],
   ['G1', 'GET', '/api/v1/properties', undefined],
   ['G2', 'GET', '/api/v1/properties/strip', undefined],
+  // G5 (25 Nov 2026): a CLOSED advert opens for its owner and its taker, so the detail asks who is reading.
+  ['G5', 'GET', `/api/v1/properties/${ID}`, undefined],
   ['C1', 'GET', '/api/v1/contractors', undefined],
   ['C7', 'GET', '/api/v1/ideas', undefined],
   ['I1', 'GET', '/api/v1/ads/strip', undefined],
@@ -51,7 +54,7 @@ const ROUTES: [string, 'GET' | 'POST', string, object | undefined][] = [
   ['H2', 'GET', '/api/v1/listings/strip', undefined],
 ];
 // The reads among them: from another site a read answers a guest, where the others refuse.
-const READS = new Set(['D1', 'D2', 'D2b', 'P1', 'P1b', 'P1c', 'P1d', 'P1e', 'G1', 'G2', 'C1', 'C7', 'I1', 'H1', 'H2']);
+const READS = new Set(['D1', 'D2', 'D2b', 'P1', 'P1b', 'P1c', 'P1d', 'P1e', 'G1', 'G2', 'G5', 'C1', 'C7', 'I1', 'H1', 'H2']);
 
 async function serve() {
   const r = await authFromEnv(ENV, () => {});
@@ -157,8 +160,15 @@ describe('the list is the set', () => {
     assert.ok(['server.ts', 'views-routes.ts', 'request-routes.ts', 'report-routes.ts'].every((f) => where.has(f)) && found.length >= ROUTES.length,
       `CONTROL: the walk finds both guards in their four files (${[...where]}, ${found.length})`);
     const shape = (path: string) => new RegExp(`^${path.replace(/:\w+/g, '[^/]+')}$`);
-    const unlisted = found.filter((r) => ROUTES.filter(([, method, url]) => method === r.method && shape(r.path).test(url)).length !== 1);
-    const unfound = ROUTES.filter(([, method, url]) => found.filter((r) => r.method === method && shape(r.path).test(url)).length !== 1);
+    // A STATIC segment beats a parameter, as the router resolves it (`/properties/strip` is G2's, not `/properties/:slugOrId`'s; the
+    // detail route G5 is a parameter beside it since 25 Nov 2026): a listed URL belongs to the most specific route it fits, and a route
+    // with a parameter is listed by the URLs no static route takes.
+    const staticPaths = new Set(found.filter((r) => !r.path.includes(':')).map((r) => `${r.method} ${r.path}`));
+    const takenByStatic = (method: string, url: string) => staticPaths.has(`${method} ${url}`);
+    const unlisted = found.filter((r) => ROUTES.filter(([, method, url]) => method === r.method && shape(r.path).test(url)
+      && (!r.path.includes(':') || !takenByStatic(method, url))).length !== 1);
+    const unfound = ROUTES.filter(([, method, url]) => found.filter((r) => r.method === method && shape(r.path).test(url)
+      && (!r.path.includes(':') || !takenByStatic(method, url))).length !== 1);
     assert.deepEqual(unlisted.map((r) => `${r.method} ${r.path} (${r.where})`), [], 'a route that takes a guest takes the mark, and is tested for it here');
     assert.deepEqual(unfound.map(([name]) => name), [], 'every listed route is one guarded route');
   });
