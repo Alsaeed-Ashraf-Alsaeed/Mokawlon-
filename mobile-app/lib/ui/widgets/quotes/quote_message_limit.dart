@@ -106,6 +106,8 @@ class QuoteMessageCounter extends StatelessWidget {
               Text(
                 '$n / $kMaxQuoteMessage',
                 key: const ValueKey<String>('quote-message-counter'),
+                // Left-to-right as the price sheet's counter is: in an RTL sheet it drew «500 / 49» for 49 of 500 (B NIT 1).
+                textDirection: TextDirection.ltr,
                 style: TextStyle(fontSize: 10.r, color: over ? Colors.red.shade700 : Colors.black38, fontWeight: over ? FontWeight.bold : FontWeight.normal),
               ),
             ],

@@ -283,10 +283,13 @@ void main() {
     wasGuest = isGuestUser;
     wasPhone = userPhone;
     isGuestUser = false;
+    // A tap that lands on nothing is a failed test, not a warning: without it an absence checked after a missed tap passes (B NIT 8).
+    WidgetController.hitTestWarningShouldBeFatal = true;
   });
   tearDown(() {
     isGuestUser = wasGuest;
     userPhone = wasPhone;
+    WidgetController.hitTestWarningShouldBeFatal = false;
   });
 
   group('EVERY 409 reads the page again, once (APP-RE, RR7)', () {

@@ -359,7 +359,11 @@ List<OfferPathItem> offerPathItems(
       title: title,
       sub: viewerIsCustomer
           ? (priceOwed && periodOwed ? 'بانتظار تحديد السعر والمدة' : priceOwed ? 'بانتظار تحديد السعر' : 'بانتظار تحديد المدة')
-          : 'يُبلَّغ العميل عند تحديده',
+          // The promise of a notice only beside the button that keeps it: under a lock or a hold line it promised what the contractor
+          // cannot do now, and with both owed it says «تحديدهما» (B NIT 5).
+          : onSetPrice == null
+              ? ''
+              : (priceOwed && periodOwed ? 'يُبلَّغ العميل عند تحديدهما' : 'يُبلَّغ العميل عند تحديده'),
       icon: Icons.hourglass_top_outlined,
       colour: viewerIsCustomer ? Colors.grey.shade600 : _amber,
       now: !viewerIsCustomer,

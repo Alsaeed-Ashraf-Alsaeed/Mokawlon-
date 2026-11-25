@@ -887,10 +887,11 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     return offerSheetFrame(
       context,
       title: resplitting ? 'السعر المتفق عليه ${formatRiyals(standing)}' : (accepting ? acceptPriceLabel(standing) : kNewPriceTitle),
+      // The acceptance's instruction is the milestones' (or parts') own heading below the message: said once, not twice (B NIT 6).
       line: resplitting
           ? kResplitSheetLine
           : accepting
-              ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
+              ? null
               : (_offerPrice > 0 ? 'السعر الحالي ${formatRiyals(_offerPrice)}' : null),
       // In the pinned footer, where it stays in view: the send is off and this is why.
       error: _error ?? (_halalaMismatch ? halalaPriceLine(standing) : null),
