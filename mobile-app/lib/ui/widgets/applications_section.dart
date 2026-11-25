@@ -342,6 +342,18 @@ String closeSentLine(String contractorName) => 'تم إرسال طلب الإغ�
 /// contractor who can no longer answer one.
 enum HireCloseStands { none, mine, theirs, gone }
 
+/// How one read of the page ended (0515, B-L-2 of the B3 review): [read] ran to its end and the page holds what it brought; [failed] threw (the page
+/// then says so and keeps what it had), or was for a guest, or the page went away; [overtaken] was dropped because a NEWER read started while it was
+/// out (a push heard during it), so the page holds that newer read's result instead. The hire's checks tell the last two apart: a failed read is no
+/// check, an overtaken one is waited out.
+enum _LoadResult { read, failed, overtaken }
+
+/// How many pages past the first a read walks to find a named offer (D11 hands fifty a page): a bound, so a project of a thousand offers is still asked.
+const int _kNamedOfferPages = 20;
+
+/// How many times the hire's checked read waits for a newer read to end, and asks again naming the offer, before it gives up and says it could not check.
+const int _kCheckedReadTries = 3;
+
 class ApplicationsSection extends StatefulWidget {
   const ApplicationsSection({
     Key? key,
@@ -444,6 +456,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// Bumped by every read from the first page, so an older page asked before it is not appended
   /// to the list it replaced.
   int _readGeneration = 0;
+
+  /// The newest read from the first page, started or ended: what a read that a newer one overtook waits for (0515, B-L-2).
+  Future<_LoadResult>? _newestRead;
 
   /// Reads from the first page still out. While one is, «عروض أقدم» is drawn busy and asks for
   /// nothing: pressed then, it took the cursor of the list the re-read was about to replace, under
@@ -605,20 +620,34 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// Reads the page again. True only when this read ran to its end and the page now holds what it brought: false for a guest, for a read
   /// that failed (the page then says so and keeps the offers it had), for one a newer read overtook, and for a page that went away. A caller
-  /// that must not act on stale offers (the hire, 0515 R1) asks the answer; every other caller ignores it, as it ignored `void`.
-  Future<bool> _load() async {
+  /// that must not act on stale offers (the hire, 0515 R1) asks [_loadResult], which tells those apart; every other caller ignores the answer.
+  Future<bool> _load() async => await _loadResult() == _LoadResult.read;
+
+  /// [_load], saying HOW the read ended. [mustHave] names an offer the walk must find: where a read goes on to the depth already drawn, a
+  /// new offer on top can push the tapped one past it, so the walk goes on page by page until the offer is on the list or the pages end (bounded).
+  Future<_LoadResult> _loadResult({ServiceApplication? mustHave}) {
+    final Future<_LoadResult> read = _readPage(mustHave);
+    _newestRead = read;
+    return read;
+  }
+
+  Future<_LoadResult> _readPage(ServiceApplication? mustHave) async {
     if (isGuestUser) {
       setState(() => _loading = false);
-      return false;
+      return _LoadResult.failed;
     }
     try {
       if (_isOwner) {
         final int generation = ++_readGeneration;
         // Read on to the depth already drawn: every action on a quote reads the list again, and
         // one taken on a quote past the first page leaves it in view (D11-PAGE). A page that
-        // brings nothing new ends the walk.
+        // brings nothing new ends the walk. A NAMED offer ([mustHave], the hire's) goes on past that
+        // depth until it is on the list (0515, B-L-2): a project with fifty offers or more, and a new
+        // one on top, pushed the tapped offer to the second page, where the depth did not reach it.
         final int drawn = _applications.length;
         final List<ServiceApplication> list = <ServiceApplication>[];
+        bool named() => mustHave == null || list.any((ServiceApplication a) => a.isSameQuoteAs(mustHave));
+        int pagesWalked = 0;
         PageCursor? next;
         ServiceApplication? approved;
         // Drawn busy only where a footer is drawn: the first read, from initState, draws none yet.
@@ -629,7 +658,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           _keepEachOnce(list, page.items);
           next = page.next;
           approved = page.approved;
-          while (next != null && list.length < drawn) {
+          while (next != null && (list.length < drawn || (!named() && pagesWalked++ < _kNamedOfferPages))) {
             final int before = list.length;
             page = await _usersCubit.loadAskedServiceApplications(widget.askedService, after: next);
             _keepEachOnce(list, page.items);
@@ -640,7 +669,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         } finally {
           if (mounted) setState(() => _rereads--);
         }
-        if (!mounted || generation != _readGeneration) return false;
+        if (!mounted) return _LoadResult.failed;
+        if (generation != _readGeneration) return _LoadResult.overtaken;
         setState(() {
           _applications = list;
           _next = next;
@@ -667,7 +697,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         if (hired != null) await _readHirePage();
       } else if (_isContractor) {
         final mine = await _usersCubit.loadMyApplication(widget.askedService);
-        if (!mounted) return false;
+        if (!mounted) return _LoadResult.failed;
         // An offer is sent once, so a draft of this project's first send that the READ finds an offer over is an orphan (one
         // begun on another phone, or kept by a sheet that was closed as the send landed): forgotten here, where the page
         // reads, not where a sheet happens to open (offrw B2, L-10).
@@ -683,15 +713,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       } else {
         setState(() => _loading = false);
       }
-      return true;
+      return _LoadResult.read;
     } catch (_) {
-      if (!mounted) return false;
+      if (!mounted) return _LoadResult.failed;
       // Surfaced, never silent — a failed load must not look like "no one applied".
       setState(() {
         _loading = false;
         _error = 'تعذر تحميل الطلبات، حاول مرة أخرى';
       });
-      return false;
+      return _LoadResult.failed;
     }
   }
 
@@ -832,12 +862,35 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   /// [application] as the server holds it NOW, or null unless that was actually read (0515, R1 of the 4b review): the same read as
-  /// [_readOffer], but a read that failed, was overtaken, or did not bring the offer answers null, where [_readOffer] hands back the copy
-  /// the page held BEFORE the read. The hire asks this one: it must never go on over an offer it could not check.
+  /// [_readOffer], but a read that FAILED, or an offer that is really GONE, answers null, where [_readOffer] hands back the copy the page held
+  /// BEFORE the read. The hire asks this one: it must never go on over an offer it could not check.
+  ///
+  /// B-L-2 of the B3 review: a read that was merely OVERTAKEN is not a failed one. A push heard while this read was out starts a newer read, and
+  /// this one is dropped; the answer is then the NEWER read's (waited for, then judged), never «could not check». And an offer a long list pushed
+  /// off the pages drawn is looked for by name, page after page (bounded), so only an offer that is not on the project's list is gone.
   Future<ServiceApplication?> _readOfferChecked(ServiceApplication application) async {
-    final bool read = await _load();
-    if (!read || !mounted) return null;
-    return _currentOffer(application);
+    for (int tries = 0; tries < _kCheckedReadTries; tries++) {
+      final _LoadResult own = await _loadResult(mustHave: application);
+      if (!mounted) return null;
+      // Our own walk named the offer and went on until it was on the list or the list ended: not there is gone.
+      if (own == _LoadResult.read) return _currentOffer(application);
+      if (own == _LoadResult.failed) return null;
+      // Overtaken: wait for the newest read, and judge what it brought.
+      _LoadResult newer = _LoadResult.overtaken;
+      for (int waits = 0; newer == _LoadResult.overtaken && waits < _kCheckedReadTries; waits++) {
+        final Future<_LoadResult>? newest = _newestRead;
+        if (newest == null) break;
+        newer = await newest;
+        if (!mounted) return null;
+      }
+      if (newer == _LoadResult.failed) return null;
+      if (newer == _LoadResult.read) {
+        final ServiceApplication? held = _currentOffer(application);
+        if (held != null) return held;
+        // The newer read did not name the offer, so it may have stopped short of it: ask again, naming it.
+      }
+    }
+    return null;
   }
 
   /// [application] as the page holds it now, WITHOUT a read (after an answer whose door read the page already), or null when it is gone.
@@ -1393,8 +1446,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   /// [moved] is set when the hire comes round again over an offer that moved after the customer's confirm (F1): it is said at the top of the
-  /// hire sheet, or, where nothing waits and no sheet opens, first in the confirm.
-  Future<void> _approve(ServiceApplication tapped, {String? moved}) async {
+  /// hire sheet, or, where nothing waits and no sheet opens, first in the confirm. [justRead] says [tapped] is the copy the page read a moment
+  /// ago (the hire's own checked read), so the sheet it may open does not read it again at once (B-L-5 of the B3 review).
+  Future<void> _approve(ServiceApplication tapped, {String? moved, bool justRead = false}) async {
     ServiceApplication application = tapped;
     // Belt and braces behind the button logic: one hire per project. A second
     // approval would mean two hire records, two review entitlements and two
@@ -1439,6 +1493,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           },
         ),
         notice: moved,
+        readOnOpen: !justRead,
         scheduleAnswers: (ServiceApplication offer, VoidCallback done) => ScheduleAnswers(
           busy: _roundBusyFor == offer.quoteKey,
           // «قبول الموعد»: beside «قبول السعر X ريال» and the sheet's own «قبول العرض», a bare «قبول» does not say what it accepts (B NIT 3).
@@ -1540,7 +1595,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       return;
     }
     if (fresh.isPending && hireOfferMoved(application, fresh)) {
-      await _approve(fresh, moved: kHireOfferMovedLine);
+      await _approve(fresh, moved: kHireOfferMovedLine, justRead: true);
       return;
     }
 
@@ -1567,10 +1622,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         final ServiceApplication? now = await _readOfferChecked(application);
         if (!mounted) return;
         if (now != null && hireWaitsOnCustomer(now)) {
-          await _approve(now, moved: hired.sentence);
+          await _approve(now, moved: hired.sentence, justRead: true);
           return;
         }
-        sayOfferLine(context, hired.sentence ?? kOfferSendFailedLine);
+        // Nothing waits any more (she answered it on another phone, or he took it back): the server's sentence would send her to answer what
+        // is no longer there, so the line says what is true, that the offer moved and nothing was accepted (B-N-1). A read that failed or did not
+        // bring the offer cannot say that: the sentence stands.
+        sayOfferLine(context, now != null ? kHireOfferMovedLine : (hired.sentence ?? kOfferSendFailedLine));
         return;
       }
       // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and

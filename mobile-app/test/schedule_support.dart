@@ -4,6 +4,8 @@
 //
 // What the tests of the schedule talk's pages share (offrw B2c, push 4b): the offer as JSON the store keeps and every read parses again (so a
 // move the fake lands changes what the page reads next, as the server does), one store for both sides, a cubit for each, and the page.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -81,6 +83,13 @@ class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, 
   /// The next reads fail (no answer), or answer a list without the offer in it (it is gone from the page's list).
   bool failReads = false;
   bool readsBringNoOffer = false;
+
+  /// Reads held ON THE WIRE (0515, B-L-2): each read of the list takes the next gate and waits for it before it answers, so a test can start a newer
+  /// read while an older one is out and let them end in the order it chooses. `failReads` is looked at AFTER the gate, when the read answers.
+  final List<Completer<void>> holds = <Completer<void>>[];
+
+  /// The project's list as PAGES (JSON, parsed on every read), a cursor naming the next one: for a list in which the offer sits past the first page.
+  List<List<Map<String, dynamic>>>? pages;
   ApiException? failWith;
   bool landThenSilent = false;
   void Function(ScheduleDraft draft, Map<String, dynamic> offer)? onMove;
@@ -100,7 +109,16 @@ class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, 
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     reads++;
+    if (holds.isNotEmpty) await holds.removeAt(0).future;
     if (failReads) throw const ApiException(0, 'network');
+    final List<List<Map<String, dynamic>>>? paged = pages;
+    if (paged != null) {
+      final int at = after == null ? 0 : after.token as int;
+      return QuotesOnPage(
+        <ServiceApplication>[for (final Map<String, dynamic> m in paged[at]) ServiceApplication.fromJson(m)],
+        next: at + 1 < paged.length ? PageCursor(at + 1) : null,
+      );
+    }
     return QuotesOnPage(readsBringNoOffer ? <ServiceApplication>[] : <ServiceApplication>[parsed]);
   }
 
@@ -179,7 +197,8 @@ Future<void> schedFrames(WidgetTester tester, [int n = 6]) async {
   }
 }
 
-Future<void> schedPump(WidgetTester tester, AskedService row, UsersCubit cubit, {Size size = const Size(400, 900), double scale = 1.0}) async {
+Future<void> schedPump(WidgetTester tester, AskedService row, UsersCubit cubit,
+    {Size size = const Size(400, 900), double scale = 1.0, Listenable? readsAgain}) async {
   tester.view.devicePixelRatio = 1;
   tester.view.physicalSize = size;
   tester.platformDispatcher.textScaleFactorTestValue = scale;
@@ -195,7 +214,7 @@ Future<void> schedPump(WidgetTester tester, AskedService row, UsersCubit cubit, 
           value: cubit,
           child: BlocProvider<ChatCubit>(
             create: (_) => ChatCubit(),
-            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row, readsAgain: readsAgain))),
           ),
         ),
       ),

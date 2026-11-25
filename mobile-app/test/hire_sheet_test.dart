@@ -213,7 +213,7 @@ void main() {
       expect(find.text('قبول المقاول'), findsOneWidget);
       final int reads = store.reads;
       await confirmHire(tester);
-      expect(store.reads, reads + 2, reason: 'the one read before the hire, and the reopened sheet\'s own read on opening (RR15)');
+      expect(store.reads, reads + 1, reason: 'the one read before the hire. The sheet that opens over that fresh copy does not read it again on opening (B-L-5 of the B3 review)');
       expect(store.approved, isEmpty, reason: 'no hire at a price nobody confirmed');
       expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
       expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget);

@@ -28,6 +28,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireOfferMovedLine;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -242,7 +243,11 @@ void main() {
           final int before = w.store.reads + door.preReads;
           await door.press(tester);
           expect(w.store.attempts, 1, reason: '$reason: the door was asked once');
-          expect(find.text(kApiConflictMessages[reason]!), findsWidgets, reason: '$reason: its sentence is on screen');
+          // The hire's `answer_first` is the one reason whose sentence is not said here: the page reads the offer, finds nothing waiting on her (this fake
+          // holds none) and says what is true, that the offer moved and nothing was accepted (B-N-1). With something waiting it opens the sheet instead
+          // (hire_answer_first_test).
+          final String said = door.name == 'the customer\'s hire' && reason == 'answer_first' ? kHireOfferMovedLine : kApiConflictMessages[reason]!;
+          expect(find.text(said), findsWidgets, reason: '$reason: its sentence is on screen');
           expect(w.store.reads - before, 1, reason: '$reason: ONE read');
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(seconds: 5));

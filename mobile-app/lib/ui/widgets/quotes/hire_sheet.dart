@@ -84,11 +84,18 @@ Future<HireSheetResult?> showHireSheet(
   required Widget Function(ServiceApplication offer, VoidCallback done) priceAnswers,
   required Widget? Function(ServiceApplication offer, VoidCallback done) scheduleAnswers,
   String? notice,
+  bool readOnOpen = true,
 }) =>
     showOfferSheet<HireSheetResult>(
       context,
-      (BuildContext _) =>
-          HireSheet(application: application, read: read, current: current, priceAnswers: priceAnswers, scheduleAnswers: scheduleAnswers, notice: notice),
+      (BuildContext _) => HireSheet(
+          application: application,
+          read: read,
+          current: current,
+          priceAnswers: priceAnswers,
+          scheduleAnswers: scheduleAnswers,
+          notice: notice,
+          readOnOpen: readOnOpen),
     );
 
 class HireSheet extends StatefulWidget {
@@ -100,10 +107,16 @@ class HireSheet extends StatefulWidget {
     required this.priceAnswers,
     required this.scheduleAnswers,
     this.notice,
+    this.readOnOpen = true,
   });
 
-  /// One line at the top of the sheet saying why it was opened again ([kHireOfferMovedLine]); null when the customer opened it.
+  /// One line at the top of the sheet saying why it was opened again (the server's `answer_first` sentence, or [kHireOfferMovedLine]); null when the
+  /// customer opened it. It stays only while something waits on her: once she has answered everything it is no longer true (B-L-1 of the B3 review).
   final String? notice;
+
+  /// Whether the sheet reads the offer when it opens (RR15). False when its opener read the offer a moment ago and handed over that very copy: the
+  /// second read would be the same list, asked again at once (B-L-5 of the B3 review).
+  final bool readOnOpen;
 
   final ServiceApplication application;
   final Future<ServiceApplication?> Function() read;
@@ -122,8 +135,9 @@ class _HireSheetState extends State<HireSheet> {
   @override
   void initState() {
     super.initState();
-    // RR15: the offer is read again when the sheet opens, quietly: what it draws is what the server holds now.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _reread());
+    // RR15: the offer is read again when the sheet opens, quietly: what it draws is what the server holds now. Not when it opens over a copy read
+    // a moment ago by its opener (the hire's own checked read): that would be the same list asked twice in a row.
+    if (widget.readOnOpen) WidgetsBinding.instance.addPostFrameCallback((_) => _reread());
   }
 
   Future<void> _reread() async {
@@ -154,7 +168,7 @@ class _HireSheetState extends State<HireSheet> {
       title: kHireSheetTitle,
       line: waits ? kHireSheetWaitsLine : kHireSheetClearLine,
       children: <Widget>[
-        if (widget.notice != null) _warning(const ValueKey<String>('hireMovedNotice'), widget.notice!),
+        if (widget.notice != null && waits) _warning(const ValueKey<String>('hireMovedNotice'), widget.notice!),
         if (priceWaits)
           _item(
             const ValueKey<String>('hireItemPrice'),
