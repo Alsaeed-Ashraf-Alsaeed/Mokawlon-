@@ -51,6 +51,7 @@ import 'package:real_state/ui/widgets/project_plan/plan_entry_card.dart';
 import 'package:real_state/ui/widgets/quotes/quote_widgets.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/data/api/page.dart';
+import 'package:real_state/ui/widgets/quotes/step_comment.dart' show isolated;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _customer = '+966552160053';
@@ -380,7 +381,7 @@ void main() {
       (WidgetTester tester) async {
     bool drawsAsset(Widget w, String asset) => w is Image && w.image is AssetImage && (w.image as AssetImage).assetName == asset;
     await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('b'), _apiQuote('a', hoursAgo: 2)])));
-    expect(find.text('مقاول a'), findsOneWidget, reason: 'CONTROL: the quotes are drawn');
+    expect(find.text(isolated('مقاول a')), findsOneWidget, reason: 'CONTROL: the quotes are drawn');
     expect(find.byWidgetPredicate((Widget w) => drawsAsset(w, kContractorPictureAsset)), findsNWidgets(2));
     expect(find.byWidgetPredicate((Widget w) => drawsAsset(w, kCustomerPictureAsset)), findsNothing);
   });
@@ -698,7 +699,7 @@ void main() {
     await tester.ensureVisible(find.text('عروض أقدم'));
     await tester.tap(find.text('عروض أقدم'));
     await _settle(tester);
-    expect(find.text('مقاول d'), findsOneWidget);
+    expect(find.text(isolated('مقاول d')), findsOneWidget);
     // The hire of d, refused by name: the list is read again, both pages of it.
     await tester.ensureVisible(find.text('قبول').last);
     await tester.tap(find.text('قبول').last);
@@ -707,7 +708,7 @@ void main() {
     await _settle(tester);
     expect(quotes.from, <String>['', 'c2', '', 'c2'], reason: 'the two pages drawn, then BOTH pages again after its refusal. The read before the hire (F1) is D18 and pages nothing (offrw B6b: it used to read both pages here too)');
     expect(quotes.oneAsked, 1, reason: 'the hire of d was checked by ONE read of d');
-    expect(find.text('مقاول d'), findsOneWidget, reason: 'the quote acted on is still drawn');
+    expect(find.text(isolated('مقاول d')), findsOneWidget, reason: 'the quote acted on is still drawn');
   });
 
   testWidgets('D11-b: «عروض أقدم» WHILE THE LIST IS READ AGAIN asks for nothing and is drawn busy; once the re-read lands it '
@@ -722,7 +723,7 @@ void main() {
     await tester.ensureVisible(find.text('عروض أقدم'));
     await tester.tap(find.text('عروض أقدم'));
     await _settle(tester);
-    expect(find.text('مقاول c'), findsOneWidget, reason: 'CONTROL: page two drawn, a page left');
+    expect(find.text(isolated('مقاول c')), findsOneWidget, reason: 'CONTROL: page two drawn, a page left');
     // A refused hire reads the list again; its first page is held in flight.
     quotes.holdFirst = Completer<void>(); // the read before the hire (F1) is D18 and is not held: the refusal's re-read is the one held
     await tester.ensureVisible(find.text('قبول').first);
@@ -746,12 +747,12 @@ void main() {
     quotes.holdFirst = null;
     await _settle(tester);
     expect(quotes.from, <String>['', 'c2', '', 'c2'], reason: 'the re-read reads to the depth drawn');
-    expect(find.text('مقاول c'), findsOneWidget);
+    expect(find.text(isolated('مقاول c')), findsOneWidget);
     await tester.ensureVisible(find.text('عروض أقدم'));
     await tester.tap(find.text('عروض أقدم'));
     await _settle(tester);
     expect(quotes.from, <String>['', 'c2', '', 'c2', 'c3'], reason: 'from the re-read\'s own cursor');
-    expect(<int>[find.text('مقاول c').evaluate().length, find.text('مقاول d').evaluate().length], <int>[1, 1]);
+    expect(<int>[find.text(isolated('مقاول c')).evaluate().length, find.text(isolated('مقاول d')).evaluate().length], <int>[1, 1]);
     expect(find.text('عروض أقدم'), findsNothing, reason: 'the list is whole');
   });
 
@@ -775,7 +776,7 @@ void main() {
     await _pump(tester, _countedRow(2), _Owner(quotes));
     await _sortBy(tester, 'الأقل سعرًا');
     expect(find.text('ترتيب: الأقل سعرًا'), findsOneWidget, reason: 'the button names the order it is in');
-    double top(String id) => tester.getTopLeft(find.text('مقاول $id')).dy;
+    double top(String id) => tester.getTopLeft(find.text(isolated('مقاول $id'))).dy;
     expect(top('d') < top('a'), isTrue, reason: 'sorted by price on the whole list (control)');
     // A quote arrived and the project now runs past a page: the next read has one left.
     pages[''] = QuotesOnPage(<ServiceApplication>[_priced('n', 70000, hoursAgo: 1), _priced('a', 50000, hoursAgo: 2), _priced('d', 30000, hoursAgo: 3)],

@@ -32,6 +32,7 @@ import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart' show opensProjectOffers;
 import 'package:real_state/ui/widgets/home/animations.dart' show SkeletonBox;
+import 'package:real_state/ui/widgets/quotes/step_comment.dart' show isolated;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -185,6 +186,9 @@ void main() {
     ]) {
       expect(find.text(gone), findsNothing, reason: '«$gone» on the project page');
     }
+    for (final String name in <String>['مؤسسة البناء الحديث', 'شركة الإتقان', 'مقاول الرياض']) {
+      expect(find.text(isolated(name)), findsNothing, reason: '«$name» as a card\'s heading on the project page (an isolate since offrw B6b)');
+    }
     expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing,
         reason: 'the offers\' count and order are the offers page\'s');
     expect(find.descendant(of: _door, matching: find.text('عرض كل العروض على هذا المشروع')), findsOneWidget);
@@ -206,7 +210,7 @@ void main() {
     expect(quotes.reads, before + 1, reason: 'the offers page reads the offers itself');
     expect(find.text('3 عروض'), findsOneWidget);
     for (final String name in <String>['مؤسسة البناء الحديث', 'شركة الإتقان', 'مقاول الرياض']) {
-      expect(find.text(name), findsOneWidget, reason: name);
+      expect(find.text(isolated(name)), findsOneWidget, reason: name); // the card's heading is the name as an isolate (offrw B6b)
     }
     expect(find.text('قبول'), findsNWidgets(3));
     expect(find.byKey(const ValueKey<String>('offersPageSort')), findsOneWidget, reason: 'CONTROL: the order stays');
@@ -297,6 +301,7 @@ void main() {
     expect(_door, findsNothing, reason: 'a contractor');
     expect(find.byKey(const ValueKey<String>('offersTopBand'), skipOffstage: false), findsNothing, reason: 'nor anyone\'s offers');
     expect(find.text('مؤسسة البناء الحديث'), findsNothing);
+    expect(find.text(isolated('مؤسسة البناء الحديث')), findsNothing, reason: 'nor as a card\'s heading (an isolate since offrw B6b)');
   });
 
   testWidgets('ON A SMALL PHONE WITH LARGE TEXT the door\'s words wrap rather than overflow, and the offers page draws',

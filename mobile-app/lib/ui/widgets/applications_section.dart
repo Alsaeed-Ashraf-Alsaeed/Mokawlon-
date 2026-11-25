@@ -67,6 +67,7 @@ import 'quotes/quote_journey.dart';
 import 'quotes/quote_terms.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/set_price.dart';
+import 'quotes/step_comment.dart' show isolated;
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 import 'nafath/nafath_guard.dart';
@@ -3061,7 +3062,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(application.contractorName,
+                          // An isolate (U+2068…U+2069), as the path's writer names are (B6): a Latin name that ends in a full stop, «Al Waha … Est.»,
+                          // read in this right-to-left row drew «.Al Waha … Est» with the stop at the wrong end (B6 re-check B).
+                          Text(isolated(application.contractorName),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: MyStyles.textsmall.copyWith(

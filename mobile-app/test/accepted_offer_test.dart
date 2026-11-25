@@ -43,6 +43,7 @@ import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart' show myQuoteStatus, offerStandingWord;
 import 'package:real_state/ui/widgets/chat/chat_about.dart';
 import 'package:real_state/ui/widgets/quotes/offer_path.dart' show offerPathItems;
+import 'package:real_state/ui/widgets/quotes/step_comment.dart' show isolated;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -344,9 +345,10 @@ void main() {
     expect(find.descendant(of: _key('acceptedOfferHint'), matchRoot: true, matching: find.text('ابدأ مراسلة المقاول لترتيب بدء العمل')),
         findsOneWidget);
     expect(_key('offerCard-api:q-1'), findsOneWidget, reason: 'the hired offer');
-    expect(find.text('مؤسسة البناء الحديث'), findsOneWidget);
+    // The card's heading is the name as an isolate (offrw B6b).
+    expect(find.text(isolated('مؤسسة البناء الحديث')), findsOneWidget);
     for (final String other in <String>['شركة الإتقان', 'مقاول الرياض']) {
-      expect(find.text(other, skipOffstage: false), findsNothing, reason: '$other is not the accepted offer');
+      expect(find.text(isolated(other), skipOffstage: false), findsNothing, reason: '$other is not the accepted offer');
     }
     expect(_key('offerProfile-api:q-1'), findsOneWidget, reason: '«الملف» on its card');
     expect(_key('offerMessage-api:q-1'), findsNothing, reason: 'its «مراسلة» is the band\'s button');
@@ -360,8 +362,8 @@ void main() {
     await _tap(tester, _key('acceptedOfferAllOffers'));
     expect(find.text('العروض على هذا المشروع'), findsOneWidget, reason: 'the link opens every offer');
     for (final String name in <String>['مؤسسة البناء الحديث', 'شركة الإتقان', 'مقاول الرياض']) {
-      await tester.ensureVisible(find.text(name));
-      expect(find.text(name), findsOneWidget, reason: name);
+      await tester.ensureVisible(find.text(isolated(name)));
+      expect(find.text(isolated(name)), findsOneWidget, reason: name);
     }
     expect(find.descendant(of: _key('offerStanding-api:q-2'), matching: find.text('لم يُختر')), findsOneWidget);
     await tester.ensureVisible(_key('offerStanding-api:q-3'));
