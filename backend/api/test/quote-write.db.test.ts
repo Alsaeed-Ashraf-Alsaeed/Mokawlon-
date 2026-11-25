@@ -167,6 +167,7 @@ const JOBS = [
   // price that stands (0489).
   'تركيب مظلات قماشية للجلسة الخارجية مع إنارة',
   'تكسية درج المنزل بالرخام وتركيب درابزين',
+  'تمديد شبكة مياه لمزرعة صغيرة مع خزان علوي',
 ];
 let n = 0;
 /** A project the moderator has opened, which is the only state a quote may be filed against. */
@@ -242,7 +243,7 @@ describe('filing a quote (D13)', () => {
     await app.close();
   });
 
-  test('THE CUSTOMER IS TOLD of a new quote, with its price — and not of a re-file (0307)', async (t) => {
+  test('THE CUSTOMER IS TOLD of a new quote, with its price — and not of a second send, which is refused (0307, 0515)', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
@@ -251,36 +252,28 @@ describe('filing a quote (D13)', () => {
         WHERE account_id = $1 AND target_id = $2 AND type = 'serviceRequested'`, [customer.id, id])).rows;
     assert.equal((await quote(app, contractor, id, { price: 42000 })).json().isNew, true);
     assert.deepEqual(await told(), [{ title: 'عرض جديد على طلبك', body: 'مقاول قدّم عرضًا بـ 42,000 ريال على طلبك', actor_id: contractor.id }]);
-    // A re-file — a typo fixed, a price changed — is the same quote: no second «عرض جديد».
-    assert.equal((await quote(app, contractor, id, { price: 39000 })).json().isNew, false);
-    assert.equal((await told()).length, 1, 'a re-file was announced as a new quote');
+    // 0515: a second send — a typo fixed, a price changed — is `quote_sent_once` and announces nothing.
+    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 39000 })), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
+    assert.equal((await told()).length, 1, 'a second send was announced as a new quote');
     await app.close();
   });
 
-  test('A RE-FILE TELLS THE CUSTOMER the quote changed (NOTIFY-ALL B1, 0376): once a quarter hour, the contractor named, the project its target', async (t) => {
+  test('A SECOND SEND TELLS THE CUSTOMER NOTHING (0515): the re-file\'s notice (NOTIFY-ALL B1, 0376) has no caller, and a new quote is not announced as a change', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
     const changed = async () => (await owner!.query(
-      `SELECT title, body, actor_id, target_type FROM notifications
+      `SELECT title FROM notifications
         WHERE account_id = $1 AND target_id = $2 AND type = 'applicationUpdate' AND title = 'تم تحديث عرض سعر على مشروعك'`, [customer.id, id])).rows;
     await quote(app, contractor, id, { price: 42000 });
     assert.deepEqual(await changed(), [], 'a new quote was announced as a change');
-    // 0501 (the owner, 20 Nov 2026: the offer sheet; the plan's §1.4b-12, §14.7): the words carry the price, and a save that
-    // MOVES the price is told every time; the quarter hour holds only saves that leave it as it was.
-    await quote(app, contractor, id, { price: 39000 });
-    assert.deepEqual(await changed(), [{ title: 'تم تحديث عرض سعر على مشروعك', body: 'حدّث مقاول عرضه: 39,000 ريال', actor_id: contractor.id, target_type: 'request' }]);
-    await quote(app, contractor, id, { price: 39000, message: 'تصحيح خطأ إملائي' });
-    assert.equal((await changed()).length, 1, 'two saves of one price inside a quarter hour told twice');
-    await quote(app, contractor, id, { price: 38000 });
-    assert.equal((await changed()).length, 2, 'a moved price waited for the quarter hour');
-    await owner!.query("UPDATE notifications SET created_at = now() - interval '16 minutes' WHERE account_id = $1 AND target_id = $2", [customer.id, id]);
-    await quote(app, contractor, id, { price: 38000, message: 'تصحيح آخر' });
-    assert.equal((await changed()).length, 3, 'a save a quarter hour later told nobody');
-    // A save the milestones refuse is rolled back with its notice.
+    for (const price of [39000, 38000]) assert.deepEqual(refusal(await quote(app, contractor, id, { price })), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
+    assert.deepEqual(await changed(), [], 'a refused second send told the customer of an update');
+    // A first send the milestones refuse is rolled back with its notice.
+    const other = await openProject(app);
     const dup = [{ stageKey: 'a', title: 'أ' }, { stageKey: 'a', title: 'ب' }];
-    assert.notEqual((await quote(app, contractor, id, { price: 36000, proposedStages: dup })).statusCode, 200);
-    assert.equal((await changed()).length, 3, 'a refused save told the customer');
+    assert.notEqual((await quote(app, contractor, other, { price: 36000, proposedStages: dup })).statusCode, 200);
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM notifications WHERE account_id = $1 AND target_id = $2', [customer.id, other])).rows[0].count), 0, 'a refused save told the customer');
     await app.close();
   });
 
@@ -313,7 +306,7 @@ describe('filing a quote (D13)', () => {
     await app.close();
   });
 
-  test('THE REFILE KEEPS THE VISIT AND THE NEGOTIATION', async (t) => {
+  test('A SECOND SEND KEEPS THE VISIT AND THE NEGOTIATION (0515): it is refused, and neither the visit, the negotiation nor the row is touched', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
@@ -326,32 +319,22 @@ describe('filing a quote (D13)', () => {
       `UPDATE applications SET visit_at = $2, visit_status = 'confirmed',
               visit_proposed_by = $3, negotiation = 'countered' WHERE id = $1`,
       [appId, when, customer.id]);
-
-    // 0501 (the plan's §1.4b-11): while a counter waits for an answer the price is the talk's, so a re-file that moves it is
-    // refused by name; the rest of the offer stays editable, and that re-file is the one this test is about.
-    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 12500, message: 'سعر محدّث' })),
-      { status: 409, code: 'conflict', reason: 'round_open', field: 'price' });
-    const again = await quote(app, contractor, id, { price: 10000, message: 'سعر محدّث' });
-    assert.equal(again.statusCode, 200, JSON.stringify(again.json()));
-    assert.equal(again.json().isNew, false, 'a re-file made a second quote');
-    assert.equal(again.json().id, appId, 'the re-file did not land on the same row');
-
+    for (const body of [{ price: 12500, message: 'سعر محدّث' }, { price: 10000, message: 'سعر محدّث' }]) {
+      assert.deepEqual(refusal(await quote(app, contractor, id, body)), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
+    }
     const after_ = (await owner!.query(
       `SELECT price, message, visit_at, visit_status::text AS visit_status,
               visit_proposed_by, negotiation::text AS negotiation, status::text AS status
          FROM applications WHERE id = $1`, [appId])).rows[0];
-    assert.equal(Number(after_.price), 10000, 'the price moved while a round waits');
-    assert.equal(after_.message, 'سعر محدّث');
-    // THE POINT OF THIS TEST. A contractor correcting a price must not cancel a visit the
-    // customer accepted, and must not erase a negotiation the two of them are inside.
-    assert.equal(new Date(after_.visit_at as string).toISOString(), when, 'the re-file cancelled the visit');
+    assert.equal(Number(after_.price), 10000);
+    assert.notEqual(after_.message, 'سعر محدّث', 'a refused second send wrote its message');
+    // THE POINT OF THIS TEST. Whatever a stale sheet sends, a visit the customer accepted is not cancelled and a negotiation the two are inside is not erased.
+    assert.equal(new Date(after_.visit_at as string).toISOString(), when, 'a second send cancelled the visit');
     assert.equal(after_.visit_status, 'confirmed');
     assert.equal(after_.visit_proposed_by, customer.id);
-    assert.equal(after_.negotiation, 'countered', 'the re-file erased the negotiation');
+    assert.equal(after_.negotiation, 'countered', 'a second send erased the negotiation');
     assert.equal(after_.status, 'pending');
-
-    // CONTROL: the fixture really did set all four, so "they survived" is not "they were
-    // never there". Without this the assertions above pass over a row of defaults.
+    // CONTROL: the fixture really did set all four, so "they survived" is not "they were never there".
     assert.notEqual(after_.negotiation, 'none');
     await app.close();
   });
@@ -421,7 +404,7 @@ describe('filing a quote (D13)', () => {
   });
 
   // 0489 (the owner, 18 Nov 2026: «till one agrees»): the price the two agreed in the talk stands; the rest may be edited.
-  test('an agreed quote re-filed at another price is 409 already_agreed; at the same price it saves', async (t) => {
+  test('an AGREED quote is sent already (0515): a second send is quote_sent_once at any price; the agreed price and the milestones stand', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     const id = await openProject(app);
@@ -430,21 +413,14 @@ describe('filing a quote (D13)', () => {
     const talk = async (who: Who, body: object) => app.inject({ method: 'POST', url: `/api/v1/requests/${id}/applications/${appId}/rounds`, headers: who.headers, payload: body });
     assert.equal((await talk(customer, { kind: 'counter', price: 45000, note: 'ميزانيتي ٤٥ ألف' })).statusCode, 200);
     assert.equal((await talk(contractor, { kind: 'accepted' })).json().negotiation, 'agreed');
-    assert.deepEqual(refusal(await quote(app, contractor, id, { price: 47000 })), { status: 409, code: 'conflict', reason: 'already_agreed' });
     const row = async () => (await owner!.query('SELECT price, message, negotiation::text AS n FROM applications WHERE id = $1', [appId])).rows[0];
-    assert.equal(Number((await row()).price), 45000, 'a refused edit moved the agreed price');
-    const same = await quote(app, contractor, id, { price: 45000, message: 'عرض بعد الاتفاق' });
-    assert.equal(same.statusCode, 200, JSON.stringify(same.json()));
+    for (const body of [{ price: 47000 }, { price: 45000, message: 'عرض بعد الاتفاق' },
+      { price: 45000, proposedStages: [{ stageKey: 'م١', title: 'الأساسات', amount: 25000 }, { stageKey: 'م٢', title: 'التشطيب', amount: 20000 }] }])
+      assert.deepEqual(refusal(await quote(app, contractor, id, body)), { status: 409, code: 'conflict', reason: 'quote_sent_once' }, JSON.stringify(body));
     const r = await row();
-    assert.deepEqual([Number(r.price), r.message, r.n], [45000, 'عرض بعد الاتفاق', 'agreed']);
-    // And milestones that no longer add up to the agreed price are refused with it; ones that do are saved (0489).
-    const stages = (a: number, b: number) => ({ price: 45000, proposedStages: [
-      { stageKey: 'م١', title: 'الأساسات', amount: a }, { stageKey: 'م٢', title: 'التشطيب', amount: b }] });
-    assert.deepEqual(refusal(await quote(app, contractor, id, stages(30000, 20000))),
-      { status: 409, code: 'conflict', reason: 'stages_mismatch', field: 'proposedStages' });
-    assert.equal((await quote(app, contractor, id, stages(25000, 20000))).statusCode, 200);
-    assert.deepEqual((await owner!.query('SELECT amount FROM proposed_stages WHERE application_id = $1 ORDER BY ordinal', [appId]))
-      .rows.map((x) => Number(x.amount)), [25000, 20000]);
+    assert.deepEqual([Number(r.price), r.n], [45000, 'agreed'], 'a refused second send moved the agreed price');
+    assert.notEqual(r.message, 'عرض بعد الاتفاق');
+    assert.equal(Number((await owner!.query('SELECT count(*) FROM proposed_stages WHERE application_id = $1', [appId])).rows[0].count), 0, 'a second send wrote milestones');
     await app.close();
   });
 

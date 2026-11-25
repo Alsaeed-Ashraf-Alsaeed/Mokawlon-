@@ -276,8 +276,10 @@ describe('«تحديث التفاصيل» — PATCH /requests/:id/applications/m
       assert.deepEqual((await owner!.query('SELECT label, amount::float AS a FROM quote_price_lines WHERE application_id = $1 ORDER BY ordinal', [q])).rows, [{ label: 'مواد البناء', a: 100000 }, { label: 'عمالة التنفيذ', a: 50000 }]);
       assert.equal((await offerRow(q)).price, 150000);
       // Nothing about money or dates is a field of this door.
-      for (const bad of [{ price: 1 }, { startsOn: await day(5) }, { endsOn: await day(5) }, { proposedStages: [] }, { stageAmounts: [] }, { warranty: 'ب'.repeat(121) }, { message: 'ب'.repeat(501) }, { stageTitles: [{ stageKey: 's1' }] }])
+      for (const bad of [{ price: 1 }, { startsOn: await day(5) }, { endsOn: await day(5) }, { proposedStages: [] }, { stageAmounts: [] }, { warranty: 'ب'.repeat(121) }, { message: 'ب'.repeat(1001) }, { stageTitles: [{ stageKey: 's1' }] }])
         assert.equal((await details(app, contractor, req, bad)).statusCode, 400, JSON.stringify(bad).slice(0, 80));
+      // 0515 (NIT-9): the message is counted by the door, trimmed and in code points: 501 are its own 422, and only a body past what is read at all (1000) is a 400.
+      assert.deepEqual(refusal(await details(app, contractor, req, { message: 'ب'.repeat(501) })), CODE(422, 'message_long', 'message'));
     } finally { await app.close(); }
   });
 
@@ -318,16 +320,16 @@ describe('«تحديث التفاصيل» — PATCH /requests/:id/applications/m
         await etl(`INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, message, before) VALUES ($1, $2, 'details', ARRAY['message'], now() - interval '2 hours', $3, '{}'::jsonb)`, [qf, i, A_MESSAGE(i)]);
       assert.deepEqual(refusal(await details(app, contractor, full, { message: A_MESSAGE(99) })), CONFLICT('details_full'));
       assert.equal((await changesRows(qf)).length, 20);
-      // The log's ordinal CHECK is out of reach through the doors (20 + 1 + 1 = 22, every step once by its row; the review's MEDIUM-3). A row loaded outside them at ordinal 22
-      // puts the next at 23: the table's own CHECK answers, and core says the cap's answer, a 409 `details_full`, never a 500.
+      // The log's ordinal CHECK is out of reach through the doors (20 + 2 + 1 = 23 since 0515: a priced offer put back to zero is priced again). A row loaded outside them at ordinal 23
+      // puts the next at 24: the table's own CHECK answers, and core says the cap's answer, a 409 `details_full`, never a 500.
       const odd = await project(); const qo = await quote(odd, contractor, 150000);
-      await etl("INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price) VALUES ($1, 22, 'resplit', ARRAY['stages'], now() - interval '1 day', 150000)", [qo]);
+      await etl("INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price) VALUES ($1, 23, 'resplit', ARRAY['stages'], now() - interval '1 day', 150000)", [qo]);
       assert.deepEqual(refusal(await details(app, contractor, odd, { message: A_MESSAGE(1) })), CONFLICT('details_full'));
       assert.equal((await changesRows(qo)).length, 1, 'nothing was written');
     } finally { await app.close(); }
   });
 
-  test('API-DT, the limit L (case 2.8): 500 code points — a vowelled, emoji-rich message passes at 500 and is a 400 at 501; a legacy 900-character message does not stop a save of the warranty', async (t) => {
+  test('API-DT, the limit L (case 2.8): 500 code points — a vowelled, emoji-rich message passes at 500 and is a 422 message_long at 501; a legacy 900-character message does not stop a save of the warranty', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const unit = 'مَ😀';
@@ -339,7 +341,8 @@ describe('«تحديث التفاصيل» — PATCH /requests/:id/applications/m
       const ok = await details(app, contractor, req, { message: at500 });
       assert.equal(ok.statusCode, 200, ok.body);
       assert.equal([...(await offerRow(q)).message].length, 500);
-      assert.equal((await details(app, contractor, req, { message: at501 })).statusCode, 400);
+      // 0515 (NIT-9): 501 code points are the door's `message_long` (422) now, not the schema's 400: the same count the app makes, trimmed.
+      assert.deepEqual(refusal(await details(app, contractor, req, { message: at501 })), CODE(422, 'message_long', 'message'));
     } finally { await app.close(); }
   });
 });

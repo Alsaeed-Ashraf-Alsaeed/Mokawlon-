@@ -180,7 +180,7 @@ describe('D15 — the round with its amounts, by key (0512)', () => {
   // (`proposedStages`). Core reduces that to stageAmounts, so amounts were "sent" and the terms check held the lines (200,000) to the new
   // price (180,000): 422 lines_mismatch on a counter and an acceptance the contractor has no way to fix. The lines are held to the new price
   // only when the round re-split THEM (lineAmounts); until the app sends them, a round of milestones alone is what it was before 0512.
-  test('API-RD-TODAY: today\'s app on a parts-priced offer WITH milestones — the contractor\'s acceptance and counter, proposedStages re-split and no lineAmounts — are 200; lineAmounts that do not add up are still lines_mismatch', async (t) => {
+  test('API-RD-TODAY (0515): an old build\'s acceptance and counter on a parts-priced offer WITH milestones, no lineAmounts, are 422 lines_mismatch; lineAmounts that add up are 200; ones that do not are lines_mismatch', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const day = async (k: number) => (await owner!.query("SELECT ((now() AT TIME ZONE 'Asia/Riyadh')::date + $1::int)::text AS d", [k])).rows[0].d as string;
@@ -199,21 +199,30 @@ describe('D15 — the round with its amounts, by key (0512)', () => {
         { stageKey: 's1', title: 'المرحلة 1', amount: a, durationDays: 10, note: '' },
         { stageKey: 's2', title: 'المرحلة 2', amount: b, durationDays: 10, note: '' },
         { stageKey: 's3', title: 'المرحلة 3', amount: c, durationDays: 10, note: '' }];
-      // The customer counters 180,000; the contractor accepts, re-splitting the milestones as today's accept sheet does.
+      // 0515 (B3, the plan's OD9): the DOOR now holds a contractor's counter and acceptance on a PARTS price to its lines whether or not the call sent them. An old build,
+      // which re-splits the milestones alone, is refused `lines_mismatch` (a sentence it has; harmless, and the new app sends the lines); the new body, with lines that add up, passes.
       const r1 = await project(), q1 = await partsOffer(r1);
       assert.equal((await round(app, customer, r1, q1, { kind: 'counter', price: 180000, note: 'ميزانيتي' })).statusCode, 200);
-      const acc = await round(app, contractor, r1, q1, { kind: 'accepted', proposedStages: whole(70000, 60000, 50000) });
+      assert.deepEqual(refusal(await round(app, contractor, r1, q1, { kind: 'accepted', proposedStages: whole(70000, 60000, 50000) })), { status: 422, code: 'lines_mismatch', field: 'priceLines' },
+        'an old build\'s acceptance on a parts price: no lines, so they do not add up to the accepted price');
+      assert.equal(await priceOf(q1), 200000, 'the refused acceptance moved nothing');
+      assert.equal((await rows(q1)).length, 1, 'and recorded nothing');
+      const acc = await round(app, contractor, r1, q1, { kind: 'accepted', stageAmounts: [{ stageKey: 's1', amount: 70000 }, { stageKey: 's2', amount: 60000 }, { stageKey: 's3', amount: 50000 }],
+        lineAmounts: [{ ordinal: 1, amount: 100000 }, { ordinal: 2, amount: 80000 }] });
       assert.equal(acc.statusCode, 200, `the acceptance: ${acc.body}`);
       assert.equal(await priceOf(q1), 180000);
       assert.deepEqual((await stagesOf(q1)).map((x) => x.amount), [70000, 60000, 50000]);
-      assert.deepEqual((await owner!.query('SELECT amount::float AS a FROM quote_price_lines WHERE application_id = $1 ORDER BY ordinal', [q1])).rows.map((x) => x.a), [120000, 80000],
-        'the lines are the contractor\'s own and describe the price as sent: nothing re-split them');
-      // The contractor's own new price, the same body.
+      assert.deepEqual((await owner!.query('SELECT amount::float AS a FROM quote_price_lines WHERE application_id = $1 ORDER BY ordinal', [q1])).rows.map((x) => x.a), [100000, 80000],
+        'the lines were re-split to the accepted price');
+      // The contractor's own new price: the same, by the old body and by the new one.
       const r2 = await project(), q2 = await partsOffer(r2);
-      const c = await round(app, contractor, r2, q2, { kind: 'counter', price: 190000, note: 'خصم', proposedStages: whole(70000, 70000, 50000) });
+      assert.deepEqual(refusal(await round(app, contractor, r2, q2, { kind: 'counter', price: 190000, note: 'خصم', proposedStages: whole(70000, 70000, 50000) })),
+        { status: 422, code: 'lines_mismatch', field: 'priceLines' });
+      const c = await round(app, contractor, r2, q2, { kind: 'counter', price: 190000, note: 'خصم', stageAmounts: [{ stageKey: 's1', amount: 70000 }, { stageKey: 's2', amount: 70000 }, { stageKey: 's3', amount: 50000 }],
+        lineAmounts: [{ ordinal: 1, amount: 110000 }, { ordinal: 2, amount: 80000 }] });
       assert.equal(c.statusCode, 200, `the counter: ${c.body}`);
       assert.equal(await priceOf(q2), 190000);
-      // The control: a round that DOES send line amounts is held to them (the new app, once B2+B5 ships them).
+      // The control: lines that do not add up are still lines_mismatch, and the round goes back.
       const r3 = await project(), q3 = await partsOffer(r3);
       assert.deepEqual(refusal(await round(app, contractor, r3, q3, { kind: 'counter', price: 190000, note: 'خصم', stageAmounts: [{ stageKey: 's1', amount: 70000 }, { stageKey: 's2', amount: 70000 }, { stageKey: 's3', amount: 50000 }],
         lineAmounts: [{ ordinal: 1, amount: 120000 }, { ordinal: 2, amount: 80000 }] })), { status: 422, code: 'lines_mismatch', field: 'priceLines' });
@@ -336,7 +345,9 @@ describe('the locks of a round and of a first send, both orders (0512, H1, H-5)'
             const [roundRes, otherRes] = order === 'the round first' ? [a, b] : [b, a];
             assert.notEqual(roundRes.statusCode, 500, `the round: ${roundRes.body}`);
             assert.notEqual(otherRes.statusCode, 500, `${o.name}: ${otherRes.body}`);
-            assert.equal(otherRes.statusCode, 200, `${o.name}: ${otherRes.body}`);
+            // 0515: the contractor's counter, filed first, WAITS for the customer: the hire that came second is `answer_first` (named, the quote stays pending). Every other pair is as before.
+            if (o.name === 'a hire' && order === 'the round first') assert.deepEqual(refusal(otherRes), CONFLICT('answer_first'), `${o.name}: ${otherRes.body}`);
+            else assert.equal(otherRes.statusCode, 200, `${o.name}: ${otherRes.body}`);
             if (order === 'the round first') {
               assert.equal(roundRes.statusCode, 200, `the round, first: ${roundRes.body}`);
               assert.equal(await priceOf(q), 190000, 'the round that came first stands');
@@ -371,7 +382,7 @@ describe('the locks of a round and of a first send, both orders (0512, H1, H-5)'
     } finally { await app.close(); }
   });
 
-  test('API-LOCK-5: one contractor sending twice at once (two devices): one quote is made and the other send reads it and saves over it — no 500', async (t) => {
+  test('API-LOCK-5: one contractor sending twice at once (two devices): one quote is made and the other send reads it and is quote_sent_once — no 500', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await project();
@@ -383,8 +394,9 @@ describe('the locks of a round and of a first send, both orders (0512, H1, H-5)'
         b = send(110000); assert.equal(await waitQueued(2), true, 'the second send was not seen waiting');
       } finally { await hold.query('COMMIT'); await hold.end(); }
       const [x, y] = await settled(a, b);
-      assert.deepEqual([x.statusCode, y.statusCode], [200, 200], `${x.body} ${y.body}`);
-      assert.deepEqual([x.json().isNew, y.json().isNew].sort(), [false, true], 'one made the quote, the other found it (the re-file still exists until B3)');
+      // 0515: a quote is SENT once. The loser queued behind the project, read the winner's committed quote and is `quote_sent_once`.
+      assert.deepEqual([x.statusCode, y.statusCode].sort(), [200, 409], `${x.body} ${y.body}`);
+      assert.deepEqual(refusal([x, y].find((r) => r.statusCode === 409)!), CONFLICT('quote_sent_once'));
       assert.equal(Number((await owner!.query('SELECT count(*) FROM applications WHERE request_id = $1', [req])).rows[0].count), 1);
     } finally { await app.close(); }
   });

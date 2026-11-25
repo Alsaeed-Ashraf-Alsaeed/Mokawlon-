@@ -77,7 +77,7 @@ function needDb(t: { skip(r: string): void }): boolean { if (pool) return false;
 type Server = ReturnType<typeof buildServer>;
 const serve = () => buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
 const JOBS = ['بناء سور خارجي من البلك مع بوابة حديد', 'تركيب ألواح شمسية على سطح الفيلا', 'تجديد دورتي مياه بالكامل مع العزل',
-  'صب أرضية خرسانية للحوش مع التصريف', 'تركيب نوافذ ألمنيوم عازلة لكامل المنزل'];
+  'صب أرضية خرسانية للحوش مع التصريف', 'تركيب نوافذ ألمنيوم عازلة لكامل المنزل', 'تمديد شبكة كهرباء لمستودع صغير مع لوحة توزيع'];
 let n = 0;
 async function openProject(app: Server): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
@@ -122,22 +122,24 @@ describe('H5-1a: a quote carries its milestones', () => {
     } finally { await app.close(); }
   });
 
-  test('A RE-FILE REPLACES THE LIST WHOLE, and one that sends none is a lump-sum bid', async (t) => {
+  test('A SEND WITH NO MILESTONES IS A LUMP-SUM BID, and a second send changes nothing: the first send\'s milestones stand (0515: an offer is sent once)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
       assert.equal((await file(app, req, { price: 20000, proposedStages: [stage('a'), stage('b')] })).statusCode, 200);
       const again = await file(app, req, { price: 21000, proposedStages: [stage('c')] });
-      assert.deepEqual([again.statusCode, again.json().isNew], [200, false]);
-      const read = async () => (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
-      assert.deepEqual((await read()).proposedStages.map((s: { stageKey: string }) => s.stageKey), ['c']);
-      assert.equal((await file(app, req, { price: 22000 })).statusCode, 200);
-      const lump = await read();
+      assert.deepEqual(refusal(again), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
+      const read = async (r: string) => (await get(app, contractor, `/api/v1/requests/${r}/applications/me`)).json();
+      assert.deepEqual((await read(req)).proposedStages.map((s: { stageKey: string }) => s.stageKey), ['a', 'b'], 'the second send replaced the list');
+      assert.equal((await read(req)).price, 20000);
+      const lumpReq = await openProject(app);
+      assert.equal((await file(app, lumpReq, { price: 22000 })).statusCode, 200);
+      const lump = await read(lumpReq);
       assert.deepEqual([lump.proposedStages, lump.price], [[], 22000], 'an omitted list is none, as every omitted term lands on its default');
     } finally { await app.close(); }
   });
 
-  test('ONE SAVE: a repeated key is refused by name — a first filing leaves no quote, a re-file leaves the old terms and the old milestones', async (t) => {
+  test('ONE SAVE: a repeated key is refused by name — a first filing leaves no quote; once sent, the offer\'s terms and milestones stand against any second send', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
@@ -148,10 +150,10 @@ describe('H5-1a: a quote carries its milestones', () => {
         'a refused milestone list left a quote filed without it');
       assert.equal((await file(app, req, { price: 15000, proposedStages: [stage('a')] })).statusCode, 200);
       assert.deepEqual(refusal(await file(app, req, { price: 99000, proposedStages: twice })),
-        { status: 422, code: 'duplicate_stage', field: 'proposedStages' });
+        { status: 409, code: 'conflict', reason: 'quote_sent_once' }, '0515: the second send is the offer\'s own state, whatever its body');
       const kept = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
       assert.deepEqual([kept.price, kept.proposedStages.map((s: { stageKey: string }) => s.stageKey)], [15000, ['a']],
-        'a refused re-file changed the terms or the milestones');
+        'a second send changed the terms or the milestones');
     } finally { await app.close(); }
   });
 

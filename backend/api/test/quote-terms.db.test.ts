@@ -145,7 +145,7 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
     } finally { await app.close(); }
   });
 
-  test('the OLD shape, which the site still sends, re-files without wiping a single new term', async (t) => {
+  test('the OLD shape, which the site still sends, is `quote_sent_once` over an offer that is sent, and wipes not a single term of it (0515: an offer is sent once)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
@@ -157,11 +157,11 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
       const old = await file(app, req, { message: 'عرض معدل من الموقع', price: 20000, durationDays: 5, validDays: 0,
         materials: 'unspecified', vat: 'unspecified', vatRate: 0, costLabour: 0, costMaterials: 0, costEquipment: 0, costOther: 0,
         proposedStages: [{ stageKey: 'x', title: 'الدهان', amount: 20000, durationDays: 5, note: '' }] });
-      assert.equal(old.statusCode, 200, old.body);
+      assert.deepEqual(refusal(old), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
       const q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
       assert.deepEqual(termsOf(q), { priceMode: 'parts', startsOn: from, endsOn: to, priceLines: [{ label: 'المصنعية', amount: 20000 }],
         filedPrice: 20000, warranty: 'سنة على الدهان', price: 20000, durationDays: 20, stages: [['x', 20000, to]] });
-      assert.equal(q.message, 'عرض معدل من الموقع');
+      assert.equal(q.message, 'عرض', 'the old body\'s message was not written');
     } finally { await app.close(); }
   });
 
@@ -222,7 +222,7 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
     } finally { await app.close(); }
   });
 
-  test('while a round waits the price and the amounts are the talk\'s; the message, the names, the dates and the warranty stay editable', async (t) => {
+  test('while a round waits, a second send is `quote_sent_once` whatever it carries: the price, the lines, the milestones, the message and the dates stand as sent (0515)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
@@ -235,24 +235,17 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
       const counter = await app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${id}/rounds`, headers: customer.headers,
         payload: { kind: 'counter', price: 45000, note: 'هل يمكن تخفيض السعر قليلا؟' } });
       assert.equal(counter.statusCode, 200, counter.body);
-      const roundOpen = { status: 409, code: 'conflict', reason: 'round_open', field: 'price' };
-      assert.deepEqual(refusal(await file(app, req, { ...offer, price: 48000, priceLines: [{ label: 'المصنعية', amount: 48000 }] })), roundOpen);
-      assert.deepEqual(refusal(await file(app, req, { ...offer, priceLines: [{ label: 'المصنعية', amount: 25000 }, { label: 'المواد', amount: 25000 }] })),
-        roundOpen, 'a line\'s amount');
-      assert.deepEqual(refusal(await file(app, req, { ...offer, proposedStages: [{ stageKey: 'a', title: 'أ', amount: 20000, endsOn: from },
-        { stageKey: 'b', title: 'ب', amount: 30000, endsOn: to }] })), roundOpen, 'a milestone\'s amount');
-      const later = await day(31);
-      const edit = await file(app, req, { ...offer, message: 'عرض بعد المراجعة', endsOn: later, warranty: 'سنة',
-        priceLines: [{ label: 'المواد', amount: 20000 }, { label: 'مصنعية التركيب', amount: 30000 }],
-        proposedStages: [{ stageKey: 'a', title: 'المرحلة الوحيدة', amount: 50000, endsOn: later }] });
-      assert.equal(edit.statusCode, 200, edit.body);
+      const once = { status: 409, code: 'conflict', reason: 'quote_sent_once' };
+      assert.deepEqual(refusal(await file(app, req, { ...offer, price: 48000, priceLines: [{ label: 'المصنعية', amount: 48000 }] })), once);
+      assert.deepEqual(refusal(await file(app, req, { ...offer, priceLines: [{ label: 'المصنعية', amount: 25000 }, { label: 'المواد', amount: 25000 }] })), once, 'a line\'s amount');
+      assert.deepEqual(refusal(await file(app, req, { ...offer, message: 'عرض بعد المراجعة', endsOn: await day(31), warranty: 'سنة' })), once, 'the words and the dates too: they are the offer card\'s now');
       const q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
       assert.deepEqual([q.message, q.endsOn, q.warranty, q.price, q.priceLines.map((l: { label: string }) => l.label)],
-        ['عرض بعد المراجعة', later, 'سنة', 50000, ['المواد', 'مصنعية التركيب']]);
+        ['عرض', to, '', 50000, ['المصنعية', 'المواد']]);
     } finally { await app.close(); }
   });
 
-  test('an offer whose start date has passed stays editable; a date moved in the save is held to today', async (t) => {
+  test('an offer whose start date has passed is not asked about its dates by a second send: it is `quote_sent_once` and the dates stand (0515)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
@@ -262,16 +255,14 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
       await owner!.query(`UPDATE applications SET starts_on = starts_on - 3, ends_on = ends_on - 3
                            WHERE request_id = $1 AND contractor_id = $2`, [req, contractor.id]);
       const was = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
-      const edit = await file(app, req, { message: 'عرض بعد اتصال العميل', price: 8000 });
-      assert.equal(edit.statusCode, 200, edit.body);
+      assert.deepEqual(refusal(await file(app, req, { message: 'عرض بعد اتصال العميل', price: 8000 })), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
+      assert.deepEqual(refusal(await file(app, req, { message: 'عرض', price: 8000, startsOn: was.startsOn, endsOn: await day(16) })), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
       const q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
-      assert.deepEqual([q.message, q.startsOn, q.endsOn], ['عرض بعد اتصال العميل', was.startsOn, was.endsOn]);
-      assert.deepEqual(refusal(await file(app, req, { message: 'عرض', price: 8000, startsOn: was.startsOn, endsOn: await day(16) })),
-        { status: 422, code: 'start_in_past', field: 'startsOn' }, 'moving the end re-asks the start');
+      assert.deepEqual([q.message, q.startsOn, q.endsOn], ['عرض', was.startsOn, was.endsOn]);
     } finally { await app.close(); }
   });
 
-  test('after a round moved a price in parts, lines re-split to the price this save sends are the price as sent', async (t) => {
+  test('after a round moved a price in parts, the price as sent stays the price as sent: a second send cannot describe it again (0515)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
@@ -280,35 +271,27 @@ describe('0501: the offer sheet\'s terms over HTTP', () => {
       const id = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json().id as string;
       const round = (who: Who, payload: object) => app.inject({ method: 'POST', url: `/api/v1/requests/${req}/applications/${id}/rounds`,
         headers: who.headers, payload });
-      assert.equal((await round(contractor, { kind: 'counter', price: 45000, note: 'خصم بعد مراجعة الكميات' })).statusCode, 200);
+      // 0515: the door holds a parts price's lines to the price a contractor proposes, so his counter carries the lines re-split to it.
+      assert.equal((await round(contractor, { kind: 'counter', price: 45000, note: 'خصم بعد مراجعة الكميات', lineAmounts: [{ ordinal: 1, amount: 27000 }, { ordinal: 2, amount: 18000 }] })).statusCode, 200);
       assert.equal((await round(customer, { kind: 'declined', note: 'ما زال مرتفعًا' })).statusCode, 200);
       let q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
       assert.deepEqual([q.price, q.filedPrice, q.negotiation], [45000, 50000, 'declined'], 'the round moved the price, not the price as sent');
-      // An edit that keeps the lines as sent keeps the price as sent.
-      assert.equal((await file(app, req, { message: 'عرض معدل', price: 45000, priceMode: 'parts' })).statusCode, 200);
-      assert.equal((await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json().filedPrice, 50000);
-      // Lines re-split to the price on the table: a 'parts' price again, sent at 45,000.
-      const resplit = await file(app, req, { message: 'عرض معدل', price: 45000, priceMode: 'parts',
-        priceLines: [{ label: 'المصنعية', amount: 27000 }, { label: 'المواد', amount: 18000 }] });
-      assert.equal(resplit.statusCode, 200, resplit.body);
+      assert.deepEqual(refusal(await file(app, req, { message: 'عرض معدل', price: 45000, priceMode: 'parts', priceLines: [{ label: 'المصنعية', amount: 27000 }, { label: 'المواد', amount: 18000 }] })), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
       q = (await get(app, contractor, `/api/v1/requests/${req}/applications/me`)).json();
-      assert.deepEqual([q.price, q.filedPrice], [45000, 45000]);
+      assert.deepEqual([q.price, q.filedPrice], [45000, 50000], 'a second send re-described the price as sent');
     } finally { await app.close(); }
   });
 
-  test('the re-file notice says the price, and a moved price is told again at once', async (t) => {
+  test('the customer is told of the NEW offer, with its price, once: a second send is refused and tells nobody (0515)', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const req = await openProject(app);
       assert.equal((await file(app, req, { message: 'عرض', price: 0 })).statusCode, 200, 'the price after the visit');
-      assert.equal((await file(app, req, { message: 'عرض بعد المعاينة', price: 150000 })).statusCode, 200);
-      assert.equal((await file(app, req, { message: 'عرض بعد المعاينة', price: 140000 })).statusCode, 200);
-      assert.equal((await file(app, req, { message: 'عرض بعد المعاينة.', price: 140000 })).statusCode, 200);
+      for (const price of [150000, 140000]) assert.deepEqual(refusal(await file(app, req, { message: 'عرض بعد المعاينة', price })), { status: 409, code: 'conflict', reason: 'quote_sent_once' });
       const { rows } = await owner!.query(
-        `SELECT body FROM notifications WHERE account_id = $1 AND target_id = $2 AND title = 'تم تحديث عرض سعر على مشروعك'
-          ORDER BY created_at, id`, [customer.id, req]);
-      assert.deepEqual(rows.map((r) => r.body), ['حدّث مقاول البنود عرضه: 150,000 ريال', 'حدّث مقاول البنود عرضه: 140,000 ريال'],
-        'each moved price is told; the same price again inside the quarter hour is not');
+        `SELECT title, body FROM notifications WHERE account_id = $1 AND target_id = $2 ORDER BY created_at, id`, [customer.id, req]);
+      assert.equal(rows.length, 1, `a refused second send told the customer: ${JSON.stringify(rows)}`);
+      assert.doesNotMatch(rows[0].title as string, /تحديث/, 'the one notice is the new offer\'s, not a re-file\'s');
     } finally { await app.close(); }
   });
 

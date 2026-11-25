@@ -455,6 +455,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // other quote is sent on the project, whatever its state.
       case 'quote_refused': return fail(reply, 409, 'conflict', { reason: 'quote_refused' });
       case 'quote_withdrawn': return fail(reply, 409, 'conflict', { reason: 'quote_withdrawn' });
+      // 0515 (offrw B3; the owner, 23 Nov 2026: «the offer should be done once»): a PENDING quote is sent already. D13 sends once; the offer card's doors change it after.
+      case 'already_sent': return fail(reply, 409, 'conflict', { reason: 'quote_sent_once' });
       // The price the two agreed in the talk stands (0489): an edit that moves it is refused, and so are milestones that no
       // longer add up to it.
       case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
@@ -514,7 +516,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'period_too_short': return fail(reply, 422, 'period_too_short', { field: 'endsOn' });
       case 'schedule_limit': return fail(reply, 429, 'schedule_limit');
       // The call's own shape: the schema refuses it first over HTTP; the website's server code has no schema in front.
-      case 'shape': return fail(reply, 400, 'validation_failed', { issues: ['stageDates is not a list of {stageKey, endsOn}'] });
+      // 0515: the same answer for the offer card's own lists (`details_shape`: a name past its bound, a place that is no whole number from 1 to 20, a key that is no string),
+      // which each route's schema refuses first; the issue names the door's list when it is given one.
+      case 'shape': return fail(reply, 400, 'validation_failed', { issues: [field ?? 'stageDates is not a list of {stageKey, endsOn}'] });
       default: return fail(reply, 409, 'conflict', { reason: 'not_undecided' });
     }
   };
@@ -628,7 +632,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => setOfferPrice(tx, id, (req.body ?? {}) as OfferPriceDraft));
     // Where the price stands the milestones sent are the offer's own with their dates (the review's HIGH-2): a different list is `stages_changed`, about THIS body's `proposedStages`.
-    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome, out.outcome === 'stages_changed' ? 'proposedStages' : undefined);
+    if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome,
+      out.outcome === 'stages_changed' ? 'proposedStages'
+        : out.outcome === 'shape' ? 'proposedStages is not a list of at most twelve milestones, a stageKey each' : undefined);
     return reply.code(200).send({ id: out.id, changes: out.changes });
   });
 
@@ -649,7 +655,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const out = await withActor(r.tx, r.actor, (tx) => setOfferDetails(tx, id, (req.body ?? {}) as OfferDetailsDraft));
     // The lists a refusal is about are this door's own: the names it carries, not D15's amounts.
     if (out.outcome !== 'set') return quoteRefusal(reply, out.outcome,
-      ({ stage_unnamed: 'stageTitles', stages_changed: 'stageTitles', line_unnamed: 'lineLabels', lines_changed: 'lineLabels' } as Record<string, string>)[out.outcome]);
+      ({ stage_unnamed: 'stageTitles', stages_changed: 'stageTitles', line_unnamed: 'lineLabels', lines_changed: 'lineLabels',
+         shape: 'stageTitles or lineLabels is not a list the door reads' } as Record<string, string>)[out.outcome]);
     return reply.code(200).send({ id: out.id, changes: out.changes });
   });
 
@@ -705,6 +712,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'not_open': return fail(reply, 409, 'conflict', { reason: 'not_open' });
       case 'already_hired': return fail(reply, 409, 'conflict', { reason: 'already_hired' });
       case 'blocked': return fail(reply, 409, 'conflict', { reason: 'blocked' });
+      // 0515 (the owner, 23 Nov 2026: «if the offer card has any pending like money request or time change the user had to accept or refuse first to accept the offer»):
+      // the contractor's price or schedule waits for the customer. Asked at the move, after the three above.
+      case 'answer_first': return fail(reply, 409, 'conflict', { reason: 'answer_first' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
     }
   });
@@ -753,6 +763,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'blocked': return fail(reply, 409, 'conflict', { reason: 'blocked' });
       case 'already_agreed': return fail(reply, 409, 'conflict', { reason: 'already_agreed' });
       case 'same_price': return fail(reply, 409, 'conflict', { reason: 'same_price' });
+      // 0515 (the owner, Q13a): an offer with no price yet is priced by its contractor's «حدد السعر», not countered from either side.
+      case 'price_not_set': return fail(reply, 409, 'conflict', { reason: 'price_not_set' });
       case 'stages_mismatch': return fail(reply, 409, 'conflict', { reason: 'stages_mismatch', field: 'proposedStages' });
       // 0512: the quote is closed, and which way, TO ITS CONTRACTOR (it was the generic `not_pending` for all four): the same words D13
       // answers for the same states, so a page that read a hired, refused, withdrawn or passed-over offer is told which. The customer is

@@ -101,7 +101,7 @@ export const PRICE_LINES_SQL = `(SELECT coalesce(json_agg(json_build_object('lab
 /**
  * The lines as the routes publish them. A quote filed before 0501 has no lines and may carry the old four-way
  * breakdown (cost_*): it is read as lines in the old form's words, so every card draws one shape (plan §3.4). The
- * columns stay, and a re-file in the new shape writes real lines and zeroes them.
+ * columns stay, and a send in the new shape writes real lines and zeroes them (0515: a quote is sent once, so only a first send writes them).
  */
 export const priceLinesOf = (v: unknown, r: Record<string, unknown>): PriceLine[] => {
   const lines = (Array.isArray(v) ? v : []).map((l: Record<string, unknown>) => ({
@@ -127,8 +127,8 @@ export interface QuoteDraft {
   costOther?: number;
   /** The milestones as they now stand, in order — replaced whole; absent is none, a lump-sum bid. */
   proposedStages?: DraftStage[];
-  // 0501 (the owner, 20 Nov 2026: the offer sheet). EACH OF THESE, LEFT OUT, KEEPS WHAT IS STORED (the plan's §14.6): the
-  // site, paused, re-files the old shape over this door and must not wipe what the app filed.
+  // 0501 (the owner, 20 Nov 2026: the offer sheet). EACH OF THESE, LEFT OUT, lands on the column's default in a first send (0515: a quote is sent once,
+  // so there is no re-file for a left-out term to keep anything in).
   /** 'total' (a typed price, explained by its lines) or 'parts' (the price is the sum of the lines). */
   priceMode?: QuotePriceMode;
   /** The period, 'YYYY-MM-DD' Riyadh days, both or neither; null clears it (the period follows a site visit). */
@@ -144,6 +144,8 @@ export type Refusal =
   | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_picked' | 'already_agreed' | 'stages_mismatch'
   // 0510 (the owner, 23 Nov 2026): a quote the customer refused, or its contractor withdrew, is closed for good on its project.
   | 'quote_refused' | 'quote_withdrawn'
+  // 0515 (the owner, 23 Nov 2026: «the offer should be done once»): a quote is SENT once; a second send of a pending one is `already_sent` (the route's `quote_sent_once`).
+  | 'already_sent'
   | 'not_a_contractor'
   | 'duplicate_stage' | 'too_many_stages'
   // 0501: an edit that moves a price, a line's amount or a milestone's amount while a price round waits for an answer.
@@ -172,14 +174,6 @@ export const TERMS_REFUSALS: Readonly<Record<string, Refusal>> = {
   stage_same_end: 'stage_same_end', stages_mismatch: 'stages_mismatch',
 };
 
-/** Two lists of amounts hold the same sums in some order, to the halala (a re-ordered list is the same money). */
-const sameAmounts = (a: readonly unknown[], b: readonly unknown[]): boolean => {
-  const cents = (xs: readonly unknown[]) => xs.map((x) => Math.round(Number(x ?? 0) * 100)).sort((p, q) => p - q);
-  const x = cents(a), y = cents(b);
-  return x.length === y.length && x.every((v, i) => v === y[i]);
-};
-const halalas = (x: unknown): number => Math.round(Number(x ?? 0) * 100);
-
 export type FileOutcome =
   | { outcome: 'filed'; id: string; isNew: boolean; status: string }
   | { outcome: Refusal };
@@ -187,12 +181,6 @@ export type FileOutcome =
 export type WithdrawOutcome = { outcome: 'withdrawn' }
   | { outcome: 'unknown' | 'not_undecided' | 'too_many_withdrawals' };
 
-// `duration_days` is written as sent and then FOLLOWS the period when there is one (0501's applications_period_days), so
-// an offer with dates reads their own length whatever a client sends.
-const WRITTEN = `message = $2, price = $3, duration_days = $4, valid_days = $5,
-                 materials = $6, vat = $7, vat_rate = $8, cost_labour = $9,
-                 cost_materials = $10, cost_equipment = $11, cost_other = $12,
-                 price_mode = $13, starts_on = $14::date, ends_on = $15::date, filed_price = $16, warranty = app_trim($17)`;
 /** 0501's terms after the merge: what the draft sent, else what is stored, else the column's default. */
 interface Terms { priceMode: QuotePriceMode; startsOn: string | null; endsOn: string | null; filedPrice: number | null; warranty: string }
 // Every default here is the COLUMN's default, so an omitted field and an absent row agree. 0501's five are the merged terms.
@@ -204,29 +192,19 @@ const values = (d: QuoteDraft, t: Terms): unknown[] => [
 ];
 
 /**
- * D13. File a quote, or re-file the one already there. ONE route, because that is what the
- * screen is: a contractor opens their offer and saves it, whether or not one exists.
+ * D13. SEND a quote, once. (0515, offrw B3; the owner, 23 Nov 2026: «the offer should be done once and the edit should be in the offer card only».)
+ * It was ONE route that filed the quote or re-filed the one already there, because that is what the screen was: a contractor opened their offer and saved
+ * it. The offer card's own doors now change what a sent offer may change («حدد السعر» for a price or a period it was sent without, «تحديث التفاصيل» for its
+ * words, the price talk for a price: 0512 to 0514), so the re-file is GONE: a contractor who has an offer on the project is answered by the state of that
+ * offer, whatever the body, and nothing is written.
  *
- * THE REFILE IS THE PART WITH RULES, and they are the schema's rather than this file's:
- *
- *   * an APPROVED quote is not re-filed. The customer has hired on those terms and an
- *     engagement exists; changing the price afterwards would rewrite what was agreed. It is
- *     refused by name here rather than left to the `applications_hired_terms` trigger, so the
- *     contractor is told why instead of receiving a constraint violation.
- *   * a quote a hire of ANOTHER quote turned out (`lost_to_hire_at`, 0479) is not re-filed at all (0485):
- *     `not_picked`, whatever the project's state;
- *   * a quote the customer REFUSED on its own, or its contractor WITHDREW, is not re-filed either (0510; the owner,
- *     23 Nov 2026: «if the offer is refused the contractor can't edit it anymore and send other offers», and a withdrawal
- *     «will not be able to apply again»): `quote_refused`, `quote_withdrawn`, whatever the project's state. One quote per
- *     contractor per project, so «another offer» is this row filed again, and it is refused with it. `application_requote`,
- *     which used to put them back to pending, answers the same names and is no longer called from here;
- *   * a PENDING quote is simply updated.
- *
- * WHAT A REFILE KEEPS is as important as what it replaces: `visit_at`, `visit_status`,
- * `visit_proposed_by` and `negotiation` are NOT in `WRITTEN`. A site visit already arranged,
- * and a negotiation already under way, belong to both parties — a contractor correcting their
- * price must not silently cancel a visit the customer agreed to. That is Firebase's
- * `scrubRefilePayload` and it is expressed here by the column list rather than by a scrub.
+ * THE ANSWERS, in order, are the quote's own (asked before the project's state, so the answer does not change if the project reopens):
+ *   * APPROVED: `already_approved`, the customer hired on those terms;
+ *   * a quote ANOTHER WAS PICKED OVER (`lost_to_hire_at`, 0485): `not_picked`, whatever the project's state;
+ *   * REFUSED by the customer, or WITHDRAWN by its contractor (0510): `quote_refused`, `quote_withdrawn`: closed for good, and no other quote is sent on the project;
+ *   * PENDING: `already_sent` (the route's `quote_sent_once`): the offer is on the project already, and its card is where it is changed.
+ * Only a contractor with NO quote on the project reaches the insert, and the project must take quotes (`not_open`). The unique key
+ * (request, contractor) is the second layer behind the locks below: a send that meets a quote another wrote in the same instant is `already_sent` too.
  */
 export async function fileQuote(
   tx: Queryer, requestId: string, draft: QuoteDraft,
@@ -249,7 +227,7 @@ export async function fileQuote(
   // PROJECT FOR UPDATE, before anything is read or written: every send on a project queues behind its row, and the loser reads the
   // winner's committed quote below. A definer does it (quote_send_lock): the app role's own SELECT … FOR UPDATE on another
   // customer's project locks nothing under `requests_own`, so the fix written as a plain query would have done nothing, quietly.
-  // The house order: account, project, quote (the existing quote's FOR UPDATE below is the third).
+  // The house order: account, project, quote (the quote is only INSERTed here, so it is the third by its key).
   await tx.query('SELECT quote_send_lock($1)', [requestId]);
 
   // The project, and the three questions the gate would raise on — asked first so each has a
@@ -259,24 +237,21 @@ export async function fileQuote(
   // AND `owner_visible` (0341, the W-8d review's F1): read as the caller, row security's
   // moderator arm admits a project whose customer is deleted or suspended, so an elevated
   // moderator who is a contractor would file on it, or refile an earlier quote, where everyone
-  // else is answered unknown_request. Asked here because a refile is an UPDATE, which the gate,
-  // BEFORE INSERT only, never sees.
+  // else is answered unknown_request.
   const { rows: [r] } = await tx.query(
     `SELECT status::text AS status, customer_id, deleted_at, owner_visible
        FROM requests WHERE id = $1`, [requestId]);
   if (!r || r.deleted_at || r.owner_visible !== true) return { outcome: 'unknown_request' };
   if (String(r.customer_id) === await me(tx)) return { outcome: 'own_project' };
 
-  // 0501: and the terms a save may leave out (each kept when it does), with the amounts an open round holds still.
+  // The caller's quote on this project, read plainly (0515): nothing below writes it, so it is not locked. The project's lock above is what makes the
+  // read the truth: a send that waited behind another's reads that one's committed row.
   const { rows: [existing] } = await tx.query(
-    `SELECT a.id, a.status::text AS status, a.lost_to_hire_at IS NOT NULL AS not_picked, a.negotiation::text AS negotiation,
-            a.price, a.filed_price, a.price_mode, a.starts_on::text AS starts_on, a.ends_on::text AS ends_on, a.warranty,
-            (SELECT coalesce(array_agg(l.amount::text), '{}') FROM quote_price_lines l WHERE l.application_id = a.id) AS line_amounts,
-            (SELECT coalesce(array_agg(s.amount::text), '{}') FROM proposed_stages s WHERE s.application_id = a.id) AS stage_amounts
+    `SELECT a.status::text AS status, a.lost_to_hire_at IS NOT NULL AS not_picked
        FROM applications a
-      WHERE a.request_id = $1 AND a.contractor_id = app_account_id() FOR UPDATE OF a`, [requestId]);
+      WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
 
-  // THE ORDER OF THESE TWO IS LOAD-BEARING, and the first draft had it the other way round.
+  // THE ORDER OF THESE IS LOAD-BEARING, and the first draft had it the other way round.
   // Approving a quote moves the project to `inProgress` (`trg_application_approval`), so a
   // hired contractor's own project is never `open` again — asking "is it open?" first made
   // `already_approved` unreachable, and the contractor who WON the job was told «المشروع
@@ -288,84 +263,42 @@ export async function fileQuote(
   // everyone who has not been hired.
   if (existing?.status === 'approved') return { outcome: 'already_approved' };
   // A QUOTE ANOTHER WAS PICKED OVER STAYS CLOSED (0485; the owner, 18 Nov 2026: «all the other offers should be closed and
-  // can't be modified»). Asked before the project's state, as `application_requote` asks it, so the answer is the quote's
-  // own and does not change if an un-hire puts the project back to open. A quote refused on its own carries no mark and
-  // keeps today's rule: re-filed while the project is open.
+  // can't be modified»), asked before the project's state so the answer is the quote's own and does not change if an un-hire puts
+  // the project back to open.
   if (existing?.not_picked === true) return { outcome: 'not_picked' };
-  // 0510: A REFUSED OR WITHDRAWN QUOTE STAYS CLOSED (the owner, 23 Nov 2026), asked here for the same reason: the answer is the
-  // quote's own, so the contractor is told it rather than «not open», and it does not change if the project reopens.
+  // 0510: A REFUSED OR WITHDRAWN QUOTE STAYS CLOSED (the owner, 23 Nov 2026), asked here for the same reason.
   if (existing?.status === 'rejected') return { outcome: 'quote_refused' };
   if (existing?.status === 'withdrawn') return { outcome: 'quote_withdrawn' };
+  // 0515: A PENDING QUOTE IS SENT ALREADY. Nothing is written, nobody is told, and the sheet that sent this (an old build's edit, a second device's, a draft) reads the
+  // page: the offer is there.
+  if (existing) return { outcome: 'already_sent' };
   if (String(r.status) !== 'open') return { outcome: 'not_open' };
-  // AN AGREED PRICE STANDS (0489; the owner, 18 Nov 2026: «till one agrees»): once the two have agreed a price in the talk, an
-  // edit that moves it is refused; the message, the days and the rest may still be edited.
-  if (existing?.status === 'pending' && existing.negotiation === 'agreed') {
-    if (Number(draft.price ?? 0) !== Number(existing.price)) return { outcome: 'already_agreed' };
-    // And its milestones keep adding up to it (the owner, 18 Nov 2026: the milestones match the agreed price).
-    const sum = (draft.proposedStages ?? []).reduce((t, st) => t + Number(st.amount ?? 0), 0);
-    if (sum > 0 && sum !== Number(existing.price)) return { outcome: 'stages_mismatch' };
-  }
-  // NO PRICE EDIT AROUND AN OPEN ROUND (0501; the plan's §1.4b-11). While a counter waits for an answer, either side's, the
-  // price is the talk's: an edit that moves the price, a line's amount or a milestone's amount is refused, where it used to
-  // move the price outside the thread. The message, the names, the dates and the warranty stay editable. Amounts are
-  // compared as sums in any order, so a re-ordered list is the same money.
-  if (existing?.status === 'pending' && existing.negotiation === 'countered') {
-    if (halalas(draft.price ?? 0) !== halalas(existing.price)) return { outcome: 'round_open' };
-    if (draft.priceLines !== undefined && !sameAmounts(draft.priceLines.map((l) => l.amount), (existing.line_amounts as unknown[] | null) ?? []))
-      return { outcome: 'round_open' };
-    if (!sameAmounts((draft.proposedStages ?? []).map((s) => s.amount ?? 0), (existing.stage_amounts as unknown[] | null) ?? []))
-      return { outcome: 'round_open' };
-  }
 
-  // 0501: THE TERMS A SAVE LEAVES OUT ARE KEPT (the plan's §14.6), so the old shape, which knows none of them, re-files
-  // without wiping what the new one filed. THE PRICE AS SENT (filed_price, §14.3) is the price this save sends when it is
-  // a new offer, when it moves the price, or when its lines are a 'parts' price that adds up to it (the lines describe the
-  // price again); otherwise it stays as it was, so after a round moved the price the lines still describe what was sent.
+  // THE OFFER AS SENT: what the draft says, else the column's default (0501's `priceMode` 'total', no period, no warranty). The price as sent is the price.
   const price = Number(draft.price ?? 0);
-  const priceMode: QuotePriceMode = draft.priceMode ?? (existing?.price_mode as QuotePriceMode | undefined) ?? 'total';
-  const stored = (v: unknown): string | null => (typeof v === 'string' ? v : null);
-  const startsOn = draft.startsOn !== undefined ? draft.startsOn : stored(existing?.starts_on);
-  const endsOn = draft.endsOn !== undefined ? draft.endsOn : stored(existing?.ends_on);
-  const linesAddUp = draft.priceLines !== undefined && priceMode === 'parts'
-    && halalas(draft.priceLines.reduce((t, l) => t + Number(l.amount ?? 0), 0)) === halalas(price);
   const terms: Terms = {
-    priceMode, startsOn, endsOn,
-    filedPrice: !existing || halalas(price) !== halalas(existing.price) || linesAddUp ? price
-      : existing.filed_price === null || existing.filed_price === undefined ? null : Number(existing.filed_price),
-    warranty: draft.warranty !== undefined ? draft.warranty : String(existing?.warranty ?? ''),
+    priceMode: draft.priceMode ?? 'total',
+    startsOn: draft.startsOn ?? null, endsOn: draft.endsOn ?? null,
+    filedPrice: price,
+    warranty: draft.warranty ?? '',
   };
-  // «تاريخ البدء مضى» is asked only of dates this save set or moved (§14.9): an offer whose start has passed stays editable.
-  const datesChanged = !existing || startsOn !== stored(existing.starts_on) || endsOn !== stored(existing.ends_on);
-  // 0512: and a parts price's lines are held to the standing price only by a save that CHANGED an amount: a new offer, lines sent, the
-  // price moved, or the mode changed. A save of text alone on a row whose lines never added up (a legacy one) is not refused for them.
-  const amountsChanged = !existing || draft.priceLines !== undefined || halalas(price) !== halalas(existing.price)
-    || priceMode !== (existing.price_mode as QuotePriceMode);
 
   // ONE SAVE: the quote, its price lines and its milestones (H5-1a, 0501). A list a door refuses, and terms that do not
   // agree, roll the quote back with them, so a contractor told «refused» has not filed half an offer.
   await tx.query('SAVEPOINT quote_file');
   try {
-    let filed: { id: string; isNew: boolean; status: string };
-    if (!existing) {
-      const { rows: [made] } = await tx.query(
-        `INSERT INTO applications (request_id, contractor_id, message, price, duration_days,
-                                   valid_days, materials, vat, vat_rate, cost_labour,
-                                   cost_materials, cost_equipment, cost_other,
-                                   price_mode, starts_on, ends_on, filed_price, warranty)
-         VALUES ($1, app_account_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
-                 $13, $14::date, $15::date, $16, app_trim($17))
-         RETURNING id, status::text AS status`,
-        [requestId, ...values(draft, terms)]);
-      filed = { id: String(made.id), isNew: true, status: String(made.status) };
-    } else {
-      // Only a PENDING quote reaches here: approved, not picked, refused and withdrawn were answered above (0510).
-      const { rows: [saved] } = await tx.query(
-        `UPDATE applications SET ${WRITTEN} WHERE id = $1 RETURNING status::text AS status`,
-        [existing.id, ...values(draft, terms)]);
-      filed = { id: String(existing.id), isNew: false, status: String(saved.status) };
-    }
+    const { rows: [made] } = await tx.query(
+      `INSERT INTO applications (request_id, contractor_id, message, price, duration_days,
+                                 valid_days, materials, vat, vat_rate, cost_labour,
+                                 cost_materials, cost_equipment, cost_other,
+                                 price_mode, starts_on, ends_on, filed_price, warranty)
+       VALUES ($1, app_account_id(), $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12,
+               $13, $14::date, $15::date, $16, app_trim($17))
+       RETURNING id, status::text AS status`,
+      [requestId, ...values(draft, terms)]);
+    const filed = { id: String(made.id), isNew: true, status: String(made.status) };
 
-    // THE PRICE LINES, through their door (0501), the only writer of the table. Left out, the stored lines stay.
+    // THE PRICE LINES, through their door (0501), the only writer of the table. Left out, there are none.
     if (draft.priceLines !== undefined) {
       const { rows: [ln] } = await tx.query(
         'SELECT outcome FROM quote_price_lines_set($1, $2::jsonb)', [requestId, JSON.stringify(draft.priceLines)]);
@@ -374,16 +307,15 @@ export async function fileQuote(
         case 'too_many_lines': case 'line_unnamed': case 'line_amount':
           await tx.query('ROLLBACK TO SAVEPOINT quote_file');
           return { outcome: ln.outcome };
-        // As the milestones' door below: the quote was made or made undecided a moment ago in this transaction.
+        // As the milestones' door below: the quote was made a moment ago in this transaction.
         default: throw new Error(`quote_price_lines_set answered '${String(ln?.outcome)}' for a quote just filed`);
       }
     }
 
     // THE MILESTONES, through the door (0303). Not the only path to the table — the app role can write
     // it directly, and `trg_proposed_stages_offer` is what keeps a customer out — but the one that gives
-    // the save its named refusals and its one-save rule. Replaced whole, so a re-file
-    // sending none leaves a lump-sum bid, as every other omitted term lands on its default. A milestone sent
-    // without `endsOn` keeps the end date it had under its key (0501).
+    // the save its named refusals and its one-save rule. Replaced whole, so a send
+    // with none is a lump-sum bid, as every other omitted term lands on its default.
     const { rows: [st] } = await tx.query(
       'SELECT outcome FROM quote_stages_set($1, $2::jsonb)', [requestId, JSON.stringify(draft.proposedStages ?? [])]);
     switch (st?.outcome) {
@@ -391,29 +323,29 @@ export async function fileQuote(
       case 'duplicate_stage': case 'too_many_stages':
         await tx.query('ROLLBACK TO SAVEPOINT quote_file');
         return { outcome: st.outcome };
-      // `unknown`, `already_approved` and `not_undecided` cannot answer here: the quote was made or
-      // made undecided a moment ago in this transaction. A door that says otherwise is a defect to
-      // surface, not a refusal to dress up.
+      // `unknown`, `already_approved` and `not_undecided` cannot answer here: the quote was made a moment ago in
+      // this transaction. A door that says otherwise is a defect to surface, not a refusal to dress up.
       default: throw new Error(`quote_stages_set answered '${String(st?.outcome)}' for a quote just filed`);
     }
 
     // 0501: THE TERMS AGREE, every rule by its name in one place (quote_terms_check), after every write of the save so it
-    // reads the whole of it. A refusal is mapped in the catch below.
-    await tx.query('SELECT quote_terms_check($1, $2, $3)', [filed.id, datesChanged, amountsChanged]);
+    // reads the whole of it. A new offer's dates and amounts are all new: the start-date rules and the lines' sum are asked.
+    // A refusal is mapped in the catch below.
+    await tx.query('SELECT quote_terms_check($1, true, true)', [filed.id]);
 
-    // THE CUSTOMER IS TOLD OF A NEW QUOTE (0307), with its price — inside the savepoint, so a save
-    // refused above has told nobody — and, since NOTIFY-ALL B1 (0376; owner, 6 Nov: every action tells
-    // everyone it affects), of a re-file: the terms or the milestones, once per save and once a quarter hour per quote. The
-    // phone announced a new quote only; the new quote's own answer (`customer_told_at`, 0308) still holds that one to once
-    // for ever. 0501: the re-file's words carry the price, and a save that MOVED the price is told every time (the price
-    // before is passed), so a price set after a site visit always reaches the customer. (0489's re-offer after a withdrawal,
-    // `quote_reoffered_tells_customer`, has no caller since 0510: a withdrawn quote is never filed again.)
-    if (filed.isNew) await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
-    else await tx.query('SELECT quote_refiled_tells_customer($1, $2) AS told', [filed.id, existing?.price ?? null]);
+    // THE CUSTOMER IS TOLD OF THE NEW QUOTE (0307), with its price — inside the savepoint, so a save refused above has told
+    // nobody. The new quote's own answer (`customer_told_at`, 0308) holds it to once for ever.
+    await tx.query('SELECT quote_filed_tells_customer($1) AS told', [filed.id]);
     await tx.query('RELEASE SAVEPOINT quote_file');
     return { outcome: 'filed', ...filed };
   } catch (err) {
-    const refusal = TERMS_REFUSALS[String((err as { constraint?: string } | null)?.constraint ?? '')];
+    const e = err as { code?: string; constraint?: string } | null;
+    // The second layer behind the project's lock (0515): the quote this send met was written by another in the same instant, which the unique key says by name.
+    if (e?.code === '23505' && e.constraint === 'applications_request_id_contractor_id_key') {
+      await tx.query('ROLLBACK TO SAVEPOINT quote_file');
+      return { outcome: 'already_sent' };
+    }
+    const refusal = TERMS_REFUSALS[String(e?.constraint ?? '')];
     if (!refusal) throw err;
     await tx.query('ROLLBACK TO SAVEPOINT quote_file');
     return { outcome: refusal };
@@ -573,7 +505,9 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
 
 export type DecideOutcome =
   | { outcome: 'decided'; status: 'approved' | 'rejected' }
-  | { outcome: 'unknown' | 'not_open' | 'already_hired' | 'bad_move' | 'blocked' };
+  | { outcome: 'unknown' | 'not_open' | 'already_hired' | 'bad_move' | 'blocked' }
+  // 0515 (the owner, 23 Nov 2026): the contractor's price or schedule waits for the customer's answer; asked after the project's own questions.
+  | { outcome: 'answer_first' };
 
 /**
  * D16. The customer decides a quote. `application_decide` does the whole of it in one
@@ -611,6 +545,8 @@ export async function decideApplication(
       // hire whose notice promised a thread.
       case 'hire_blocked': return { outcome: 'blocked' };
       case 'quote_move': return { outcome: 'bad_move' };
+      // 0515: the trigger of the hire (applications_answer_first), raised AT the move, so the four questions above come first.
+      case 'answer_first': return { outcome: 'answer_first' };
       default: throw err;
     }
   }
@@ -641,6 +577,8 @@ export interface RoundDraft {
 export type RoundOutcome =
   | { outcome: 'filed'; negotiation: string }
   | { outcome: 'unknown' | 'not_negotiable' | 'rounds_full' | 'nothing_to_accept' }
+  // 0515 (the owner, Q13a): a counter, from either side, waits for the contractor's «حدد السعر» while the offer's price is zero. An answer to a counter filed before is not asked.
+  | { outcome: 'price_not_set' }
   // 0356: a counter is filed in its maker's turn; the side whose counter is the latest round waits.
   | { outcome: 'not_your_turn' }
   // 0356 (rev11's FR17 T-b): a decline answers the other side's latest counter, and the latest round is none.
@@ -701,11 +639,10 @@ export async function fileRound(
        draft.seenRounds ?? null]);
     // 0501, 0512: a re-split meets the offer's period, one end date each, a price each (§14.4). The round's own door has held the
     // milestones to the round's price (stages_mismatch). Asked after it, as the caller, and only when amounts were sent: a round of
-    // text and a price alone changes no list. A parts price's LINES are held to the price the round has just set only when this round
-    // re-split THE LINES (`lineAmounts`), the third argument: today's app re-splits the milestones alone (it has no line amounts on a
-    // round), and on a parts-priced offer with milestones the lines describe the price as it was sent, so holding them to the new
-    // price refused every counter and acceptance of such an offer with `lines_mismatch`, a sentence the round's sheet cannot act on
-    // (the review's HIGH-1). The rule for everyone, lines included, is a later batch's, once the app sends line amounts.
+    // text and a price alone changes no list. A parts price's LINES are held to the price the round has just set when this round
+    // re-split THE LINES (`lineAmounts`), the third argument. Since 0515 the DOOR holds a contractor's counter and acceptance on a parts
+    // price to its lines whether or not the call sent them (lines_mismatch, read after the amounts were written), the rule 0512 left to a
+    // later batch once the app sent line amounts; this call stays for the other terms it asks of a re-split (dates, a price each).
     if (amountsSent) await tx.query('SELECT quote_terms_check($1, false, $2)', [applicationId, lineAmounts !== undefined]);
     await tx.query('RELEASE SAVEPOINT quote_round');
     return { outcome: 'filed', negotiation: String(r.negotiation) };
@@ -719,6 +656,7 @@ export async function fileRound(
       case 'quote_is_yours': return { outcome: 'unknown' };
       case 'quote_negotiable': return closedBy(tx, applicationId);
       case 'rounds_full': return { outcome: 'rounds_full' };
+      case 'price_not_set': return { outcome: 'price_not_set' };
       case 'round_turn': return { outcome: 'not_your_turn' };
       case 'accept_answers_counter': return { outcome: 'nothing_to_accept' };
       case 'decline_answers_counter': return { outcome: 'nothing_to_decline' };
@@ -815,6 +753,8 @@ export type OfferEditRefusal =
   | 'not_agreed' | 'nothing_to_resplit' | 'already_resplit' | 'stages_mismatch'
   | 'duplicate_stage' | 'too_many_stages' | 'too_many_lines' | 'line_amount'
   | 'lines_required' | 'lines_mismatch' | 'total_required' | 'start_in_past' | 'start_too_far'
+  /** A list in the call is not one the door can read (the milestones' or the parts' names, the milestones sent with a price). The routes' schemas say it first; the website's server code has no route in front. */
+  | 'shape'
   | 'period_incomplete' | 'period_backwards' | 'period_too_long' | 'warranty_too_long'
   | 'stages_undated' | 'period_required' | 'stage_unpriced' | 'stage_outside_period' | 'stage_same_end';
 export type OfferEditOutcome =
@@ -832,6 +772,9 @@ const OFFER_EDIT_NAMES: Readonly<Record<string, OfferEditRefusal>> = {
   not_agreed: 'not_agreed', nothing_to_resplit: 'nothing_to_resplit', already_resplit: 'already_resplit',
   duplicate_stage: 'duplicate_stage', too_many_stages: 'too_many_stages', too_many_lines: 'too_many_lines', line_amount: 'line_amount',
   period_incomplete: 'period_incomplete',
+  // 0515: the lists' own shape (a name past its bound, a place that is not one to twenty, more than twelve milestones, a key that is no string): raised by the doors as `details_shape` and
+  // reached in process only, since each route's schema refuses them first; answered by name here so the website's server code is never handed a 500 for them.
+  details_shape: 'shape',
   // The ordinal CHECK is unreachable (a details step counts void ones, `priced` and `resplit` are once by their rows: 20 + 1 + 1 = 22), and if a row loaded outside the
   // doors ever filled the table it is the cap's own answer, never a 500 (the review's MEDIUM-3).
   offer_changes_ordinal_check: 'details_full',

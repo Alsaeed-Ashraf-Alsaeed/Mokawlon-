@@ -180,14 +180,15 @@ export const OFFER_PRICE_BODY = {
  * client's own trim, which the door counts (the route's `minLength` cannot see a trim, so it asks only that something was sent). The names are
  * the offer's whole key set, a key and a name each; no amount and no date is a field here, and `additionalProperties: false` says so.
  *
- * THE MESSAGE'S UPPER BOUND IS D13's TODAY (the review's NIT-9): `message` here is 500 code points and the door's `message_long` is the same 500, counted TRIMMED where this
- * schema counts untrimmed, so a message with spaces at an end is refused by the schema (400) a little before the door would have trimmed it to fit. Whether the two counts
- * should be one number, and what the limit should be, is the message_long work B2+B5 owns (the plan's D13 line): not changed here.
+ * THE MESSAGE IS COUNTED BY THE DOOR, TRIMMED AND IN CODE POINTS (the review's NIT-9, the lead's decision, 0515): the limit is 500 and the schema only bounds what is read at all
+ * (1000, the column's own size), so a message of 500 letters with spaces at an end is saved as the door trims it, 501 are `message_long` (422, the sentence the page shows), and a
+ * body past 1000 is a 400. Counting here untrimmed refused a message the door would have kept, and answered a 400 where the app (which trims and counts code points) says
+ * «الرسالة أطول من 500 حرف». Ajv counts code points, not UTF-16 units, so marks and emoji are one each, as at the door.
  */
 export const OFFER_DETAILS_BODY = {
   type: 'object', additionalProperties: false,
   properties: {
-    message: { type: 'string', maxLength: 500 },
+    message: { type: 'string', maxLength: 1000 },
     warranty: { type: 'string', maxLength: 120 },
     stageTitles: {
       type: 'array', maxItems: 12,

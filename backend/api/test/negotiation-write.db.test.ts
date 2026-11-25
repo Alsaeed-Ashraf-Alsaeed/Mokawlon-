@@ -82,13 +82,18 @@ const JOBS = ['بناء ملحق خارجي من غرفتين ودورة ميا�
   'تبليط فناء خارجي بحجر طبيعي', 'تجديد دورتي مياه بالكامل مع التمديدات', 'تركيب مصعد منزلي لفيلا من دورين',
   'إنشاء مسبح منزلي صغير مع نظام الفلترة', 'تركيب ألواح شمسية على سطح منزل'];
 let n = 0;
-async function situation(app: Server): Promise<{ req: string; q: string }> {
+/** An open project of the customer's, with no offer on it yet (0515: an offer is SENT once, so a fixture that wants milestones sends them in its one send). */
+async function openProject(app: Server): Promise<string> {
   const details = JOBS[n++]; assert.ok(details, 'more projects than JOBS');
   const made = await app.inject({ method: 'POST', url: '/api/v1/requests', headers: customer.headers,
     payload: { details, cityId: city, isUrgent: false, tradeIds: [trade], siteUploadIds: [], inspirationUploadIds: [] } });
   assert.equal(made.statusCode, 200, JSON.stringify(made.json()));
   const req = made.json().id as string;
   await owner!.query("UPDATE requests SET status = 'open', published_at = now(), reviewed_at = now() WHERE id = $1", [req]);
+  return req;
+}
+async function situation(app: Server): Promise<{ req: string; q: string }> {
+  const req = await openProject(app);
   const r = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers, payload: { message: 'عرض', price: 15000 } });
   assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
   return { req, q: r.json().id as string };
@@ -258,7 +263,7 @@ describe('a price talk carries a message each way (0489)', () => {
     { stageKey: 'foundation', title: 'الأساسات', amount: a }, { stageKey: 'structure', title: 'الهيكل', amount: b }, { stageKey: 'finishing', title: 'التشطيب', amount: c }];
   // An offer of 200,000 in three milestones that add up to it.
   async function staged(app: Server): Promise<{ req: string; q: string }> {
-    const { req } = await situation(app);
+    const req = await openProject(app);
     const r = await app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers,
       payload: { message: 'عرض على مراحل', price: 200000, proposedStages: SPLIT(80000, 70000, 50000) } });
     assert.equal(r.statusCode, 200, JSON.stringify(r.json()));
