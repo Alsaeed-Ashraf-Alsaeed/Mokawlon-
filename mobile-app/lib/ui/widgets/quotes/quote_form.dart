@@ -201,6 +201,16 @@ const Duration kQuoteDraftSaveAfter = Duration(milliseconds: 600);
 /// API message.
 const String kQuoteSendOnceNote = 'بعد الإرسال لا يُعدَّل العرض إلا من مساره: سعر جديد، وتحديث التفاصيل';
 
+/// The same line for an offer sent with NO price («السعر بعد المعاينة»): there is no «سعر جديد» on it until it has a price (the server's
+/// `price_not_set`, the owner's Q13), and its way to one is «حدد السعر» (B-L-7).
+const String kQuoteSendOnceNotePriceless = 'بعد الإرسال لا يُعدَّل العرض إلا من مساره: حدد السعر، وتحديث التفاصيل';
+
+/// «السعر» of an offer that already has one, said under it in «حدد السعر»: it is not typed over here, and where a new price is possible at
+/// all (a priced offer, pending, not agreed, under nineteen rounds: `canCounter`) it comes from «سعر جديد». An agreed offer or one whose
+/// talk is over has no such door, so the sentence does not promise it (B-L-7).
+String quoteStandingPriceCaption({required bool newPriceOpen}) =>
+    newPriceOpen ? 'سعر العرض محدد من قبل ولا يتغير من هنا. أي سعر جديد يكون من «سعر جديد»' : 'سعر العرض محدد من قبل ولا يتغير من هنا';
+
 /// The note over a sheet opened on its kept draft, and its button.
 const String kQuoteDraftRestored = 'استعدنا مسودة عرضك غير المرسل';
 const String kQuoteDraftDiscard = 'تجاهل';
@@ -903,7 +913,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
               Text(formatRiyals(l.amount), style: TextStyle(fontSize: 12.r, color: Colors.black87, fontWeight: FontWeight.w600)),
             ]),
           ),
-        _caption('سعر العرض محدد من قبل ولا يتغير من هنا. أي سعر جديد يكون من «سعر جديد»'),
+        _caption(quoteStandingPriceCaption(newPriceOpen: offer.canCounter)),
       ],
     );
   }
@@ -1377,7 +1387,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             Padding(
               padding: EdgeInsets.only(top: 2.h),
               child: Text(
-                kQuoteSendOnceNote,
+                shown > 0 ? kQuoteSendOnceNote : kQuoteSendOnceNotePriceless,
                 key: const ValueKey<String>('quote-send-once-note'),
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),

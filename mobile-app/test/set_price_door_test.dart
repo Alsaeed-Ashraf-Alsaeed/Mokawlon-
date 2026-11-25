@@ -21,6 +21,9 @@ Map<String, dynamic> _counter(String by, {num price = 30000}) =>
 Map<String, dynamic> _decline(String by) =>
     <String, dynamic>{'by': by, 'kind': 'declined', 'price': 0, 'note': '', 'durationDays': 0, 'at': '2026-10-27T10:00:00.000Z'};
 
+Map<String, dynamic> _accepted(String by, {num price = 40000}) =>
+    <String, dynamic>{'by': by, 'kind': 'accepted', 'price': price, 'note': '', 'durationDays': 0, 'at': '2026-10-27T10:00:00.000Z'};
+
 const Map<String, dynamic> _pricedStep = <String, dynamic>{
   'ordinal': 1, 'kind': 'priced', 'changed': <String>['price'], 'price': 40000, 'at': '2026-11-20T10:00:00.000Z',
 };
@@ -35,7 +38,7 @@ ServiceApplication _bare({
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q-1', 'contractorPhone': offerTestMe, 'status': 'pending', 'price': price, 'filedPrice': price,
       'message': 'عرض تفصيلي للمشروع بكامل التفاصيل', 'warranty': '', 'date': '2026-10-25T10:00:00.000Z',
-      'negotiation': rounds.isEmpty ? 'none' : (rounds.last['kind'] == 'declined' ? 'declined' : 'countered'),
+      'negotiation': rounds.isEmpty ? 'none' : (rounds.last['kind'] == 'declined' ? 'declined' : (rounds.last['kind'] == 'accepted' ? 'agreed' : 'countered')),
       'rounds': rounds, 'durationDays': 0, 'priceMode': 'total',
       if (stages.isNotEmpty) 'proposedStages': stages,
       if (changes.isNotEmpty) 'changes': changes,
@@ -114,6 +117,29 @@ void main() {
       await pumpOfferPage(
           tester, OfferTestQuotes()..mine = _bare(price: 40000, changes: <Map<String, dynamic>>[_pricedStep]), OfferTestEdits());
       expect(_door, findsNothing, reason: 'used once: for good');
+    });
+  });
+
+  // B-L-7: the caption under the standing price in «حدد السعر» promised «سعر جديد» even where there is none (S7: the price is agreed,
+  // the dates are not). A new price is possible where `canCounter` says so: pending, priced, not agreed, under nineteen rounds.
+  group('B-L-7: the standing-price caption promises «سعر جديد» only where it exists', () {
+    const String plain = 'سعر العرض محدد من قبل ولا يتغير من هنا';
+    const String promising = 'سعر العرض محدد من قبل ولا يتغير من هنا. أي سعر جديد يكون من «سعر جديد»';
+
+    testWidgets('A PRICED OFFER that may still be countered keeps the promise; an AGREED one (S7) says only that the price stands',
+        (WidgetTester tester) async {
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _bare(price: 40000), OfferTestEdits());
+      await tapSettled(tester, _door);
+      expect(find.text(promising), findsOneWidget, reason: 'S1/S3: «سعر جديد» is the contractor\'s door');
+      expect(find.text(plain), findsNothing);
+
+      await pumpOfferPage(
+          tester,
+          OfferTestQuotes()..mine = _bare(price: 40000, rounds: <Map<String, dynamic>>[_counter('customer', price: 40000), _accepted('contractor')]),
+          OfferTestEdits());
+      await tapSettled(tester, _door);
+      expect(find.text(plain), findsOneWidget, reason: 'S7: an agreement ends the talk: no «سعر جديد» to promise');
+      expect(find.text(promising), findsNothing);
     });
   });
 }

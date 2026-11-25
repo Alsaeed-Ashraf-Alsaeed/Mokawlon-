@@ -12,7 +12,9 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/service_application_model.dart' show QuotePriceLine;
 import 'package:real_state/ui/widgets/quotes/quote_form.dart';
 
-const String _note = 'بعد الإرسال لا يُعدَّل العرض إلا من مساره: سعر جديد، وتحديث التفاصيل';
+const String _pricedNote = 'بعد الإرسال لا يُعدَّل العرض إلا من مساره: سعر جديد، وتحديث التفاصيل';
+// B-L-7: an offer sent with no price has no «سعر جديد» until it has one; its way is «حدد السعر».
+const String _note = 'بعد الإرسال لا يُعدَّل العرض إلا من مساره: حدد السعر، وتحديث التفاصيل';
 const String _message = 'أنفذ العمل خلال شهر بجودة عالية';
 
 Future<List<QuoteSheetValues>> _pump(WidgetTester tester, {Size window = const Size(1080, 2400), double ratio = 2.625, double scale = 1}) async {
@@ -57,6 +59,19 @@ void main() {
     expect(_noteLine, findsOneWidget);
     expect(tester.widget<Text>(_noteLine).data, _note);
     expect(find.text(_note), findsOneWidget);
+  });
+
+  testWidgets('WITH A PRICE TYPED the line promises «سعر جديد»; with none (the sheet\'s own «السعر بعد المعاينة») it promises «حدد السعر» (B-L-7)',
+      (WidgetTester tester) async {
+    await _pump(tester);
+    expect(tester.widget<Text>(_noteLine).data, _note, reason: 'no price yet: no «سعر جديد» to promise');
+    expect(find.text('السعر بعد المعاينة'), findsWidgets, reason: 'CONTROL: the footer\'s own summary says the same state');
+    await tester.enterText(find.byKey(const ValueKey<String>('quote-total')), '40000');
+    await tester.pump();
+    expect(tester.widget<Text>(_noteLine).data, _pricedNote);
+    await tester.enterText(find.byKey(const ValueKey<String>('quote-total')), '');
+    await tester.pump();
+    expect(tester.widget<Text>(_noteLine).data, _note, reason: 'the price cleared again');
   });
 
   testWidgets('IT IS STILL THERE UNDER THE ✓ once the offer went, and under a refusal', (WidgetTester tester) async {
