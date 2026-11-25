@@ -189,6 +189,33 @@ describe('J7 — a thread, live', () => {
       fa.cancel(); fb.cancel(); fo.cancel();
     } finally { await s.close(); }
   });
+  test('a deal wake is as live as a request: a block ends the stream and tells nothing, a revoked session ends it too', async (t) => {
+    if (needDb(t)) return; const s = await listen();
+    try {
+      const { id } = await open(s.base, a, b.id);
+      const wake = () => owner!.query("SELECT pg_notify('realtime', json_build_object('t','deal','conv',$1::uuid)::text)", [id]);
+      const fa = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`)); assert.equal((await fa.next())!.event, 'snapshot');
+      await wake(); assert.deepEqual(await fa.next(), { event: 'deal', data: {} }, 'CONTROL: the wake arrives before the block');
+      await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [b.id]);
+      await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [b.id, a.id]); await owner!.query('COMMIT');
+      try {
+        await wake();
+        assert.equal(await fa.next(), null, 'a deal wake crossed a block');
+        assert.equal(await fa.ended(), true);
+      } finally {
+        await owner!.query('BEGIN'); await owner!.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','etl',true)", [b.id]);
+        await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [b.id, a.id]); await owner!.query('COMMIT');
+      }
+      const fb = frames(await stream(s.base, b, `/api/v1/chats/${id}/stream`)); assert.equal((await fb.next())!.event, 'snapshot');
+      const sid = await session(b);
+      await owner!.query("UPDATE sessions SET revoked_at = now(), revoked_reason = 'logout' WHERE id = $1", [sid]);
+      try {
+        await wake();
+        assert.equal(await fb.next(), null, 'a deal wake was written to a revoked session\'s stream');
+        assert.equal(await fb.ended(), true);
+      } finally { await owner!.query('UPDATE sessions SET revoked_at = NULL, revoked_reason = NULL WHERE id = $1', [sid]); }
+    } finally { await s.close(); }
+  });
   test('a REAL deal row written outside ETL mode wakes the chat the deal is shown in, through the database\'s own trigger', async (t) => {
     if (needDb(t)) return; const s = await listen();
     let listingId = '';

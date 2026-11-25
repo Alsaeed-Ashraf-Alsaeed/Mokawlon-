@@ -171,6 +171,13 @@ for (const board of ['property', 'listing']) {
       tY = await chat(board, ad, X, Y);
       tZ = await chat(board, ad, X, Z);
     });
+    // Each test starts from the same ground, so a test that failed half way leaves nothing to the next (a mutant must be killed by
+    // the test that aims at it, not by the wreck it leaves): no deals of the publisher's, every ad of theirs on sale and live again.
+    beforeEach(async () => {
+      await inEtl(`DELETE FROM ${board}_deals WHERE owner_id = $1`, [X]);
+      await inEtl(`UPDATE ${TABLE[board]} SET is_active = true, deal_status = 'available', expires_at = now() + interval '30 days' WHERE owner_id = $1`, [X]);
+      await inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [[X, Y, Z]]);
+    });
 
     // ----------------------------------------------------------------------------------------------------------------------------
     describe('L the link', () => {
@@ -351,6 +358,19 @@ for (const board of ['property', 'listing']) {
         assert.equal(await isRead(nz), false, 'a notice of another person was read');
       });
 
+      test('a deal that is already over reads nothing when its state is written again: the mark is the moment it LEAVES proposed', async () => {
+        await clear([X, Y, Z]);
+        const p = await propose(board, X, ad, tY);
+        const nn = (await dealRow(board, p.deal_id)).proposal_notice_id;
+        assert.equal(await answer(board, Y, p.deal_id, false), 'declined');
+        assert.equal(await isRead(nn), true, 'CONTROL: read when it left proposed');
+        // Planted, as no door would: the question asks again, then the finished deal's state is written once more.
+        await inEtl('UPDATE notifications SET read = false WHERE id = $1', [nn]);
+        await inEtl(`UPDATE ${board}_deals SET state = 'voided' WHERE id = $1`, [p.deal_id]);
+        assert.equal((await dealRow(board, p.deal_id)).state, 'voided', 'CONTROL: the write happened');
+        assert.equal(await isRead(nn), false, 'a deal that had already left proposed read a notice again');
+      });
+
       test('a question already read stays read, and the move is not an error', async () => {
         await clear([X, Y, Z]);
         const p = await propose(board, X, ad, tY);
@@ -487,6 +507,21 @@ describe('B the backfill: the deals the doors made before 0520', () => {
       assert.equal(await withdraw(board, X, other.deal_id), 'withdrawn');
     });
 
+    test(`${board}: a deal that names ANOTHER person's notice does not read it, even when it is no longer proposed`, async () => {
+      const X = await mk('ناشر'), Y = await mk('يوسف'), Z = await mk('زياد');
+      const a1 = await MAKE[board](X, 'مربوط بغيره'), a2 = await MAKE[board](X, 'لزياد');
+      const t1 = await chat(board, a1, X, Y), t2 = await chat(board, a2, X, Z);
+      const p1 = await propose(board, X, a1, t1), p2 = await propose(board, X, a2, t2);
+      const nz = (await dealRow(board, p2.deal_id)).proposal_notice_id;
+      assert.equal(await answer(board, Y, p1.deal_id, false), 'declined');
+      // Y's deal, ended, is pointed at Z's notice (a hand's mistake). Z's own deal is still open, so nothing of Z's is due to be read.
+      await inEtl(`UPDATE ${board}_deals SET proposal_notice_id = $2 WHERE id = $1`, [p1.deal_id, nz]);
+      assert.equal(await isRead(nz), false, 'CONTROL: Z\'s question still asks');
+      await runBackfill(board);
+      assert.equal(await isRead(nz), false, 'the backfill read a notice that is not the deal\'s person\'s');
+      assert.equal(await withdraw(board, X, p2.deal_id), 'withdrawn');
+    });
+
     test(`${board}: two candidate notices for one deal, or a notice from somebody else, leave it unlinked and its notice as it was`, async () => {
       const X = await mk('ناشر'), Y = await mk('يوسف'), W = await mk('وائل');
       const a1 = await MAKE[board](X, 'ملتبس'), a2 = await MAKE[board](X, 'لغير الناشر');
@@ -542,7 +577,11 @@ describe('M the file', () => {
       assert.equal(bodyIn(FILE, `${board}_deal_propose`), expected(board), 'the file differs from the last statement by more than the counted changes');
       const { rows } = await db.query('SELECT prosrc, prosecdef, proconfig FROM pg_proc WHERE proname = $1', [`${board}_deal_propose`]);
       assert.equal(rows.length, 1);
-      assert.equal(rows[0].prosrc, expected(board), 'the installed text is not the file\'s');
+      // The LAST migration that states the door is the installed one: this file's until a later migration restates it (as the partial
+      // take will), and then that one's, whose own test holds it.
+      const last = [...FILES].reverse().find((f) => new RegExp(`CREATE OR REPLACE FUNCTION (?:public\\.)?${board}_deal_propose\\(`).test(read(f)));
+      assert.ok(last, 'no migration states the door');
+      assert.equal(rows[0].prosrc, last === FILE ? expected(board) : bodyIn(last, `${board}_deal_propose`), 'the installed text is not the last migration\'s');
       assert.equal(rows[0].prosecdef, true);
       assert.deepEqual(rows[0].proconfig, ['search_path=public']);
     });
