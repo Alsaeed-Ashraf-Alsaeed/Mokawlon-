@@ -55,12 +55,13 @@ ServiceApplication _offer({
   num filed = 40000,
   List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> changes = const <Map<String, dynamic>>[],
+  List<Map<String, dynamic>> schedule = const <Map<String, dynamic>>[],
   String contractorName = 'سعيد الغامدي',
 }) =>
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q1', 'contractorPhone': '', 'contractorName': contractorName, 'contractorImageUrl': _contractorPhoto, 'status': 'pending',
       'price': price, 'filedPrice': filed, 'durationDays': 0, 'message': 'رسالتي للعميل', 'date': _ago(const Duration(days: 2)),
-      'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'rounds': rounds, if (rounds.isNotEmpty) 'negotiation': 'countered', 'changes': changes,
+      'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'rounds': rounds, if (rounds.isNotEmpty) 'negotiation': 'countered', 'changes': changes, 'schedule': schedule,
     });
 
 /// An offer sent with no period: neither dates nor days.
@@ -74,6 +75,20 @@ Map<String, dynamic> _r(String by, String kind, Duration ago, {num price = 0, St
 
 Map<String, dynamic> _change(int ordinal, String kind, List<String> changed, Duration ago, {num? price, String? message}) =>
     <String, dynamic>{'ordinal': ordinal, 'kind': kind, 'changed': changed, 'price': price, 'message': message, 'at': _ago(ago)};
+
+/// One row of the schedule talk (B4b): a proposal of dates, or its answer, with the note it carried.
+Map<String, dynamic> _s(int ordinal, String kind, String by, Duration ago, {String note = '', String startsOn = '', String endsOn = ''}) => <String, dynamic>{
+      'ordinal': ordinal, 'kind': kind, 'by': by, 'note': note, 'at': _ago(ago),
+      if (startsOn.isNotEmpty) 'startsOn': startsOn,
+      if (endsOn.isNotEmpty) 'endsOn': endsOn,
+    };
+
+/// The schedule talk the pin and who-is-who read: the customer proposes new dates with a note, the contractor answers with a reason. Both
+/// are older than every round, so they are steps 1 and 2 of the path.
+List<Map<String, dynamic>> _schedule() => <Map<String, dynamic>>[
+      _s(1, 'proposed', 'customer', _h(9), note: 'أفضّل أن نبدأ بعد الإجازة', startsOn: '2026-12-10', endsOn: '2027-01-09'),
+      _s(2, 'refused', 'contractor', _h(8), note: 'لا يتوفر فريقي في هذه المدة'),
+    ];
 
 /// The whole talk: the customer proposes, the contractor refuses, proposes his own, the customer agrees without a word.
 List<Map<String, dynamic>> _whole() => <Map<String, dynamic>>[
@@ -257,15 +272,39 @@ void main() {
       expect((stock.image as AssetImage).assetName, kCustomerPictureAsset);
     });
 
+    testWidgets('A-F1, the schedule talk\'s bubbles on the customer\'s card: her proposal is «أنت» with her photograph, the contractor\'s answer is his name with his photograph, each with its own date', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(schedule: _schedule())));
+      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'talkWriter$i')], <String>['أنت', 'سعيد الغامدي']);
+      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'talkMessage$i')], <String>['أفضّل أن نبدأ بعد الإجازة', 'لا يتوفر فريقي في هذه المدة']);
+      expect(<String>[for (final int i in <int>[1, 2]) tester.widget<RemoteAvatar>(_in('talkNote$i', find.byType(RemoteAvatar))).url], <String>[_customerOwn, _contractorPhoto]);
+      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'talkTime$i')], <String>['منذ 9 ساعات', 'منذ 8 ساعات']);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('A-F1, the schedule talk\'s bubbles on the contractor\'s page: the customer\'s proposal is her FIRST name with the stock picture, his answer is «أنت» with his own photograph, each with its own date', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer(schedule: _schedule())));
+      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت']);
+      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteMessage$i')], <String>['أفضّل أن نبدأ بعد الإجازة', 'لا يتوفر فريقي في هذه المدة']);
+      expect(<String>[for (final int i in <int>[1, 2]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url], <String>['', _contractorPhoto]);
+      expect((tester.widget<Image>(_in('quoteNote1', find.byType(Image))).image as AssetImage).assetName, kCustomerPictureAsset,
+          reason: 'her bubble draws the stock picture of a customer');
+      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteWhen$i')], <String>['منذ 9 ساعات', 'منذ 8 ساعات']);
+      expect(find.textContaining('القحطاني'), findsNothing);
+      expect(tester.takeException(), isNull);
+    });
+
     testWidgets('a customer with no first name on the row is «العميل»', (WidgetTester tester) async {
       await _pump(tester, _page(_offer(rounds: _whole()), project: _project(firstName: '  ')));
       expect(_textOf(tester, 'quoteWriter1'), 'العميل');
     });
 
     testWidgets('DISCLOSURE PIN (plan §6.13): nothing in the contractor\'s page asks for the customer\'s picture, at any step, whatever the project carries', (WidgetTester tester) async {
-      final ServiceApplication q = _offer(rounds: _whole(), changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(2), message: 'تحديث')]);
+      final ServiceApplication q = _offer(
+          rounds: _whole(), changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(2), message: 'تحديث')], schedule: _schedule());
       await _pump(tester, _page(q));
-      expect(find.byType(StepComment), findsWidgets);
+      // Three rounds with a message, the details step, and the schedule talk's two: every kind of step that carries one.
+      expect(find.byType(StepComment), findsNWidgets(6));
+      expect(find.byKey(const ValueKey<String>('quoteNote1')), findsOneWidget, reason: 'the customer\'s schedule proposal is a bubble too');
       final List<String> urls = _pictureUrls(tester);
       expect(urls, isNotEmpty);
       expect(urls.where((String u) => u.contains('customer-secret')), isEmpty, reason: 'the project carries it: $_customerSecret');
