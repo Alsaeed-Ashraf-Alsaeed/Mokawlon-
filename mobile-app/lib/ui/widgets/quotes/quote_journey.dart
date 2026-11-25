@@ -36,6 +36,8 @@ class QuoteJourney extends StatelessWidget {
     required this.myPhone,
     this.answers,
     this.newPrice,
+    this.scheduleAnswers,
+    this.scheduleNew,
     this.visit,
     this.outcome,
     this.onSetPrice,
@@ -58,6 +60,12 @@ class QuoteJourney extends StatelessWidget {
 
   /// «سعر جديد»: the contractor's own door to a new price (S1, S2, S6; §6.4), drawn in the decision step, which is what waits.
   final Widget? newPrice;
+
+  /// The answers to the customer's schedule proposal («قبول» / «رفض» / «موعد جديد»): drawn in that proposal's step.
+  final Widget? scheduleAnswers;
+
+  /// «موعد جديد» where no customer proposal waits on the contractor: in the decision step, beside «سعر جديد».
+  final Widget? scheduleNew;
 
   /// The site visit's own card ([SiteVisitCard]): drawn in the visit's step. Null: no visit step.
   final Widget? visit;
@@ -108,6 +116,8 @@ class QuoteJourney extends StatelessWidget {
       visit: visit,
       outcome: outcome,
       newPrice: newPrice,
+      scheduleAnswers: scheduleAnswers,
+      scheduleNew: scheduleNew,
       onSetPrice: onSetPrice,
       lockLine: lockLine,
       holdLine: holdLine,

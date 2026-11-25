@@ -365,8 +365,8 @@ Widget offerSheetFrame(
 
 /// A message's field with its count in CODE POINTS — what the server counts (0489's `round_note_long`, Ajv's maxLength),
 /// not what a field's own `maxLength` counts (a letter with its marks as one): «280 / 280» is the most the door takes.
-class _MessageField extends StatelessWidget {
-  const _MessageField({required this.controller, required this.hint, required this.onChanged});
+class OfferMessageField extends StatelessWidget {
+  const OfferMessageField({super.key, required this.controller, required this.hint, required this.onChanged});
 
   final TextEditingController controller;
   final String hint;
@@ -925,7 +925,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
         // The acceptance's message field comes straight under the title: room for its floating label, as the compact sheet gives it (B-R-4).
         if (accepting) SizedBox(height: 8.h),
         if (!resplitting)
-          _MessageField(
+          OfferMessageField(
             controller: _note,
             hint: accepting ? kAcceptMessageField : kNewPriceMessageField,
             onChanged: () => setState(() {}),
@@ -1085,7 +1085,7 @@ class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptS
       children: <Widget>[
         // Room for the field's floating label under the title (drawn in the phone's face: it sat on the title's line).
         SizedBox(height: 8.h),
-        _MessageField(controller: _note, hint: kAcceptMessageField, onChanged: () => setState(() {})),
+        OfferMessageField(controller: _note, hint: kAcceptMessageField, onChanged: () => setState(() {})),
       ],
       button: ProfileActionButton(
         key: const ValueKey<String>('priceSheetSend'),
@@ -1197,7 +1197,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
       error: _error,
       stuck: _stuck,
       children: <Widget>[
-        _MessageField(controller: _note, hint: kDeclineReasonField, onChanged: () => setState(() {})),
+        OfferMessageField(controller: _note, hint: kDeclineReasonField, onChanged: () => setState(() {})),
       ],
       button: ProfileActionButton(
         key: const ValueKey<String>('declineSheetSend'),

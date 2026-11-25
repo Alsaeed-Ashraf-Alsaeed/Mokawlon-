@@ -1,0 +1,327 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «موعد جديد» on the two pages that draw an offer (offrw B2c, push 4b; DECISIONS-v3 §S, PLAN-v2 §14.3, cases CU40-CU42, CU48, CU49, CO54-CO59,
+// RR13, LY17): the customer's card and the contractor's own page. Every expected sentence is written out here, never read from the code under
+// test. The store is a fake server: a move it lands changes what the page reads next.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/schedule_moves.dart';
+import 'package:real_state/data/models/schedule_round_model.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait;
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
+
+import 'schedule_support.dart';
+
+const List<List<String>> _proposed = <List<String>>[<String>['k1', '2026-12-12'], <String>['k2', '2026-12-25']];
+
+Map<String, dynamic> _byContractor({String start = '2026-12-05', String end = '2026-12-25', int n = 1}) =>
+    schedRow(n, 'proposed', 'contractor', start: start, end: end, note: 'نبدأ بعد الإجازة', stages: _proposed);
+
+Map<String, dynamic> _byCustomer({String start = '2026-12-05', String end = '2026-12-25', int n = 1}) =>
+    schedRow(n, 'proposed', 'customer', start: start, end: end, note: 'أبكر من فضلك');
+
+/// What the server does with an answer: an acceptance appends its row and moves the dates; a refusal appends its row.
+void _serverTakes(SchedStore store) => store.onMove = (ScheduleDraft d, Map<String, dynamic> offer) {
+      final List<Map<String, dynamic>> talk = <Map<String, dynamic>>[...(offer['schedule'] as List<dynamic>).cast<Map<String, dynamic>>()];
+      final Map<String, dynamic>? last = talk.isEmpty ? null : talk.last;
+      // The actor is the side the waiting proposal was not from (a first proposal here is the contractor's page's).
+      final String by = last == null ? 'contractor' : (last['by'] == 'customer' ? 'contractor' : 'customer');
+      final bool accepted = d.kind == ScheduleKind.accepted, proposed = d.kind == ScheduleKind.proposed;
+      talk.add(schedRow(talk.length + 1, d.kind.name, by,
+          start: accepted ? last!['startsOn'] as String : (proposed ? d.startsOn : null),
+          end: accepted ? last!['endsOn'] as String : (proposed ? d.endsOn : null),
+          note: d.note));
+      offer['schedule'] = talk;
+    };
+
+void main() {
+  late bool wasGuest;
+  late String? wasPhone;
+  late DateTime Function() wasNow;
+  setUp(() {
+    wasGuest = isGuestUser;
+    wasPhone = userPhone;
+    wasNow = terms.quoteNow;
+    isGuestUser = false;
+    terms.quoteNow = () => schedNow;
+  });
+  tearDown(() {
+    isGuestUser = wasGuest;
+    userPhone = wasPhone;
+    terms.quoteNow = wasNow;
+  });
+
+  group('the customer\'s card: the contractor\'s proposal waits', () {
+    Future<SchedStore> card(WidgetTester tester, Map<String, dynamic> offer, {String project = 'open'}) async {
+      userPhone = schedCustomer;
+      final SchedStore store = SchedStore(offer);
+      _serverTakes(store);
+      await schedPump(tester, schedOwnProject(status: project), SchedCubit(store, schedCustomer));
+      return store;
+    }
+
+    testWidgets('the step says what was proposed and the three answers wait in it; «بانتظار ردك»; the milestones are NOT the customer\'s to fit', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      expect(find.text('اقترح المقاول موعدًا جديدًا: من 5 ديسمبر إلى 25 ديسمبر'), findsOneWidget);
+      expect(find.textContaining('بانتظار ردك'), findsWidgets);
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleRefuse')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing, reason: 'the counter is among the answers');
+      expect(find.text('«نبدأ بعد الإجازة»'), findsOneWidget);
+    });
+
+    testWidgets('«قبول»: current and proposed SIDE BY SIDE with the contractor\'s milestones, no shift hint while the start is ahead; '
+        'the accept goes with no day and no list; the sheet closes and the page reads once', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      final int before = store.reads;
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.text('قبول الموعد'), findsWidgets);
+      expect(find.byKey(const ValueKey<String>('scheduleCompare')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('1 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('5 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareLength'), matching: find.text('31 يومًا')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareLength'), matching: find.text('21 يومًا')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareStage-k1'), matching: find.text('12 ديسمبر')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleShiftHint')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleFitHeading')), findsNothing, reason: 'the customer does not fit milestones');
+      await tester.enterText(key('priceSheetMessage'), 'موافق');
+      await schedTap(tester, key('scheduleAnswerSend'));
+      final ScheduleDraft d = store.sent.single;
+      expect((d.kind, d.startsOn, d.endsOn, d.stageDates, d.note, d.seenRounds), (ScheduleKind.accepted, null, null, null, 'موافق', 1));
+      expect(find.byKey(const ValueKey<String>('scheduleAnswerSend')), findsNothing, reason: 'the sheet closed');
+      expect(store.reads, before + 1, reason: 'the page read once, to show the new step');
+      expect(find.text('وافقتَ على الموعد الجديد'), findsOneWidget);
+      expect(find.text('تم الاتفاق على الموعد'), findsNothing, reason: 'the fake server wrote no `at` the state line reads; the rows say it');
+    });
+
+    testWidgets('H4: the proposed start has passed: the sheet says the schedule starts today and every date moves by N days, and what it becomes',
+        (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor(start: '2026-11-20', end: '2026-12-10')]));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.text('مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار 5 أيام'), findsOneWidget);
+      expect(find.text('سيصبح الموعد: من 25 نوفمبر إلى 15 ديسمبر'), findsOneWidget);
+    });
+
+    testWidgets('«رفض» with a reason: the refusal carries the note and nothing else; with none, no note key', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      await schedTap(tester, key('scheduleRefuse'));
+      expect(find.text('رفض الموعد'), findsWidgets);
+      expect(find.byKey(const ValueKey<String>('scheduleShiftHint')), findsNothing, reason: 'a refusal moves nothing');
+      await tester.enterText(key('priceSheetMessage'), 'بعيد جدًا');
+      await schedTap(tester, key('scheduleAnswerSend'));
+      final ScheduleDraft d = store.sent.single;
+      expect((d.kind, d.note, d.stageDates), (ScheduleKind.refused, 'بعيد جدًا', null));
+    });
+
+    testWidgets('«موعد جديد» among the answers is a COUNTER: its sheet carries the customer\'s days and message; sent, no milestone list', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      await schedTap(tester, key('scheduleCounter'));
+      expect(find.byKey(const ValueKey<String>('scheduleStartsOn')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleStagesHeading')), findsNothing, reason: 'a customer\'s proposal carries none');
+      final ElevatedButton send = tester.widget<ElevatedButton>(key('scheduleSend'));
+      expect(send.onPressed, isNull, reason: 'nothing differs and no message yet');
+      await tester.enterText(key('scheduleLength'), '10');
+      await tester.pump();
+      await tester.enterText(key('priceSheetMessage'), 'عشرة أيام تكفي');
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNotNull);
+      await schedTap(tester, key('scheduleSend'));
+      expect(find.byKey(const ValueKey<String>('scheduleConfirm')), findsOneWidget, reason: 'nothing is taken back: one confirm first');
+      expect(find.text('من 1 ديسمبر إلى 10 ديسمبر · 10 أيام'), findsOneWidget);
+      expect(find.text('لا يمكن سحب الموعد بعد إرساله.'), findsOneWidget);
+      expect(store.sent, isEmpty);
+      await schedTap(tester, key('scheduleConfirmSend'));
+      final ScheduleDraft d = store.sent.single;
+      expect((d.kind, d.startsOn, d.endsOn, d.stageDates, d.note, d.seenRounds), (ScheduleKind.proposed, '2026-12-01', '2026-12-10', null, 'عشرة أيام تكفي', 1));
+    });
+  });
+
+  group('the customer\'s own door, the turn rule, the cap, the terms, the locks', () {
+    Future<SchedStore> card(WidgetTester tester, Map<String, dynamic> offer, {String project = 'open'}) async {
+      userPhone = schedCustomer;
+      final SchedStore store = SchedStore(offer);
+      await schedPump(tester, schedOwnProject(status: project), SchedCubit(store, schedCustomer));
+      return store;
+    }
+
+    testWidgets('NO TALK YET: «موعد جديد» is in the decision step; the sheet asks for a message and a difference before it sends', (tester) async {
+      await card(tester, schedOffer());
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsOneWidget);
+      await schedTap(tester, key('scheduleNew'));
+      expect(find.text('موعد جديد'), findsWidgets);
+      await tester.enterText(key('priceSheetMessage'), 'x');
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'the dates are the offer\'s own');
+    });
+
+    testWidgets('THE TURN RULE: the customer\'s own proposal waits: no «موعد جديد», no answers, «بانتظار رد المقاول»', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer()]));
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsNothing);
+      expect(find.text('اقترحتَ موعدًا جديدًا: من 5 ديسمبر إلى 25 ديسمبر'), findsOneWidget);
+      expect(find.textContaining('بانتظار رد المقاول'), findsOneWidget);
+    });
+
+    testWidgets('THE CAP: with 8 rows «موعد جديد» is offered; with 9 filed the tenth can only be an answer (no counter, no new); a ninth refusal ends it',
+        (tester) async {
+      List<Map<String, dynamic>> talk(int n, {required String lastKind}) => <Map<String, dynamic>>[
+            for (int i = 1; i <= n; i++)
+              i == n
+                  ? (lastKind == 'refused' ? schedRow(i, 'refused', 'customer') : _byContractor(n: i))
+                  : schedRow(i, 'refused', i.isEven ? 'customer' : 'contractor'),
+          ];
+      await card(tester, schedOffer(talk: talk(8, lastKind: 'refused')));
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsOneWidget, reason: 'eight rows: a proposal is still the ninth');
+      await card(tester, schedOffer(talk: talk(9, lastKind: 'proposed')));
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsOneWidget, reason: 'the tenth row can be an answer');
+      expect(find.byKey(const ValueKey<String>('scheduleRefuse')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsNothing, reason: 'but not a proposal');
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
+      await card(tester, schedOffer(talk: talk(9, lastKind: 'refused')));
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
+      expect(find.textContaining('انتهت جولات الموعد'), findsOneWidget);
+    });
+
+    testWidgets('S6, LOW-1: an offer with no DATES (a length alone) or no price has no «موعد جديد»; with both it has', (tester) async {
+      await card(tester, schedOffer(start: '', end: '', stages: false));
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
+      await card(tester, schedOffer(price: 0));
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
+      await card(tester, schedOffer());
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsOneWidget);
+    });
+
+    testWidgets('S7: a project closed by hand shuts every schedule door, a waiting proposal\'s answers too', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]), project: 'closed');
+      for (final String k in <String>['scheduleNew', 'scheduleAccept', 'scheduleRefuse', 'scheduleCounter']) {
+        expect(find.byKey(ValueKey<String>(k)), findsNothing, reason: k);
+      }
+    });
+
+    testWidgets('AN AGREED SCHEDULE IS FINAL: «تم الاتفاق على الموعد», what it replaced and what it moved; no door', (tester) async {
+      await card(
+          tester,
+          schedOffer(talk: <Map<String, dynamic>>[
+            _byContractor(start: '2026-11-20', end: '2026-12-10'),
+            schedRow(2, 'accepted', 'customer', start: '2026-11-25', end: '2026-12-15', stages: <List<String>>[<String>['k1', '2026-12-05'], <String>['k2', '2026-12-15']], more: <String, dynamic>{
+              'wasStartsOn': '2026-12-01', 'wasEndsOn': '2026-12-31', 'shiftDays': 5, 'at': '2026-11-25T09:00:00.000Z',
+            }),
+          ]));
+      expect(find.text('وافقتَ على الموعد الجديد'), findsOneWidget);
+      expect(find.textContaining('نُقل إلى 25 نوفمبر لأن الموعد قُبل في 25 نوفمبر'), findsOneWidget);
+      expect(find.textContaining('كان من 1 ديسمبر إلى 31 ديسمبر'), findsOneWidget);
+      expect(find.textContaining('تم الاتفاق على الموعد'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsNothing);
+    });
+
+    testWidgets('A CLOSED PROPOSAL (the offer\'s milestones moved under it): no «قبول», «رفض» and «موعد جديد» stay, and the step says why', (tester) async {
+      final Map<String, dynamic> offer = schedOffer(talk: <Map<String, dynamic>>[
+        schedRow(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25', note: 'ن', stages: <List<String>>[<String>['gone', '2026-12-25']]),
+      ]);
+      await card(tester, offer);
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleRefuse')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsOneWidget);
+      expect(find.textContaining('لم يعد بالإمكان قبول هذا الاقتراح لأن مراحل العرض تغيّرت'), findsOneWidget);
+    });
+
+    testWidgets('FL13: a 429 `schedule_limit` says its sentence, keeps the sheet, reads NOTHING and the send waits; a 409 `schedule_moved` says its sentence, '
+        'closes the sheet and the page reads ONCE', (tester) async {
+      final SchedStore store = await card(tester, schedOffer());
+      store.failWith = const ApiException(429, 'schedule_limit');
+      await schedTap(tester, key('scheduleNew'));
+      await tester.enterText(key('scheduleLength'), '10');
+      await tester.enterText(key('priceSheetMessage'), 'عشرة');
+      await tester.pump();
+      await schedTap(tester, key('scheduleSend'));
+      await schedTap(tester, key('scheduleConfirmSend'));
+      final int reads = store.reads;
+      expect(find.text('اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل'), findsWidgets);
+      expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget, reason: 'the sheet stays');
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'the send waits after a meter');
+      await tester.pump(kMeterWait + const Duration(seconds: 1));
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNotNull, reason: 'and comes back by itself, with no retry');
+      expect(store.sent, isEmpty);
+      expect(store.reads, reads, reason: 'a 429 reads nothing');
+      store.failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'schedule_moved'});
+      await schedTap(tester, key('scheduleSend'));
+      await schedTap(tester, key('scheduleConfirmSend'));
+      expect(find.text('تغيّر التفاوض على الموعد قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleSend')), findsNothing, reason: 'the sheet closed');
+      expect(store.reads, reads + 1, reason: 'one read after a 409');
+    });
+  });
+
+  group('the contractor\'s own page', () {
+    Future<SchedStore> page(WidgetTester tester, Map<String, dynamic> offer, {String project = 'open'}) async {
+      userPhone = schedContractor;
+      final SchedStore store = SchedStore(offer);
+      _serverTakes(store);
+      await schedPump(tester, schedPublicProject(status: project), SchedCubit(store, schedContractor));
+      return store;
+    }
+
+    testWidgets('«موعد جديد» carries every milestone: moving the length refits them (last = the end), and they ride in the same call', (tester) async {
+      final SchedStore store = await page(tester, schedOffer());
+      await schedTap(tester, key('scheduleNew'));
+      expect(find.byKey(const ValueKey<String>('scheduleStagesHeading')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleStage-k1'), matching: find.text('15 ديسمبر')), findsOneWidget);
+      await tester.enterText(key('scheduleLength'), '20');
+      await tester.pump();
+      expect(find.descendant(of: key('scheduleStage-k1'), matching: find.text('10 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleStage-k2'), matching: find.text('20 ديسمبر')), findsOneWidget);
+      await tester.enterText(key('priceSheetMessage'), 'مدة أقصر');
+      await tester.pump();
+      await schedTap(tester, key('scheduleSend'));
+      await schedTap(tester, key('scheduleConfirmSend'));
+      final ScheduleDraft d = store.sent.single;
+      expect((d.kind, d.startsOn, d.endsOn, d.note, d.seenRounds), (ScheduleKind.proposed, '2026-12-01', '2026-12-20', 'مدة أقصر', 0));
+      expect(d.stageDates, const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-20')]);
+    });
+
+    testWidgets('the contractor\'s accept of a CUSTOMER\'s proposal opens the FIT: the milestones shifted and scaled inside the new period, the last on its end; '
+        'sent in the same call, RELATIVE TO THE PROPOSAL', (tester) async {
+      final SchedStore store = await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer()]));
+      expect(find.text('اقترح العميل موعدًا جديدًا: من 5 ديسمبر إلى 25 ديسمبر'), findsOneWidget);
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.byKey(const ValueKey<String>('scheduleFitHeading')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleFit-k1'), matching: find.text('14 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleFit-k2'), matching: find.text('25 ديسمبر')), findsOneWidget);
+      await schedTap(tester, key('scheduleAnswerSend'));
+      final ScheduleDraft d = store.sent.single;
+      expect((d.kind, d.startsOn, d.endsOn, d.seenRounds), (ScheduleKind.accepted, null, null, 1));
+      expect(d.stageDates, const <StageDate>[StageDate('k1', '2026-12-14'), StageDate('k2', '2026-12-25')]);
+    });
+
+    testWidgets('the fit after a lapsed start is still relative to the proposal (the door adds the shift), and the hint says what moves', (tester) async {
+      final SchedStore store = await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer(start: '2026-11-20', end: '2026-12-10')]));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.text('مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار 5 أيام'), findsOneWidget);
+      await schedTap(tester, key('scheduleAnswerSend'));
+      final List<StageDate> sent = store.sent.single.stageDates!;
+      expect(sent.last.endsOn, '2026-12-10', reason: 'inside the PROPOSED period, never pre-shifted (a client that sends shifted dates is `stage_outside_period`)');
+    });
+
+    testWidgets('an offer with no milestones: the contractor\'s accept sends no list, and no fit is drawn', (tester) async {
+      final SchedStore store = await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer()], stages: false));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.byKey(const ValueKey<String>('scheduleFitHeading')), findsNothing);
+      await schedTap(tester, key('scheduleAnswerSend'));
+      expect(store.sent.single.stageDates, isNull);
+    });
+
+    testWidgets('a project closed by hand shuts the contractor\'s doors too (no line: the details\' lock line is the page\'s)', (tester) async {
+      await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer()]), project: 'closed');
+      for (final String k in <String>['scheduleNew', 'scheduleAccept', 'scheduleRefuse', 'scheduleCounter']) {
+        expect(find.byKey(ValueKey<String>(k)), findsNothing, reason: k);
+      }
+    });
+  });
+}

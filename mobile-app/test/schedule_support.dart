@@ -1,0 +1,198 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// What the tests of the schedule talk's pages share (offrw B2c, push 4b): the offer as JSON the store keeps and every read parses again (so a
+// move the fake lands changes what the page reads next, as the server does), one store for both sides, a cubit for each, and the page.
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
+import 'package:real_state/data/api/contractor_quotes.dart';
+import 'package:real_state/data/api/customer_quotes.dart';
+import 'package:real_state/data/api/page.dart';
+import 'package:real_state/data/api/quote_negotiation.dart';
+import 'package:real_state/data/api/schedule_moves.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/my_offer.dart';
+import 'package:real_state/data/models/schedule_round_model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/ui/widgets/applications_section.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String schedContractor = '+966552160050', schedCustomer = '+966552160053';
+const String schedProject = '01a0c1d2-0000-7000-8000-00000000ee41';
+
+/// «Today» of every schedule test: 25 November 2026, 12:00 in Riyadh.
+final DateTime schedNow = DateTime.utc(2026, 11, 25, 9);
+
+String schedAgo(int h) => schedNow.subtract(Duration(hours: h)).toIso8601String();
+
+Map<String, dynamic> schedRow(int ordinal, String kind, String by,
+        {String? start, String? end, String note = '', List<List<String>>? stages, Map<String, dynamic>? more}) =>
+    <String, dynamic>{
+      'ordinal': ordinal, 'kind': kind, 'by': by, 'startsOn': start, 'endsOn': end, 'wasStartsOn': null, 'wasEndsOn': null, 'shiftDays': null,
+      'stageDates': stages == null ? null : <Map<String, dynamic>>[for (final List<String> s in stages) <String, dynamic>{'stageKey': s[0], 'endsOn': s[1]}],
+      'note': note, 'at': schedAgo(10 - ordinal), ...?more,
+    };
+
+/// The offer as the server holds it: 40,000, from 1 to 31 December, two milestones; [talk] is its schedule.
+Map<String, dynamic> schedOffer({
+  List<Map<String, dynamic>> talk = const <Map<String, dynamic>>[],
+  String id = 'q1',
+  String status = 'pending',
+  num price = 40000,
+  String start = '2026-12-01',
+  String end = '2026-12-31',
+  bool stages = true,
+  List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[],
+}) =>
+    <String, dynamic>{
+      'apiId': id, 'contractorId': '01a0c1d2-0000-7000-8000-00000000ee51', 'contractorName': 'مقاول $id', 'contractorPhone': '', 'status': status,
+      'message': 'عرض $id', 'price': price, 'date': schedAgo(40), 'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds,
+      if (start.isNotEmpty) 'startsOn': start,
+      if (end.isNotEmpty) 'endsOn': end,
+      'schedule': talk,
+      if (stages)
+        'proposedStages': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'k1', 'title': 'الحفر', 'amount': 20000, 'endsOn': '2026-12-15'},
+          <String, dynamic>{'id': 'k2', 'title': 'التشطيب', 'amount': 20000, 'endsOn': end.isEmpty ? '' : end},
+        ],
+    };
+
+/// One store for both sides of the quote and the schedule door. The offer is JSON; a move runs [onMove] (what the server does to it), and
+/// every read parses it again.
+class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, ScheduleMoves {
+  SchedStore(this.offer);
+  Map<String, dynamic> offer;
+  final List<ScheduleDraft> sent = <ScheduleDraft>[];
+  final List<String> approved = <String>[];
+  int reads = 0;
+  ApiException? failWith;
+  bool landThenSilent = false;
+  void Function(ScheduleDraft draft, Map<String, dynamic> offer)? onMove;
+  final List<String> rounds = <String>[];
+
+  ServiceApplication get parsed => ServiceApplication.fromJson(offer);
+
+  @override
+  Future<List<ScheduleRound>> moveSchedule(AskedService project, ServiceApplication quote, ScheduleDraft draft) async {
+    if (failWith != null) throw failWith!;
+    sent.add(draft);
+    onMove?.call(draft, offer);
+    if (landThenSilent) throw const ApiException(0, 'network');
+    return scheduleRoundsFrom(offer['schedule']);
+  }
+
+  @override
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
+    reads++;
+    return QuotesOnPage(<ServiceApplication>[parsed]);
+  }
+
+  @override
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
+    reads++;
+    return ServiceApplication.fromJson(<String, dynamic>{...offer, 'contractorPhone': schedContractor});
+  }
+
+  @override
+  Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
+      {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async {
+    rounds.add('${round.by.name}|${round.kind.name}|${round.price}');
+    final List<Map<String, dynamic>> r = <Map<String, dynamic>>[...(offer['rounds'] as List<dynamic>).cast<Map<String, dynamic>>()];
+    r.add(<String, dynamic>{'by': round.by.name, 'kind': round.kind.name, 'price': round.price, 'note': round.note, 'at': schedAgo(0)});
+    offer['rounds'] = r;
+  }
+
+  @override
+  Future<void> setVisit(AskedService project, ServiceApplication quote,
+          {required SiteVisitStatus status, required String visitAt, required String proposedBy}) async {}
+  @override
+  Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
+    approved.add(quote.quoteKey);
+    offer['status'] = 'approved';
+  }
+
+  @override
+  Future<void> reject(AskedService project, ServiceApplication quote) async {}
+  @override
+  Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
+  @override
+  Future<QueryPage> fetchMyOffers(
+          {required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all, OfferSort sort = OfferSort.latest}) async =>
+      QueryPage.end;
+  @override
+  Future<void> withdrawOffer(MyOffer offer) async {}
+}
+
+class SchedCubit extends UsersCubit {
+  SchedCubit(SchedStore store, this.me) : super() {
+    contractorQuotes = store;
+    customerQuotes = store;
+    quoteNegotiation = store;
+    scheduleMoves = store;
+    currentUserModel = UserModel(
+      name: me == schedCustomer ? 'عميل' : 'مقاول', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: me, stars: '0', wasCustomer: me == schedCustomer, jobsDone: <dynamic>[], assessments: <dynamic>[],
+      imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+  }
+  final String me;
+  @override
+  String get phone => me;
+}
+
+AskedService schedOwnProject({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': schedProject, 'customerPhone': schedCustomer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
+    });
+
+AskedService schedPublicProject({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': schedProject, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
+    });
+
+Future<void> schedFrames(WidgetTester tester, [int n = 6]) async {
+  for (int i = 0; i < n; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
+}
+
+Future<void> schedPump(WidgetTester tester, AskedService row, UsersCubit cubit, {Size size = const Size(400, 900), double scale = 1.0}) async {
+  tester.view.devicePixelRatio = 1;
+  tester.view.physicalSize = size;
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(tester.view.reset);
+  addTearDown(tester.platformDispatcher.clearAllTestValues);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: BlocProvider<UsersCubit>.value(
+          value: cubit,
+          child: BlocProvider<ChatCubit>(
+            create: (_) => ChatCubit(),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: row))),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await schedFrames(tester, 4);
+}
+
+Future<void> schedTap(WidgetTester tester, Finder f) async {
+  await tester.ensureVisible(f);
+  await schedFrames(tester, 4);
+  await tester.tap(f);
+  await schedFrames(tester);
+}
+
+Finder key(String k) => find.byKey(ValueKey<String>(k));

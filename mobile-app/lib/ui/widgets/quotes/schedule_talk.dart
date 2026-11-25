@@ -310,6 +310,9 @@ const String kScheduleAgreedLine = 'تم الاتفاق على الموعد';
 const String kScheduleOverLine = 'انتهت جولات الموعد';
 const String kScheduleWaitsOnYouLine = 'بانتظار ردك';
 
+/// Under a contractor's proposal that can no longer be accepted because the offer's milestones are not the ones it dated.
+const String kScheduleClosedLine = 'لم يعد بالإمكان قبول هذا الاقتراح لأن مراحل العرض تغيّرت، ويمكنك رفضه أو اقتراح موعد آخر';
+
 /// Under the viewer's own proposal that waits and under the other side's answer that they owe: who has the move.
 String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
   switch (q.scheduleState) {
@@ -333,11 +336,12 @@ String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer}
     {required bool viewerIsCustomer, required String today}) {
   final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
   final String who = r.by == RoundBy.customer ? 'العميل' : 'المقاول';
-  String period(String a, String b) => quotePeriodLabel(a, b, today: today);
+  // A row with no days (an odd one from a server this build does not know) says what it can and never throws.
+  String period(String a, String b) => a.isEmpty || b.isEmpty ? '' : quotePeriodLabel(a, b, today: today);
   switch (r.kind) {
     case ScheduleKind.proposed:
       return (
-        title: '${mine ? 'اقترحتَ' : 'اقترح $who'} موعدًا جديدًا: ${period(r.startsOn, r.endsOn)}',
+        title: '${mine ? 'اقترحتَ' : 'اقترح $who'} موعدًا جديدًا${period(r.startsOn, r.endsOn).isEmpty ? '' : ': ${period(r.startsOn, r.endsOn)}'}',
         sub: '',
         note: r.note,
       );
@@ -348,7 +352,7 @@ String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer}
         title: mine ? 'وافقتَ على الموعد الجديد' : 'وافق $who على موعدك الجديد',
         sub: <String>[
           if (span.isNotEmpty) r.stageDates.isEmpty ? span : '$span · انتقلت مواعيد المراحل',
-          if (r.wasStartsOn.isNotEmpty && r.wasEndsOn.isNotEmpty) 'كان ${period(r.wasStartsOn, r.wasEndsOn)}',
+          if (period(r.wasStartsOn, r.wasEndsOn).isNotEmpty) 'كان ${period(r.wasStartsOn, r.wasEndsOn)}',
           if (r.shiftDays > 0 && hasDates) scheduleMovedHint(r, today: today),
         ].join('\n'),
         note: r.note,

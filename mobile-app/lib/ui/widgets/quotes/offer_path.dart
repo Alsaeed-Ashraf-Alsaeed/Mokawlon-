@@ -16,6 +16,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/models/offer_change_model.dart';
+import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
@@ -25,13 +26,14 @@ import 'negotiation_thread.dart' show offerOutcomeStep, talkAgo, talkOfferSenten
 import 'path_step.dart';
 import 'quote_journey.dart' show quoteDateWord;
 import 'quote_terms.dart';
+import 'schedule_talk.dart';
 
 const Color _amber = Color(0xFFB26A00);
 const Color _blue = Color(0xFF1565C0);
 const Color _green = Color(0xFF2E7D32);
 
 /// What a step of the path is.
-enum OfferPathKind { sent, round, change, visit, pending, outcome }
+enum OfferPathKind { sent, round, change, schedule, visit, pending, outcome }
 
 /// The path's pseudo-step while a price or a period is still owed (CO4, CO5): «السعر بعد المعاينة», «المدة بعد المعاينة»,
 /// «السعر والمدة بعد المعاينة».
@@ -206,9 +208,9 @@ const List<(String, String)> _detailFields = <(String, String)>[
 // The builder
 // ---------------------------------------------------------------------------------------------------------------------------
 
-/// What order two steps that happened at the same moment keep: a price round, then a step of the offer, then the visit. The
-/// schedule talk's rows (push 4b) join the merge in [_events] with the next rank, 3.
-const int _rankRound = 0, _rankChange = 1, _rankVisit = 2;
+/// What order two steps that happened at the same moment keep: a price round, then a step of the offer, then the visit, then a row of the
+/// schedule talk (push 4b: the same (at, kind, ordinal) order every phone sorts by).
+const int _rankRound = 0, _rankChange = 1, _rankVisit = 2, _rankSchedule = 3;
 
 class _Event {
   _Event(this.at, this.rank, this.ordinal, this.seq, this.item);
@@ -229,6 +231,10 @@ class _Event {
 /// («سعر جديد», the contractor's) in the decision step that waits on the customer, and [onSetPrice] («حدد السعر») in the
 /// contractor's pseudo-step, or [lockLine] in its place where the contractor's doors are shut (the project closed, taken down,
 /// a block: `offerActionsLock`) or [holdLine] (a counter holds the price: `setPriceHoldLine`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
+/// The schedule talk's rows (`q.schedule`, push 4b) join the merge as steps of their own: [scheduleAnswers] (the viewer's «قبول» / «رفض» /
+/// «موعد جديد») sit in the step of the proposal that waits on them, and [scheduleNew] («موعد جديد» alone, where no proposal waits on the
+/// viewer and the talk is open to them) in the decision step beside [newPrice]. Both null where the page shuts the doors (the contractor's
+/// lock states, the customer's closed project or block).
 /// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
 List<OfferPathItem> offerPathItems(
   ServiceApplication q, {
@@ -241,6 +247,8 @@ List<OfferPathItem> offerPathItems(
   Widget? visit,
   Widget? outcome,
   Widget? newPrice,
+  Widget? scheduleAnswers,
+  Widget? scheduleNew,
   VoidCallback? onSetPrice,
   String? lockLine,
   String? holdLine,
@@ -327,7 +335,51 @@ List<OfferPathItem> offerPathItems(
       ),
     ));
   }
-  // 4b: the schedule talk's rows (`q.schedule`) are added to [events] here, with rank 3 and their own ordinal.
+  // The schedule talk's rows, each a step: the proposal that waits on the viewer holds the answers; the LAST row also says where the talk stands
+  // («بانتظار رد العميل», «تم الاتفاق على الموعد», «انتهت جولات الموعد»).
+  carry = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+  final String? scheduleState = scheduleStateLine(q, viewerIsCustomer: viewerIsCustomer);
+  for (int i = 0; i < q.schedule.length; i++) {
+    final ScheduleRound r = q.schedule[i];
+    carry = r.when?.toUtc() ?? carry;
+    final bool last = i == q.schedule.length - 1;
+    final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
+    final ({String title, String sub, String note}) words = scheduleStepWords(r, viewerIsCustomer: viewerIsCustomer, today: today);
+    final bool holdsAnswers = last && scheduleAnswers != null && r.kind == ScheduleKind.proposed && !mine && q.isPending;
+    // A contractor's proposal over milestones the offer no longer has reads closed (no «قبول»), and says so.
+    final bool closedNow = last &&
+        q.isPending &&
+        r.kind == ScheduleKind.proposed &&
+        r.by == RoundBy.contractor &&
+        !q.scheduleKeysMatch(r);
+    final (IconData icon, Color colour) = switch (r.kind) {
+      ScheduleKind.proposed => (Icons.date_range_outlined, mine ? AppTheme.accent : _amber),
+      ScheduleKind.accepted => (Icons.event_available_outlined, _green),
+      ScheduleKind.refused => (Icons.event_busy_outlined, Colors.blueGrey.shade600),
+    };
+    events.add(_Event(
+      carry,
+      _rankSchedule,
+      r.ordinal,
+      seq++,
+      OfferPathItem(
+        kind: OfferPathKind.schedule,
+        title: words.title,
+        sub: <String>[
+          words.sub,
+          <String>[talkAgo(r.at, now: now), if (last && scheduleState != null && !closedNow) scheduleState].where((String x) => x.isNotEmpty).join(' · '),
+          if (closedNow) kScheduleClosedLine,
+        ].where((String x) => x.isNotEmpty).join('\n'),
+        note: words.note,
+        tag: holdsAnswers && !viewerIsCustomer ? kScheduleWaitsOnYouLine : '',
+        icon: icon,
+        colour: colour,
+        now: holdsAnswers,
+        child: holdsAnswers ? scheduleAnswers : null,
+        ordinal: r.ordinal,
+      ),
+    ));
+  }
   final OfferPathItem? visitItem = _visitItem(q,
       viewerIsCustomer: viewerIsCustomer, now: now, myPhone: myPhone, card: visit, projectClosed: projectClosed);
   if (visitItem != null) {
@@ -398,15 +450,26 @@ List<OfferPathItem> offerPathItems(
     icon: o.icon,
     colour: o.colour,
     now: o.now,
-    child: viewerIsCustomer
-        ? null
-        : q.isApproved
-            ? outcome
-            : q.isPending
-                ? newPrice
-                : null,
+    child: _outcomeChild(q, viewerIsCustomer: viewerIsCustomer, outcome: outcome, newPrice: newPrice, scheduleNew: scheduleNew),
   ));
   return path;
+}
+
+/// The decision step's own widgets: the contractor's accepted-offer note, or, over a pending offer, «سعر جديد» (the contractor's) and
+/// «موعد جديد» (either side's), one under the other.
+Widget? _outcomeChild(ServiceApplication q,
+    {required bool viewerIsCustomer, Widget? outcome, Widget? newPrice, Widget? scheduleNew}) {
+  if (!viewerIsCustomer && q.isApproved) return outcome;
+  if (!q.isPending) return null;
+  final List<Widget> doors = <Widget>[
+    if (!viewerIsCustomer && newPrice != null) newPrice,
+    if (scheduleNew != null) scheduleNew,
+  ];
+  if (doors.isEmpty) return null;
+  if (doors.length == 1) return doors.single;
+  return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+    for (int i = 0; i < doors.length; i++) ...<Widget>[if (i > 0) SizedBox(height: 6.h), doors[i]],
+  ]);
 }
 
 /// The visit's step: with its card where the caller has one (today's rule: a step only where its card is drawn), and, without
@@ -497,7 +560,10 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
       child: s.child,
     );
   }
-  final bool talk = s.kind == OfferPathKind.sent || s.kind == OfferPathKind.round || s.kind == OfferPathKind.change;
+  final bool talk = s.kind == OfferPathKind.sent ||
+      s.kind == OfferPathKind.round ||
+      s.kind == OfferPathKind.change ||
+      s.kind == OfferPathKind.schedule;
   return PathStep(
     key: ValueKey<String>(switch (s.kind) {
       OfferPathKind.visit => 'offerPathVisit',

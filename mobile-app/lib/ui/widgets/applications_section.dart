@@ -59,6 +59,8 @@ import 'quotes/offer_details_sheet.dart';
 import 'quotes/offer_door_run.dart';
 import 'quotes/offer_path.dart' show OfferLockLine;
 import 'quotes/price_talk_sheets.dart';
+import 'quotes/schedule_sheets.dart';
+import 'quotes/schedule_talk.dart';
 import 'quotes/quote_journey.dart';
 import 'quotes/quote_terms.dart';
 import 'quotes/quote_widgets.dart';
@@ -897,6 +899,85 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         onDecline: () => _declinePrice(application),
         onCounter: application.canCounter ? () => _openCounterSheet(application) : null,
       );
+
+  // ------------------------------------------------------------ «موعد جديد» (B4b)
+
+  /// Whether this viewer's schedule doors on [application] are open at all: the offer is pending, nothing is hired, and, for the customer,
+  /// the project is open and the pair is not blocked; for the contractor, `offerActionsLock` says nothing is shut (a project closed, taken
+  /// down, a block). A suspended contractor (Q14a) is not on the wire: the customer meets `contractor_away` and the page reads again.
+  bool _scheduleDoorsOpen(ServiceApplication application) {
+    if (!application.isPending) return false;
+    if (_isOwner) {
+      return _approvedApplication == null && widget.askedService.isOpen && !_contractorBlockedByMe(application);
+    }
+    return offerActionsLock(application, widget.askedService) == null;
+  }
+
+  RoundBy get _side => _isOwner ? RoundBy.customer : RoundBy.contractor;
+
+  /// «موعد جديد»: the proposal sheet (Nafath first: every move tells the other side), then ONE read, none when the door's own read after no
+  /// answer already showed it landed (A-F6).
+  Future<void> _openScheduleProposal(ServiceApplication application) async {
+    if (!await requireNafath(context) || !mounted) return;
+    setState(() => _roundBusyFor = application.quoteKey);
+    final OfferDoorTrace trace = OfferDoorTrace();
+    await showScheduleProposalSheet(context,
+        usersCubit: _usersCubit,
+        askedService: widget.askedService,
+        application: application,
+        asContractor: !_isOwner,
+        readAgain: () => _readOffer(application),
+        trace: trace);
+    if (!mounted) return;
+    setState(() => _roundBusyFor = null);
+    if (!trace.readDone) await _load();
+  }
+
+  /// «قبول» or «رفض» to the other side's waiting proposal: its sheet (the side-by-side, the optional note; a contractor's acceptance fits his
+  /// milestones), then one read.
+  Future<void> _answerSchedule(ServiceApplication application, {required bool accepting}) async {
+    if (!await requireNafath(context) || !mounted) return;
+    setState(() => _roundBusyFor = application.quoteKey);
+    final OfferDoorTrace trace = OfferDoorTrace();
+    await showScheduleAnswerSheet(context,
+        usersCubit: _usersCubit,
+        askedService: widget.askedService,
+        application: application,
+        asContractor: !_isOwner,
+        accepting: accepting,
+        readAgain: () => _readOffer(application),
+        trace: trace);
+    if (!mounted) return;
+    setState(() => _roundBusyFor = null);
+    if (!trace.readDone) await _load();
+  }
+
+  /// The three answers to a schedule proposal that waits on the viewer (null when none does, or the doors are shut): «قبول» is not drawn
+  /// where the proposal reads closed; «موعد جديد» is the counter, open while fewer than nine rows stand.
+  Widget? _scheduleAnswers(ServiceApplication application) {
+    if (!_scheduleDoorsOpen(application) || !application.canAnswerSchedule(_side)) return null;
+    return ScheduleAnswers(
+      busy: _roundBusyFor == application.quoteKey,
+      onAccept: application.canAcceptSchedule(_side) ? () => _answerSchedule(application, accepting: true) : null,
+      onRefuse: () => _answerSchedule(application, accepting: false),
+      onCounter: application.canProposeSchedule(_side) ? () => _openScheduleProposal(application) : null,
+    );
+  }
+
+  /// «موعد جديد» alone, where nothing waits on the viewer and the talk is open to them (the turn, the nine-row cap, an offer with a price AND
+  /// dates); null otherwise.
+  Widget? _scheduleNew(ServiceApplication application) {
+    if (!_scheduleDoorsOpen(application) || application.scheduleAwaiting != null || !application.canProposeSchedule(_side)) return null;
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        key: const ValueKey<String>('scheduleNew'),
+        onPressed: _roundBusyFor == application.quoteKey ? null : () => _openScheduleProposal(application),
+        icon: Icon(Icons.date_range_outlined, size: 16.r),
+        label: Text(kScheduleNewTitle, style: TextStyle(fontSize: 12.r)),
+      ),
+    );
+  }
 
   /// The first send's sheet, and nothing else: an offer is sent once (the owner, 23 Nov 2026), so there is no sheet over a
   /// quote that exists. A quote filed from another phone since this page read is read, not sent over.
@@ -2411,6 +2492,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         ),
                       )
                     : null,
+                // «موعد جديد» (B4b): the customer's proposal that waits on the contractor, with its answers in its step, and the door to a
+                // proposal of his own in the decision step.
+                scheduleAnswers: _scheduleAnswers(_mine!),
+                scheduleNew: _scheduleNew(_mine!),
                 // The other half of the same arrangement the customer sees on their copy of this offer.
                 visit: _mine!.isActionableAt(DateTime.now()) && !_visitsOver(_mine!)
                     ? SiteVisitCard(
@@ -2895,6 +2980,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   answers: _isOwner && !pairBlocked && projectOpen && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)
                       : null,
+                  // «موعد جديد» (B4b): the contractor's proposal that waits on the customer with its answers, and the customer's own door.
+                  scheduleAnswers: _isOwner ? _scheduleAnswers(application) : null,
+                  scheduleNew: _isOwner ? _scheduleNew(application) : null,
                   visit: visitInPlay
                       ? SiteVisitCard(
                           application: application,

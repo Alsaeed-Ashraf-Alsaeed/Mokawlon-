@@ -174,6 +174,8 @@ class NegotiationThread extends StatelessWidget {
     required this.viewerIsCustomer,
     this.answers,
     this.visit,
+    this.scheduleAnswers,
+    this.scheduleNew,
     this.myPhone = '',
     this.projectClosed = false,
     this.now,
@@ -191,6 +193,12 @@ class NegotiationThread extends StatelessWidget {
 
   /// The site visit's own card ([SiteVisitCard]), drawn in the visit's step. Null: no visit step.
   final Widget? visit;
+
+  /// The viewer's answers to a schedule proposal that waits on them («قبول» / «رفض» / «موعد جديد»), drawn in that proposal's step.
+  final Widget? scheduleAnswers;
+
+  /// «موعد جديد» where no proposal waits on the viewer and the talk is open to them: in the decision step.
+  final Widget? scheduleNew;
 
   /// The reader's phone: whose proposal a visit is, where the server did not say ([ServiceApplication.visitIsMine]).
   final String myPhone;
@@ -226,6 +234,8 @@ class NegotiationThread extends StatelessWidget {
         projectClosed: projectClosed,
         answers: answers,
         visit: visit,
+        scheduleAnswers: scheduleAnswers,
+        scheduleNew: scheduleNew,
       ),
       contractorPage: false,
     );

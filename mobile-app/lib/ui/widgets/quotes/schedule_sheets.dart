@@ -1,0 +1,800 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// «موعد جديد» — the schedule talk's sheets, for either side (offrw B2c, push 4b; the owner, 23 Nov 2026: «customer and contractor both can
+// suggest a starting and ending time and the other side should approve it»; DECISIONS-v3 §S; PLAN-v2 §14.3 item 10). The rules are
+// schedule_talk.dart's; the door is the cubit's `fileScheduleMove`; every refusal, the 429 and the silent send go through `runOfferDoor`
+// as the price talk's sheets do, in the same frame (`offerSheetFrame`: the fields scroll, the send is pinned above the keyboard).
+//
+//   * the PROPOSAL sheet — a start, and an end or a length in days; a REQUIRED message (at most 280 CODE POINTS); a contractor's also each
+//     milestone's end date (suggested by the same fit the acceptance uses); one confirm, because nothing is taken back;
+//   * the ANSWER sheet — the current and the proposed schedule side by side, the proposer's message, the shift hint where the proposed start
+//     has passed, an optional note; «قبول» (a contractor's, over an offer with milestones, fits them inside the new period first and sends
+//     them in the same call) or «رفض».
+// A date is a DAY on Riyadh's clock; the first day anyone may pick is today there.
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/api/quote_failure.dart';
+import '../../../data/api/schedule_moves.dart';
+import '../../../data/models/asked_service_model.dart';
+import '../../../data/models/schedule_round_model.dart';
+import '../../../data/models/service_application_model.dart';
+import '../../../data/text_cut.dart';
+import '../../../logic/users_cubit/user_cubit.dart';
+import '../../../styles/app_theme.dart';
+import '../../../styles/my_style.dart';
+import 'offer_door_run.dart';
+import 'price_talk_sheets.dart'
+    show OfferMessageField, ReadOffer, kAcceptMessageField, kDeclineReasonField, kOfferSheetAmber, kOfferSheetRed, offerSheetFrame, showOfferSheet;
+import 'quote_form.dart' show quoteAmountOf;
+import 'quote_terms.dart';
+import 'schedule_talk.dart';
+
+const String kScheduleProposeSheetLine = 'اقترح بداية ونهاية للتنفيذ، ويرد الطرف الآخر بالقبول أو الرفض';
+const String kScheduleStartField = 'تاريخ البدء';
+const String kScheduleEndField = 'تاريخ الانتهاء';
+const String kScheduleLengthField = 'المدة بالأيام';
+const String kScheduleMessageField = 'رسالتك';
+const String kScheduleStagesHeading = 'تواريخ انتهاء المراحل';
+const String kScheduleStageOutside = 'تاريخ انتهاء المرحلة خارج مدة التنفيذ';
+const String kScheduleStagesAuto = 'وزّع تلقائيًا';
+const String kScheduleConfirmTitle = 'تأكيد الموعد الجديد';
+const String kScheduleConfirmSend = 'إرسال';
+const String kScheduleConfirmEdit = 'تعديل';
+const String kScheduleConfirmNoTakeBack = 'لا يمكن سحب الموعد بعد إرساله.';
+const String kScheduleSendFailed = 'تعذر إرسال الموعد، حاول مرة أخرى';
+const String kScheduleAnswerFailed = 'تعذر إرسال ردك، حاول مرة أخرى';
+const String kScheduleAcceptTitle = 'قبول الموعد';
+const String kScheduleRefuseTitle = 'رفض الموعد';
+const String kScheduleCompareHeader = 'الحالي ← المقترح';
+const String kScheduleStartLabel = 'البدء';
+const String kScheduleEndLabel = 'الانتهاء';
+const String kScheduleLengthLabel = 'المدة';
+const String kScheduleFitHeading = 'عدّل تواريخ انتهاء المراحل لتناسب الموعد الجديد';
+const String kScheduleResultLabel = 'سيصبح الموعد';
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Openers
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// «موعد جديد» for either side. True once sent.
+Future<bool> showScheduleProposalSheet(
+  BuildContext context, {
+  required UsersCubit usersCubit,
+  required AskedService askedService,
+  required ServiceApplication application,
+  required bool asContractor,
+  ReadOffer? readAgain,
+  OfferDoorTrace? trace,
+}) async =>
+    await showOfferSheet<bool>(
+      context,
+      (BuildContext _) => ScheduleProposalSheet(
+          usersCubit: usersCubit,
+          askedService: askedService,
+          application: application,
+          asContractor: asContractor,
+          readAgain: readAgain,
+          trace: trace),
+    ) ??
+    false;
+
+/// «قبول» or «رفض» to the other side's waiting proposal (the offer's LATEST schedule row). True once sent.
+Future<bool> showScheduleAnswerSheet(
+  BuildContext context, {
+  required UsersCubit usersCubit,
+  required AskedService askedService,
+  required ServiceApplication application,
+  required bool asContractor,
+  required bool accepting,
+  ReadOffer? readAgain,
+  OfferDoorTrace? trace,
+}) async =>
+    await showOfferSheet<bool>(
+      context,
+      (BuildContext _) => ScheduleAnswerSheet(
+          usersCubit: usersCubit,
+          askedService: askedService,
+          application: application,
+          asContractor: asContractor,
+          accepting: accepting,
+          readAgain: readAgain,
+          trace: trace),
+    ) ??
+    false;
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Pieces both sheets and the hire sheet draw
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// A day as a field: its label until one is picked, then the day. [onTap] null = not pickable now.
+class ScheduleDayField extends StatelessWidget {
+  const ScheduleDayField({super.key, required this.label, required this.day, required this.today, this.onTap, this.red = false});
+
+  final String label;
+  final String day;
+  final String today;
+  final VoidCallback? onTap;
+  final bool red;
+
+  @override
+  Widget build(BuildContext context) => InkWell(
+        borderRadius: BorderRadius.circular(12.r),
+        onTap: onTap,
+        child: Container(
+          padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
+          decoration: BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.circular(12.r),
+            border: red ? Border.all(color: kOfferSheetRed.withValues(alpha: 0.6)) : null,
+          ),
+          child: Row(children: <Widget>[
+            Icon(Icons.calendar_today_outlined, size: 15.r, color: onTap == null ? Colors.black26 : AppTheme.accent),
+            SizedBox(width: 6.w),
+            Expanded(
+              child: Text(
+                day.isEmpty ? label : quoteDayLabel(day, today: today),
+                textAlign: TextAlign.right,
+                style: TextStyle(
+                  fontSize: 12.r,
+                  color: day.isEmpty ? Colors.black38 : Colors.black87,
+                  fontWeight: day.isEmpty ? FontWeight.normal : FontWeight.w600,
+                ),
+              ),
+            ),
+          ]),
+        ),
+      );
+}
+
+/// The date picker of the schedule sheets: [first]..[last] inclusive, opening on [initial] held inside them.
+Future<String?> pickScheduleDay(BuildContext context, {required String initial, required String first, required String last, required String help}) async {
+  String start = initial;
+  if (start.compareTo(first) < 0) start = first;
+  if (start.compareTo(last) > 0) start = last;
+  FocusManager.instance.primaryFocus?.unfocus();
+  DateTime local(String day) => DateTime(quoteDate(day).year, quoteDate(day).month, quoteDate(day).day);
+  final DateTime? d = await showDatePicker(
+    context: context,
+    initialDate: local(start),
+    firstDate: local(first),
+    lastDate: local(last),
+    helpText: help,
+    cancelText: 'إلغاء',
+    confirmText: 'تم',
+  );
+  if (d == null) return null;
+  return quoteDayOf(DateTime.utc(d.year, d.month, d.day));
+}
+
+/// The current and the proposed schedule side by side (LY17): one stacked row per field, «الحالي ← المقترح», what changed in the accent's
+/// colour and the old one struck. [stages]: the milestones' rows too (a contractor's proposal carries them). Wraps rather than runs past the
+/// phone at the largest text size.
+class ScheduleCompare extends StatelessWidget {
+  const ScheduleCompare({super.key, required this.offer, required this.proposal, required this.today, this.stages = true});
+
+  final ServiceApplication offer;
+  final ScheduleRound proposal;
+  final String today;
+  final bool stages;
+
+  @override
+  Widget build(BuildContext context) {
+    String label(String day) => day.isEmpty ? '—' : quoteDayLabel(day, today: today);
+    String days(String a, String b) => a.isEmpty || b.isEmpty ? '—' : quoteDaysLabel(quotePeriodDays(a, b));
+    final Map<String, String> proposed = <String, String>{for (final StageDate s in proposal.stageDates) s.stageKey: s.endsOn};
+    return Container(
+      key: const ValueKey<String>('scheduleCompare'),
+      padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
+      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12.r)),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+        Text(kScheduleCompareHeader, style: TextStyle(fontSize: 11.r, color: Colors.black45)),
+        _CompareRow(key: const ValueKey<String>('scheduleCompareStart'), name: kScheduleStartLabel, was: label(offer.startsOn), now: label(proposal.startsOn)),
+        _CompareRow(key: const ValueKey<String>('scheduleCompareEnd'), name: kScheduleEndLabel, was: label(offer.endsOn), now: label(proposal.endsOn)),
+        _CompareRow(
+            key: const ValueKey<String>('scheduleCompareLength'),
+            name: kScheduleLengthLabel,
+            was: days(offer.startsOn, offer.endsOn),
+            now: days(proposal.startsOn, proposal.endsOn)),
+        if (stages)
+          for (final ProposedStage s in offer.proposedStages)
+            if (proposed.containsKey(s.id))
+              _CompareRow(key: ValueKey<String>('scheduleCompareStage-${s.id}'), name: s.title, was: label(s.endsOn), now: label(proposed[s.id]!)),
+      ]),
+    );
+  }
+}
+
+class _CompareRow extends StatelessWidget {
+  const _CompareRow({super.key, required this.name, required this.was, required this.now});
+
+  final String name;
+  final String was;
+  final String now;
+
+  @override
+  Widget build(BuildContext context) {
+    final bool changed = was != now;
+    return Padding(
+      padding: EdgeInsets.only(top: 6.h),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+        Text(name, style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+        Wrap(spacing: 6.w, runSpacing: 2.h, crossAxisAlignment: WrapCrossAlignment.center, children: <Widget>[
+          Text(was,
+              key: const ValueKey<String>('scheduleWas'),
+              style: TextStyle(fontSize: 12.5.r, color: Colors.black54, decoration: changed ? TextDecoration.lineThrough : null)),
+          if (changed) ...<Widget>[
+            Icon(Icons.arrow_forward, size: 14.r, color: AppTheme.accent),
+            Text(now, key: const ValueKey<String>('scheduleNow'), style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w800, color: AppTheme.accent)),
+          ],
+        ]),
+      ]),
+    );
+  }
+}
+
+/// The answers to a waiting proposal, as the price talk's three: «قبول» full width, then «رفض» and «موعد جديد» (the latter only where a
+/// counter is open: not in the hire sheet, which offers answers).
+class ScheduleAnswers extends StatelessWidget {
+  const ScheduleAnswers({super.key, required this.busy, required this.onAccept, required this.onRefuse, this.onCounter});
+
+  final bool busy;
+
+  /// Null where the proposal reads closed (an accept would be `stages_changed`): «قبول» is not drawn.
+  final VoidCallback? onAccept;
+  final VoidCallback onRefuse;
+  final VoidCallback? onCounter;
+
+  @override
+  Widget build(BuildContext context) {
+    final TextStyle style = TextStyle(fontSize: 12.r);
+    return Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+      if (onAccept != null) ...<Widget>[
+        ElevatedButton(
+          key: const ValueKey<String>('scheduleAccept'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: MyStyles.c2,
+            foregroundColor: Colors.white,
+            disabledBackgroundColor: MyStyles.c2.withValues(alpha: .6),
+            minimumSize: Size(0, 40.h),
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+          ),
+          onPressed: busy ? null : onAccept,
+          child: busy
+              ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : Text(kScheduleAccept, style: style.copyWith(fontWeight: FontWeight.bold)),
+        ),
+        SizedBox(height: 8.h),
+      ],
+      Row(children: <Widget>[
+        Expanded(
+          child: OutlinedButton(
+            key: const ValueKey<String>('scheduleRefuse'),
+            style: OutlinedButton.styleFrom(foregroundColor: kOfferSheetRed),
+            onPressed: busy ? null : onRefuse,
+            child: Text(kScheduleRefuse, style: style),
+          ),
+        ),
+        if (onCounter != null) ...<Widget>[
+          SizedBox(width: 8.w),
+          Expanded(
+            child: OutlinedButton(
+              key: const ValueKey<String>('scheduleCounter'),
+              onPressed: busy ? null : onCounter,
+              child: Text(kScheduleNewTitle, style: style),
+            ),
+          ),
+        ],
+      ]),
+    ]);
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The proposal sheet
+// ---------------------------------------------------------------------------------------------------------------------------
+
+class ScheduleProposalSheet extends StatefulWidget {
+  const ScheduleProposalSheet({
+    super.key,
+    required this.usersCubit,
+    required this.askedService,
+    required this.application,
+    required this.asContractor,
+    this.readAgain,
+    this.trace,
+  });
+
+  final UsersCubit usersCubit;
+  final AskedService askedService;
+  final ServiceApplication application;
+  final bool asContractor;
+  final ReadOffer? readAgain;
+  final OfferDoorTrace? trace;
+
+  @override
+  State<ScheduleProposalSheet> createState() => _ProposalState();
+}
+
+class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<ScheduleProposalSheet> {
+  final TextEditingController _note = TextEditingController();
+  final TextEditingController _length = TextEditingController();
+  // The rows this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile.
+  late final int _opened;
+  late final String _today;
+  late String _startsOn;
+  late String _endsOn;
+  // The contractor's milestones with the day each ends in this proposal.
+  late List<MilestoneDay> _stages;
+  bool _stagesEdited = false;
+  String? _error;
+  bool _sending = false;
+
+  ServiceApplication get _offer => widget.application;
+  RoundBy get _side => widget.asContractor ? RoundBy.contractor : RoundBy.customer;
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = _offer.scheduleRead;
+    _today = riyadhToday();
+    _startsOn = _offer.startsOn;
+    _endsOn = _offer.endsOn;
+    _stages = widget.asContractor ? offerMilestoneDays(_offer) : const <MilestoneDay>[];
+    _syncLength();
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    _length.dispose();
+    super.dispose();
+  }
+
+  void _syncLength() {
+    _length.text = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0 ? '${quotePeriodDays(_startsOn, _endsOn)}' : '';
+  }
+
+  List<StageDate> get _stageDates => <StageDate>[for (final MilestoneDay s in _stages) StageDate(s.key, s.endsOn)];
+
+  /// The milestones' suggestion for the period now typed, from the offer's own (the contractor's own edits are kept).
+  void _refit() {
+    if (!widget.asContractor || _stagesEdited || _startsOn.isEmpty || _endsOn.isEmpty || _endsOn.compareTo(_startsOn) < 0) return;
+    _stages = fitMilestoneDates(offerMilestoneDays(_offer), _offer.startsOn, _offer.endsOn, _startsOn, _endsOn);
+  }
+
+  Future<void> _pickStart() async {
+    final String? day = await pickScheduleDay(context,
+        initial: _startsOn.isEmpty ? _today : _startsOn, first: _today, last: quoteDayOneYearAfter(_today), help: kScheduleStartField);
+    if (day == null || !mounted) return;
+    setState(() {
+      // Moving the start keeps the length: the end goes with it.
+      final int len = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0 ? quotePeriodDays(_startsOn, _endsOn) : 0;
+      _startsOn = day;
+      if (len > 0) _endsOn = quoteDayPlus(day, len - 1);
+      _syncLength();
+      _refit();
+    });
+  }
+
+  Future<void> _pickEnd() async {
+    final String from = _startsOn.isEmpty || _startsOn.compareTo(_today) < 0 ? _today : _startsOn;
+    final String? day = await pickScheduleDay(context,
+        initial: _endsOn.isEmpty ? from : _endsOn, first: from, last: quoteDayPlus(_startsOn.isEmpty ? from : _startsOn, kMaxQuoteDurationDays - 1), help: kScheduleEndField);
+    if (day == null || !mounted) return;
+    setState(() {
+      _endsOn = day;
+      _syncLength();
+      _refit();
+    });
+  }
+
+  void _onLength(String text) {
+    final num n = quoteAmountOf(text);
+    setState(() {
+      if (_startsOn.isNotEmpty && n >= 1 && n <= 3650) {
+        _endsOn = quoteDayPlus(_startsOn, n.toInt() - 1);
+        _refit();
+      }
+    });
+  }
+
+  Future<void> _pickStage(int i) async {
+    if (_startsOn.isEmpty || _endsOn.isEmpty) return;
+    final String? day = await pickScheduleDay(context, initial: _stages[i].endsOn.isEmpty ? _startsOn : _stages[i].endsOn, first: _startsOn, last: _endsOn, help: 'تاريخ انتهاء المرحلة');
+    if (day == null || !mounted) return;
+    setState(() {
+      _stagesEdited = true;
+      _stages = <MilestoneDay>[for (int k = 0; k < _stages.length; k++) k == i ? (key: _stages[k].key, endsOn: day) : _stages[k]];
+    });
+  }
+
+  void _autoStages() => setState(() {
+        _stagesEdited = false;
+        _refit();
+      });
+
+  bool get _differs =>
+      _startsOn != _offer.startsOn ||
+      _endsOn != _offer.endsOn ||
+      (widget.asContractor && _stages.any((MilestoneDay s) => _offer.proposedStages.any((ProposedStage o) => o.id == s.key && o.endsOn != s.endsOn)));
+
+  String _body() => '$_startsOn|$_endsOn|${_stages.map((MilestoneDay s) => '${s.key}=${s.endsOn}').join(',')}|${_note.text.trim()}';
+
+  static const String _door = 'schedule';
+
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: offerStateFingerprint(_offer));
+
+  bool get _canSend =>
+      !_sending && !metered && !_stuck && _startsOn.isNotEmpty && _endsOn.isNotEmpty && _note.text.trim().isNotEmpty && _differs;
+
+  Future<bool> _confirm() async {
+    final bool? yes = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext ctx) => Directionality(
+        textDirection: TextDirection.rtl,
+        child: AlertDialog(
+          key: const ValueKey<String>('scheduleConfirm'),
+          scrollable: true,
+          title: Text(kScheduleConfirmTitle, style: MyStyles.textsmall.copyWith(color: MyStyles.c2, fontWeight: FontWeight.bold)),
+          content: Column(mainAxisSize: MainAxisSize.min, crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+            Text('${quotePeriodLabel(_startsOn, _endsOn, today: _today)} · ${quoteDaysLabel(quotePeriodDays(_startsOn, _endsOn))}',
+                key: const ValueKey<String>('scheduleConfirmPeriod'), style: MyStyles.textsmall.copyWith(color: Colors.black87, fontWeight: FontWeight.bold)),
+            SizedBox(height: 8.h),
+            Text(kScheduleConfirmNoTakeBack, style: MyStyles.textsmall.copyWith(color: Colors.black54)),
+          ]),
+          actions: <Widget>[
+            TextButton(key: const ValueKey<String>('scheduleConfirmEdit'), onPressed: () => Navigator.of(ctx).pop(false), child: const Text(kScheduleConfirmEdit)),
+            TextButton(key: const ValueKey<String>('scheduleConfirmSend'), onPressed: () => Navigator.of(ctx).pop(true), child: const Text(kScheduleConfirmSend)),
+          ],
+        ),
+      ),
+    );
+    return yes == true;
+  }
+
+  Future<void> _send() async {
+    if (!_canSend) return;
+    final String? problem = scheduleProposalProblem(
+        offer: _offer, side: _side, startsOn: _startsOn, endsOn: _endsOn, stageDates: _stageDates, note: _note.text, today: _today);
+    if (problem != null) {
+      setState(() => _error = problem);
+      return;
+    }
+    setState(() => _error = null);
+    if (!await _confirm() || !mounted) return;
+    setState(() => _sending = true);
+    final String body = _body();
+    final String state = offerStateFingerprint(_offer);
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async =>
+          await widget.usersCubit.fileScheduleMove(
+            askedService: widget.askedService,
+            application: _offer,
+            draft: ScheduleDraft(
+              kind: ScheduleKind.proposed,
+              startsOn: _startsOn,
+              endsOn: _endsOn,
+              stageDates: widget.asContractor ? _stageDates : null,
+              note: _note.text,
+              seenRounds: _opened,
+            ),
+          ) !=
+          null,
+      failure: () => widget.usersCubit.lastQuoteFailureDetail,
+      readFresh: widget.readAgain ?? () async => null,
+      sentEvidence: (ServiceApplication fresh) => fresh.scheduleRead > _opened,
+      otherwise: kScheduleSendFailed,
+    );
+    if (!mounted) return;
+    if (settleOfferSheet(context, r,
+        memory: widget.usersCubit.offerRefusals, door: _door, quote: _offer.quoteKey, body: body, state: state, trace: widget.trace)) {
+      return;
+    }
+    setState(() {
+      _sending = false;
+      _error = r.sentence;
+    });
+    if (r.wait) startMeterWait();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool hasPeriod = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0;
+    final bool lapsed = _startsOn.isNotEmpty && _startsOn == _offer.startsOn && _startsOn.compareTo(_today) < 0;
+    return offerSheetFrame(
+      context,
+      title: kScheduleNewTitle,
+      line: kScheduleProposeSheetLine,
+      error: _error,
+      stuck: _stuck,
+      children: <Widget>[
+        Row(children: <Widget>[
+          Expanded(
+            child: ScheduleDayField(
+                key: const ValueKey<String>('scheduleStartsOn'), label: kScheduleStartField, day: _startsOn, today: _today, onTap: _sending ? null : _pickStart),
+          ),
+          SizedBox(width: 8.w),
+          Expanded(
+            child: ScheduleDayField(
+                key: const ValueKey<String>('scheduleEndsOn'), label: kScheduleEndField, day: _endsOn, today: _today, onTap: _sending ? null : _pickEnd),
+          ),
+        ]),
+        if (lapsed)
+          Padding(
+            padding: EdgeInsets.only(top: 4.h),
+            child: Text('بدأت المدة في ${quoteDayLabel(_startsOn, today: _today)}', style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+          ),
+        SizedBox(height: 8.h),
+        TextField(
+          key: const ValueKey<String>('scheduleLength'),
+          controller: _length,
+          keyboardType: TextInputType.number,
+          textDirection: TextDirection.ltr,
+          textAlign: TextAlign.right,
+          onChanged: _onLength,
+          decoration: InputDecoration(
+            labelText: kScheduleLengthField,
+            suffixText: 'يوم',
+            filled: true,
+            fillColor: Colors.white,
+            border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r), borderSide: BorderSide.none),
+          ),
+        ),
+        if (hasPeriod)
+          Padding(
+            padding: EdgeInsets.only(top: 6.h),
+            child: Text('المدة: ${quoteDaysLabel(quotePeriodDays(_startsOn, _endsOn))}',
+                key: const ValueKey<String>('schedulePeriodDays'), style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600, color: Colors.black87)),
+          ),
+        SizedBox(height: 10.h),
+        OfferMessageField(key: const ValueKey<String>('scheduleMessageField'), controller: _note, hint: kScheduleMessageField, onChanged: () => setState(() {})),
+        if (widget.asContractor && _stages.isNotEmpty) ...<Widget>[
+          SizedBox(height: 10.h),
+          Row(children: <Widget>[
+            Expanded(child: Text(kScheduleStagesHeading, key: const ValueKey<String>('scheduleStagesHeading'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold))),
+            TextButton(
+              key: const ValueKey<String>('scheduleStagesAuto'),
+              onPressed: _sending || !hasPeriod ? null : _autoStages,
+              child: Text(kScheduleStagesAuto, style: TextStyle(fontSize: 11.r)),
+            ),
+          ]),
+          for (int i = 0; i < _stages.length; i++) _stageRow(i, hasPeriod),
+        ],
+      ],
+      button: SizedBox(
+        height: 42.h,
+        child: ElevatedButton(
+          key: const ValueKey<String>('scheduleSend'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: MyStyles.c2,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+          ),
+          onPressed: _canSend ? _send : null,
+          child: _sending
+              ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : Text(kScheduleSend, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+        ),
+      ),
+    );
+  }
+
+  Widget _stageRow(int i, bool hasPeriod) {
+    final MilestoneDay s = _stages[i];
+    final String title = _offer.proposedStages.firstWhere((ProposedStage o) => o.id == s.key, orElse: () => ProposedStage(id: s.key, title: 'مرحلة')).title;
+    final bool outside = hasPeriod && s.endsOn.isNotEmpty && (s.endsOn.compareTo(_startsOn) < 0 || s.endsOn.compareTo(_endsOn) > 0);
+    return Padding(
+      padding: EdgeInsets.only(top: 6.h),
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+        Text(title, key: ValueKey<String>('scheduleStageTitle-${s.key}'), style: TextStyle(fontSize: 12.r, color: Colors.black87)),
+        SizedBox(height: 2.h),
+        ScheduleDayField(
+            key: ValueKey<String>('scheduleStage-${s.key}'),
+            label: kScheduleEndField,
+            day: s.endsOn,
+            today: _today,
+            red: outside,
+            onTap: _sending || !hasPeriod ? null : () => _pickStage(i)),
+        if (outside) Text(kScheduleStageOutside, style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
+      ]),
+    );
+  }
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The answer sheet
+// ---------------------------------------------------------------------------------------------------------------------------
+
+class ScheduleAnswerSheet extends StatefulWidget {
+  const ScheduleAnswerSheet({
+    super.key,
+    required this.usersCubit,
+    required this.askedService,
+    required this.application,
+    required this.asContractor,
+    required this.accepting,
+    this.readAgain,
+    this.trace,
+  });
+
+  final UsersCubit usersCubit;
+  final AskedService askedService;
+  final ServiceApplication application;
+  final bool asContractor;
+  final bool accepting;
+  final ReadOffer? readAgain;
+  final OfferDoorTrace? trace;
+
+  @override
+  State<ScheduleAnswerSheet> createState() => _AnswerState();
+}
+
+class _AnswerState extends State<ScheduleAnswerSheet> with OfferMeterWait<ScheduleAnswerSheet> {
+  final TextEditingController _note = TextEditingController();
+  late final int _opened;
+  late final String _today;
+  // The contractor who accepts a customer's proposal fits his milestones inside the new period first (S3).
+  late List<MilestoneDay> _stages;
+  String? _error;
+  bool _sending = false;
+
+  ServiceApplication get _offer => widget.application;
+  // The proposal this sheet was opened over, kept: a landed answer joins the offer's rows (the cubit mirrors it) while the sheet is closing.
+  late final ScheduleRound _proposal;
+  bool get _fits => widget.accepting && widget.asContractor && _offer.proposedStages.isNotEmpty;
+
+  @override
+  void initState() {
+    super.initState();
+    _opened = _offer.scheduleRead;
+    _proposal = _offer.latestSchedule!;
+    _today = riyadhToday();
+    _stages = _fits
+        ? fitMilestoneDates(offerMilestoneDays(_offer), _offer.startsOn, _offer.endsOn, _proposal.startsOn, _proposal.endsOn)
+        : const <MilestoneDay>[];
+  }
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  List<StageDate> get _stageDates => <StageDate>[for (final MilestoneDay s in _stages) StageDate(s.key, s.endsOn)];
+
+  String? get _fitProblem => _fits ? scheduleFitProblem(proposal: _proposal, stageDates: _stageDates) : null;
+
+  String get _door => widget.accepting ? 'scheduleAccept' : 'scheduleRefuse';
+
+  String _body() => '${_note.text.trim()}|${_stages.map((MilestoneDay s) => '${s.key}=${s.endsOn}').join(',')}';
+
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: offerStateFingerprint(_offer));
+
+  bool get _canSend => !_sending && !metered && !_stuck && _fitProblem == null;
+
+  Future<void> _pickStage(int i) async {
+    final String? day = await pickScheduleDay(context,
+        initial: _stages[i].endsOn, first: _proposal.startsOn, last: _proposal.endsOn, help: 'تاريخ انتهاء المرحلة');
+    if (day == null || !mounted) return;
+    setState(() => _stages = <MilestoneDay>[for (int k = 0; k < _stages.length; k++) k == i ? (key: _stages[k].key, endsOn: day) : _stages[k]]);
+  }
+
+  Future<void> _send() async {
+    if (!_canSend) return;
+    if (codePointCount(_note.text) > 280) {
+      setState(() => _error = 'الرسالة أطول من 280 حرفًا');
+      return;
+    }
+    setState(() {
+      _sending = true;
+      _error = null;
+    });
+    final String body = _body();
+    final String state = offerStateFingerprint(_offer);
+    final ScheduleKind kind = widget.accepting ? ScheduleKind.accepted : ScheduleKind.refused;
+    final OfferDoorResult r = await runOfferDoor(
+      door: () async =>
+          await widget.usersCubit.fileScheduleMove(
+            askedService: widget.askedService,
+            application: _offer,
+            draft: ScheduleDraft(kind: kind, stageDates: _fits ? _stageDates : null, note: _note.text, seenRounds: _opened),
+          ) !=
+          null,
+      failure: () => widget.usersCubit.lastQuoteFailureDetail,
+      readFresh: widget.readAgain ?? () async => null,
+      sentEvidence: (ServiceApplication fresh) => fresh.scheduleRead > _opened,
+      otherwise: kScheduleAnswerFailed,
+    );
+    if (!mounted) return;
+    if (settleOfferSheet(context, r,
+        memory: widget.usersCubit.offerRefusals, door: _door, quote: _offer.quoteKey, body: body, state: state, trace: widget.trace)) {
+      return;
+    }
+    setState(() {
+      _sending = false;
+      _error = r.sentence;
+    });
+    if (r.wait) startMeterWait();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ScheduleRound p = _proposal;
+    final int shift = widget.accepting ? scheduleShiftDays(_offer, p, today: _today) : 0;
+    final String who = p.by == RoundBy.customer ? 'العميل' : 'المقاول';
+    final ({String startsOn, String endsOn, int shift}) result = scheduleAcceptedDates(_offer, p, today: _today);
+    return offerSheetFrame(
+      context,
+      title: widget.accepting ? kScheduleAcceptTitle : kScheduleRefuseTitle,
+      line: 'اقترح $who موعدًا جديدًا',
+      error: _error ?? _fitProblem,
+      stuck: _stuck,
+      children: <Widget>[
+        ScheduleCompare(offer: _offer, proposal: p, today: _today, stages: !_fits),
+        if (p.note.isNotEmpty)
+          Container(
+            key: const ValueKey<String>('scheduleProposalNote'),
+            width: double.infinity,
+            margin: EdgeInsets.only(top: 8.h),
+            padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
+            decoration: BoxDecoration(
+              color: AppTheme.surface,
+              borderRadius: BorderRadius.circular(10.r),
+              border: BorderDirectional(start: BorderSide(color: AppTheme.accent.withValues(alpha: 0.5), width: 2.5)),
+            ),
+            child: Text('«${p.note}»', style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
+          ),
+        if (shift > 0) ...<Widget>[
+          SizedBox(height: 8.h),
+          Text(scheduleShiftHint(shift), key: const ValueKey<String>('scheduleShiftHint'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber, height: 1.5)),
+          Text('$kScheduleResultLabel: ${quotePeriodLabel(result.startsOn, result.endsOn, today: _today)}',
+              key: const ValueKey<String>('scheduleShiftResult'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber, fontWeight: FontWeight.w700)),
+        ],
+        SizedBox(height: 10.h),
+        OfferMessageField(
+            key: const ValueKey<String>('scheduleAnswerField'),
+            controller: _note,
+            hint: widget.accepting ? kAcceptMessageField : kDeclineReasonField,
+            onChanged: () => setState(() {})),
+        if (_fits) ...<Widget>[
+          SizedBox(height: 10.h),
+          Text(kScheduleFitHeading, key: const ValueKey<String>('scheduleFitHeading'), style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+          for (int i = 0; i < _stages.length; i++)
+            Padding(
+              padding: EdgeInsets.only(top: 6.h),
+              child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+                Text(
+                    _offer.proposedStages.firstWhere((ProposedStage o) => o.id == _stages[i].key, orElse: () => ProposedStage(id: _stages[i].key, title: 'مرحلة')).title,
+                    style: TextStyle(fontSize: 12.r, color: Colors.black87)),
+                SizedBox(height: 2.h),
+                ScheduleDayField(
+                    key: ValueKey<String>('scheduleFit-${_stages[i].key}'),
+                    label: kScheduleEndField,
+                    day: _stages[i].endsOn,
+                    today: _today,
+                    onTap: _sending ? null : () => _pickStage(i)),
+              ]),
+            ),
+        ],
+      ],
+      button: SizedBox(
+        height: 42.h,
+        child: ElevatedButton(
+          key: const ValueKey<String>('scheduleAnswerSend'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: widget.accepting ? MyStyles.c2 : kOfferSheetRed,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+          ),
+          onPressed: _canSend ? _send : null,
+          child: _sending
+              ? SizedBox(width: 18.r, height: 18.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+              : Text(widget.accepting ? kScheduleAcceptTitle : kScheduleRefuseTitle, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+        ),
+      ),
+    );
+  }
+}
