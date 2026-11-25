@@ -426,6 +426,68 @@ void main() {
       expect(store.approved, <String>['api:q1']);
     });
 
+    // N-1 of the B6b review: nothing on screen moved while a hire was out (the check and the POST can each take up to twenty seconds on a slow network) and
+    // «قبول» looked live while it dropped taps. The offer being hired draws a spinner where its tick is, from the tap, on both paths; the others look disabled.
+    Finder spinnerInAccept([String id = 'q1']) => find.descendant(of: _hire(id), matching: find.byType(CircularProgressIndicator));
+    Finder tickInAccept([String id = 'q1']) => find.descendant(of: _hire(id), matching: find.byIcon(Icons.check));
+
+    testWidgets('N-1, THE DIALOG PATH: «قبول» shows a spinner from the tap while the confirm is up and the check and the hire are out, and the tick is back after a refusal', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      expect(spinnerInAccept(), findsNothing, reason: 'CONTROL: nothing is running');
+      expect(tickInAccept(), findsOneWidget);
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      expect(spinnerInAccept(), findsOneWidget, reason: 'a hire has begun: the question is up');
+      expect(tickInAccept(), findsNothing);
+      final Completer<void> gate = Completer<void>();
+      store.holdsOne.add(gate);
+      store.approveRefusals.add((refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'}), during: null));
+      await _confirmHire(tester);
+      expect(store.oneReads, 1, reason: 'CONTROL: the check is on the wire');
+      expect(spinnerInAccept(), findsOneWidget, reason: 'and the button still says so');
+      gate.complete();
+      await schedFrames(tester, 10);
+      expect(store.approveAttempts, 1, reason: 'CONTROL: the hire went out and was refused');
+      expect(spinnerInAccept(), findsNothing, reason: 'the outcome cleared it');
+      expect(tickInAccept(), findsOneWidget);
+    });
+
+    testWidgets('N-1, THE SHEET PATH: the same spinner while the hire sheet is up (his price waits), and while the check is out after she answered it and confirmed', (tester) async {
+      final SchedStore store = await card(
+          tester, schedOffer(rounds: <Map<String, dynamic>>[_round('contractor', 'counter', price: 40000, note: 'بعد المعاينة')], stages: false));
+      await schedTap(tester, _hire());
+      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget, reason: 'CONTROL: the sheet is up');
+      expect(spinnerInAccept(), findsOneWidget, reason: 'a hire has begun: the sheet is its first step');
+      await schedTap(tester, find.descendant(of: find.byKey(const ValueKey<String>('hireItemPrice')), matching: find.byKey(const ValueKey<String>('priceAccept'))));
+      await schedTap(tester, find.byKey(const ValueKey<String>('priceSheetSend')));
+      await schedTap(tester, find.byKey(const ValueKey<String>('hireSheetButton')));
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      final Completer<void> gate = Completer<void>();
+      store.holdsOne.add(gate);
+      await _confirmHire(tester);
+      expect(store.oneReads, 1, reason: 'CONTROL: the check is out');
+      expect(spinnerInAccept(), findsOneWidget);
+      gate.complete();
+      await schedFrames(tester, 10);
+      expect(store.approved, <String>['api:q1'], reason: 'CONTROL: it landed');
+      expect(spinnerInAccept(), findsNothing, reason: 'the offer is hired: no button, no spinner');
+    });
+
+    testWidgets('N-1: the OTHER offers\' «قبول» look disabled while one is hired, and the one being hired keeps its handler (which drops a second tap)', (tester) async {
+      userPhone = schedCustomer;
+      final Map<String, dynamic> first = schedOffer(stages: false);
+      final Map<String, dynamic> second = schedOffer(id: 'q2', price: 52000, stages: false);
+      final SchedStore store = SchedStore(first);
+      store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[first, second]];
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 2400));
+      bool live(String id) => tester.widget<ElevatedButton>(_hire(id)).onPressed != null;
+      expect(<bool>[live('q1'), live('q2')], <bool>[true, true], reason: 'CONTROL: nothing is running: both are live');
+      await schedTap(tester, _hire('q1'));
+      expect(<bool>[live('q1'), live('q2')], <bool>[true, false], reason: 'q1 is being hired: it keeps its handler, q2 looks disabled');
+      await schedTap(tester, find.text('إلغاء'));
+      expect(<bool>[live('q1'), live('q2')], <bool>[true, true], reason: 'she turned back: both are live again');
+    });
+
     testWidgets('AFTER THE CUSTOMER TURNED BACK at the confirm («إلغاء») the button works again, and so after the offer moved and the confirm came round', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());

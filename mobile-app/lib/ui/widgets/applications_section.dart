@@ -1451,17 +1451,28 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// customer): a second tap while it runs does nothing (NIT-3 of the B3 review). Without this the card behind the confirm was tappable while the
   /// hire's checked read was on the wire, and a second tap asked the questions again and could confirm a second POST; the server refuses that one
   /// (`not_open`), so the customer read a refusal right after a hire that had worked.
-  bool _hiring = false;
+  ///
+  /// It is the quote's key (the B6b review's N-1): the card of THAT offer draws «قبول» busy, a spinner where its tick is, as the app's other buttons do
+  /// while their door is out (the check and the POST can each take up to twenty seconds on a slow network, and nothing moved on screen), and the other
+  /// offers' «قبول» look disabled, since no other hire can start. It is set through setState on both paths (the confirm dialog's and the hire sheet's), from the
+  /// tap, and cleared with it.
+  String? _hiringKey;
+
+  bool get _hiring => _hiringKey != null;
 
   /// «قبول» on a card: [_approve], once at a time. One flag for the whole section, not one per offer: a hire closes the project to every other offer.
   Future<void> _hire(ServiceApplication application) async {
     if (_hiring) return;
-    _hiring = true;
+    setState(() => _hiringKey = application.quoteKey);
     try {
       await _approve(application);
     } finally {
       // Cleared on EVERY outcome, a thrown error included: a flag left set would leave the project with no way to hire.
-      _hiring = false;
+      if (mounted) {
+        setState(() => _hiringKey = null);
+      } else {
+        _hiringKey = null;
+      }
     }
   }
 
@@ -3142,16 +3153,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   priceEnd: canAccept
                       ? ElevatedButton.icon(
                           key: ValueKey<String>('offerAccept-$key'),
-                          onPressed: () => _hire(application),
+                          // The offer being hired keeps its handler, which drops a second tap ([_hire]); the other offers' «قبول» are disabled while it runs.
+                          onPressed: _hiring && _hiringKey != key ? null : () => _hire(application),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: MyStyles.c2,
                             foregroundColor: Colors.white,
+                            disabledBackgroundColor: MyStyles.c2.withValues(alpha: .6),
+                            disabledForegroundColor: Colors.white,
                             elevation: 0,
                             minimumSize: Size(0, 44.h),
                             padding: EdgeInsets.symmetric(horizontal: 18.w),
                             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(22.r)),
                           ),
-                          icon: Icon(Icons.check, size: 17.r, color: Colors.white),
+                          icon: _hiringKey == key
+                              ? SizedBox(width: 17.r, height: 17.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                              : Icon(Icons.check, size: 17.r, color: Colors.white),
                           label: Text('قبول',
                               style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.w800, color: Colors.white)),
                         )
