@@ -80,7 +80,8 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
 
   // J7 — one thread, live. `snapshot` on a fresh connect; `Last-Event-ID` (a message id) replays
   // what came after it, at most 200, and a replay that fills the 200 ends with `resync` and the
-  // stream, so the reader asks again from its last; then `message` and `read` as they happen.
+  // stream, so the reader asks again from its last; then `message`, `read` and `deal` (0520: the conversation's deal
+// or its rating moved; no data, the reader reads the strip) as they happen.
   //
   // SUBSCRIBED FIRST, THEN READ (W14-1, rev11's measurement). Read and then subscribed, a message
   // committed between the two was on neither, and once a later one arrived live it sat below every
@@ -118,11 +119,15 @@ export function registerStreamRoutes(app: FastifyInstance, deps: StreamDeps): vo
         const out = await run(async (tx) => {
           if (!(await threadIsOpen(tx, id))) return null;
           if (wake.t === 'message') return { kind: 'message' as const, m: await messageById(tx, id, wake.id) };
+          // 0520: a deal or its rating moved. No row is read: the event carries nothing but the fact, and the open room reads the strip itself
+          // (GET /chats/:id/deal), as this caller, so what it draws is what this caller may read at that moment.
+          if (wake.t === 'deal') return { kind: 'deal' as const };
           return { kind: 'read' as const, by: (wake as Wake & { t: 'read' }).by };
         });
         if (out === undefined) return;            // the session ended; the stream is closed
         if (out === null) { stream.end(); return; } // closed by a block since the last event
         if (out.kind === 'message') { if (out.m) stream.write('message', out.m, out.m.id); }
+        else if (out.kind === 'deal') stream.write('deal', {});
         else stream.write('read', { by: out.by });
       }).catch(() => stream.end());
     });

@@ -163,6 +163,63 @@ describe('J7 — a thread, live', () => {
       assert.equal(realtime!.size(), 0, 'a closed stream left its subscriber in the hub');
     } finally { await s.close(); }
   });
+  // 0520 (F45, the owner's walk of 22 Nov 2026): a deal moving reaches the OPEN room on the stream it already holds. The push that
+  // also names the conversation is best effort (a cap per recipient, a sixty-a-day ceiling, no permission or token, a read still out);
+  // the stream is the one channel an open room is certain to hold.
+  test('a deal\'s wake is `event: deal` with no data, once per wake, to each party\'s open stream and to nobody else\'s', async (t) => {
+    if (needDb(t)) return; const s = await listen();
+    try {
+      const { id } = await open(s.base, a, b.id);
+      const other = (await open(s.base, a, stranger.id)).id;
+      const fa = frames(await stream(s.base, a, `/api/v1/chats/${id}/stream`)); assert.equal((await fa.next())!.event, 'snapshot');
+      const fb = frames(await stream(s.base, b, `/api/v1/chats/${id}/stream`)); assert.equal((await fb.next())!.event, 'snapshot');
+      const fo = frames(await stream(s.base, stranger, `/api/v1/chats/${other}/stream`)); assert.equal((await fo.next())!.event, 'snapshot');
+      const wake = (conv: string) => owner!.query("SELECT pg_notify('realtime', json_build_object('t','deal','conv',$1::uuid)::text)", [conv]);
+      await wake(id);
+      assert.deepEqual(await fa.next(), { event: 'deal', data: {} }, 'the publisher\'s open room was not told');
+      assert.deepEqual(await fb.next(), { event: 'deal', data: {} }, 'the person named\'s open room was not told');
+      // The other conversation's stream hears nothing of this one's deal, and the next frame on these two is the next wake's, not a repeat.
+      await wake(id);
+      assert.deepEqual(await fa.next(), { event: 'deal', data: {} });
+      await assert.rejects(() => fo.next(300), /no frame within/, 'a deal of another conversation woke this one');
+      // A message still arrives as a message, after a deal, in order.
+      await send(s.base, b, id, 'بعد الصفقة');
+      assert.equal((await fb.next())!.event, 'deal');
+      assert.equal((await fa.next())!.event, 'message');
+      fa.cancel(); fb.cancel(); fo.cancel();
+    } finally { await s.close(); }
+  });
+  test('a REAL deal row written outside ETL mode wakes the chat the deal is shown in, through the database\'s own trigger', async (t) => {
+    if (needDb(t)) return; const s = await listen();
+    let listingId = '';
+    try {
+      const { id } = await open(s.base, a, b.id);
+      const f = frames(await stream(s.base, b, `/api/v1/chats/${id}/stream`)); assert.equal((await f.next())!.event, 'snapshot');
+      await owner!.query('BEGIN');
+      try {
+        await owner!.query("SELECT set_config('app.role','etl',true)");
+        listingId = (await owner!.query(
+          `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, status, reviewed_at, is_active, expires_at)
+           VALUES ($1, $2, 'أسمنت للبيع', 'cement', 'sale', 'sale', 22, 'approved', now(), true, now() + interval '30 days') RETURNING id`,
+          [a.id, `s520-${process.pid}`])).rows[0].id as string;
+        await owner!.query(`INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/s520.webp')`, [listingId]);
+        await owner!.query('COMMIT');
+      } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      await assert.rejects(() => f.next(300), /no frame within/, 'a listing alone woke the chat');
+      // The deal row: a plain INSERT as the owner role, which is not ETL mode.
+      await owner!.query("INSERT INTO listing_deals (listing_id, owner_id, taker_id, listing_title) VALUES ($1, $2, $3, 'أسمنت للبيع')", [listingId, a.id, b.id]);
+      assert.deepEqual(await f.next(), { event: 'deal', data: {} }, 'a deal written in the database did not reach the open stream of its chat');
+      f.cancel();
+    } finally {
+      await s.close();
+      if (listingId) {
+        await owner!.query('BEGIN');
+        try { await owner!.query("SELECT set_config('app.role','etl',true)");
+          await owner!.query('DELETE FROM listing_deals WHERE listing_id = $1', [listingId]); await owner!.query('DELETE FROM listings WHERE id = $1', [listingId]); await owner!.query('COMMIT'); }
+        catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      }
+    }
+  });
   test('a session revoked mid-stream: the next event delivers NOTHING and the response is ENDED; a block mid-stream ends it too', async (t) => {
     if (needDb(t)) return; const s = await listen();
     try {

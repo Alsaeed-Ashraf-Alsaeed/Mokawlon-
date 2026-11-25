@@ -2,8 +2,9 @@
 // in memory to whoever is streaming (J7, K3). Batch 42.
 //
 // The database publishes `{t, conv|to, id}` — ids only, under 8 KB by construction — from
-// `message_send` (0273), `trg_notifications_emit` (0160) and `conversation_mark_read` (0274),
-// each delivered by Postgres ON COMMIT and never for a rolled-back transaction (0259's pin).
+// `message_send` (0273), `trg_notifications_emit` (0160), `conversation_mark_read` (0274) and, as
+// `{t:'deal', conv}`, the triggers on a deal and its rating (`deal_chat_wake`, 0520), each delivered
+// by Postgres ON COMMIT and never for a rolled-back transaction (0259's pin).
 // The hub does not trust a payload for anything but WHICH topic woke: every subscriber
 // re-reads the row inside its own actor's transaction, so what reaches a stream is what that
 // caller could read at that moment, and nothing else.
@@ -20,7 +21,7 @@
 // re-reads its state rather than believing it saw everything.
 import pg from 'pg';
 
-export type Wake = { t: 'message'; conv: string; id: string } | { t: 'read'; conv: string; by: string } | { t: 'notification'; to: string; id: string };
+export type Wake = { t: 'message'; conv: string; id: string } | { t: 'read'; conv: string; by: string } | { t: 'deal'; conv: string } | { t: 'notification'; to: string; id: string };
 export type Subscriber = (wake: Wake | { t: 'resync' }) => void;
 
 export interface Realtime {
@@ -41,6 +42,8 @@ export function topicOf(payload: string): { topic: string; wake: Wake } | null {
   const s = (k: string) => (typeof p[k] === 'string' && UUID.test(p[k] as string) ? (p[k] as string) : null);
   if (p.t === 'message' && s('conv') && s('id')) return { topic: `conv:${s('conv')}`, wake: { t: 'message', conv: s('conv')!, id: s('id')! } };
   if (p.t === 'read' && s('conv') && s('by')) return { topic: `conv:${s('conv')}`, wake: { t: 'read', conv: s('conv')!, by: s('by')! } };
+  // 0520: a deal moved (proposed, answered, withdrawn, voided, rated): the conversation it is shown in is told, and the open room reads its strip.
+  if (p.t === 'deal' && s('conv')) return { topic: `conv:${s('conv')}`, wake: { t: 'deal', conv: s('conv')! } };
   if (p.t === 'notification' && s('to') && s('id')) return { topic: `to:${s('to')}`, wake: { t: 'notification', to: s('to')!, id: s('id')! } };
   return null;
 }
