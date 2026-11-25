@@ -448,10 +448,10 @@ List<OfferPathItem> offerPathItems(
     final String? closedLine = !closedNow
         ? null
         : !viewerIsCustomer
-            ? kScheduleClosedOwnLine
+            ? scheduleClosedOwnLineFor(q)
             : scheduleAnswers == null
                 ? kScheduleClosedReason
-                : kScheduleClosedLine;
+                : scheduleClosedLineFor(q);
     final (IconData icon, Color colour) = switch (r.kind) {
       ScheduleKind.proposed => (Icons.date_range_outlined, mine ? AppTheme.accent : _amber),
       ScheduleKind.accepted => (Icons.event_available_outlined, _green),

@@ -401,9 +401,24 @@ const String kScheduleClosedReason = 'لم يعد بالإمكان قبول هذ
 /// … to the customer, who may still refuse it or propose another.
 const String kScheduleClosedLine = '$kScheduleClosedReason، ويمكنك رفضه أو اقتراح موعد آخر';
 
+/// … the same where she can no longer propose another (nine rows stand: the 10th row is only an answer, `schedule_rounds_full`): the promise
+/// clause is dropped, the rest of the sentence stays (offrw B6b path review, F6).
+const String kScheduleClosedRefuseOnlyLine = '$kScheduleClosedReason، ويمكنك رفضه';
+
 /// … to the contractor whose OWN proposal it is: he can neither refuse it nor propose over it (his own is the latest: `schedule_not_your_turn`),
 /// so he is told what he can do — propose again once the customer has refused it (B review, L-1).
-const String kScheduleClosedOwnLine = 'لم يعد بالإمكان قبول اقتراحك لأن مراحل العرض تغيّرت. يمكنك اقتراح موعد جديد بعد أن يرفضه العميل';
+const String kScheduleClosedOwnReason = 'لم يعد بالإمكان قبول اقتراحك لأن مراحل العرض تغيّرت';
+const String kScheduleClosedOwnLine = '$kScheduleClosedOwnReason. يمكنك اقتراح موعد جديد بعد أن يرفضه العميل';
+
+/// What the CUSTOMER's closed-proposal line says over [q]: she may refuse it or propose another while a proposal can still be filed after the
+/// rows that stand (her own would be the next row, and a proposal is refused from the 10th: [kMaxScheduleProposals]); at the cap only refuse.
+/// The rows this build cannot draw count ([ServiceApplication.scheduleRead]).
+String scheduleClosedLineFor(ServiceApplication q) => q.scheduleRead < kMaxScheduleProposals ? kScheduleClosedLine : kScheduleClosedRefuseOnlyLine;
+
+/// What the CONTRACTOR's closed-proposal line says over [q]: «propose a new one after the customer refuses it» is true only while a proposal can
+/// still be filed AFTER that refusal, which is a row too (so one row earlier than for her); past it his own line is only the reason.
+String scheduleClosedOwnLineFor(ServiceApplication q) =>
+    q.scheduleRead + 1 < kMaxScheduleProposals ? kScheduleClosedOwnLine : kScheduleClosedOwnReason;
 
 /// Under the viewer's own proposal that waits and under the other side's answer that they owe: who has the move.
 ///
