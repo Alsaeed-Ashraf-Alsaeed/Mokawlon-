@@ -400,9 +400,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // ---------------------------------------------------------------------------------------
   // D12/D13/D14 — the CONTRACTOR's side. Everything above is the customer's.
   //
-  // One route to file or re-file, because that is what the screen is: a contractor opens
-  // their offer and saves it, whether or not one exists. `isNew` tells the client which
-  // happened, so it can say «تم إرسال عرضك» or «تم تحديث عرضك» without asking first.
+  // One route to SEND the offer, once (0515; the owner, 23 Nov 2026: «the offer should be done once»). A second
+  // send of a pending offer is a 409 `quote_sent_once`: the offer card's own doors change it after, so nothing here
+  // re-files. A 200 is therefore always a first send, `isNew: true`; the field stays in the answer for the builds
+  // that read it, and says «تم إرسال عرضك». (Before 0515 this route filed OR re-filed, and `isNew` told them apart.)
   // ---------------------------------------------------------------------------------------
   const MY_QUOTE = {
     type: 'object',

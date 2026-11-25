@@ -775,8 +775,8 @@ const OFFER_EDIT_NAMES: Readonly<Record<string, OfferEditRefusal>> = {
   // 0515: the lists' own shape (a name past its bound, a place that is not one to twenty, more than twelve milestones, a key that is no string): raised by the doors as `details_shape` and
   // reached in process only, since each route's schema refuses them first; answered by name here so the website's server code is never handed a 500 for them.
   details_shape: 'shape',
-  // The ordinal CHECK is unreachable (a details step counts void ones, `priced` and `resplit` are once by their rows: 20 + 1 + 1 = 22), and if a row loaded outside the
-  // doors ever filled the table it is the cap's own answer, never a 500 (the review's MEDIUM-3).
+  // The ordinal CHECK is unreachable (a details step counts void ones, `priced` stops at two (0513 allowed one, and after 0515 nothing blanks a price or a period again) and
+  // `resplit` is once by its row: 20 + 2 + 1 = 23), and if a row loaded outside the doors ever filled the table it is the cap's own answer, never a 500 (the review's MEDIUM-3).
   offer_changes_ordinal_check: 'details_full',
 };
 
