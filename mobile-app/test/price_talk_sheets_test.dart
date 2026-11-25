@@ -999,7 +999,7 @@ void main() {
   // `not_open`), so «قبول», «سعر مقابل» and the three answers are not drawn; the decide door refuses a HIRE only (0510), so «رفض» is,
   // and one line says why in the contractor side's style.
   group('a closed project: the customer\'s card (B-M-2, S13)', () {
-    const String lock = 'المشروع مغلق، فلا يمكن قبول هذا العرض أو التفاوض على سعره. أعد فتح المشروع لمتابعته، أو ارفض العرض.';
+    const String lock = 'المشروع مغلق، فلا يمكن قبول هذا العرض أو التفاوض على سعره أو موعده. أعد فتح المشروع لمتابعته، أو ارفض العرض.';
     final Finder hire = find.byKey(_k('offerAccept-api:q1'));
     final Finder counter = find.byKey(_k('offerCounter-api:q1'));
     final Finder reject = find.byKey(_k('offerReject-api:q1'));

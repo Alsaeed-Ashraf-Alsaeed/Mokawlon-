@@ -331,11 +331,30 @@ const String kScheduleAgreedLine = 'تم الاتفاق على الموعد';
 const String kScheduleOverLine = 'انتهت جولات الموعد';
 const String kScheduleWaitsOnYouLine = 'بانتظار ردك';
 
+/// To the side that must answer the ninth row's proposal: the tenth row can only be an answer, so «موعد جديد» is gone, and the line says
+/// so, as the price talk's [kLastRoundLine] does (B review, L-4).
+const String kScheduleLastRoundLine = 'هذه آخر جولة: اقبل الموعد أو ارفضه';
+
+/// Under a proposal that was never answered and never will be: the offer left «pending» (hired with it waiting, refused, withdrawn, passed
+/// over), so nobody can answer it (the door says `schedule_ended`). PLAN-v2 §14.3.8: it reads closed, followed by the outcome step (B review, M-1).
+const String kScheduleClosedUnansweredLine = 'أُغلق الاقتراح دون رد';
+
 /// Under a contractor's proposal that can no longer be accepted because the offer's milestones are not the ones it dated.
-const String kScheduleClosedLine = 'لم يعد بالإمكان قبول هذا الاقتراح لأن مراحل العرض تغيّرت، ويمكنك رفضه أو اقتراح موعد آخر';
+const String kScheduleClosedReason = 'لم يعد بالإمكان قبول هذا الاقتراح لأن مراحل العرض تغيّرت';
+
+/// … to the customer, who may still refuse it or propose another.
+const String kScheduleClosedLine = '$kScheduleClosedReason، ويمكنك رفضه أو اقتراح موعد آخر';
+
+/// … to the contractor whose OWN proposal it is: he can neither refuse it nor propose over it (his own is the latest: `schedule_not_your_turn`),
+/// so he is told what he can do — propose again once the customer has refused it (B review, L-1).
+const String kScheduleClosedOwnLine = 'لم يعد بالإمكان قبول اقتراحك لأن مراحل العرض تغيّرت. يمكنك اقتراح موعد جديد بعد أن يرفضه العميل';
 
 /// Under the viewer's own proposal that waits and under the other side's answer that they owe: who has the move.
-String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
+///
+/// [answerable]: the viewer has the answers in front of them. Where the doors are shut (a project closed, a block) a proposal that waits on the
+/// viewer says nothing of it, instead of «بانتظار ردك» above no buttons: the card's lock line says why nothing can be answered (B review, L-2).
+/// A proposal on an offer that is no longer pending reads CLOSED, never «بانتظار …» (M-1).
+String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer, bool answerable = true}) {
   switch (q.scheduleState) {
     case ScheduleTalkState.none:
     case ScheduleTalkState.refused:
@@ -345,9 +364,12 @@ String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer}
     case ScheduleTalkState.over:
       return kScheduleOverLine;
     case ScheduleTalkState.waitingOnCustomer:
-      return viewerIsCustomer ? kScheduleWaitsOnYouLine : 'بانتظار رد العميل';
     case ScheduleTalkState.waitingOnContractor:
-      return viewerIsCustomer ? 'بانتظار رد المقاول' : kScheduleWaitsOnYouLine;
+      if (!q.isPending) return kScheduleClosedUnansweredLine;
+      final bool owedByViewer = (q.scheduleState == ScheduleTalkState.waitingOnCustomer) == viewerIsCustomer;
+      if (!owedByViewer) return viewerIsCustomer ? 'بانتظار رد المقاول' : 'بانتظار رد العميل';
+      if (!answerable) return null;
+      return q.scheduleRead >= kMaxScheduleProposals ? kScheduleLastRoundLine : kScheduleWaitsOnYouLine;
   }
 }
 

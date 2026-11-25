@@ -323,6 +323,51 @@ void main() {
     });
   });
 
+  group('where the talk stands, in the viewer\'s words (B review: M-1, L-2, L-4, NIT 2)', () {
+    final List<Map<String, dynamic>> contractorsProposal = <Map<String, dynamic>>[_row(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25')];
+    final List<Map<String, dynamic>> customersProposal = <Map<String, dynamic>>[_row(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25')];
+
+    test('M-1: a proposal still waiting on an offer that is NOT pending (hired, refused, withdrawn) reads CLOSED to both sides, never «بانتظار …»', () {
+      for (final String status in <String>['approved', 'rejected', 'withdrawn']) {
+        for (final List<Map<String, dynamic>> talk in <List<Map<String, dynamic>>>[contractorsProposal, customersProposal]) {
+          for (final bool customer in <bool>[true, false]) {
+            expect(scheduleStateLine(_offer(talk, status: status), viewerIsCustomer: customer), kScheduleClosedUnansweredLine,
+                reason: '$status, ${talk == contractorsProposal ? 'his' : 'hers'}, ${customer ? 'customer' : 'contractor'}');
+          }
+        }
+      }
+      expect(kScheduleClosedUnansweredLine, 'أُغلق الاقتراح دون رد');
+      // While pending, the same talk reads as it did.
+      expect(scheduleStateLine(_offer(contractorsProposal), viewerIsCustomer: true), 'بانتظار ردك');
+      expect(scheduleStateLine(_offer(contractorsProposal), viewerIsCustomer: false), 'بانتظار رد العميل');
+      expect(scheduleStateLine(_offer(customersProposal), viewerIsCustomer: true), 'بانتظار رد المقاول');
+      expect(scheduleStateLine(_offer(customersProposal), viewerIsCustomer: false), 'بانتظار ردك');
+    });
+
+    test('M-1: an AGREED schedule stays agreed on a hired offer (it is final and true)', () {
+      final ServiceApplication a = _offer(<Map<String, dynamic>>[
+        _row(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25'),
+        _row(2, 'accepted', 'customer', start: '2026-12-05', end: '2026-12-25', more: <String, dynamic>{'shiftDays': 0}),
+      ], status: 'approved');
+      expect(scheduleStateLine(a, viewerIsCustomer: true), kScheduleAgreedLine);
+    });
+
+    test('L-2: where the viewer has no answers in front of them (the doors are shut) the line they would owe is NOT said; the proposer\'s own waiting line is', () {
+      expect(scheduleStateLine(_offer(contractorsProposal), viewerIsCustomer: true, answerable: false), isNull);
+      expect(scheduleStateLine(_offer(customersProposal), viewerIsCustomer: false, answerable: false), isNull);
+      expect(scheduleStateLine(_offer(contractorsProposal), viewerIsCustomer: false, answerable: false), 'بانتظار رد العميل');
+      expect(scheduleStateLine(_offer(customersProposal), viewerIsCustomer: true, answerable: false), 'بانتظار رد المقاول');
+    });
+
+    test('L-4: at NINE rows the side that must answer is told it is the last round; at eight, and the other side, are not', () {
+      expect(scheduleStateLine(_offer(_talk(9)), viewerIsCustomer: false), 'هذه آخر جولة: اقبل الموعد أو ارفضه');
+      expect(scheduleStateLine(_offer(_talk(9, lastBy: 'contractor')), viewerIsCustomer: true), kScheduleLastRoundLine);
+      expect(scheduleStateLine(_offer(_talk(8, lastBy: 'contractor')), viewerIsCustomer: true), kScheduleWaitsOnYouLine);
+      expect(scheduleStateLine(_offer(_talk(9)), viewerIsCustomer: true), 'بانتظار رد المقاول', reason: 'the proposer of the ninth row only waits');
+      expect(scheduleStateLine(_offer(_talk(9), status: 'withdrawn'), viewerIsCustomer: false), kScheduleClosedUnansweredLine, reason: 'closed beats last round');
+    });
+  });
+
   group('the evidence that a send with no answer landed (review A, F2)', () {
     final ServiceApplication offer = _offer(<Map<String, dynamic>>[
       _row(1, 'refused', 'contractor'),

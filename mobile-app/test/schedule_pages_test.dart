@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/schedule_moves.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/schedule_round_model.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait, kSentLine;
@@ -351,6 +352,101 @@ void main() {
       expect(find.text('تغيّر التفاوض على الموعد قبل أن ترسل. راجع آخر ما وصل ثم حاول مرة أخرى'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('scheduleSend')), findsNothing, reason: 'the sheet closed');
       expect(store.reads, reads + 1, reason: 'one read after a 409');
+    });
+  });
+
+  // B review: what the schedule's line says where nothing can be answered (M-1: the offer is no longer pending; L-2: the doors are shut; L-4:
+  // the last round; NIT 2: «بانتظار ردك» once).
+  group('where a waiting proposal is not the viewer\'s to answer, and the ninth row', () {
+    Future<void> as(WidgetTester tester, {required bool customer, required Map<String, dynamic> offer, String project = 'open', bool contractorBlockedTheCustomer = false}) async {
+      userPhone = customer ? schedCustomer : schedContractor;
+      final SchedStore store = SchedStore(offer);
+      final AskedService row = customer
+          ? schedOwnProject(status: project)
+          : AskedService.fromJson(<String, dynamic>{
+              'apiId': schedProject, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+              'status': project, 'isOpen': project == 'open', 'services': <String>['سباكة'], 'customerBlockedByCaller': contractorBlockedTheCustomer,
+            });
+      await schedPump(tester, row, SchedCubit(store, customer ? schedCustomer : schedContractor));
+    }
+
+    for (final String status in <String>['approved', 'rejected', 'withdrawn']) {
+      for (final bool customer in <bool>[true, false]) {
+        for (final String by in <String>['customer', 'contractor']) {
+          testWidgets('M-1: a $by proposal still waiting on a $status offer reads CLOSED to the ${customer ? 'customer' : 'contractor'}: «أُغلق الاقتراح دون رد», never «بانتظار …»',
+              (tester) async {
+            final Map<String, dynamic> row = schedRow(1, 'proposed', by, start: '2026-12-05', end: '2026-12-25', note: 'اقتراح', stages: by == 'contractor' ? _proposed : null);
+            await as(tester, customer: customer, offer: schedOffer(status: status, talk: <Map<String, dynamic>>[row]));
+            expect(find.text(by == (customer ? 'customer' : 'contractor') ? 'اقترحتَ موعدًا جديدًا: من 5 ديسمبر إلى 25 ديسمبر' : 'اقترح ${by == 'customer' ? 'العميل' : 'المقاول'} موعدًا جديدًا: من 5 ديسمبر إلى 25 ديسمبر'),
+                findsOneWidget, reason: 'CONTROL: the proposal\'s step is drawn');
+            expect(find.textContaining('أُغلق الاقتراح دون رد'), findsOneWidget);
+            expect(find.textContaining('بانتظار رد'), findsNothing, reason: 'nobody can answer it: no «بانتظار ردك», no «بانتظار رد العميل / المقاول»');
+            expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsNothing);
+          });
+        }
+      }
+    }
+
+    testWidgets('L-2: a CLOSED PROJECT: the customer\'s card says nothing of «بانتظار ردك» above no buttons, and its lock line covers the schedule too', (tester) async {
+      await as(tester, customer: true, offer: schedOffer(talk: <Map<String, dynamic>>[_byContractor()]), project: 'closed');
+      expect(find.textContaining('اقترح المقاول موعدًا جديدًا'), findsOneWidget, reason: 'CONTROL: the proposal is drawn');
+      expect(find.textContaining('بانتظار ردك'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsNothing);
+      expect(find.text('المشروع مغلق، فلا يمكن قبول هذا العرض أو التفاوض على سعره أو موعده. أعد فتح المشروع لمتابعته، أو ارفض العرض.'), findsOneWidget);
+    });
+
+    testWidgets('L-2: a closed project and a customer the contractor blocked: the contractor\'s page says nothing of «بانتظار ردك» (tag or line) above no buttons', (tester) async {
+      for (final ({String project, bool blocked}) lock in <({String project, bool blocked})>[(project: 'closed', blocked: false), (project: 'open', blocked: true)]) {
+        await as(tester, customer: false, offer: schedOffer(talk: <Map<String, dynamic>>[_byCustomer()]), project: lock.project, contractorBlockedTheCustomer: lock.blocked);
+        expect(find.textContaining('اقترح العميل موعدًا جديدًا'), findsOneWidget, reason: '${lock.project}/${lock.blocked}: CONTROL: the proposal is drawn');
+        expect(find.textContaining('بانتظار ردك'), findsNothing, reason: '${lock.project}/${lock.blocked}');
+        expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsNothing);
+      }
+    });
+
+    testWidgets('L-2: the proposer\'s own «بانتظار رد …» stays under a lock: it is true', (tester) async {
+      await as(tester, customer: true, offer: schedOffer(talk: <Map<String, dynamic>>[_byCustomer()]), project: 'closed');
+      expect(find.textContaining('بانتظار رد المقاول'), findsOneWidget);
+    });
+
+    testWidgets('NIT 2: on the contractor\'s page a waiting customer proposal says «بانتظار ردك» ONCE (the tag), on the customer\'s card once too', (tester) async {
+      await as(tester, customer: false, offer: schedOffer(talk: <Map<String, dynamic>>[_byCustomer()]));
+      expect(find.textContaining('بانتظار ردك'), findsOneWidget);
+      await as(tester, customer: true, offer: schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      expect(find.textContaining('بانتظار ردك'), findsOneWidget);
+    });
+
+    testWidgets('L-4: with NINE rows and a proposal waiting, the answering side is told «هذه آخر جولة: اقبل الموعد أو ارفضه»; with eight it is not', (tester) async {
+      List<Map<String, dynamic>> talk(int n, String lastBy) => <Map<String, dynamic>>[
+            for (int i = 1; i <= n; i++)
+              i == n ? (lastBy == 'contractor' ? _byContractor(n: i) : _byCustomer(n: i)) : schedRow(i, 'refused', i.isEven ? 'customer' : 'contractor'),
+          ];
+      await as(tester, customer: true, offer: schedOffer(talk: talk(9, 'contractor')));
+      expect(find.textContaining('هذه آخر جولة: اقبل الموعد أو ارفضه'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsNothing, reason: 'CONTROL: «موعد جديد» is gone at nine rows');
+      await as(tester, customer: false, offer: schedOffer(talk: talk(9, 'customer')));
+      expect(find.textContaining('هذه آخر جولة: اقبل الموعد أو ارفضه'), findsOneWidget, reason: 'the contractor too: the tag says «بانتظار ردك», the line says it is the last round');
+      expect(find.textContaining('بانتظار ردك'), findsOneWidget);
+      await as(tester, customer: true, offer: schedOffer(talk: talk(8, 'contractor')));
+      expect(find.textContaining('هذه آخر جولة'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsOneWidget);
+      await as(tester, customer: false, offer: schedOffer(talk: talk(9, 'contractor')));
+      expect(find.textContaining('هذه آخر جولة'), findsNothing, reason: 'the proposer of the ninth row waits: «بانتظار رد العميل»');
+      expect(find.textContaining('بانتظار رد العميل'), findsOneWidget);
+    });
+
+    testWidgets('L-1: a contractor\'s own proposal that reads closed says what HE can do (he cannot refuse it nor propose over it); the customer\'s version is as it was', (tester) async {
+      final Map<String, dynamic> gone = schedRow(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25', note: 'ن', stages: <List<String>>[<String>['gone', '2026-12-25']]);
+      await as(tester, customer: false, offer: schedOffer(talk: <Map<String, dynamic>>[gone]));
+      expect(find.textContaining('لم يعد بالإمكان قبول اقتراحك لأن مراحل العرض تغيّرت. يمكنك اقتراح موعد جديد بعد أن يرفضه العميل'), findsOneWidget);
+      expect(find.textContaining('ويمكنك رفضه أو اقتراح موعد آخر'), findsNothing, reason: 'he cannot refuse his own proposal');
+      expect(find.byKey(const ValueKey<String>('scheduleRefuse')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing, reason: 'it is not his turn: schedule_not_your_turn');
+      await as(tester, customer: true, offer: schedOffer(talk: <Map<String, dynamic>>[gone]));
+      expect(find.textContaining('لم يعد بالإمكان قبول هذا الاقتراح لأن مراحل العرض تغيّرت، ويمكنك رفضه أو اقتراح موعد آخر'), findsOneWidget);
+      await as(tester, customer: true, offer: schedOffer(talk: <Map<String, dynamic>>[gone]), project: 'closed');
+      expect(find.textContaining('لم يعد بالإمكان قبول هذا الاقتراح لأن مراحل العرض تغيّرت'), findsOneWidget);
+      expect(find.textContaining('ويمكنك رفضه'), findsNothing, reason: 'under a lock there is no button to refuse with');
     });
   });
 

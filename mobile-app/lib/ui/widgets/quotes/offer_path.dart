@@ -339,7 +339,9 @@ List<OfferPathItem> offerPathItems(
   // The schedule talk's rows, each a step: the proposal that waits on the viewer holds the answers; the LAST row also says where the talk stands
   // («بانتظار رد العميل», «تم الاتفاق على الموعد», «انتهت جولات الموعد»).
   carry = DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
-  final String? scheduleState = scheduleStateLine(q, viewerIsCustomer: viewerIsCustomer);
+  // Where the talk stands: «بانتظار ردك» only above the viewer's answers (none where the doors are shut: the lock line says why), a proposal on
+  // an offer that is not pending read as CLOSED, and at nine rows «هذه آخر جولة».
+  final String? scheduleState = scheduleStateLine(q, viewerIsCustomer: viewerIsCustomer, answerable: scheduleAnswers != null);
   for (int i = 0; i < q.schedule.length; i++) {
     final ScheduleRound r = q.schedule[i];
     carry = r.when?.toUtc() ?? carry;
@@ -353,6 +355,18 @@ List<OfferPathItem> offerPathItems(
         r.kind == ScheduleKind.proposed &&
         r.by == RoundBy.contractor &&
         !q.scheduleKeysMatch(r);
+    // The contractor's waiting step says «بانتظار ردك» in its tag: the line under it does not say it a second time (B review, NIT 2).
+    final String tag = holdsAnswers && !viewerIsCustomer ? kScheduleWaitsOnYouLine : '';
+    final String? stateLine =
+        last && scheduleState != null && !closedNow && !(tag.isNotEmpty && scheduleState == kScheduleWaitsOnYouLine) ? scheduleState : null;
+    // A proposal that reads closed says why; to its OWN proposer what he can do (he cannot refuse it), and where the doors are shut only the reason.
+    final String? closedLine = !closedNow
+        ? null
+        : !viewerIsCustomer
+            ? kScheduleClosedOwnLine
+            : scheduleAnswers == null
+                ? kScheduleClosedReason
+                : kScheduleClosedLine;
     final (IconData icon, Color colour) = switch (r.kind) {
       ScheduleKind.proposed => (Icons.date_range_outlined, mine ? AppTheme.accent : _amber),
       ScheduleKind.accepted => (Icons.event_available_outlined, _green),
@@ -368,11 +382,11 @@ List<OfferPathItem> offerPathItems(
         title: words.title,
         sub: <String>[
           words.sub,
-          <String>[talkAgo(r.at, now: now), if (last && scheduleState != null && !closedNow) scheduleState].where((String x) => x.isNotEmpty).join(' · '),
-          if (closedNow) kScheduleClosedLine,
+          <String>[talkAgo(r.at, now: now), if (stateLine != null) stateLine].where((String x) => x.isNotEmpty).join(' · '),
+          if (closedLine != null) closedLine,
         ].where((String x) => x.isNotEmpty).join('\n'),
         note: words.note,
-        tag: holdsAnswers && !viewerIsCustomer ? kScheduleWaitsOnYouLine : '',
+        tag: tag,
         icon: icon,
         colour: colour,
         now: holdsAnswers,

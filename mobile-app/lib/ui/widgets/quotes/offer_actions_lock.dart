@@ -16,8 +16,9 @@ const String kOfferProjectClosedLine = 'لا يمكن تحديث هذا العر
 
 /// The customer's card of a PENDING offer over a project that is closed (S13, plan §3.2): «قبول», «سعر مقابل» and the three answers are
 /// refused (`project_open`, `not_open`), so they are not drawn; «رفض» is (the door refuses a hire only). One line says why, in the
-/// contractor side's style, where the buttons would be. A draft of the owner's words.
-const String kCustomerOfferClosedLine = 'المشروع مغلق، فلا يمكن قبول هذا العرض أو التفاوض على سعره. أعد فتح المشروع لمتابعته، أو ارفض العرض.';
+/// contractor side's style, where the buttons would be. It names the schedule talk too: the contractor's waiting proposal has no answers
+/// under it either (B review, L-2). A draft of the owner's words.
+const String kCustomerOfferClosedLine = 'المشروع مغلق، فلا يمكن قبول هذا العرض أو التفاوض على سعره أو موعده. أعد فتح المشروع لمتابعته، أو ارفض العرض.';
 
 /// The project was hidden by a moderator (the server: `not_open`).
 const String kOfferProjectGoneLine = 'لا يمكن تحديث هذا العرض الآن لأن المشروع غير متاح';
