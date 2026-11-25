@@ -47,6 +47,7 @@ Property _property({
   bool isActive = true,
   String contactPhone = '',
   Map<String, dynamic>? specs,
+  bool checked = true,
 }) {
   return Property(
     contactPhone: contactPhone,
@@ -68,7 +69,7 @@ Property _property({
     adLicenseNumber: '7200012345',
     adLicenseExpiry: '2999-01-01 00:00:00.000000',
     // Checked at REGA (0484): its edit keeps the check while the number, type and city are its own.
-    adLicenceChecked: true,
+    adLicenceChecked: checked,
     expiresAt: '2999-01-01 00:00:00.000000',
     status: status,
     reviewNote: reviewNote,
@@ -121,6 +122,24 @@ void main() {
       expect(find.textContaining('850,000'), findsOneWidget);
       expect(find.textContaining('النرجس'), findsWidgets);
       expect(tester.takeException(), isNull);
+    });
+
+    // The owner, 25 Nov 2026, pathwalk F31: «ad should be verified to display it is verified». A licence number nobody checked at
+    // REGA (older adverts read «إعلان موثّق» beside the moderator's «✗ ترخيص الإعلان لدى الهيئة») is still SHOWN, as a number.
+    testWidgets('F31: a typed licence number with no REGA check reads «ترخيص <number>», with no «موثّق» and no verified mark', (tester) async {
+      await _pump(
+        tester,
+        Center(child: SizedBox(width: 380, child: PropertyCard(property: _property(checked: false), onTap: () {}))),
+      );
+      expect(find.text('ترخيص 7200012345'), findsOneWidget, reason: 'the number stays on every advert');
+      expect(find.textContaining(kVerifiedAd), findsNothing, reason: '«إعلان موثّق» over an advert nobody checked');
+      expect(find.byIcon(Icons.verified), findsNothing, reason: 'the verified mark over an advert nobody checked');
+      expect(find.byKey(const ValueKey<String>('propertyCardLicenceNumber')), findsOneWidget);
+      // THE CONTROL: the same advert once the check is on file.
+      await _pump(tester, Center(child: SizedBox(width: 380, child: PropertyCard(property: _property(), onTap: () {}))));
+      expect(find.text('إعلان موثّق · ترخيص 7200012345'), findsOneWidget);
+      expect(find.byIcon(Icons.verified), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('propertyCardLicenceVerified')), findsOneWidget);
     });
 
     testWidgets('a lapsed licence is not drawn with the verified mark — the surfaces that show a lapsed advert say the lapse (rev22, Q-N5)', (tester) async {
@@ -193,6 +212,38 @@ void main() {
       await tester.pump();
       return properties;
     }
+
+    // The owner, 25 Nov 2026, pathwalk F32: «fix it with displaying the rejection message on the top». The edit of an advert a
+    // moderator REFUSED opens on their reason, as the refused project's form does (request_form_rejected_edit_test.dart).
+    testWidgets('F32: the edit of a REFUSED advert opens on the moderator\'s reason, at the top of the first step, word for word',
+        (tester) async {
+      const String reason = 'رقم ترخيص الإعلان مفقود أو غير صحيح';
+      await pumpForm(tester, existing: _property(status: PropertyStatus.rejected, reviewNote: reason));
+      final Finder block = find.byKey(const ValueKey<String>('property-rejection-reason'));
+      expect(block, findsOneWidget);
+      expect(find.descendant(of: block, matching: find.text('سبب الرفض')), findsOneWidget);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('property-rejection-note'))).data, reason);
+      expect(find.descendant(of: block, matching: find.textContaining('إعادة الإرسال للمراجعة')), findsOneWidget,
+          reason: 'it says what to press');
+      // At the TOP: above the first question of the step.
+      expect(tester.getTopLeft(block).dy, lessThan(tester.getTopLeft(find.text('التصنيف')).dy));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('F32: a refused advert with no reason on record says so; every other edit, and a new advert, show no such block',
+        (tester) async {
+      await pumpForm(tester, existing: _property(status: PropertyStatus.rejected));
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('property-rejection-note'))).data, 'رُفض هذا الإعلان دون ذكر سبب.');
+      for (final PropertyStatus status in <PropertyStatus>[PropertyStatus.approved, PropertyStatus.pending]) {
+        await tester.pumpWidget(const SizedBox()); // a page pumped again in the same tree keeps its State: start from nothing
+        await pumpForm(tester, existing: _property(status: status, reviewNote: 'ملاحظة قديمة'));
+        expect(find.byKey(const ValueKey<String>('property-rejection-reason')), findsNothing, reason: '$status');
+        expect(find.text('ملاحظة قديمة'), findsNothing, reason: '$status: a note left on an advert that is not refused is not shown');
+      }
+      await tester.pumpWidget(const SizedBox());
+      await pumpForm(tester);
+      expect(find.byKey(const ValueKey<String>('property-rejection-reason')), findsNothing, reason: 'a new advert');
+    });
 
     testWidgets('step one shows the groups and refuses to advance untyped',
         (tester) async {

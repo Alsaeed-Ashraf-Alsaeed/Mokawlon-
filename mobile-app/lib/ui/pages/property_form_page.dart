@@ -263,6 +263,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
 
   bool get _isEditing => widget.existing != null;
 
+  /// An edit of an advert the moderators REFUSED: its first step opens on their reason ([PropertyFormRejectedEdit]; pathwalk F32, the
+  /// owner on 25 Nov 2026: «fix it with displaying the rejection message on the top»), as a refused project's edit does.
+  bool get _refused => widget.existing?.status == PropertyStatus.rejected;
+
   /// Who is signed in on this build, or '' when nobody is — see
   /// [SignedIn.phone], which never throws. The draft store and the submit path
   /// both key off it.
@@ -1051,6 +1055,46 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     );
   }
 
+  /// The moderator's reason, at the top of the first step of a refused advert's edit ([PropertyFormRejectedEdit]): the project
+  /// form's block (request_form_page.dart), with the property's words.
+  Widget _rejectionReason(String note) {
+    const Color red = Color(0xFFB3261E);
+    return Container(
+      key: const ValueKey<String>('property-rejection-reason'),
+      padding: EdgeInsets.fromLTRB(12.w, 10.h, 12.w, 10.h),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDEDED),
+        borderRadius: BorderRadius.circular(12.r),
+        border: Border.all(color: const Color(0xFFF5C6C4)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Icon(Icons.report_gmailerrorred_outlined, size: 18.r, color: red),
+              SizedBox(width: 8.w),
+              Expanded(
+                child: Text(PropertyFormRejectedEdit.title,
+                    style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: red)),
+              ),
+            ],
+          ),
+          SizedBox(height: 6.h),
+          Text(
+            note.isEmpty ? PropertyFormRejectedEdit.noReason : note,
+            key: const ValueKey<String>('property-rejection-note'),
+            style: TextStyle(fontSize: 12.5.r, height: 1.6, color: AppTheme.textPrimary),
+          ),
+          SizedBox(height: 6.h),
+          Text(PropertyFormRejectedEdit.next,
+              style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
+        ],
+      ),
+    );
+  }
+
   Widget _errorBanner(String message) {
     return Container(
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
@@ -1185,6 +1229,11 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   Widget _stepTypeAndOffer() {
     final PropertyTypeSpec? spec = _typeSpec;
     return _stepBody(<Widget>[
+      // The moderator's reason, first on the first step and in its scroll: read once at the start, then it leaves the room.
+      if (_refused) ...<Widget>[
+        _rejectionReason(widget.existing!.reviewNote.trim()),
+        SizedBox(height: 16.h),
+      ],
       _label('التصنيف', 'اختر المجموعة ثم النوع بالضبط — الأسئلة التالية تتغير حسبه'),
       SizedBox(height: 8.h),
       Wrap(
@@ -1788,4 +1837,18 @@ const Duration kAdCheckKeptFor = Duration(hours: 24);
 abstract final class PropertyFormPageCap {
   static const String text =
       'لديك ${PropertiesCubit.maxPendingPerUser} إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
+}
+
+/// The edit of an advert a moderator REFUSED (pathwalk F32, 25 Nov 2026; the owner: «fix it with displaying the rejection message on
+/// the top»): the form says why at its top, in the words the refused project's form uses (`RequestFormRejectedEdit`), and the last
+/// step's button, which says «إعادة الإرسال للمراجعة» on every edit, is what the note points to.
+abstract final class PropertyFormRejectedEdit {
+  /// The heading over the moderator's reason, as «عقاراتي»'s card, the moderators' queue and the project form name it.
+  static const String title = 'سبب الرفض';
+
+  /// Under the reason: what to do with it.
+  static const String next = 'عدّل ما ذُكر، ثم اضغط «إعادة الإرسال للمراجعة» في الخطوة الأخيرة ليراجعه المشرف من جديد.';
+
+  /// In place of the reason when the moderator gave none (an advert refused before the queue asked for one may not carry one).
+  static const String noReason = 'رُفض هذا الإعلان دون ذكر سبب.';
 }
