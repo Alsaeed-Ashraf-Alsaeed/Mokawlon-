@@ -91,4 +91,25 @@ void main() {
       });
     }
   }
+
+  // LY17: the side-by-side schedule at 320 dp and text ×1.3 stacks ONE row per field and wraps rather than runs past the phone.
+  for (final double text in <double>[1.0, 1.3]) {
+    testWidgets('LY17: the answer sheet at 320x640, text ×$text: «الحالي ← المقترح» rows stack, nothing overflows, the send is on the screen', (WidgetTester tester) async {
+      userPhone = schedCustomer;
+      final Map<String, dynamic> theirs = schedRow(1, 'proposed', 'contractor',
+          start: '2026-11-20', end: '2026-12-10', note: 'نبدأ بعد الإجازة', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']]);
+      await schedPump(tester, schedOwnProject(), SchedCubit(SchedStore(schedOffer(talk: <Map<String, dynamic>>[theirs])), schedCustomer), size: const Size(320, 640), scale: text);
+      await schedTap(tester, key('scheduleAccept'));
+      expect(tester.takeException(), isNull, reason: 'no overflow');
+      final List<Rect> rows = <Rect>[
+        for (final String k in <String>['scheduleCompareStart', 'scheduleCompareEnd', 'scheduleCompareLength', 'scheduleCompareStage-k1', 'scheduleCompareStage-k2'])
+          tester.getRect(key(k)),
+      ];
+      for (int i = 1; i < rows.length; i++) {
+        expect(rows[i].top, greaterThanOrEqualTo(rows[i - 1].bottom - 0.5), reason: 'row $i sits under row ${i - 1}: one stacked row per field');
+        expect(rows[i].width, moreOrLessEquals(rows[0].width), reason: 'every row is as wide as the box');
+      }
+      expect(tester.getRect(key('scheduleAnswerSend')).bottom, lessThanOrEqualTo(640));
+    });
+  }
 }
