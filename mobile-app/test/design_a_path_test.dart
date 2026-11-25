@@ -16,6 +16,7 @@
 //   * APP-DA-LONG / APP-DA-BIDI / APP-SCALE / APP-DIGITS: a message at the limit (and at the old limit of 1000), with marks and emoji,
 //     wraps without overflow at 320 and 360 wide at text ×1 and ×1.3; a bubble reads in the direction of its own text; digits are Western.
 // Fit claims come from the phone-face render (offrw-plan/b6/render/): the widths here are measured in the test's own face.
+import 'dart:async';
 import 'dart:io' show File;
 import 'dart:typed_data' show ByteData;
 
@@ -27,6 +28,7 @@ import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/text_cut.dart' show cutTextToCodePoints;
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar, RemoteImage, kCustomerPictureAsset;
+import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show MinuteClockScope, kMinuteTick;
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/ui/widgets/quotes/offer_actions_lock.dart' show kOfferBlockedLine, kOfferProjectClosedLine, kOfferProjectGoneLine;
 import 'package:real_state/ui/widgets/quotes/offer_path.dart' show kSetDatesButton, kSetPriceButton;
@@ -475,7 +477,7 @@ void main() {
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('quoteWhen1'))).data, 'منذ دقيقة');
     });
 
-    testWidgets('a page covered by another route does not re-draw, and the next minute after it is shown draws the right words', (WidgetTester tester) async {
+    testWidgets('A-F7: a page covered by another route does not re-draw; shown again it draws the EXACT words at once (the minutes it was covered count), and the next minute moves on', (WidgetTester tester) async {
       final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
       addTearDown(shown.dispose);
       await _pump(tester, ValueListenableBuilder<bool>(valueListenable: shown, builder: (BuildContext _, bool on, Widget? __) => TickerMode(enabled: on, child: _card(fresh()))));
@@ -486,8 +488,49 @@ void main() {
       expect(_textOf(tester, 'talkTime1'), 'الآن', reason: 'nobody sees it: it is not drawn again');
       shown.value = true;
       await tester.pump();
+      // The message was 30 seconds old when the page opened; the page was covered for three minutes: 3 minutes 30 seconds.
+      expect(_textOf(tester, 'talkTime1'), 'منذ 3 دقائق', reason: 'the covered minutes are not lost: the words are right the moment it is shown');
       await tester.pump(const Duration(minutes: 1));
-      expect(_textOf(tester, 'talkTime1'), isNot('الآن'));
+      expect(_textOf(tester, 'talkTime1'), 'منذ 4 دقائق', reason: 'and the next minute moves on from there');
+    });
+
+    testWidgets('A-F7: the contractor\'s page, covered for two minutes: nothing redrawn, then the exact words the moment it is shown', (WidgetTester tester) async {
+      final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
+      addTearDown(shown.dispose);
+      await _pump(tester, ValueListenableBuilder<bool>(valueListenable: shown, builder: (BuildContext _, bool on, Widget? __) => TickerMode(enabled: on, child: _page(fresh()))));
+      expect(_textOf(tester, 'quoteWhen1'), 'الآن');
+      shown.value = false;
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 2));
+      expect(_textOf(tester, 'quoteWhen1'), 'الآن', reason: 'covered: not drawn again');
+      shown.value = true;
+      await tester.pump();
+      expect(_textOf(tester, 'quoteWhen1'), 'منذ دقيقتين', reason: '30 seconds and the two minutes it was covered');
+    });
+
+    testWidgets('A-F6: ONE clock above a list of cards moves every card on at the minute, and is the only timer there is', (WidgetTester tester) async {
+      int made = 0;
+      await runZoned(
+        () => _pump(
+          tester,
+          MinuteClockScope(
+            now: _now,
+            child: Column(children: <Widget>[for (int n = 0; n < 3; n++) NegotiationThread(application: fresh(), viewerIsCustomer: true, viewerImageUrl: _customerOwn)]),
+          ),
+        ),
+        zoneSpecification: ZoneSpecification(createPeriodicTimer: (Zone self, ZoneDelegate parent, Zone zone, Duration period, void Function(Timer) f) {
+          if (period == kMinuteTick) made++;
+          return parent.createPeriodicTimer(zone, period, f);
+        }),
+      );
+      expect(made, 1, reason: 'three cards, one timer');
+      expect(<String>[for (final Element e in find.byKey(const ValueKey<String>('talkTime1')).evaluate()) (e.widget as Text).data!], <String>['الآن', 'الآن', 'الآن']);
+      await tester.pump(const Duration(minutes: 1));
+      expect(<String>[for (final Element e in find.byKey(const ValueKey<String>('talkTime1')).evaluate()) (e.widget as Text).data!],
+          <String>['منذ دقيقة', 'منذ دقيقة', 'منذ دقيقة'], reason: 'every card moved on with the one clock');
+      // Taken away, the one timer goes with it (the framework fails a test that leaves one).
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 3));
     });
 
     testWidgets('the timer goes with the page: the tree is taken away and no timer is left (the framework fails a test that leaves one)', (WidgetTester tester) async {

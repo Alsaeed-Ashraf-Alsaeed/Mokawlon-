@@ -39,6 +39,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../pages/chat_room_page.dart';
+import 'quotes/minute_clock.dart' show MinuteClockScope;
 import 'quotes/negotiation_thread.dart';
 import '../pages/each_worker_page.dart';
 import 'home/animations.dart';
@@ -2840,7 +2841,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         }
       });
     }
-    return Column(
+    // ONE clock above the whole list of offers: every card's dates read from it, so N offers are one timer and one redraw a minute,
+    // not N (review A, F6). The offers' pages come back to this page and read again as before; the clock reads nothing.
+    return MinuteClockScope(
+      child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         // Design C's top (the owner, 17 Nov 2026: «on the top the sorkting and add the best rated»): the count and the
@@ -2915,7 +2919,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           ),
         ),
       ],
-    );
+    ));
   }
 
   /// «معاينة» at an offer's end: the day and the time, then the proposal, as the visit card's own button asks them.

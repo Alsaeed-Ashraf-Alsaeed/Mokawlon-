@@ -7,7 +7,10 @@
 // (`MyQuotePage`). The widgets' own tests hand `QuoteJourney` and `NegotiationThread` a photograph directly, so a page that forgot to
 // pass it on drew the stock picture with every one of them green (review B, L-8, mutants R5 and R6). Held here:
 //   * B-L-8: the reader's OWN photograph reaches the bubbles the reader wrote, on both pages, and nobody else's does;
+//   * A-F6: the customer's page holds ONE minute timer for the whole list of offers, not one per card;
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -26,6 +29,7 @@ import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
+import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show kMinuteTick;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _customer = '+966552160053';
@@ -171,5 +175,37 @@ void main() {
       expect(urls, <String, String>{'quoteNote1': _own, 'quoteNote2': ''});
       expect(urls.values, isNot(contains(_posterSecret)), reason: 'the project carries it; the contractor\'s side is never given it');
     });
+  });
+
+  group('A-F6: the customer\'s offers page holds ONE minute timer however many offers it lists', () {
+    /// The periodic timers of a minute that are made while [body] runs.
+    Future<int> minuteTimersMade(Future<void> Function() body) async {
+      int made = 0;
+      await runZoned(
+        body,
+        zoneSpecification: ZoneSpecification(
+          createPeriodicTimer: (Zone self, ZoneDelegate parent, Zone zone, Duration period, void Function(Timer) f) {
+            if (period == kMinuteTick) made++;
+            return parent.createPeriodicTimer(zone, period, f);
+          },
+        ),
+      );
+      return made;
+    }
+
+    for (final int offers in <int>[1, 3]) {
+      testWidgets('$offers offer${offers == 1 ? '' : 's'} listed: one timer', (WidgetTester tester) async {
+        userPhone = _customer;
+        final int made = await minuteTimersMade(
+            () => _pump(tester, _Users(_customer, _Quotes(offers)), ProjectOffersPage(askedService: _row(own: true))));
+        expect(find.byKey(const ValueKey<String>('talkMove1')), findsNWidgets(offers), reason: 'CONTROL: every offer drew its path');
+        expect(made, 1, reason: '$offers cards, one clock above them');
+        // A minute later every card is drawn again by that one timer, and nothing breaks (what the dates SAY after a minute is the path
+        // tests' to hold, on a clock they can move: the real clock does not move under a fake one).
+        await tester.pump(const Duration(minutes: 1));
+        expect(find.byKey(const ValueKey<String>('talkMove1')), findsNWidgets(offers));
+        expect(tester.takeException(), isNull);
+      });
+    }
   });
 }

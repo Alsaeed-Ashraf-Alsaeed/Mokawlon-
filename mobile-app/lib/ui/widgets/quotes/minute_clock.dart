@@ -8,44 +8,46 @@ import 'package:flutter/widgets.dart';
 /// One minute: the grain of the path's relative dates («الآن», «منذ 5 دقائق»).
 const Duration kMinuteTick = Duration(minutes: 1);
 
-/// Draws [builder] again each minute while the page is shown, so «منذ 4 دقائق» does not stay what it was when the page opened
-/// (offrw B6, plan §6.2 / APP-DA-WHEN). It READS nothing: no request, no store, only the clock; the page's own reads are
-/// `ReadsAgainWhenShown`'s.
+/// Holds ONE minute timer for everything below it that reads the clock, and draws those parts again each minute while the page is shown,
+/// so «منذ 4 دقائق» does not stay what it was when the page opened (offrw B6, plan §6.2 / APP-DA-WHEN). A page that lists many offers puts
+/// one of these above the list, and every card's [MinuteClock] reads from it: N offers are one timer and one redraw, not N of each
+/// (review A, F6). It READS nothing: no request, no store, only the clock; the page's own reads are `ReadsAgainWhenShown`'s.
 ///
-/// [now] is the clock the page starts on (tests pass one; null is the real clock). Under a given [now] each minute shown moves it
-/// on by a minute, so a test drives the clock with `pump(Duration(minutes: 1))` and no real wait. The timer is cancelled when the
-/// page goes away, and a page covered by another route (its tickers muted) skips the redraw: nobody sees it, and the next tick
-/// after it is shown again draws the right words.
-class MinuteClock extends StatefulWidget {
-  const MinuteClock({super.key, this.now, required this.builder});
+/// [now] is the clock a test starts on; null is the real clock, read afresh each time a part below is built. Under a given [now] each
+/// minute that passes moves it on by a minute, covered or not, so a test clock agrees with the wall clock. The timer is cancelled when the
+/// page goes away. A page covered by another route (its tickers muted) skips the redraw, since nobody sees it, and draws the right words
+/// as soon as it is shown again.
+class MinuteClockScope extends StatefulWidget {
+  const MinuteClockScope({super.key, this.now, required this.child});
 
   final DateTime? now;
+  final Widget child;
 
-  /// Builds the page's part that carries relative dates, against [now] (the moment the minute stands on).
-  final Widget Function(BuildContext context, DateTime now) builder;
+  /// The moment the nearest scope above [context] stands on (or the real clock where there is none), and a reason to build again when a
+  /// minute has gone by.
+  static DateTime nowOf(BuildContext context) =>
+      context.dependOnInheritedWidgetOfExactType<_MinuteNow>()?.read() ?? DateTime.now();
 
   @override
-  State<MinuteClock> createState() => _MinuteClockState();
+  State<MinuteClockScope> createState() => _MinuteClockScopeState();
 }
 
-class _MinuteClockState extends State<MinuteClock> {
+class _MinuteClockScopeState extends State<MinuteClockScope> {
   Timer? _timer;
   int _minutes = 0;
+
+  /// Whether this page is shown, as the last build saw it: a covered page's tickers are muted, and the dependency [build] takes on
+  /// TickerMode builds it again the moment it is shown.
+  bool _shown = true;
 
   @override
   void initState() {
     super.initState();
     _timer = Timer.periodic(kMinuteTick, (Timer _) {
-      if (!mounted || !TickerMode.valuesOf(context).enabled) return;
-      setState(() => _minutes++);
+      if (!mounted) return;
+      _minutes++;
+      if (_shown) setState(() {});
     });
-  }
-
-  @override
-  void didUpdateWidget(MinuteClock old) {
-    super.didUpdateWidget(old);
-    // A clock handed in anew starts the count again from it.
-    if (old.now != widget.now) _minutes = 0;
   }
 
   @override
@@ -57,7 +59,42 @@ class _MinuteClockState extends State<MinuteClock> {
 
   @override
   Widget build(BuildContext context) {
-    final DateTime? given = widget.now;
-    return widget.builder(context, given == null ? DateTime.now() : given.add(Duration(minutes: _minutes)));
+    _shown = TickerMode.valuesOf(context).enabled;
+    return _MinuteNow(minutes: _minutes, given: widget.now, child: widget.child);
+  }
+}
+
+class _MinuteNow extends InheritedWidget {
+  const _MinuteNow({required this.minutes, required this.given, required super.child});
+
+  final int minutes;
+  final DateTime? given;
+
+  DateTime read() => given == null ? DateTime.now() : given!.add(Duration(minutes: minutes));
+
+  @override
+  bool updateShouldNotify(_MinuteNow old) => minutes != old.minutes || given != old.given;
+}
+
+/// Draws [builder] against the moment the page's clock stands on, and again each minute while the page is shown.
+///
+/// Under a [MinuteClockScope] it takes its moment from it and holds no timer of its own, so a list of cards shares one clock. With none
+/// above it (the contractor's own page, one offer), or with its own [now] (a test's clock), it makes a scope of its own.
+class MinuteClock extends StatelessWidget {
+  const MinuteClock({super.key, this.now, required this.builder});
+
+  final DateTime? now;
+
+  /// Builds the page's part that carries relative dates, against the moment the minute stands on.
+  final Widget Function(BuildContext context, DateTime now) builder;
+
+  @override
+  Widget build(BuildContext context) {
+    final _MinuteNow? shared = now == null ? context.dependOnInheritedWidgetOfExactType<_MinuteNow>() : null;
+    if (shared != null) return builder(context, shared.read());
+    return MinuteClockScope(
+      now: now,
+      child: Builder(builder: (BuildContext inner) => builder(inner, MinuteClockScope.nowOf(inner))),
+    );
   }
 }
