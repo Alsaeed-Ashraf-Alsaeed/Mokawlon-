@@ -34,6 +34,9 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   bool _wasShown = true;
   bool _readScheduled = false;
   bool _reading = false;
+
+  /// A read asked for at once ([readAgainAtOnce]) while one was out: read once more when it ends.
+  bool _readAgainAfter = false;
   StreamSubscription<void>? _nudged;
 
   /// The page's own read, done again: the first page of its list, or the thing it shows read whole.
@@ -93,6 +96,21 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
     if (mounted) _scheduleRead();
   }
 
+  /// A read the page asks for itself, at once, for a signal it trusts more than a push (the server's own event that what it shows
+  /// moved): single-flight with ONE trailing read, whether it is the page on screen or not. A read already out (this one's, or a push's
+  /// or a return's) is not doubled; one more is asked when it ends, because a signal that came while it was out may be of something it
+  /// had not yet read. [_pushHeard] reads nothing while this one is out ([_reading]), so a move that comes by its stream and by its
+  /// push is one read, not three.
+  @protected
+  void readAgainAtOnce() {
+    if (!mounted) return;
+    if (_reading) {
+      _readAgainAfter = true;
+      return;
+    }
+    unawaited(_readOnce());
+  }
+
   void _scheduleRead() {
     if (_readScheduled) return;
     _readScheduled = true;
@@ -111,11 +129,17 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   Future<void> _readOnce() async {
     _reading = true;
     try {
-      await readAgain();
-    } catch (_) {
-      // The page keeps what it showed; its own error state, if any, is set inside readAgain.
+      do {
+        _readAgainAfter = false;
+        try {
+          await readAgain();
+        } catch (_) {
+          // The page keeps what it showed; its own error state, if any, is set inside readAgain.
+        }
+      } while (_readAgainAfter && mounted);
     } finally {
       _reading = false;
+      _readAgainAfter = false;
     }
   }
 }

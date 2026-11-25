@@ -554,7 +554,8 @@ class _Room {
   final Future<List<ChatMessageModel>> Function() readOnce;
   final Duration Function(int failures) retryDelay;
 
-  /// Told when the server says the conversation's deal moved (`event: deal`).
+  /// Told when the server says the conversation's deal moved (`event: deal`), and when a connection comes back after one that was
+  /// lost ([_dealStale]).
   final void Function() onDeal;
 
   List<ChatMessageModel> _window = <ChatMessageModel>[];
@@ -573,6 +574,12 @@ class _Room {
 
   /// Bumped at each connection asked for, so an answer overtaken by a later ask is dropped.
   int _asked = 0;
+
+  /// An `event: deal` may have been lost: the connection was lost (an outage, the server ending it, a dead line), or is being asked
+  /// for again by the server's own word (`reauth`, `resync`). A `deal` frame carries no id, so a reconnection cannot ask for it to be
+  /// replayed as it does a message; the room's strip is read again once a connection is made instead ([_open]). Not marked by
+  /// [nudge] or the app coming back: both already read the strip themselves (the room's reads, `ChatNudge`).
+  bool _dealStale = false;
 
   void start() => unawaited(_open());
 
@@ -635,6 +642,11 @@ class _Room {
       },
       cancelOnError: true,
     );
+    // The connection is back after one that was lost: whatever the deal did meanwhile was said to nobody, so the room reads its strip.
+    if (_dealStale) {
+      _dealStale = false;
+      onDeal();
+    }
   }
 
   /// J3, once, on a server with no stream; its answer is taken as a stream's would be. A refusal by
@@ -665,8 +677,10 @@ class _Room {
         add(one.single);
       case 'resync':
         _lastId = '';
+        _dealStale = true;
         _reconnect();
       case 'reauth':
+        _dealStale = true;
         _reconnect();
       case 'deal':
         // Nothing to take into the window: it says only that the strip is stale.
@@ -698,6 +712,8 @@ class _Room {
   }
 
   void _schedule() {
+    // Every way the connection is lost and asked for again passes here: an outage ([_again]) and the server ending the stream (`onDone`).
+    _dealStale = true;
     _retry?.cancel();
     _retry = Timer(retryDelay(_failures++), () => unawaited(_open()));
   }

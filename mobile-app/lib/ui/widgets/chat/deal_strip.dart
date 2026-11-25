@@ -146,9 +146,11 @@ class DealStrip extends StatelessWidget {
   /// the page above it can tell the keyboard is up.
   final bool hidden;
 
-  /// [hidden] is because the keyboard is up (and not because the other account is gone, which the room never says here): the
-  /// publisher's open proposal is still SAID, in one line, where its band is not drawn (pathwalk F33, the owner on 25 Nov 2026:
-  /// nothing said the person named had not answered).
+  /// [hidden] is because the keyboard is up (and not because the other account is gone, which the room never says here): what the
+  /// deal came to is still SAID, in one line, where its band is not drawn. The publisher's open proposal (pathwalk F33, the owner on
+  /// 25 Nov 2026: nothing said the person named had not answered), and then its outcome, in the band's own words and with no button:
+  /// the refusal «لم يؤكد …» and the closing «تم الاتفاق …» (a withdrawn or voided deal has no band, so it has no line either).
+  /// Said to the publisher only: the person who answered knows what they answered.
   final bool keyboardUp;
 
   /// The card's first row: what the conversation is about. Null for the pair's general conversation, which is about no advert.
@@ -187,19 +189,17 @@ class DealStrip extends StatelessWidget {
         final List<DealBand> bands = hidden || !deals ? const <DealBand>[] : dealBandsOf(s.data);
         final bool saidByBand = agreed && bands.any((DealBand b) => b.kind == DealBandKind.confirmed);
         final String? line = hidden || saidByBand ? null : closedLine;
-        // THE WAIT IS NEVER LEFT UNSAID: while the keyboard hides the bands, the publisher's open proposal is one quiet line, so the
-        // person who is typing still reads that the person named has not answered (pathwalk F33). Only that: no button, nothing else.
-        final DealBand? waiting = hidden && keyboardUp && deals
-            ? dealBandsOf(s.data).where((DealBand b) => b.kind == DealBandKind.waiting).firstOrNull
-            : null;
-        if (bands.isEmpty && header == null && line == null && waiting == null) return const SizedBox.shrink();
+        // THE WAIT, AND WHAT BECAME OF IT, ARE NEVER LEFT UNSAID: while the keyboard hides the bands, the publisher's open proposal is one
+        // quiet line, so the person who is typing still reads that the person named has not answered (pathwalk F33), and the answer
+        // when it comes (the refusal, the closing: the band's own words), where a wait that simply went said nothing (review of 0520, M1).
+        // Only that: no button, nothing else; a deal with nothing to say (the question not yet asked, a withdrawn or voided one) is none.
+        final DealBand? quiet = hidden && keyboardUp && deals ? _quietBandOf(s.data) : null;
+        if (bands.isEmpty && header == null && line == null && quiet == null) return const SizedBox.shrink();
         return _Card(
           header: header,
           note: line == null ? null : _ClosedLine(text: line, agreed: agreed),
           deal: bands.isEmpty
-              ? (waiting == null
-                  ? null
-                  : _WaitingLine(name: _name, thing: waiting.deal!.thing, title: _dealTitle(waiting.deal!)))
+              ? (quiet == null ? null : _quietLine(quiet))
               : Column(
                   key: const ValueKey<String>('dealStrip'),
                   mainAxisSize: MainAxisSize.min,
@@ -214,6 +214,46 @@ class DealStrip extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// The one band of [data] that a quiet line can say: the PUBLISHER's wait, closing or refusal (the person who answered knows what
+  /// they answered). The question put to the person named ([DealBandKind.answer]) is asked in a dialog of its own and the ads to
+  /// propose make a button, so neither is a line.
+  DealBand? _quietBandOf(ThreadDeal? data) {
+    for (final DealBand b in dealBandsOf(data)) {
+      final bool says = b.kind == DealBandKind.waiting || b.kind == DealBandKind.confirmed || b.kind == DealBandKind.declined;
+      if (says && b.deal?.mine == DealSide.owner) return b;
+    }
+    return null;
+  }
+
+  /// [band] as one line: its words, its icon and its ink, and no button.
+  Widget _quietLine(DealBand band) {
+    final Deal deal = band.deal!;
+    final String title = _dealTitle(deal);
+    switch (band.kind) {
+      case DealBandKind.waiting:
+        return _QuietLine(
+            lineKey: 'dealWaitingLine',
+            icon: Icons.hourglass_top_rounded,
+            color: AppTheme.accent,
+            text: dealWaitingText(_name, title, thing: deal.thing));
+      case DealBandKind.confirmed:
+        return _QuietLine(
+            lineKey: 'dealQuietLine-confirmed',
+            icon: Icons.task_alt_outlined,
+            color: _confirmedInk,
+            text: dealConfirmedOwner(_name, title));
+      case DealBandKind.declined:
+        return _QuietLine(
+            lineKey: 'dealQuietLine-declined',
+            icon: Icons.highlight_off_outlined,
+            color: _declinedInk,
+            text: dealDeclinedOwner(_name, title, thing: deal.thing));
+      case DealBandKind.propose:
+      case DealBandKind.answer:
+        return const SizedBox.shrink();
+    }
   }
 
   Widget _band(BuildContext context, DealBand band, bool busy) {
@@ -464,27 +504,26 @@ class _ProposeBand extends StatelessWidget {
   }
 }
 
-/// The publisher's wait in ONE line, for while the keyboard is up ([DealStrip.keyboardUp]): the band's words, no button.
-class _WaitingLine extends StatelessWidget {
-  const _WaitingLine({required this.name, required this.thing, required this.title});
+/// A band's words in ONE line, for while the keyboard is up ([DealStrip.keyboardUp]): the wait, the closing or the refusal, as the
+/// band says them, with the band's ink on its icon and no button. The wait keeps its own key (`dealWaitingLine`).
+class _QuietLine extends StatelessWidget {
+  const _QuietLine({required this.lineKey, required this.icon, required this.color, required this.text});
 
-  final String name;
-  final DealThing thing;
-  final String title;
+  final String lineKey;
+  final IconData icon;
+  final Color color;
+  final String text;
 
   @override
   Widget build(BuildContext context) {
     return Padding(
-      key: const ValueKey<String>('dealWaitingLine'),
+      key: ValueKey<String>(lineKey),
       padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 6.h),
       child: Row(
         children: <Widget>[
-          Icon(Icons.hourglass_top_rounded, size: 14.r, color: AppTheme.accent),
+          Icon(icon, size: 14.r, color: color),
           SizedBox(width: 6.w),
-          Expanded(
-            child: Text(dealWaitingText(name, title, thing: thing),
-                maxLines: 1, overflow: TextOverflow.ellipsis, style: _noteStyle),
-          ),
+          Expanded(child: Text(text, maxLines: 1, overflow: TextOverflow.ellipsis, style: _noteStyle)),
         ],
       ),
     );

@@ -688,6 +688,60 @@ void main() {
       await sub.cancel();
     });
 
+    test('J7 DEAL LOST ACROSS A RECONNECT (the 0520 review, M2): a `deal` frame has no id and is not replayed, so the room that was cut '
+        'off — a dead line, the server ending the stream, an outage, `reauth`, `resync` — is told ONCE as its connection comes back, and not '
+        'for a first connection, a push naming the room, or the app coming back (those read the strip themselves)', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api();
+      final List<String> moved = <String>[];
+      final StreamSubscription<String> heard = ChatNudge.moves.listen(moved.add);
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).listen(null, onError: (Object _) {});
+      await pumpEventQueue();
+      server.emit('message', _message(_m1), id: _m1);
+      await pumpEventQueue();
+      expect(<Object?>[server.askedAfter, moved], <Object?>[<String>[''], isEmpty], reason: 'CONTROL: a first connection tells nobody');
+
+      // The server ends the stream, and the next ask is held: the deal moves while the room has no connection (nothing can be said to it).
+      final Completer<void> down = Completer<void>();
+      server.held['/api/v1/chats/$_t1/stream'] = down;
+      await server.wires.last.close();
+      await pumpEventQueue();
+      expect(<Object?>[server.said.length, server.askedAfter.length, moved], <Object?>[2, 1, isEmpty],
+          reason: 'the room asked again (held: no answer yet) and is waiting for a connection');
+      down.complete();
+      await pumpEventQueue();
+      expect(<Object?>[server.askedAfter, moved], <Object?>[<String>['', _m1], <String>[_t1]],
+          reason: 'the server ended the stream while the deal moved, and the room was not told when its connection came back');
+
+      // The same for a dead line (an error on the wire), and for an outage that fails twice before it comes back: told once, not per ask.
+      server.wires.last.addError(const SocketException('reset'));
+      await pumpEventQueue();
+      expect(moved, <String>[_t1, _t1], reason: 'a line that died');
+      server.unreachable = 2;
+      await server.wires.last.close();
+      await pumpEventQueue();
+      expect(<Object?>[server.said.length > 4, moved], <Object?>[true, <String>[_t1, _t1, _t1]], reason: 'an outage of two failed asks told it once');
+
+      // The server's own word to ask again.
+      server.emit('reauth', <String, dynamic>{});
+      await pumpEventQueue();
+      expect(moved, <String>[_t1, _t1, _t1, _t1], reason: 'reauth');
+      server.emit('resync', <String, dynamic>{});
+      await pumpEventQueue();
+      expect(moved, <String>[_t1, _t1, _t1, _t1, _t1], reason: 'resync');
+
+      // What reads the strip itself is not marked: a push naming the room, the app coming back.
+      final int asked = server.said.length;
+      ChatNudge.conversation(_t1);
+      await pumpEventQueue();
+      ChatNudge.theAppCameBack();
+      await pumpEventQueue();
+      expect(server.said.length, asked + 2, reason: 'CONTROL: the push and the app coming back both asked J7 again');
+      expect(moved, hasLength(5), reason: 'a nudge or the app back told the room of a deal it had not missed');
+      await heard.cancel();
+      await sub.cancel();
+    });
+
     test('J7 ON A SERVER WITH NO STREAM (503 not_configured): the room is read once, through J3', () async {
       server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
       final List<ChatMessageModel> first = await api.watchRecentMessages(_t1, myPhone: _me).first;

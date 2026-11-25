@@ -48,8 +48,9 @@ class ChatNudge {
   /// publisher's open chat did not change when the buyer answered «لا»). Two things tell it, because neither is certain alone: the
   /// server's own event on the room's live stream (`deal`, 0520: the deal or its rating moved, whatever the push did), and a push
   /// about a notice that names the conversation (`PushService`: a deal's, a chat closed or opened with its advert, a reply to a
-  /// rating). The open room reads its strip and its card again, at once, and is not asked twice at the same moment by the cubit that
-  /// numbers its reads. Each listener is counted until it cancels ([listeningToMoves]).
+  /// rating). The open room reads its strip and its card again, at once. Nothing here keeps a move told twice from being read twice: the
+  /// room folds what it hears in one turn into one read, and asks for ONE more read when another signal comes while its read is out
+  /// (`_heardTheMove`). Each listener is counted until it cancels ([listeningToMoves]).
   static Stream<String> get moves => Stream<String>.multi((MultiStreamController<String> out) {
         _movers++;
         final StreamSubscription<String> sub = _moves.stream.listen(out.add);

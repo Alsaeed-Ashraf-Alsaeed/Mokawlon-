@@ -691,13 +691,24 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   Future<void> readAgain() => Future.wait(<Future<void>>[_deals.load(), _loadThread()]);
 
   /// This conversation's deal or card moved ([_moves]): the strip and the card are read again at once, whether or not this room is
-  /// the page on screen with no read out ([DealCubit]'s reads are numbered, so the newest wins however many are out), and the
-  /// inbox is told, because a deal that stops being proposed has read its question's notice on the server (0520, F59).
+  /// the page on screen, and the inbox is told, because a deal that stops being proposed has read its question's notice on the
+  /// server (0520, F59). ONE MOVE, ONE READ: the server's event and the push naming the notice come together, so what is heard before
+  /// the event loop turns again is folded into one read (and one telling) before it starts (a stream controller hands its events on
+  /// one microtask each, so a microtask would not fold them); a signal that comes while that read is out asks for ONE more when it
+  /// ends ([readAgainAtOnce]: it may name a move the read in flight did not see), however many come; and the push's own read of
+  /// the page ([ShownPageNudge]) is skipped while it is out.
   void _heardTheMove() {
-    if (!mounted) return;
-    unawaited(readAgain());
-    NoticesMoved.tell();
+    if (!mounted || _moveHeard != null) return;
+    _moveHeard = Timer(Duration.zero, () {
+      _moveHeard = null;
+      if (!mounted) return;
+      NoticesMoved.tell();
+      readAgainAtOnce();
+    });
   }
+
+  /// A move is heard and its read not yet started ([_heardTheMove]).
+  Timer? _moveHeard;
 
   @override
   void didChangeMetrics() {
@@ -719,6 +730,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_asking?.cancel());
     unawaited(_moves?.cancel());
+    _moveHeard?.cancel();
     if (_dealsBuilt) unawaited(_deals.close());
     _roomSub?.cancel();
     _scroll
