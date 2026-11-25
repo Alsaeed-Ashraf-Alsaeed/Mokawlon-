@@ -298,6 +298,12 @@ extension ListingOfferGroupLabel on ListingOfferGroup {
 }
 
 /// What is actually being offered, within a board.
+///
+/// `rent` is «للإيجار», the offer of its own that replaces the four rents (goods plan §2.1; the database has had it since 0517). It is
+/// APPENDED LAST, so the order of the nine before it, which the database's ordinals and the catalogue generator both count, does not
+/// move: it is the tenth. No type offers it yet ([_offersToday] is the nine, and a type that names its offers names none of it): the
+/// form that does is a later batch, and this one only teaches the readers to draw it. (No comment inside the enum body: the
+/// generator splits it on commas.)
 enum ListingOfferType {
   sale,
   clearance,
@@ -308,6 +314,7 @@ enum ListingOfferType {
   withOperator,
   wantedBuy,
   wantedRent,
+  rent,
 }
 
 extension ListingOfferTypeInfo on ListingOfferType {
@@ -321,6 +328,7 @@ extension ListingOfferTypeInfo on ListingOfferType {
       case ListingOfferType.weeklyRent:
       case ListingOfferType.monthlyRent:
       case ListingOfferType.withOperator:
+      case ListingOfferType.rent:
         return ListingOfferGroup.rent;
       case ListingOfferType.wantedBuy:
       case ListingOfferType.wantedRent:
@@ -348,10 +356,15 @@ extension ListingOfferTypeInfo on ListingOfferType {
         return 'مطلوب للشراء';
       case ListingOfferType.wantedRent:
         return 'مطلوب للإيجار';
+      case ListingOfferType.rent:
+        return 'للإيجار';
     }
   }
 
-  /// Drawn after the price. «٤٥٠ ريال / يوم» reads; «٤٥٠ ريال» misleads.
+  /// The catalogue's own word for what the price of this offer is per, read by the catalogue generator and nothing else: it becomes
+  /// `listing_offer_types.price_unit_label` in the reference seed and the site's mirror. NO SCREEN DRAWS IT any more: a price is worded by
+  /// [Listing.priceLabel] from the price unit the listing stores (goods plan B2), so a rent priced «لكل شهر» under a daily offer reads
+  /// «ريال / شهر», not this. `rent` has none, because its period is the price unit, as migration 0517 writes it (`''`).
   String get priceUnitLabel {
     switch (this) {
       case ListingOfferType.dailyRent:
@@ -361,6 +374,8 @@ extension ListingOfferTypeInfo on ListingOfferType {
         return 'ريال / أسبوع';
       case ListingOfferType.monthlyRent:
         return 'ريال / شهر';
+      case ListingOfferType.rent:
+        return '';
       default:
         return 'ريال';
     }
@@ -815,7 +830,7 @@ class ListingTypeSpec {
     required this.group,
     required this.fields,
     this.units = kListingUnits,
-    this.offerTypes = ListingOfferType.values,
+    this.offerTypes = _offersToday,
   });
 
   /// The stored `category`. Latin, stable, never renamed.
@@ -830,9 +845,25 @@ class ListingTypeSpec {
   final List<String> units;
 
   /// Narrowed where the real world narrows it: a bag of cement is not hired,
-  /// and a tower crane is not usually sold by the person renting it out.
+  /// and a tower crane is not usually sold by the person renting it out. A type that names none is offered [_offersToday], NOT every
+  /// member of the enum: `rent` joined the enum as its tenth (goods plan B2), and the «أخرى» types that name no offers must not gain a
+  /// chip the form has no way to price yet.
   final List<ListingOfferType> offerTypes;
 }
+
+/// The nine offers a type that names none is offered: the enum as it stood before `rent`, in its order. The catalogue generator reads
+/// this list by name for the same types (`backend/tools/generate_listing_schema.mjs`), so the seed's pairs and the form agree.
+const List<ListingOfferType> _offersToday = <ListingOfferType>[
+  ListingOfferType.sale,
+  ListingOfferType.clearance,
+  ListingOfferType.exchange,
+  ListingOfferType.dailyRent,
+  ListingOfferType.weeklyRent,
+  ListingOfferType.monthlyRent,
+  ListingOfferType.withOperator,
+  ListingOfferType.wantedBuy,
+  ListingOfferType.wantedRent,
+];
 
 // ------------------------------------------------- which offers apply
 

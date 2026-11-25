@@ -210,7 +210,7 @@ void main() {
     isGuestUser = savedGuest;
   });
 
-  group('the nine offers, written out', () {
+  group('the offers, written out: the nine the form writes, and `rent`, which it does not yet (goods B2)', () {
     test('WHAT EACH OFFER OFFERS for «السعر لكل», in the order it is drawn, and what it defaults to', () {
       final Map<ListingOfferType, _Units> offered = <ListingOfferType, _Units>{
         ListingOfferType.sale: <ListingPriceUnit>[_perUnit, _total],
@@ -222,8 +222,10 @@ void main() {
         ListingOfferType.withOperator: <ListingPriceUnit>[_hour, _day, _week, _month, _total, _perUnit],
         ListingOfferType.wantedBuy: <ListingPriceUnit>[_total, _perUnit],
         ListingOfferType.wantedRent: <ListingPriceUnit>[_total, _hour, _day, _week, _month, _perUnit],
+        // «للإيجار» (goods B2): a hire like the four above it. No type offers it yet, so no form draws these; the row is what the function answers.
+        ListingOfferType.rent: <ListingPriceUnit>[_hour, _day, _week, _month, _total, _perUnit],
       };
-      expect(offered.length, ListingOfferType.values.length, reason: 'a tenth offer type is a tenth row here');
+      expect(offered.length, ListingOfferType.values.length, reason: 'an eleventh offer type is an eleventh row here');
       for (final MapEntry<ListingOfferType, _Units> e in offered.entries) {
         expect(priceUnitsFor(e.key), e.value, reason: '${e.key.name} offers');
       }
@@ -237,15 +239,16 @@ void main() {
         _day, // withOperator: its own price line says «ريال / يوم»
         _total, // wantedBuy
         _total, // wantedRent
+        _day, // rent
       ]);
       expect(ListingOfferType.values.map((ListingOfferType o) => o.name).toList(), <String>[
-        'sale', 'clearance', 'exchange', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator', 'wantedBuy', 'wantedRent',
+        'sale', 'clearance', 'exchange', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator', 'wantedBuy', 'wantedRent', 'rent',
       ], reason: 'the rows above are in the enum\'s order');
     });
 
     test('THE HOUR, DAY, WEEK AND MONTH belong to the four rents and to a wish to rent — and to nothing else', () {
       expect(<String>[for (final ListingOfferType o in ListingOfferType.values) if (o.takesTimedPrice) o.name],
-          <String>['dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator', 'wantedRent']);
+          <String>['dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator', 'wantedRent', 'rent']);
       for (final ListingOfferType o in ListingOfferType.values) {
         expect(priceUnitsFor(o).any((ListingPriceUnit u) => u.isTimed), o.takesTimedPrice, reason: '${o.name}: offered iff it takes them');
         expect(priceUnitsFor(o), contains(defaultPriceUnitFor(o)), reason: '${o.name}: its default is one of its choices');
@@ -270,7 +273,10 @@ void main() {
       expect(line(ListingOfferType.weeklyRent), '2,990 ريال / أسبوع');
       expect(line(ListingOfferType.monthlyRent), '2,990 ريال / شهر');
       expect(line(ListingOfferType.withOperator), '2,990 ريال / يوم');
-      expect(line(ListingOfferType.wantedBuy), '2,990 ريال');
+      expect(line(ListingOfferType.rent), '2,990 ريال / يوم');
+      // A wish states a budget, not a price (goods B2): «الميزانية …», whole, as it was entered.
+      expect(line(ListingOfferType.wantedBuy), 'الميزانية 2,990 ريال');
+      expect(line(ListingOfferType.wantedRent), 'الميزانية 2,990 ريال');
     });
   });
 
@@ -296,7 +302,8 @@ void main() {
       await tester.pump();
       expect(_chips(tester), <String, bool>{_perTon: false, _totalWord: true});
       expect(await _sendFromPriceStep(tester, api), ListingPriceUnit.total);
-      expect(api.published.single.priceLabel, '2,990 ريال');
+      // 500 طن at 2,990 «الإجمالي»: the whole lot's price, said so (goods B2), not a bare «ريال» a buyer reads as each.
+      expect(api.published.single.priceLabel, '2,990 ريال للكمية كاملة');
     });
 
     testWidgets('A CLEARANCE and an EXCHANGE are for sale too: no time unit offered', (WidgetTester tester) async {

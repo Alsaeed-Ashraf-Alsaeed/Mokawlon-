@@ -4,10 +4,9 @@
 import '../../data.dart';
 import '../places.dart';
 import '../marketplace/listing_schema.dart';
-// The data layer's own thousands separator, the one the boards' filters and the quote form already use (`groupDigits`; the property
-// prices group the same way, western digits): a goods price says its number the same way, «2,990 ريال / طن», not «2990 ريال»
-// (owner, 25 Nov 2026, pathwalk item 29). It lives under data/ so a model does not import a widget file for it (the review of pwK, N2).
-import '../properties/board_filters.dart' show groupDigits;
+// Every word a good says about how it is offered, and the number formats (goods plan B2); it reads this file's enums back, which Dart allows.
+// The grouped thousands of pathwalk item 29 («2,990 ريال / طن», the data layer's own `groupDigits`) are `listingMoney` there.
+import '../marketplace/listing_words.dart';
 import 'json_parsing.dart';
 import 'ratings_summary_model.dart';
 
@@ -72,6 +71,8 @@ ListingDealStatus _dealStatusFrom(dynamic value) {
   return raw.isEmpty ? ListingDealStatus.available : ListingDealStatus.reserved;
 }
 
+/// The SALE's words for a state. A rent and a wanted post say them differently («تم التأجير», «تمت تلبية الطلب»): a screen that draws a listing's
+/// state asks the listing ([Listing.statusLabel], [Listing.dealWord]), never this.
 extension ListingDealStatusLabel on ListingDealStatus {
   String get label {
     switch (this) {
@@ -195,7 +196,7 @@ List<ListingPriceUnit> priceUnitsFor(ListingOfferType offer) {
 
 /// What «السعر لكل» says before the seller chooses. An item for sale is priced by its own unit, the one the seller picked
 /// above it («٤٥ ريال / م²»): «الإجمالي» read as 45 riyals for 500 م² (F42). A hire by the period its offer is named for
-/// (إيجار يومي: لكل يوم, the same as the offer's own [ListingOfferTypeInfo.priceUnitLabel]). A «مطلوب» post states a budget,
+/// (إيجار يومي: لكل يوم, the period [Listing.period] reads an old rent as). A «مطلوب» post states a budget,
 /// which is the whole.
 ListingPriceUnit defaultPriceUnitFor(ListingOfferType offer) {
   switch (offer) {
@@ -205,6 +206,7 @@ ListingPriceUnit defaultPriceUnitFor(ListingOfferType offer) {
       return ListingPriceUnit.perUnit;
     case ListingOfferType.dailyRent:
     case ListingOfferType.withOperator:
+    case ListingOfferType.rent:
       return ListingPriceUnit.perDay;
     case ListingOfferType.weeklyRent:
       return ListingPriceUnit.perWeek;
@@ -550,45 +552,147 @@ class Listing {
     return expires != null && !expires.isAfter(DateTime.now());
   }
 
-  /// The price, as a person reads it.
-  ///
-  /// In order of what the seller actually told us: their own words if they
-  /// wrote any, then a number with the unit it is per, then «عند الطلب». The
-  /// old marketplace had only the first and could not sort by it.
-  String get priceLabel {
-    if (priceText.trim().isNotEmpty) return priceText.trim();
-    if (price <= 0) return 'السعر عند الطلب';
-    // Grouped in thousands, as the property price is (pathwalk item 29, F41): «2,990 ريال / طن», never «2990 ريال».
-    final String n = groupDigits(price.truncate());
+  // ----------------------------------------------------------- the readers
+  //
+  // ONE PLACE EVERY SURFACE ASKS (goods plan §6, B2): the board's card, the page, «عروضي», the chat's card, the queue, the share text. The
+  // stored offer is one of ten keys; what a person reads is one of four modes ([ListingMode]), so the old keys fold here, on READ, and
+  // nothing stored is rewritten. A listing a build writes the new way and one an old build wrote read the same.
+
+  /// How this good is offered: sale, rent, wanted to buy, wanted to rent.
+  ListingMode get mode => listingModeOf(offerType);
+
+  /// The chip: «للبيع» (and the old «تصفية», «مبادلة»), «للإيجار» (and the four old rents), «مطلوب للشراء», «مطلوب للإيجار».
+  String get offerLabel => mode.label;
+
+  /// The period a rent, or a wish to rent, is priced by. A stored time unit wins, whatever the old offer was named for: a «إيجار يومي»
+  /// priced «لكل شهر» reads per month. Where none is stored, an old rent reads as the period its key is named for (`withOperator` as a day,
+  /// as the offer always meant); a `rent` or a `wantedRent` with none has none. Null for a sale and a wanted buy.
+  ListingPriceUnit? get period {
+    if (!mode.isTimed) return null;
+    if (priceUnit.isTimed) return priceUnit;
+    switch (offerType) {
+      case ListingOfferType.dailyRent:
+      case ListingOfferType.withOperator:
+        return ListingPriceUnit.perDay;
+      case ListingOfferType.weeklyRent:
+        return ListingPriceUnit.perWeek;
+      case ListingOfferType.monthlyRent:
+        return ListingPriceUnit.perMonth;
+      default:
+        return null;
+    }
+  }
+
+  /// Whether the seller said nothing about the price: no number and no words of their own.
+  bool get priceOnRequest => priceText.trim().isEmpty && price <= 0;
+
+  /// The price with no word around it, or '' for none: «900 ريال / طن», «450 ريال / يوم», «18,000 ريال للكمية كاملة», or the seller's own words
+  /// verbatim. A hire is per its period; a sale per the unit it is counted in; an old sale priced «الإجمالي» for more than one of the thing
+  /// says so («للكمية كاملة»), never a bare «ريال» a buyer reads as each; a time unit on a sale is nobody's «per» («… ريال»).
+  String get priceFigure {
+    final String words = priceText.trim();
+    if (words.isNotEmpty) return words;
+    if (price <= 0) return '';
+    final String n = listingMoney(price);
+    final ListingPriceUnit? per = period;
+    if (per != null) return '$n ${listingPeriodWords(per)!.pill}';
+    final String counted = unit.trim();
     switch (priceUnit) {
       case ListingPriceUnit.perUnit:
-        return unit.isEmpty ? '$n ريال' : '$n ريال / $unit';
-      case ListingPriceUnit.perHour:
-        return '$n ريال / ساعة';
-      case ListingPriceUnit.perDay:
-        return '$n ريال / يوم';
-      case ListingPriceUnit.perWeek:
-        return '$n ريال / أسبوع';
-      case ListingPriceUnit.perMonth:
-        return '$n ريال / شهر';
-      case ListingPriceUnit.perSixMonths:
-        return '$n ريال / 6 أشهر';
-      case ListingPriceUnit.perYear:
-        return '$n ريال / سنة';
+        return counted.isEmpty ? '$n ريال' : '$n ريال / ${listingUnitPill(counted)}';
       case ListingPriceUnit.total:
+        return quantity > 1 && !mode.isTimed ? '$n ريال للكمية كاملة' : '$n ريال';
+      case ListingPriceUnit.perHour:
+      case ListingPriceUnit.perDay:
+      case ListingPriceUnit.perWeek:
+      case ListingPriceUnit.perMonth:
+      case ListingPriceUnit.perSixMonths:
+      case ListingPriceUnit.perYear:
       case ListingPriceUnit.unstated:
         return '$n ريال';
     }
   }
 
-  /// The one scan line on a card: «٥٠ طن · جديد · توصيل داخل المنطقة».
+  /// The price, as a person reads it, by what is offered (goods plan §6).
   ///
-  /// A hand-picked handful, not a walk of the catalogue — the card has one
-  /// line for it and the detail page is where every answer is replayed.
+  /// In order of what the seller actually told us: their own words if they wrote any, then a number with what it is per, then what is
+  /// missing: a sale «السعر عند الطلب»; a rent «إيجار يومي · السعر عند الطلب» (the period is kept without a price); a wanted post
+  /// «الميزانية غير محددة», never «السعر عند الطلب» (a wish has a budget, not a price). A wanted post's number is its budget:
+  /// «الميزانية 900 ريال / طن». Grouped in thousands, as the property price is.
+  String get priceLabel {
+    final String words = priceText.trim();
+    if (words.isNotEmpty) return words;
+    final String figure = priceFigure;
+    final ListingPriceUnit? per = period;
+    final ListingPeriodWords? perWords = per == null ? null : listingPeriodWords(per);
+    switch (mode) {
+      case ListingMode.sale:
+        return figure.isEmpty ? 'السعر عند الطلب' : figure;
+      case ListingMode.rent:
+        if (figure.isNotEmpty) return figure;
+        return perWords == null ? 'السعر عند الطلب' : '${perWords.card} · السعر عند الطلب';
+      case ListingMode.wantedBuy:
+        return figure.isEmpty ? 'الميزانية غير محددة' : 'الميزانية $figure';
+      case ListingMode.wantedRent:
+        if (figure.isNotEmpty) return 'الميزانية $figure';
+        return perWords == null ? 'الميزانية غير محددة' : '${perWords.wantedCard} · الميزانية غير محددة';
+    }
+  }
+
+  /// «200 طن», «2.5 طن»: the quantity with its unit, whole numbers whole and the decimals it has. '' when there is none.
+  String get quantityText {
+    if (quantity <= 0) return '';
+    final String n = listingNumber(quantity);
+    return unit.trim().isEmpty ? n : '$n ${listingUnitPill(unit)}';
+  }
+
+  /// «10 طن»: the lowest order, as [quantityText]. '' when there is none.
+  String get minOrderText {
+    if (minOrder <= 0) return '';
+    final String n = listingNumber(minOrder);
+    return unit.trim().isEmpty ? n : '$n ${listingUnitPill(unit)}';
+  }
+
+  /// «مع مشغّل» for a hire the specs say comes with its operator (an old `withOperator` offer whose question was never answered counts), and
+  /// for a wish to rent the specs say wants one; «بدون مشغّل» for a wish that says it wants none; '' otherwise and for a sale.
+  String get operatorWord {
+    switch (mode) {
+      case ListingMode.rent:
+        final String answer = '${specs['withOperator'] ?? ''}'.trim();
+        if (answer == 'مع مشغل') return 'مع مشغّل';
+        if (answer.isEmpty && offerType == ListingOfferType.withOperator) return 'مع مشغّل';
+        return '';
+      case ListingMode.wantedRent:
+        final String scope = '${specs['requestScope'] ?? ''}';
+        if (scope.contains('بدون مشغل')) return 'بدون مشغّل';
+        if (scope.contains('مع مشغل')) return 'مع مشغّل';
+        return '';
+      case ListingMode.sale:
+      case ListingMode.wantedBuy:
+        return '';
+    }
+  }
+
+  /// The one scan line on a card (goods plan §6): «متوفر 50 طن · جديد · توصيل داخل المنطقة» for a sale, «مطلوب 50 طن · جديد» for a wish to
+  /// buy, «مع مشغّل · جديد» for a rent. A rent has no quantity: its first word is its operator, and its period only where the price line
+  /// does not already say it (the seller's own words for the price do not).
+  ///
+  /// A hand-picked handful, not a walk of the catalogue — the card has one line for it and the detail page is where every answer is replayed.
   String get metaLine {
     final List<String> parts = <String>[];
-    if (quantity > 0) {
-      parts.add(unit.isEmpty ? '$quantity' : '$quantity $unit');
+    switch (mode) {
+      case ListingMode.sale:
+        if (quantityText.isNotEmpty) parts.add('متوفر $quantityText');
+      case ListingMode.wantedBuy:
+        if (quantityText.isNotEmpty) parts.add('مطلوب $quantityText');
+      case ListingMode.rent:
+      case ListingMode.wantedRent:
+        final ListingPriceUnit? per = period;
+        if (per != null && priceText.trim().isNotEmpty) {
+          final ListingPeriodWords w = listingPeriodWords(per)!;
+          parts.add(mode == ListingMode.rent ? w.card : w.wantedCard);
+        }
+        if (operatorWord.isNotEmpty) parts.add(operatorWord);
     }
     if (condition != ListingCondition.unstated) {
       parts.add(condition.label);
@@ -602,6 +706,26 @@ class Listing {
     }
     return parts.join(' · ');
   }
+
+  /// The card's second, smaller line: «كاتربيلر 320D · أقل طلب 5 طن». The make and model, and the lowest order on a SALE only (a rent, and a
+  /// wish, have no lowest order).
+  String get footLine {
+    final List<String> parts = <String>[];
+    final String maker = brand.trim();
+    if (maker.isNotEmpty) parts.add(model.trim().isEmpty ? maker : '$maker ${model.trim()}');
+    if (mode == ListingMode.sale && minOrderText.isNotEmpty) parts.add('أقل طلب $minOrderText');
+    return parts.join(' · ');
+  }
+
+  /// The word for [state] on THIS good (goods plan §4.3): a sale is «متاح / محجوز / تم البيع», a rent «متاح للتأجير / محجوز / تم التأجير», a wanted
+  /// post «— / قيد الاتفاق / تمت تلبية الطلب». [forChoice]: where the owner picks the state, a wanted post that is open is «متاح».
+  String dealWord(ListingDealStatus state, {bool forChoice = false}) => listingStatusWord(mode, state, forChoice: forChoice);
+
+  /// Where this good stands, in its own mode's word: '' for an open wanted post, which no list marks.
+  String get statusLabel => dealWord(dealStatus);
+
+  /// Who published it and who is on the other side, by mode: «البائع» / «المشتري», «المؤجّر» / «المستأجر», «صاحب الطلب» / «المورّد».
+  ListingParties get parties => listingParties(mode);
 
   Map<String, dynamic> toJson() => <String, dynamic>{
         'ownerPhone': ownerPhone,

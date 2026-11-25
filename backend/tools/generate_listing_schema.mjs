@@ -166,8 +166,11 @@ const types = [];
         : namedLists[a.fields] ??
             (() => { throw new Error(`unknown field list ${a.fields}`); })();
 
+    // A type that names no offers is offered the nine the enum had before `rent` joined it (`_offersToday`), not every member:
+    // the form must not gain a chip, and the seed no pair, that nobody decided.
     const offerTypes = a.offerTypes === undefined
-        ? allOffers
+        ? (namedOfferLists._offersToday ??
+            (() => { throw new Error('_offersToday not found'); })())
         : (a.offerTypes.startsWith('<ListingOfferType>[')
             ? splitArgs(a.offerTypes.slice('<ListingOfferType>['.length, -1))
                 .filter(Boolean)

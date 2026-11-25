@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/marketplace/listing_schema.dart';
+import '../../data/marketplace/listing_words.dart';
 import '../../data/models/content_report_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/advert_age.dart';
@@ -52,6 +53,23 @@ void openListingPage(BuildContext context, Listing listing, {Widget? reviewBar})
       ),
     ),
   );
+}
+
+/// The text of «مشاركة»: what is offered and its price as the card says them («للإيجار · 450 ريال / يوم», «مطلوب للشراء · الميزانية 900 ريال / طن»),
+/// where it is, and the link. A wish is a «طلب» and not a «عرض» (goods plan F29).
+String listingShareMessage(Listing listing) {
+  final List<String> lines = <String>[listing.mode.isWanted ? 'طلب من سوق مقاولون:' : 'عرض من سوق مقاولون:', ''];
+  lines.add(listing.title);
+  if (listing.city.trim().isNotEmpty) {
+    lines.add('الموقع: ${listing.city}'
+        '${listing.district.trim().isEmpty ? '' : ' — ${listing.district}'}');
+  }
+  lines.add('${listing.offerLabel} · ${listing.priceLabel}');
+  // The site URL, so whoever receives this lands on the listing rather than
+  // on a paragraph — a share with no link is a dead end.
+  lines.add('');
+  lines.add('https://mokawlon.com/marketplace/${listing.id}');
+  return lines.join('\n');
 }
 
 /// One listing, in full: gallery, price, the facts a buyer checks first, every
@@ -313,7 +331,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           children: <Widget>[
             ListingOfferChip(offerType: listing.offerType, onPhoto: false),
             if (_isMine) ListingStatusPill(listing: listing),
-            if (listing.dealStatus != ListingDealStatus.available && !_isMine)
+            // «محجوز» / «تم البيع», in the words of what is offered: «قيد الاتفاق» / «تمت تلبية الطلب» on a wanted post, «تم التأجير» on a rent.
+            if (listing.dealStatus != ListingDealStatus.available && !_isMine && listing.statusLabel.isNotEmpty)
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
                 decoration: BoxDecoration(
@@ -321,7 +340,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
                   borderRadius: BorderRadius.circular(20.r),
                 ),
                 child: Text(
-                  listing.dealStatus.label,
+                  listing.statusLabel,
                   style: TextStyle(
                     fontSize: 10.r,
                     fontWeight: FontWeight.bold,
@@ -350,8 +369,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     // «السعر عند الطلب» is not a price, and 29% of the migrated listings show
     // it. In the accent green at 20pt it read as one — the card already dims
     // it and the two surfaces should agree.
-    final bool onRequest =
-        listing.priceText.trim().isEmpty && listing.price <= 0;
+    final bool onRequest = listing.priceOnRequest;
     return Row(
       crossAxisAlignment: CrossAxisAlignment.end,
       children: <Widget>[
@@ -392,13 +410,27 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
       facts.add(MapEntry<String, String>(label, value.trim()));
     }
 
-    if (listing.quantity > 0) {
-      add('الكمية', '${_n(listing.quantity)} ${listing.unit}');
+    // The facts a person checks first, by what is offered (goods plan §6): a sale's quantity and lowest order; a rent's period, operator
+    // and shortest hire; a wanted post's quantity, budget and duration. A rent has no quantity, and neither has a wish to rent.
+    final ListingMode mode = listing.mode;
+    switch (mode) {
+      case ListingMode.sale:
+        add('الكمية المتوفرة', listing.quantityText);
+        add('أقل كمية للطلب', listing.minOrderText);
+      case ListingMode.rent:
+        final ListingPriceUnit? per = listing.period;
+        if (per != null) add('مدة التسعير', listingPeriodWords(per)!.chip);
+        add('التأجير مع مشغّل', _rentOperatorAnswer());
+        add('أقل مدة إيجار', _specText('minRentalPeriod'));
+      case ListingMode.wantedBuy:
+        add('الكمية المطلوبة', listing.quantityText);
+        add('الميزانية', listing.priceFigure.isEmpty ? 'غير محددة' : listing.priceFigure);
+        add('المدة المطلوبة', _specText('neededDuration'));
+      case ListingMode.wantedRent:
+        add('الميزانية', listing.priceFigure.isEmpty ? 'غير محددة' : listing.priceFigure);
+        add('المدة المطلوبة', _specText('neededDuration'));
     }
-    if (listing.minOrder > 0) {
-      add('أقل كمية للطلب', '${_n(listing.minOrder)} ${listing.unit}');
-    }
-    add('الحالة', listing.condition.label);
+    add(mode.isWanted ? 'الحالة المقبولة' : 'الحالة', listing.condition.label);
     add('الماركة', listing.brand);
     add('الموديل', listing.model);
     add(
@@ -450,6 +482,19 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     );
   }
 
+  /// A text answer of the specs, trimmed; '' for none.
+  String _specText(String key) {
+    final dynamic v = listing.specs[key];
+    return v is String ? v.trim() : '';
+  }
+
+  /// «التأجير مع مشغّل» as its owner answered it; an old «إيجار مع مشغّل» whose question was never answered says «مع مشغل».
+  String _rentOperatorAnswer() {
+    final String answer = _specText('withOperator');
+    if (answer.isNotEmpty) return answer;
+    return listing.offerType == ListingOfferType.withOperator ? 'مع مشغل' : '';
+  }
+
   Widget _sectionTitle(String text) {
     return Text(
       text,
@@ -474,6 +519,14 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     'vatIncluded',
   };
 
+  /// What the facts grid of a rent, or a wanted post, shows from the specs, so the specs grid does not say it a second time.
+  static const Map<ListingMode, Set<String>> _liftedByMode = <ListingMode, Set<String>>{
+    ListingMode.sale: <String>{},
+    ListingMode.rent: <String>{'withOperator', 'minRentalPeriod'},
+    ListingMode.wantedBuy: <String>{'neededDuration'},
+    ListingMode.wantedRent: <String>{'neededDuration'},
+  };
+
   /// The answered questions, in the catalogue's own order.
   List<MapEntry<SpecField, String>> _answeredSpecs() {
     final ListingTypeSpec? spec = listing.spec;
@@ -482,6 +535,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         <MapEntry<SpecField, String>>[];
     for (final SpecField field in fieldsFor(spec, listing.offerType)) {
       if (_liftedToFacts.contains(field.key)) continue;
+      if (_liftedByMode[listing.mode]!.contains(field.key)) continue;
       final dynamic value = listing.specs[field.key];
       if (value == null) continue;
       String label;
@@ -637,8 +691,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         borderRadius: BorderRadius.circular(12.r),
       ),
       child: Text(
-        'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين البائع والمشتري. '
-        'تحقق من المواصفات والكمية قبل الشراء، واطلب فاتورة عند الاستلام.',
+        // The parties are the mode's («البائع والمشتري» only on a sale): `listing_words.dart`.
+        listingMediationNote(listing.mode),
         textAlign: TextAlign.start,
         style: TextStyle(
             fontSize: 11.r, height: 1.7, color: AppTheme.textSecondary),
@@ -713,7 +767,7 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   /// called "only offer services via phone and WhatsApp".
   Future<void> _message(String phone) async {
     if (isGuestUser) {
-      showAlertToast('الرجاء تسجيل الدخول لمراسلة البائع', context);
+      showAlertToast(listingGuestMessageToast(listing.mode), context);
       return;
     }
     final NavigatorState navigator = Navigator.of(context);
@@ -772,20 +826,10 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
       );
 
   Future<void> _share() async {
-    final List<String> lines = <String>['عرض من سوق مقاولون:', ''];
-    lines.add(listing.title);
-    if (listing.city.trim().isNotEmpty) {
-      lines.add('الموقع: ${listing.city}'
-          '${listing.district.trim().isEmpty ? '' : ' — ${listing.district}'}');
-    }
-    lines.add('السعر: ${listing.priceLabel}');
-    // The site URL, so whoever receives this lands on the listing rather than
-    // on a paragraph — a share with no link is a dead end.
-    lines.add('');
-    lines.add('https://mokawlon.com/marketplace/${listing.id}');
+    final String message = listingShareMessage(listing);
     await openExternalUri(
       context,
-      whatsAppShareUri(message: lines.join('\n')),
+      whatsAppShareUri(message: message),
       failureMessage: 'تعذر فتح واتساب، تأكد من تثبيته',
     );
   }

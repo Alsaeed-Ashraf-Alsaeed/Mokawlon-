@@ -966,10 +966,14 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
   const refusal = (r: { statusCode: number; json(): { error: { reason?: string; field?: string } } }) =>
     [r.statusCode, r.json().error.reason, r.json().error.field];
 
-  test('THE NINE OFFERS are the catalogue\'s nine, with the groups this table says (a tenth is a new row here)', async (t) => {
+  // THE TEN: the nine this grid walks, and `rent`, «للإيجار» (goods B1b, 0517; the app's catalogue carries it since goods B2, so the reference seed does).
+  // `rent` is not a row of OFFERS because the grid sends every offer a plain unit and no period, which is exactly what a `rent` refuses (`rent_period_required`);
+  // its own describe walks it. It is still a row the catalogue must hold, in the group `rent`, and an eleventh offer is a new row here.
+  test('THE TEN OFFERS are the catalogue\'s nine and `rent`, with the groups this table says (an eleventh is a new row here)', async (t) => {
     if (needDb(t)) return;
     const { rows } = await owner!.query('SELECT key, group_key FROM listing_offer_types ORDER BY key');
-    assert.deepEqual(rows.map((r) => [r.key, r.group_key]), [...OFFERS].map(([o, g]) => [o, g]).sort((a, b) => a[0].localeCompare(b[0])));
+    const ten: [string, string][] = [...OFFERS.map(([o, g]): [string, string] => [o, g]), ['rent', 'rent']];
+    assert.deepEqual(rows.map((r) => [r.key, r.group_key]), ten.sort((a, b) => a[0].localeCompare(b[0])));
   });
 
   test('A CREATE: every offer takes the plain units; a time unit only a rent and a wish to rent — every other answers 409 by name, and leaves no row', async (t) => {

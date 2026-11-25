@@ -149,6 +149,8 @@ sealed class ChatAbout {
           // What a per-unit price is per, as the board's card says it: the catalogue's unit, else the seller's own words
           // (`listingJsonFromApi`'s `unitKey ?? unitRaw`). Without it the card read «2,990 ريال» for «2,990 ريال / طن».
           unit: _text(json['unitKey']).isNotEmpty ? _text(json['unitKey']) : _text(json['unitRaw']),
+          offerType: _text(json['offerType']),
+          offerGroup: _text(json['offerGroup']),
           priceNegotiable: json['priceNegotiable'] == true,
           cityId: _int(json['cityId']),
           districtId: _int(json['districtId']),
@@ -258,6 +260,8 @@ class ChatAboutListing extends ChatAbout {
     this.priceText = '',
     this.priceUnit = '',
     this.unit = '',
+    this.offerType = '',
+    this.offerGroup = '',
     this.priceNegotiable = false,
     this.cityId,
     this.districtId,
@@ -284,6 +288,12 @@ class ChatAboutListing extends ChatAbout {
 
   /// What a per-unit price is per («طن»), the catalogue's unit or the seller's own words; '' for none.
   final String unit;
+
+  /// How the good is offered, as sent (`sale`, `rent`, `wantedBuy`, …) and its board (`sale`, `rent`, `wanted`); '' while the server sends none
+  /// (goods plan B3b adds them to the `about`). The card reads them like the board does, so «للإيجار · 450 ريال / يوم» and «محجوز» / «تم التأجير»
+  /// are right the day they arrive; '' reads as a sale, which is what the card said before.
+  final String offerType;
+  final String offerGroup;
   final bool priceNegotiable;
   final int? cityId;
   final int? districtId;

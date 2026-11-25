@@ -174,7 +174,8 @@ void main() {
   group('the price, worded (the model)', () {
     // Written out: the number grouped in thousands as a property's is («4,722»), then what it is per, as the form's choice says.
     test('EVERY CHOICE of «السعر لكل» reads as a number grouped in thousands with its unit', () {
-      expect(_listing(2990).priceLabel, '2,990 ريال');
+      // «الإجمالي» for the 500 this helper lists says whose price it is (goods B2): the whole lot's, never read as each.
+      expect(_listing(2990).priceLabel, '2,990 ريال للكمية كاملة');
       expect(_listing(2990, priceUnit: 'perUnit', unit: 'طن').priceLabel, '2,990 ريال / طن');
       expect(_listing(45, priceUnit: 'perUnit', unit: 'متر مربع').priceLabel, '45 ريال / متر مربع');
       expect(_listing(1500000, priceUnit: 'perUnit', unit: 'قطعة').priceLabel, '1,500,000 ريال / قطعة');
@@ -207,11 +208,15 @@ void main() {
     ]);
   });
 
-  test('THE MODEL GROUPS WITH THE DATA LAYER\'S OWN SEPARATOR, and imports no widget file for it (the review of pwK, N2)', () {
-    final String source = File('lib/data/models/listing_model.dart').readAsStringSync();
-    expect(RegExp(r"^import '[^']*ui/", multiLine: true).hasMatch(source), isFalse, reason: 'a model importing a widget file for a number');
-    expect(source, contains("import '../properties/board_filters.dart' show groupDigits;"));
-    expect(source, contains('groupDigits(price.truncate())'));
+  test('THE GOODS PRICE GROUPS WITH THE DATA LAYER\'S OWN SEPARATOR, and the model imports no widget file for it (the review of pwK, N2; goods B2 moved the number into `listingMoney`)', () {
+    final String model = File('lib/data/models/listing_model.dart').readAsStringSync();
+    final String words = File('lib/data/marketplace/listing_words.dart').readAsStringSync();
+    for (final String source in <String>[model, words]) {
+      expect(RegExp(r"^import '[^']*ui/", multiLine: true).hasMatch(source), isFalse, reason: 'a data file importing a widget file for a number');
+    }
+    expect(words, contains("import '../properties/board_filters.dart' show groupDigits;"));
+    expect(words, contains('groupDigits(int.parse(parts[0]))'));
+    expect(model, contains('listingMoney(price)'), reason: 'the model words its price through the one formatter');
   });
 
   group('every surface that draws a goods price', () {

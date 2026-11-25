@@ -365,9 +365,11 @@ void main() {
     final Property villa =
         _row('w', <String, dynamic>{'price': 100000000000, 'offerType': 'yearlyRent', 'district': 'حي الملك عبدالله الشمالي'});
     expect(villa.offerType, PropertyOfferType.yearlyRent, reason: 'CONTROL: the widest unit, «ريال / سنويًا»');
-    final Listing steel =
-        _listing('w', <String, dynamic>{'price': 100000000000, 'priceUnit': 'perWeek', 'district': 'حي الملك عبدالله الشمالي'});
-    expect(steel.priceLabel, '100,000,000,000 ريال / أسبوع', reason: 'CONTROL: the widest label, now grouped in thousands (item 29)');
+    // The widest label a good can say since goods B2: a WISH to rent, whose budget is «الميزانية …» and whose period is the longest word («6 أشهر»). A sale
+    // priced by a time unit says only «… ريال» now, so the «أسبوع» this test used to bound the card with is no longer the widest, nor a sale's.
+    final Listing steel = _listing('w',
+        <String, dynamic>{'price': 100000000000, 'offerType': 'wantedRent', 'priceUnit': 'perSixMonths', 'district': 'حي الملك عبدالله الشمالي'});
+    expect(steel.priceLabel, 'الميزانية 100,000,000,000 ريال / 6 أشهر', reason: 'CONTROL: the widest label, grouped in thousands (item 29), a budget (goods B2)');
     final AskedService request = _request(<String, dynamic>{
       'budgetMin': 100000000, 'budgetMax': 100000000, 'applicationsCount': 12, 'views': 1234, 'date': '2026-01-01T10:00:00.000Z',
       // The board card's photo and its longest start window (owner's «A», 15 Nov 2026).

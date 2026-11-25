@@ -1561,7 +1561,7 @@ INSERT INTO listing_groups (key, family_key, label, ordinal) VALUES
   ('miscGeneral', 'other', 'غير مصنّف', 27)
 ON CONFLICT (key) DO UPDATE SET family_key = EXCLUDED.family_key, label = EXCLUDED.label, ordinal = EXCLUDED.ordinal;
 
--- listing_offer_types: 9 rows
+-- listing_offer_types: 10 rows
 INSERT INTO listing_offer_types (key, group_key, label, price_unit_label, ordinal) VALUES
   ('sale', 'sale', 'للبيع', 'ريال', 1),
   ('clearance', 'sale', 'تصفية', 'ريال', 2),
@@ -1571,7 +1571,8 @@ INSERT INTO listing_offer_types (key, group_key, label, price_unit_label, ordina
   ('monthlyRent', 'rent', 'إيجار شهري', 'ريال / شهر', 6),
   ('withOperator', 'rent', 'إيجار مع مشغّل', 'ريال / يوم', 7),
   ('wantedBuy', 'wanted', 'مطلوب للشراء', 'ريال', 8),
-  ('wantedRent', 'wanted', 'مطلوب للإيجار', 'ريال', 9)
+  ('wantedRent', 'wanted', 'مطلوب للإيجار', 'ريال', 9),
+  ('rent', 'rent', 'للإيجار', '', 10)
 ON CONFLICT (key) DO UPDATE SET group_key = EXCLUDED.group_key, label = EXCLUDED.label, price_unit_label = EXCLUDED.price_unit_label, ordinal = EXCLUDED.ordinal;
 
 -- listing_units: 19 rows

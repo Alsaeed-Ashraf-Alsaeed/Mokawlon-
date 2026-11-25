@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/marketplace/listing_schema.dart';
+import '../../../data/marketplace/listing_words.dart';
 import '../../../data/models/listing_model.dart';
 import '../../../styles/app_theme.dart';
 import '../card_text_growth.dart';
@@ -32,7 +33,10 @@ const double kListingCardGrowth = 56;
 double listingCardHeight(BuildContext context) =>
     kListingCardHeight.w + cardTextGrowth(context, kListingCardGrowth.w);
 
-/// A chip naming how the item is offered — للبيع، إيجار يومي، مطلوب…
+/// A chip naming how the item is offered — للبيع، للإيجار، مطلوب للشراء، مطلوب للإيجار.
+///
+/// By MODE, not by the stored key: an old «تصفية» or «مبادلة» reads «للبيع» and the four old rents read «للإيجار» (goods plan §2.3), the
+/// period being the price line's to say.
 ///
 /// Green tinted, not amber: a listing is content the reader came to browse,
 /// unlike a sponsored placement, and dressing it in the ad palette would blur
@@ -68,7 +72,7 @@ class ListingOfferChip extends StatelessWidget {
         borderRadius: BorderRadius.circular(20.r),
       ),
       child: Text(
-        offerType.label,
+        listingModeOf(offerType).label,
         style: TextStyle(
           fontSize: 10.r,
           fontWeight: FontWeight.bold,
@@ -97,7 +101,8 @@ class ListingStatusPill extends StatelessWidget {
       label = listing.status.label;
       ink = const Color(0xFFB8860B);
     } else if (listing.dealStatus == ListingDealStatus.sold) {
-      label = listing.dealStatus.label;
+      // «تم البيع» on a sale, «تم التأجير» on a rent, «تمت تلبية الطلب» on a wanted post (goods plan §4.3).
+      label = listing.statusLabel;
       ink = AppTheme.textSecondary;
     } else if (listing.isRunEnded) {
       // Before the pause: on the new backend the worker's sweep switches an
@@ -129,9 +134,8 @@ class ListingStatusPill extends StatelessWidget {
 /// One marketplace listing, laid out for scanning: picture, what it is, the
 /// two or three facts, the price with its unit, and where.
 ///
-/// The price line carries [ListingOfferTypeInfo.priceUnitLabel] rather than a
-/// bare «ريال». «٩٠٠ ريال» against «٩٠٠ ريال / طن» are different offers, and
-/// the old marketplace could not tell them apart because price was free text.
+/// The price line is [Listing.priceLabel], never a bare «ريال»: «٩٠٠ ريال» against «٩٠٠ ريال / طن» are different offers, and the old
+/// marketplace could not tell them apart because price was free text. A rent says its period, a wanted post its budget.
 class ListingCard extends StatelessWidget {
   const ListingCard({
     super.key,
@@ -187,7 +191,10 @@ class ListingCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
                 ListingOfferChip(offerType: listing.offerType),
-                if (showAvailable && listing.dealStatus == ListingDealStatus.available) ...<Widget>[
+                // The word is the mode's: «متاح», «متاح للتأجير», and none on a wanted post (nothing to mark on an open wish).
+                if (showAvailable &&
+                    listing.dealStatus == ListingDealStatus.available &&
+                    listing.statusLabel.isNotEmpty) ...<Widget>[
                   SizedBox(width: 6.w),
                   Container(
                     key: const ValueKey<String>('listingStatusAvailable'),
@@ -197,7 +204,7 @@ class ListingCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20.r),
                     ),
                     child: Text(
-                      'متاح',
+                      listing.statusLabel,
                       style: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: Colors.white),
                     ),
                   ),
@@ -212,7 +219,8 @@ class ListingCard extends StatelessWidget {
                       borderRadius: BorderRadius.circular(20.r),
                     ),
                     child: Text(
-                      'محجوز',
+                      // «محجوز», or «قيد الاتفاق» on a wanted post.
+                      listing.statusLabel,
                       style: TextStyle(
                         fontSize: 10.r,
                         fontWeight: FontWeight.bold,
@@ -273,8 +281,8 @@ class ListingCard extends StatelessWidget {
 
   Widget _body() {
     final String meta = listing.metaLine;
-    final bool onRequest =
-        listing.priceText.trim().isEmpty && listing.price <= 0;
+    final String foot = listing.footLine;
+    final bool onRequest = listing.priceOnRequest;
     return Padding(
       padding: EdgeInsets.fromLTRB(11.w, 7.w, 11.w, 7.w),
       child: Column(
@@ -357,8 +365,7 @@ class ListingCard extends StatelessWidget {
               ],
             ],
           ),
-          if (listing.brand.trim().isNotEmpty ||
-              listing.minOrder > 0) ...<Widget>[
+          if (foot.isNotEmpty) ...<Widget>[
             SizedBox(height: 3.w),
             Row(
               children: <Widget>[
@@ -366,7 +373,7 @@ class ListingCard extends StatelessWidget {
                 SizedBox(width: 3.w),
                 Flexible(
                   child: Text(
-                    _footLine(listing),
+                    foot,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(fontSize: 9.5.r, color: AppTheme.textFaint),
@@ -379,22 +386,6 @@ class ListingCard extends StatelessWidget {
       ),
     );
   }
-}
-
-/// «كاتربيلر · أقل كمية ٥ طن» — the wholesale facts, kept off the meta line
-/// because a card has one line for what it is and one for how it is sold.
-String _footLine(Listing listing) {
-  final List<String> parts = <String>[];
-  final String brand = listing.brand.trim();
-  if (brand.isNotEmpty) {
-    parts.add(listing.model.trim().isEmpty ? brand : '$brand ${listing.model}');
-  }
-  if (listing.minOrder > 0) {
-    parts.add(listing.unit.isEmpty
-        ? 'أقل كمية ${listing.minOrder}'
-        : 'أقل كمية ${listing.minOrder} ${listing.unit}');
-  }
-  return parts.join(' · ');
 }
 
 /// The stand-in a family gets when there is no photograph. A crane and a bag

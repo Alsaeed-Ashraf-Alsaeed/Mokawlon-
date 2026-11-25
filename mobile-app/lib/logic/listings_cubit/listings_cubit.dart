@@ -9,6 +9,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data.dart';
 import 'package:real_state/data/listings/market_ranges.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/marketplace/listing_words.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/data/api/api_client.dart';
@@ -708,9 +709,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       await loadMine(reset: true);
       _push(ListingsActionSuccessState(
         operation: 'availability',
-        message: dealStatus == ListingDealStatus.sold
-            ? 'تم تعليم العرض كمُباع'
-            : (isActive == false ? 'تم إيقاف العرض مؤقتاً' : 'تم تفعيل العرض'),
+        message: _availabilityMessage(listing, isActive: isActive, dealStatus: dealStatus),
       ));
       return true;
     } catch (e, s) {
@@ -725,6 +724,15 @@ class ListingsCubit extends Cubit<ListingsStates> {
       ));
       return false;
     }
+  }
+
+  /// What the seller is told after changing the state of an ad. A state they picked says which: «تم تحديث حالة الإعلان: محجوز» («… متاح»), in the
+  /// words of what is offered; before goods B2 marking an ad «محجوز» said «تم تفعيل العرض», which is not what happened (F22). Only a pause or a
+  /// resume says the older sentences. A SALE marked sold keeps «تم تعليم العرض كمُباع».
+  static String _availabilityMessage(Listing listing, {bool? isActive, ListingDealStatus? dealStatus}) {
+    if (dealStatus == ListingDealStatus.sold && listing.mode == ListingMode.sale) return 'تم تعليم العرض كمُباع';
+    if (dealStatus != null) return listingStatusChangedToast(listing.mode, dealStatus);
+    return isActive == false ? 'تم إيقاف العرض مؤقتاً' : 'تم تفعيل العرض';
   }
 
   /// The seller's own delete, H7 (H4h-1). A moderator's takedown is the

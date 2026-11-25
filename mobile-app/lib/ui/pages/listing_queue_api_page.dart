@@ -10,6 +10,7 @@ import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/listing_queue_api.dart';
 import '../../data/marketplace/listing_schema.dart';
+import '../../data/marketplace/listing_words.dart';
 import '../../data/models/listing_model.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -317,7 +318,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
             ListingListTile(listing: l, onTap: () => openListingPage(context, l), trailing: footer),
         person: (Listing l) => _who(l, TextStyle(fontSize: 11.r, color: AppTheme.textSecondary)),
         // A sold good says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays, as for a property.
-        badgeOf: (Listing l) => l.status == ListingStatus.approved && l.dealStatus == ListingDealStatus.sold ? l.dealStatus.label : l.status.label,
+        badgeOf: (Listing l) => l.status == ListingStatus.approved && l.dealStatus == ListingDealStatus.sold ? l.statusLabel : l.status.label,
         isPublished: listingIsLive,
         isRejected: (Listing l) => l.status == ListingStatus.rejected,
         noteOf: (Listing l) => l.reviewNote,
@@ -379,9 +380,9 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
   /// seller without a phone, which H10 does not send.
   Widget _reviewFooter(Listing listing) {
     final bool busy = _busy.contains(listing.id);
-    final bool thin = listing.city.trim().isEmpty ||
-        listing.price <= 0 && listing.priceText.trim().isEmpty ||
-        listing.description.trim().length < 10;
+    // A wanted post states a budget, which is optional (goods plan F28): no budget is not a thin ad. A sale and a rent with no price are.
+    final bool unpriced = listing.priceOnRequest && !listing.mode.isWanted;
+    final bool thin = listing.city.trim().isEmpty || unpriced || listing.description.trim().length < 10;
     final TextStyle style = TextStyle(fontSize: 11.r, height: 1.7, color: thin ? const Color(0xFF7A5A05) : AppTheme.textSecondary);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -399,13 +400,16 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
               _who(listing, style),
               Text(
                 <String>[
-                  'الصنف: ${listing.typeLabel} · ${listing.offerType.label}',
+                  'الصنف: ${listing.typeLabel} · ${listing.offerLabel}',
                   if (listing.city.trim().isEmpty)
                     '⚠ بدون مدينة — لن يظهر في أي فلتر موقع'
                   else
                     'الموقع: ${listing.city}',
-                  if (listing.price <= 0 && listing.priceText.trim().isEmpty)
+                  if (unpriced)
                     '⚠ بدون سعر — سيظهر «السعر عند الطلب»'
+                  else if (listing.mode.isWanted)
+                    // «الميزانية 900 ريال / طن» or «الميزانية غير محددة», with no «السعر:» in front of a budget.
+                    listing.priceLabel
                   else
                     'السعر: ${listing.priceLabel}',
                   if (listing.description.trim().length < 10) '⚠ الوصف قصير جداً أو فارغ',

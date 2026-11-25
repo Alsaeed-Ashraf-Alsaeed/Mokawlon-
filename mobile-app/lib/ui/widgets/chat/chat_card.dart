@@ -139,14 +139,22 @@ ChatCardChip? chatStatusChip(ChatAbout about, {String closedAs = ''}) {
     case ChatAboutStatus.none:
       return null;
     case ChatAboutStatus.live:
+      if (about is ChatAboutListing) {
+        // «متاح» on a sale, «متاح للتأجير» on a rent, no chip on a wish (goods plan §4.3).
+        final String word = _listing(about).dealWord(ListingDealStatus.available);
+        return word.isEmpty ? null : ChatCardChip(word, AppTheme.accent);
+      }
       return ChatCardChip(PropertyDealStatus.available.label, AppTheme.accent);
     case ChatAboutStatus.reserved:
+      if (about is ChatAboutListing) return ChatCardChip(_listing(about).dealWord(ListingDealStatus.reserved), _amber);
       return ChatCardChip(PropertyDealStatus.reserved.label, _amber);
     case ChatAboutStatus.closed:
       if (about is ChatAboutRequest) return ChatCardChip(AskedServiceStatus.closed.label, kChatDeclinedInk, icon: Icons.lock_outline);
       return ChatCardChip(_closedWord(about), settled, icon: Icons.lock_outline);
     case ChatAboutStatus.sold:
-      return ChatCardChip(ListingDealStatus.sold.label, settled, icon: Icons.lock_outline);
+      // «تم البيع», «تم التأجير» or «تمت تلبية الطلب», by what the good is offered as.
+      return ChatCardChip(about is ChatAboutListing ? _listing(about).dealWord(ListingDealStatus.sold) : ListingDealStatus.sold.label, settled,
+          icon: Icons.lock_outline);
     case ChatAboutStatus.paused:
       return const ChatCardChip('موقوف مؤقتًا', AppTheme.textSecondary);
     case ChatAboutStatus.expired:
@@ -214,6 +222,8 @@ Listing _listing(ChatAboutListing a) => Listing.fromJson(
         'priceText': a.priceText,
         'priceUnit': a.priceUnit,
         'unitKey': a.unit,
+        'offerType': a.offerType,
+        'offerGroup': a.offerGroup,
       }, _noPlaces),
       id: '',
     );
