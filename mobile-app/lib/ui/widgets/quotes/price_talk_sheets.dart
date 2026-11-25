@@ -68,6 +68,17 @@ const String kPriceConfirmTitle = 'تأكيد السعر الجديد';
 const String kPriceConfirmSend = 'إرسال';
 const String kPriceConfirmNoTakeBack = 'لا يمكن سحب السعر بعد إرساله.';
 
+/// Above the send of the 19th price counter, the last one the talk takes (`kMaxCounters`, the round CHECK is 1..20 and the 20th can only be an
+/// answer): the side that files it is told what follows, because no counter can follow it and nothing says so afterwards (offrw B6 review B,
+/// L-5; drafts of the owner's words). One sentence for each side; the other side is the one named as answering.
+const String kLastCounterByContractorLine = 'هذا آخر سعر يمكنك اقتراحه، وبعده يقبله العميل أو يرفضه فقط';
+const String kLastCounterByCustomerLine = 'هذا آخر سعر يمكنك اقتراحه، وبعده يقبله المقاول أو يرفضه فقط';
+
+/// The line a counter sheet opened over [rounds] rounds says: the counter it files is round [rounds] + 1, and when that is the last the talk takes
+/// ([kMaxCounters]) the sheet says so. Null for every counter before it.
+String? lastCounterLine({required int rounds, required bool asContractor}) =>
+    rounds + 1 >= kMaxCounters ? (asContractor ? kLastCounterByContractorLine : kLastCounterByCustomerLine) : null;
+
 // The one re-split of an agreed offer (offrw B2, plan §8.2, DECISIONS A.10): a customer's acceptance is never refused for sums (it
 // cannot fix them), so an agreed offer may carry milestones or parts that do not add up to the agreed price. Its contractor lays
 // the amounts out at that price, once.
@@ -305,7 +316,7 @@ InputDecoration offerSheetField(String hint, {String? suffix}) => InputDecoratio
 const Color kOfferSheetRed = Color(0xFFB3261E);
 const Color kOfferSheetAmber = Color(0xFF9A6700);
 
-/// A sheet's frame: its title, a line under it and its fields scroll; a refusal, the stuck line and the button are PINNED under them,
+/// A sheet's frame: its title, a line under it and its fields scroll; a refusal, the stuck line, [lastMove] (the line of a send no move can follow) and the button are PINNED under them,
 /// so the send stays above the keyboard however long the fields are (house rule LY9; the reviewer drew the old frame, whose button
 /// sat at the end of the scroll, 530 px under a 300 px keyboard on a 740 px phone). `QuoteFormSheet` pins its footer the same way.
 Widget offerSheetFrame(
@@ -315,6 +326,7 @@ Widget offerSheetFrame(
   required List<Widget> children,
   String? error,
   bool stuck = false,
+  String? lastMove,
   required Widget button,
 }) {
   return Padding(
@@ -362,6 +374,12 @@ Widget offerSheetFrame(
                   ],
                   if (stuck) ...<Widget>[
                     Text(kStuckLine, key: const ValueKey<String>('offerStuckLine'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
+                    SizedBox(height: 6.h),
+                  ],
+                  // The last move this talk takes, said above the button that files it (B6 review B, L-5).
+                  if (lastMove != null) ...<Widget>[
+                    Text(lastMove,
+                        key: const ValueKey<String>('offerSheetLastMove'), style: TextStyle(fontSize: 11.5.r, height: 1.4, color: kOfferSheetAmber)),
                     SizedBox(height: 6.h),
                   ],
                   SizedBox(height: 4.h),
@@ -917,6 +935,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       // In the pinned footer, where it stays in view: the send is off and this is why.
       error: _error ?? (_halalaMismatch ? halalaPriceLine(standing, agreed: resplitting) : null),
       stuck: _stuck,
+      // The 19th counter is the last one: no counter can follow it (an acceptance or a refusal is not a counter, and says nothing of the kind).
+      lastMove: accepting || resplitting ? null : lastCounterLine(rounds: _opened, asContractor: widget.asContractor),
       children: <Widget>[
         if (!accepting && !resplitting) ...<Widget>[
           if (_customerCounterWaits) ...<Widget>[

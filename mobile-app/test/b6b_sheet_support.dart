@@ -43,18 +43,37 @@ class SheetStore extends SchedStore {
 /// A 409 the OFFER explains, so the memory keeps it (`rounds_full`).
 const ApiException kOfferExplained409 = ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'rounds_full'});
 
-/// [n] price rounds, alternating, the first by [firstBy]: round 1 at 41,000 and each one 100 lower than the one before, every one a counter with
-/// a message. Round [n] is by [firstBy] when [n] is odd, by the other side when it is even.
-List<Map<String, dynamic>> alternatingRounds(int n, {String firstBy = 'customer'}) => <Map<String, dynamic>>[
+/// [n] price rounds, every one a counter with a message, alternating sides and ending with the one by [lastBy] ('customer' or 'contractor'): round
+/// [n] is [lastBy]'s, round [n] - 1 the other side's, and so on back. Round 1 is at 41,000 and each one is 100 lower than the one before.
+List<Map<String, dynamic>> alternatingRounds(int n, {required String lastBy}) => <Map<String, dynamic>>[
       for (int i = 1; i <= n; i++)
         <String, dynamic>{
-          'by': (i.isOdd) == (firstBy == 'customer') ? 'customer' : 'contractor',
+          'by': (n - i).isEven ? lastBy : (lastBy == 'customer' ? 'contractor' : 'customer'),
           'kind': 'counter',
           'price': 41000 - 100 * i,
           'note': 'جولة $i',
           'at': schedAgo(60 - i),
         },
     ];
+
+/// [n] rows of a schedule talk that a side may still file over: proposals (odd rows) each refused by the other side (even rows), so the talk
+/// ends on a refusal when [n] is even, and on the proposal of [lastProposer] ('customer' or 'contractor') when [n] is odd; the last PROPOSAL in
+/// the list is always [lastProposer]'s, the ones before it alternate. Every proposal dates the same period, with a message.
+List<Map<String, dynamic>> alternatingSchedule(int n, {required String lastProposer}) {
+  final int lastProposal = n.isOdd ? n : n - 1;
+  String other(String by) => by == 'customer' ? 'contractor' : 'customer';
+  return <Map<String, dynamic>>[
+    for (int i = 1; i <= n; i++)
+      if (i.isOdd)
+        schedRow(i, 'proposed', ((lastProposal - i) ~/ 2).isEven ? lastProposer : other(lastProposer),
+            start: '2026-12-0${(i % 5) + 2}', end: '2026-12-30', note: 'اقتراح $i')
+      else
+        schedRow(i, 'refused', ((lastProposal - (i - 1)) ~/ 2).isEven ? other(lastProposer) : lastProposer, note: 'رفض $i'),
+  ];
+}
+
+/// The project a sheet is opened over: the customer's own (her phone is its owner's), or the public one the contractor reads.
+AskedService projectFor(bool contractor) => contractor ? schedPublicProject() : schedOwnProject();
 
 /// The offer for the CONTRACTOR's own sheet (his phone, so the store's `fetchMyQuote` and the cubit's turn rule see him).
 ServiceApplication asContractorOffer(Map<String, dynamic> json) => ServiceApplication.fromJson(<String, dynamic>{...json, 'contractorPhone': schedContractor});

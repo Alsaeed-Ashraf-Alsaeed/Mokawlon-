@@ -79,7 +79,7 @@ void main() {
       String sendKey = 'priceSheetSend',
       bool counter = false,
     }) async {
-      final SheetStore store = SheetStore(schedOffer(stages: false, rounds: alternatingRounds(1, firstBy: 'contractor')));
+      final SheetStore store = SheetStore(schedOffer(stages: false, rounds: alternatingRounds(1, lastBy: 'contractor')));
       final SchedCubit cubit = SchedCubit(store, schedCustomer);
       await mountSheetHost(tester, cubit, (BuildContext context) => open(context, store, cubit));
       await openHostSheet(tester);

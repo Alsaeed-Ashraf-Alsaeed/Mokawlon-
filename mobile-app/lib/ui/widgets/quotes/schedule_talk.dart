@@ -366,6 +366,17 @@ const String kScheduleWaitsOnYouLine = 'بانتظار ردك';
 /// so, as the price talk's [kLastRoundLine] does (B review, L-4).
 const String kScheduleLastRoundLine = 'هذه آخر جولة: اقبل الموعد أو ارفضه';
 
+/// Above the send of the 9th row, the last PROPOSAL the talk takes (`kMaxScheduleProposals`; the 10th row is only an answer, 0514): the side that
+/// files it is told what follows (offrw B6 review B, L-5; drafts of the owner's words). One sentence for each side.
+const String kScheduleLastProposalByContractorLine = 'هذا آخر موعد يمكنك اقتراحه، وبعده يقبله العميل أو يرفضه فقط';
+const String kScheduleLastProposalByCustomerLine = 'هذا آخر موعد يمكنك اقتراحه، وبعده يقبله المقاول أو يرفضه فقط';
+
+/// The line a proposal sheet opened over [rows] rows says: the proposal it files is row [rows] + 1, and when that is the last the talk takes
+/// ([kMaxScheduleProposals]) the sheet says so. Null for every proposal before it. [rows] counts the rows this build cannot draw too
+/// ([ServiceApplication.scheduleRead]).
+String? scheduleLastProposalLine({required int rows, required bool asContractor}) =>
+    rows + 1 >= kMaxScheduleProposals ? (asContractor ? kScheduleLastProposalByContractorLine : kScheduleLastProposalByCustomerLine) : null;
+
 /// Under a proposal that was never answered and never will be: the offer left «pending» (hired with it waiting, refused, withdrawn, passed
 /// over), so nobody can answer it (the door says `schedule_ended`). PLAN-v2 §14.3.8: it reads closed, followed by the outcome step (B review, M-1).
 const String kScheduleClosedUnansweredLine = 'أُغلق الاقتراح دون رد';

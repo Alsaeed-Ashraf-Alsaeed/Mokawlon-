@@ -535,6 +535,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
       line: kScheduleProposeSheetLine,
       error: _error,
       stuck: _stuck,
+      lastMove: scheduleLastProposalLine(rows: _opened, asContractor: widget.asContractor),
       children: <Widget>[
         Row(children: <Widget>[
           Expanded(
