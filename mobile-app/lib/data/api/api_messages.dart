@@ -37,6 +37,8 @@ const Map<String, String> kApiMessages = <String, String>{
   'unknown_offer': 'نوع العرض غير معروف',
   'offer_not_for_category': 'هذا النوع من العرض لا يناسب هذه الفئة',
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
+  // The price is per an hour, day, week or month on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict reason, in both tables.
+  'price_unit_not_for_offer': 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   'needs_a_photo': 'أضف صورة واحدة على الأقل',
@@ -297,6 +299,8 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_offer': 'نوع العرض غير معروف',
   'offer_not_for_category': 'هذا النوع من العرض لا يناسب هذه الفئة',
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
+  // The price is per an hour, day, week or month on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict reason, in both tables.
+  'price_unit_not_for_offer': 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   // B4's (0238): a picture already in the caller's portfolio.

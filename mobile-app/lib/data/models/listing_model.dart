@@ -133,6 +133,75 @@ extension ListingPriceUnitLabel on ListingPriceUnit {
   }
 }
 
+/// Whether the unit counts time: «لكل ساعة / يوم / أسبوع / شهر», the price of a hire.
+extension ListingPriceUnitTimed on ListingPriceUnit {
+  bool get isTimed {
+    switch (this) {
+      case ListingPriceUnit.perHour:
+      case ListingPriceUnit.perDay:
+      case ListingPriceUnit.perWeek:
+      case ListingPriceUnit.perMonth:
+        return true;
+      case ListingPriceUnit.total:
+      case ListingPriceUnit.perUnit:
+      case ListingPriceUnit.unstated:
+        return false;
+    }
+  }
+}
+
+/// What «السعر لكل» is allowed to be, by what is offered (owner, 25 Nov 2026, pathwalk item 30).
+extension ListingOfferPricing on ListingOfferType {
+  /// Whether the price may count time: a rent, or a wish to rent. An item for sale, or wanted to buy, is not hired by the
+  /// hour; «٤٥ ريال / ساعة» on a bag of cement was the walk's finding (F42). The API refuses it too
+  /// (`price_unit_not_for_offer`), by the same nine offer types.
+  bool get takesTimedPrice => group == ListingOfferGroup.rent || this == ListingOfferType.wantedRent;
+}
+
+/// The choices of «السعر لكل» for [offer], in the order the form draws them: the first is what a seller who touched nothing
+/// gets ([defaultPriceUnitFor]). The hour, day, week and month only for an offer that takes them ([takesTimedPrice]).
+List<ListingPriceUnit> priceUnitsFor(ListingOfferType offer) {
+  const List<ListingPriceUnit> timed = <ListingPriceUnit>[
+    ListingPriceUnit.perHour,
+    ListingPriceUnit.perDay,
+    ListingPriceUnit.perWeek,
+    ListingPriceUnit.perMonth,
+  ];
+  switch (offer.group) {
+    case ListingOfferGroup.sale:
+      return const <ListingPriceUnit>[ListingPriceUnit.perUnit, ListingPriceUnit.total];
+    case ListingOfferGroup.rent:
+      return const <ListingPriceUnit>[...timed, ListingPriceUnit.total, ListingPriceUnit.perUnit];
+    case ListingOfferGroup.wanted:
+      return offer.takesTimedPrice
+          ? const <ListingPriceUnit>[ListingPriceUnit.total, ...timed, ListingPriceUnit.perUnit]
+          : const <ListingPriceUnit>[ListingPriceUnit.total, ListingPriceUnit.perUnit];
+  }
+}
+
+/// What «السعر لكل» says before the seller chooses. An item for sale is priced by its own unit, the one the seller picked
+/// above it («٤٥ ريال / م²»): «الإجمالي» read as 45 riyals for 500 م² (F42). A hire by the period its offer is named for
+/// (إيجار يومي: لكل يوم, the same as the offer's own [ListingOfferTypeInfo.priceUnitLabel]). A «مطلوب» post states a budget,
+/// which is the whole.
+ListingPriceUnit defaultPriceUnitFor(ListingOfferType offer) {
+  switch (offer) {
+    case ListingOfferType.sale:
+    case ListingOfferType.clearance:
+    case ListingOfferType.exchange:
+      return ListingPriceUnit.perUnit;
+    case ListingOfferType.dailyRent:
+    case ListingOfferType.withOperator:
+      return ListingPriceUnit.perDay;
+    case ListingOfferType.weeklyRent:
+      return ListingPriceUnit.perWeek;
+    case ListingOfferType.monthlyRent:
+      return ListingPriceUnit.perMonth;
+    case ListingOfferType.wantedBuy:
+    case ListingOfferType.wantedRent:
+      return ListingPriceUnit.total;
+  }
+}
+
 /// What condition the thing is in — the first question any buyer asks, and the
 /// one the feature this replaces had no answer for.
 enum ListingCondition { isNew, likeNew, used, refurbished, scrap, unstated }

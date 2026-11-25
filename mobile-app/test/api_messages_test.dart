@@ -68,6 +68,8 @@ const List<String> _wireCodes = <String>[
   'line_unnamed', 'line_amount', 'too_many_lines', 'lines_required', 'lines_mismatch', 'total_required',
   'period_incomplete', 'period_backwards', 'period_too_long', 'start_in_past', 'start_too_far', 'warranty_too_long',
   'stages_undated', 'period_required', 'stage_unpriced', 'stage_outside_period', 'stage_same_end',
+  // pathwalk F42 (owner, 25 Nov 2026): «لكل ساعة / يوم / أسبوع / شهر» on an offer that is not a hire — a conflict reason, in both tables.
+  'price_unit_not_for_offer',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];

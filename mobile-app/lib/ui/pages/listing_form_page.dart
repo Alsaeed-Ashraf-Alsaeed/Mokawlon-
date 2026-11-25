@@ -137,16 +137,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
   late final TextEditingController _minOrder;
   late final TextEditingController _price;
   String _unit = '';
-  /// `total` — the literal reading of the number typed, matching the site's
-  /// default in `ListingForm.tsx`.
+  /// What the seller chose for «السعر لكل», or what the listing being edited already said; `null` until one of the two.
   ///
-  /// Not `perUnit`, which was the default here first and is the wrong one to
-  /// guess: it appends «/ طن» to a figure the seller may have meant as the lot
-  /// price, which is a claim they never made. `total` adds nothing false, and
-  /// the seller who does mean per-unit is one tap away. The two forms have to
-  /// agree — the same listing published from a browser and from the phone must
-  /// render the same price.
-  ListingPriceUnit _priceUnit = ListingPriceUnit.total;
+  /// The unit sent and drawn is [_priceUnit], derived from this, so that a seller who has chosen nothing gets the unit of
+  /// the offer they are making (an item for sale is priced by its own unit, a hire by its period), and one who changes the
+  /// offer afterwards is not left holding a choice the new offer does not take. «الإجمالي» was the default here once, to
+  /// add no claim the seller never made; it read as 45 riyals for 500 م² (pathwalk F42, owner 25 Nov 2026: «30-fix it»).
+  ListingPriceUnit? _priceUnitPick;
   bool _negotiable = false;
 
   // Step 4 — where, and who to call.
@@ -183,6 +180,31 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _typeKey == null ? null : kListingTypes[_typeKey];
 
   bool get _isWanted => _offer?.group == ListingOfferGroup.wanted;
+
+  /// An edit of a listing saved with a time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out
+  /// of its free text): the edit KEEPS it, as a choice beside the offer's own, until the seller moves off it. The API
+  /// accepts it unchanged and refuses it anywhere new (`price_unit_not_for_offer`).
+  ListingPriceUnit? get _keptTimedUnit {
+    final Listing? existing = widget.existing;
+    return existing != null && existing.priceUnit.isTimed && !existing.offerType.takesTimedPrice ? existing.priceUnit : null;
+  }
+
+  /// The choices of «السعر لكل» for the offer made: per hour, day, week and month only for a rent ([priceUnitsFor]).
+  List<ListingPriceUnit> get _priceUnitChoices {
+    final ListingOfferType? offer = _offer;
+    if (offer == null) return const <ListingPriceUnit>[ListingPriceUnit.total];
+    final List<ListingPriceUnit> units = priceUnitsFor(offer);
+    final ListingPriceUnit? kept = _keptTimedUnit;
+    return kept != null && !units.contains(kept) ? <ListingPriceUnit>[...units, kept] : units;
+  }
+
+  /// What is sent and what is drawn selected: the seller's choice when this offer takes it, else the offer's default.
+  ListingPriceUnit get _priceUnit {
+    final ListingOfferType? offer = _offer;
+    final ListingPriceUnit? pick = _priceUnitPick;
+    if (offer == null) return pick ?? ListingPriceUnit.total;
+    return pick != null && _priceUnitChoices.contains(pick) ? pick : defaultPriceUnitFor(offer);
+  }
 
   ListingDeliveryScope get _deliveryScope =>
       deliveryScopeFromOption(_specs['deliveryScope'] as String?);
@@ -225,7 +247,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       }
       _offer = existing.offerType;
       _unit = existing.unit;
-      _priceUnit = existing.priceUnit;
+      // A listing saved without a price says `unstated`: nothing was chosen, so the offer's own default applies once one is typed.
+      _priceUnitPick = existing.priceUnit == ListingPriceUnit.unstated ? null : existing.priceUnit;
       _negotiable = existing.priceNegotiable;
       _specs.addAll(existing.specs);
     }
@@ -268,7 +291,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
         'minOrder': _minOrder.text,
         'unit': _unit,
         'price': _price.text,
-        'priceUnit': _priceUnit.name,
+        // Only a choice made. The key was `priceUnit` and held «الإجمالي» for a seller who chose nothing; a draft of that
+        // kind is not read as a choice (the key is new).
+        'priceUnitPick': _priceUnitPick?.name,
         'negotiable': _negotiable,
         'city': _city,
         'district': _district.text,
@@ -340,7 +365,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _minOrder.text = (d['minOrder'] ?? '').toString();
       _unit = (d['unit'] ?? '').toString();
       _price.text = (d['price'] ?? '').toString();
-      _priceUnit = _priceUnitFromName((d['priceUnit'] ?? '').toString());
+      _priceUnitPick = _priceUnitFromName((d['priceUnitPick'] ?? '').toString());
       _negotiable = d['negotiable'] == true;
       final String city = (d['city'] ?? '').toString();
       if (AllCities.isPlace(city)) _city = city;
@@ -356,11 +381,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
     });
   }
 
-  static ListingPriceUnit _priceUnitFromName(String name) {
+  static ListingPriceUnit? _priceUnitFromName(String name) {
     for (final ListingPriceUnit u in ListingPriceUnit.values) {
-      if (u.name == name) return u;
+      if (u != ListingPriceUnit.unstated && u.name == name) return u;
     }
-    return ListingPriceUnit.total;
+    return null;
   }
 
   // -------------------------------------------------------------- validation
@@ -1088,20 +1113,19 @@ class _ListingFormPageState extends State<ListingFormPage> {
         spacing: 8.w,
         runSpacing: 8.h,
         children: <Widget>[
-          for (final ListingPriceUnit u in ListingPriceUnit.values)
-            if (u != ListingPriceUnit.unstated)
-              ChoiceChip(
-                label: Text(
-                  u == ListingPriceUnit.perUnit && _unit.isNotEmpty
-                      ? 'لكل $_unit'
-                      : u.label,
-                  style: TextStyle(fontSize: 12.r),
-                ),
-                selected: _priceUnit == u,
-                selectedColor: AppTheme.tint,
-                onSelected:
-                    _busy ? null : (_) => setState(() => _priceUnit = u),
+          for (final ListingPriceUnit u in _priceUnitChoices)
+            ChoiceChip(
+              label: Text(
+                u == ListingPriceUnit.perUnit && _unit.isNotEmpty
+                    ? 'لكل $_unit'
+                    : u.label,
+                style: TextStyle(fontSize: 12.r),
               ),
+              selected: _priceUnit == u,
+              selectedColor: AppTheme.tint,
+              onSelected:
+                  _busy ? null : (_) => setState(() => _priceUnitPick = u),
+            ),
         ],
       ),
       SizedBox(height: 10.h),
