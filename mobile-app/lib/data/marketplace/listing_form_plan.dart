@@ -1,0 +1,428 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+import '../catalogue/spec_field.dart' show validateSpecField;
+import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
+import 'listing_schema.dart';
+import 'listing_words.dart';
+
+// What the publish form decides, as plain functions of what the seller has picked (goods plan §2, §3.1, §3.3, §5.3, §10). The form draws the answers and holds none of
+// the rules, so a test asks each one without a widget, and a mutation can change one and watch it fail.
+
+// ---------------------------------------------------------------- step 1
+
+/// The chips of step 1 a type offers (§3.1), in the order they are drawn: «للبيع», «للإيجار» (only a type that is rented), «مطلوب».
+List<ListingOfferChoice> offerChoicesFor(ListingTypeSpec spec) => <ListingOfferChoice>[
+      if (spec.offerTypes.contains(ListingOfferType.sale)) ListingOfferChoice.sale,
+      if (spec.offerTypes.contains(ListingOfferType.rent)) ListingOfferChoice.rent,
+      if (spec.offerTypes.contains(ListingOfferType.wantedBuy) || spec.offerTypes.contains(ListingOfferType.wantedRent)) ListingOfferChoice.wanted,
+    ];
+
+/// Whether the type is hired: it has the offer «للإيجار», and so «استئجار» after «مطلوب».
+bool typeIsRented(ListingTypeSpec spec) => spec.offerTypes.contains(ListingOfferType.rent);
+
+/// The two ways to want a type, in the order the chips are drawn: the buying, then (a type that is rented) the hiring.
+List<ListingOfferType> wantedKindsFor(ListingTypeSpec spec) => <ListingOfferType>[
+      if (spec.offerTypes.contains(ListingOfferType.wantedBuy)) ListingOfferType.wantedBuy,
+      if (spec.offerTypes.contains(ListingOfferType.wantedRent)) ListingOfferType.wantedRent,
+    ];
+
+/// The stored offer a chip makes, or null while a second question («ماذا تطلب؟») is still to be answered: a type that is never rented has only one way to
+/// be wanted, so picking «مطلوب» is already «مطلوب للشراء».
+ListingOfferType? offerForChoice(ListingTypeSpec spec, ListingOfferChoice choice) {
+  switch (choice) {
+    case ListingOfferChoice.sale:
+      return ListingOfferType.sale;
+    case ListingOfferChoice.rent:
+      return ListingOfferType.rent;
+    case ListingOfferChoice.wanted:
+      final List<ListingOfferType> kinds = wantedKindsFor(spec);
+      return kinds.length == 1 ? kinds.single : null;
+  }
+}
+
+/// The chip a stored offer is under.
+ListingOfferChoice choiceOfOffer(ListingOfferType offer) {
+  switch (listingModeOf(offer)) {
+    case ListingMode.sale:
+      return ListingOfferChoice.sale;
+    case ListingMode.rent:
+      return ListingOfferChoice.rent;
+    case ListingMode.wantedBuy:
+    case ListingMode.wantedRent:
+      return ListingOfferChoice.wanted;
+  }
+}
+
+/// A unit this type is sold in when it is sold in one only («وحدة» for a machine, «متر مكعب» for ready-mix): picked for the seller, and said so.
+String? onlyUnitOf(ListingTypeSpec spec) => spec.units.length == 1 ? spec.units.single : null;
+
+// ---------------------------------------------------------------- step 2 and step 3
+
+/// Questions step 3 asks UNDER THE UNIT, worded with it (§5.3): what the quantity is made of. The catalogue keeps them in step 2's lists; they are asked here.
+class _UnitBound {
+  const _UnitBound(this.key, this.units, this.label);
+
+  final String key;
+
+  /// The units this question makes sense for.
+  final Set<String> units;
+
+  /// The question, worded with the unit: «عدد القطع في الكرتون الواحد».
+  final String Function(String unit) label;
+}
+
+final List<_UnitBound> _unitBound = <_UnitBound>[
+  _UnitBound('palletCount', <String>{'طبلية'}, (String u) => 'عدد الأكياس في الطبلية الواحدة'),
+  _UnitBound('piecesPerUnit', <String>{'طبلية', 'كرتون', 'طقم', 'علبة'}, (String u) => 'عدد القطع في ${listingUnitEach(u)}'),
+  _UnitBound('packageWeight', <String>{'كيس', 'علبة', 'كرتون'}, (String u) => 'وزن ${listingUnitEach(u)}'),
+  _UnitBound('packageVolumeL', <String>{'علبة', 'كرتون'}, (String u) => 'حجم ${listingUnitEach(u)}'),
+  _UnitBound('coveragePerUnit', <String>{'لتر', 'جالون', 'علبة', 'برميل'}, (String u) => 'التغطية لكل ${listingUnitPill(u)}'),
+  _UnitBound('areaPerBox', <String>{'كرتون'}, (String u) => 'المساحة في ${listingUnitEach(u)}'),
+  _UnitBound('packaging', <String>{'طن'}, (String u) => 'طريقة التعبئة'),
+];
+
+/// The unit-bound questions a type declares, by key.
+final Set<String> kUnitBoundKeys = <String>{for (final _UnitBound b in _unitBound) b.key};
+
+/// The two questions that asked a minimum again: ready-mix's «أقل كمية للصبة» and asphalt's «أقل كمية للتوريد». Step 3's «أقل كمية للطلب» is the one (§5.3).
+/// Retired from the form, kept in the catalogue for the rows that answered them.
+const Set<String> kRetiredMinimumKeys = <String>{'minPourM3', 'minLoadTon'};
+
+// The price terms (§3.3): what the price includes and how it is paid, asked UNDER the price and not before it. The keys do not change.
+const List<String> _saleTerms = <String>['deliveryIncluded', 'installationIncluded', 'paymentTerms'];
+const List<String> _rentTerms = <String>['transportIncluded', 'rentDeposit', 'paymentTerms'];
+const List<String> _wantedTerms = <String>['paymentTerms'];
+
+List<String> _termKeys(ListingMode mode) {
+  switch (mode) {
+    case ListingMode.sale:
+      return _saleTerms;
+    case ListingMode.rent:
+      return _rentTerms;
+    case ListingMode.wantedBuy:
+    case ListingMode.wantedRent:
+      return _wantedTerms;
+  }
+}
+
+/// Whether a seller's answer to «نطاق التوصيل» offers delivery at all, which is when «السعر شامل التوصيل» can be asked.
+bool deliveryIsOffered(Map<String, dynamic> specs) {
+  final Object? scope = specs['deliveryScope'];
+  return scope is String && scope.trim().isNotEmpty && scope != 'بدون توصيل';
+}
+
+SpecField _worded(SpecField f, {String? label, List<String>? options, bool? required}) => SpecField(
+      key: f.key,
+      label: label ?? f.label,
+      kind: f.kind,
+      options: options ?? f.options,
+      unit: f.unit,
+      min: f.min,
+      max: f.max,
+      required: required ?? f.required,
+      hint: f.hint,
+      offers: f.offers,
+      whenTrue: f.whenTrue,
+      forWanted: f.forWanted,
+      retired: f.retired,
+    );
+
+SpecField? _declared(ListingTypeSpec spec, ListingOfferType offer, String key) {
+  for (final SpecField f in fieldsFor(spec, offer)) {
+    if (f.key == key) return f;
+  }
+  return null;
+}
+
+/// The keys step 3 asks INSTEAD OF step 2 for this type and offer, shown or not: the unit-bound questions the type declares (a sale and a wish to buy have
+/// a unit; a rent has none, so its questions stay where they were), and the price terms of the mode.
+Set<String> stepThreeKeys(ListingTypeSpec spec, ListingOfferType offer) {
+  final ListingMode mode = listingModeOf(offer);
+  return <String>{
+    if (!mode.isTimed)
+      for (final String k in kUnitBoundKeys)
+        if (_declared(spec, offer, k) != null) k,
+    for (final String k in _termKeys(mode))
+      if (_declared(spec, offer, k) != null) k,
+  };
+}
+
+/// What step 2 asks: the catalogue's questions for this type and offer, less what moved to step 3 and less the two minimums (§5.3).
+List<SpecField> askedInStepTwo(ListingTypeSpec spec, ListingOfferType offer) {
+  final Set<String> moved = stepThreeKeys(spec, offer);
+  return <SpecField>[
+    for (final SpecField f in fieldsFor(spec, offer))
+      if (!moved.contains(f.key) && !kRetiredMinimumKeys.contains(f.key)) f,
+  ];
+}
+
+/// The cement's choice of packaging asked for a ton (§5.3): bulk, jumbo bag or bag. A bag or a pallet is «كيس» and is not asked.
+const List<String> kCementTonPackaging = <String>['سائب (بلك)', 'جامبو باج', 'كيس'];
+
+/// The questions step 3 asks right after the unit, worded with it. Only a sale and a wish to buy have a unit; others ask none.
+List<SpecField> unitBoundFieldsFor(ListingTypeSpec spec, ListingOfferType offer, String unit) {
+  final ListingMode mode = listingModeOf(offer);
+  if (mode.isTimed || unit.isEmpty) return const <SpecField>[];
+  final List<SpecField> shown = <SpecField>[];
+  for (final SpecField f in fieldsFor(spec, offer)) {
+    for (final _UnitBound b in _unitBound) {
+      if (b.key != f.key || !b.units.contains(unit)) continue;
+      // Packaging is required of a sale, as the catalogue says, and asked of a ton only; a wish asks it optionally.
+      shown.add(b.key == 'packaging'
+          ? _worded(f, label: b.label(unit), options: kCementTonPackaging, required: mode == ListingMode.sale)
+          : _worded(f, label: b.label(unit), required: f.required && mode == ListingMode.sale));
+    }
+  }
+  return shown;
+}
+
+/// The questions under the price (§3.3), in the order they are drawn, worded as the plan words them. «السعر شامل التوصيل» only once the seller has said
+/// they deliver.
+List<SpecField> priceTermFieldsFor(ListingTypeSpec spec, ListingOfferType offer, Map<String, dynamic> specs) {
+  final ListingMode mode = listingModeOf(offer);
+  final List<SpecField> shown = <SpecField>[];
+  for (final String key in _termKeys(mode)) {
+    final SpecField? f = _declared(spec, offer, key);
+    if (f == null) continue;
+    if (key == 'deliveryIncluded' && !deliveryIsOffered(specs)) continue;
+    shown.add(key == 'transportIncluded' ? _worded(f, label: 'السعر شامل النقل إلى الموقع') : f);
+  }
+  return shown;
+}
+
+/// What is sent of the seller's answers: the answers to the questions step 2 asked, and those of step 3 that are SHOWN. A question hidden by what was
+/// picked (a pallet's count under a ton, «شامل التوصيل» when there is no delivery) is never sent whatever was typed in it before. Cement is sold
+/// in a bag or a pallet is packaged «كيس», not asked.
+Map<String, dynamic> specsToSend(ListingTypeSpec spec, ListingOfferType offer, String unit, Map<String, dynamic> specs) {
+  final Set<String> shownHere = <String>{
+    for (final SpecField f in unitBoundFieldsFor(spec, offer, unit)) f.key,
+    for (final SpecField f in priceTermFieldsFor(spec, offer, specs)) f.key,
+  };
+  final Set<String> hidden = stepThreeKeys(spec, offer).difference(shownHere);
+  final Map<String, dynamic> sent = <String, dynamic>{
+    for (final MapEntry<String, dynamic> e in specs.entries)
+      if (!hidden.contains(e.key) && e.value != null) e.key: e.value,
+  };
+  if (spec.key == 'cement' && !listingModeOf(offer).isTimed && (unit == 'كيس' || unit == 'طبلية')) sent['packaging'] = 'كيس';
+  return sent;
+}
+
+// ---------------------------------------------------------------- numbers
+
+/// A number as the seller typed it: ASCII digits and one point, or null for nothing / anything else.
+num? parseFormNumber(String text) {
+  final String t = text.trim();
+  if (t.isEmpty || !RegExp(r'^\d*\.?\d*$').hasMatch(t) || t == '.') return null;
+  return num.tryParse(t);
+}
+
+/// How many digits after the point [text] carries.
+int decimalPlacesOf(String text) {
+  final int dot = text.indexOf('.');
+  return dot < 0 ? 0 : text.length - dot - 1;
+}
+
+/// The most riyals a price may be, and the most a quantity may be, as the API takes them (`DRAFT_BODY`, listing-routes.ts).
+const num kMaxListingPrice = 100000000000;
+const num kMaxListingQuantity = 99999999999;
+
+/// What step 3 sends (§2.1): the unit, the quantity, the lowest order, the price and what it is per, for each mode. A rent has none of the first three, and
+/// its period goes EVEN WITH NO PRICE: a rent «بالأسبوع» with the price left blank still says «إيجار أسبوعي · السعر عند الطلب».
+class ListingSentShape {
+  const ListingSentShape({required this.unit, required this.quantity, required this.minOrder, required this.price, required this.priceUnit});
+
+  final String unit;
+  final num quantity;
+  final num minOrder;
+  final num price;
+  final ListingPriceUnit priceUnit;
+}
+
+ListingSentShape listingSentShape({
+  required ListingMode mode,
+  required String unit,
+  required ListingPriceUnit? period,
+  required String quantityText,
+  required String minOrderText,
+  required String priceText,
+}) {
+  final num price = parseFormNumber(priceText) ?? 0;
+  if (mode.isTimed) {
+    return ListingSentShape(unit: '', quantity: 0, minOrder: 0, price: price, priceUnit: period ?? ListingPriceUnit.unstated);
+  }
+  return ListingSentShape(
+    unit: unit,
+    quantity: parseFormNumber(quantityText) ?? 0,
+    // A wish has no lowest order.
+    minOrder: mode == ListingMode.sale ? (parseFormNumber(minOrderText) ?? 0) : 0,
+    price: price,
+    priceUnit: price > 0 ? ListingPriceUnit.perUnit : ListingPriceUnit.unstated,
+  );
+}
+
+/// The first thing wrong in step 3, in the plan's words (§3.3), or null. Banner only in this batch.
+String? validateStepThree({
+  required ListingTypeSpec spec,
+  required ListingOfferType offer,
+  required String unit,
+  required ListingPriceUnit? period,
+  required String quantityText,
+  required String minOrderText,
+  required String priceText,
+  required Map<String, dynamic> specs,
+}) {
+  final ListingMode mode = listingModeOf(offer);
+  if (mode.isTimed) {
+    if (period == null || !kListingPeriods.contains(period)) return listingErrorPeriod(mode);
+  } else {
+    if (unit.trim().isEmpty) return listingErrorUnit(mode);
+    final num? quantity = parseFormNumber(quantityText);
+    final int places = listingUnitDecimals(unit);
+    if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity || decimalPlacesOf(quantityText.trim()) > places) {
+      return listingErrorQuantity(mode, unit);
+    }
+    if (mode == ListingMode.sale && minOrderText.trim().isNotEmpty) {
+      final num? least = parseFormNumber(minOrderText);
+      if (least == null || least < 0 || decimalPlacesOf(minOrderText.trim()) > places) return listingErrorMinOrder(least ?? 0, quantity, unit);
+      if (least > quantity) return listingErrorMinOrder(least, quantity, unit);
+    }
+  }
+  if (priceText.trim().isNotEmpty) {
+    final num? price = parseFormNumber(priceText);
+    if (price == null || price <= 0 || price > kMaxListingPrice || decimalPlacesOf(priceText.trim()) > 2) return kFormErrorPrice;
+  }
+  // The questions this step asks as well: the unit-bound ones that are shown, and the price terms.
+  for (final SpecField f in <SpecField>[...unitBoundFieldsFor(spec, offer, unit), ...priceTermFieldsFor(spec, offer, specs)]) {
+    final String? problem = validateSpecField(f, specs[f.key]);
+    if (problem != null) return problem;
+  }
+  return null;
+}
+
+// ---------------------------------------------------------------- opening a listing
+
+/// A listing, or a draft, opened in the form (§2.3, §10): the offer as one of the four modes, the unit and the period it was saved with, the price emptied where
+/// it was a total, and anything the catalogue no longer offers cleared.
+class ListingOpening {
+  const ListingOpening({
+    required this.offer,
+    required this.period,
+    required this.unit,
+    required this.quantity,
+    required this.minOrder,
+    required this.price,
+    required this.emptiedTotal,
+    required this.specs,
+    required this.cleared,
+  });
+
+  /// The offer in one of the four modes, or null when the type no longer offers it.
+  final ListingOfferType? offer;
+  final ListingPriceUnit? period;
+  final String unit;
+  final String quantity;
+  final String minOrder;
+  final String price;
+
+  /// The total a sale (or a wish to buy) was priced as, which was emptied: the price is asked again, per unit, with a note that says what it was.
+  final num? emptiedTotal;
+  final Map<String, dynamic> specs;
+
+  /// Whether something saved was dropped because the catalogue no longer offers it (the offer, the unit, the period).
+  final bool cleared;
+}
+
+/// The offer an old key reads as in the form: `clearance` and `exchange` are «للبيع»; the four old rents are «للإيجار».
+ListingOfferType foldOfferForForm(ListingOfferType stored) {
+  switch (listingModeOf(stored)) {
+    case ListingMode.sale:
+      return ListingOfferType.sale;
+    case ListingMode.rent:
+      return ListingOfferType.rent;
+    case ListingMode.wantedBuy:
+      return ListingOfferType.wantedBuy;
+    case ListingMode.wantedRent:
+      return ListingOfferType.wantedRent;
+  }
+}
+
+/// The period a rent (or a wish to rent) opens with: the stored time unit when it has one, whatever the old offer was named for; else the one the old key is
+/// named for (daily and withOperator a day, weekly a week, monthly a month); else none.
+ListingPriceUnit? foldPeriodForForm(ListingOfferType stored, ListingPriceUnit? storedUnit) {
+  if (!listingModeOf(stored).isTimed) return null;
+  if (storedUnit != null && kListingPeriods.contains(storedUnit)) return storedUnit;
+  switch (stored) {
+    case ListingOfferType.dailyRent:
+    case ListingOfferType.withOperator:
+      return ListingPriceUnit.perDay;
+    case ListingOfferType.weeklyRent:
+      return ListingPriceUnit.perWeek;
+    case ListingOfferType.monthlyRent:
+      return ListingPriceUnit.perMonth;
+    default:
+      return null;
+  }
+}
+
+ListingOpening openListingInForm({
+  required ListingTypeSpec? spec,
+  required ListingOfferType stored,
+  required ListingPriceUnit? storedPriceUnit,
+  required String unit,
+  required String quantity,
+  required String minOrder,
+  required String price,
+  required Map<String, dynamic> specs,
+}) {
+  final ListingOfferType offer = foldOfferForForm(stored);
+  final ListingMode mode = listingModeOf(offer);
+  bool cleared = false;
+  final bool offered = spec == null || spec.offerTypes.contains(offer);
+  if (!offered) cleared = true;
+  final Map<String, dynamic> folded = <String, dynamic>{...specs};
+  if (stored == ListingOfferType.withOperator && '${folded['withOperator'] ?? ''}'.trim().isEmpty) folded['withOperator'] = 'مع مشغل';
+
+  if (mode.isTimed) {
+    final ListingPriceUnit? period = foldPeriodForForm(stored, storedPriceUnit);
+    return ListingOpening(
+      offer: offered ? offer : null,
+      period: offered ? period : null,
+      unit: '',
+      quantity: '',
+      minOrder: '',
+      price: price,
+      emptiedTotal: null,
+      specs: folded,
+      cleared: cleared,
+    );
+  }
+
+  String keptUnit = unit.trim();
+  if (keptUnit.isNotEmpty && spec != null && !spec.units.contains(keptUnit)) {
+    keptUnit = '';
+    cleared = true;
+  }
+  // An old total, or a time unit on a sale (nobody's «per»): the price of the whole lot, which a unit price is not. Asked again, unless there is no more than
+  // one of the thing, when the two are the same number (§2.3).
+  final num? typedPrice = parseFormNumber(price);
+  final num? howMany = parseFormNumber(quantity);
+  final bool notPerUnit = storedPriceUnit == ListingPriceUnit.total || (storedPriceUnit != null && storedPriceUnit.isTimed);
+  num? emptied;
+  String keptPrice = price;
+  if (notPerUnit && typedPrice != null && typedPrice > 0 && howMany != null && howMany > 1) {
+    emptied = typedPrice;
+    keptPrice = '';
+  }
+  return ListingOpening(
+    offer: offered ? offer : null,
+    period: null,
+    unit: keptUnit,
+    quantity: quantity,
+    minOrder: mode == ListingMode.sale ? minOrder : '',
+    price: keptPrice,
+    emptiedTotal: emptied,
+    specs: folded,
+    cleared: cleared,
+  );
+}

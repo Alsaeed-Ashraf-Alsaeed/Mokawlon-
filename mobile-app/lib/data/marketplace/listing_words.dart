@@ -291,3 +291,205 @@ String listingMediationNote(ListingMode mode) {
   }
   return 'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين ${p.publisher} و${p.other}. $check، واطلب فاتورة عند الاستلام.';
 }
+
+// ------------------------------------------------- the publish form (§3)
+
+// Every word step 1 and step 3 of the publish form say, by mode, word for word from the plan's §3.1 and §3.3 (owner's GO of 25 Nov 2026). The form draws
+// them and asks nothing else of a screen; a test holds each to the plan. Where the plan gave a sentence for the sale and said «(wanted: …)» only for the
+// parts that differ, the rest is the sale's.
+
+/// The three chips of step 1 (§3.1): «للبيع», «للإيجار», «مطلوب». A type never rented has two.
+enum ListingOfferChoice { sale, rent, wanted }
+
+extension ListingOfferChoiceInfo on ListingOfferChoice {
+  String get label {
+    switch (this) {
+      case ListingOfferChoice.sale:
+        return 'للبيع';
+      case ListingOfferChoice.rent:
+        return 'للإيجار';
+      case ListingOfferChoice.wanted:
+        return 'مطلوب';
+    }
+  }
+}
+
+const String kFormFamilyLabel = 'نوع المعروض';
+const String kFormFamilyHint = 'اختر ما ينطبق على ما تعرضه: مواد بناء، أو معدة، أو عدة وأداة، أو قطعة غيار';
+const String kFormGroupLabel = 'القسم';
+const String kFormGroupHint = 'القسم يحدد أين يظهر إعلانك في السوق';
+const String kFormTypeLabel = 'الصنف';
+const String kFormTypeHint = 'اختر الأقرب لما تعرضه، فالأسئلة التالية تتغير حسبه';
+const String kFormOfferLabel = 'نوع العرض';
+const String kFormWantedKindLabel = 'ماذا تطلب؟';
+const String kFormWantedKindHint = 'الشراء يُسعَّر بالوحدة، والاستئجار يُسعَّر بالمدة';
+
+/// Under «نوع العرض». A type never rented offers two chips, so it does not describe the third, and says why there are two.
+String listingOfferHint({required bool rentable}) => rentable
+    ? 'للبيع: تبيع ما تملك. للإيجار: تؤجّره بسعر لكل مدة. مطلوب: تبحث عمّن يبيعك أو يؤجّرك'
+    : 'للبيع: تبيع ما تملك. مطلوب: تبحث عمّن يبيعك. هذا الصنف لا يُعرض للإيجار';
+
+/// The two chips after «مطلوب» (§3.1): the buying and the hiring.
+const String kFormWantedBuyChip = 'شراء';
+const String kFormWantedRentChip = 'استئجار';
+
+/// What stands where the two chips would, for a type that is never rented.
+const String kFormWantedBuyOnly = 'مطلوب للشراء';
+
+/// Under a «مطلوب» pick.
+const String kFormWantedNote = 'إعلان «مطلوب» يصف ما تبحث عنه، والميزانية فيه اختيارية';
+
+const String kFormErrorGroup = 'اختر القسم';
+const String kFormErrorType = 'اختر الصنف';
+const String kFormErrorOffer = 'اختر نوع العرض: للبيع أو للإيجار أو مطلوب';
+const String kFormErrorWantedKind = 'اختر ما تطلبه: شراء أو استئجار';
+
+/// The title of step 3 (§3.3), by mode. With no offer picked yet the sale's.
+String listingStepThreeTitle(ListingMode? mode) {
+  switch (mode) {
+    case null:
+    case ListingMode.sale:
+      return 'الكمية والسعر';
+    case ListingMode.rent:
+      return 'مدة الإيجار والسعر';
+    case ListingMode.wantedBuy:
+      return 'الكمية والميزانية';
+    case ListingMode.wantedRent:
+      return 'مدة الاستئجار والميزانية';
+  }
+}
+
+/// «للطن الواحد» from «الطن الواحد»: «ل» + «ال…» is «لل…», and a noun that itself begins with a lam shares it with the article's: «اللتر الواحد» is «للتر الواحد»,
+/// two lams, never three («اللوح» → «للوح», «اللفة» → «للفة»).
+String _forEach(String each) {
+  if (each.startsWith('الل')) return 'ل${each.substring(2)}';
+  if (each.startsWith('ال')) return 'لل${each.substring(2)}';
+  return 'ل$each';
+}
+
+/// What follows «سعر الإيجار » in a period's price label: «لليوم الواحد», «لستة أشهر».
+String _periodFor(ListingPriceUnit period) => listingPeriodWords(period)!.priceLabel.replaceFirst('سعر الإيجار ', '');
+
+/// «اليوم الواحد», «ستة أشهر»: the period without its «ل».
+String _periodEach(ListingPriceUnit period) {
+  final String forEach = _periodFor(period);
+  if (forEach.startsWith('لل')) return 'ال${forEach.substring(2)}';
+  return forEach.startsWith('ل') ? forEach.substring(1) : forEach;
+}
+
+/// The unit field's label and the line under it (§3.3).
+String listingUnitFieldLabel(ListingMode mode) => mode == ListingMode.wantedBuy ? 'الوحدة' : 'وحدة البيع';
+
+String listingUnitFieldHint(ListingMode mode) => mode == ListingMode.wantedBuy
+    ? 'الوحدة التي تُحسب بها الكمية التي تطلبها'
+    : 'الوحدة التي تُحسب بها الكمية والسعر، مثل الطن أو الكيس أو المتر المربع';
+
+/// A type sold in one unit only has it picked, and says so: «يُباع بالوحدة»; a wish says «يُطلب بالوحدة».
+String listingFixedUnitLine(ListingMode mode, String unit) =>
+    '${mode == ListingMode.wantedBuy ? 'يُطلب' : 'يُباع'} ${listingUnitChip(unit)}';
+
+/// What a number field says while it is greyed: nothing to count in, nothing to be per.
+String listingPickFirst(ListingMode mode) {
+  switch (mode) {
+    case ListingMode.sale:
+      return 'اختر وحدة البيع أولًا';
+    case ListingMode.rent:
+      return 'اختر مدة الإيجار أولًا';
+    case ListingMode.wantedBuy:
+      return 'اختر الوحدة أولًا';
+    case ListingMode.wantedRent:
+      return 'اختر مدة الاستئجار أولًا';
+  }
+}
+
+String listingPeriodFieldLabel(ListingMode mode) => mode == ListingMode.wantedRent ? 'مدة الاستئجار' : 'مدة التسعير';
+
+String listingPeriodFieldHint(ListingMode mode) => mode == ListingMode.wantedRent
+    ? 'اختر المدة التي تريد الاستئجار بها'
+    : 'اختر المدة التي تحدد سعرها، ويظهر السعر في إعلانك لكل مدة منها';
+
+String listingQuantityLabel(ListingMode mode) => mode == ListingMode.wantedBuy ? 'الكمية المطلوبة' : 'الكمية المتوفرة';
+
+String listingQuantityHint(ListingMode mode, String unit) => mode == ListingMode.wantedBuy
+    ? 'اكتب عدد ${listingUnitPlural(unit)} التي تحتاجها'
+    : 'اكتب عدد ${listingUnitPlural(unit)} المتوفرة للبيع الآن';
+
+const String kFormMinOrderLabel = 'أقل كمية للطلب';
+
+String listingMinOrderHint(String unit) =>
+    'أقل عدد من ${listingUnitPlural(unit)} تقبل بيعه في الطلب الواحد. اتركه فارغًا إن كنت تبيع أي كمية';
+
+/// The price field's label (§3.3): «سعر الطن الواحد», «سعر الإيجار لليوم الواحد», «ميزانيتك للطن الواحد (اختياري)», «ميزانيتك لليوم الواحد (اختياري)».
+/// Before there is a unit or a period to be per, «السعر» / «ميزانيتك (اختياري)».
+String listingPriceFieldLabel(ListingMode mode, {String unit = '', ListingPriceUnit? period}) {
+  switch (mode) {
+    case ListingMode.sale:
+      return unit.isEmpty ? 'السعر' : 'سعر ${listingUnitEach(unit)}';
+    case ListingMode.rent:
+      return period == null ? 'السعر' : listingPeriodWords(period)!.priceLabel;
+    case ListingMode.wantedBuy:
+      return unit.isEmpty ? 'ميزانيتك (اختياري)' : 'ميزانيتك ${_forEach(listingUnitEach(unit))} (اختياري)';
+    case ListingMode.wantedRent:
+      return period == null ? 'ميزانيتك (اختياري)' : 'ميزانيتك ${_periodFor(period)} (اختياري)';
+  }
+}
+
+/// The pill inside the price field: «ريال / طن», «ريال / يوم». '' while nothing is picked.
+String listingPricePill(ListingMode mode, {String unit = '', ListingPriceUnit? period}) {
+  if (mode.isTimed) return period == null ? '' : listingPeriodWords(period)!.pill;
+  return unit.isEmpty ? '' : 'ريال / ${listingUnitPill(unit)}';
+}
+
+/// The line under the price field. Needs the unit, or the period, the mode is priced by.
+String listingPriceHint(ListingMode mode, {String unit = '', ListingPriceUnit? period}) {
+  switch (mode) {
+    case ListingMode.sale:
+      return 'اكتب سعر ${listingUnitEach(unit)} بالريال، لا سعر الكمية كلها. اتركه فارغًا ليظهر «السعر عند الطلب»';
+    case ListingMode.rent:
+      return 'اكتب سعر تأجير ${_periodEach(period!)} بالريال. اتركه فارغًا ليظهر «السعر عند الطلب»';
+    case ListingMode.wantedBuy:
+      return 'السعر الذي تقبل الشراء به ${_forEach(listingUnitEach(unit))}. اختياري، ويساعد البائعين على الرد بعروض مناسبة';
+    case ListingMode.wantedRent:
+      return 'المبلغ الذي تقبل دفعه ${_periodFor(period!)}. اختياري';
+  }
+}
+
+/// «سيظهر في إعلانك: 900 ريال / طن»: what the card will say, which is the card's own reader's word for it.
+String listingPricePreview(String priceLabel) => 'سيظهر في إعلانك: $priceLabel';
+
+/// Under the price of a sale once both it and the quantity are typed: the absurd total a seller who wrote the price of the whole lot shows (S10).
+String listingTotalHelper(num quantity, num pricePerUnit) =>
+    'قيمة الكمية المتوفرة كلها بهذا السعر: ${listingMoney((quantity * pricePerUnit * 100).round() / 100)} ريال';
+
+/// An old sale priced as a total, opened to be edited (§2.3): its price is emptied, and this says what it was. A wish to buy that was budgeted as a whole
+/// says «ميزانيتك» and «الميزانية» for the «سعرك» and «السعر» (the plan words the sale's only).
+String listingOldTotalNote(num total, String unit, {bool wanted = false}) {
+  final String each = unit.trim().isEmpty ? 'الوحدة الواحدة' : listingUnitEach(unit);
+  return wanted
+      ? 'كانت ميزانيتك محفوظة للكمية كاملة (${listingMoney(total)} ريال). اكتب الآن ميزانية $each'
+      : 'كان سعرك محفوظًا للكمية كاملة (${listingMoney(total)} ريال). اكتب الآن سعر $each';
+}
+
+const String kFormNegotiableLabel = 'السعر قابل للتفاوض';
+const String kFormNegotiableHint = 'يظهر للمشتري أنك تقبل التفاوض على السعر';
+
+// Step 3's errors (§3.3). The unit is said in the word its chip carries.
+String listingErrorUnit(ListingMode mode) => mode == ListingMode.wantedBuy ? 'اختر الوحدة' : 'اختر وحدة البيع';
+
+String listingErrorQuantity(ListingMode mode, String unit) => mode == ListingMode.wantedBuy
+    ? 'اكتب الكمية المطلوبة ${listingUnitChip(unit)}'
+    : 'اكتب الكمية المتوفرة ${listingUnitChip(unit)}';
+
+String listingErrorMinOrder(num minOrder, num quantity, String unit) =>
+    'أقل كمية للطلب (${listingNumber(minOrder)} ${listingUnitPill(unit)}) أكبر من الكمية المتوفرة (${listingNumber(quantity)} ${listingUnitPill(unit)})';
+
+String listingErrorPeriod(ListingMode mode) => mode == ListingMode.wantedRent ? 'اختر مدة الاستئجار' : 'اختر مدة التسعير';
+
+const String kFormErrorPrice = 'اكتب السعر بالأرقام بالريال، أو اتركه فارغًا ليظهر «السعر عند الطلب»';
+
+// The draft and the edit (§10).
+String listingDraftRestored(String date) => 'أكملنا إعلانك الذي لم يُرسل (حُفظ $date)';
+const String kFormStartOver = 'ابدأ من جديد';
+const String kFormWantedDropsPhotos = 'إعلان «مطلوب» لا يحمل صورًا، وستُزال صور هذا الإعلان. متابعة؟';
+const String kFormContinue = 'متابعة';
+const String kFormCancel = 'إلغاء';

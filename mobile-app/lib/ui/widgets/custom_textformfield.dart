@@ -25,6 +25,7 @@ class CustomField extends StatelessWidget {
         this.maxLength,
         this.inputFormatters,
         this.focusNode,
+        this.pill,
       })
       : super(key: key);
   final String hint;
@@ -61,6 +62,11 @@ class CustomField extends StatelessWidget {
 
   /// The caller's focus, for a form that sends the cursor to a field it found a problem in.
   final FocusNode? focusNode;
+
+  /// A pill drawn INSIDE the field at its end, and drawn while the field is empty and unfocused too: the unit a number is in («طن»), or what a price
+  /// is per («ريال / طن»). Not [perText]: `prefixText` is hidden by Flutter until the field has focus or text, so a unit that was only a prefix said
+  /// nothing on a field nobody had touched. Null (every other form) draws exactly what the field always drew: no icon, no constraints.
+  final String? pill;
   @override
   Widget build(BuildContext context) {
     return SizedBox(
@@ -97,6 +103,8 @@ class CustomField extends StatelessWidget {
 
           prefixText: perText ,
             prefixIcon: icon,
+            suffixIcon: pill == null ? null : _FieldPill(pill!),
+            suffixIconConstraints: pill == null ? null : const BoxConstraints(minWidth: 0, minHeight: 0),
             hintTextDirection: TextDirection.rtl,
             hintText: hint,
             hintStyle: TextStyle(fontSize: 12.r),
@@ -108,6 +116,32 @@ class CustomField extends StatelessWidget {
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(3.r),
             )),
+      ),
+    );
+  }
+}
+
+/// The pill of [CustomField.pill]: the unit in a small rounded chip at the end of the field.
+class _FieldPill extends StatelessWidget {
+  const _FieldPill(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: EdgeInsetsDirectional.only(start: 6.w, end: 8.w),
+      child: Container(
+        key: const ValueKey<String>('field-pill'),
+        padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8F0F7),
+          borderRadius: BorderRadius.circular(10.r),
+        ),
+        child: Text(
+          text,
+          style: TextStyle(fontSize: 11.5.r, fontWeight: FontWeight.w600, color: const Color(0xFF2E6FA8)),
+        ),
       ),
     );
   }

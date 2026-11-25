@@ -12,7 +12,9 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data.dart';
 import '../../data/places.dart' show Districts;
 import '../../data/api/photo_uploads.dart';
+import '../../data/marketplace/listing_form_plan.dart';
 import '../../data/marketplace/listing_schema.dart';
+import '../../data/marketplace/listing_words.dart';
 import '../../data/models/company_model.dart';
 import '../../logic/moderation/content_filter.dart';
 import '../../logic/session/signed_in.dart';
@@ -24,6 +26,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
+import '../widgets/marketplace/form_number_formatter.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
@@ -120,6 +123,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     'العنوان والصور',
   ];
 
+  /// The title of step [i], which follows the mode for step 3 (goods plan §3.3: «مدة الإيجار والسعر», «الكمية والميزانية», …).
+  String _titleOf(int i) => i == 2 ? listingStepThreeTitle(_mode) : _stepTitles[i];
+
   final PageController _pager = PageController();
   int _step = 0;
 
@@ -127,6 +133,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
   ListingFamily _family = ListingFamily.materials;
   ListingGroup? _group;
   String? _typeKey;
+
+  /// The chip picked in step 1: «للبيع», «للإيجار» or «مطلوب». After «مطلوب» the offer is still unknown until «شراء» or «استئجار» is
+  /// picked (a type never rented has only the one way, so it is known at once), which is why the chip is kept apart from [_offer].
+  ListingOfferChoice? _choice;
+
+  /// The stored offer, always one of the four modes' keys (`sale`, `rent`, `wantedBuy`, `wantedRent`): a form never writes an old key.
   ListingOfferType? _offer;
 
   // Step 2 — the generated answers.
@@ -137,14 +149,18 @@ class _ListingFormPageState extends State<ListingFormPage> {
   late final TextEditingController _minOrder;
   late final TextEditingController _price;
   String _unit = '';
-  /// What the seller chose for «السعر لكل», or what the listing being edited already said; `null` until one of the two.
-  ///
-  /// The unit sent and drawn is [_priceUnit], derived from this, so that a seller who has chosen nothing gets the unit of
-  /// the offer they are making (an item for sale is priced by its own unit, a hire by its period), and one who changes the
-  /// offer afterwards is not left holding a choice the new offer does not take. «الإجمالي» was the default here once, to
-  /// add no claim the seller never made; it read as 45 riyals for 500 م² (pathwalk F42, owner 25 Nov 2026: «30-fix it»).
-  ListingPriceUnit? _priceUnitPick;
+
+  /// The period a rent, or a wish to rent, is priced by: one of the six, and the whole of its «per». Null until one is picked. A sale has none: it is
+  /// priced per its unit, or not at all.
+  ListingPriceUnit? _period;
   bool _negotiable = false;
+
+  /// An edit: whether the price, the unit or the period was changed since the form opened. Untouched, the old free-text price an advert migrated with
+  /// stays as it was; touched, it is dropped, because «من ٥٠٠ إلى ١٠٠٠» no longer describes the number beside it (goods plan §10.4).
+  bool _priceTouched = false;
+
+  /// The total an old sale was priced as, emptied on opening: said under the price until a price is typed (§2.3).
+  num? _emptiedTotal;
 
   // Step 4 — where, and who to call.
   String _city = '';
@@ -160,6 +176,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   bool _busy = false;
   String? _error;
+
+  /// Whether the good was sent: from then on the form is finished, and `dispose` must not save a draft of a good that is already published (§10.1).
+  bool _sent = false;
+
+  /// The day a restored draft was saved, while the form says it was restored («أكملنا إعلانك الذي لم يُرسل») and offers «ابدأ من جديد».
+  String? _restoredFrom;
 
   /// Photos still uploading ([SitePhotoPicker.onUploadingChanged]): the send waits for them, as the project form's
   /// does — a photo joins [_images] only once its upload is done.
@@ -179,34 +201,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
   ListingTypeSpec? get _typeSpec =>
       _typeKey == null ? null : kListingTypes[_typeKey];
 
-  bool get _isWanted => _offer?.group == ListingOfferGroup.wanted;
+  /// The mode the offer reads as; null until an offer is known.
+  ListingMode? get _mode => _offer == null ? null : listingModeOf(_offer!);
 
-  /// An edit of a listing saved with a time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out of its free text):
-  /// the edit KEEPS it, as a choice beside the offer's own, while the offer is still the one it was saved with. The API accepts the unit
-  /// unchanged on that same offer and refuses it on any other (`price_unit_not_for_offer`: the whole pairing is what is left alone), so
-  /// the choice goes the moment the seller picks another offer, and comes back with the first.
-  ListingPriceUnit? get _keptTimedUnit {
-    final Listing? existing = widget.existing;
-    if (existing == null || _offer != existing.offerType) return null;
-    return existing.priceUnit.isTimed && !existing.offerType.takesTimedPrice ? existing.priceUnit : null;
-  }
-
-  /// The choices of «السعر لكل» for the offer made: per hour, day, week and month only for a rent ([priceUnitsFor]).
-  List<ListingPriceUnit> get _priceUnitChoices {
-    final ListingOfferType? offer = _offer;
-    if (offer == null) return const <ListingPriceUnit>[ListingPriceUnit.total];
-    final List<ListingPriceUnit> units = priceUnitsFor(offer);
-    final ListingPriceUnit? kept = _keptTimedUnit;
-    return kept != null && !units.contains(kept) ? <ListingPriceUnit>[...units, kept] : units;
-  }
-
-  /// What is sent and what is drawn selected: the seller's choice when this offer takes it, else the offer's default.
-  ListingPriceUnit get _priceUnit {
-    final ListingOfferType? offer = _offer;
-    final ListingPriceUnit? pick = _priceUnitPick;
-    if (offer == null) return pick ?? ListingPriceUnit.total;
-    return pick != null && _priceUnitChoices.contains(pick) ? pick : defaultPriceUnitFor(offer);
-  }
+  bool get _isWanted => _mode?.isWanted ?? false;
 
   ListingDeliveryScope get _deliveryScope =>
       deliveryScopeFromOption(_specs['deliveryScope'] as String?);
@@ -220,6 +218,21 @@ class _ListingFormPageState extends State<ListingFormPage> {
   void initState() {
     super.initState();
     final Listing? existing = widget.existing;
+    final ListingTypeSpec? existingSpec = existing == null ? null : kListingTypes[existing.category];
+    // An edit opens as the form would have written it (§2.3): the four old rents are «للإيجار» with the period they were priced by, «تصفية» and «مبادلة»
+    // are «للبيع», a sale priced as a whole lot is asked for its unit price again, and a unit the type no longer sells in is asked again.
+    final ListingOpening? opened = existing == null
+        ? null
+        : openListingInForm(
+            spec: existingSpec,
+            stored: existing.offerType,
+            storedPriceUnit: existing.priceUnit == ListingPriceUnit.unstated ? null : existing.priceUnit,
+            unit: existing.unit,
+            quantity: existing.quantity <= 0 ? '' : _plain(existing.quantity),
+            minOrder: existing.minOrder <= 0 ? '' : _plain(existing.minOrder),
+            price: existing.price <= 0 ? '' : _plain(existing.price),
+            specs: existing.specs,
+          );
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
     _brand = TextEditingController(text: existing?.brand ?? '');
@@ -228,31 +241,24 @@ class _ListingFormPageState extends State<ListingFormPage> {
     // listing carries none — the login number is never published — and an edit re-sends the stored one.
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
     _district = TextEditingController(text: existing?.district ?? '');
-    _quantity = TextEditingController(
-        text: existing == null || existing.quantity <= 0
-            ? ''
-            : _plain(existing.quantity));
-    _minOrder = TextEditingController(
-        text: existing == null || existing.minOrder <= 0
-            ? ''
-            : _plain(existing.minOrder));
-    _price = TextEditingController(
-        text: existing == null || existing.price <= 0
-            ? ''
-            : existing.price.toInt().toString());
+    _quantity = TextEditingController(text: opened?.quantity ?? '');
+    _minOrder = TextEditingController(text: opened?.minOrder ?? '');
+    _price = TextEditingController(text: opened?.price ?? '');
 
-    if (existing != null) {
+    if (existing != null && opened != null) {
       if (kListingTypes.containsKey(existing.category)) {
         _typeKey = existing.category;
         _group = kListingTypes[existing.category]!.group;
         _family = _group!.family;
       }
-      _offer = existing.offerType;
-      _unit = existing.unit;
-      // A listing saved without a price says `unstated`: nothing was chosen, so the offer's own default applies once one is typed.
-      _priceUnitPick = existing.priceUnit == ListingPriceUnit.unstated ? null : existing.priceUnit;
+      _offer = opened.offer;
+      _choice = opened.offer == null ? null : choiceOfOffer(opened.offer!);
+      _unit = opened.unit;
+      _period = opened.period;
+      _emptiedTotal = opened.emptiedTotal;
       _negotiable = existing.priceNegotiable;
-      _specs.addAll(existing.specs);
+      _specs.addAll(opened.specs);
+      _applyOnlyUnit();
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _city = existing?.city ?? widget.user.location;
@@ -265,7 +271,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   @override
   void dispose() {
-    if (!_isEditing) _saveDraft();
+    // Never after a send: the draft was cleared when the good went, and saving again here put the published good back as a draft (§10.1).
+    if (!_isEditing && !_sent) _saveDraft();
     _pager.dispose();
     _title.dispose();
     _description.dispose();
@@ -282,20 +289,114 @@ class _ListingFormPageState extends State<ListingFormPage> {
   static String _plain(num value) =>
       value == value.roundToDouble() ? '${value.toInt()}' : '$value';
 
+  // ------------------------------------------------------- what picking does
+
+  /// A type sold in one unit only has it picked for the seller, and its quantity starts at 1 (§3.3). Only when there is no unit yet, and only for a mode
+  /// that has one: it never replaces a unit the seller chose or a quantity they typed.
+  void _applyOnlyUnit() {
+    final ListingTypeSpec? spec = _typeSpec;
+    final ListingMode? mode = _mode;
+    if (spec == null || mode == null || mode.isTimed || _unit.isNotEmpty) return;
+    final String? only = onlyUnitOf(spec);
+    if (only == null) return;
+    _unit = only;
+    if (_quantity.text.trim().isEmpty) _quantity.text = '1';
+  }
+
+  /// Everything step 2 and step 3 hold, after the offer or the way of wanting changed: what was answered for a sale means nothing for a hire (§3.1).
+  void _clearAfterOffer() {
+    _specs.clear();
+    _unit = '';
+    _period = null;
+    _quantity.clear();
+    _minOrder.clear();
+    _price.clear();
+    _negotiable = false;
+    _emptiedTotal = null;
+    _priceTouched = true;
+  }
+
+  /// A different family or group: the type and everything after it go (§3.1).
+  void _clearFromType() {
+    _typeKey = null;
+    _choice = null;
+    _offer = null;
+    _clearAfterOffer();
+  }
+
+  /// A different type: its answers go, its offer stays when it still offers it, and its unit stays when it still sells in it.
+  void _pickType(ListingTypeSpec type) {
+    if (_typeKey == type.key) return;
+    _typeKey = type.key;
+    _specs.clear();
+    final ListingOfferType? before = _offer;
+    if (_choice != null && !offerChoicesFor(type).contains(_choice)) {
+      _choice = null;
+      _offer = null;
+    } else if (_choice != null && _offer != null && !type.offerTypes.contains(_offer)) {
+      _offer = offerForChoice(type, _choice!);
+    }
+    if (_offer != before) {
+      _clearAfterOffer();
+    } else {
+      // Cement is sold in bags and rebar in tons: a unit from the previous type is nonsense here (§3.1), and with it goes what the old free-text price
+      // was per (§10.4).
+      if (!type.units.contains(_unit)) {
+        _unit = '';
+        _priceTouched = true;
+      }
+    }
+    _applyOnlyUnit();
+  }
+
+  /// A chip of step 1. Taking an edited good to «مطلوب» takes its photographs off it (a wish carries none), so that is asked first (§10.5).
+  Future<void> _pickChoice(ListingTypeSpec spec, ListingOfferChoice choice) async {
+    if (_choice == choice) return;
+    if (choice == ListingOfferChoice.wanted && _isEditing && !_isWanted && _images.isNotEmpty) {
+      final bool? go = await showDialog<bool>(
+        context: context,
+        builder: (BuildContext context) => AlertDialog(
+          content: Text(kFormWantedDropsPhotos, style: TextStyle(fontSize: 13.r, height: 1.6)),
+          actions: <Widget>[
+            TextButton(onPressed: () => Navigator.of(context).pop(false), child: const Text(kFormCancel)),
+            TextButton(onPressed: () => Navigator.of(context).pop(true), child: const Text(kFormContinue)),
+          ],
+        ),
+      );
+      if (go != true || !mounted) return;
+      _images = <PickedPhoto>[];
+    }
+    setState(() {
+      _choice = choice;
+      _offer = offerForChoice(spec, choice);
+      _clearAfterOffer();
+      _applyOnlyUnit();
+    });
+  }
+
+  void _pickWantedKind(ListingOfferType kind) {
+    if (_offer == kind) return;
+    setState(() {
+      _offer = kind;
+      _clearAfterOffer();
+      _applyOnlyUnit();
+    });
+  }
+
   // ------------------------------------------------------------------ drafts
 
   Map<String, dynamic> _draftJson() => <String, dynamic>{
         'savedAt': DateTime.now().toString(),
         'typeKey': _typeKey,
         'offer': _offer?.name,
+        // Kept apart from the offer: «مطلوب» is picked before the way of wanting is.
+        'offerChoice': _choice?.name,
         'specs': _specs,
         'quantity': _quantity.text,
         'minOrder': _minOrder.text,
         'unit': _unit,
         'price': _price.text,
-        // Only a choice made. The key was `priceUnit` and held «الإجمالي» for a seller who chose nothing; a draft of that
-        // kind is not read as a choice (the key is new).
-        'priceUnitPick': _priceUnitPick?.name,
+        'period': _period?.name,
         'negotiable': _negotiable,
         'city': _city,
         'district': _district.text,
@@ -332,20 +433,21 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final String phone = _sessionPhone;
     if (phone.isEmpty) return;
     final Map<String, dynamic> draft;
+    final DateTime savedAt;
     try {
       final SharedPreferences prefs = await SharedPreferences.getInstance();
       final String? raw = prefs.getString('listingDraft|$phone');
       if (raw == null) return;
       final dynamic decoded = jsonDecode(raw);
       if (decoded is! Map<String, dynamic>) return;
-      final DateTime? savedAt =
-          DateTime.tryParse((decoded['savedAt'] ?? '').toString());
-      if (savedAt == null ||
-          DateTime.now().difference(savedAt) > const Duration(days: 7)) {
+      final DateTime? saved = DateTime.tryParse((decoded['savedAt'] ?? '').toString());
+      if (saved == null ||
+          DateTime.now().difference(saved) > const Duration(days: 7)) {
         await prefs.remove('listingDraft|$phone');
         return;
       }
       draft = decoded;
+      savedAt = saved;
     } catch (_) {
       return;
     }
@@ -358,16 +460,47 @@ class _ListingFormPageState extends State<ListingFormPage> {
         _group = kListingTypes[typeKey]!.group;
         _family = _group!.family;
       }
-      final String offer = (d['offer'] ?? '').toString();
-      if (offer.isNotEmpty) _offer = listingOfferTypeFrom(offer);
-      if (d['specs'] is Map) {
-        _specs.addAll(Map<String, dynamic>.from(d['specs'] as Map));
+      final ListingTypeSpec? spec = _typeSpec;
+      // The draft is read as today's catalogue would write it (§10.2): an old offer is the mode it reads as, and anything the type no longer offers (the
+      // offer, the unit, the period) is cleared, not restored into a form that cannot draw it.
+      final String offerName = (d['offer'] ?? '').toString();
+      final ListingPriceUnit? storedUnit = _priceUnitFromName((d['period'] ?? d['priceUnitPick'] ?? '').toString());
+      final ListingOpening? opening = offerName.isEmpty
+          ? null
+          : openListingInForm(
+              spec: spec,
+              stored: listingOfferTypeFrom(offerName),
+              storedPriceUnit: storedUnit,
+              unit: (d['unit'] ?? '').toString(),
+              quantity: (d['quantity'] ?? '').toString(),
+              minOrder: (d['minOrder'] ?? '').toString(),
+              price: (d['price'] ?? '').toString(),
+              specs: d['specs'] is Map ? Map<String, dynamic>.from(d['specs'] as Map) : const <String, dynamic>{},
+            );
+      if (opening != null) {
+        _offer = opening.offer;
+        _choice = opening.offer == null ? null : choiceOfOffer(opening.offer!);
+        _specs.addAll(opening.specs);
+        _quantity.text = opening.quantity;
+        _minOrder.text = opening.minOrder;
+        _unit = opening.unit;
+        _price.text = opening.price;
+        _period = opening.period;
+        _emptiedTotal = opening.emptiedTotal;
+      } else {
+        // Nothing picked as an offer yet, or only «مطلوب» (the way of wanting still to pick).
+        if (d['offerChoice'] == ListingOfferChoice.wanted.name && spec != null && offerChoicesFor(spec).contains(ListingOfferChoice.wanted)) {
+          _choice = ListingOfferChoice.wanted;
+          _offer = offerForChoice(spec, ListingOfferChoice.wanted);
+        }
+        if (d['specs'] is Map) _specs.addAll(Map<String, dynamic>.from(d['specs'] as Map));
+        _quantity.text = (d['quantity'] ?? '').toString();
+        _minOrder.text = (d['minOrder'] ?? '').toString();
+        _price.text = (d['price'] ?? '').toString();
+        final String unit = (d['unit'] ?? '').toString();
+        _unit = spec == null || spec.units.contains(unit) ? unit : '';
       }
-      _quantity.text = (d['quantity'] ?? '').toString();
-      _minOrder.text = (d['minOrder'] ?? '').toString();
-      _unit = (d['unit'] ?? '').toString();
-      _price.text = (d['price'] ?? '').toString();
-      _priceUnitPick = _priceUnitFromName((d['priceUnitPick'] ?? '').toString());
+      _applyOnlyUnit();
       _negotiable = d['negotiable'] == true;
       final String city = (d['city'] ?? '').toString();
       if (AllCities.isPlace(city)) _city = city;
@@ -380,7 +513,30 @@ class _ListingFormPageState extends State<ListingFormPage> {
       if (d['images'] is List) {
         _images = PickedPhoto.listFromDraft(d['images'], max: kMaxListingImages);
       }
+      _restoredFrom = '${savedAt.day}/${savedAt.month}/${savedAt.year}';
     });
+  }
+
+  /// «ابدأ من جديد»: the restored draft is forgotten, and the form is empty again (§10.2).
+  Future<void> _startOver() async {
+    await _clearDraft();
+    if (!mounted) return;
+    setState(() {
+      _restoredFrom = null;
+      _family = ListingFamily.materials;
+      _group = null;
+      _clearFromType();
+      _city = AllCities.isPlace(widget.user.location) ? widget.user.location : '';
+      _district.clear();
+      _title.clear();
+      _description.clear();
+      _brand.clear();
+      _model.clear();
+      _images = <PickedPhoto>[];
+      _error = null;
+      _step = 0;
+    });
+    _pager.jumpToPage(0);
   }
 
   static ListingPriceUnit? _priceUnitFromName(String name) {
@@ -397,34 +553,28 @@ class _ListingFormPageState extends State<ListingFormPage> {
   String? _validateStep(int step) {
     switch (step) {
       case 0:
-        if (_group == null) return 'اختر القسم';
-        if (_typeKey == null) return 'اختر الصنف';
-        if (_offer == null) return 'اختر نوع العرض';
+        if (_group == null) return kFormErrorGroup;
+        if (_typeKey == null) return kFormErrorType;
+        if (_choice == null) return kFormErrorOffer;
+        if (_offer == null) return kFormErrorWantedKind;
         return null;
       case 1:
         final ListingTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return 'اختر الصنف أولاً';
-        return validateListingSpecs(spec, _offer!, _specs);
+        return validateListingSpecs(spec, _offer!, _specs, asked: askedInStepTwo(spec, _offer!));
       case 2:
-        // A «مطلوب» post is asking, not offering: it has no stock to count and
-        // no price to name. The same exemption the catalogue makes by not
-        // asking it `kSupplyFields` at all.
-        if (!_isWanted) {
-          if (_unit.trim().isEmpty) return 'اختر وحدة البيع';
-          final num? q = num.tryParse(_quantity.text.trim());
-          if (q == null || q <= 0) return 'أدخل الكمية';
-          final num mo = num.tryParse(_minOrder.text.trim()) ?? 0;
-          if (mo > q) return 'أقل كمية للطلب أكبر من الكمية المتوفرة';
-        }
-        final String priceText = _price.text.trim();
-        if (priceText.isNotEmpty) {
-          final num? price = num.tryParse(priceText);
-          if (price == null || price < 0 || price > 100000000000) {
-            return 'أدخل سعراً صحيحاً بالريال، أو اتركه فارغاً '
-                '(«السعر عند الطلب»)';
-          }
-        }
-        return null;
+        final ListingTypeSpec? spec = _typeSpec;
+        if (spec == null || _offer == null) return 'اختر الصنف أولاً';
+        return validateStepThree(
+          spec: spec,
+          offer: _offer!,
+          unit: _unit,
+          period: _period,
+          quantityText: _quantity.text,
+          minOrderText: _minOrder.text,
+          priceText: _price.text,
+          specs: _specs,
+        );
       case 3:
         if (!AllCities.isPlace(_city)) return 'اختر المدينة من القائمة';
         final String? district = Districts.refusalFor(_city, _district.text);
@@ -457,6 +607,78 @@ class _ListingFormPageState extends State<ListingFormPage> {
   }
 
   // ------------------------------------------------------------------ submit
+
+  /// The good as the seller has filled it in. What is sent is decided by the mode (goods plan §2.1): a rent sends its period, even with no price, and
+  /// no unit, no quantity and no lowest order; a sale or a wish to buy sends its unit and quantity, and «لكل وحدة» only with a price. A question the
+  /// seller was not shown is never sent, whatever was typed before the mode or the unit changed.
+  Listing _buildListing(String uid) {
+    final Listing? existing = widget.existing;
+    final DateTime now = DateTime.now();
+    final ListingTypeSpec spec = _typeSpec!;
+    final ListingOfferType offer = _offer!;
+    final ListingSentShape shape = listingSentShape(
+      mode: listingModeOf(offer),
+      unit: _unit,
+      period: _period,
+      quantityText: _quantity.text,
+      minOrderText: _minOrder.text,
+      priceText: _price.text,
+    );
+    return Listing(
+      id: existing?.id ?? '',
+      ownerPhone: uid,
+      ownerName: widget.user.name,
+      ownerImageUrl: widget.user.imageUrl,
+      contactPhone: _contact.text.trim(),
+      title: _title.text.trim(),
+      description: _description.text.trim(),
+      category: _typeKey!,
+      offerType: offer,
+      // Lifted out of `specs` into fields of their own, which the API takes as
+      // such and its board filters on (H1's `condition`, `brand`).
+      condition: conditionFromOption(_specs['condition'] as String?),
+      brand: _brand.text.trim(),
+      model: _model.text.trim(),
+      quantity: shape.quantity,
+      unit: shape.unit,
+      minOrder: shape.minOrder,
+      price: shape.price,
+      // A rent is priced by its period, and keeps it with no price («إيجار يومي · السعر عند الطلب»); a sale or a wish to buy is per its unit, or has no
+      // «per» without a price: «السعر عند الطلب» has no unit to be per, and storing one would render as «0 ريال / طن».
+      priceUnit: shape.priceUnit,
+      priceNegotiable: _isWanted ? false : _negotiable,
+      // Never written by this form. It exists for the 624 migrated listings whose price was free text — «من ٥٠٠ إلى ١٠٠٠» — and is preserved on an
+      // edit rather than re-typed, until the price, the unit or the period is changed: then it describes nothing (§10.4).
+      priceText: _priceTouched ? '' : (existing?.priceText ?? ''),
+      // No tax is asked (the owner, 18 Nov 2026): an edit keeps what the advert already held.
+      vatIncluded: existing?.vatIncluded ?? false,
+      region: AllCities.regionOf(_city),
+      city: _city,
+      district: _district.text.trim(),
+      placeTags: listingPlaceTags(_city, _district.text.trim()),
+      locationUrl: existing?.locationUrl ?? '',
+      // Derived from «نطاق التوصيل», never asked separately — see the note on
+      // `deliveryAvailable` in `webapp/src/components/me/ListingForm.tsx`,
+      // which had a second control for the same fact and could contradict it.
+      deliveryAvailable: deliveryAvailableFor(_deliveryScope),
+      deliveryScope: _deliveryScope,
+      images: _isWanted ? <String>[] : _images.urls,
+      uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
+      specs: specsToSend(spec, offer, shape.unit, _specs),
+      // An edit keeps its original date — no queue jumping; the run restarts.
+      date: existing?.date ?? now.toString(),
+      expiresAt:
+          now.add(const Duration(days: kListingDurationDays)).toString(),
+      status: ListingStatus.pending,
+      dealStatus: existing?.dealStatus ?? ListingDealStatus.available,
+      reviewNote: '',
+      reviewedAt: '',
+      reviewedBy: '',
+      isActive: true,
+      views: existing?.views ?? 0,
+      legacySlug: existing?.legacySlug ?? '',
+    );
+  }
 
   Future<void> _submit() async {
     FocusScope.of(context).unfocus();
@@ -505,65 +727,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _error = null;
     });
 
-    final Listing? existing = widget.existing;
-    final DateTime now = DateTime.now();
-    final num price = num.tryParse(_price.text.trim()) ?? 0;
-    final Listing listing = Listing(
-      id: existing?.id ?? '',
-      ownerPhone: uid,
-      ownerName: widget.user.name,
-      ownerImageUrl: widget.user.imageUrl,
-      contactPhone: _contact.text.trim(),
-      title: _title.text.trim(),
-      description: _description.text.trim(),
-      category: _typeKey!,
-      offerType: _offer!,
-      // Lifted out of `specs` into fields of their own, which the API takes as
-      // such and its board filters on (H1's `condition`, `brand`).
-      condition: conditionFromOption(_specs['condition'] as String?),
-      brand: _brand.text.trim(),
-      model: _model.text.trim(),
-      quantity: num.tryParse(_quantity.text.trim()) ?? 0,
-      unit: _unit,
-      minOrder: num.tryParse(_minOrder.text.trim()) ?? 0,
-      price: price,
-      // «السعر عند الطلب» has no unit to be per. Storing one would render as
-      // «0 ريال / طن».
-      priceUnit: price > 0 ? _priceUnit : ListingPriceUnit.unstated,
-      priceNegotiable: _negotiable,
-      // Never written by this form. It exists for the 624 migrated listings
-      // whose price was free text — «من ٥٠٠ إلى ١٠٠٠» — and is preserved on
-      // an edit rather than re-typed.
-      priceText: existing?.priceText ?? '',
-      // No tax is asked (the owner, 18 Nov 2026): an edit keeps what the advert already held.
-      vatIncluded: existing?.vatIncluded ?? false,
-      region: AllCities.regionOf(_city),
-      city: _city,
-      district: _district.text.trim(),
-      placeTags: listingPlaceTags(_city, _district.text.trim()),
-      locationUrl: existing?.locationUrl ?? '',
-      // Derived from «نطاق التوصيل», never asked separately — see the note on
-      // `deliveryAvailable` in `webapp/src/components/me/ListingForm.tsx`,
-      // which had a second control for the same fact and could contradict it.
-      deliveryAvailable: deliveryAvailableFor(_deliveryScope),
-      deliveryScope: _deliveryScope,
-      images: _isWanted ? <String>[] : _images.urls,
-      uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
-      specs: Map<String, dynamic>.from(_specs)
-        ..removeWhere((String key, dynamic value) => value == null),
-      // An edit keeps its original date — no queue jumping; the run restarts.
-      date: existing?.date ?? now.toString(),
-      expiresAt:
-          now.add(const Duration(days: kListingDurationDays)).toString(),
-      status: ListingStatus.pending,
-      dealStatus: existing?.dealStatus ?? ListingDealStatus.available,
-      reviewNote: '',
-      reviewedAt: '',
-      reviewedBy: '',
-      isActive: true,
-      views: existing?.views ?? 0,
-      legacySlug: existing?.legacySlug ?? '',
-    );
+    final Listing listing = _buildListing(uid);
 
     late final bool ok;
     try {
@@ -594,6 +758,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
           ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
       return;
     }
+    // The good is sent: the form is finished, and leaving it saves no draft (§10.1).
+    _sent = true;
     // An edit says what became of it, in the cubit's words: back into review, or — nothing
     // changed — kept as it was (R22-W13-1). Read now, before the draft's await lets another
     // state in.
@@ -648,6 +814,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           child: Column(
             children: <Widget>[
               _stepHeader(),
+              if (_restoredFrom != null) _restoredBanner(),
               if (_error != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
@@ -699,8 +866,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           ),
           SizedBox(height: 8.h),
           Text(
-            'الخطوة ${_step + 1} من ${_stepTitles.length} — '
-            '${_stepTitles[_step]}',
+            'الخطوة ${_step + 1} من ${_stepTitles.length} — ${_titleOf(_step)}',
             textAlign: TextAlign.start,
             style: TextStyle(
               fontSize: 12.5.r,
@@ -709,6 +875,36 @@ class _ListingFormPageState extends State<ListingFormPage> {
             ),
           ),
         ],
+      ),
+    );
+  }
+
+  /// A draft that was restored says so, and says when it was saved, and offers a way to begin again (goods plan §10.2).
+  Widget _restoredBanner() {
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
+      child: Container(
+        key: const ValueKey<String>('draft-restored'),
+        padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 6.h),
+        decoration: BoxDecoration(
+          color: const Color(0xFFE8F0F7),
+          borderRadius: BorderRadius.circular(12.r),
+        ),
+        child: Row(
+          children: <Widget>[
+            Expanded(
+              child: Text(
+                listingDraftRestored(_restoredFrom!),
+                style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFF2E6FA8)),
+              ),
+            ),
+            TextButton(
+              key: const ValueKey<String>('draft-start-over'),
+              onPressed: _busy ? null : _startOver,
+              child: Text(kFormStartOver, style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold)),
+            ),
+          ],
+        ),
       ),
     );
   }
@@ -827,7 +1023,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // or a part? «أخرى» is fifth and last, for the seller none of the four
       // fits — without it that seller picks a wrong one, and a wrong family is
       // a listing filed where nobody looks for it.
-      _label('نوع المعروض'),
+      _label(kFormFamilyLabel, kFormFamilyHint),
       SizedBox(height: 8.h),
       Wrap(
         spacing: 8.w,
@@ -846,16 +1042,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
                         // A group from another family is no longer valid, and
                         // neither are the answers under it.
                         _group = null;
-                        _typeKey = null;
-                        _offer = null;
-                        _specs.clear();
-                        _unit = '';
+                        _clearFromType();
                       }),
             ),
         ],
       ),
       SizedBox(height: 18.h),
-      _label('القسم'),
+      _label(kFormGroupLabel, kFormGroupHint),
       SizedBox(height: 8.h),
       Wrap(
         spacing: 8.w,
@@ -871,17 +1064,14 @@ class _ListingFormPageState extends State<ListingFormPage> {
                   : (_) => setState(() {
                         if (_group == group) return;
                         _group = group;
-                        _typeKey = null;
-                        _offer = null;
-                        _specs.clear();
-                        _unit = '';
+                        _clearFromType();
                       }),
             ),
         ],
       ),
       if (_group != null) ...<Widget>[
         SizedBox(height: 18.h),
-        _label('الصنف'),
+        _label(kFormTypeLabel, kFormTypeHint),
         SizedBox(height: 8.h),
         Wrap(
           spacing: 8.w,
@@ -901,65 +1091,69 @@ class _ListingFormPageState extends State<ListingFormPage> {
                       ? AppTheme.accent
                       : AppTheme.textSecondary,
                 ),
-                onSelected: _busy
-                    ? null
-                    : (_) => setState(() {
-                          if (_typeKey != type.key) {
-                            // The questions belong to the type; answers from
-                            // another type would be smuggled junk.
-                            _specs.clear();
-                            if (_offer != null &&
-                                !type.offerTypes.contains(_offer)) {
-                              _offer = null;
-                            }
-                            // Cement is sold in أكياس and rebar in أطنان — a
-                            // unit from the previous type is nonsense here.
-                            if (!type.units.contains(_unit)) _unit = '';
-                          }
-                          _typeKey = type.key;
-                        }),
+                onSelected: _busy ? null : (_) => setState(() => _pickType(type)),
               ),
           ],
         ),
       ],
       if (spec != null) ...<Widget>[
         SizedBox(height: 18.h),
-        _label('نوع العرض'),
+        _label(kFormOfferLabel, listingOfferHint(rentable: typeIsRented(spec))),
         SizedBox(height: 8.h),
+        // The modes the type HAS, not its old nine: «للبيع», «للإيجار» when it is rented, «مطلوب» (§3.1).
         Wrap(
           spacing: 8.w,
           runSpacing: 8.h,
           children: <Widget>[
-            for (final ListingOfferType offer in spec.offerTypes)
+            for (final ListingOfferChoice choice in offerChoicesFor(spec))
               ChoiceChip(
-                label: Text(offer.label, style: TextStyle(fontSize: 12.r)),
-                selected: _offer == offer,
+                key: ValueKey<String>('offer-choice-${choice.name}'),
+                label: Text(choice.label, style: TextStyle(fontSize: 12.r)),
+                selected: _choice == choice,
                 selectedColor: AppTheme.tint,
                 labelStyle: TextStyle(
                   fontSize: 12.r,
-                  fontWeight:
-                      _offer == offer ? FontWeight.bold : FontWeight.normal,
-                  color: _offer == offer
-                      ? AppTheme.accent
-                      : AppTheme.textSecondary,
+                  fontWeight: _choice == choice ? FontWeight.bold : FontWeight.normal,
+                  color: _choice == choice ? AppTheme.accent : AppTheme.textSecondary,
                 ),
-                onSelected: _busy
-                    ? null
-                    // The offer group changes which questions step 2 asks, so
-                    // answers that no longer apply have to go with it.
-                    : (_) => setState(() {
-                          if (_offer?.group != offer.group) _specs.clear();
-                          _offer = offer;
-                        }),
+                onSelected: _busy ? null : (_) => _pickChoice(spec, choice),
               ),
           ],
         ),
-        if (_isWanted) ...<Widget>[
+        if (_choice == ListingOfferChoice.wanted) ...<Widget>[
+          SizedBox(height: 18.h),
+          _label(kFormWantedKindLabel, kFormWantedKindHint),
+          SizedBox(height: 8.h),
+          if (typeIsRented(spec))
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: <Widget>[
+                for (final ListingOfferType kind in wantedKindsFor(spec))
+                  ChoiceChip(
+                    key: ValueKey<String>('wanted-kind-${kind.name}'),
+                    label: Text(kind == ListingOfferType.wantedBuy ? kFormWantedBuyChip : kFormWantedRentChip,
+                        style: TextStyle(fontSize: 12.r)),
+                    selected: _offer == kind,
+                    selectedColor: AppTheme.tint,
+                    labelStyle: TextStyle(
+                      fontSize: 12.r,
+                      fontWeight: _offer == kind ? FontWeight.bold : FontWeight.normal,
+                      color: _offer == kind ? AppTheme.accent : AppTheme.textSecondary,
+                    ),
+                    onSelected: _busy ? null : (_) => _pickWantedKind(kind),
+                  ),
+              ],
+            )
+          else
+            // A type never rented can only be wanted to buy, so there is nothing to choose: a line says so.
+            Text(
+              kFormWantedBuyOnly,
+              key: const ValueKey<String>('wanted-buy-only'),
+              style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+            ),
           SizedBox(height: 12.h),
-          _note(
-            'إعلان «مطلوب» يصف ما تبحث عنه — لا يحتاج صوراً ولا كمية ولا '
-            'سعراً.',
-          ),
+          _note(kFormWantedNote),
         ],
       ],
     ]);
@@ -981,7 +1175,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ),
       ]);
     }
-    final List<SpecField> fields = fieldsFor(spec, _offer!);
+    // What step 3 asks instead (the unit-bound questions, the price terms) and the two minimums step 3's own replaces are not asked here (§5.3, §3.3).
+    final List<SpecField> fields = askedInStepTwo(spec, _offer!);
     return _stepBody(<Widget>[
       _label(
         'مواصفات ${spec.label}',
@@ -1000,154 +1195,261 @@ class _ListingFormPageState extends State<ListingFormPage> {
           // draws its chips and its switch from `widget.value` and keeps no
           // copy. Writing into the map without rebuilding stores the answer
           // and changes nothing on screen.
-          onChanged: (dynamic value) {
-            setState(() {
-              if (value == null) {
-                _specs.remove(field.key);
-              } else {
-                _specs[field.key] = value;
-              }
-            });
-          },
+          onChanged: _setSpec(field),
         ),
         SizedBox(height: 14.h),
       ],
     ]);
   }
 
+  ValueChanged<dynamic> _setSpec(SpecField field) => (dynamic value) {
+        setState(() {
+          if (value == null) {
+            _specs.remove(field.key);
+          } else {
+            _specs[field.key] = value;
+          }
+        });
+      };
+
   // ------------------------------------------------------------------ step 3
+
+  /// One number field of step 3: its unit or what it is per drawn INSIDE it as a pill, there even while it is empty, and greyed with the sentence that says
+  /// what to pick first until there is something to count in or be per (§3.3). The shared [CustomField] is the same as ever; the pill is its own option.
+  Widget _numberField({
+    required Key fieldKey,
+    required TextEditingController controller,
+    required bool enabled,
+    required String pill,
+    required String example,
+    required String pickFirst,
+    required int places,
+    required ValueChanged<String> onChanged,
+  }) {
+    return Opacity(
+      opacity: enabled ? 1 : 0.5,
+      child: CustomField(
+        key: fieldKey,
+        width: double.infinity,
+        height: 52.h,
+        maxLength: 15,
+        controller: controller,
+        enabled: !_busy && enabled,
+        pill: pill.isEmpty ? null : pill,
+        keyType: TextInputType.numberWithOptions(decimal: places > 0),
+        inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: places, maxLength: 15)],
+        textDirection: TextDirection.ltr,
+        textAlign: TextAlign.left,
+        hint: enabled ? example : pickFirst,
+        onChanged: onChanged,
+        onTap: () => adjustCursor(controller, setState),
+      ),
+    );
+  }
 
   Widget _stepQuantityAndPrice() {
     final ListingTypeSpec? spec = _typeSpec;
-    final List<String> units = spec?.units ?? kListingUnits;
-    return _stepBody(<Widget>[
-      if (_isWanted)
-        _note(
-          'عرض «مطلوب» — الكمية والسعر اختياريان، اكتب ما تبحث عنه وميزانيتك '
-          'إن أردت.',
+    final ListingOfferType? offer = _offer;
+    if (spec == null || offer == null) {
+      return _stepBody(<Widget>[
+        Padding(
+          padding: EdgeInsets.symmetric(vertical: 40.h),
+          child: Text(
+            'اختر الصنف ونوع العرض أولاً',
+            textAlign: TextAlign.center,
+            style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
+          ),
         ),
-      if (_isWanted) SizedBox(height: 14.h),
-      _label('وحدة البيع', 'كيف يُباع هذا الصنف: بالطن، بالكيس، بالمتر…'),
-      SizedBox(height: 8.h),
-      Wrap(
-        spacing: 8.w,
-        runSpacing: 8.h,
-        children: <Widget>[
-          for (final String unit in units)
-            ChoiceChip(
-              label: Text(unit, style: TextStyle(fontSize: 12.r)),
-              selected: _unit == unit,
-              selectedColor: AppTheme.tint,
-              onSelected:
-                  _busy ? null : (_) => setState(() => _unit = unit),
-            ),
-        ],
-      ),
-      SizedBox(height: 18.h),
-      _label('الكمية المتوفرة'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: 9,
-        controller: _quantity,
-        enabled: !_busy,
-        perText: _unit.isEmpty ? null : _unit,
-        keyType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.digitsOnly,
-        ],
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        hint: 'مثال: 200',
-        onChanged: (_) => setState(() {}),
-        onTap: () => adjustCursor(_quantity, setState),
-      ),
-      SizedBox(height: 14.h),
-      _label('أقل كمية للطلب', 'اتركها فارغة إذا كنت تبيع أي كمية'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: 9,
-        controller: _minOrder,
-        enabled: !_busy,
-        perText: _unit.isEmpty ? null : _unit,
-        keyType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.digitsOnly,
-        ],
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        hint: 'مثال: 10',
-        onTap: () => adjustCursor(_minOrder, setState),
-      ),
-      SizedBox(height: 18.h),
-      _label('السعر', 'اتركه فارغاً ليظهر «السعر عند الطلب»'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: 12,
-        controller: _price,
-        enabled: !_busy,
-        perText: 'ريال',
-        keyType: TextInputType.number,
-        inputFormatters: <TextInputFormatter>[
-          FilteringTextInputFormatter.digitsOnly,
-        ],
-        textDirection: TextDirection.ltr,
-        textAlign: TextAlign.left,
-        hint: 'مثال: 900',
-        onChanged: (_) => setState(() {}),
-        onTap: () => adjustCursor(_price, setState),
-      ),
-      SizedBox(height: 12.h),
-      _label(
-        'السعر لكل',
-        // The whole point of this control: «٩٠٠ ريال» and «٩٠٠ ريال / طن» are
-        // different offers, and the marketplace this replaces could not tell
-        // them apart because price was free text.
-        'يظهر بجانب السعر — «٩٠٠ ريال / طن» ليست «٩٠٠ ريال»',
-      ),
-      SizedBox(height: 8.h),
-      Wrap(
-        spacing: 8.w,
-        runSpacing: 8.h,
-        children: <Widget>[
-          for (final ListingPriceUnit u in _priceUnitChoices)
-            ChoiceChip(
-              label: Text(
-                u == ListingPriceUnit.perUnit && _unit.isNotEmpty
-                    ? 'لكل $_unit'
-                    : u.label,
-                style: TextStyle(fontSize: 12.r),
+      ]);
+    }
+    final ListingMode mode = listingModeOf(offer);
+    final bool timed = mode.isTimed;
+    // What the number fields wait for: a unit to count in (a sale, a wish to buy), or a period to be per (a rent, a wish to rent).
+    final bool ready = timed ? _period != null : _unit.isNotEmpty;
+    final String pill = listingPricePill(mode, unit: _unit, period: _period);
+    final int quantityPlaces = listingUnitDecimals(_unit);
+    final num? quantity = parseFormNumber(_quantity.text);
+    final num? price = parseFormNumber(_price.text);
+
+    final List<Widget> children = <Widget>[];
+
+    // ---- what it is counted in, or what it is priced by
+    if (timed) {
+      children.addAll(<Widget>[
+        _label(listingPeriodFieldLabel(mode), listingPeriodFieldHint(mode)),
+        SizedBox(height: 8.h),
+        Wrap(
+          spacing: 8.w,
+          runSpacing: 8.h,
+          children: <Widget>[
+            for (final ListingPriceUnit period in kListingPeriods)
+              ChoiceChip(
+                key: ValueKey<String>('period-${period.name}'),
+                label: Text(listingPeriodWords(period)!.chip, style: TextStyle(fontSize: 12.r)),
+                selected: _period == period,
+                selectedColor: AppTheme.tint,
+                onSelected: _busy
+                    ? null
+                    : (_) => setState(() {
+                          _period = period;
+                          _priceTouched = true;
+                        }),
               ),
-              selected: _priceUnit == u,
-              selectedColor: AppTheme.tint,
-              onSelected:
-                  _busy ? null : (_) => setState(() => _priceUnitPick = u),
-            ),
-        ],
-      ),
-      SizedBox(height: 10.h),
-      Row(
-        children: <Widget>[
-          Expanded(
-            child: Text(
-              'السعر قابل للتفاوض',
-              style: TextStyle(fontSize: 13.r, color: AppTheme.textPrimary),
-            ),
+          ],
+        ),
+      ]);
+    } else {
+      final String? only = onlyUnitOf(spec);
+      children.addAll(<Widget>[
+        _label(listingUnitFieldLabel(mode), listingUnitFieldHint(mode)),
+        SizedBox(height: 8.h),
+        if (only != null)
+          // Sold in one unit only: it is picked, and said, and there is nothing to choose.
+          Text(
+            listingFixedUnitLine(mode, only),
+            key: const ValueKey<String>('fixed-unit'),
+            style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+          )
+        else
+          Wrap(
+            spacing: 8.w,
+            runSpacing: 8.h,
+            children: <Widget>[
+              for (final String unit in spec.units)
+                ChoiceChip(
+                  key: ValueKey<String>('unit-$unit'),
+                  label: Text(listingUnitChip(unit), style: TextStyle(fontSize: 12.r)),
+                  selected: _unit == unit,
+                  selectedColor: AppTheme.tint,
+                  onSelected: _busy
+                      ? null
+                      : (_) => setState(() {
+                            _unit = unit;
+                            _priceTouched = true;
+                          }),
+                ),
+            ],
           ),
-          Switch(
-            value: _negotiable,
-            activeThumbColor: AppTheme.accent,
-            onChanged:
-                _busy ? null : (bool next) => setState(() => _negotiable = next),
+        // What the quantity is made of, right under the unit and worded with it (§5.3).
+        for (final SpecField f in unitBoundFieldsFor(spec, offer, _unit)) ...<Widget>[
+          SizedBox(height: 14.h),
+          SpecFieldInput(
+            key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}|$_unit'),
+            field: f,
+            value: _specs[f.key],
+            enabled: !_busy,
+            optional: mode.isWanted,
+            onChanged: _setSpec(f),
           ),
         ],
+        SizedBox(height: 18.h),
+        _label(listingQuantityLabel(mode), ready ? listingQuantityHint(mode, _unit) : null),
+        SizedBox(height: 8.h),
+        _numberField(
+          fieldKey: const ValueKey<String>('goods-quantity'),
+          controller: _quantity,
+          enabled: ready,
+          pill: ready ? listingUnitPill(_unit) : '',
+          example: 'مثال: 200',
+          pickFirst: listingPickFirst(mode),
+          places: quantityPlaces,
+          onChanged: (_) => setState(() {}),
+        ),
+        if (mode == ListingMode.sale) ...<Widget>[
+          SizedBox(height: 14.h),
+          _label(kFormMinOrderLabel, ready ? listingMinOrderHint(_unit) : null),
+          SizedBox(height: 8.h),
+          _numberField(
+            fieldKey: const ValueKey<String>('goods-min-order'),
+            controller: _minOrder,
+            enabled: ready,
+            pill: ready ? listingUnitPill(_unit) : '',
+            example: 'مثال: 10',
+            pickFirst: listingPickFirst(mode),
+            places: quantityPlaces,
+            onChanged: (_) => setState(() {}),
+          ),
+        ],
+      ]);
+    }
+
+    // ---- the price (or the budget), what it is per, and what will be shown
+    children.addAll(<Widget>[
+      SizedBox(height: 18.h),
+      _label(
+        listingPriceFieldLabel(mode, unit: _unit, period: _period),
+        ready ? listingPriceHint(mode, unit: _unit, period: _period) : null,
       ),
+      if (_emptiedTotal != null && _price.text.trim().isEmpty) ...<Widget>[
+        SizedBox(height: 8.h),
+        _note(listingOldTotalNote(_emptiedTotal!, _unit, wanted: mode.isWanted)),
+      ],
+      SizedBox(height: 8.h),
+      _numberField(
+        fieldKey: const ValueKey<String>('goods-price'),
+        controller: _price,
+        enabled: ready,
+        pill: pill,
+        example: 'مثال: 900',
+        pickFirst: listingPickFirst(mode),
+        places: 2,
+        onChanged: (_) => setState(() => _priceTouched = true),
+      ),
+      if (ready) ...<Widget>[
+        SizedBox(height: 6.h),
+        // What the card will say, which is what the card's own reader says of this draft: «900 ريال / طن», «إيجار يومي · السعر عند الطلب».
+        Text(
+          listingPricePreview(_previewPriceLabel()),
+          key: const ValueKey<String>('price-preview'),
+          style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
+        ),
+        if (mode == ListingMode.sale && quantity != null && quantity > 0 && price != null && price > 0) ...<Widget>[
+          SizedBox(height: 4.h),
+          Text(
+            listingTotalHelper(quantity, price),
+            key: const ValueKey<String>('price-total'),
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textFaint),
+          ),
+        ],
+      ],
     ]);
+
+    // ---- what the price includes and how it is paid, under the price (§3.3)
+    for (final SpecField f in priceTermFieldsFor(spec, offer, _specs)) {
+      children
+        ..add(SizedBox(height: 14.h))
+        ..add(SpecFieldInput(
+          key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}'),
+          field: f,
+          value: _specs[f.key],
+          enabled: !_busy,
+          optional: mode.isWanted,
+          onChanged: _setSpec(f),
+        ));
+    }
+
+    // ---- «السعر قابل للتفاوض»: an offer's, not a wish's
+    if (!mode.isWanted) {
+      children
+        ..add(SizedBox(height: 10.h))
+        ..add(Row(
+          children: <Widget>[
+            Expanded(child: _label(kFormNegotiableLabel, kFormNegotiableHint)),
+            Switch(
+              value: _negotiable,
+              activeThumbColor: AppTheme.accent,
+              onChanged: _busy ? null : (bool next) => setState(() => _negotiable = next),
+            ),
+          ],
+        ));
+    }
+    return _stepBody(children);
+  }
+
+  /// The price as the card will say it for what has been filled in so far.
+  String _previewPriceLabel() {
+    final Listing draft = _buildListing('');
+    return draft.priceLabel;
   }
 
   // ------------------------------------------------------------------ step 4
