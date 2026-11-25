@@ -1,0 +1,177 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The widgets Design A draws a step's message with (offrw B6; the owner, 23 Nov 2026: «I pick design A»; plan §6.9). Held here:
+//   * APP-DA-BIDI: a bubble takes the direction of its OWN text, as the server isolates a quoted message: the first strong letter;
+//   * APP-DA-RTL: the picture sits on the START side outside the bubble, and the elbow leaves the rail on the start side and runs
+//     into the picture, in right-to-left AND in left-to-right (the painter is checked on its pixels);
+//   * APP-ID, the picture: a stock picture by role where a person has none, the person's own where they have one, 28 across.
+import 'dart:io' show File;
+import 'dart:typed_data' show ByteData;
+import 'dart:ui' as ui;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar, kContractorPictureAsset, kCustomerPictureAsset;
+import 'package:real_state/ui/widgets/quotes/person_avatar.dart';
+import 'package:real_state/ui/widgets/quotes/step_comment.dart';
+
+Future<void> _host(WidgetTester tester, Widget child, {TextDirection dir = TextDirection.rtl, double width = 360, double scale = 1.0}) async {
+  final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+  for (final String family in <String>['font', 'Roboto']) {
+    await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+  }
+  tester.view.devicePixelRatio = 3;
+  tester.view.physicalSize = Size(width * 3, 4000 * 3);
+  addTearDown(tester.view.reset);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: dir,
+        child: Scaffold(
+          body: SingleChildScrollView(
+            child: Padding(padding: const EdgeInsets.all(40), child: SizedBox(width: width - 80, child: child)),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
+const PathWriter _them = PathWriter(name: 'سعيد', imageUrl: '', contractor: true);
+
+void main() {
+  group('APP-DA-BIDI: a message reads in the direction of its own first strong letter', () {
+    const Map<String, TextDirection> cases = <String, TextDirection>{
+      'ميزانيتي محدودة': TextDirection.rtl,
+      '150 ألف ريال شامل': TextDirection.rtl,
+      '١٥٠ ألف ريال': TextDirection.rtl,
+      '«ok» هذا مناسب': TextDirection.ltr,
+      'Hello, I accept': TextDirection.ltr,
+      '150,000 SAR all in': TextDirection.ltr,
+      '٥٠٠ and more': TextDirection.ltr,
+      '  😀 Good price': TextDirection.ltr,
+      '😀 سعر مناسب': TextDirection.rtl,
+      'שלום': TextDirection.rtl,
+    };
+    cases.forEach((String text, TextDirection want) {
+      test('«$text» reads $want, whichever the page is', () {
+        expect(stepMessageDirection(text, fallback: TextDirection.rtl), want);
+        expect(stepMessageDirection(text, fallback: TextDirection.ltr), want);
+      });
+    });
+
+    for (final String neutral in <String>['150000', '٥٠٠٠', '...', '😀', '', '  ', '12 - 15']) {
+      test('«$neutral» has no strong letter: it keeps the page\'s own direction', () {
+        expect(stepMessageDirection(neutral, fallback: TextDirection.rtl), TextDirection.rtl);
+        expect(stepMessageDirection(neutral, fallback: TextDirection.ltr), TextDirection.ltr);
+      });
+    }
+
+    testWidgets('an English message in an Arabic page is drawn left to right at its own left edge; an Arabic one right to left', (WidgetTester tester) async {
+      await _host(
+        tester,
+        Column(children: const <Widget>[
+          StepComment(key: ValueKey<String>('en'), writer: _them, message: 'I can do it for less', reach: 26, messageKey: ValueKey<String>('enText'), nameKey: ValueKey<String>('enName')),
+          StepComment(key: ValueKey<String>('ar'), writer: _them, message: 'أقدر أنفذه بسعر أقل', reach: 26, messageKey: ValueKey<String>('arText'), nameKey: ValueKey<String>('arName')),
+        ]),
+      );
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('enText'))).textDirection, TextDirection.ltr);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('arText'))).textDirection, TextDirection.rtl);
+      // The name flows with its bubble, so an English bubble reads from its left edge, name and message alike.
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('enName'))).textDirection, TextDirection.ltr);
+      final double enBubbleLeft = tester.getTopLeft(find.ancestor(of: find.byKey(const ValueKey<String>('enText')), matching: find.byType(Container)).first).dx;
+      expect(tester.getTopLeft(find.byKey(const ValueKey<String>('enText'))).dx, closeTo(enBubbleLeft + 12.w, 1.5),
+          reason: 'the English message starts at the left padding of its bubble');
+      final double arBubbleRight = tester.getTopRight(find.ancestor(of: find.byKey(const ValueKey<String>('arText')), matching: find.byType(Container)).first).dx;
+      expect(tester.getTopRight(find.byKey(const ValueKey<String>('arText'))).dx, closeTo(arBubbleRight - 12.w, 1.5),
+          reason: 'the Arabic message starts at the right padding of its bubble');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('digits alone keep the page: right to left in an Arabic page, left to right in an English one', (WidgetTester tester) async {
+      const Widget c = StepComment(writer: _them, message: '150000', reach: 26, messageKey: ValueKey<String>('t'));
+      await _host(tester, c);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('t'))).textDirection, TextDirection.rtl);
+      await _host(tester, c, dir: TextDirection.ltr);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('t'))).textDirection, TextDirection.ltr);
+    });
+  });
+
+  group('APP-DA-RTL: the picture and the elbow are on the START side', () {
+    for (final TextDirection dir in TextDirection.values) {
+      testWidgets('${dir.name}: the picture is outside the bubble on the start side, the elbow starts one reach out and ends at the picture', (WidgetTester tester) async {
+        const double reach = 26;
+        await _host(tester, const StepComment(key: ValueKey<String>('c'), writer: _them, message: 'رسالة قصيرة', reach: reach), dir: dir);
+        final Rect comment = tester.getRect(find.byKey(const ValueKey<String>('c')));
+        final Rect avatar = tester.getRect(find.byType(PersonAvatar));
+        final Rect bubble = tester.getRect(find.ancestor(of: find.text('رسالة قصيرة'), matching: find.byType(Container)).first);
+        final Rect elbow = tester.getRect(find.byKey(const ValueKey<String>('stepElbow')));
+        if (dir == TextDirection.rtl) {
+          expect(avatar.right, closeTo(comment.right, 0.5), reason: 'the picture is at the right edge');
+          expect(bubble.right, lessThan(avatar.left), reason: 'the bubble is beside the picture, not under it');
+          expect(elbow.right, closeTo(comment.right + reach, 0.5), reason: 'the elbow starts one reach out to the right: on the rail');
+          expect(elbow.left, greaterThan(avatar.right), reason: 'and stops short of the picture');
+        } else {
+          expect(avatar.left, closeTo(comment.left, 0.5));
+          expect(bubble.left, greaterThan(avatar.right));
+          expect(elbow.left, closeTo(comment.left - reach, 0.5));
+          expect(elbow.right, lessThan(avatar.left));
+        }
+        expect(avatar.width, closeTo(28.r, 0.01), reason: 'a picture is 28 across');
+        expect(avatar.height, closeTo(28.r, 0.01));
+        // The elbow runs down to the picture's middle.
+        expect(elbow.bottom, closeTo(avatar.center.dy, 0.5));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    for (final TextDirection dir in TextDirection.values) {
+      testWidgets('the painter draws its vertical stroke on the START edge and its run towards the picture (${dir.name})', (WidgetTester tester) async {
+        const Size size = Size(24, 22);
+        final ByteData? rgba = await tester.runAsync<ByteData?>(() async {
+          final ui.PictureRecorder rec = ui.PictureRecorder();
+          ElbowPainter(colour: kPathRail, textDirection: dir).paint(Canvas(rec), size);
+          final ui.Image image = await rec.endRecording().toImage(24, 22);
+          return image.toByteData(format: ui.ImageByteFormat.rawRgba);
+        });
+        bool ink(int x, int y) => rgba!.getUint8((y * 24 + x) * 4 + 3) > 100;
+        final bool rtl = dir == TextDirection.rtl;
+        final int startX = rtl ? 22 : 1, endX = rtl ? 1 : 22;
+        expect(ink(startX, 2), isTrue, reason: 'the vertical stroke is on the start edge');
+        expect(ink(rtl ? 1 : 22, 2), isFalse, reason: 'and not on the other');
+        expect(ink(endX, 20), isTrue, reason: 'the run along the bottom reaches the far edge');
+        expect(ink(startX, 20), isFalse, reason: 'the corner is rounded: no ink in the corner itself');
+      });
+    }
+  });
+
+  group('APP-ID, the picture: a stock picture by role, the person\'s own where they have one', () {
+    Iterable<String> assets(WidgetTester tester) => tester
+        .widgetList<Image>(find.byType(Image))
+        .map((Image i) => i.image)
+        .whereType<AssetImage>()
+        .map((AssetImage a) => a.assetName);
+
+    testWidgets('no url: the contractor\'s stock picture to a contractor, the customer\'s to a customer, both 28 across', (WidgetTester tester) async {
+      await _host(tester, Column(children: const <Widget>[PersonAvatar(url: '', contractor: true), PersonAvatar(url: '  ', contractor: false)]));
+      expect(assets(tester).toList(), <String>[kContractorPictureAsset, kCustomerPictureAsset]);
+      expect(tester.getSize(find.byType(PersonAvatar).first), Size(28.r, 28.r));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('a url is the person\'s own photograph, handed to the one avatar the app draws everywhere', (WidgetTester tester) async {
+      await _host(tester, const PersonAvatar(url: 'https://img.invalid/a.jpg', contractor: true));
+      expect(tester.widget<RemoteAvatar>(find.byType(RemoteAvatar)).url, 'https://img.invalid/a.jpg');
+      expect(tester.widget<RemoteAvatar>(find.byType(RemoteAvatar)).fallbackAsset, kContractorPictureAsset,
+          reason: 'where the photograph fails to load the stock picture of the role stands in');
+    });
+  });
+}
