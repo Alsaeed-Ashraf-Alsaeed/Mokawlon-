@@ -411,8 +411,18 @@ describe('R  the card reads what the door does, case by case', () => {
     await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [listedOnly]);      // listed, never stepped up
     sessionOf.set(listedOnly, (await db.query(`INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at)
       VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`, [listedOnly])).rows[0].id);
+    // The callers below are TIED, by their own act (they reported the reported party), so that an un-gated list would name the report for
+    // them; an untied stranger is answered nothing whatever the gate says, and a test on strangers only would leave the gate untested.
+    await report({ reporter_id: user, reported_id: P });
+    await report({ reporter_id: listedOnly, reported_id: P });
     for (const who of [user, listedOnly, null]) {
-      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R])], [[], []], String(who));
+      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R])], [[], []], `deadlocked, ${who}`);
+    }
+    // And beside a free moderator, where the other list is the one that would name it.
+    await moderator();
+    assert.deepEqual(await routedFor(M, [R]), [R], 'control: the tied moderator is routed away now');
+    for (const who of [user, listedOnly, null]) {
+      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R])], [[], []], `with a free moderator, ${who}`);
     }
   });
 
