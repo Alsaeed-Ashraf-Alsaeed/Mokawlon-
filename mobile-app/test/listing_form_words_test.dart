@@ -1,0 +1,106 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE WORDS OF STEP 3 FOR EVERY UNIT AND EVERY PERIOD (goods plan §3.3, §4.1, §4.2). The sentences are built from the unit's «الواحد» and the period's price label; here each of the 19 units and the six periods is written out
+// BY HAND, so a word built wrongly for one of them (the lam merged into «لل», «الواحدة» for a feminine unit) shows, and not only for the witness the form tests walk.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_words.dart';
+import 'package:real_state/data/models/listing_model.dart';
+
+void main() {
+  // unit: (sale's price label, wish's budget label, price pill, how many of them: the quantity hint's noun)
+  const Map<String, List<String>> units = <String, List<String>>{
+    'قطعة': <String>['سعر القطعة الواحدة', 'ميزانيتك للقطعة الواحدة (اختياري)', 'ريال / قطعة', 'القطع'],
+    'كيس': <String>['سعر الكيس الواحد', 'ميزانيتك للكيس الواحد (اختياري)', 'ريال / كيس', 'الأكياس'],
+    'طن': <String>['سعر الطن الواحد', 'ميزانيتك للطن الواحد (اختياري)', 'ريال / طن', 'الأطنان'],
+    'كيلوجرام': <String>['سعر الكيلوجرام الواحد', 'ميزانيتك للكيلوجرام الواحد (اختياري)', 'ريال / كيلوجرام', 'الكيلوجرامات'],
+    'متر مكعب': <String>['سعر المتر المكعب الواحد', 'ميزانيتك للمتر المكعب الواحد (اختياري)', 'ريال / متر مكعب', 'الأمتار المكعبة'],
+    'متر مربع': <String>['سعر المتر المربع الواحد', 'ميزانيتك للمتر المربع الواحد (اختياري)', 'ريال / متر مربع', 'الأمتار المربعة'],
+    'متر طولي': <String>['سعر المتر الطولي الواحد', 'ميزانيتك للمتر الطولي الواحد (اختياري)', 'ريال / متر طولي', 'الأمتار الطولية'],
+    'لوح': <String>['سعر اللوح الواحد', 'ميزانيتك للوح الواحد (اختياري)', 'ريال / لوح', 'الألواح'],
+    'لفة': <String>['سعر اللفة الواحدة', 'ميزانيتك للفة الواحدة (اختياري)', 'ريال / لفة', 'اللفات'],
+    'لتر': <String>['سعر اللتر الواحد', 'ميزانيتك للتر الواحد (اختياري)', 'ريال / لتر', 'اللترات'],
+    'ملليلتر': <String>['سعر الملليلتر الواحد', 'ميزانيتك للملليلتر الواحد (اختياري)', 'ريال / ملليلتر', 'الملليلترات'],
+    'جالون': <String>['سعر الجالون الواحد', 'ميزانيتك للجالون الواحد (اختياري)', 'ريال / جالون', 'الجالونات'],
+    'برميل': <String>['سعر البرميل الواحد', 'ميزانيتك للبرميل الواحد (اختياري)', 'ريال / برميل', 'البراميل'],
+    'علبة': <String>['سعر العلبة الواحدة', 'ميزانيتك للعلبة الواحدة (اختياري)', 'ريال / علبة', 'العلب'],
+    'كرتون': <String>['سعر الكرتون الواحد', 'ميزانيتك للكرتون الواحد (اختياري)', 'ريال / كرتون', 'الكراتين'],
+    'طقم': <String>['سعر الطقم الواحد', 'ميزانيتك للطقم الواحد (اختياري)', 'ريال / طقم', 'الأطقم'],
+    'طبلية': <String>['سعر الطبلية الواحدة', 'ميزانيتك للطبلية الواحدة (اختياري)', 'ريال / طبلية', 'الطبالي'],
+    'وجبة نقل': <String>['سعر النقلة الواحدة', 'ميزانيتك للنقلة الواحدة (اختياري)', 'ريال / نقلة', 'النقلات'],
+    'وحدة': <String>['سعر الوحدة الواحدة', 'ميزانيتك للوحدة الواحدة (اختياري)', 'ريال / وحدة', 'الوحدات'],
+  };
+
+  test('EACH OF THE 19 UNITS has its price label, its budget label, its pill and its quantity hints', () {
+    expect(units.length, 19);
+    for (final MapEntry<String, List<String>> e in units.entries) {
+      expect(listingPriceFieldLabel(ListingMode.sale, unit: e.key), e.value[0], reason: '${e.key} sale');
+      expect(listingPriceFieldLabel(ListingMode.wantedBuy, unit: e.key), e.value[1], reason: '${e.key} wish');
+      expect(listingPricePill(ListingMode.sale, unit: e.key), e.value[2], reason: '${e.key} pill');
+      expect(listingPricePill(ListingMode.wantedBuy, unit: e.key), e.value[2], reason: '${e.key} wish pill');
+      expect(listingQuantityHint(ListingMode.sale, e.key), 'اكتب عدد ${e.value[3]} المتوفرة للبيع الآن', reason: '${e.key} quantity hint');
+      expect(listingQuantityHint(ListingMode.wantedBuy, e.key), 'اكتب عدد ${e.value[3]} التي تحتاجها', reason: '${e.key} wish quantity hint');
+      expect(listingMinOrderHint(e.key), 'أقل عدد من ${e.value[3]} تقبل بيعه في الطلب الواحد. اتركه فارغًا إن كنت تبيع أي كمية', reason: '${e.key} lowest order');
+      expect(listingFixedUnitLine(ListingMode.sale, e.key), 'يُباع ${listingUnitChip(e.key)}', reason: e.key);
+    }
+  });
+
+  // period: (rent's price label, wish's budget label, price pill, what the price hint says of it)
+  const Map<ListingPriceUnit, List<String>> periods = <ListingPriceUnit, List<String>>{
+    ListingPriceUnit.perHour: <String>['سعر الإيجار للساعة الواحدة', 'ميزانيتك للساعة الواحدة (اختياري)', 'ريال / ساعة', 'الساعة الواحدة', 'للساعة الواحدة'],
+    ListingPriceUnit.perDay: <String>['سعر الإيجار لليوم الواحد', 'ميزانيتك لليوم الواحد (اختياري)', 'ريال / يوم', 'اليوم الواحد', 'لليوم الواحد'],
+    ListingPriceUnit.perWeek: <String>['سعر الإيجار للأسبوع الواحد', 'ميزانيتك للأسبوع الواحد (اختياري)', 'ريال / أسبوع', 'الأسبوع الواحد', 'للأسبوع الواحد'],
+    ListingPriceUnit.perMonth: <String>['سعر الإيجار للشهر الواحد', 'ميزانيتك للشهر الواحد (اختياري)', 'ريال / شهر', 'الشهر الواحد', 'للشهر الواحد'],
+    ListingPriceUnit.perSixMonths: <String>['سعر الإيجار لستة أشهر', 'ميزانيتك لستة أشهر (اختياري)', 'ريال / 6 أشهر', 'ستة أشهر', 'لستة أشهر'],
+    ListingPriceUnit.perYear: <String>['سعر الإيجار للسنة الواحدة', 'ميزانيتك للسنة الواحدة (اختياري)', 'ريال / سنة', 'السنة الواحدة', 'للسنة الواحدة'],
+  };
+
+  test('EACH OF THE SIX PERIODS has its rent label, its budget label, its pill and its hints', () {
+    expect(periods.length, 6);
+    expect(kListingPeriods, periods.keys.toList(), reason: 'the six, in the order they are drawn');
+    for (final MapEntry<ListingPriceUnit, List<String>> e in periods.entries) {
+      expect(listingPriceFieldLabel(ListingMode.rent, period: e.key), e.value[0], reason: '${e.key.name} rent');
+      expect(listingPriceFieldLabel(ListingMode.wantedRent, period: e.key), e.value[1], reason: '${e.key.name} wish');
+      expect(listingPricePill(ListingMode.rent, period: e.key), e.value[2], reason: '${e.key.name} pill');
+      expect(listingPricePill(ListingMode.wantedRent, period: e.key), e.value[2], reason: '${e.key.name} wish pill');
+      expect(listingPriceHint(ListingMode.rent, period: e.key), 'اكتب سعر تأجير ${e.value[3]} بالريال. اتركه فارغًا ليظهر «السعر عند الطلب»', reason: '${e.key.name} hint');
+      expect(listingPriceHint(ListingMode.wantedRent, period: e.key), 'المبلغ الذي تقبل دفعه ${e.value[4]}. اختياري', reason: '${e.key.name} wish hint');
+    }
+  });
+
+  test('BEFORE A UNIT OR A PERIOD IS PICKED the label is the bare word and there is no pill', () {
+    expect(listingPriceFieldLabel(ListingMode.sale), 'السعر');
+    expect(listingPriceFieldLabel(ListingMode.rent), 'السعر');
+    expect(listingPriceFieldLabel(ListingMode.wantedBuy), 'ميزانيتك (اختياري)');
+    expect(listingPriceFieldLabel(ListingMode.wantedRent), 'ميزانيتك (اختياري)');
+    for (final ListingMode m in ListingMode.values) {
+      expect(listingPricePill(m), '', reason: m.name);
+    }
+  });
+
+  test('THE STEP TITLES, THE FIELD NAMES, THE GREYED SENTENCES AND THE ERRORS, per mode (§3.3), written out', () {
+    expect(<String>[for (final ListingMode? m in <ListingMode?>[null, ...ListingMode.values]) listingStepThreeTitle(m)],
+        <String>['الكمية والسعر', 'الكمية والسعر', 'مدة الإيجار والسعر', 'الكمية والميزانية', 'مدة الاستئجار والميزانية']);
+    expect(<String>[for (final ListingMode m in ListingMode.values) listingPickFirst(m)],
+        <String>['اختر وحدة البيع أولًا', 'اختر مدة الإيجار أولًا', 'اختر الوحدة أولًا', 'اختر مدة الاستئجار أولًا']);
+    expect(listingUnitFieldLabel(ListingMode.sale), 'وحدة البيع');
+    expect(listingUnitFieldLabel(ListingMode.wantedBuy), 'الوحدة');
+    expect(listingPeriodFieldLabel(ListingMode.rent), 'مدة التسعير');
+    expect(listingPeriodFieldLabel(ListingMode.wantedRent), 'مدة الاستئجار');
+    expect(listingQuantityLabel(ListingMode.sale), 'الكمية المتوفرة');
+    expect(listingQuantityLabel(ListingMode.wantedBuy), 'الكمية المطلوبة');
+    expect(listingErrorUnit(ListingMode.sale), 'اختر وحدة البيع');
+    expect(listingErrorUnit(ListingMode.wantedBuy), 'اختر الوحدة');
+    expect(listingErrorPeriod(ListingMode.rent), 'اختر مدة التسعير');
+    expect(listingErrorPeriod(ListingMode.wantedRent), 'اختر مدة الاستئجار');
+    expect(listingErrorQuantity(ListingMode.sale, 'طن'), 'اكتب الكمية المتوفرة بالطن');
+    expect(listingErrorQuantity(ListingMode.wantedBuy, 'طن'), 'اكتب الكمية المطلوبة بالطن');
+    expect(listingErrorMinOrder(10, 5, 'طن'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
+    expect(listingErrorMinOrder(2.5, 2, 'كيس'), 'أقل كمية للطلب (2.5 كيس) أكبر من الكمية المتوفرة (2 كيس)');
+    expect(listingPricePreview('900 ريال / طن'), 'سيظهر في إعلانك: 900 ريال / طن');
+    expect(listingTotalHelper(200, 900), 'قيمة الكمية المتوفرة كلها بهذا السعر: 180,000 ريال');
+    expect(listingTotalHelper(2.5, 3.75), 'قيمة الكمية المتوفرة كلها بهذا السعر: 9.38 ريال');
+    expect(kFormErrorPrice, 'اكتب السعر بالأرقام بالريال، أو اتركه فارغًا ليظهر «السعر عند الطلب»');
+  });
+}

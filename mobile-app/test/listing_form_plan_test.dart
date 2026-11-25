@@ -1,0 +1,462 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// WHAT THE PUBLISH FORM DECIDES, asked of the plain functions that decide it (goods plan B4; PLAN.md §2, §3.1, §3.3, §5.1, §5.3, §10). Every expectation is written out by hand from the plan, not read from the code
+// under test: the modes each type has, the questions that moved to step 3 and when each is asked, what is sent in each mode, the sentence each mistake gets, and how an old listing or an old draft opens.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_form_plan.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/marketplace/listing_words.dart';
+import 'package:real_state/data/models/listing_model.dart';
+
+const ListingPriceUnit _hour = ListingPriceUnit.perHour,
+    _day = ListingPriceUnit.perDay,
+    _week = ListingPriceUnit.perWeek,
+    _month = ListingPriceUnit.perMonth,
+    _six = ListingPriceUnit.perSixMonths,
+    _year = ListingPriceUnit.perYear;
+
+const ListingOfferType _sale = ListingOfferType.sale,
+    _rent = ListingOfferType.rent,
+    _buy = ListingOfferType.wantedBuy,
+    _wantRent = ListingOfferType.wantedRent;
+
+List<String> _keys(Iterable<SpecField> fields) => <String>[for (final SpecField f in fields) f.key];
+
+ListingTypeSpec _t(String key) => kListingTypes[key]!;
+
+String? _problem3({
+  String type = 'cement',
+  ListingOfferType offer = _sale,
+  String unit = 'طن',
+  ListingPriceUnit? period,
+  String quantity = '10',
+  String minOrder = '',
+  String price = '',
+  Map<String, dynamic> specs = const <String, dynamic>{'packaging': 'كيس'},
+}) =>
+    validateStepThree(
+      spec: _t(type),
+      offer: offer,
+      unit: unit,
+      period: period,
+      quantityText: quantity,
+      minOrderText: minOrder,
+      priceText: price,
+      specs: specs,
+    );
+
+void main() {
+  group('step 1: the modes a type has', () {
+    test('EVERY TYPE has «للبيع» and «مطلوب»; the 74 that were hired also «للإيجار» (and «استئجار» after «مطلوب»); no old key is offered by anything', () {
+      int rented = 0;
+      for (final ListingTypeSpec t in kListingTypes.values) {
+        final bool isRented = typeIsRented(t);
+        rented += isRented ? 1 : 0;
+        expect(t.offerTypes, isRented ? <ListingOfferType>[_sale, _rent, _buy, _wantRent] : <ListingOfferType>[_sale, _buy], reason: t.key);
+        expect(offerChoicesFor(t), isRented
+            ? <ListingOfferChoice>[ListingOfferChoice.sale, ListingOfferChoice.rent, ListingOfferChoice.wanted]
+            : <ListingOfferChoice>[ListingOfferChoice.sale, ListingOfferChoice.wanted], reason: t.key);
+        expect(wantedKindsFor(t), isRented ? <ListingOfferType>[_buy, _wantRent] : <ListingOfferType>[_buy], reason: t.key);
+        for (final ListingOfferType old in <ListingOfferType>[
+          ListingOfferType.clearance,
+          ListingOfferType.exchange,
+          ListingOfferType.dailyRent,
+          ListingOfferType.weeklyRent,
+          ListingOfferType.monthlyRent,
+          ListingOfferType.withOperator,
+        ]) {
+          expect(t.offerTypes, isNot(contains(old)), reason: '${t.key} offers ${old.name}');
+        }
+      }
+      expect(kListingTypes.length, 146);
+      expect(rented, 74);
+      expect(<String>[for (final ListingTypeSpec t in kListingTypes.values) if (t.key.startsWith('other') && !typeIsRented(t)) t.key], isEmpty,
+          reason: 'the 27 «أخرى» types are rented too');
+      // Witnesses of each: cement is never hired; an excavator, a power tool and a tower crane are; so is an «أخرى».
+      expect(typeIsRented(_t('cement')), isFalse);
+      expect(typeIsRented(_t('excavator')), isTrue);
+      expect(typeIsRented(_t('powerTool')), isTrue);
+      expect(typeIsRented(_t('towerCrane')), isTrue);
+      expect(typeIsRented(_t('otherTools')), isTrue);
+    });
+
+    test('A FORMER GAP IS CLOSED (F2): a tower crane is wanted to buy as well as to rent, and a tool is wanted to rent as well as to buy', () {
+      expect(wantedKindsFor(_t('towerCrane')), <ListingOfferType>[_buy, _wantRent]);
+      expect(wantedKindsFor(_t('powerTool')), <ListingOfferType>[_buy, _wantRent]);
+      expect(wantedKindsFor(_t('trafficSafety')), <ListingOfferType>[_buy, _wantRent]);
+    });
+
+    test('WHAT A CHIP MAKES: «للبيع» is `sale`, «للإيجار» is `rent`, «مطلوب» is `wantedBuy` for a type that is never rented and waits for the way of wanting otherwise', () {
+      expect(offerForChoice(_t('cement'), ListingOfferChoice.sale), _sale);
+      expect(offerForChoice(_t('excavator'), ListingOfferChoice.rent), _rent);
+      expect(offerForChoice(_t('cement'), ListingOfferChoice.wanted), _buy);
+      expect(offerForChoice(_t('excavator'), ListingOfferChoice.wanted), isNull);
+      expect(<ListingOfferChoice>[for (final ListingOfferType o in ListingOfferType.values) choiceOfOffer(o)], <ListingOfferChoice>[
+        ListingOfferChoice.sale, // sale
+        ListingOfferChoice.sale, // clearance
+        ListingOfferChoice.sale, // exchange
+        ListingOfferChoice.rent, // dailyRent
+        ListingOfferChoice.rent, // weeklyRent
+        ListingOfferChoice.rent, // monthlyRent
+        ListingOfferChoice.rent, // withOperator
+        ListingOfferChoice.wanted, // wantedBuy
+        ListingOfferChoice.wanted, // wantedRent
+        ListingOfferChoice.rent, // rent
+      ]);
+    });
+
+    test('A TYPE SOLD IN ONE UNIT has it picked: a machine in «وحدة», a lift, a generator, ready-mix in «متر مكعب»; nothing else (38 + 1)', () {
+      expect(onlyUnitOf(_t('excavator')), 'وحدة');
+      expect(onlyUnitOf(_t('elevator')), 'وحدة');
+      expect(onlyUnitOf(_t('generatorSet')), 'وحدة');
+      expect(onlyUnitOf(_t('readyMixConcrete')), 'متر مكعب');
+      expect(onlyUnitOf(_t('cement')), isNull);
+      expect(onlyUnitOf(_t('powerTool')), isNull);
+      expect(<String>[for (final ListingTypeSpec t in kListingTypes.values) if (onlyUnitOf(t) != null) t.key].length, 39);
+    });
+  });
+
+  group('the units a type is sold in (§5.1), written out', () {
+    test('THE WITNESSES, by family, and no type sells in an hour or a day', () {
+      expect(_t('cement').units, <String>['كيس', 'طبلية', 'طن']);
+      expect(_t('sand').units, <String>['متر مكعب', 'طن', 'وجبة نقل']);
+      expect(_t('asphaltMix').units, <String>['طن', 'متر مكعب', 'وجبة نقل']);
+      expect(_t('paint').units, <String>['لتر', 'ملليلتر', 'جالون', 'برميل', 'علبة']);
+      expect(_t('waterproofing').units, <String>['لتر', 'ملليلتر', 'جالون', 'برميل', 'علبة', 'لفة', 'كرتون']);
+      expect(_t('timber').units, <String>['قطعة', 'لوح', 'متر مكعب', 'طبلية']);
+      expect(_t('kitchenCabinet').units, <String>['قطعة', 'طقم']);
+      expect(_t('hvacDuct').units, <String>['متر مربع', 'متر طولي', 'قطعة']);
+      expect(_t('trenchShoring').units, <String>['قطعة', 'متر مربع', 'متر طولي']);
+      expect(_t('weldingConsumables').units, <String>['كيلوجرام', 'علبة', 'كرتون', 'قطعة']);
+      expect(_t('otherSpareParts').units, <String>['قطعة', 'طقم', 'كرتون', 'وحدة', 'لتر']);
+      expect(_t('otherBinders').units.length, 19, reason: 'every unit but the hour and the day');
+      expect(_t('otherBinders').units, containsAll(<String>['ملليلتر', 'برميل', 'وحدة']));
+      for (final ListingTypeSpec t in kListingTypes.values) {
+        expect(t.units, isNot(contains('ساعة')), reason: t.key);
+        expect(t.units, isNot(contains('يوم')), reason: t.key);
+        expect(t.units, isNotEmpty, reason: t.key);
+      }
+    });
+
+    test('«ملليلتر» THEN «برميل» are appended to the list the server counts, so its ordinals 20 and 21 hold, and the two time words stay for the rows that carry them', () {
+      expect(kListingUnits.length, 21);
+      expect(kListingUnits.sublist(16), <String>['ساعة', 'يوم', 'وحدة', 'ملليلتر', 'برميل']);
+    });
+  });
+
+  group('step 2 and step 3 split the questions (§5.3, §3.3)', () {
+    test('A SALE of cement asks step 2 none of what step 3 asks: the unit-bound questions, the price terms; the rest is as it was', () {
+      final List<String> asked = _keys(askedInStepTwo(_t('cement'), _sale));
+      for (final String moved in <String>['packaging', 'palletCount', 'piecesPerUnit', 'packageWeight', 'deliveryIncluded', 'paymentTerms']) {
+        expect(asked, isNot(contains(moved)), reason: moved);
+      }
+      for (final String stays in <String>['cementType', 'strengthClass', 'condition', 'origin', 'sellerKind', 'availability', 'leadTimeDays', 'deliveryScope', 'offloading', 'warrantyMonths', 'sasoCertified']) {
+        expect(asked, contains(stays), reason: stays);
+      }
+    });
+
+    test('THE TWO MINIMUMS asked twice are out of the form: ready-mix\'s «أقل كمية للصبة» and asphalt\'s «أقل كمية للتوريد»', () {
+      expect(_keys(askedInStepTwo(_t('readyMixConcrete'), _sale)), isNot(contains('minPourM3')));
+      expect(_keys(askedInStepTwo(_t('asphaltMix'), _sale)), isNot(contains('minLoadTon')));
+      expect(_keys(askedInStepTwo(_t('readyMixConcrete'), _buy)), isNot(contains('minPourM3')));
+      // They are still the catalogue's, for the rows that answered them.
+      expect(_keys(fieldsFor(_t('readyMixConcrete'), _sale)), contains('minPourM3'));
+      expect(_keys(fieldsFor(_t('asphaltMix'), _sale)), contains('minLoadTon'));
+    });
+
+    test('A RENT asks step 3 for its three terms only; what a rent is asked in step 2 is as it was (B5 is the batch that narrows it)', () {
+      final List<String> asked = _keys(askedInStepTwo(_t('excavator'), _rent));
+      for (final String moved in <String>['transportIncluded', 'rentDeposit', 'paymentTerms']) {
+        expect(asked, isNot(contains(moved)), reason: moved);
+      }
+      for (final String stays in <String>['withOperator', 'minRentalPeriod', 'shiftHours', 'fuelResponsibility', 'maintenanceResponsibility', 'insuranceCover', 'leadTimeDays', 'warrantyMonths', 'deliveryIncluded']) {
+        expect(asked, contains(stays), reason: stays);
+      }
+      // A rent has no unit, so a tool's unit questions are not step 3's: they stay where they were.
+      final List<String> tool = _keys(askedInStepTwo(_t('powerTool'), _rent));
+      expect(tool, containsAll(<String>['piecesPerUnit', 'packageWeight']));
+    });
+
+    test('A WISH asks step 3 only «طريقة السداد»; a wish to buy also the unit-bound questions', () {
+      expect(_keys(askedInStepTwo(_t('cement'), _buy)), isNot(contains('paymentTerms')));
+      expect(_keys(askedInStepTwo(_t('cement'), _buy)), isNot(contains('packaging')));
+      expect(_keys(askedInStepTwo(_t('excavator'), _wantRent)), isNot(contains('paymentTerms')));
+      expect(_keys(askedInStepTwo(_t('excavator'), _wantRent)), contains('requestScope'));
+      expect(stepThreeKeys(_t('excavator'), _wantRent), <String>{'paymentTerms'});
+      expect(stepThreeKeys(_t('doorWood'), _sale), <String>{'piecesPerUnit', 'packageWeight', 'deliveryIncluded', 'installationIncluded', 'paymentTerms'});
+    });
+
+    test('UNIT-BOUND QUESTIONS, by the unit picked, worded with it (§5.3)', () {
+      Map<String, String> asked(String type, String unit, [ListingOfferType offer = _sale]) =>
+          <String, String>{for (final SpecField f in unitBoundFieldsFor(_t(type), offer, unit)) f.key: f.label};
+      expect(asked('cement', 'طبلية'), <String, String>{'palletCount': 'عدد الأكياس في الطبلية الواحدة', 'piecesPerUnit': 'عدد القطع في الطبلية الواحدة'});
+      expect(asked('cement', 'كيس'), <String, String>{'packageWeight': 'وزن الكيس الواحد'});
+      expect(asked('cement', 'طن'), <String, String>{'packaging': 'طريقة التعبئة'});
+      expect(asked('paint', 'علبة'), <String, String>{
+        'packageVolumeL': 'حجم العلبة الواحدة',
+        'coveragePerUnit': 'التغطية لكل علبة',
+        'piecesPerUnit': 'عدد القطع في العلبة الواحدة',
+        'packageWeight': 'وزن العلبة الواحدة',
+      });
+      expect(asked('paint', 'لتر'), <String, String>{'coveragePerUnit': 'التغطية لكل لتر'});
+      expect(asked('paint', 'برميل'), <String, String>{'coveragePerUnit': 'التغطية لكل برميل'});
+      expect(asked('paint', 'جالون'), <String, String>{'coveragePerUnit': 'التغطية لكل جالون'});
+      expect(asked('paint', 'ملليلتر'), isEmpty, reason: 'a millilitre has no coverage');
+      expect(asked('ceramicPorcelain', 'كرتون'), <String, String>{
+        'areaPerBox': 'المساحة في الكرتون الواحد',
+        'piecesPerUnit': 'عدد القطع في الكرتون الواحد',
+        'packageWeight': 'وزن الكرتون الواحد',
+      });
+      expect(asked('ceramicPorcelain', 'متر مربع'), isEmpty);
+      expect(asked('powerTool', 'طقم'), <String, String>{'piecesPerUnit': 'عدد القطع في الطقم الواحد'});
+      expect(asked('excavator', 'وحدة'), isEmpty, reason: 'a machine has no unit block');
+      expect(asked('cement', ''), isEmpty, reason: 'nothing before the unit');
+      // A wish to buy is asked them too, and a rent never.
+      expect(asked('cement', 'طبلية', _buy).keys, <String>['palletCount', 'piecesPerUnit']);
+      expect(asked('powerTool', 'طقم', _rent), isEmpty);
+    });
+
+    test('CEMENT\'S PACKAGING: asked of a ton as «سائب (بلك)، جامبو باج، كيس», required of a sale and optional of a wish; a bag or a pallet is «كيس» and not asked', () {
+      final SpecField sale = unitBoundFieldsFor(_t('cement'), _sale, 'طن').single;
+      expect(sale.options, <String>['سائب (بلك)', 'جامبو باج', 'كيس']);
+      expect(sale.required, isTrue);
+      expect(unitBoundFieldsFor(_t('cement'), _buy, 'طن').single.required, isFalse);
+      expect(specsToSend(_t('cement'), _sale, 'كيس', <String, dynamic>{'packaging': 'جامبو باج'})['packaging'], 'كيس');
+      expect(specsToSend(_t('cement'), _sale, 'طبلية', <String, dynamic>{})['packaging'], 'كيس');
+      expect(specsToSend(_t('cement'), _sale, 'طن', <String, dynamic>{'packaging': 'جامبو باج'})['packaging'], 'جامبو باج');
+      expect(specsToSend(_t('cement'), _sale, 'طن', <String, dynamic>{}), isNot(contains('packaging')));
+      // Only cement: another type with a `packaging` of its own would be left alone (none has one, and the rule names cement).
+      expect(specsToSend(_t('mortarPlaster'), _sale, 'كيس', <String, dynamic>{}), isNot(contains('packaging')));
+    });
+
+    test('THE PRICE TERMS, by mode: «شامل التوصيل» only once delivery is offered, «شامل التركيب» of the nine types that ask it, «طريقة السداد» of all', () {
+      List<String> terms(String type, ListingOfferType offer, [Map<String, dynamic> specs = const <String, dynamic>{}]) =>
+          _keys(priceTermFieldsFor(_t(type), offer, specs));
+      expect(terms('cement', _sale), <String>['paymentTerms']);
+      expect(terms('cement', _sale, <String, dynamic>{'deliveryScope': 'بدون توصيل'}), <String>['paymentTerms']);
+      expect(terms('cement', _sale, <String, dynamic>{'deliveryScope': 'داخل المدينة'}), <String>['deliveryIncluded', 'paymentTerms']);
+      expect(terms('doorWood', _sale, <String, dynamic>{'deliveryScope': 'داخل المنطقة'}), <String>['deliveryIncluded', 'installationIncluded', 'paymentTerms']);
+      expect(terms('doorWood', _sale), <String>['installationIncluded', 'paymentTerms']);
+      expect(terms('excavator', _rent), <String>['transportIncluded', 'rentDeposit', 'paymentTerms']);
+      expect(priceTermFieldsFor(_t('excavator'), _rent, const <String, dynamic>{}).first.label, 'السعر شامل النقل إلى الموقع');
+      expect(priceTermFieldsFor(_t('excavator'), _rent, const <String, dynamic>{})[1].label, 'مبلغ التأمين (الضمان)');
+      expect(terms('cement', _buy), <String>['paymentTerms']);
+      expect(terms('excavator', _wantRent), <String>['paymentTerms']);
+      // «طريقة السداد» keeps its key, so what a good already holds is read as before.
+      expect(priceTermFieldsFor(_t('cement'), _sale, const <String, dynamic>{}).single.key, 'paymentTerms');
+      expect(priceTermFieldsFor(_t('cement'), _sale, const <String, dynamic>{}).single.label, 'طريقة السداد');
+    });
+
+    test('A QUESTION THE SELLER WAS NOT SHOWN IS NEVER SENT, whatever was typed before: a pallet\'s count under a ton, «شامل التوصيل» without delivery', () {
+      final Map<String, dynamic> typed = <String, dynamic>{
+        'palletCount': 40,
+        'piecesPerUnit': 12,
+        'packageWeight': 50,
+        'deliveryIncluded': true,
+        'deliveryScope': 'بدون توصيل',
+        'paymentTerms': 'كاش عند التسليم',
+        'condition': 'جديد',
+      };
+      final Map<String, dynamic> sent = specsToSend(_t('cement'), _sale, 'طن', typed);
+      expect(sent.keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition'});
+      expect(specsToSend(_t('cement'), _sale, 'طبلية', typed).keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition', 'palletCount', 'piecesPerUnit', 'packaging'});
+      expect(specsToSend(_t('cement'), _sale, 'كيس', typed).keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition', 'packageWeight', 'packaging'});
+      typed['deliveryScope'] = 'داخل المدينة';
+      expect(specsToSend(_t('cement'), _sale, 'طن', typed).keys, contains('deliveryIncluded'));
+      // A null answer is no answer.
+      expect(specsToSend(_t('cement'), _sale, 'طن', <String, dynamic>{'condition': null}), isEmpty);
+    });
+  });
+
+  group('what is sent (§2.1)', () {
+    ListingSentShape shape(ListingMode mode, {String unit = 'طن', ListingPriceUnit? period, String q = '', String m = '', String p = ''}) =>
+        listingSentShape(mode: mode, unit: unit, period: period, quantityText: q, minOrderText: m, priceText: p);
+
+    test('A RENT sends its period EVEN WITH NO PRICE, and no unit, no quantity, no lowest order, whatever was typed before the mode changed', () {
+      final ListingSentShape s = shape(ListingMode.rent, period: _week, q: '40', m: '5');
+      expect([s.unit, s.quantity, s.minOrder, s.price, s.priceUnit], ['', 0, 0, 0, _week]);
+      final ListingSentShape priced = shape(ListingMode.rent, period: _six, p: '450.5', unit: 'كيس');
+      expect([priced.unit, priced.quantity, priced.minOrder, priced.price, priced.priceUnit], ['', 0, 0, 450.5, _six]);
+      for (final ListingPriceUnit p in <ListingPriceUnit>[_hour, _day, _week, _month, _six, _year]) {
+        expect(shape(ListingMode.rent, period: p).priceUnit, p);
+        expect(shape(ListingMode.wantedRent, period: p).priceUnit, p);
+      }
+    });
+
+    test('A WISH TO RENT sends its period too, with or without a budget, and nothing counted', () {
+      final ListingSentShape s = shape(ListingMode.wantedRent, period: _month, q: '3', m: '2', p: '9000');
+      expect([s.unit, s.quantity, s.minOrder, s.price, s.priceUnit], ['', 0, 0, 9000, _month]);
+      expect(shape(ListingMode.wantedRent, period: _day).priceUnit, _day);
+    });
+
+    test('A SALE sends its unit and quantity, a lowest order, and «لكل وحدة» only WITH a price', () {
+      final ListingSentShape s = shape(ListingMode.sale, q: '200.5', m: '10', p: '900');
+      expect([s.unit, s.quantity, s.minOrder, s.price, s.priceUnit], ['طن', 200.5, 10, 900, ListingPriceUnit.perUnit]);
+      final ListingSentShape none = shape(ListingMode.sale, q: '200', p: '');
+      expect([none.unit, none.quantity, none.minOrder, none.price, none.priceUnit], ['طن', 200, 0, 0, ListingPriceUnit.unstated]);
+    });
+
+    test('A WISH TO BUY sends a unit and a quantity, never a lowest order, and its budget per unit or nothing', () {
+      final ListingSentShape s = shape(ListingMode.wantedBuy, q: '50', m: '10', p: '3.75');
+      expect([s.unit, s.quantity, s.minOrder, s.price, s.priceUnit], ['طن', 50, 0, 3.75, ListingPriceUnit.perUnit]);
+      expect(shape(ListingMode.wantedBuy, q: '50').priceUnit, ListingPriceUnit.unstated);
+    });
+
+    test('A rent with no period picked says so rather than inventing one', () {
+      expect(shape(ListingMode.rent).priceUnit, ListingPriceUnit.unstated);
+    });
+  });
+
+  group('the numbers a seller may type (§4.1)', () {
+    test('PARSED AS TYPED: digits and one point; nothing else is a number', () {
+      expect(parseFormNumber('2.5'), 2.5);
+      expect(parseFormNumber('.5'), 0.5);
+      expect(parseFormNumber('200'), 200);
+      expect(parseFormNumber(' 3.75 '), 3.75);
+      for (final String bad in <String>['', ' ', '.', 'abc', '1.2.3', '-4', '1e3', '٣']) {
+        expect(parseFormNumber(bad), isNull, reason: bad);
+      }
+      expect(decimalPlacesOf('2.5'), 1);
+      expect(decimalPlacesOf('2'), 0);
+      expect(decimalPlacesOf('0.125'), 3);
+    });
+
+    test('A UNIT HAS ITS DECIMALS: three for what is measured, none for what is counted (§4.1, all 19 written out)', () {
+      const Map<String, int> decimals = <String, int>{
+        'قطعة': 0, 'كيس': 0, 'طن': 3, 'كيلوجرام': 3, 'متر مكعب': 3, 'متر مربع': 3, 'متر طولي': 3, 'لوح': 0, 'لفة': 0, 'لتر': 3,
+        'ملليلتر': 0, 'جالون': 3, 'برميل': 0, 'علبة': 0, 'كرتون': 0, 'طقم': 0, 'طبلية': 0, 'وجبة نقل': 0, 'وحدة': 0,
+      };
+      expect(decimals.length, 19);
+      for (final MapEntry<String, int> e in decimals.entries) {
+        expect(listingUnitDecimals(e.key), e.value, reason: e.key);
+      }
+    });
+  });
+
+  group('step 3\'s sentences (§3.3)', () {
+    test('EACH MISTAKE, in the plan\'s words', () {
+      expect(_problem3(unit: ''), 'اختر وحدة البيع');
+      expect(_problem3(offer: _buy, unit: ''), 'اختر الوحدة');
+      expect(_problem3(quantity: ''), 'اكتب الكمية المتوفرة بالطن');
+      expect(_problem3(quantity: '0'), 'اكتب الكمية المتوفرة بالطن');
+      expect(_problem3(offer: _buy, quantity: ''), 'اكتب الكمية المطلوبة بالطن');
+      expect(_problem3(unit: 'كيس', quantity: '2.5'), 'اكتب الكمية المتوفرة بالكيس', reason: 'a counted unit takes whole numbers');
+      expect(_problem3(quantity: '2.5'), isNull);
+      expect(_problem3(quantity: '0.1255'), 'اكتب الكمية المتوفرة بالطن', reason: 'three decimals at most');
+      expect(_problem3(quantity: '5', minOrder: '10'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
+      expect(_problem3(quantity: '5', minOrder: '5'), isNull);
+      expect(_problem3(type: 'excavator', offer: _rent, unit: '', quantity: '', period: null), 'اختر مدة التسعير');
+      expect(_problem3(type: 'excavator', offer: _wantRent, unit: '', quantity: '', period: null), 'اختر مدة الاستئجار');
+      const String price = 'اكتب السعر بالأرقام بالريال، أو اتركه فارغًا ليظهر «السعر عند الطلب»';
+      expect(_problem3(price: '0'), price);
+      expect(_problem3(price: '3.756'), price);
+      expect(_problem3(price: '100000000001'), price);
+      expect(_problem3(price: '3.75'), isNull);
+      expect(_problem3(price: ''), isNull, reason: '«السعر عند الطلب»');
+    });
+
+    test('A RENT AND A WISH TO RENT need a period and nothing else: no price, no unit, no quantity', () {
+      for (final ListingOfferType offer in <ListingOfferType>[_rent, _wantRent]) {
+        for (final ListingPriceUnit p in <ListingPriceUnit>[_hour, _day, _week, _month, _six, _year]) {
+          expect(_problem3(type: 'excavator', offer: offer, unit: '', quantity: '', period: p, specs: const <String, dynamic>{}), isNull, reason: '${offer.name} ${p.name}');
+        }
+      }
+      // A time unit that is not one of the six is no period.
+      expect(_problem3(type: 'excavator', offer: _rent, unit: '', quantity: '', period: ListingPriceUnit.total), 'اختر مدة التسعير');
+    });
+
+    test('A SALE of cement by the ton must say its packaging; a wish need not; a bag does not say it at all', () {
+      expect(_problem3(specs: const <String, dynamic>{}), 'أدخل طريقة التعبئة');
+      expect(_problem3(offer: _buy, specs: const <String, dynamic>{}), isNull);
+      expect(_problem3(unit: 'كيس', specs: const <String, dynamic>{}), isNull);
+      expect(_problem3(specs: const <String, dynamic>{'packaging': 'جامبو باج'}), isNull);
+    });
+  });
+
+  group('opening a good, or a draft (§2.3, §10)', () {
+    ListingOpening open(
+      String type,
+      ListingOfferType stored, {
+      ListingPriceUnit? unit,
+      String perUnit = '',
+      String q = '',
+      String m = '',
+      String price = '',
+      Map<String, dynamic> specs = const <String, dynamic>{},
+    }) =>
+        openListingInForm(spec: _t(type), stored: stored, storedPriceUnit: unit, unit: perUnit, quantity: q, minOrder: m, price: price, specs: specs);
+
+    test('S14: AN OLD DAILY RENT priced «لكل شهر» opens as «للإيجار» by the month — the stored time unit wins; with none stored, the key\'s own period', () {
+      final ListingOpening o = open('excavator', ListingOfferType.dailyRent, unit: _month, price: '9000');
+      expect([o.offer, o.period, o.price, o.unit, o.quantity, o.minOrder], [_rent, _month, '9000', '', '', '']);
+      expect(open('excavator', ListingOfferType.dailyRent).period, _day);
+      expect(open('excavator', ListingOfferType.weeklyRent).period, _week);
+      expect(open('excavator', ListingOfferType.monthlyRent).period, _month);
+      expect(open('excavator', ListingOfferType.withOperator).period, _day);
+      expect(open('excavator', ListingOfferType.rent).period, isNull);
+      // A rent that was priced for six months or a year keeps it: it must not reset to the old key's own (§2.3).
+      expect(open('excavator', ListingOfferType.monthlyRent, unit: _six).period, _six);
+      expect(open('excavator', ListingOfferType.dailyRent, unit: _year).period, _year);
+      expect(open('excavator', ListingOfferType.rent, unit: _six).period, _six);
+      // The old key's own period is not a «total» or a «per unit» price's.
+      expect(open('excavator', ListingOfferType.weeklyRent, unit: ListingPriceUnit.total).period, _week);
+    });
+
+    test('A RENT drops its unit, its quantity and its lowest order, and `withOperator` answers «التأجير مع مشغّل» when it never was', () {
+      final ListingOpening o = open('excavator', ListingOfferType.withOperator, perUnit: 'قطعة', q: '3', m: '1', price: '700');
+      expect([o.unit, o.quantity, o.minOrder, o.price], ['', '', '', '700']);
+      expect(o.specs['withOperator'], 'مع مشغل');
+      expect(open('excavator', ListingOfferType.withOperator, specs: <String, dynamic>{'withOperator': 'بدون مشغل'}).specs['withOperator'], 'بدون مشغل');
+      expect(open('excavator', ListingOfferType.dailyRent).specs, isNot(contains('withOperator')));
+    });
+
+    test('S15: AN OLD «تصفية» OR «مبادلة» opens as «للبيع»', () {
+      for (final ListingOfferType old in <ListingOfferType>[ListingOfferType.clearance, ListingOfferType.exchange]) {
+        final ListingOpening o = open('rebar', old, unit: ListingPriceUnit.perUnit, perUnit: 'طن', q: '10', price: '2500');
+        expect([o.offer, o.unit, o.quantity, o.price, o.emptiedTotal], [_sale, 'طن', '10', '2500', null]);
+      }
+    });
+
+    test('S16: A SALE PRICED AS THE WHOLE LOT opens with its price EMPTY and the total it was; a lot of one is the same number, kept', () {
+      final ListingOpening o = open('cement', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '100', price: '18000');
+      expect([o.offer, o.price, o.emptiedTotal, o.unit, o.quantity], [_sale, '', 18000, 'طن', '100']);
+      expect(listingOldTotalNote(o.emptiedTotal!, o.unit), 'كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد');
+      expect(open('cement', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '1', price: '18000').price, '18000');
+      expect(open('cement', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '1', price: '18000').emptiedTotal, isNull);
+      // A time unit on a sale is nobody's «per»: the same.
+      final ListingOpening timed = open('cement', _sale, unit: _day, perUnit: 'طن', q: '5', price: '45');
+      expect([timed.price, timed.emptiedTotal], ['', 45]);
+      // Priced per unit, or not priced: nothing to empty.
+      expect(open('cement', _sale, unit: ListingPriceUnit.perUnit, perUnit: 'طن', q: '100', price: '900').price, '900');
+      expect(open('cement', _sale, perUnit: 'طن', q: '100').price, '');
+      // A wish to buy that was budgeted as a whole says so in its own words.
+      final ListingOpening wish = open('cement', _buy, unit: ListingPriceUnit.total, perUnit: 'طن', q: '50', price: '40000');
+      expect([wish.offer, wish.price, wish.emptiedTotal], [_buy, '', 40000]);
+      expect(listingOldTotalNote(40000, 'طن', wanted: true), 'كانت ميزانيتك محفوظة للكمية كاملة (40,000 ريال). اكتب الآن ميزانية الطن الواحد');
+      expect(listingOldTotalNote(18000, ''), 'كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الوحدة الواحدة');
+    });
+
+    test('A UNIT THE TYPE NO LONGER SELLS IN is asked again: an hour, a day, «وحدة» on cement', () {
+      for (final String old in <String>['ساعة', 'يوم', 'وحدة']) {
+        final ListingOpening o = open('cement', _sale, perUnit: old, q: '5');
+        expect([o.unit, o.cleared], ['', true], reason: old);
+      }
+      expect(open('cement', _sale, perUnit: 'طن', q: '5').cleared, isFalse);
+    });
+
+    test('AN OFFER THE TYPE DOES NOT HAVE is cleared (a rent of cement), and a draft of a wish to rent opens as one', () {
+      final ListingOpening gone = open('cement', ListingOfferType.dailyRent, price: '40');
+      expect([gone.offer, gone.cleared], [null, true]);
+      final ListingOpening wish = open('excavator', _wantRent, unit: _week, price: '300');
+      expect([wish.offer, wish.period, wish.unit, wish.price], [_wantRent, _week, '', '300']);
+      expect(open('excavator', _wantRent).period, isNull);
+    });
+
+    test('A WISH TO BUY keeps its unit and quantity, and never a lowest order', () {
+      final ListingOpening o = open('cement', _buy, perUnit: 'كيس', q: '500', m: '20');
+      expect([o.unit, o.quantity, o.minOrder], ['كيس', '500', '']);
+    });
+  });
+}

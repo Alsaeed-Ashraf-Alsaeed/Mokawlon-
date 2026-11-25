@@ -150,7 +150,8 @@ Map<String, dynamic> get _goodsDraft => <String, dynamic>{
       'offer': ListingOfferType.sale.name,
       'specs': _filled(kListingTypes[_saleType]!),
       'quantity': '5',
-      'unit': 'قطعة',
+      // A unit the type is sold in: one it is not sold in is cleared when a draft is restored (goods plan §10.2).
+      'unit': kListingTypes[_saleType]!.units.first,
       'city': 'الرياض',
       'title': 'عرض للبيع بالرياض',
       'images': <Object>[

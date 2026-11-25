@@ -131,6 +131,8 @@ Listing _pending(int n) => Listing.fromJson(<String, dynamic>{
 Listing _liveWanted() => Listing.fromJson(<String, dynamic>{
       'ownerPhone': _seller, 'ownerName': 'مورد', 'title': 'مطلوب للشراء بالرياض', 'description': 'وصف كافٍ للاختبار',
       'category': _wantedType, 'offerType': ListingOfferType.wantedBuy.name, 'city': 'الرياض',
+      // A wish to buy states what it wants and in what (goods plan §2.1): a quantity, and a unit the type sells in.
+      'quantity': 5, 'unit': kListingTypes[_wantedType]!.units.first,
       'placeTags': <String>['الرياض'], 'images': <String>[], 'specs': _filled(kListingTypes[_wantedType]!),
       'contactPhone': _seller, 'date': DateTime.now().toString(), 'expiresAt': '', 'status': 'approved', 'isActive': true,
     }, id: 'M1');
@@ -212,6 +214,8 @@ Map<String, dynamic> get _draft => <String, dynamic>{
       'typeKey': _wantedType,
       'offer': ListingOfferType.wantedBuy.name,
       'specs': _filled(kListingTypes[_wantedType]!),
+      'quantity': '5',
+      'unit': kListingTypes[_wantedType]!.units.first,
       'city': 'الرياض',
       'title': 'مطلوب للشراء بالرياض',
     };

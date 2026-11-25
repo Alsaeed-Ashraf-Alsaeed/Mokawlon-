@@ -1,0 +1,276 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The goods publish form, walked as a seller walks it (goods plan B4): opened empty, over a draft it restores, or over a good being edited; a chip tapped, a field typed
+// in, «التالي», the send. Shared by the tests of step 1, step 3, the draft and the edit, so each says what it checks and not how the form is opened.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/listings_writes.dart';
+import 'package:real_state/data/marketplace/listing_form_plan.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/listing_form_page.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+// Declared in backend/etl/fixtures/known-numbers.txt.
+const String kSeller = '+966552170078';
+
+/// The photograph a draft already holds, uploaded.
+const Map<String, String> kDraftPhoto = <String, String>{
+  'url': 'https://files.test/a.webp',
+  'uploadId': '01a0c1d2-0000-7000-8000-000000000001',
+};
+
+/// What a draft holds when nothing of step 1, 2 or 3 is picked yet: the place, the title and a photograph, so a walk can reach the send by chips alone.
+Map<String, dynamic> placeAndTitleDraft({String title = 'عرض اختبار للنموذج', bool photo = true}) => <String, dynamic>{
+      'savedAt': DateTime.now().toString(),
+      'city': 'الرياض',
+      'title': title,
+      if (photo) 'images': <Map<String, String>>[kDraftPhoto],
+    };
+
+/// A seller's answer to every required question of [spec] under [offer] at step 2: the first allowed answer. For a draft or a saved good.
+Map<String, dynamic> filledSpecs(ListingTypeSpec spec, ListingOfferType offer) => <String, dynamic>{
+      for (final SpecField f in fieldsFor(spec, offer))
+        if (f.required)
+          f.key: switch (f.kind) {
+            SpecKind.choice => f.options.first,
+            SpecKind.multiChoice => <String>[f.options.first],
+            SpecKind.boolean => true,
+            SpecKind.integer || SpecKind.decimal => f.min ?? 1,
+            SpecKind.text => 'مطلوب',
+          },
+    };
+
+/// The API's writes: what was sent, and a refusal when there is one.
+class ApiWrites implements ListingsWrites {
+  ApiWrites({this.refuse});
+  final Object? refuse;
+  final List<Listing> published = <Listing>[];
+  final List<Listing> updated = <Listing>[];
+  @override
+  Future<String> publish(Listing listing) async {
+    if (refuse != null) throw refuse!;
+    published.add(listing);
+    return 'L${published.length}';
+  }
+
+  @override
+  Future<ListingStatus> updateContent(Listing listing) async {
+    if (refuse != null) throw refuse!;
+    updated.add(listing);
+    return ListingStatus.pending;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+UserModel testUser() => UserModel(
+      name: 'مورد', location: 'الرياض', date: '', serial: '', services: <dynamic>[], comments: <dynamic>[], phone: kSeller, stars: '',
+      wasCustomer: true, jobsDone: <dynamic>[], assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[],
+      projects: <dynamic>[], aboutMe: '',
+    );
+
+/// The session a walk runs in, put back after it: call from `setUp` / `tearDown` of the file.
+class GoodsFormSession {
+  GoodsFormSession() : _phone = userPhone, _guest = isGuestUser;
+  final String? _phone;
+  final bool _guest;
+  void restore() {
+    userPhone = _phone;
+    isGuestUser = _guest;
+  }
+}
+
+/// The form on its first step: empty, over a [draft] it restores, or over [existing] being edited. Tall, so every chip of a step is built and drawn; the
+/// design size is the view's own, so nothing is scaled.
+Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, Map<String, Object>? prefs}) async {
+  tester.view.physicalSize = const Size(1600, 5200);
+  tester.view.devicePixelRatio = 2;
+  addTearDown(tester.view.reset);
+  userPhone = kSeller;
+  isGuestUser = false;
+  SharedPreferences.setMockInitialValues(<String, Object>{
+    if (draft != null) 'listingDraft|$kSeller': jsonEncode(draft),
+    ...?prefs,
+  });
+  final ApiWrites api = ApiWrites(refuse: refuse);
+  final ListingsCubit cubit = ListingsCubit(listingsWrites: api);
+  cubit.bind(kSeller);
+  final UsersCubit users = UsersCubit();
+  addTearDown(cubit.close);
+  addTearDown(users.close);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(800, 2600),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      locale: const Locale('ar'),
+      home: Directionality(
+        textDirection: TextDirection.rtl,
+        child: MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[
+            BlocProvider<ListingsCubit>.value(value: cubit),
+            BlocProvider<UsersCubit>.value(value: users),
+          ],
+          child: ListingFormPage(user: testUser(), existing: existing),
+        ),
+      ),
+    ),
+  ));
+  await tester.pumpAndSettle();
+  return api;
+}
+
+/// «التالي» [times] times. Pumped for the page change rather than settled: a step holding a photograph never stops animating.
+Future<void> nextStep(WidgetTester tester, [int times = 1]) async {
+  for (int i = 0; i < times; i++) {
+    await tester.tap(find.text('التالي'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+/// «السابق» [times] times, each pumped for the page change as [nextStep] is.
+Future<void> prevStep(WidgetTester tester, [int times = 1]) async {
+  for (int i = 0; i < times; i++) {
+    await tester.tap(find.text('السابق'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
+/// A chip of the form by its words (the one chip: a word two chips share is asked for by a key instead).
+Finder chip(String word) => find.widgetWithText(ChoiceChip, word);
+
+bool chipDrawn(String word) => chip(word).evaluate().isNotEmpty;
+
+bool chipSelected(WidgetTester tester, String word) => tester.widget<ChoiceChip>(chip(word)).selected;
+
+Future<void> tapChip(WidgetTester tester, String word) async {
+  expect(chip(word), findsOneWidget, reason: 'the chip «$word» is drawn once');
+  await tester.tap(chip(word));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+Future<void> tapKey(WidgetTester tester, String key) async {
+  expect(find.byKey(ValueKey<String>(key)), findsOneWidget, reason: 'the control $key is drawn once');
+  await tester.tap(find.byKey(ValueKey<String>(key)));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 100));
+}
+
+/// The text field inside the [CustomField] keyed [key].
+Finder fieldIn(String key) => find.descendant(of: find.byKey(ValueKey<String>(key)), matching: find.byType(TextFormField));
+
+Future<void> typeInto(WidgetTester tester, String key, String text) async {
+  expect(fieldIn(key), findsOneWidget, reason: 'the field $key is drawn once');
+  await tester.enterText(fieldIn(key), text);
+  await tester.pump();
+}
+
+String textOf(WidgetTester tester, String key) => tester.widget<TextFormField>(fieldIn(key)).controller!.text;
+
+bool fieldEnabled(WidgetTester tester, String key) => tester.widget<TextField>(find.descendant(of: fieldIn(key), matching: find.byType(TextField))).enabled ?? true;
+
+/// The pill drawn inside the field keyed [key], or null when there is none.
+String? pillIn(WidgetTester tester, String key) {
+  final Finder pill = find.descendant(of: find.byKey(ValueKey<String>(key)), matching: find.byKey(const ValueKey<String>('field-pill')));
+  if (pill.evaluate().isEmpty) return null;
+  return tester.widget<Text>(find.descendant(of: pill, matching: find.byType(Text))).data;
+}
+
+/// Answers every required question step 2 asks, the first allowed answer to each, by tapping it: the walk of a seller who wants to get to the price.
+Future<void> answerStepTwo(WidgetTester tester, String typeKey, ListingOfferType offer) async {
+  final ListingTypeSpec spec = kListingTypes[typeKey]!;
+  for (final SpecField f in askedInStepTwo(spec, offer)) {
+    if (!f.required) continue;
+    final Finder scope = find.byKey(ValueKey<String>('$typeKey|${offer.name}|${f.key}'));
+    switch (f.kind) {
+      case SpecKind.choice:
+        final Finder option = find.descendant(of: scope, matching: find.widgetWithText(ChoiceChip, f.options.first));
+        await tester.ensureVisible(option);
+        await tester.tap(option);
+        await tester.pump();
+      case SpecKind.multiChoice:
+        final Finder option = find.descendant(of: scope, matching: find.widgetWithText(ChoiceChip, f.options.first));
+        await tester.ensureVisible(option);
+        await tester.tap(option);
+        await tester.pump();
+      case SpecKind.boolean:
+        final Finder sw = find.descendant(of: scope, matching: find.byType(Switch));
+        await tester.ensureVisible(sw);
+        await tester.tap(sw);
+        await tester.pump();
+      case SpecKind.integer:
+      case SpecKind.decimal:
+      case SpecKind.text:
+        final Finder input = find.descendant(of: scope, matching: find.byType(TextField));
+        await tester.ensureVisible(input);
+        await tester.enterText(input, f.kind == SpecKind.text ? 'مطلوب' : '${f.min ?? 1}');
+        await tester.pump();
+    }
+  }
+}
+
+/// Step 1 picked: the family, the group, the type and the [choice] chip (and the way of wanting after «مطلوب», when there is one).
+Future<void> pickOffer(WidgetTester tester, String typeKey, String choiceLabel, {String? wantedKind}) async {
+  final ListingTypeSpec spec = kListingTypes[typeKey]!;
+  final ListingFamily family = spec.group.family;
+  if (family != ListingFamily.materials) await tapChip(tester, family.label);
+  await tapChip(tester, spec.group.label);
+  await tapChip(tester, spec.label);
+  await tapKey(tester, 'offer-choice-${choiceKeyOf(choiceLabel)}');
+  if (wantedKind != null) await tapKey(tester, 'wanted-kind-$wantedKind');
+}
+
+String choiceKeyOf(String label) => const <String, String>{'للبيع': 'sale', 'للإيجار': 'rent', 'مطلوب': 'wanted'}[label]!;
+
+/// The good the form sent, the one.
+Listing sentOne(ApiWrites api, {bool edit = false}) {
+  final List<Listing> sent = edit ? api.updated : api.published;
+  expect(sent, hasLength(1), reason: 'the form was sent once');
+  return sent.single;
+}
+
+/// The send, from the last step.
+Future<void> sendForm(WidgetTester tester, {bool edit = false}) async {
+  await tester.tap(find.text(edit ? 'إعادة الإرسال للمراجعة' : 'إرسال للمراجعة'));
+  await tester.pump();
+  await tester.pump(const Duration(milliseconds: 500));
+  await tester.pump(const Duration(seconds: 5));
+}
+
+/// A good saved earlier, as «عروضي» hands it to an edit.
+Listing savedListing({
+  required String type,
+  required ListingOfferType offer,
+  ListingPriceUnit? priceUnit,
+  String unit = '',
+  num quantity = 0,
+  num minOrder = 0,
+  num price = 0,
+  String priceText = '',
+  bool priceNegotiable = false,
+  Map<String, dynamic>? specs,
+  List<String> images = const <String>['https://files.test/saved.webp'],
+}) {
+  return Listing.fromJson(<String, dynamic>{
+    'ownerPhone': kSeller, 'ownerName': 'مورد', 'title': 'عرض محفوظ للتعديل', 'description': 'وصف كافٍ للاختبار', 'category': type,
+    'offerType': offer.name, 'condition': 'new', 'city': 'الرياض', 'placeTags': <String>['الرياض'], 'images': images,
+    'price': price, 'priceUnit': priceUnit == null ? '' : priceUnitToJson(priceUnit), 'priceText': priceText, 'priceNegotiable': priceNegotiable, 'unit': unit,
+    'quantity': quantity, 'minOrder': minOrder, 'specs': specs ?? filledSpecs(kListingTypes[type]!, offer),
+    'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+  }, id: 'M1', uploadIds: <String?>[for (int i = 0; i < images.length; i++) '01a0c1d2-0000-7000-8000-00000000000${i + 1}']);
+}
