@@ -6,6 +6,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
 import pg from 'pg';
 import { buildServer, LISTING_CONDITIONS } from '../src/server.ts';
 import { DEAL_STATUSES, DELIVERY_SCOPES, MODERATION_DECISIONS, MODERATION_STATUSES, PRICE_UNITS } from '../../core/src/listings.ts';
@@ -110,6 +111,8 @@ async function uploaded(app: ReturnType<typeof buildServer>): Promise<string> {
 }
 const post = (app: ReturnType<typeof buildServer>, payload: object) =>
   app.inject({ method: 'POST', url: '/api/v1/listings', payload, headers: me.headers });
+/** The sign door allows an account a hundred pictures a day (`upload_sign`); a describe that buys many starts with an empty meter. */
+const freshUploadMeter = () => owner!.query("DELETE FROM rate_limits WHERE scope = 'uploads' AND key = $1", [String(me.id)]);
 
 describe('the write door speaks the database\'s words (53a)', () => {
   test('every vocabulary the route declares IS the enum, and a value outside it is 400 not 500', async (t) => {
@@ -932,14 +935,17 @@ describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
 // pathwalk F42 (the owner, 25 Nov 2026: «30-fix it» — per hour, day, week or month only when the listing is for rent). The goods form
 // stopped offering a time unit on an item for sale; the door refuses one too, so a client that is not the form, or an old build, cannot
 // file «٤٥ ريال / ساعة» on a bag of cement. THE NINE OFFER TYPES are written out below, not read from `takesTimedPrice`.
-describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () => {
+describe('a price per hour, day, week, month, six months or year is a hire\'s (pathwalk F42 and goods B1)', () => {
+  // This grid saves a row for every offer that takes a unit (about seventy pictures); the describes before it have bought some of the day's hundred.
+  before(async () => { if (owner) await freshUploadMeter(); });
   /** The offers, with the group the catalogue gives each, and whether its price may count time. */
   const OFFERS: [offer: string, group: string, timed: boolean][] = [
     ['sale', 'sale', false], ['clearance', 'sale', false], ['exchange', 'sale', false],
     ['dailyRent', 'rent', true], ['weeklyRent', 'rent', true], ['monthlyRent', 'rent', true], ['withOperator', 'rent', true],
     ['wantedBuy', 'wanted', false], ['wantedRent', 'wanted', true],
   ];
-  const TIMED = ['perHour', 'perDay', 'perWeek', 'perMonth'];
+  // The six time units of `price_unit`: the two long ones (goods batch B1, 0516) are this refusal's too, on all nine offers below.
+  const TIMED = ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'];
   const PLAIN = ['total', 'perUnit'];
 
   /** A category that takes [offer], from the catalogue's own table. */
@@ -1100,5 +1106,249 @@ describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () 
       await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
       await app.close();
     }
+  });
+});
+
+// THE MODE RULES OF THE DOOR (goods plan B1b, owner GO 25 Nov 2026). The rows `rent` needs are 0517's, and 0517 acts only on a LOADED catalogue: on the
+// shared server it has run over one; on the database this suite builds (migrations, THEN the reference seed) it ran over an empty one and added nothing,
+// until the app's catalogue carries `rent` (B4). So this describe runs the migration's own file once more over the seeded catalogue — every statement of it
+// is idempotent — and removes exactly what it added, so the reference suite's counts (the app's catalogue, 9 offers and 19 units) still hold afterwards.
+describe('a rent is an offer of its own, and the door holds the mode rules (goods plan B1b)', () => {
+  const MIGRATION = readdirSync(new URL('../../db/migrations/', import.meta.url)).find((f) => f.startsWith('0517_'))!;
+  const added = { offer: false, units: [] as string[] };
+  const gone = async () => {
+    await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+  };
+  before(async () => {
+    if (!pool || !owner) return;
+    assert.ok(MIGRATION, 'migration 0517 is not where this test reads it');
+    const had = async (table: string, key: string) =>
+      (await owner!.query(`SELECT 1 FROM ${table} WHERE key = $1`, [key])).rowCount === 1;
+    added.offer = !(await had('listing_offer_types', 'rent'));
+    for (const u of ['ملليلتر', 'برميل']) if (!(await had('listing_units', u))) added.units.push(u);
+    const sql = readFileSync(new URL(`../../db/migrations/${MIGRATION}`, import.meta.url), 'utf8');
+    await owner.query(sql);
+    await gone();
+    // The upload meter starts empty for this describe: the describes before it have bought most of the day's hundred.
+    await freshUploadMeter();
+  });
+  after(async () => {
+    if (!pool || !owner) return;
+    try {
+      await gone();
+      if (added.offer) {
+        await owner.query("DELETE FROM listing_type_offers WHERE offer_key = 'rent'");
+        await owner.query("DELETE FROM listing_offer_types WHERE key = 'rent'");
+      }
+      if (added.units.length) await owner.query('DELETE FROM listing_units WHERE key = ANY($1)', [added.units]);
+    } catch (err) { console.error('could not remove the rent catalogue rows this describe added:', err); throw err; }
+  });
+
+  const PERIODS = ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'];
+  // A real upload only where the draft is meant to SAVE (`real`): a refusal answers before the photographs are read, and the sign door allows an
+  // account a hundred a day (`upload_sign`), which this file's earlier describes and this one together would overrun.
+  const GHOST = '01a0c1d2-0000-7000-8000-00000000f00d';
+  const rentBody = async (app: ReturnType<typeof buildServer>, over: Record<string, unknown> = {}, real = false) => ({
+    title: 'حفارة كاتربيلر للإيجار', categoryKey: 'excavator', offerType: 'rent', uploadIds: [real ? await uploaded(app) : GHOST], cityId: city, ...over,
+  });
+  const rows = async () => Number((await owner!.query('SELECT count(*) FROM listings WHERE owner_id = $1', [me.id])).rows[0].count);
+  const refused = (r: { statusCode: number; json(): { error?: { reason?: string; field?: string } } }) =>
+    [r.statusCode, r.json().error?.reason, r.json().error?.field];
+  const stored = async (id: string) => (await owner!.query(
+    `SELECT offer_type, offer_group, price_unit::text AS price_unit, price, unit_key, quantity::float AS quantity, min_order::float AS min_order
+       FROM listings WHERE id = $1`, [id])).rows[0];
+
+  test('the catalogue this describe stands on: the offer, two units, and a pair for exactly the types that were rented', async (t) => {
+    if (needDb(t)) return;
+    const { rows: [offer] } = await owner!.query("SELECT group_key, label, price_unit_label FROM listing_offer_types WHERE key = 'rent'");
+    assert.deepEqual([offer.group_key, offer.label, offer.price_unit_label], ['rent', 'للإيجار', '']);
+    const units = (await owner!.query("SELECT key FROM listing_units WHERE key IN ('ملليلتر', 'برميل')")).rows.map((r) => r.key).sort();
+    assert.deepEqual(units, ['برميل', 'ملليلتر'].sort());
+    const { rows: [diff] } = await owner!.query(`
+      SELECT (SELECT array_agg(type_key ORDER BY type_key) FROM listing_type_offers WHERE offer_key = 'rent') AS rent,
+             (SELECT array_agg(DISTINCT type_key ORDER BY type_key) FROM listing_type_offers
+               WHERE offer_key IN ('dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator')) AS rented`);
+    assert.ok(diff.rented.length > 0, 'no type is rented, so the comparison below says nothing');
+    assert.deepEqual(diff.rent, diff.rented);
+    assert.ok(diff.rent.includes('excavator') && !diff.rent.includes('cement'));
+  });
+
+  test('a rent is accepted with each of the six periods, with a price and without one, and is stored as a rent with no unit and no amount', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      for (const period of PERIODS) {
+        for (const price of [450.5, null]) {
+          const r = await post(app, await rentBody(app, { priceUnit: period, price }, true));
+          assert.equal(r.statusCode, 200, `${period} price ${price}: ${r.body}`);
+          const row = await stored(r.json().id);
+          assert.deepEqual(
+            [row.offer_type, row.offer_group, row.price_unit, price === null ? row.price === null : Number(row.price) === price, row.unit_key, row.quantity, row.min_order],
+            ['rent', 'rent', period, true, null, 0, 0], `${period} price ${price}`);
+          await gone();
+        }
+      }
+      // Zero and null are none: a client that sends them for a rent is not refused.
+      const quiet = await post(app, await rentBody(app, { priceUnit: 'perDay', quantity: 0, minOrder: 0, unitKey: null, unitRaw: null }, true));
+      assert.equal(quiet.statusCode, 200, quiet.body);
+    } finally { await gone(); await app.close(); }
+  });
+
+  test('a rent with no period, or priced by anything that is not one, is refused by name with the field, 409, and nothing is written', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const before = await rows();
+      // One reason for all of them (the lead's decision, 25 Nov): not a period is «اختر مدة الإيجار», whether none was said («unstated», null,
+      // missing) or another way to price was (`total`, `perUnit`). pathwalk's `price_unit_not_for_offer` is for a time unit on a NON-hire only.
+      for (const over of [{}, { priceUnit: null }, { priceUnit: 'unstated' }, { price: 450 }, { price: 450, priceUnit: 'unstated' },
+        { priceUnit: 'total', price: 450 }, { priceUnit: 'perUnit', price: 450 }, { priceUnit: 'total' }, { priceUnit: 'perUnit' }]) {
+        const r = await post(app, await rentBody(app, over));
+        assert.deepEqual(refused(r), [409, 'rent_period_required', 'priceUnit'], `${JSON.stringify(over)}: ${r.body}`);
+      }
+      // A value outside the enum is still the schema's 400, not this door's.
+      assert.equal((await post(app, await rentBody(app, { priceUnit: 'perFortnight' }))).statusCode, 400);
+      assert.equal(await rows(), before, 'a refused rent left a row behind');
+    } finally { await gone(); await app.close(); }
+  });
+
+  test('a rent has no unit and no amount: the unit and the seller\'s own unit words are named as `unitKey`, the quantity and the lowest order as `quantity`; and a rent of a type never rented is the type\'s refusal', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const before = await rows();
+      // The unit is refused as a rent's, not as an unknown one: a real unit the type sells in, one it does not, a nobody's, and the empty string.
+      for (const unitKey of ['وحدة', 'طن', 'no-such-unit', '']) {
+        const r = await post(app, await rentBody(app, { priceUnit: 'perDay', unitKey }));
+        assert.deepEqual(refused(r), [409, 'rent_has_no_quantity', 'unitKey'], `unitKey ${JSON.stringify(unitKey)}: ${r.body}`);
+      }
+      // The seller's own unit words are a unit too (`unitRaw`, «رول»): the same refusal on the same field, the empty string included.
+      for (const unitRaw of ['رول', 'x', '']) {
+        const r = await post(app, await rentBody(app, { priceUnit: 'perDay', unitRaw }));
+        assert.deepEqual(refused(r), [409, 'rent_has_no_quantity', 'unitKey'], `unitRaw ${JSON.stringify(unitRaw)}: ${r.body}`);
+      }
+      for (const over of [{ quantity: 1 }, { quantity: 0.5 }, { minOrder: 1 }, { quantity: 3, minOrder: 2 }]) {
+        const r = await post(app, await rentBody(app, { priceUnit: 'perDay', ...over }));
+        assert.deepEqual(refused(r), [409, 'rent_has_no_quantity', 'quantity'], `${JSON.stringify(over)}: ${r.body}`);
+      }
+      const cement = await post(app, { title: 'أسمنت للإيجار', categoryKey: 'cement', offerType: 'rent', priceUnit: 'perDay', uploadIds: [GHOST] });
+      assert.deepEqual(refused(cement), [409, 'offer_not_for_category', 'offerType'], cement.body);
+      assert.equal(await rows(), before);
+    } finally { await gone(); await app.close(); }
+  });
+
+  test('six months and the year are a hire\'s, by pathwalk\'s one rule for every time unit: a sale, a clearance and a wish to buy are refused `price_unit_not_for_offer`; `rent`, the four old rents and a wish to rent accept both', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const before = await rows();
+      for (const [categoryKey, offerType] of [['cement', 'sale'], ['cement', 'clearance'], ['cement', 'wantedBuy'], ['excavator', 'sale']]) {
+        for (const priceUnit of ['perSixMonths', 'perYear']) {
+          const r = await post(app, { title: 'عرض بسعر طويل', categoryKey, offerType, priceUnit, price: 10, uploadIds: [GHOST] });
+          assert.deepEqual(refused(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${offerType} ${priceUnit}: ${r.body}`);
+        }
+      }
+      assert.equal(await rows(), before);
+      // …and the hires take both: the new offer, the four old ones (they are hires too: the group is the rule) and a wish to rent.
+      for (const offerType of ['rent', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator', 'wantedRent']) {
+        for (const priceUnit of ['perSixMonths', 'perYear']) {
+          const body = { title: 'حفارة للإيجار الطويل', categoryKey: 'excavator', offerType, priceUnit, price: 900, uploadIds: offerType === 'wantedRent' ? [] : [await uploaded(app)] };
+          const r = await post(app, body);
+          assert.equal(r.statusCode, 200, `${offerType} ${priceUnit}: ${r.body}`);
+          assert.equal((await stored(r.json().id)).price_unit, priceUnit, `${offerType} ${priceUnit}`);
+          await gone();
+        }
+      }
+    } finally { await gone(); await app.close(); }
+  });
+
+  test('a lowest order above the quantity is 409 `min_order_above_quantity` on `minOrder` for every offer, where the table\'s CHECK answered 500', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const before = await rows();
+      // The CHECK is real, and is what this door now answers for: the same row straight at the table is refused.
+      let named = '';
+      await assert.rejects(owner!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, quantity, min_order)
+         VALUES ($1, 'check-probe', 'أسمنت للاختبار', 'cement', 'wantedBuy', 'wanted', 5, 9)`, [me.id]),
+        (e: { code?: string; constraint?: string }) => { named = e.constraint ?? ''; return e.code === '23514'; });
+      assert.match((await owner!.query('SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = $1', [named])).rows[0].def,
+        /min_order <= quantity/, 'the CHECK that answered 500 is no longer the lowest-order one');
+      for (const [categoryKey, offerType] of [['cement', 'sale'], ['cement', 'wantedBuy'], ['cement', 'clearance'], ['excavator', 'dailyRent'], ['excavator', 'wantedRent']]) {
+        const body = { title: 'حديد تسليح للبيع', categoryKey, offerType, quantity: 5, minOrder: 9, uploadIds: [] as string[] };
+        if (!offerType.startsWith('wanted')) body.uploadIds = [GHOST];
+        const r = await post(app, body);
+        assert.deepEqual(refused(r), [409, 'min_order_above_quantity', 'minOrder'], `${offerType}: ${r.body}`);
+      }
+      assert.equal(await rows(), before);
+      // The edges that pass: equal, below, and no quantity at all (the CHECK lets a lowest order stand beside none).
+      for (const [quantity, minOrder] of [[5, 5], [5, 1], [0, 9]]) {
+        const ok = await post(app, { title: 'أسمنت مطلوب للمشروع', categoryKey: 'cement', offerType: 'wantedBuy', quantity, minOrder, uploadIds: [] });
+        assert.equal(ok.statusCode, 200, `${quantity}/${minOrder}: ${ok.body}`);
+      }
+    } finally { await gone(); await app.close(); }
+  });
+
+  test('the edit holds the same rules, and a refused edit changes nothing', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const made = await post(app, await rentBody(app, { priceUnit: 'perDay', price: 450 }, true));
+      assert.equal(made.statusCode, 200, made.body);
+      const id = made.json().id as string;
+      const put = async (over: Record<string, unknown>, real = false) => app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload: await rentBody(app, over, real), headers: me.headers });
+      const before = await stored(id);
+      for (const [over, want] of [
+        [{}, [409, 'rent_period_required', 'priceUnit']],
+        [{ priceUnit: 'perUnit' }, [409, 'rent_period_required', 'priceUnit']],
+        [{ priceUnit: 'total' }, [409, 'rent_period_required', 'priceUnit']],
+        [{ priceUnit: 'perDay', unitKey: 'وحدة' }, [409, 'rent_has_no_quantity', 'unitKey']],
+        [{ priceUnit: 'perDay', unitRaw: 'رول' }, [409, 'rent_has_no_quantity', 'unitKey']],
+        [{ priceUnit: 'perDay', quantity: 2 }, [409, 'rent_has_no_quantity', 'quantity']],
+        [{ priceUnit: 'perDay', minOrder: 2 }, [409, 'rent_has_no_quantity', 'quantity']],
+        // The rent moved to a sale that keeps its «لكل سنة»: pathwalk's refusal, whole pairing (the row held no such unit on a sale).
+        [{ offerType: 'sale', categoryKey: 'excavator', priceUnit: 'perYear' }, [409, 'price_unit_not_for_offer', 'priceUnit']],
+        [{ offerType: 'dailyRent', priceUnit: 'perDay', quantity: 2, minOrder: 3 }, [409, 'min_order_above_quantity', 'minOrder']],
+      ] as [Record<string, unknown>, unknown[]][]) {
+        const r = await put(over);
+        assert.deepEqual(refused(r), want, `${JSON.stringify(over)}: ${r.body}`);
+      }
+      assert.deepEqual(await stored(id), before, 'a refused edit changed the row');
+      const ok = await put({ priceUnit: 'perYear', price: 90000 }, true);
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual([(await stored(id)).price_unit, Number((await stored(id)).price)], ['perYear', 90000]);
+    } finally { await gone(); await app.close(); }
+  });
+
+  test('everything an app built before this still sends is accepted: a sale priced `total`, a wish to rent with no period, the four old rents, `clearance`, `exchange`', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const { rows: [swap] } = await owner!.query("SELECT type_key FROM listing_type_offers WHERE offer_key = 'exchange' ORDER BY type_key LIMIT 1");
+      assert.ok(swap, 'the seed has a type that is offered `exchange`');
+      const photo = async () => [await uploaded(app)];
+      // Not on this list: a sale priced by a time unit («للبيع» + perMonth). That was an old build's payload until pathwalk's F42 (25 Nov 2026), whose
+      // form no longer offers it and whose door refuses it (`price_unit_not_for_offer`, the describe above); a row that already holds one is edited
+      // as it was.
+      const old: [string, Record<string, unknown>][] = [
+        ['sale priced total', { categoryKey: 'cement', offerType: 'sale', price: 18000, priceUnit: 'total', quantity: 10, unitKey: 'طن', minOrder: 2, uploadIds: await photo() }],
+        ['wantedBuy per unit', { categoryKey: 'cement', offerType: 'wantedBuy', price: 20, priceUnit: 'perUnit', quantity: 50, unitKey: 'طن', uploadIds: [] }],
+        ['wantedRent with no period', { categoryKey: 'excavator', offerType: 'wantedRent', price: 400, uploadIds: [] }],
+        ['wantedRent with a period', { categoryKey: 'excavator', offerType: 'wantedRent', price: 400, priceUnit: 'perDay', uploadIds: [] }],
+        ['dailyRent with a unit and a quantity', { categoryKey: 'excavator', offerType: 'dailyRent', price: 450, priceUnit: 'perDay', quantity: 3, unitKey: 'وحدة', minOrder: 1, uploadIds: await photo() }],
+        ['weeklyRent', { categoryKey: 'excavator', offerType: 'weeklyRent', price: 2500, priceUnit: 'perWeek', uploadIds: await photo() }],
+        ['monthlyRent priced total', { categoryKey: 'excavator', offerType: 'monthlyRent', price: 9000, priceUnit: 'total', uploadIds: await photo() }],
+        ['withOperator', { categoryKey: 'excavator', offerType: 'withOperator', price: 700, priceUnit: 'perHour', quantity: 1, uploadIds: await photo() }],
+        ['clearance', { categoryKey: 'cement', offerType: 'clearance', price: 12, uploadIds: await photo() }],
+        ['exchange', { categoryKey: swap.type_key, offerType: 'exchange', uploadIds: await photo() }],
+      ];
+      for (const [what, body] of old) {
+        const r = await post(app, { title: 'عرض بالشكل القديم', cityId: city, ...body });
+        assert.equal(r.statusCode, 200, `${what}: ${r.body}`);
+        assert.equal((await stored(r.json().id)).offer_type, body.offerType, what);
+        await gone();
+      }
+    } finally { await gone(); await app.close(); }
   });
 });

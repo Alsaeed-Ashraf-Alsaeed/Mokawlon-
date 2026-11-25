@@ -70,19 +70,72 @@ export interface ListingDraft {
 export type CreateOutcome =
   | { outcome: 'created'; id: string; slug: string }
   | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_unit' | 'unknown_city'
-      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | 'price_unit_not_for_offer' | KeepRefusal };
-
-/** The price units that count time — a hire's: `price_unit`'s «لكل ساعة / يوم / أسبوع / شهر». */
-export const TIMED_PRICE_UNITS: readonly string[] = ['perHour', 'perDay', 'perWeek', 'perMonth'];
+      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | 'price_unit_not_for_offer' | KeepRefusal }
+  | PriceRefusal;
 
 /**
- * Whether an offer's price may count time: a rent (its group), or a wish to rent. An item for sale, or wanted to buy, is not
- * hired by the hour: «٤٥ ريال / ساعة» on a bag of cement was the walk's finding (pathwalk F42, the owner 25 Nov 2026: «30-fix
- * it» — per hour, day, week or month only when the listing is for rent). The app's `takesTimedPrice`, the same nine offer
- * types, and held to the catalogue's own offer table (listing-write.db.test.ts, «THE NINE OFFERS»).
+ * The price units that count time — a hire's: `price_unit`'s «لكل ساعة / يوم / أسبوع / شهر / 6 أشهر / سنة». The six periods a rent is priced by
+ * (goods plan §2.2, the owner's D1: every rentable good offers all six), in the order a reader counts them: the same words as the enum's time
+ * members. ONE list, for the two rules that read it: a time unit on an offer that is not a hire is refused (`price_unit_not_for_offer`), and a
+ * `rent` priced by anything else is refused (`rent_period_required`).
+ */
+export const TIMED_PRICE_UNITS: readonly string[] = ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'];
+
+/**
+ * Whether an offer's price may count time: a rent (its group — the four old rents and the new `rent` are all in it), or a wish to rent. An
+ * item for sale, or wanted to buy, is not hired by the hour: «٤٥ ريال / ساعة» on a bag of cement was the walk's finding (pathwalk F42, the
+ * owner 25 Nov 2026: «30-fix it» — per hour, day, week, month, six months or year only when the listing is for rent). The app's
+ * `takesTimedPrice`, the same offer types (nine in the app today; `rent` is the tenth, in the group), and held to the catalogue's own offer
+ * table (listing-write.db.test.ts, «THE NINE OFFERS» and the rent describe).
  */
 export function takesTimedPrice(offerType: string, offerGroup: string): boolean {
   return offerGroup === 'rent' || offerType === 'wantedRent';
+}
+
+/**
+ * What the price and the quantity of a draft may not say, refused by name before the row is written (goods plan §7.2, B1b). The rules a
+ * draft alone decides: the one about a time unit on an offer that is not a hire needs the offer's GROUP (a row of the catalogue) and, on an
+ * edit, the row itself, so it is asked in `createListing` and `editListing` (`price_unit_not_for_offer`, beside this).
+ * `rent_has_no_quantity` also says WHICH field is the offender: the unit (`unitKey`, a catalogue unit or the seller's own words), or the
+ * amount (the available quantity and the lowest order are both «كمية»).
+ */
+export type PriceRefusal =
+  | { outcome: 'rent_period_required' | 'min_order_above_quantity' }
+  | { outcome: 'rent_has_no_quantity'; field: 'quantity' | 'unitKey' };
+
+/**
+ * THE MODE RULES THE DOOR HOLDS, for the NEW offer `rent` only, plus the one that holds for every offer. Pure: it asks the draft, never
+ * the database, so a create and an edit cannot disagree about it.
+ *
+ * `rent` (a rental is priced by time and by nothing else — the owner's G9/D2):
+ *   * `priceUnit` must be one of the six periods (`TIMED_PRICE_UNITS`). None sent, null, `unstated`, `total` or `perUnit` — anything that is
+ *     not a period — is `rent_period_required`: kept even when there is no price, because «إيجار يومي · السعر عند الطلب» still says its period.
+ *   * no `unitKey` and no `unitRaw` (any string, the empty one included: a rent is counted in nothing, and the unit check below would
+ *     otherwise answer an unknown unit) and no quantity or lowest order above 0: `rent_has_no_quantity`, on the field `unitKey` for the unit
+ *     words, a catalogue unit or the seller's own, and `quantity` for the amounts.
+ *
+ * EVERY offer: a lowest order above a quantity that was given is `min_order_above_quantity`, where the 0090 CHECK
+ * (`min_order <= quantity OR quantity = 0`) answered 500 to a wanted post or a sale whose form allowed it (F10).
+ *
+ * NOT HERE, on purpose: a six-months or yearly price on an offer that is not a hire. That is the time-unit rule pathwalk wrote
+ * (`price_unit_not_for_offer`, `takesTimedPrice`), and it already covers every time unit, the two new ones included.
+ * WHAT IS NOT HELD: the four old rent offers, `clearance`, `exchange`, a sale priced `total`, a `wantedRent` with no period. An app built
+ * before this keeps publishing every one of them until the contract step (B12), and they all pass. (A sale priced by an old time unit is
+ * pathwalk's refusal on a CREATE; only an EDIT of a row that already holds it keeps it.)
+ */
+export function priceRefusal(draft: ListingDraft): PriceRefusal | null {
+  const unit = draft.priceUnit ?? null;
+  const quantity = draft.quantity ?? 0;
+  const minOrder = draft.minOrder ?? 0;
+  if (draft.offerType === 'rent') {
+    if (unit === null || !TIMED_PRICE_UNITS.includes(unit)) return { outcome: 'rent_period_required' };
+    if (draft.unitKey !== undefined && draft.unitKey !== null) return { outcome: 'rent_has_no_quantity', field: 'unitKey' };
+    if (draft.unitRaw !== undefined && draft.unitRaw !== null) return { outcome: 'rent_has_no_quantity', field: 'unitKey' };
+    if (quantity > 0 || minOrder > 0) return { outcome: 'rent_has_no_quantity', field: 'quantity' };
+    return null;
+  }
+  if (quantity > 0 && minOrder > quantity) return { outcome: 'min_order_above_quantity' };
+  return null;
 }
 
 const SLUG_ATTEMPTS = 3;
@@ -144,11 +197,15 @@ export async function createListing(
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
 
-  // WHAT THE PRICE IS PER must be a thing the offer can be priced by: the hour, day, week or month only for a rent. A
+  // WHAT THE PRICE IS PER must be a thing the offer can be priced by: the hour, day, week, month, six months or year only for a hire. A
   // create has no row that could already hold it, so it is refused outright (the edit spares one that does).
   if (TIMED_PRICE_UNITS.includes(draft.priceUnit ?? '') && !takesTimedPrice(draft.offerType, offerGroup)) {
     return { outcome: 'price_unit_not_for_offer' };
   }
+
+  // WHAT THE OFFER MAY SAY ABOUT ITS PRICE AND QUANTITY, before the unit is looked up: a unit on a rent is refused as a rent's, not as an unknown one.
+  const priced = priceRefusal(draft);
+  if (priced) return priced;
 
   // The unit is one the category sells in (`listing_type_units`, a composite key with the
   // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
@@ -257,7 +314,8 @@ export async function createListing(
 export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
-      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | KeepRefusal };
+      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | KeepRefusal }
+  | PriceRefusal;
 
 /**
  * H5. An edit sends the listing as it now stands — every field, and the photographs as a
@@ -305,6 +363,10 @@ export async function editListing(
     const alreadyThatWay = held !== undefined && held.price_unit === draft.priceUnit && held.offer_type === draft.offerType;
     if (held !== undefined && !alreadyThatWay) return { outcome: 'price_unit_not_for_offer' };
   }
+
+  // WHAT THE OFFER MAY SAY ABOUT ITS PRICE AND QUANTITY, before the unit is looked up: a unit on a rent is refused as a rent's, not as an unknown one.
+  const priced = priceRefusal(draft);
+  if (priced) return priced;
 
   // The unit is one the category sells in (`listing_type_units`, a composite key with the
   // category) — asked by name like the offer above it; NULL is exempt from the key, an empty

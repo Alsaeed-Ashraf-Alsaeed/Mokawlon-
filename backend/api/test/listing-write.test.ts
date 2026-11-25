@@ -9,13 +9,16 @@
 // the statements issued rather than about the rows left behind.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createListing, MAX_PENDING, type ListingDraft } from '../../core/src/listing-write.ts';
+import { createListing, editListing, MAX_PENDING, priceRefusal, takesTimedPrice, TIMED_PRICE_UNITS, type ListingDraft } from '../../core/src/listing-write.ts';
+import { PRICE_UNITS } from '../../core/src/listings.ts';
 
 /** Answers the catalogue lookups from a table, and records everything it is asked. */
 function fakeDb(known: {
   offers?: Record<string, string>; types?: string[]; pairs?: string[]; cities?: Record<number, number>;
   /** How many of the seller's listings are waiting (H4a's cap). */
   waiting?: number;
+  /** The row an edit holds already, as pathwalk's time-unit rule asks for it (offer and price unit); none: the row is not the caller's. */
+  held?: { offer_type: string; price_unit: string };
 } = {}) {
   const offers = known.offers ?? { sale: 'sale', wantedBuy: 'wanted', dailyRent: 'rent' };
   const types = known.types ?? ['cement'];
@@ -40,6 +43,7 @@ function fakeDb(known: {
         return { rows: r === undefined ? [] : [{ region_id: r }] };
       }
       if (/FROM districts/.test(text)) return { rows: [] };
+      if (/^SELECT offer_type, price_unit::text AS price_unit FROM listings/.test(text.trim())) return { rows: known.held === undefined ? [] : [known.held] };
       // The seller's queue (H4a): a count always answers one row, so the fake does too.
       if (/SELECT count\(\*\)::int AS n FROM \(SELECT 1 FROM listings/.test(text)) return { rows: [{ n: known.waiting ?? 0 }] };
       // The row the insert answers with. Without it the module reads `row.id` off nothing,
@@ -132,5 +136,159 @@ describe('createListing refuses before it writes', () => {
     }
     // And it does name the owner as the database's own answer, never as a parameter.
     assert.match(whole, /app_account_id\(\)/);
+  });
+});
+
+// THE MODE RULES OF THE DOOR (goods plan B1b). `priceRefusal` is pure, so each rule is a row; the createListing/editListing tests below
+// hold WHERE it runs (before any row is written, and before the unit is looked up), and the database half proves the status and the field.
+describe('what the door holds a rent, a long period and a lowest order to', () => {
+  const rent = (over: Partial<ListingDraft> = {}): ListingDraft => draft({ categoryKey: 'excavator', offerType: 'rent', ...over });
+
+  test('the six periods are the enum\'s time members, in the order a reader counts them', () => {
+    assert.deepEqual([...TIMED_PRICE_UNITS], ['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear']);
+    for (const p of TIMED_PRICE_UNITS) assert.ok((PRICE_UNITS as readonly string[]).includes(p), `${p} is not a price unit`);
+  });
+
+  test('a rent: each period passes, with a price and without one', () => {
+    for (const unit of TIMED_PRICE_UNITS) {
+      assert.equal(priceRefusal(rent({ priceUnit: unit, price: 450 })), null, `${unit} with a price`);
+      assert.equal(priceRefusal(rent({ priceUnit: unit })), null, `${unit} with no price: «السعر عند الطلب» still says its period`);
+      assert.equal(priceRefusal(rent({ priceUnit: unit, price: null, quantity: 0, minOrder: 0, unitKey: null })), null, `${unit}, zero and null are none`);
+    }
+  });
+
+  test('a rent with no period is refused by name — none, null, `unstated`, with or without a price', () => {
+    for (const over of [{}, { priceUnit: null }, { priceUnit: 'unstated' }, { price: 450 }, { price: 450, priceUnit: null }, { price: 450, priceUnit: 'unstated' }] as Partial<ListingDraft>[]) {
+      assert.deepEqual(priceRefusal(rent(over)), { outcome: 'rent_period_required' }, JSON.stringify(over));
+    }
+  });
+
+  test('a rent priced by anything that is not a period is the SAME refusal as one with no period, and the period is asked before the quantity', () => {
+    // Not pathwalk's `price_unit_not_for_offer`: that is a time unit on an offer that is NOT a hire. A rent priced `total` or `perUnit` is a
+    // rent with no period (the lead's decision, 25 Nov 2026), and «اختر مدة الإيجار» is what tells its seller what to do.
+    for (const unit of ['total', 'perUnit', 'unstated', 'perFortnight', '']) {
+      assert.deepEqual(priceRefusal(rent({ priceUnit: unit })), { outcome: 'rent_period_required' }, JSON.stringify(unit));
+    }
+    assert.deepEqual(priceRefusal(rent({ unitKey: 'وحدة', quantity: 3 })), { outcome: 'rent_period_required' }, 'no period, a unit and a quantity: the period is first');
+    assert.deepEqual(priceRefusal(rent({ priceUnit: 'total', unitKey: 'وحدة' })), { outcome: 'rent_period_required' });
+    assert.deepEqual(priceRefusal(rent({ priceUnit: 'perUnit', unitRaw: 'رول', minOrder: 2 })), { outcome: 'rent_period_required' });
+  });
+
+  test('a rent has no unit and no amount: the unit is named as the unit, the quantity and the lowest order as the quantity', () => {
+    const day = { priceUnit: 'perDay' };
+    for (const unitKey of ['وحدة', 'قطعة', 'not-a-unit', '']) {
+      assert.deepEqual(priceRefusal(rent({ ...day, unitKey })), { outcome: 'rent_has_no_quantity', field: 'unitKey' }, `unitKey ${JSON.stringify(unitKey)}`);
+    }
+    assert.deepEqual(priceRefusal(rent({ ...day, quantity: 1 })), { outcome: 'rent_has_no_quantity', field: 'quantity' });
+    assert.deepEqual(priceRefusal(rent({ ...day, quantity: 0.001 })), { outcome: 'rent_has_no_quantity', field: 'quantity' });
+    assert.deepEqual(priceRefusal(rent({ ...day, minOrder: 1 })), { outcome: 'rent_has_no_quantity', field: 'quantity' });
+    // The seller's own unit words are a unit too (`unitRaw`): the same refusal, on the same field, the empty string included; null is none.
+    for (const unitRaw of ['رول', 'x', '', ' ']) {
+      assert.deepEqual(priceRefusal(rent({ ...day, unitRaw })), { outcome: 'rent_has_no_quantity', field: 'unitKey' }, `unitRaw ${JSON.stringify(unitRaw)}`);
+    }
+    assert.equal(priceRefusal(rent({ ...day, unitRaw: null })), null, 'a null unitRaw is none');
+    assert.equal(priceRefusal(rent({ ...day, unitKey: null, unitRaw: null, quantity: 0, minOrder: 0 })), null);
+    // The unit is looked at first when both are there, and the unit words before the amount.
+    assert.deepEqual(priceRefusal(rent({ ...day, unitKey: 'وحدة', quantity: 2 })), { outcome: 'rent_has_no_quantity', field: 'unitKey' });
+    assert.deepEqual(priceRefusal(rent({ ...day, unitRaw: 'رول', quantity: 2 })), { outcome: 'rent_has_no_quantity', field: 'unitKey' });
+  });
+
+  test('this rule speaks of a rent only: nothing about a time unit on any other offer, and what a build older than this sends passes', () => {
+    // Six months and the year on an offer that is not a hire are pathwalk's refusal (`takesTimedPrice`, asked with the offer's group in
+    // createListing and editListing, below), not this function's.
+    for (const offerType of ['sale', 'clearance', 'exchange', 'wantedBuy', 'wantedRent', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
+      for (const priceUnit of TIMED_PRICE_UNITS) assert.equal(priceRefusal(draft({ offerType, priceUnit })), null, `${offerType} ${priceUnit}`);
+    }
+    // What a build older than this sends passes: its sale priced `total`, its old rents with a time unit, a wish to rent with none.
+    for (const d of [
+      draft({ price: 18000, priceUnit: 'total', quantity: 10, unitKey: 'طن' }),
+      draft({ offerType: 'dailyRent', priceUnit: 'perDay', quantity: 3, unitKey: 'وحدة', minOrder: 1 }),
+      draft({ offerType: 'withOperator', priceUnit: 'perHour', quantity: 1 }),
+      draft({ offerType: 'monthlyRent', priceUnit: 'total', price: 9000 }),
+      draft({ offerType: 'wantedRent' }),
+      draft({ offerType: 'clearance', price: 5 }),
+      draft({ offerType: 'exchange' }),
+      draft({ offerType: 'wantedBuy', quantity: 5, price: null, priceUnit: 'unstated' }),
+    ]) assert.equal(priceRefusal(d), null, JSON.stringify(d));
+  });
+
+  test('pathwalk\'s time-unit rule: the six periods count as time, and `rent` is a hire like the four old ones and a wish to rent', () => {
+    // [offer, the group the catalogue gives it, whether its price may count time]: the nine of the app, and the tenth that 0517 adds.
+    for (const [offerType, group, timed] of [
+      ['sale', 'sale', false], ['clearance', 'sale', false], ['exchange', 'sale', false], ['wantedBuy', 'wanted', false],
+      ['dailyRent', 'rent', true], ['weeklyRent', 'rent', true], ['monthlyRent', 'rent', true], ['withOperator', 'rent', true],
+      ['wantedRent', 'wanted', true], ['rent', 'rent', true],
+    ] as const) assert.equal(takesTimedPrice(offerType, group), timed, offerType);
+  });
+
+  test('createListing and editListing refuse a time unit on an offer that is not a hire, all six of them, by pathwalk\'s one reason', async () => {
+    const known = {
+      offers: { sale: 'sale', rent: 'rent', wantedRent: 'wanted' }, types: ['excavator', 'cement'],
+      pairs: ['cement/sale', 'excavator/rent', 'excavator/wantedRent'], held: { offer_type: 'sale', price_unit: 'perUnit' },
+    };
+    for (const unit of TIMED_PRICE_UNITS) {
+      const f = fakeDb(known);
+      assert.equal((await createListing(f.db, draft({ priceUnit: unit }))).outcome, 'price_unit_not_for_offer', `create sale ${unit}`);
+      assert.equal(f.wrote(), false, `${unit}: written before it was refused`);
+      assert.ok(!f.sql.some((s) => /FROM listing_type_units/.test(s)), `${unit}: the unit was asked about first`);
+      const g = fakeDb(known);
+      const edited = await editListing(g.db, '01890a5d-ac96-774b-bcce-b30209a00001', draft({ priceUnit: unit }));
+      assert.equal(edited.outcome, 'price_unit_not_for_offer', `edit sale ${unit}`);
+      assert.ok(!g.sql.some((s) => /^UPDATE listings/.test(s)), `${unit}: the edit wrote before it refused`);
+      // A hire takes it: `rent` and a wish to rent are past that rule (and write).
+      const h = fakeDb(known);
+      assert.equal((await createListing(h.db, draft({ categoryKey: 'excavator', offerType: 'rent', priceUnit: unit }))).outcome, 'created', `rent ${unit}`);
+      const w = fakeDb(known);
+      assert.equal((await createListing(w.db, draft({ categoryKey: 'excavator', offerType: 'wantedRent', priceUnit: unit, uploadIds: [] }))).outcome, 'created', `wantedRent ${unit}`);
+    }
+  });
+
+  test('a lowest order above the quantity is refused for EVERY offer, and only when a quantity was given', () => {
+    for (const offerType of ['sale', 'clearance', 'exchange', 'wantedBuy', 'wantedRent', 'dailyRent', 'weeklyRent', 'monthlyRent', 'withOperator']) {
+      assert.deepEqual(priceRefusal(draft({ offerType, quantity: 10, minOrder: 11 })), { outcome: 'min_order_above_quantity' }, offerType);
+      assert.deepEqual(priceRefusal(draft({ offerType, quantity: 0.5, minOrder: 0.501 })), { outcome: 'min_order_above_quantity' }, `${offerType} by a thousandth`);
+      assert.equal(priceRefusal(draft({ offerType, quantity: 10, minOrder: 10 })), null, `${offerType}: equal is fine`);
+      assert.equal(priceRefusal(draft({ offerType, quantity: 10, minOrder: 1 })), null);
+      assert.equal(priceRefusal(draft({ offerType, quantity: 0, minOrder: 5 })), null, `${offerType}: no quantity, the table's CHECK lets the lowest order stand`);
+      assert.equal(priceRefusal(draft({ offerType, minOrder: 5 })), null, `${offerType}: quantity not sent`);
+    }
+  });
+
+  test('a draft that earns two refusals gets pathwalk\'s first: a time unit on a sale, then a lowest order above the quantity', async () => {
+    const known = {
+      offers: { sale: 'sale' }, types: ['cement'], pairs: ['cement/sale'], held: { offer_type: 'sale', price_unit: 'perUnit' },
+    };
+    const both = draft({ priceUnit: 'perYear', quantity: 1, minOrder: 2 });
+    assert.deepEqual(priceRefusal(both), { outcome: 'min_order_above_quantity' }, 'this rule alone would say the lowest order');
+    assert.equal((await createListing(fakeDb(known).db, both)).outcome, 'price_unit_not_for_offer', 'create');
+    assert.equal((await editListing(fakeDb(known).db, '01890a5d-ac96-774b-bcce-b30209a00001', both)).outcome, 'price_unit_not_for_offer', 'edit');
+    // And with the time unit gone, the lowest order is what is said.
+    assert.equal((await createListing(fakeDb(known).db, draft({ quantity: 1, minOrder: 2 }))).outcome, 'min_order_above_quantity');
+  });
+
+  test('createListing and editListing refuse by name before any write, and before the unit is looked up', async () => {
+    const known = { offers: { rent: 'rent', sale: 'sale' }, types: ['excavator', 'cement'], pairs: ['excavator/rent', 'cement/sale'] };
+    for (const [what, d] of [
+      ['rent_period_required', rent()],
+      ['rent_period_required', rent({ priceUnit: 'total' })],
+      ['rent_has_no_quantity', rent({ priceUnit: 'perDay', unitKey: 'a-unit-the-catalogue-does-not-have' })],
+      ['rent_has_no_quantity', rent({ priceUnit: 'perDay', unitRaw: 'رول' })],
+      ['min_order_above_quantity', draft({ quantity: 1, minOrder: 2 })],
+    ] as const) {
+      const f = fakeDb(known);
+      const made = await createListing(f.db, d);
+      assert.equal(made.outcome, what, `create ${what}`);
+      assert.equal(f.wrote(), false, `${what}: written before it was refused`);
+      assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), `${what} opened a savepoint`);
+      assert.ok(!f.sql.some((s) => /FROM listing_type_units/.test(s)), `${what}: the unit was asked about first, so a rent's unit would be called unknown`);
+      const g = fakeDb(known);
+      const edited = await editListing(g.db, '01890a5d-ac96-774b-bcce-b30209a00001', d);
+      assert.equal(edited.outcome, what, `edit ${what}`);
+      assert.ok(!g.sql.some((s) => /^UPDATE listings/.test(s)), `${what}: the edit wrote before it refused`);
+      assert.ok(!g.sql.some((s) => /FROM listing_type_units/.test(s)), `${what}: the edit asked about the unit first`);
+    }
+    // The pair is asked BEFORE the rent rules: a rent of a type that is never rented is that type's refusal, not the rent's.
+    const f = fakeDb(known);
+    assert.equal((await createListing(f.db, draft({ offerType: 'rent' }))).outcome, 'offer_not_for_category');
   });
 });

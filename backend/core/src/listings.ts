@@ -114,7 +114,7 @@ export const SORTS = ['newest', 'oldest', 'priceAsc', 'priceDesc'] as const;
  * server.ts re-exports `LISTING_CONDITIONS` for the board's filter and the tests that pin it.
  */
 export const LISTING_CONDITIONS = ['isNew', 'likeNew', 'used', 'refurbished', 'scrap', 'unstated'] as const;
-export const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'unstated'] as const;
+export const PRICE_UNITS = ['total', 'perUnit', 'perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear', 'unstated'] as const;
 export const DELIVERY_SCOPES = ['none', 'city', 'region', 'kingdom', 'unstated'] as const;
 /** `moderation_status`, whole — the admin queue filters on it — and the DECISIONS, a deliberate
  * proper subset: `pending` is the state an edit returns a listing to, never a verdict. Both

@@ -182,8 +182,10 @@ export enum PriceUnit {
   PER_DAY = "perDay",
   PER_HOUR = "perHour",
   PER_MONTH = "perMonth",
+  PER_SIX_MONTHS = "perSixMonths",
   PER_UNIT = "perUnit",
   PER_WEEK = "perWeek",
+  PER_YEAR = "perYear",
   TOTAL = "total",
   UNSTATED = "unstated",
 }
@@ -1365,6 +1367,7 @@ export interface ListingsLive {
 export interface ListingTypeOffers {
   offerKey: string;
   ordinal: number;
+  retired: Generated<boolean>;
   typeKey: string;
 }
 
@@ -1377,6 +1380,7 @@ export interface ListingTypes {
 
 export interface ListingTypeUnits {
   ordinal: number;
+  retired: Generated<boolean>;
   typeKey: string;
   unitKey: string;
 }

@@ -287,8 +287,11 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   const galleryOf = (body: unknown): string =>
     (body !== null && typeof body === 'object' && 'photos' in body ? 'photos' : 'uploadIds');
 
-  /** The answers a draft can earn, shared by the create and the edit. */
-  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: unknown) => {
+  /**
+   * The answers a draft can earn, shared by the create and the edit. `field` is the one an outcome names for itself (a rent's
+   * `rent_has_no_quantity`: the unit or the amount); the others carry theirs here.
+   */
+  const draftRefusal = (reply: Parameters<typeof fail>[0], outcome: string, body: unknown, field?: string) => {
     const gallery = galleryOf(body);
     switch (outcome) {
       case 'unknown': return fail(reply, 404, 'not_found');
@@ -296,8 +299,15 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown_offer': return fail(reply, 409, 'conflict', { reason: 'unknown_offer', field: 'offerType' });
       case 'offer_not_for_category': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_category', field: 'offerType' });
       case 'unknown_unit': return fail(reply, 409, 'conflict', { reason: 'unknown_unit', field: 'unitKey' });
-      // «لكل ساعة / يوم / أسبوع / شهر» on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026).
+      // «لكل ساعة / يوم / أسبوع / شهر / 6 أشهر / سنة» on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026). One reason, one sentence, for
+      // every time unit: the two long periods of goods batch B1 are this refusal's, not a rule of their own.
       case 'price_unit_not_for_offer': return fail(reply, 409, 'conflict', { reason: 'price_unit_not_for_offer', field: 'priceUnit' });
+      // The mode rules of the door (goods plan §7.2). Conflicts, like `unknown_unit` beside them: the draft is well formed and it contradicts
+      // the catalogue's rule for its offer, which the app says in the conflict table by REASON. Not a 422 («this input is missing»): the
+      // rent's period is a conflict too, and a 422 would be read by CODE, where `period_required` is already the offer sheet's own sentence.
+      case 'rent_period_required': return fail(reply, 409, 'conflict', { reason: 'rent_period_required', field: 'priceUnit' });
+      case 'rent_has_no_quantity': return fail(reply, 409, 'conflict', { reason: 'rent_has_no_quantity', field: field ?? 'quantity' });
+      case 'min_order_above_quantity': return fail(reply, 409, 'conflict', { reason: 'min_order_above_quantity', field: 'minOrder' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: gallery });
       // Only a `photos` list can earn these two, and the customer's answer to both is the same:
@@ -335,7 +345,7 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
     const out = await withActor(r.tx, r.actor, (tx) => editListing(tx, id, req.body as ListingDraft));
-    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body);
+    if (out.outcome !== 'saved') return draftRefusal(reply, out.outcome, req.body, 'field' in out ? out.field : undefined);
     // THE NEW STATUS, said out loud. An edit to an approved listing sends it back for review
     // (`trg_listings_publish` for the row, the gallery's door for its photographs — 0347), and a
     // seller who is not told will think it is still on the board and wonder why nobody is calling.
@@ -418,6 +428,6 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     if (out.outcome === 'created') return reply.code(200).send({ id: out.id, slug: out.slug, status: 'pending' });
     // A create cannot answer `unknown` — there is no row to miss — and `draftRefusal` maps it
     // to a 404, which would be a lie here. Everything else is the same set of answers.
-    return draftRefusal(reply, out.outcome, req.body);
+    return draftRefusal(reply, out.outcome, req.body, 'field' in out ? out.field : undefined);
   });
 }
