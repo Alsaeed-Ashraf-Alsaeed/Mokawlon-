@@ -88,6 +88,23 @@ List<(String?, String?, String?)> _moves(WidgetTester tester) {
 }
 
 void main() {
+  // B-L-10 (the review): a counter filed before 0512 could carry only days. It proposes a LENGTH, not a price, and says so in the
+  // words «عروضي» already uses («العميل اقترح مدة جديدة»); «اقترحتَ · 30 يومًا» read as a sentence with a word missing.
+  test('A LEGACY DAYS-ONLY COUNTER reads «اقترح … مدة جديدة · N يومًا» to either side; a counter with a price reads as it did', () {
+    final List<QuoteRound> rounds = <QuoteRound>[
+      QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, at: '2026-11-18T10:00:00.000Z', durationDays: 30),
+      QuoteRound(by: RoundBy.contractor, kind: RoundKind.counter, at: '2026-11-18T11:00:00.000Z', durationDays: 21),
+      QuoteRound(by: RoundBy.customer, kind: RoundKind.counter, at: '2026-11-18T12:00:00.000Z', price: 36000, durationDays: 30),
+      QuoteRound(by: RoundBy.contractor, kind: RoundKind.counter, at: '2026-11-18T13:00:00.000Z', price: 38000),
+    ];
+    expect(talkRoundSentence(rounds, 0, viewerIsCustomer: false), 'اقترح العميل مدة جديدة · 30 يومًا');
+    expect(talkRoundSentence(rounds, 0, viewerIsCustomer: true), 'اقترحتَ مدة جديدة · 30 يومًا');
+    expect(talkRoundSentence(rounds, 1, viewerIsCustomer: true), 'اقترح المقاول مدة جديدة · 21 يومًا');
+    expect(talkRoundSentence(rounds, 1, viewerIsCustomer: false), 'اقترحتَ مدة جديدة · 21 يومًا');
+    expect(talkRoundSentence(rounds, 2, viewerIsCustomer: true), 'اقترحتَ 36,000 ريال · 30 يومًا', reason: 'a price and days: unchanged');
+    expect(talkRoundSentence(rounds, 3, viewerIsCustomer: true), 'اقترح المقاول 38,000 ريال', reason: 'a price alone: unchanged');
+  });
+
   testWidgets('THE CUSTOMER\'S CARD: the price that stands, the first one struck, «تم الاتفاق», then every move oldest first as '
       'a sentence with its time and its message — and no round counter', (WidgetTester tester) async {
     await _pump(tester, _q(_whole, price: 38000, days: 30), customer: true);

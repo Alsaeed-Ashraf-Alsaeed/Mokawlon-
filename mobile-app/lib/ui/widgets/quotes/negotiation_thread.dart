@@ -65,6 +65,9 @@ String talkRoundSentence(List<QuoteRound> rounds, int i, {required bool viewerIs
   switch (r.kind) {
     case RoundKind.counter:
       final String days = r.durationDays > 0 ? ' · ${quoteDaysLabel(r.durationDays)}' : '';
+      // A counter filed before 0512 could carry only days: it proposes a new length, not a price, and says so (B-L-10; «عروضي»'s own
+      // line says «اقترح … مدة جديدة» for the same round). «اقترحتَ · 30 يومًا» read as a sentence with a word missing.
+      if (r.price <= 0 && r.durationDays > 0) return '${mine ? 'اقترحتَ' : 'اقترح $who'} مدة جديدة$days';
       return '${mine ? 'اقترحتَ' : 'اقترح $who'}${money(r.price)}$days';
     case RoundKind.accepted:
       final num price = r.price > 0 ? r.price : _answeredPrice(rounds, i);
