@@ -102,6 +102,14 @@ void main() {
     }
     // Agreed keeps its own words; a refusal at 18 is no end.
     expect(talkStateLine(_talk(3, lastKind: RoundKind.accepted, price: 40000), viewerIsCustomer: true), startsWith('تم الاتفاق على'));
+    // …while the offer stands (pending, or hired on it), and not after it was refused, withdrawn or passed over (review A, F5): the outcome
+    // step says what became of it.
+    for (final bool viewerIsCustomer in <bool>[true, false]) {
+      for (final (String status, bool says) in <(String, bool)>[('pending', true), ('approved', true), ('rejected', false), ('withdrawn', false)]) {
+        final String? line = talkStateLine(_talk(3, lastKind: RoundKind.accepted, price: 40000, status: status), viewerIsCustomer: viewerIsCustomer);
+        expect(line, says ? 'تم الاتفاق على 30,002 ريال' : isNull, reason: '$status, ${viewerIsCustomer ? 'customer' : 'contractor'}');
+      }
+    }
     expect(talkStateLine(_talk(18, lastKind: RoundKind.declined), viewerIsCustomer: true), isNull);
   });
 }

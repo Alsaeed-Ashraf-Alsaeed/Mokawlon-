@@ -80,12 +80,16 @@ String talkRoundSentence(List<QuoteRound> rounds, int i, {required bool viewerIs
   }
 }
 
-/// Where the talk stands, to [viewerIsCustomer]: «تم الاتفاق على X ريال», «انتهت جولات التفاوض» once no move remains
+/// Where the talk stands, to [viewerIsCustomer]: «تم الاتفاق على X ريال» (while the offer is pending or hired: an agreement the offer then
+/// lost, by a refusal or a withdrawal, is told by the outcome step under it and not claimed here), «انتهت جولات التفاوض» once no move remains
 /// ([ServiceApplication.isTalkOver]: nineteen rounds filed and nothing to answer, or twenty), «هذه آخر جولة: اقبل السعر أو
 /// ارفضه» to the side that must answer the nineteenth round's counter (the twentieth round can only be an answer), «بانتظار
 /// ردك», «بانتظار رد المقاول», «بانتظار رد العميل» — or null when nobody's price waits (none yet, or after a refusal).
 String? talkStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
   if (q.isAgreed) {
+    // Refused or withdrawn AFTER the price was agreed (or passed over): the offer's last step says so, and the header does not claim an
+    // agreement above it (review A, F5).
+    if (!q.isPending && !q.isApproved) return null;
     final QuoteRound agreed = q.latestRound!;
     return 'تم الاتفاق على ${formatRiyals(agreed.price > 0 ? agreed.price : q.price)}';
   }

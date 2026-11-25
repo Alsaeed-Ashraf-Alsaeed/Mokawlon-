@@ -58,9 +58,10 @@ ServiceApplication _offer({
   List<Map<String, dynamic>> changes = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> schedule = const <Map<String, dynamic>>[],
   String contractorName = 'سعيد الغامدي',
+  String status = 'pending',
 }) =>
     ServiceApplication.fromJson(<String, dynamic>{
-      'apiId': 'q1', 'contractorPhone': '', 'contractorName': contractorName, 'contractorImageUrl': _contractorPhoto, 'status': 'pending',
+      'apiId': 'q1', 'contractorPhone': '', 'contractorName': contractorName, 'contractorImageUrl': _contractorPhoto, 'status': status,
       'price': price, 'filedPrice': filed, 'durationDays': 0, 'message': 'رسالتي للعميل', 'date': _ago(const Duration(days: 2)),
       'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'rounds': rounds, if (rounds.isNotEmpty) 'negotiation': 'countered', 'changes': changes, 'schedule': schedule,
     });
@@ -380,6 +381,29 @@ void main() {
         expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 42,000 ريال');
         expect(find.byKey(const ValueKey<String>('talkFirstPrice')), findsNothing);
         expect(find.byKey(const ValueKey<String>('talkState')), findsNothing);
+      }
+    });
+
+    testWidgets('A-F5: an offer refused or withdrawn AFTER the price was agreed does not say «تم الاتفاق» in its header, above the step that says it was closed', (WidgetTester tester) async {
+      // (status, the customer's last step, the contractor's last step)
+      for (final (String status, String customerSays, String contractorSays) in <(String, String, String)>[
+        ('rejected', 'رفضت هذا العرض', 'رفض العميل عرضك'),
+        ('withdrawn', 'المقاول سحب عرضه', 'سحبت العرض'),
+      ]) {
+        final ServiceApplication q = _offer(rounds: _whole(), status: status);
+        expect(q.isAgreed, isTrue, reason: 'CONTROL: the price was agreed');
+        for (final bool customer in <bool>[true, false]) {
+          await _pump(tester, customer ? _card(q) : _page(q));
+          expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 38,000 ريال', reason: '$status: the price that stood is still said');
+          expect(find.byKey(const ValueKey<String>('talkState')), findsNothing, reason: '$status: no agreement line over a dead offer');
+          expect(find.textContaining('تم الاتفاق'), findsNothing);
+          expect(find.text(customer ? customerSays : contractorSays), findsOneWidget, reason: '$status: the last step says what became of it');
+        }
+      }
+      // CONTROL: the same talk on a live offer says it, and so does one hired on it.
+      for (final String status in <String>['pending', 'approved']) {
+        await _pump(tester, _card(_offer(rounds: _whole(), status: status)));
+        expect(_textOf(tester, 'talkState'), 'تم الاتفاق على 38,000 ريال', reason: status);
       }
     });
 
