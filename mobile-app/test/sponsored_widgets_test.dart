@@ -58,6 +58,7 @@ SponsoredAd _ad({
   String details = 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
   List<String> images = const <String>[],
   bool isActive = true,
+  String publisherName = 'السعيد',
 }) {
   return SponsoredAd(
     id: 'ad1',
@@ -66,7 +67,7 @@ SponsoredAd _ad({
     images: images,
     kind: kind,
     publisherPhone: '+966500000001',
-    publisherName: 'السعيد',
+    publisherName: publisherName,
     location: location,
     price: price,
     status: status,
@@ -88,6 +89,27 @@ void main() {
         Scaffold(body: SponsoredAdCard(ad: _ad(), onTap: () {})),
       );
       expect(find.text('مُموّل'), findsOneWidget);
+    });
+
+    testWidgets("a card names its advertiser — the display name trimmed, «أحد المستخدمين» for an account with none (pathwalk item 37)",
+        (WidgetTester tester) async {
+      await _pump(tester, Scaffold(body: SponsoredAdCard(ad: _ad(publisherName: '  مؤسسة النور  '), onTap: () {})));
+      expect(find.text('مؤسسة النور'), findsOneWidget, reason: 'the name, cut of the spaces round it');
+      expect(find.text('أحد المستخدمين'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      for (final String none in <String>['', '   ']) {
+        await _pump(tester, Scaffold(body: SponsoredAdCard(ad: _ad(publisherName: none), onTap: () {})));
+        expect(find.text('أحد المستخدمين'), findsOneWidget, reason: "'$none'");
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
+    });
+
+    testWidgets('a card says its price in riyals, and the author\'s own words as typed (pathwalk item 38)', (WidgetTester tester) async {
+      for (final (String typed, String drawn) in <(String, String)>[('25', '25 ريال'), ('5000', '5,000 ريال'), ('حسب الاتفاق', 'حسب الاتفاق')]) {
+        await _pump(tester, Scaffold(body: SponsoredAdCard(ad: _ad(price: typed), onTap: () {})));
+        expect(find.text(drawn), findsOneWidget, reason: "'$typed'");
+        await tester.pumpWidget(const SizedBox.shrink());
+      }
     });
 
     testWidgets('a card names which direction the ad runs in',

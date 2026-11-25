@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -144,6 +145,28 @@ void main() {
       await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, price: 'حسب الاتفاق'), viewer: '+966500000009');
       expect(find.text('حسب الاتفاق'), findsOneWidget);
       expect(find.textContaining('ريال'), findsNothing);
+    });
+
+    testWidgets('the share line says the price as the page does — «السعر: 25 ريال» — and the author\'s own words as typed (pathwalk item 38)',
+        (WidgetTester tester) async {
+      final List<String> launched = <String>[];
+      const MethodChannel launcher = MethodChannel('plugins.flutter.io/url_launcher');
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, (MethodCall call) async {
+        if (call.method == 'launch') launched.add('${(call.arguments as Map<Object?, Object?>)['url']}');
+        return true;
+      });
+      addTearDown(() => tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(launcher, null));
+      for (final (String typed, String said) in <(String, String)>[('25', 'السعر: 25 ريال'), ('حسب الاتفاق', 'السعر: حسب الاتفاق')]) {
+        launched.clear();
+        await tester.pumpWidget(const SizedBox.shrink());
+        await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, price: typed), viewer: '+966500000009');
+        await tester.tap(find.byTooltip('مشاركة الإعلان'));
+        for (int i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expect(launched, hasLength(1), reason: 'the share opened WhatsApp, or nothing below proves anything');
+        expect(Uri.parse(launched.single).queryParameters['text'] ?? '', contains(said), reason: "'$typed'");
+      }
     });
 
     for (final (int days, String said) in <(int, String)>[
