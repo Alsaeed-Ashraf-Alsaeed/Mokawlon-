@@ -108,7 +108,8 @@ export const PROPERTY_PENDING_CAP_SQL =
      WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
      LIMIT $1) w`;
 
-export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' };
+/** `property_closed`: the advertisement is CLOSED («تم البيع / التأجير»), history; reopen it first (G9) to edit it (pwJ review N2, the owner's «27-fix it»). */
+export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' | 'property_closed' };
 
 const SLUG_ATTEMPTS = 3;
 /** `property_photo_floor` (0080): «an advertisement needs at least three photos». */
@@ -420,9 +421,13 @@ export async function editProperty(
   const { rows: [was] } = await tx.query(
     `SELECT id, advertiser_role::text AS role, ad_license_number AS number, property_type AS type, city_id,
             ad_licence_check_id AS check_id, to_char(ad_license_expiry, 'YYYY-MM-DD') AS expiry,
-            fal_license_number AS fal, specs
+            fal_license_number AS fal, specs, deal_status::text AS deal
        FROM properties WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
   if (!was) return { outcome: 'unknown' };
+  // A CLOSED advertisement is not edited (the owner, 25 Nov 2026, «27-fix it»: «عقاراتي» offers no «تعديل» on it): an edit would send
+  // a sold advertisement back to the moderators. The server says so too, not only the button. «تحديث حالة الصفقة» reopens it (G9), after
+  // which an edit is as any other. After the owner's own row is found, so a stranger still learns nothing.
+  if (was.deal === 'closed') return { outcome: 'property_closed' };
   const prior: Prior = {
     id: String(was.id), role: String(was.role), number: String(was.number ?? ''), type: String(was.type),
     cityId: was.city_id === null ? null : Number(was.city_id),

@@ -163,6 +163,9 @@ const Map<String, String> kApiMessages = <String, String>{
   'too_many_pending': 'لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد',
   // Properties' own cap (0388, main2's 5e146d2b): five, not ten, in the form's own words (property_form_page.dart).
   'too_many_pending_properties': 'لديك 5 إعلانات قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد',
+  // PUT /properties/:id on a CLOSED advert (409 `property_closed`; the owner, 25 Nov 2026, «27-fix it»): «عقاراتي» offers no «تعديل» on a
+  // sold advert, and the server refuses the edit too. «تحديث حالة الصفقة» reopens it, after which it edits as any other.
+  'property_closed': 'هذا الإعلان مغلق بعد الصفقة، لا يمكن تعديله',
   'photo_not_uploaded': 'إحدى الصور لم تُرفع بعد — أزلها وأضفها من جديد ثم حاول مرة أخرى',
   'upload_too_large': 'حجم الملف أكبر من المسموح',
   'upload_daily_limit': 'وصلت إلى الحد اليومي لرفع الصور، حاول غدًا',

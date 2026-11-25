@@ -153,6 +153,8 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // Named, not left to the default below — which would call a full queue a bad photograph. Its own reason, not
       // listings' `too_many_pending`: the two caps differ (five, ten), and each client says the number it names.
       case 'too_many_pending_properties': return fail(reply, 409, 'conflict', { reason: 'too_many_pending_properties' });
+      // An edit of a CLOSED advertisement (the owner, 25 Nov 2026): nothing to correct in the form; reopen the advertisement first.
+      case 'property_closed': return fail(reply, 409, 'conflict', { reason: 'property_closed' });
       default: return fail(reply, 409, 'conflict', { reason: 'unknown_photo', field: gallery });
     }
   };

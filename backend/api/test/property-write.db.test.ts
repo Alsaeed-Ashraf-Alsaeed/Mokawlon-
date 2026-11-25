@@ -422,6 +422,33 @@ describe('editing an advertisement (G8)', () => {
     } finally { await app.close(); }
   });
 
+  test('A CLOSED advertisement is not edited (pwJ review N2, the owner\'s «27-fix it»): the server refuses it with its own reason, the owner\'s row is looked up first, and a reopened one edits as any other', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool! , store });
+    try {
+      const pics = await three(app);
+      const body = await draft(pics);
+      const { id } = (await post(app, body)).json();
+      await approveInDb(id);
+      const put = () => app.inject({ method: 'PUT', url: `/api/v1/properties/${id}`, headers: me.headers, payload: body });
+      const flag = (dealStatus: string) => app.inject({ method: 'PATCH', url: `/api/v1/properties/${id}/flags`, headers: me.headers, payload: { dealStatus } });
+      assert.equal((await put()).statusCode, 200, 'CONTROL: an approved, open advertisement edits');
+      assert.equal((await flag('closed')).statusCode, 200);
+      const refused = await put();
+      assert.deepEqual([refused.statusCode, refused.json()], [409, { error: { code: 'conflict', reason: 'property_closed' } }],
+        'a sold advertisement was edited');
+      assert.equal((await owner!.query('SELECT deal_status::text AS d, status::text AS s FROM properties WHERE id = $1', [id])).rows[0].s, 'approved',
+        'the refused edit still sent a sold advertisement back to the moderators');
+      // «تحديث حالة الصفقة» reopens it, and an edit after that is as any other.
+      assert.equal((await flag('available')).statusCode, 200);
+      assert.equal((await put()).statusCode, 200, 'a reopened advertisement could not be edited');
+      // Only CLOSED is refused: a reserved advertisement is still on the board and edits.
+      assert.equal((await flag('reserved')).statusCode, 200);
+      assert.equal((await put()).statusCode, 200, 'a reserved advertisement was refused as if it were sold');
+      // A stranger\'s PUT is the 404 of every other miss before this check is reached (the owner\'s row is looked up first; the next test).
+    } finally { await app.close(); }
+  });
+
   test('a photograph alone is an edit: changed, an approved advertisement goes back and off the board, and the owner is told; saved as it is, it keeps its approval (W-13c)', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

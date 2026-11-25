@@ -91,6 +91,11 @@ void main() {
     expect(kApiMessages['too_many_pending_properties'], isNot(kApiMessages['too_many_pending']));
   });
 
+  test('an edit of a CLOSED property advert, refused by the server (409 property_closed), reads in the owner\'s own words', () {
+    expect(writeFailureText('property_closed', otherwise: 'x'), 'هذا الإعلان مغلق بعد الصفقة، لا يمكن تعديله');
+    expect(kApiMessages['property_closed'], isNot(kApiMessages['advert_closed']), reason: 'not the chat\'s «أُغلقت هذه المحادثة»');
+  });
+
   // D13's conflict reasons (H5-1b-3), written out — not read from the table under test: the quote
   // door answers these five (0485's not_picked the fifth), and each is a sentence of its own on the contractor's sheet.
   test('every refusal D13 names reads as its own sentence — a closed project, one\'s own, a customer\'s, a quote already hired on', () {
