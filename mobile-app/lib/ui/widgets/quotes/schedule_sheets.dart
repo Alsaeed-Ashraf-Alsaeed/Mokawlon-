@@ -48,7 +48,8 @@ const String kScheduleSendFailed = 'تعذر إرسال الموعد، حاول 
 const String kScheduleAnswerFailed = 'تعذر إرسال ردك، حاول مرة أخرى';
 const String kScheduleAcceptTitle = 'قبول الموعد';
 const String kScheduleRefuseTitle = 'رفض الموعد';
-const String kScheduleCompareHeader = 'الحالي ← المقترح';
+const String kScheduleCurrentColumn = 'الحالي';
+const String kScheduleProposedColumn = 'المقترح';
 const String kScheduleStartLabel = 'البدء';
 const String kScheduleEndLabel = 'الانتهاء';
 const String kScheduleLengthLabel = 'المدة';
@@ -190,7 +191,14 @@ class ScheduleCompare extends StatelessWidget {
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 8.h),
       decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12.r)),
       child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
-        Text(kScheduleCompareHeader, style: TextStyle(fontSize: 11.r, color: Colors.black45)),
+        // «الحالي ← المقترح», the arrow an icon that turns with the text direction (a phone's fonts may not draw the character).
+        Row(key: const ValueKey<String>('scheduleCompareHeader'), children: <Widget>[
+          Text(kScheduleCurrentColumn, style: TextStyle(fontSize: 11.r, color: Colors.black45)),
+          SizedBox(width: 4.w),
+          Icon(Icons.arrow_forward, size: 12.r, color: Colors.black38),
+          SizedBox(width: 4.w),
+          Text(kScheduleProposedColumn, style: TextStyle(fontSize: 11.r, color: Colors.black45)),
+        ]),
         _CompareRow(key: const ValueKey<String>('scheduleCompareStart'), name: kScheduleStartLabel, was: label(offer.startsOn), now: label(proposal.startsOn)),
         _CompareRow(key: const ValueKey<String>('scheduleCompareEnd'), name: kScheduleEndLabel, was: label(offer.endsOn), now: label(proposal.endsOn)),
         _CompareRow(
