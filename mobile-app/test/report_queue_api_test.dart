@@ -47,7 +47,7 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 Map<String, dynamic> _row(String id,
         {String status = 'pending', String details = 'يطلب تحويل المبلغ خارج المنصة', int open = 1, String? reportedId = _reported,
         String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z',
-        Object heldPhotos = const <String>[], bool routed = false}) =>
+        Object heldPhotos = const <String>[], bool routed = false, bool inConflict = false, bool decidedInConflict = false}) =>
     <String, dynamic>{
       'id': id, 'kind': 'chatMessage', 'kindLabel': 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': details, 'contentId': null, 'contentKey': 'm-1', 'contentSummary': 'حوّل العربون على هذا الحساب',
@@ -56,7 +56,7 @@ Map<String, dynamic> _row(String id,
       'tookDownAt': null, 'reporterId': reporterPhone == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
       'reporterPhone': reporterPhone, 'reportedId': reportedId, 'reportedPhone': reportedId == null ? null : _reportedPhone,
       'reportedName': reportedId == null ? null : 'مقاول التجربة', 'openAgainstReported': open, 'takedownAvailable': false,
-      'heldPhotos': heldPhotos, 'routed': routed,
+      'heldPhotos': heldPhotos, 'routed': routed, 'inConflict': inConflict, 'decidedInConflict': decidedInConflict,
     };
 
 class _Server {
@@ -199,6 +199,46 @@ void main() {
       expect(route, contains("routed: { type: 'boolean' }"));
       expect(RegExp(r"required: \[[^\]]*'routed'[^\]]*\]").hasMatch(route), isTrue, reason: 'a response schema strips what it does not require');
       expect(File('lib/data/api/report_queue_api.dart').readAsStringSync(), contains("routed: j['routed'] == true,"));
+    });
+
+    test('0519: inConflict and decidedInConflict are true only when true (a missing field is an older server: false); routed AND inConflict is read as routed; a press refused as routed clears the warning and nothing else', () {
+      for (final String key in <String>['inConflict', 'decidedInConflict']) {
+        expect(QueuedReport.fromJson(_row(_r1)..remove(key)).inConflict, isFalse, reason: 'missing $key');
+        expect(QueuedReport.fromJson(_row(_r1)..remove(key)).decidedInConflict, isFalse, reason: 'missing $key');
+        for (final Object? v in <Object?>[null, 'true', 1, 0, false, <Object?>[]]) {
+          final QueuedReport r = QueuedReport.fromJson(<String, dynamic>{..._row(_r1), key: v});
+          expect(<bool>[r.inConflict, r.decidedInConflict], <bool>[false, false], reason: '$key: $v');
+        }
+      }
+      final QueuedReport tied = QueuedReport.fromJson(_row(_r1, inConflict: true, decidedInConflict: true, open: 3));
+      expect(<bool>[tied.inConflict, tied.decidedInConflict, tied.routed], <bool>[true, true, false]);
+      expect(<bool>[tied.oneFewerOpen().inConflict, tied.oneFewerOpen().decidedInConflict], <bool>[true, true],
+          reason: 'lowering the count dropped a flag');
+      // Never both: a server that says routed and inConflict is read as routed, the card that offers no verdict.
+      final QueuedReport both = QueuedReport.fromJson(_row(_r1, routed: true, inConflict: true));
+      expect(<bool>[both.routed, both.inConflict], <bool>[true, false]);
+      // A press refused as routed means a free moderator exists now: the warning that none did is gone, and the record stays as it was.
+      final QueuedReport refused = tied.asRouted();
+      expect(<Object>[refused.routed, refused.inConflict, refused.decidedInConflict, refused.id, refused.othersOpen],
+          <Object>[true, false, true, tied.id, tied.othersOpen]);
+      expect(tied.inConflict, isTrue, reason: 'the original is not changed in place');
+    });
+
+    test('0519: the keys the app reads are the ones the server writes — core\'s row(), its two reads, and the route\'s response schema, where a field must be REQUIRED or the route strips it', () {
+      final String core = File('../backend/core/src/reports-admin.ts').readAsStringSync();
+      final String route = File('../backend/api/src/report-routes.ts').readAsStringSync();
+      final String app = File('lib/data/api/report_queue_api.dart').readAsStringSync();
+      expect(core, contains('inConflict: boolean;'));
+      expect(core, contains('decidedInConflict: boolean;'));
+      expect(core, contains('inConflict: despite.has(String(r.id)),'));
+      expect(core, contains('decidedInConflict: r.decided_in_conflict === true,'));
+      expect(core, contains('reports_decidable_despite_tie(\$1::uuid[])'));
+      expect(route, contains("inConflict: { type: 'boolean' }, decidedInConflict: { type: 'boolean' }"));
+      for (final String key in <String>['inConflict', 'decidedInConflict']) {
+        expect(RegExp("required: \\[[^\\]]*'$key'[^\\]]*\\]").hasMatch(route), isTrue, reason: 'a response schema strips what it does not require: $key');
+      }
+      expect(app, contains("j['inConflict'] == true && j['routed'] != true"));
+      expect(app, contains("decidedInConflict: j['decidedInConflict'] == true,"));
     });
 
     test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300, none when empty; no takedown is asked', () async {
@@ -536,6 +576,79 @@ void main() {
       await _settle(tester);
       expect(find.text('القرار: تم'), findsOneWidget, reason: 'the closed row is drawn: the control');
       expect(find.text(kReportQueueRouted), findsNothing);
+    });
+
+    testWidgets('TIED AT DEADLOCK (0519): a waiting row the moderator is tied to and may decide anyway says so FIRST, in its own sentence, and KEEPS both verdicts; the row beside it, and a routed one, say nothing of the kind', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1, inConflict: true), _row(_r2, details: 'بلاغ آخر')]);
+      await pump(tester, s);
+      final Finder tiedCard = find.byKey(const ValueKey<String>('report-card-$_r1'));
+      final Finder plainCard = find.byKey(const ValueKey<String>('report-card-$_r2'));
+      expect(<int>[tiedCard.evaluate().length, plainCard.evaluate().length], <int>[1, 1], reason: 'both rows drawn: the controls');
+      expect(find.descendant(of: tiedCard, matching: find.text(kReportQueueTiedDeadlock)), findsOneWidget);
+      expect(find.descendant(of: plainCard, matching: find.text(kReportQueueTiedDeadlock)), findsNothing);
+      expect(find.text(kReportQueueTiedDeadlock), findsOneWidget, reason: 'one warning on the screen: the tied row\'s');
+      expect(find.text(kReportQueueRouted), findsNothing, reason: 'a deadlocked row is not another moderator\'s: today\'s refusal is not said');
+      // The sentence says the three things: the tie, that nobody else is free, and that the decision is recorded with that note.
+      expect(kReportQueueTiedDeadlock, allOf(contains('لك صلة بأحد طرفي هذا البلاغ'), contains('لا يوجد مشرف آخر مؤهل'), contains('يُسجَّل قرارك مع ملاحظة')));
+      expect(<int>[
+        find.descendant(of: tiedCard, matching: find.text('صرف النظر')).evaluate().length,
+        find.descendant(of: tiedCard, matching: find.widgetWithText(ElevatedButton, 'تمت المعالجة')).evaluate().length,
+      ], <int>[1, 1], reason: 'the moderator may decide: the verdicts stay');
+      // Up front: above the reason the report was filed for.
+      expect(tester.getTopLeft(find.descendant(of: tiedCard, matching: find.text(kReportQueueTiedDeadlock))).dy,
+          lessThan(tester.getTopLeft(find.descendant(of: tiedCard, matching: find.text('محاولة نصب أو احتيال'))).dy));
+      expect(s.said, <String>[_read], reason: 'warning asks the server nothing more');
+      // A press decides: the same request as any, and the row leaves.
+      await tester.tap(find.descendant(of: tiedCard, matching: find.text('صرف النظر')));
+      await _settle(tester);
+      expect(s.said.last, 'POST /admin/reports/$_r1/resolve');
+      expect(find.byKey(const ValueKey<String>('report-card-$_r1')), findsNothing);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('TIED AT DEADLOCK: the server\'s word and nothing else draws the warning — a row that says routed draws today\'s refusal alone, a row that says neither draws neither', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[
+        _row(_r1, routed: true, inConflict: true, details: 'كلاهما'), _row(_r2, details: 'لا شيء'),
+      ]);
+      await pump(tester, s);
+      expect(find.text(kReportQueueRouted), findsOneWidget);
+      expect(find.text(kReportQueueTiedDeadlock), findsNothing, reason: 'routed and in-conflict at once is read as routed');
+      expect(find.byKey(const ValueKey<String>('report-tied-deadlock-$_r1')), findsNothing);
+      expect(find.byKey(const ValueKey<String>('report-tied-deadlock-$_r2')), findsNothing);
+    });
+
+    testWidgets('TIED AT DEADLOCK: a press the server refuses as routed (a free moderator exists now) turns the warning into today\'s refusal, and the verdicts go', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1, inConflict: true)]);
+      s.decision = () => _refusal(409, 'conflict', 'routed');
+      await pump(tester, s);
+      expect(find.text(kReportQueueTiedDeadlock), findsOneWidget, reason: 'CONTROL: the warning before the press');
+      await tester.tap(find.text('صرف النظر'));
+      await _settle(tester);
+      expect(find.text(kReportQueueTiedDeadlock), findsNothing, reason: 'the warning that nobody else was free outlived the refusal that says somebody is');
+      expect(find.text(kReportQueueRouted), findsNWidgets(2), reason: 'the toast, and the card that now says it');
+      expect(find.text('صرف النظر'), findsNothing);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('THE RECORD (0519): a CLOSED row decided while tied says so once, naming nobody; the same flag on a waiting row, and a closed row without it, say nothing; a closed row is never warned', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.rows = (http.Request req) {
+        final String status = req.url.queryParameters['status']!;
+        return http.Response(jsonEncode(<String, dynamic>{'items': <Object>[
+          if (status == 'resolved') _row(_r1, status: status, note: 'تم', decidedInConflict: true, inConflict: true),
+          if (status == 'resolved') _row(_r2, status: status, note: 'تم أيضًا', details: 'بلاغ ثان'),
+          if (status == 'pending') _row(_r1, decidedInConflict: true),
+        ]}), 200, headers: _json);
+      };
+      await pump(tester, s);
+      expect(find.text(kReportQueueDecidedTied), findsNothing, reason: 'a reopened row is waiting again: its history is not drawn as news');
+      await tester.tap(find.widgetWithText(ChoiceChip, 'تمت المعالجة'));
+      await _settle(tester);
+      expect(find.text('القرار: تم'), findsOneWidget, reason: 'the closed rows are drawn: the control');
+      expect(find.byKey(const ValueKey<String>('report-decided-tied-$_r1')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('report-decided-tied-$_r2')), findsNothing);
+      expect(find.text(kReportQueueDecidedTied), findsOneWidget);
+      expect(find.text(kReportQueueTiedDeadlock), findsNothing, reason: 'a closed row has nothing left to warn about');
     });
 
     testWidgets('REFUSED VERDICTS: routed (409) keeps the row, said in the site\'s words, and turns its card into the routed one with no verdict; anything else keeps the other row and its buttons, in the app\'s own words; gone (404) leaves it, in the site\'s', (WidgetTester tester) async {

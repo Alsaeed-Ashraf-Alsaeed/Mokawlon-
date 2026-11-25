@@ -46,6 +46,14 @@ class ReportQueueApiPage extends StatefulWidget {
 /// The sentences only the API's queue says (the site's, word for word).
 const String kReportQueueGone = 'لم يعد هذا البلاغ في الانتظار';
 const String kReportQueueRouted = 'لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر';
+
+/// The warning on a report the moderator is tied to and may decide ANYWAY, because no other moderator is free (0519, Decision W's deadlock
+/// permit; the owner, 25 Nov 2026: «the moderator can still decide, with a warning on the card»). It says the three things before the press: the
+/// tie, that nobody else is free, and that the decision is recorded with that note.
+const String kReportQueueTiedDeadlock = 'لك صلة بأحد طرفي هذا البلاغ ولا يوجد مشرف آخر مؤهل — يمكنك البت فيه، ويُسجَّل قرارك مع ملاحظة بوجود الصلة';
+
+/// The line on a CLOSED report that was decided that way: the record, naming nobody.
+const String kReportQueueDecidedTied = 'بُتّ في هذا البلاغ مع وجود صلة للمشرف بأحد طرفيه، لعدم وجود مشرف آخر مؤهل';
 const String kReportQueueOthersOpen = 'بلاغات أخرى مفتوحة ضده:';
 
 /// The heading over the pictures dropped while the report was open — the site's
@@ -484,6 +492,34 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
             ),
             SizedBox(height: 10.h),
           ],
+          // Tied to a party, and nobody else is free (0519): the verdicts stay, and the card warns BEFORE the press that the decision is
+          // recorded with that note. The server's word (`inConflict`), never the app's guess; a routed row never says both.
+          if (status == ReportStatus.pending && !report.routed && report.inConflict) ...<Widget>[
+            Container(
+              key: ValueKey<String>('report-tied-deadlock-${report.id}'),
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(
+                color: Colors.amber.shade50,
+                borderRadius: BorderRadius.circular(10.r),
+                border: Border.all(color: Colors.amber.shade700),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.warning_amber_rounded, size: 16.r, color: Colors.amber.shade900),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(
+                      kReportQueueTiedDeadlock,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(height: 10.h),
+          ],
           Text(
             report.reasonLabel,
             textAlign: TextAlign.right,
@@ -570,6 +606,16 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
               'القرار: ${report.resolutionNote}',
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+            ),
+          ],
+          // The record of a decision made while tied (0519): on a closed report only, naming nobody.
+          if (status != ReportStatus.pending && report.decidedInConflict) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              kReportQueueDecidedTied,
+              key: ValueKey<String>('report-decided-tied-${report.id}'),
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.r, fontWeight: FontWeight.w600, color: Colors.amber.shade900),
             ),
           ],
           SizedBox(height: 10.h),

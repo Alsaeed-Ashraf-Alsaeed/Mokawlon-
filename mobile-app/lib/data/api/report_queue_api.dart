@@ -32,6 +32,8 @@ class QueuedReport {
     required this.othersOpen,
     this.heldPhotos = const <String>[],
     this.routed = false,
+    this.inConflict = false,
+    this.decidedInConflict = false,
   });
 
   /// Tolerant of missing and wrong-typed fields, as [ContentReport.fromJson]
@@ -71,6 +73,12 @@ class QueuedReport {
       // 0399: only a literal true. A server that does not send the field is an older one, which has never said a
       // report was routed away, so the buttons stay (and its 409 still flips the card, see [asRouted]).
       routed: j['routed'] == true,
+      // 0519: the server's own word that the signed-in moderator is tied to a party and may decide anyway, because no other moderator is free
+      // (Decision W's deadlock permit, read ahead). Only a literal true, and never together with `routed`: a server that says both is read as
+      // routed, the safer card (no verdict offered). An older server never sends it, and its door lets the same decision through unwarned.
+      inConflict: j['inConflict'] == true && j['routed'] != true,
+      // 0519: a moderator tied to a party decided this report because no other moderator was free (the record, never cleared).
+      decidedInConflict: j['decidedInConflict'] == true,
     );
   }
 
@@ -117,15 +125,24 @@ class QueuedReport {
   /// The card says so and offers no verdict.
   final bool routed;
 
+  /// The signed-in moderator is tied to a party of this report and may decide it ANYWAY, because no other live moderator is free (0519's
+  /// `reports_decidable_despite_tie`): the card warns before the press, in the server's word and not the app's guess. The verdicts stay, and
+  /// the decision is recorded with that note and told to the owner.
+  final bool inConflict;
+
+  /// A moderator tied to a party decided this report because no other moderator was free (0519): the record, which names nobody.
+  final bool decidedInConflict;
+
   /// This row once another open report against the same account is decided:
   /// one fewer besides itself, never below none.
   QueuedReport oneFewerOpen() => _with(othersOpen: max(0, othersOpen - 1));
 
-  /// This row once a press was refused as routed: the same report, now known to be another moderator's.
-  QueuedReport asRouted() => _with(routed: true);
+  /// This row once a press was refused as routed: the same report, now known to be another moderator's (so a free moderator exists now, and
+  /// the warning that none did is gone).
+  QueuedReport asRouted() => _with(routed: true, inConflict: false);
 
   /// One copy for both, so a field added to the row cannot be kept by one of them and dropped by the other.
-  QueuedReport _with({int? othersOpen, bool? routed}) => QueuedReport(
+  QueuedReport _with({int? othersOpen, bool? routed, bool? inConflict}) => QueuedReport(
         id: id,
         kindLabel: kindLabel,
         kind: kind,
@@ -143,6 +160,8 @@ class QueuedReport {
         othersOpen: othersOpen ?? this.othersOpen,
         heldPhotos: heldPhotos,
         routed: routed ?? this.routed,
+        inConflict: inConflict ?? this.inConflict,
+        decidedInConflict: decidedInConflict,
       );
 }
 
@@ -196,8 +215,9 @@ class ReportQueueApi {
   /// characters, none when empty. No takedown is asked: the Firebase page
   /// took nothing down from here either, and the site sends none. Refused by
   /// name: 404 `not_found` (no such report), 409 `conflict` with reason
-  /// `routed` (this moderator is related to a party), 403 `forbidden` (no
-  /// longer stepped up).
+  /// `routed` (this moderator is related to a party AND another moderator is
+  /// free; with none free the server lets the decision through and records
+  /// it, 0519), 403 `forbidden` (no longer stepped up).
   Future<void> decide(String id, {required bool resolved, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/reports/${Uri.encodeComponent(id)}/resolve', <String, dynamic>{
