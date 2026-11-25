@@ -33,6 +33,7 @@ import '../../../data/models/offer_change_model.dart';
 import '../../../data/arabic_amount_words.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
+import '../../../data/text_cut.dart' show codePointCount;
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
@@ -404,20 +405,30 @@ Widget offerSheetFrame(
   );
 }
 
+/// What a price round files of [raw], in CODE POINTS: the text trimmed and every run of white space made one space, exactly as `clampRoundNote`
+/// does before it cuts (which this never does: it reports a message that is too long, never one it has already cut). The round the door counts
+/// is this one (`round_note_long`, 280), so the counter, the three price sheets' limit checks and what is filed all say the same number: a
+/// message of 140 letters, a blank line and 139 letters files as 280, not 281 (offrw B6b path review, F4).
+int roundNoteLength(String raw) => codePointCount(raw.trim().replaceAll(RegExp(r'\s+'), ' '));
+
 /// A message's field with its count in CODE POINTS — what the server counts (0489's `round_note_long`, Ajv's maxLength),
-/// not what a field's own `maxLength` counts (a letter with its marks as one): «280 / 280» is the most the door takes. The count is of
-/// the TRIMMED text ([quoteMessageLength]), because the round is filed trimmed (`clampRoundNote`): leading and trailing spaces are not
-/// the person's words, and are no part of what the door counts (offrw B6b, b2cfix «Left» 2).
+/// not what a field's own `maxLength` counts (a letter with its marks as one): «280 / 280» is the most the door takes. [count] says how a
+/// sheet's message is counted, because the sheets file it differently: the schedule sheets send it trimmed ([quoteMessageLength], the default:
+/// its lines stay lines), the price sheets send what `clampRoundNote` files, trimmed and collapsed ([roundNoteLength]). Leading and trailing
+/// spaces are not the person's words in either (offrw B6b, b2cfix «Left» 2).
 class OfferMessageField extends StatelessWidget {
-  const OfferMessageField({super.key, required this.controller, required this.hint, required this.onChanged});
+  const OfferMessageField({super.key, required this.controller, required this.hint, required this.onChanged, this.count = quoteMessageLength});
 
   final TextEditingController controller;
   final String hint;
   final VoidCallback onChanged;
 
+  /// The number the counter shows and the red is judged by.
+  final int Function(String text) count;
+
   @override
   Widget build(BuildContext context) {
-    final int n = quoteMessageLength(controller.text);
+    final int n = count(controller.text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -802,7 +813,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
         return;
       }
     }
-    if (quoteMessageLength(_note.text) > QuoteRound.maxNoteLength) {
+    if (roundNoteLength(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
@@ -974,6 +985,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             controller: _note,
             hint: accepting ? kAcceptMessageField : kNewPriceMessageField,
             onChanged: () => setState(() {}),
+            count: roundNoteLength,
           ),
         if (stages != null) ...<Widget>[
           SizedBox(height: 10.h),
@@ -1070,7 +1082,7 @@ class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptS
   }
 
   Future<void> _send() async {
-    if (quoteMessageLength(_note.text) > QuoteRound.maxNoteLength) {
+    if (roundNoteLength(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
@@ -1130,7 +1142,7 @@ class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptS
       children: <Widget>[
         // Room for the field's floating label under the title (drawn in the phone's face: it sat on the title's line).
         SizedBox(height: 8.h),
-        OfferMessageField(controller: _note, hint: kAcceptMessageField, onChanged: () => setState(() {})),
+        OfferMessageField(controller: _note, hint: kAcceptMessageField, onChanged: () => setState(() {}), count: roundNoteLength),
       ],
       button: ProfileActionButton(
         key: const ValueKey<String>('priceSheetSend'),
@@ -1184,7 +1196,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
   }
 
   Future<void> _send() async {
-    if (quoteMessageLength(_note.text) > QuoteRound.maxNoteLength) {
+    if (roundNoteLength(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
@@ -1243,7 +1255,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
       stuck: _stuck,
       lastMove: lastRefusalLine(rounds: _opened),
       children: <Widget>[
-        OfferMessageField(controller: _note, hint: kDeclineReasonField, onChanged: () => setState(() {})),
+        OfferMessageField(controller: _note, hint: kDeclineReasonField, onChanged: () => setState(() {}), count: roundNoteLength),
       ],
       button: ProfileActionButton(
         key: const ValueKey<String>('declineSheetSend'),
