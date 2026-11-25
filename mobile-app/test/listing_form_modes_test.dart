@@ -132,6 +132,53 @@ void main() {
       expect(chip('استئجار'), findsOneWidget);
     });
 
+    testWidgets('M1: «مطلوب» PICKED ON A TYPE THAT IS HIRED, THE WAY OF WANTING NOT ANSWERED, THEN A TYPE THAT NEVER IS: its one way is picked, «التالي» goes on, and a wish to buy is sent', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, draft: placeAndTitleDraft());
+      await tapChip(tester, ListingGroup.binders.label);
+      // «أخرى» is a group and a type: the type's chip is the one drawn last. It is hired, so «مطلوب» asks «ماذا تطلب؟».
+      await tester.tap(find.widgetWithText(ChoiceChip, 'أخرى').last);
+      await tester.pump();
+      expect(kListingTypes['otherBinders']!.offerTypes, contains(ListingOfferType.rent));
+      await tapKey(tester, 'offer-choice-wanted');
+      expect(find.text('ماذا تطلب؟'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('wanted-kind-wantedBuy')), findsOneWidget);
+      // Now cement, which is never hired, with nothing answered: the line takes the place of the chips, and the wish is known.
+      await tapChip(tester, 'أسمنت');
+      expect(find.byKey(const ValueKey<String>('wanted-buy-only')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('wanted-kind-wantedBuy')), findsNothing);
+      await nextStep(tester);
+      expect(find.text('اختر ما تطلبه: شراء أو استئجار'), findsNothing, reason: 'there is no chip to tap for it');
+      expect(find.text('الخطوة 2 من 5 — المواصفات'), findsOneWidget);
+      await answerStepTwo(tester, 'cement', ListingOfferType.wantedBuy);
+      await nextStep(tester);
+      await tapKey(tester, 'unit-كيس');
+      await typeInto(tester, 'goods-quantity', '40');
+      await nextStep(tester, 2);
+      await sendForm(tester);
+      final Listing sent = sentOne(api);
+      expect(<Object>[sent.offerType, sent.category, sent.unit, sent.quantity], <Object>[ListingOfferType.wantedBuy, 'cement', 'كيس', 40]);
+    });
+
+    testWidgets('M1 CONTROL: «مطلوب» ON A TYPE THAT IS HIRED, then ANOTHER type that is hired, still asks «ماذا تطلب؟» and refuses «التالي» until it is answered', (WidgetTester tester) async {
+      await openGoodsForm(tester);
+      final ListingGroup group = kListingTypes['excavator']!.group;
+      final ListingTypeSpec other = kListingTypes.values.firstWhere((ListingTypeSpec t) => t.group == group && t.key != 'excavator' && t.offerTypes.contains(ListingOfferType.rent));
+      await tapChip(tester, group.family.label);
+      await tapChip(tester, group.label);
+      await tapChip(tester, kListingTypes['excavator']!.label);
+      await tapKey(tester, 'offer-choice-wanted');
+      await tapChip(tester, other.label);
+      expect(find.text('ماذا تطلب؟'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('wanted-buy-only')), findsNothing);
+      await nextStep(tester);
+      expect(find.text('اختر ما تطلبه: شراء أو استئجار'), findsOneWidget);
+      expect(find.text('الخطوة 1 من 5 — الصنف ونوع العرض'), findsOneWidget);
+      // A way picked on the first type survives a switch to another that is hired (the offer is still one it has).
+      await tapKey(tester, 'wanted-kind-wantedRent');
+      await tapChip(tester, kListingTypes['excavator']!.label);
+      expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('wanted-kind-wantedRent'))).selected, isTrue);
+    });
+
     testWidgets('«التالي» WITH NOTHING PICKED says what is missing, in order: the group, the type, the offer, the way of wanting', (WidgetTester tester) async {
       await openGoodsForm(tester);
       await nextStep(tester);
@@ -321,6 +368,59 @@ void main() {
       expect(textOf(tester, 'goods-quantity'), '2.5');
     });
 
+    testWidgets('L2 (P5): A LOWEST ORDER OF 2.5 طن, THEN THE UNIT BECOMES A BAG: «اكتب العدد بلا كسور», never «أكبر من الكمية المتوفرة»', (WidgetTester tester) async {
+      await _toStepThree(tester, 'cement', 'للبيع');
+      await tapKey(tester, 'unit-طن');
+      await typeInto(tester, 'goods-quantity', '10');
+      await typeInto(tester, 'goods-min-order', '2.5');
+      await tapKey(tester, 'unit-كيس');
+      expect(textOf(tester, 'goods-min-order'), '2.5', reason: 'the number stays when the unit changes: the form must say what is wrong with it');
+      await nextStep(tester);
+      expect(find.text('اكتب العدد بلا كسور'), findsOneWidget);
+      expect(find.textContaining('أقل كمية للطلب ('), findsNothing);
+      expect(_header('الكمية والسعر'), findsOneWidget, reason: 'it stays on step 3');
+      // The quantity's own fraction, the same way.
+      await typeInto(tester, 'goods-min-order', '');
+      await tapKey(tester, 'unit-طن');
+      await typeInto(tester, 'goods-quantity', '2.5');
+      await tapKey(tester, 'unit-كيس');
+      await nextStep(tester);
+      expect(find.text('اكتب العدد بلا كسور'), findsOneWidget);
+      expect(find.text('اكتب الكمية المتوفرة بالكيس'), findsNothing);
+      // CONTROL: whole numbers, with the lowest order over the quantity, is the comparison.
+      await typeInto(tester, 'goods-quantity', '2');
+      await typeInto(tester, 'goods-min-order', '3');
+      await nextStep(tester);
+      expect(find.text('أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)'), findsOneWidget);
+      expect(find.text('اكتب العدد بلا كسور'), findsNothing);
+    });
+
+    testWidgets('L3: «٫» AND «.» ARE THE POINT, «,» AND «٬» GROUP THOUSANDS: «1,500» is 1500 and never 1.5, typed or pasted', (WidgetTester tester) async {
+      await _toStepThree(tester, 'rebar', 'للبيع');
+      await tapKey(tester, 'unit-طن');
+      // A whole text arriving at once is a paste.
+      await typeInto(tester, 'goods-quantity', '1,500');
+      expect(textOf(tester, 'goods-quantity'), '1500');
+      await typeInto(tester, 'goods-quantity', '1٬500٫25');
+      expect(textOf(tester, 'goods-quantity'), '1500.25');
+      await typeInto(tester, 'goods-quantity', '٢٫٥');
+      expect(textOf(tester, 'goods-quantity'), '2.5');
+      await typeInto(tester, 'goods-quantity', '2.5');
+      expect(textOf(tester, 'goods-quantity'), '2.5');
+      await typeInto(tester, 'goods-price', '12,345.75');
+      expect(textOf(tester, 'goods-price'), '12345.75');
+      expect(find.text('سيظهر في إعلانك: 12,345.75 ريال / طن'), findsOneWidget);
+      // A comma typed alone is not a point and not a digit: nothing arrives.
+      await typeInto(tester, 'goods-price', '9,');
+      expect(textOf(tester, 'goods-price'), '9');
+      // A counted unit takes the thousands mark the same way, and still no point.
+      await tapKey(tester, 'unit-قطعة');
+      await typeInto(tester, 'goods-quantity', '1,500');
+      expect(textOf(tester, 'goods-quantity'), '1500');
+      await typeInto(tester, 'goods-quantity', '1٫5');
+      expect(textOf(tester, 'goods-quantity'), '1500', reason: 'a point on a counted unit is refused: the field keeps what it had');
+    });
+
     testWidgets('THE SALE\'S SEND, in full: what the API is given', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester, draft: placeAndTitleDraft());
       await pickOffer(tester, 'cement', 'للبيع');
@@ -435,6 +535,26 @@ void main() {
       expect(sent.priceLabel, '40,000 ريال / 6 أشهر');
     });
 
+    for (final bool priced in <bool>[true, false]) {
+      testWidgets('L4: A RENT ${priced ? 'WITH' : 'WITHOUT'} A PRICE, form to wire: the body has no unit and counts nothing, and carries the period${priced ? ' and the price' : ' even with no price'}', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, draft: placeAndTitleDraft());
+        await pickOffer(tester, 'excavator', 'للإيجار');
+        await nextStep(tester);
+        await answerStepTwo(tester, 'excavator', ListingOfferType.rent);
+        await nextStep(tester);
+        await tapChip(tester, 'لستة أشهر');
+        if (priced) await typeInto(tester, 'goods-price', '40000');
+        await nextStep(tester, 2);
+        await sendForm(tester);
+        final Map<String, dynamic> body = wireBodyOf(sentOne(api));
+        expect(<String, Object?>{for (final String k in <String>['offerType', 'unitKey', 'unitRaw', 'quantity', 'minOrder', 'price', 'priceUnit', 'categoryKey']) k: body[k]},
+            <String, Object?>{
+              'offerType': 'rent', 'unitKey': null, 'unitRaw': null, 'quantity': 0, 'minOrder': 0,
+              'price': priced ? 40000 : null, 'priceUnit': 'perSixMonths', 'categoryKey': 'excavator',
+            });
+      });
+    }
+
     testWidgets('S3: «للبيع» → «للإيجار» AFTER STEP 3: the unit, the quantity, the lowest order and the price are cleared, and the periods are shown', (WidgetTester tester) async {
       await _toStepThree(tester, 'excavator', 'للبيع');
       await typeInto(tester, 'goods-quantity', '3');
@@ -520,6 +640,26 @@ void main() {
       expect(<Object>[sent.offerType, sent.priceUnit, sent.price, sent.unit, sent.quantity, sent.images],
           <Object>[ListingOfferType.wantedRent, ListingPriceUnit.perDay, 0, '', 0, <String>[]]);
     });
+
+    for (final bool priced in <bool>[true, false]) {
+      testWidgets('L4: A WISH TO RENT ${priced ? 'WITH' : 'WITHOUT'} A BUDGET, form to wire: no unit, nothing counted, the period${priced ? ' and the budget' : ' with no budget'}, no photographs', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, draft: placeAndTitleDraft());
+        await pickOffer(tester, 'excavator', 'مطلوب', wantedKind: 'wantedRent');
+        await nextStep(tester);
+        await answerStepTwo(tester, 'excavator', ListingOfferType.wantedRent);
+        await nextStep(tester);
+        await tapChip(tester, 'بالأسبوع');
+        if (priced) await typeInto(tester, 'goods-price', '2500');
+        await nextStep(tester, 2);
+        await sendForm(tester);
+        final Map<String, dynamic> body = wireBodyOf(sentOne(api));
+        expect(<String, Object?>{for (final String k in <String>['offerType', 'unitKey', 'unitRaw', 'quantity', 'minOrder', 'price', 'priceUnit', 'uploadIds']) k: body[k]},
+            <String, Object?>{
+              'offerType': 'wantedRent', 'unitKey': null, 'unitRaw': null, 'quantity': 0, 'minOrder': 0,
+              'price': priced ? 2500 : null, 'priceUnit': 'perWeek', 'uploadIds': <String>[],
+            });
+      });
+    }
 
     testWidgets('A WISH TO BUY IS SENT with its unit and quantity, a budget per unit, and no photographs', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester, draft: placeAndTitleDraft());

@@ -470,6 +470,9 @@ String listingOldTotalNote(num total, String unit, {bool wanted = false}) {
       : 'كان سعرك محفوظًا للكمية كاملة (${listingMoney(total)} ريال). اكتب الآن سعر $each';
 }
 
+/// An old wish to rent budgeted as a whole, opened to be edited: its budget is emptied, and this says what it was. Its «per» is the period the seller picks next.
+String listingOldBudgetPeriodNote(num total) => 'كانت ميزانيتك محفوظة كمبلغ إجمالي (${listingMoney(total)} ريال). اختر المدة واكتب ميزانيتها';
+
 const String kFormNegotiableLabel = 'السعر قابل للتفاوض';
 const String kFormNegotiableHint = 'يظهر للمشتري أنك تقبل التفاوض على السعر';
 
@@ -479,6 +482,10 @@ String listingErrorUnit(ListingMode mode) => mode == ListingMode.wantedBuy ? 'ا
 String listingErrorQuantity(ListingMode mode, String unit) => mode == ListingMode.wantedBuy
     ? 'اكتب الكمية المطلوبة ${listingUnitChip(unit)}'
     : 'اكتب الكمية المتوفرة ${listingUnitChip(unit)}';
+
+/// A counted unit takes whole numbers: a quantity or a lowest order that carries a fraction (typed under a ton, kept after the unit became a bag) says so, and is
+/// not read as «أكبر من الكمية».
+const String kFormErrorWholeNumber = 'اكتب العدد بلا كسور';
 
 String listingErrorMinOrder(num minOrder, num quantity, String unit) =>
     'أقل كمية للطلب (${listingNumber(minOrder)} ${listingUnitPill(unit)}) أكبر من الكمية المتوفرة (${listingNumber(quantity)} ${listingUnitPill(unit)})';

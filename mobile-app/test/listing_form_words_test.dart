@@ -97,7 +97,11 @@ void main() {
     expect(listingErrorQuantity(ListingMode.sale, 'طن'), 'اكتب الكمية المتوفرة بالطن');
     expect(listingErrorQuantity(ListingMode.wantedBuy, 'طن'), 'اكتب الكمية المطلوبة بالطن');
     expect(listingErrorMinOrder(10, 5, 'طن'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
-    expect(listingErrorMinOrder(2.5, 2, 'كيس'), 'أقل كمية للطلب (2.5 كيس) أكبر من الكمية المتوفرة (2 كيس)');
+    // A fraction on a counted unit is never this sentence (the form says «اكتب العدد بلا كسور» first): its witnesses are whole numbers, or a measured unit.
+    expect(listingErrorMinOrder(3, 2, 'كيس'), 'أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)');
+    expect(listingErrorMinOrder(2.5, 2, 'طن'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (2 طن)');
+    expect(kFormErrorWholeNumber, 'اكتب العدد بلا كسور');
+    expect(listingOldBudgetPeriodNote(30000), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال). اختر المدة واكتب ميزانيتها');
     expect(listingPricePreview('900 ريال / طن'), 'سيظهر في إعلانك: 900 ريال / طن');
     expect(listingTotalHelper(200, 900), 'قيمة الكمية المتوفرة كلها بهذا السعر: 180,000 ريال');
     expect(listingTotalHelper(2.5, 3.75), 'قيمة الكمية المتوفرة كلها بهذا السعر: 9.38 ريال');

@@ -333,7 +333,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     if (_choice != null && !offerChoicesFor(type).contains(_choice)) {
       _choice = null;
       _offer = null;
-    } else if (_choice != null && _offer != null && !type.offerTypes.contains(_offer)) {
+    } else if (_choice != null && (_offer == null || !type.offerTypes.contains(_offer))) {
+      // «مطلوب» picked on a type that is hired and not yet «شراء» or «استئجار» (no offer yet), then a type that is never hired: its only way of wanting is
+      // picked for the seller, as a chip would. Otherwise the page says «مطلوب للشراء» and the send says «اختر ما تطلبه», with no chip to tap.
       _offer = offerForChoice(type, _choice!);
     }
     if (_offer != before) {
@@ -464,7 +466,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // The draft is read as today's catalogue would write it (§10.2): an old offer is the mode it reads as, and anything the type no longer offers (the
       // offer, the unit, the period) is cleared, not restored into a form that cannot draw it.
       final String offerName = (d['offer'] ?? '').toString();
-      final ListingPriceUnit? storedUnit = _priceUnitFromName((d['period'] ?? d['priceUnitPick'] ?? '').toString());
+      ListingPriceUnit? storedUnit = _priceUnitFromName((d['period'] ?? d['priceUnitPick'] ?? '').toString());
+      // A draft saved before the modes has no `period` key and says what its «السعر لكل» was in `priceUnitPick`; with none picked, a wish was priced as a
+      // whole (the old default for a wish, §2.3), which a unit price or a period price is not. A draft of today always has the key.
+      if (storedUnit == null && !d.containsKey('period') && offerName.isNotEmpty && listingModeOf(listingOfferTypeFrom(offerName)).isWanted) {
+        storedUnit = ListingPriceUnit.total;
+      }
       final ListingOpening? opening = offerName.isEmpty
           ? null
           : openListingInForm(
@@ -1290,10 +1297,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 selectedColor: AppTheme.tint,
                 onSelected: _busy
                     ? null
-                    : (_) => setState(() {
+                    : (bool on) {
+                        if (!on || _period == period) return;
+                        setState(() {
                           _period = period;
                           _priceTouched = true;
-                        }),
+                        });
+                      },
               ),
           ],
         ),
@@ -1321,12 +1331,17 @@ class _ListingFormPageState extends State<ListingFormPage> {
                   label: Text(listingUnitChip(unit), style: TextStyle(fontSize: 12.r)),
                   selected: _unit == unit,
                   selectedColor: AppTheme.tint,
+                  // Tapping the chip that is already picked deselects it (a ChoiceChip says so with `false`): nothing changes, and a migrated free-text
+                  // price is not dropped for it (§10.4).
                   onSelected: _busy
                       ? null
-                      : (_) => setState(() {
+                      : (bool on) {
+                          if (!on || _unit == unit) return;
+                          setState(() {
                             _unit = unit;
                             _priceTouched = true;
-                          }),
+                          });
+                        },
                 ),
             ],
           ),
@@ -1382,7 +1397,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       ),
       if (_emptiedTotal != null && _price.text.trim().isEmpty) ...<Widget>[
         SizedBox(height: 8.h),
-        _note(listingOldTotalNote(_emptiedTotal!, _unit, wanted: mode.isWanted)),
+        _note(timed ? listingOldBudgetPeriodNote(_emptiedTotal!) : listingOldTotalNote(_emptiedTotal!, _unit, wanted: mode.isWanted)),
       ],
       SizedBox(height: 8.h),
       _numberField(

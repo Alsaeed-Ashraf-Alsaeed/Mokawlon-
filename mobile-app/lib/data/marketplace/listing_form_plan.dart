@@ -279,12 +279,13 @@ String? validateStepThree({
     if (unit.trim().isEmpty) return listingErrorUnit(mode);
     final num? quantity = parseFormNumber(quantityText);
     final int places = listingUnitDecimals(unit);
-    if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity || decimalPlacesOf(quantityText.trim()) > places) {
-      return listingErrorQuantity(mode, unit);
-    }
+    if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity) return listingErrorQuantity(mode, unit);
+    if (decimalPlacesOf(quantityText.trim()) > places) return places == 0 ? kFormErrorWholeNumber : listingErrorQuantity(mode, unit);
     if (mode == ListingMode.sale && minOrderText.trim().isNotEmpty) {
       final num? least = parseFormNumber(minOrderText);
-      if (least == null || least < 0 || decimalPlacesOf(minOrderText.trim()) > places) return listingErrorMinOrder(least ?? 0, quantity, unit);
+      if (least == null || least < 0) return listingErrorMinOrder(least ?? 0, quantity, unit);
+      // A fraction on a counted unit is its own mistake, said before the two are compared: «2.5 طن» typed, then the unit changed to «كيس», is not «أكبر من الكمية».
+      if (decimalPlacesOf(minOrderText.trim()) > places) return places == 0 ? kFormErrorWholeNumber : listingErrorMinOrder(least, quantity, unit);
       if (least > quantity) return listingErrorMinOrder(least, quantity, unit);
     }
   }
@@ -314,7 +315,6 @@ class ListingOpening {
     required this.price,
     required this.emptiedTotal,
     required this.specs,
-    required this.cleared,
   });
 
   /// The offer in one of the four modes, or null when the type no longer offers it.
@@ -325,12 +325,9 @@ class ListingOpening {
   final String minOrder;
   final String price;
 
-  /// The total a sale (or a wish to buy) was priced as, which was emptied: the price is asked again, per unit, with a note that says what it was.
+  /// The total a sale (or a wish) was priced as, which was emptied: the price is asked again, per unit or per period, with a note that says what it was.
   final num? emptiedTotal;
   final Map<String, dynamic> specs;
-
-  /// Whether something saved was dropped because the catalogue no longer offers it (the offer, the unit, the period).
-  final bool cleared;
 }
 
 /// The offer an old key reads as in the form: `clearance` and `exchange` are «للبيع»; the four old rents are «للإيجار».
@@ -377,40 +374,43 @@ ListingOpening openListingInForm({
 }) {
   final ListingOfferType offer = foldOfferForForm(stored);
   final ListingMode mode = listingModeOf(offer);
-  bool cleared = false;
   final bool offered = spec == null || spec.offerTypes.contains(offer);
-  if (!offered) cleared = true;
   final Map<String, dynamic> folded = <String, dynamic>{...specs};
   if (stored == ListingOfferType.withOperator && '${folded['withOperator'] ?? ''}'.trim().isEmpty) folded['withOperator'] = 'مع مشغل';
 
+  final num? typedPrice = parseFormNumber(price);
   if (mode.isTimed) {
     final ListingPriceUnit? period = foldPeriodForForm(stored, storedPriceUnit);
+    // An old wish to rent budgeted as a whole (the old default for a wish) or with no period: a number that is nobody's «per», which would read as a
+    // price per the period the seller picks next. Emptied, and asked again with the period, under a note that says what it was. The old SELLER's rents keep
+    // §2.3's rule: their period is the one the old key is named for, and their price is that period's.
+    num? emptiedBudget;
+    String keptBudget = price;
+    if (offered && stored == ListingOfferType.wantedRent && period == null && typedPrice != null && typedPrice > 0) {
+      emptiedBudget = typedPrice;
+      keptBudget = '';
+    }
     return ListingOpening(
       offer: offered ? offer : null,
       period: offered ? period : null,
       unit: '',
       quantity: '',
       minOrder: '',
-      price: price,
-      emptiedTotal: null,
+      price: keptBudget,
+      emptiedTotal: emptiedBudget,
       specs: folded,
-      cleared: cleared,
     );
   }
 
   String keptUnit = unit.trim();
-  if (keptUnit.isNotEmpty && spec != null && !spec.units.contains(keptUnit)) {
-    keptUnit = '';
-    cleared = true;
-  }
-  // An old total, or a time unit on a sale (nobody's «per»): the price of the whole lot, which a unit price is not. Asked again, unless there is no more than
-  // one of the thing, when the two are the same number (§2.3).
-  final num? typedPrice = parseFormNumber(price);
+  if (keptUnit.isNotEmpty && spec != null && !spec.units.contains(keptUnit)) keptUnit = '';
+  // An old total, or a time unit on a sale (nobody's «per»): the price of the whole lot, which a unit price is not. Asked again, unless the lot is exactly one of
+  // the thing, when the two are the same number (§2.3). No quantity (an old wish, a lot sold by its price) is not one: the number is the whole of what was asked.
   final num? howMany = parseFormNumber(quantity);
   final bool notPerUnit = storedPriceUnit == ListingPriceUnit.total || (storedPriceUnit != null && storedPriceUnit.isTimed);
   num? emptied;
   String keptPrice = price;
-  if (notPerUnit && typedPrice != null && typedPrice > 0 && howMany != null && howMany > 1) {
+  if (notPerUnit && typedPrice != null && typedPrice > 0 && howMany != 1) {
     emptied = typedPrice;
     keptPrice = '';
   }
@@ -423,6 +423,5 @@ ListingOpening openListingInForm({
     price: keptPrice,
     emptiedTotal: emptied,
     specs: folded,
-    cleared: cleared,
   );
 }

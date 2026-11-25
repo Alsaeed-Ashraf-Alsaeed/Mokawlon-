@@ -342,7 +342,8 @@ void main() {
       expect(_problem3(quantity: ''), 'اكتب الكمية المتوفرة بالطن');
       expect(_problem3(quantity: '0'), 'اكتب الكمية المتوفرة بالطن');
       expect(_problem3(offer: _buy, quantity: ''), 'اكتب الكمية المطلوبة بالطن');
-      expect(_problem3(unit: 'كيس', quantity: '2.5'), 'اكتب الكمية المتوفرة بالكيس', reason: 'a counted unit takes whole numbers');
+      expect(_problem3(unit: 'كيس', quantity: '2.5'), 'اكتب العدد بلا كسور', reason: 'a counted unit takes whole numbers, and says so');
+      expect(_problem3(offer: _buy, unit: 'كيس', quantity: '2.5'), 'اكتب العدد بلا كسور');
       expect(_problem3(quantity: '2.5'), isNull);
       expect(_problem3(quantity: '0.1255'), 'اكتب الكمية المتوفرة بالطن', reason: 'three decimals at most');
       expect(_problem3(quantity: '5', minOrder: '10'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
@@ -355,6 +356,28 @@ void main() {
       expect(_problem3(price: '100000000001'), price);
       expect(_problem3(price: '3.75'), isNull);
       expect(_problem3(price: ''), isNull, reason: '«السعر عند الطلب»');
+    });
+
+    test('L2: A FRACTION ON A COUNTED UNIT is «اكتب العدد بلا كسور», said BEFORE the lowest order is compared with the quantity (P5: 2.5 طن, then the unit became a bag)', () {
+      const String whole = 'اكتب العدد بلا كسور';
+      // P5, as the reviewer ran it: 10 and a lowest order of 2.5, the unit changed from a ton to a bag. 2.5 is not «أكبر من» 10, and the sentence says nothing of the kind.
+      expect(_problem3(unit: 'كيس', quantity: '10', minOrder: '2.5'), whole);
+      // Larger than the quantity AND a fraction: the fraction is what is wrong first.
+      expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '3.5'), whole);
+      expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '2.5'), whole, reason: 'the old pin: 2.5 over 2 bags read as a comparison');
+      // The quantity is read first.
+      expect(_problem3(unit: 'كيس', quantity: '10.5', minOrder: '2.5'), whole);
+      // A wish has no lowest order: its fraction is the quantity's.
+      expect(_problem3(offer: _buy, unit: 'قطعة', quantity: '4.5', minOrder: '9'), whole);
+      // CONTROLS: a whole lowest order above the quantity IS the comparison; a measured unit keeps its fraction and its own sentences.
+      expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '3'), 'أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)');
+      expect(_problem3(unit: 'كيس', quantity: '10', minOrder: '2'), isNull);
+      expect(_problem3(unit: 'طن', quantity: '10', minOrder: '2.5'), isNull);
+      expect(_problem3(unit: 'طن', quantity: '2', minOrder: '2.5'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (2 طن)');
+      expect(_problem3(unit: 'طن', quantity: '0.1255'), 'اكتب الكمية المتوفرة بالطن', reason: 'a measured unit with a fourth decimal is the quantity\'s own sentence');
+      // Nothing to do with a fraction: a missing, zero or huge quantity is still the quantity's sentence.
+      expect(_problem3(unit: 'كيس', quantity: '0'), 'اكتب الكمية المتوفرة بالكيس');
+      expect(_problem3(unit: 'كيس', quantity: ''), 'اكتب الكمية المتوفرة بالكيس');
     });
 
     test('A RENT AND A WISH TO RENT need a period and nothing else: no price, no unit, no quantity', () {
@@ -438,17 +461,62 @@ void main() {
       expect(listingOldTotalNote(18000, ''), 'كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الوحدة الواحدة');
     });
 
+    test('M2: AN OLD TOTAL WITH NO QUANTITY (an old wish, a lot sold by its price) is a whole too: emptied, with the note — a quantity of exactly one is the only lot that keeps its price', () {
+      const String note = 'كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الوحدة الواحدة';
+      // An old wish to buy: budgeted as a whole (the old default), no quantity, no unit.
+      final ListingOpening wish = open('rebar', _buy, unit: ListingPriceUnit.total, price: '50000');
+      expect([wish.offer, wish.price, wish.emptiedTotal, wish.quantity, wish.unit], [_buy, '', 50000, '', '']);
+      expect(listingOldTotalNote(wish.emptiedTotal!, wish.unit, wanted: true), note);
+      // A sale priced as a whole with no quantity.
+      final ListingOpening sale = open('rebar', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', price: '18000');
+      expect([sale.price, sale.emptiedTotal, sale.unit], ['', 18000, 'طن']);
+      // CONTROLS: exactly one keeps its price; priced per unit keeps it with any quantity or none; no price is nothing to empty.
+      expect(open('rebar', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '1', price: '18000').price, '18000');
+      expect(open('rebar', _buy, unit: ListingPriceUnit.total, perUnit: 'طن', q: '1', price: '900').emptiedTotal, isNull);
+      expect(open('rebar', _buy, unit: ListingPriceUnit.perUnit, price: '900').price, '900');
+      expect(open('rebar', _sale, unit: ListingPriceUnit.perUnit, perUnit: 'طن', price: '900').price, '900');
+      expect(open('rebar', _buy, unit: ListingPriceUnit.total).emptiedTotal, isNull);
+      // Two, or a fraction of one, is a lot.
+      expect(open('rebar', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '2', price: '18000').emptiedTotal, 18000);
+      expect(open('rebar', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '0.5', price: '18000').emptiedTotal, 18000);
+    });
+
+    test('L1: AN OLD WISH TO RENT budgeted as a whole, or with no period, opens with its budget EMPTY and the note; an old SELLER\'s rent keeps §2.3\'s rule', () {
+      // The old default for a wish was «الإجمالي»: 30,000 ريال is nobody's «per month».
+      final ListingOpening total = open('excavator', _wantRent, unit: ListingPriceUnit.total, price: '30000');
+      expect([total.offer, total.period, total.price, total.emptiedTotal], [_wantRent, null, '', 30000]);
+      expect(listingOldBudgetPeriodNote(30000), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال). اختر المدة واكتب ميزانيتها');
+      expect(listingOldBudgetPeriodNote(1250000.5), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (1,250,000.5 ريال). اختر المدة واكتب ميزانيتها');
+      // No period stored at all (a draft with no «السعر لكل» picked, a row that never said): the same.
+      final ListingOpening none = open('excavator', _wantRent, price: '30000');
+      expect([none.period, none.price, none.emptiedTotal], [null, '', 30000]);
+      // A per-unit price on a wish to rent is no period's either.
+      expect(open('excavator', _wantRent, unit: ListingPriceUnit.perUnit, price: '100').emptiedTotal, 100);
+      // CONTROLS: a wish to rent that HAS its period keeps the budget; no budget is nothing to empty.
+      final ListingOpening kept = open('excavator', _wantRent, unit: _week, price: '300');
+      expect([kept.period, kept.price, kept.emptiedTotal], [_week, '300', null]);
+      expect(open('excavator', _wantRent).emptiedTotal, isNull);
+      expect(open('excavator', _wantRent, unit: ListingPriceUnit.total).price, '');
+      // The old SELLER's rents keep §2.3's rule: the period their key is named for, and the price they had.
+      final ListingOpening daily = open('excavator', ListingOfferType.dailyRent, unit: ListingPriceUnit.total, price: '450');
+      expect([daily.offer, daily.period, daily.price, daily.emptiedTotal], [_rent, _day, '450', null]);
+      expect(open('excavator', ListingOfferType.monthlyRent, price: '9000').price, '9000');
+      // A wish to rent of a type that is never hired is no offer: nothing is asked of it.
+      expect(open('cement', _wantRent, unit: ListingPriceUnit.total, price: '30000').emptiedTotal, isNull);
+    });
+
     test('A UNIT THE TYPE NO LONGER SELLS IN is asked again: an hour, a day, «وحدة» on cement', () {
       for (final String old in <String>['ساعة', 'يوم', 'وحدة']) {
         final ListingOpening o = open('cement', _sale, perUnit: old, q: '5');
-        expect([o.unit, o.cleared], ['', true], reason: old);
+        expect([o.unit, o.quantity], ['', '5'], reason: old);
       }
-      expect(open('cement', _sale, perUnit: 'طن', q: '5').cleared, isFalse);
+      expect(open('cement', _sale, perUnit: 'طن', q: '5').unit, 'طن', reason: 'a unit the type still sells in is kept');
     });
 
     test('AN OFFER THE TYPE DOES NOT HAVE is cleared (a rent of cement), and a draft of a wish to rent opens as one', () {
       final ListingOpening gone = open('cement', ListingOfferType.dailyRent, price: '40');
-      expect([gone.offer, gone.cleared], [null, true]);
+      expect(gone.offer, isNull);
+      expect(gone.period, isNull);
       final ListingOpening wish = open('excavator', _wantRent, unit: _week, price: '300');
       expect([wish.offer, wish.period, wish.unit, wish.price], [_wantRent, _week, '', '300']);
       expect(open('excavator', _wantRent).period, isNull);

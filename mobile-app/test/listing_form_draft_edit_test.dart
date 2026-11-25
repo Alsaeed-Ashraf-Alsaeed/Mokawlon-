@@ -272,6 +272,117 @@ void main() {
     });
   });
 
+  group('M2, L1: an old total is nobody\'s «per»', () {
+    const String wishNote = 'كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الوحدة الواحدة';
+
+    testWidgets('M2: AN OLD WISH TO BUY budgeted as a whole (no quantity, no unit) OPENS WITH AN EMPTY PRICE AND THE NOTE, and what is typed next is sent per unit', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester,
+          existing: savedListing(type: 'rebar', offer: ListingOfferType.wantedBuy, priceUnit: ListingPriceUnit.total, price: 50000, images: const <String>[]));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '', reason: '50,000 for the whole is no price per ton');
+      expect(find.text(wishNote), findsOneWidget);
+      expect(find.text('سيظهر في إعلانك: الميزانية غير محددة'), findsNothing, reason: 'nothing to preview before a unit is picked');
+      await tapKey(tester, 'unit-طن');
+      expect(find.text('كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الطن الواحد'), findsOneWidget, reason: 'the note names the unit once it is picked');
+      expect(find.text('سيظهر في إعلانك: الميزانية غير محددة'), findsOneWidget);
+      await typeInto(tester, 'goods-quantity', '50');
+      await typeInto(tester, 'goods-price', '1000');
+      expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(<Object>[sent.offerType, sent.unit, sent.quantity, sent.price, sent.priceUnit], <Object>[ListingOfferType.wantedBuy, 'طن', 50, 1000, ListingPriceUnit.perUnit]);
+    });
+
+    testWidgets('M2: A SALE PRICED AS A WHOLE LOT WITH NO QUANTITY opens the same way', (WidgetTester tester) async {
+      await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: ListingOfferType.sale, priceUnit: ListingPriceUnit.total, unit: 'طن', price: 18000));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '');
+      expect(find.text('كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد'), findsOneWidget);
+      expect(find.text('سيظهر في إعلانك: السعر عند الطلب'), findsOneWidget);
+    });
+
+    testWidgets('M2 CONTROL: A LOT OF EXACTLY ONE KEEPS ITS PRICE, and so does a price per unit with no quantity', (WidgetTester tester) async {
+      await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: ListingOfferType.sale, priceUnit: ListingPriceUnit.total, unit: 'طن', quantity: 1, price: 18000));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '18000');
+      expect(find.textContaining('كان سعرك محفوظًا'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: ListingOfferType.wantedBuy, priceUnit: ListingPriceUnit.perUnit, unit: 'طن', price: 900, images: const <String>[]));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '900');
+      expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
+    });
+
+    testWidgets('M2: AN OLD DRAFT OF A WISH with no «السعر لكل» picked was priced as a whole: its price is asked again, with the note', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('rebar', 'wantedBuy', extra: <String, dynamic>{'priceUnitPick': null, 'unit': 'طن', 'quantity': '50', 'price': '50000'}));
+      expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('offer-choice-wanted'))).selected, isTrue);
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '');
+      expect(textOf(tester, 'goods-quantity'), '50');
+      expect(find.text('كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الطن الواحد'), findsOneWidget);
+    });
+
+    testWidgets('M2 CONTROLS FOR THE DRAFT: an old draft that picked «لكل وحدة», and a draft of today (it has a `period`), keep the price', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('rebar', 'wantedBuy', extra: <String, dynamic>{'priceUnitPick': 'perUnit', 'unit': 'طن', 'quantity': '50', 'price': '900'}));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '900');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await openGoodsForm(tester, draft: _draft('rebar', 'wantedBuy', extra: <String, dynamic>{'period': null, 'unit': 'طن', 'quantity': '50', 'price': '900'}));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '900', reason: 'a draft the form saved today is per its unit when it has a price');
+      expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
+    });
+
+    const String rentNote = 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال). اختر المدة واكتب ميزانيتها';
+
+    testWidgets('L1: AN OLD WISH TO RENT budgeted as a whole OPENS WITH AN EMPTY BUDGET AND THE NOTE; the period picked and a budget typed are sent per it', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester,
+          existing: savedListing(type: 'excavator', offer: ListingOfferType.wantedRent, priceUnit: ListingPriceUnit.total, price: 30000, images: const <String>[]));
+      await nextStep(tester, 2);
+      expect(_header('مدة الاستئجار والميزانية'), findsOneWidget);
+      for (final String w in <String>['بالساعة', 'باليوم', 'بالأسبوع', 'بالشهر', 'لستة أشهر', 'بالسنة']) {
+        expect(chipSelected(tester, w), isFalse, reason: w);
+      }
+      expect(textOf(tester, 'goods-price'), '');
+      expect(find.text(rentNote), findsOneWidget);
+      expect(find.text('اختر مدة الاستئجار أولًا'), findsOneWidget, reason: 'the budget waits for a period');
+      await tapChip(tester, 'بالشهر');
+      expect(find.text(rentNote), findsOneWidget, reason: 'still said until a budget is typed');
+      await typeInto(tester, 'goods-price', '30000');
+      expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(<Object>[sent.offerType, sent.priceUnit, sent.price, sent.unit, sent.quantity], <Object>[ListingOfferType.wantedRent, ListingPriceUnit.perMonth, 30000, '', 0]);
+    });
+
+    testWidgets('L1: THE SAME OLD WISH TO RENT with no period at all, as a draft: the budget is emptied', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('excavator', 'wantedRent', extra: <String, dynamic>{'priceUnitPick': null, 'price': '30000'}));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '');
+      expect(find.text(rentNote), findsOneWidget);
+    });
+
+    testWidgets('L1 CONTROLS: a wish to rent that HAS its period keeps its budget; an old SELLER\'s rent keeps §2.3\'s rule (its key\'s period, its price)', (WidgetTester tester) async {
+      await openGoodsForm(tester,
+          existing: savedListing(type: 'excavator', offer: ListingOfferType.wantedRent, priceUnit: ListingPriceUnit.perWeek, price: 2500, images: const <String>[]));
+      await nextStep(tester, 2);
+      expect(chipSelected(tester, 'بالأسبوع'), isTrue);
+      expect(textOf(tester, 'goods-price'), '2500');
+      expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      await openGoodsForm(tester, existing: savedListing(type: 'excavator', offer: ListingOfferType.dailyRent, priceUnit: ListingPriceUnit.total, price: 450));
+      await nextStep(tester, 2);
+      expect(chipSelected(tester, 'باليوم'), isTrue);
+      expect(textOf(tester, 'goods-price'), '450');
+      expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
+    });
+  });
+
   group('§10.4, S17: the old free-text price', () {
     Listing migrated() => savedListing(
           type: 'cement', offer: ListingOfferType.sale, unit: 'طن', quantity: 50, price: 0, priceText: 'من ٥٠٠ إلى ١٠٠٠',
@@ -304,6 +415,31 @@ void main() {
         expect(sent.priceLabel, change == 'the price' ? '900 ريال / طن' : '45 ريال / كيس');
       });
     }
+
+    testWidgets('N2: TAPPING THE UNIT THAT IS ALREADY PICKED CHANGES NOTHING: a migrated good keeps its old words (a chip deselects with `false`)', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: migrated());
+      await nextStep(tester, 2);
+      expect(chipSelected(tester, 'بالطن'), isTrue);
+      await tapKey(tester, 'unit-طن');
+      expect(chipSelected(tester, 'بالطن'), isTrue, reason: 'a picked unit stays picked');
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(<Object>[sent.priceText, sent.priceLabel, sent.unit], <Object>['من ٥٠٠ إلى ١٠٠٠', 'من ٥٠٠ إلى ١٠٠٠', 'طن']);
+    });
+
+    testWidgets('N2: TAPPING THE PERIOD THAT IS ALREADY PICKED CHANGES NOTHING either', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester,
+          existing: savedListing(type: 'excavator', offer: ListingOfferType.monthlyRent, priceUnit: ListingPriceUnit.perMonth, price: 0, priceText: 'حسب المدة'));
+      await nextStep(tester, 2);
+      expect(chipSelected(tester, 'بالشهر'), isTrue);
+      await tapChip(tester, 'بالشهر');
+      expect(chipSelected(tester, 'بالشهر'), isTrue);
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(<Object>[sent.priceText, sent.priceUnit], <Object>['حسب المدة', ListingPriceUnit.perMonth]);
+    });
 
     testWidgets('CHANGING THE PERIOD OF A MIGRATED HIRE DROPS THEM TOO', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester,

@@ -11,6 +11,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/listings_writes.dart';
+import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/company_model.dart';
@@ -243,6 +244,18 @@ Listing sentOne(ApiWrites api, {bool edit = false}) {
   expect(sent, hasLength(1), reason: 'the form was sent once');
   return sent.single;
 }
+
+/// What `listings_writes.dart` makes of [sent], the good the form handed it: the body the API is given (`DRAFT_BODY`, listing-routes.ts). The form's places are the
+/// catalogue's «الرياض» and nothing finer, so the one city is all it needs to know.
+Map<String, dynamic> wireBodyOf(Listing sent, {bool edit = false}) => listingDraftToApi(
+      sent,
+      PlaceNames.fromJson(<String, dynamic>{
+        'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
+        'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
+        'districts': <Map<String, dynamic>>[],
+      }),
+      edit: edit,
+    );
 
 /// The send, from the last step.
 Future<void> sendForm(WidgetTester tester, {bool edit = false}) async {

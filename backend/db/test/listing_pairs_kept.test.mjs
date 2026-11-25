@@ -17,6 +17,7 @@
 //   DATABASE_URL=postgres://mokawlon_owner:dev@localhost:<your port>/mokawlon npm test
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 import { loadListingCatalogue } from '../seeds/listing-catalogue.mjs';
@@ -41,6 +42,21 @@ const byType = (rs) => {
   for (const r of rs) m.set(r.type_key, [...(m.get(r.type_key) ?? []), r]);
   return m;
 };
+
+// FROZEN means checkable: the record is the whole of what the reference seed gave the types at 47417af6c (790 offer pairs, 991 unit pairs, 146 types, in the order they were
+// ordinalled), and nothing here reads it from the seed it is compared with. The digest is of the record as the file writes it; an edit to a type, a pair or their order changes it,
+// and a count check alone does not (a pair swapped for another leaves both counts as they were). Re-recording it is a decision, not a fix: it says the past changed.
+const FROZEN_SHA256 = 'ceb19c93aa81d442955703d7e546f305e3fdc6bb0a8e08033ca87f111d958268';
+
+describe('the frozen record is what it says it is', () => {
+  test('the pair lists of listing-pairs-before-b4.mjs are the ones pinned: 146 types, 790 offer pairs, 991 unit pairs, byte for byte', () => {
+    const types = Object.keys(PAIRS_BEFORE_B4);
+    assert.equal(types.length, 146);
+    assert.equal(types.reduce((n, t) => n + PAIRS_BEFORE_B4[t].offers.length, 0), 790);
+    assert.equal(types.reduce((n, t) => n + PAIRS_BEFORE_B4[t].units.length, 0), 991);
+    assert.equal(createHash('sha256').update(JSON.stringify(PAIRS_BEFORE_B4)).digest('hex'), FROZEN_SHA256, 'the frozen record was edited');
+  });
+});
 
 describe('the seed keeps what the app stopped offering and adds what it lists', () => {
   for (const [kind, table, col, key] of [['offers', 'listing_type_offers', 'offer_key', 'offerTypes'], ['units', 'listing_type_units', 'unit_key', 'units']]) {
