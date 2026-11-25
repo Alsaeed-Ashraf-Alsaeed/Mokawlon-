@@ -16,7 +16,7 @@
 //     moves by the delay (the length kept). Only where the proposal moved the start (a start the offer already had is 0503's hire shift).
 //   * S3: the contractor who accepts a customer's proposal fits the milestones inside the new period ([fitMilestoneDates]), in whole days,
 //     distinct, the last on the end date, relative to the PROPOSAL's dates (the door adds the shift itself).
-import '../../../data/api/api_messages.dart' show kApiConflictMessages, kApiMessages;
+import '../../../data/api/api_messages.dart' show kApiConflictMessages, writeFailureText;
 import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../data/riyadh_time.dart' show riyadhClock;
@@ -257,7 +257,8 @@ String? scheduleProposalProblem({
   required String note,
   required String today,
 }) {
-  String say(String code) => kApiMessages[code] ?? '';
+  // The wire's own sentence for the code, through the one door pages take them by (`writeFailureText`).
+  String say(String code) => writeFailureText(code, otherwise: '');
   if (startsOn.isEmpty || endsOn.isEmpty) return say('period_incomplete');
   if (note.trim().isEmpty) return say('schedule_note_required');
   if (codePointCount(note) > 280) return say('note_too_long');
@@ -291,9 +292,9 @@ String? scheduleProposalProblem({
 /// dated, inside the proposed period (the shift is the door's), on a day of its own.
 String? scheduleFitProblem({required ScheduleRound proposal, required List<StageDate> stageDates}) {
   final List<String> ends = <String>[for (final StageDate d in stageDates) d.endsOn];
-  if (ends.any((String e) => e.isEmpty)) return kApiMessages['stages_undated'];
-  if (ends.any((String e) => e.compareTo(proposal.startsOn) < 0 || e.compareTo(proposal.endsOn) > 0)) return kApiMessages['stage_outside_period'];
-  if (ends.toSet().length < ends.length) return kApiMessages['stage_same_end'];
+  if (ends.any((String e) => e.isEmpty)) return writeFailureText('stages_undated', otherwise: '');
+  if (ends.any((String e) => e.compareTo(proposal.startsOn) < 0 || e.compareTo(proposal.endsOn) > 0)) return writeFailureText('stage_outside_period', otherwise: '');
+  if (ends.toSet().length < ends.length) return writeFailureText('stage_same_end', otherwise: '');
   return null;
 }
 

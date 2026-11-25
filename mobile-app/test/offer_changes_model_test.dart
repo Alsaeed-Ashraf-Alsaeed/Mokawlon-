@@ -75,8 +75,8 @@ void main() {
     expect(q.changes.map((OfferChange c) => c.ordinal), <int>[1]);
   });
 
-  test('KEYS THIS BUILD DOES NOT KNOW (`before`, `void: false`, a future field) never throw, and `schedule` — the next push\'s — is '
-      'neither parsed nor drawn: it is on neither the model nor the round trip', () {
+  test('KEYS THIS BUILD DOES NOT KNOW (`before`, `void: false`, a future field) never throw, and `schedule` (push 4b) is its own list: parsed into '
+      '`schedule` and the round trip, never into `changes`', () {
     final Map<String, dynamic> wire = _offer(changes: <Map<String, dynamic>>[
       <String, dynamic>{..._details, 'before': <String, dynamic>{'message': 'قديمة'}, 'void': false, 'someFutureField': 1},
     ])
@@ -85,7 +85,9 @@ void main() {
       ];
     final ServiceApplication q = ServiceApplication.fromJson(quoteJsonFromApi(wire));
     expect(q.changes.single.ordinal, 3);
-    expect(q.toJson().containsKey('schedule'), isFalse);
+    expect(q.schedule.single.startsOn, '2026-12-02', reason: 'the schedule talk is read since 4b');
+    expect(q.toJson().containsKey('schedule'), isTrue);
+    expect(q.changes.any((OfferChange c) => c.kind.name == 'proposed'), isFalse, reason: 'a schedule row is never a step of `changes`');
   });
 
   test('NO `changes` (a server before 0513, a reader that carries none) is an empty list, and a malformed one is too', () {
