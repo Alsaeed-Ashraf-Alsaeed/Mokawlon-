@@ -242,8 +242,9 @@ void _expectAmountUnderItsEnd(WidgetTester tester, String id) {
   final Finder box = find.byKey(ValueKey<String>('priceSheetStage-$id'));
   final Rect end = tester.getRect(find.byKey(ValueKey<String>('priceSheetStageEnd-$id')));
   expect(tester.getRect(box).top, greaterThanOrEqualTo(end.bottom), reason: '$id: under the line saying when it ends');
+  // The sheet's content width: its message field's (the sum line it was measured against is not drawn before a price is typed, B-L-8).
   expect(tester.getRect(box).width,
-      moreOrLessEquals(tester.getRect(find.byKey(const ValueKey<String>('priceSheetStagesSum'))).width),
+      moreOrLessEquals(tester.getRect(find.byKey(const ValueKey<String>('priceSheetMessage'))).width),
       reason: '$id: across the sheet');
   expect(tester.widget<TextField>(box).decoration!.floatingLabelBehavior, FloatingLabelBehavior.never, reason: id);
 }
@@ -356,7 +357,7 @@ void main() {
 
       await tester.enterText(_priceField, '40000');
       await tester.enterText(_messageField, 'أقل قليلًا');
-      expect(await send(), 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا');
+      expect(await send(), 'هذا هو آخر سعر مقترح 40,000 ريال، اكتب سعرًا مختلفًا', reason: 'the latest counter (here the offer\'s own price) is named');
       await tester.enterText(_priceField, '38000');
       await tester.enterText(_messageField, '');
       expect(await send(), 'اكتب رسالة مع السعر');

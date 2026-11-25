@@ -519,11 +519,12 @@ void main() {
     expect(quotes.asked, 2);
   });
 
-  testWidgets('no «رفض» once someone is hired, on a project no longer open, or on a withdrawn quote', (WidgetTester tester) async {
+  testWidgets('no «رفض» once someone is hired or on a withdrawn quote; on a project no longer open it STAYS (S13, B-M-2)', (WidgetTester tester) async {
     await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('b', status: 'approved'), _apiQuote('a', hoursAgo: 2)])));
     expect(find.text('رفض'), findsNothing, reason: 'hired: nothing left to decide');
     await _pump(tester, _ownApiRow(status: 'closed'), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a')])));
-    expect(find.text('رفض'), findsNothing, reason: 'a closed project decides nothing');
+    expect(find.text('رفض'), findsOneWidget, reason: 'a closed project refuses a HIRE only (0510 application_decide): refusing the offer stays');
+    expect(find.text('قبول'), findsNothing, reason: 'and the hire is not offered over a closed project (project_open)');
     await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a', status: 'withdrawn')])));
     expect(find.text('رفض'), findsNothing, reason: 'withdrawn: not the customer\'s to decide');
     await _pump(tester, _ownApiRow(), _Owner(_Quotes(rows: <ServiceApplication>[_apiQuote('a')])));
