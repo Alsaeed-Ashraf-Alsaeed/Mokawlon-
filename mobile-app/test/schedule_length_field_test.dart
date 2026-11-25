@@ -29,8 +29,8 @@ Future<void> _leave(WidgetTester tester) async {
   await schedFrames(tester, 4);
 }
 
-Future<SheetStore> _open(WidgetTester tester, {bool contractor = false, Size size = const Size(360, 740)}) async {
-  final SheetStore store = SheetStore(schedOffer(stages: false));
+Future<SheetStore> _open(WidgetTester tester, {bool contractor = false, Size size = const Size(360, 740), bool stages = false}) async {
+  final SheetStore store = SheetStore(schedOffer(stages: stages));
   final SchedCubit cubit = SchedCubit(store, contractor ? schedContractor : schedCustomer);
   final ServiceApplication offer = contractor ? asContractorOffer(store.offer) : asCustomerOffer(store.offer);
   await mountSheetHost(
@@ -100,5 +100,25 @@ void main() {
     expect(find.byKey(const ValueKey<String>('scheduleConfirm')), findsOneWidget, reason: 'CONTROL: the confirm came');
     expect(tester.widget<Text>(_k('scheduleConfirmPeriod')).data, 'من 1 ديسمبر إلى 4 ديسمبر · 4 أيام', reason: 'it says the 4 days that are sent');
     expect(_lengthText(tester), '4', reason: 'and the field behind it says the same');
+  });
+
+  // ----- offrw B6b path re-check, N1: a send that stops at a check BEFORE the confirm -----
+  testWidgets('N1: a send TOUCHED while the field holds a 0 and stopped by the milestones check leaves the real length in the field, not the 0', (WidgetTester tester) async {
+    // Two milestones: a 1-day period is shorter than they are (`period_too_short`), so the send stops before the confirm and nothing takes the focus.
+    final SheetStore store = await _open(tester, stages: true);
+    await typeInto(tester, 'priceSheetMessage', 'أقترح هذا الموعد');
+    await typeInto(tester, 'scheduleLength', '1');
+    expect(_endDay(tester), '1 ديسمبر', reason: 'CONTROL: a one-day period ends on the day it starts');
+    await typeInto(tester, 'scheduleLength', '0');
+    expect(_lengthText(tester), '0', reason: 'CONTROL: the 0 is held in the field, which has not been left');
+    await tester.ensureVisible(_k('scheduleSend'));
+    await tester.pump();
+    await tester.tap(_k('scheduleSend'));
+    await schedFrames(tester, 8);
+    expect(tester.widget<Text>(_k('priceSheetError')).data, 'المدة أقصر من عدد مراحل العرض', reason: 'CONTROL: the send stopped at the check, before the confirm');
+    expect(find.byKey(const ValueKey<String>('scheduleConfirm')), findsNothing, reason: 'CONTROL: nothing opened to take the focus');
+    expect(store.sent, isEmpty, reason: 'nothing was filed');
+    expect(_lengthText(tester), '1', reason: 'the field shows the period that was checked, beside an end of 1 December');
+    expect(_endDay(tester), '1 ديسمبر');
   });
 }

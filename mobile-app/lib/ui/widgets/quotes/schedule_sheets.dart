@@ -343,8 +343,8 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
   final TextEditingController _note = TextEditingController();
   final TextEditingController _length = TextEditingController();
   // The length field says what it holds while it is typed in, and the REAL length (the one the period now has) once it is left: a value the sheet
-  // ignores (empty, 0, over 3650) must not stay on the field beside the period that will be sent (offrw B6b path review, F3). The confirm that a
-  // send opens takes the focus too, so a send pressed with the field still held ends the same way.
+  // ignores (empty, 0, over 3650) must not stay on the field beside the period that will be sent (offrw B6b path review, F3). The send restores it
+  // as well (`_send`): a touch on it does not take the focus on a phone, and a send stopped by a check never reaches the confirm.
   final FocusNode _lengthFocus = FocusNode();
   // The rows this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile.
   late final int _opened;
@@ -490,6 +490,9 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
   }
 
   Future<void> _send() async {
+    // The field shows the period that is checked and sent: a touch on the send does not take the focus from it on a phone, and a send that stops at
+    // a check below never opens the confirm that would (offrw B6b path re-check, N1).
+    setState(_syncLength);
     if (!_canSend) return;
     final String? problem = scheduleProposalProblem(
         offer: _offer, side: _side, startsOn: _startsOn, endsOn: _endsOn, stageDates: _stageDates, note: _note.text, today: _today);
