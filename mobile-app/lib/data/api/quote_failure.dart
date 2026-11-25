@@ -42,10 +42,14 @@ class QuoteFailure {
   /// replacement does (`updateAskedServiceFromCubit`): what the read shows decides «تم الإرسال» or the failed line.
   bool get mayHaveLanded => status == 0 || status >= 500;
 
-  /// The cause is in the offer itself, so the stuck memory may hold this refusal (A-F4): not a meter, and not one of
-  /// [kRefusalsFromOutsideTheOffer] (by the 409's reason or by the wire's code).
-  bool get explainedByTheOffer =>
-      !isMeter && !kRefusalsFromOutsideTheOffer.contains(reason) && !kRefusalsFromOutsideTheOffer.contains(code);
+  /// The cause is in the state the memory compares, so the stuck memory may hold this refusal (A-F4): not a meter, and not one of
+  /// [kRefusalsFromOutsideTheOffer] (by the 409's reason or by the wire's code). [projectInState]: the door's state includes the
+  /// PROJECT's status (the first send's does: `_sendState`), so `not_open` is something its state sees change and stays remembered.
+  bool explainedByTheOffer({bool projectInState = false}) {
+    if (isMeter) return false;
+    bool outside(String? word) => word != null && kRefusalsFromOutsideTheOffer.contains(word) && !(projectInState && word == 'not_open');
+    return !outside(reason) && !outside(code);
+  }
 }
 
 /// The refusals whose cause is NOT in the offer (offrw B2 review, A-F4), by the wire's reason (a 409's) or code. The stuck memory below
@@ -53,7 +57,8 @@ class QuoteFailure {
 /// «the very same send» for as long as the cubit lives (a customer accepts with no message, the contractor is suspended: 409
 /// `contractor_away`; the suspension ends; the sheet stayed shut on «تعذر حفظ هذا التعديل»). Not remembered:
 ///
-///  * `not_open` — the PROJECT is closed or hidden; the customer reopens it, or a moderator restores it.
+///  * `not_open` — the PROJECT is closed or hidden; the customer reopens it, or a moderator restores it. (Still remembered at the first
+///    send, whose state includes the project's status: [kDoorsWhoseStateSeesTheProject].)
 ///  * `blocked` — a block between the two ACCOUNTS; either side lifts it.
 ///  * `contractor_away` — the contractor's ACCOUNT is suspended (Q14a); it ends by itself.
 ///  * `own_project` — the account's relation to the PROJECT, not the offer's (the first send's).
@@ -82,6 +87,11 @@ const Set<String> kRefusalsFromOutsideTheOffer = <String>{
   'rate_limited_generic',
 };
 
+/// The doors whose remembered state includes the PROJECT's own status, not the offer's alone: the first send's (`_sendState`: the project's
+/// status, how many offers it holds, whether the contractor has one). A project that reopens moves that state, so `not_open` stays
+/// remembered there; at every other door the state is the offer's, and a closed project would clear unseen.
+const Set<String> kDoorsWhoseStateSeesTheProject = <String>{'send'};
+
 /// What the last refused write was, so a sheet reopened over the SAME state with the SAME body does not offer it again (offrw B2,
 /// plan §13.1 item 8, APP-RE-STUCK): a 409 whose cause the page's read does not change would otherwise be a loop of press, refusal,
 /// read, press. Held by the cubit for the session; one entry per door and offer, replaced by the next refusal, forgotten by a send
@@ -95,7 +105,7 @@ class OfferRefusalMemory {
   /// cause is not in the offer ([QuoteFailure.explainedByTheOffer] false) is not remembered: nothing here could see that cause clear,
   /// so the same body would stay «the very same send» after it had (A-F4). No [failure] (a refusal nobody named) is remembered as before.
   void remember(String door, String quote, {required String body, required String state, QuoteFailure? failure}) {
-    if (failure != null && !failure.explainedByTheOffer) return;
+    if (failure != null && !failure.explainedByTheOffer(projectInState: kDoorsWhoseStateSeesTheProject.contains(door))) return;
     _last[_key(door, quote)] = (body: body, state: state);
   }
 

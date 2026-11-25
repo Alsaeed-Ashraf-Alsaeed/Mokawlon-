@@ -22,6 +22,21 @@ void main() {
     }
   });
 
+  test('THE FIRST SEND\'s state includes the PROJECT\'s status, so `not_open` is remembered there (and only there)', () {
+    final OfferRefusalMemory m = OfferRefusalMemory();
+    m.remember('send', 'api:p1', body: 'a', state: 's', failure: _conflict('not_open'));
+    expect(m.isStuck('send', 'api:p1', body: 'a', state: 's'), isTrue, reason: 'a reopened project moves that state: the memory sees it clear');
+    // The rest of the excluded set stays out at the first send: its state sees none of them.
+    for (final String reason in <String>['blocked', 'own_project', 'nafath_required', 'details_limit']) {
+      final OfferRefusalMemory other = OfferRefusalMemory();
+      other.remember('send', 'api:p1', body: 'a', state: 's', failure: _conflict(reason));
+      expect(other.isStuck('send', 'api:p1', body: 'a', state: 's'), isFalse, reason: reason);
+    }
+    final OfferRefusalMemory counter = OfferRefusalMemory();
+    counter.remember('counter', 'api:q1', body: 'a', state: 's', failure: _conflict('not_open'));
+    expect(counter.isStuck('counter', 'api:q1', body: 'a', state: 's'), isFalse, reason: 'a round\'s state is the offer\'s: not_open is out');
+  });
+
   test('A METER (any 429, whatever it says) is not remembered', () {
     final OfferRefusalMemory m = OfferRefusalMemory();
     m.remember('counter', 'api:q1', body: 'a', state: 's', failure: const QuoteFailure(status: 429, code: 'a_meter_nobody_named', sentence: 'x'));
