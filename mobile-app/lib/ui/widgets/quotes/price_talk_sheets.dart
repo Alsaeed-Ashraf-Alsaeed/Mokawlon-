@@ -71,8 +71,8 @@ const String kPriceConfirmNoTakeBack = 'لا يمكن سحب السعر بعد �
 /// Above the send of the 19th price counter, the last one the talk takes (`kMaxCounters`, the round CHECK is 1..20 and the 20th can only be an
 /// answer): the side that files it is told what follows, because no counter can follow it and nothing says so afterwards (offrw B6 review B,
 /// L-5; drafts of the owner's words). One sentence for each side; the other side is the one named as answering.
-const String kLastCounterByContractorLine = 'هذا آخر سعر يمكنك اقتراحه، وبعده يقبله العميل أو يرفضه فقط';
-const String kLastCounterByCustomerLine = 'هذا آخر سعر يمكنك اقتراحه، وبعده يقبله المقاول أو يرفضه فقط';
+const String kLastCounterByContractorLine = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للعميل بعده إلا قبوله أو رفضه';
+const String kLastCounterByCustomerLine = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للمقاول بعده إلا قبوله أو رفضه';
 
 /// The line a counter sheet opened over [rounds] rounds says: the counter it files is round [rounds] + 1, and when that is the last the talk takes
 /// ([kMaxCounters]) the sheet says so. Null for every counter before it.

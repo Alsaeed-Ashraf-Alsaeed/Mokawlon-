@@ -20,10 +20,10 @@ import 'b6b_sheet_support.dart';
 
 const ValueKey<String> _line = ValueKey<String>('offerSheetLastMove');
 
-const String _counterToCustomer = 'هذا آخر سعر يمكنك اقتراحه، وبعده يقبله العميل أو يرفضه فقط';
-const String _counterToContractor = 'هذا آخر سعر يمكنك اقتراحه، وبعده يقبله المقاول أو يرفضه فقط';
-const String _proposalToCustomer = 'هذا آخر موعد يمكنك اقتراحه، وبعده يقبله العميل أو يرفضه فقط';
-const String _proposalToContractor = 'هذا آخر موعد يمكنك اقتراحه، وبعده يقبله المقاول أو يرفضه فقط';
+const String _counterToCustomer = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للعميل بعده إلا قبوله أو رفضه';
+const String _counterToContractor = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للمقاول بعده إلا قبوله أو رفضه';
+const String _proposalToCustomer = 'هذا آخر اقتراح للموعد: لا يبقى للعميل بعده إلا قبوله أو رفضه';
+const String _proposalToContractor = 'هذا آخر اقتراح للموعد: لا يبقى للمقاول بعده إلا قبوله أو رفضه';
 
 /// The sentence on the sheet, or null where it has none.
 String? _said(WidgetTester tester) {
