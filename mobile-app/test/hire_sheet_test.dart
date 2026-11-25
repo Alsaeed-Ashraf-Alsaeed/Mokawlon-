@@ -286,6 +286,7 @@ void main() {
         what: 'a SCHEDULE row (he refuses her proposal)',
         move: (Map<String, dynamic> o) => o['schedule'] = <Map<String, dynamic>>[...(o['schedule'] as List<dynamic>).cast<Map<String, dynamic>>(), schedRow(2, 'refused', 'contractor')],
       ),
+      (what: 'the PRICE (a «حدد السعر» step of his moved it: no round, no row)', move: (Map<String, dynamic> o) => o['price'] = 41000),
       (what: 'the START date (a step of his moved it: no row)', move: (Map<String, dynamic> o) => o['startsOn'] = '2026-12-03'),
       (what: 'the END date (a step of his moved it: no row)', move: (Map<String, dynamic> o) => o['endsOn'] = '2026-12-29'),
     ]) {
@@ -308,6 +309,21 @@ void main() {
         expect(find.text('قبول المقاول'), findsNothing, reason: '${c.what}: the questions come first, the confirm after them');
       });
     }
+
+    testWidgets('something waits on her AGAIN with no price, round, row or date moved (his closed proposal reads open again: his milestones were re-filed): not hired, the sheet opens', (tester) async {
+      // His proposal dates a milestone the offer does not have: it reads CLOSED, blocks nothing, and the hire goes straight to its confirm.
+      final Map<String, dynamic> closed = schedRow(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25', note: 'ن', stages: <List<String>>[<String>['gone', '2026-12-25']]);
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[closed]));
+      await schedTap(tester, _hire());
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'a closed proposal blocks nothing: no sheet');
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      // His milestones are the proposal's again: the same row, the same count, the same price and days: it waits on her.
+      store.offer['schedule'] = <Map<String, dynamic>>[_theirSchedule()];
+      await confirmHire(tester);
+      expect(store.approved, isEmpty);
+      expect(find.byKey(const ValueKey<String>('hireItemSchedule')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
+    });
 
     testWidgets('an offer that did NOT move is hired at once after that one read (no second question, no notice)', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
