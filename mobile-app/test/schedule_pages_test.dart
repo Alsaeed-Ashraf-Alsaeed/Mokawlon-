@@ -244,7 +244,7 @@ void main() {
       await schedTap(tester, key('scheduleRefuse'));
       await tester.enterText(key('priceSheetMessage'), '${'ب' * 278}     ');
       await tester.pump();
-      await tester.enterText(key('priceSheetMessage'), '${'ب' * 281}');
+      await tester.enterText(key('priceSheetMessage'), 'ب' * 281);
       await schedTap(tester, key('scheduleAnswerSend'));
       expect(find.text('الرسالة أطول من 280 حرفًا'), findsOneWidget);
       expect(store.sent, isEmpty);

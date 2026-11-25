@@ -276,6 +276,39 @@ void main() {
       expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
     });
 
+    // Each thing the check compares moves ALONE, with nothing waiting on her and the price unchanged: the hire still does not go on.
+    for (final ({String what, void Function(Map<String, dynamic> offer) move}) c in <({String what, void Function(Map<String, dynamic> offer) move})>[
+      (
+        what: 'a ROUND (he refuses her counter: the price stays 40,000)',
+        move: (Map<String, dynamic> o) => o['rounds'] = <Map<String, dynamic>>[...(o['rounds'] as List<dynamic>).cast<Map<String, dynamic>>(), _round('contractor', 'declined')],
+      ),
+      (
+        what: 'a SCHEDULE row (he refuses her proposal)',
+        move: (Map<String, dynamic> o) => o['schedule'] = <Map<String, dynamic>>[...(o['schedule'] as List<dynamic>).cast<Map<String, dynamic>>(), schedRow(2, 'refused', 'contractor')],
+      ),
+      (what: 'the START date (a step of his moved it: no row)', move: (Map<String, dynamic> o) => o['startsOn'] = '2026-12-03'),
+      (what: 'the END date (a step of his moved it: no row)', move: (Map<String, dynamic> o) => o['endsOn'] = '2026-12-29'),
+    ]) {
+      testWidgets('the offer moved in ONE way only: ${c.what}: not hired, the confirm comes round with the reason', (tester) async {
+        final SchedStore store = await card(
+            tester,
+            schedOffer(
+                rounds: <Map<String, dynamic>>[_round('customer', 'counter', price: 36000, note: 'ميزانيتي')],
+                talk: <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25', note: 'أبكر')],
+                stages: false));
+        await schedTap(tester, _hire());
+        await schedTap(tester, find.text('متابعة'));
+        await schedTap(tester, find.text('متابعة'));
+        expect(find.text('قبول المقاول'), findsOneWidget);
+        c.move(store.offer);
+        await confirmHire(tester);
+        expect(store.approved, isEmpty, reason: c.what);
+        // Said ONCE, in the first thing she is asked over the fresh offer: here her own waiting items are named again, the reason leading them.
+        expect(find.textContaining('تغيّر العرض قبل القبول فلم يتم قبوله'), findsOneWidget, reason: c.what);
+        expect(find.text('قبول المقاول'), findsNothing, reason: '${c.what}: the questions come first, the confirm after them');
+      });
+    }
+
     testWidgets('an offer that did NOT move is hired at once after that one read (no second question, no notice)', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());

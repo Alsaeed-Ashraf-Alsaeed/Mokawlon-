@@ -1398,6 +1398,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // answers, and the hire goes on only when none waits (H1; the server does not refuse it yet, so the app must). It names the customer's own
     // waiting items too, so they are not asked again below. The offer it hands back is the one read last: the hire is at ITS price and schedule.
     bool warned = false;
+    // [moved] is said ONCE, in the first thing she is asked: the sheet's notice when something waits on her, else the first dialog that opens.
+    String? movedSaid = moved;
+    String sayMoved(String line) {
+      final String? m = movedSaid;
+      movedSaid = null;
+      return m == null ? line : '$m\n$line';
+    }
+
     if (hireWaitsOnCustomer(application)) {
       final ServiceApplication? ready = await showHireSheet(
         context,
@@ -1436,19 +1444,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       if (ready == null || !mounted) return;
       application = ready;
       warned = true;
+      movedSaid = null;
     }
     // The customer's own price still waits on the contractor: a hire now is at the contractor's price, not theirs (0489;
     // the plan's C7). Asked first, in so many words; so is their own schedule proposal (H2), at the current schedule.
     final QuoteRound? last = application.latestRound;
     if (!warned && application.awaitingRoundFrom == RoundBy.contractor && last != null && last.hasPrice) {
-      if (!await _askBeforeHire('hireOverOwnPrice', hireOverOwnPriceLine(last.price, application.price)) || !mounted) return;
+      if (!await _askBeforeHire('hireOverOwnPrice', sayMoved(hireOverOwnPriceLine(last.price, application.price))) || !mounted) return;
     }
     if (!warned && application.scheduleOwnWaitsOnContractor) {
-      if (!await _askBeforeHire('hireOverOwnSchedule', hireOverOwnScheduleLine(application, today: riyadhToday())) || !mounted) return;
+      if (!await _askBeforeHire('hireOverOwnSchedule', sayMoved(hireOverOwnScheduleLine(application, today: riyadhToday()))) || !mounted) return;
     }
     // The price the customer refused still stands (LD-1): «قبول» is at it, and says so before it goes on.
     if (application.customerRefusedStandingPrice) {
-      if (!await _askBeforeHire('hireRefusedPrice', hireRefusedPriceLine(application.price)) || !mounted) return;
+      if (!await _askBeforeHire('hireRefusedPrice', sayMoved(hireRefusedPriceLine(application.price))) || !mounted) return;
     }
 
     // The quotes on pages not drawn may be pending too, and the server declines every one with the
@@ -1462,6 +1471,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // An offer accepted after its start moves every date to start today (0503), said before the customer agrees.
     final String moves = hireMovesDatesLine(application, today: riyadhToday());
 
+    // Nothing above asked her anything: the reason leads the confirm.
+    final String? movedInConfirm = movedSaid;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -1479,7 +1490,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // moment every other offer loses, which the customer should agree
             // to knowingly rather than discover afterwards.
             <String>[
-              if (moved != null && !warned) moved,
+              if (movedInConfirm != null) movedInConfirm,
               hireConfirmLine(application, opensChat: opensChat),
               if (moves.isNotEmpty) moves,
               if (rivals)
