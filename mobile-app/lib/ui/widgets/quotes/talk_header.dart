@@ -12,6 +12,7 @@ import 'negotiation_thread.dart' show kLastRoundLine, talkStateLine;
 
 const Color _amber = Color(0xFFB26A00);
 const Color _green = Color(0xFF2E7D32);
+const String _waitsOnYou = 'بانتظار ردك';
 
 /// The head of the offer's path on BOTH sides (offrw B6, plan §6.7): «السعر الحالي: X», the offer's first price struck under it once
 /// it moved, and where the talk stands ([talkStateLine]: «بانتظار ردك», «تم الاتفاق على X», «هذه آخر جولة: اقبل السعر أو ارفضه»,
@@ -21,12 +22,16 @@ const Color _green = Color(0xFF2E7D32);
 /// Drawn once the price was talked over or a «حدد السعر» step set it ([isShownFor]); nothing before that, so an offer nobody has
 /// moved shows no header.
 class TalkHeader extends StatelessWidget {
-  const TalkHeader({super.key, required this.application, required this.viewerIsCustomer});
+  const TalkHeader({super.key, required this.application, required this.viewerIsCustomer, this.waitsSaidBelow = false});
 
   final ServiceApplication application;
 
   /// Decides the words: the customer's header says «(رفضته)» after the price he refused and still stands.
   final bool viewerIsCustomer;
+
+  /// The step that waits on the viewer already says «بانتظار ردك», beside its answers: the header does not say it a second time
+  /// (the contractor's page; the customer's card has no such tag).
+  final bool waitsSaidBelow;
 
   /// Whether [q] has a header: a price round was filed, or the contractor set the price afterwards («حدد السعر», a `priced` step).
   static bool isShownFor(ServiceApplication q) =>
@@ -38,10 +43,11 @@ class TalkHeader extends StatelessWidget {
     if (!isShownFor(q)) return const SizedBox.shrink();
     final ({num price, int days})? first = q.offeredTerms;
     final bool moved = first != null && first.price > 0 && q.hasPrice && first.price != q.price;
-    final String? state = talkStateLine(q, viewerIsCustomer: viewerIsCustomer);
+    final String? said = talkStateLine(q, viewerIsCustomer: viewerIsCustomer);
+    final String? state = waitsSaidBelow && said == _waitsOnYou ? null : said;
     final Color stateTone = q.isAgreed
         ? _green
-        : state == 'بانتظار ردك' || state == kLastRoundLine
+        : state == _waitsOnYou || state == kLastRoundLine
             ? _amber
             : AppTheme.textSecondary;
     return Column(

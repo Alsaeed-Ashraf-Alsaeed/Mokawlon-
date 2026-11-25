@@ -1,0 +1,454 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// Design A on the offer's path (offrw B6; the owner, 23 Nov 2026: «I pick design A»; plan §6.9, §6.7, §6.2; push 5). Held here, on the
+// customer's card AND on the contractor's page, the two drawing the same list:
+//   * APP-DA: a message is a grey comment under its step (the writer's name in bold, the message with no «», a picture); the date is
+//     at the end of the title's row; an acceptance with no message, a refusal with no reason and the offer sent draw no bubble; the
+//     visit and the outcome carry no date; the rail is #C8CDD0 and the title w700;
+//   * APP-DA-RTL: the date sits at the LEFT of the title in Arabic;
+//   * APP-ID: who is who (the contractor's name and photograph to the customer; «أنت» and own photograph for one's own; the
+//     customer's FIRST name and the stock picture to the contractor) and THE DISCLOSURE PIN: the widget tree of the contractor's side
+//     holds no url of the customer's picture, whatever the project carries;
+//   * APP-HEADER: the same «السعر الحالي» header on both sides;
+//   * APP-DA-WHEN: the dates read the clock again each minute while the page is shown, and the timer goes with the page;
+//   * APP-DA-LONG / APP-DA-BIDI / APP-SCALE / APP-DIGITS: a message at the limit (and at the old limit of 1000), with marks and emoji,
+//     wraps without overflow at 320 and 360 wide at text ×1 and ×1.3; a bubble reads in the direction of its own text; digits are Western.
+// Fit claims come from the phone-face render (offrw-plan/b6/render/): the widths here are measured in the test's own face.
+import 'dart:io' show File;
+import 'dart:typed_data' show ByteData;
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show FontLoader;
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/text_cut.dart' show cutTextToCodePoints;
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar, RemoteImage, kCustomerPictureAsset;
+import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
+import 'package:real_state/ui/widgets/quotes/path_step.dart';
+import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
+import 'package:real_state/ui/widgets/quotes/quote_message_limit.dart' show kMaxQuoteMessage;
+import 'package:real_state/ui/widgets/quotes/step_comment.dart';
+
+/// UTC, so the clock is the same on a phone in any zone.
+final DateTime _now = DateTime.utc(2026, 11, 24, 12);
+String _ago(Duration d) => _now.subtract(d).toIso8601String();
+Duration _h(int n) => Duration(hours: n);
+
+const String _customerSecret = 'https://img.invalid/customer-secret.jpg';
+const String _contractorPhoto = 'https://img.invalid/contractor-own.jpg';
+const String _customerOwn = 'https://img.invalid/customer-own.jpg';
+
+AskedService _project({String firstName = 'محمد'}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': 'p1', 'customerPhone': '', 'date': _ago(const Duration(days: 3)), 'isOpen': true, 'status': 'open',
+      'services': <String>['سباك'], 'applicationsCount': 3, 'customerName': 'محمد القحطاني', 'posterFirstName': firstName,
+      'customerImageUrl': _customerSecret,
+    });
+
+ServiceApplication _offer({
+  num price = 38000,
+  num filed = 40000,
+  List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[],
+  List<Map<String, dynamic>> changes = const <Map<String, dynamic>>[],
+  String contractorName = 'سعيد الغامدي',
+}) =>
+    ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q1', 'contractorPhone': '', 'contractorName': contractorName, 'contractorImageUrl': _contractorPhoto, 'status': 'pending',
+      'price': price, 'filedPrice': filed, 'durationDays': 0, 'message': 'رسالتي للعميل', 'date': _ago(const Duration(days: 2)),
+      'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'rounds': rounds, if (rounds.isNotEmpty) 'negotiation': 'countered', 'changes': changes,
+    });
+
+Map<String, dynamic> _r(String by, String kind, Duration ago, {num price = 0, String note = ''}) =>
+    <String, dynamic>{'by': by, 'kind': kind, 'price': price, 'note': note, 'durationDays': 0, 'at': _ago(ago)};
+
+Map<String, dynamic> _change(int ordinal, String kind, List<String> changed, Duration ago, {num? price, String? message}) =>
+    <String, dynamic>{'ordinal': ordinal, 'kind': kind, 'changed': changed, 'price': price, 'message': message, 'at': _ago(ago)};
+
+/// The whole talk: the customer proposes, the contractor refuses, proposes his own, the customer agrees without a word.
+List<Map<String, dynamic>> _whole() => <Map<String, dynamic>>[
+      _r('customer', 'counter', _h(5), price: 36000, note: 'ميزانيتي محدودة'),
+      _r('contractor', 'declined', _h(4), note: 'لا يغطي التكلفة'),
+      _r('contractor', 'counter', _h(3), price: 38000, note: 'هذا أقل سعر'),
+      _r('customer', 'accepted', _h(1), price: 38000),
+    ];
+
+Future<void> _pump(WidgetTester tester, Widget child, {double width = 360, double scale = 1.0, TextDirection dir = TextDirection.rtl}) async {
+  final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+  for (final String family in <String>['font', 'Roboto']) {
+    await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+  }
+  tester.view.devicePixelRatio = 3;
+  tester.view.physicalSize = Size(width * 3, 6000 * 3);
+  addTearDown(tester.view.reset);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+  await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: dir,
+        child: Scaffold(body: SingleChildScrollView(child: Center(child: SizedBox(width: width, child: child)))),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
+/// The customer's card of [q], read by the customer.
+Widget _card(ServiceApplication q, {AskedService? project}) => NegotiationThread(
+      application: q,
+      viewerIsCustomer: true,
+      customerName: (project ?? _project()).posterFirstName,
+      viewerImageUrl: _customerOwn,
+      now: _now,
+    );
+
+/// The contractor's page of [q]: the project is the one the customer's photograph is on.
+Widget _page(ServiceApplication q, {AskedService? project, Widget? answers, DateTime? now}) => QuoteJourney(
+      application: q,
+      project: project ?? _project(),
+      myPhone: '',
+      viewerImageUrl: _contractorPhoto,
+      answers: answers,
+      now: now ?? _now,
+    );
+
+/// Every picture url the tree asks for: an avatar's, a remote image's.
+List<String> _pictureUrls(WidgetTester tester) => <String>[
+      for (final RemoteAvatar a in tester.widgetList<RemoteAvatar>(find.byType(RemoteAvatar))) a.url,
+      for (final RemoteImage i in tester.widgetList<RemoteImage>(find.byType(RemoteImage))) i.url,
+    ];
+
+Finder _in(String key, Finder what) => find.descendant(of: find.byKey(ValueKey<String>(key)), matching: what);
+
+String _textOf(WidgetTester tester, String key) => tester.widget<Text>(find.byKey(ValueKey<String>(key))).data!;
+
+void main() {
+  group('APP-DA: a message is a comment under its step; the date is at the end of the title\'s row', () {
+    testWidgets('the customer\'s card: bubbles for the three messages, none for the offer sent or the acceptance with no word', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      expect(find.byType(StepComment), findsNWidgets(3));
+      expect(<bool>[for (int i = 0; i < 6; i++) find.byKey(ValueKey<String>('talkNote$i')).evaluate().isNotEmpty],
+          <bool>[false, true, true, true, false, false], reason: 'the offer sent, the acceptance and the decision draw no bubble');
+      expect(<String>[for (final int i in <int>[1, 2, 3]) _textOf(tester, 'talkMessage$i')], <String>['ميزانيتي محدودة', 'لا يغطي التكلفة', 'هذا أقل سعر']);
+      expect(find.textContaining('«'), findsNothing, reason: 'the message is no longer quoted');
+      expect(find.textContaining('»'), findsNothing);
+      // The name is bold and the title is w700 (it was w800).
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkWriter2'))).style?.fontWeight, FontWeight.w700);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkSentence2'))).style?.fontWeight, FontWeight.w700);
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('every step that happened has its date, at the end of its title row: the offer sent keeps it; the visit and the outcome carry none', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      expect(<String>[for (int i = 0; i < 5; i++) _textOf(tester, 'talkTime$i')], <String>['منذ يومين', 'منذ 5 ساعات', 'منذ 4 ساعات', 'منذ 3 ساعات', 'منذ ساعة']);
+      final PathStep outcome = tester.widget<PathStep>(find.byKey(const ValueKey<String>('offerPathOutcome')));
+      expect(outcome.when, '', reason: 'the app keeps no moment for the decision');
+      expect(find.byKey(const ValueKey<String>('talkTime5')), findsNothing);
+      // The same list on the contractor's page.
+      await _pump(tester, _page(_offer(rounds: _whole())));
+      expect(<String>[for (int i = 0; i < 5; i++) tester.widget<Text>(find.byKey(ValueKey<String>('quoteWhen$i'))).data!],
+          <String>['منذ يومين', 'منذ 5 ساعات', 'منذ 4 ساعات', 'منذ 3 ساعات', 'منذ ساعة']);
+      expect(find.byKey(const ValueKey<String>('quoteWhen5')), findsNothing);
+    });
+
+    testWidgets('a refusal with no reason and an acceptance with no message draw no bubble, on either side; with one they do', (WidgetTester tester) async {
+      final List<(String, List<Map<String, dynamic>>)> bare = <(String, List<Map<String, dynamic>>)>[
+        ('a refusal with no reason', <Map<String, dynamic>>[_r('customer', 'counter', _h(5), price: 36000, note: 'ميزانيتي محدودة'), _r('contractor', 'declined', _h(4))]),
+        ('an acceptance with no message', <Map<String, dynamic>>[_r('contractor', 'counter', _h(5), price: 36000, note: 'هذا سعري'), _r('customer', 'accepted', _h(4), price: 36000)]),
+        ('an acceptance with spaces only', <Map<String, dynamic>>[_r('contractor', 'counter', _h(5), price: 36000, note: 'هذا سعري'), _r('customer', 'accepted', _h(4), price: 36000, note: '   ')]),
+      ];
+      for (final (String what, List<Map<String, dynamic>> rounds) in bare) {
+        for (final Widget side in <Widget>[_card(_offer(rounds: rounds)), _page(_offer(rounds: rounds))]) {
+          await _pump(tester, side);
+          expect(find.byType(StepComment), findsOneWidget, reason: '$what: only the counter\'s own message has a bubble');
+        }
+      }
+      final List<Map<String, dynamic>> withReason = <Map<String, dynamic>>[
+        _r('customer', 'counter', _h(5), price: 36000, note: 'ميزانيتي محدودة'),
+        _r('contractor', 'declined', _h(4), note: 'السعر لا يكفي'),
+      ];
+      await _pump(tester, _card(_offer(rounds: withReason)));
+      expect(find.byType(StepComment), findsNWidgets(2));
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('the rail is #C8CDD0', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      final Iterable<BoxDecoration> rails = tester
+          .widgetList<Container>(find.descendant(of: find.byType(PathStep), matching: find.byType(Container)))
+          .map((Container c) => c.decoration)
+          .whereType<BoxDecoration>()
+          .where((BoxDecoration d) => d.border is BorderDirectional);
+      expect(rails, isNotEmpty);
+      for (final BoxDecoration d in rails) {
+        expect((d.border! as BorderDirectional).start.color, const Color(0xFFC8CDD0));
+      }
+      expect(kPathRail, const Color(0xFFC8CDD0));
+    });
+
+    testWidgets('a step of the offer\'s details with a message is the contractor\'s own bubble on his page and the contractor\'s on the customer\'s card', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(3), message: 'أضفت ضمانًا')]);
+      await _pump(tester, _card(q));
+      expect(_textOf(tester, 'talkWriter1'), 'سعيد الغامدي');
+      expect(_textOf(tester, 'talkMessage1'), 'أضفت ضمانًا');
+      await _pump(tester, _page(q));
+      expect(_textOf(tester, 'quoteWriter1'), 'أنت');
+      expect(_textOf(tester, 'quoteMessage1'), 'أضفت ضمانًا');
+    });
+  });
+
+  group('APP-DA-RTL (LY1): the date sits at the LEFT of the title in Arabic', () {
+    for (final bool customer in <bool>[true, false]) {
+      testWidgets('${customer ? 'the customer\'s card' : 'the contractor\'s page'}: the date is left of its title, on the same row', (WidgetTester tester) async {
+        await _pump(tester, customer ? _card(_offer(rounds: _whole())) : _page(_offer(rounds: _whole())));
+        for (int i = 0; i < 5; i++) {
+          final Rect date = tester.getRect(find.byKey(ValueKey<String>(customer ? 'talkTime$i' : 'quoteWhen$i')));
+          // The title is the first text of its step.
+          final Finder title = customer
+              ? find.byKey(ValueKey<String>('talkSentence$i'))
+              : find.descendant(of: find.byKey(ValueKey<String>('quoteStep$i')), matching: find.byType(Text)).first;
+          final Rect t = tester.getRect(title);
+          expect(date.right, lessThanOrEqualTo(t.left + 0.5), reason: 'step $i: x(date) < x(title)');
+          expect((date.center.dy - t.center.dy).abs(), lessThan(14), reason: 'on the title\'s row');
+        }
+      });
+    }
+
+    testWidgets('in a left-to-right page the date is at the END of the title\'s row: the right', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())), dir: TextDirection.ltr);
+      final Rect date = tester.getRect(find.byKey(const ValueKey<String>('talkTime1')));
+      final Rect title = tester.getRect(find.byKey(const ValueKey<String>('talkSentence1')));
+      expect(date.left, greaterThanOrEqualTo(title.right - 0.5));
+    });
+  });
+
+  group('APP-ID: who is who', () {
+    testWidgets('the customer reading: the contractor\'s bubble is the contractor\'s NAME and photograph; her own is «أنت» and her own photograph', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      expect(<String>[for (final int i in <int>[1, 2, 3]) _textOf(tester, 'talkWriter$i')], <String>['أنت', 'سعيد الغامدي', 'سعيد الغامدي']);
+      expect(<String>[for (final int i in <int>[1, 2, 3]) tester.widget<RemoteAvatar>(_in('talkNote$i', find.byType(RemoteAvatar))).url],
+          <String>[_customerOwn, _contractorPhoto, _contractorPhoto]);
+      // A contractor with no name on the row is «المقاول».
+      await _pump(tester, _card(_offer(rounds: _whole(), contractorName: '  ')));
+      expect(_textOf(tester, 'talkWriter2'), 'المقاول');
+    });
+
+    testWidgets('the contractor reading: the customer\'s bubble is her FIRST name and the stock picture; his own is «أنت» and his own photograph', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer(rounds: _whole())));
+      expect(<String>[for (final int i in <int>[1, 2, 3]) _textOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت', 'أنت']);
+      expect(find.textContaining('القحطاني'), findsNothing, reason: 'the customer\'s surname is not on the contractor\'s page');
+      expect(<String>[for (final int i in <int>[1, 2, 3]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url],
+          <String>['', _contractorPhoto, _contractorPhoto]);
+      // The customer's bubble draws the stock picture of a customer, as an asset.
+      final Image stock = tester.widget<Image>(_in('quoteNote1', find.byType(Image)));
+      expect((stock.image as AssetImage).assetName, kCustomerPictureAsset);
+    });
+
+    testWidgets('a customer with no first name on the row is «العميل»', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer(rounds: _whole()), project: _project(firstName: '  ')));
+      expect(_textOf(tester, 'quoteWriter1'), 'العميل');
+    });
+
+    testWidgets('DISCLOSURE PIN (plan §6.13): nothing in the contractor\'s page asks for the customer\'s picture, at any step, whatever the project carries', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(rounds: _whole(), changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(2), message: 'تحديث')]);
+      await _pump(tester, _page(q));
+      expect(find.byType(StepComment), findsWidgets);
+      final List<String> urls = _pictureUrls(tester);
+      expect(urls, isNotEmpty);
+      expect(urls.where((String u) => u.contains('customer-secret')), isEmpty, reason: 'the project carries it: $_customerSecret');
+      expect(urls, everyElement(anyOf('', _contractorPhoto)), reason: 'only the contractor\'s own photograph, or none at all');
+      // Whatever the answers beside the steps are, the customer's bubble is the same.
+      final Iterable<AssetImage> stock = tester.widgetList<Image>(find.byType(Image)).map((Image i) => i.image).whereType<AssetImage>();
+      expect(stock.where((AssetImage a) => a.assetName == kCustomerPictureAsset), isNotEmpty);
+    });
+
+    testWidgets('the customer\'s card names the project\'s poster nowhere: «أنت» is her own words, and the viewer\'s photograph is her own', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      expect(_pictureUrls(tester).where((String u) => u == _customerSecret), isEmpty, reason: 'the card is given her own photograph, not the project\'s');
+    });
+  });
+
+  group('APP-HEADER: the same «السعر الحالي» header on both sides', () {
+    for (final bool customer in <bool>[true, false]) {
+      testWidgets('${customer ? 'the customer\'s card' : 'the contractor\'s page'}: the price that stands, the first one struck, where the talk stands', (WidgetTester tester) async {
+        await _pump(tester, customer ? _card(_offer(rounds: _whole())) : _page(_offer(rounds: _whole())));
+        expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 38,000 ريال');
+        expect(_textOf(tester, 'talkFirstPrice'), '40,000 ريال');
+        expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkFirstPrice'))).style?.decoration, TextDecoration.lineThrough);
+        expect(_textOf(tester, 'talkState'), 'تم الاتفاق على 38,000 ريال');
+        expect(find.byKey(const ValueKey<String>('talkHeader')), findsOneWidget);
+      });
+    }
+
+    testWidgets('no header before a price was talked over or set; with a «حدد السعر» step alone it is the price and nothing struck', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer()));
+      expect(find.byKey(const ValueKey<String>('talkHeader')), findsNothing);
+      await _pump(tester, _card(_offer()));
+      expect(find.byKey(const ValueKey<String>('talkHeader')), findsNothing);
+      final ServiceApplication priced = _offer(price: 42000, filed: 42000, changes: <Map<String, dynamic>>[_change(1, 'priced', <String>['price'], _h(2), price: 42000)]);
+      for (final Widget side in <Widget>[_card(priced), _page(priced)]) {
+        await _pump(tester, side);
+        expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 42,000 ريال');
+        expect(find.byKey(const ValueKey<String>('talkFirstPrice')), findsNothing);
+        expect(find.byKey(const ValueKey<String>('talkState')), findsNothing);
+      }
+    });
+
+    testWidgets('the customer\'s «(رفضته)» stays on her card only', (WidgetTester tester) async {
+      final List<Map<String, dynamic>> refused = <Map<String, dynamic>>[
+        _r('contractor', 'counter', _h(3), price: 38000, note: 'هذا أقل سعر'),
+        _r('customer', 'declined', _h(2), note: 'لا'),
+      ];
+      await _pump(tester, _card(_offer(rounds: refused)));
+      expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 38,000 ريال (رفضته)');
+      await _pump(tester, _page(_offer(rounds: refused)));
+      expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 38,000 ريال');
+    });
+
+    testWidgets('«بانتظار ردك» on the contractor\'s page is said once: in the step that waits, beside the answers, not again in the header', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(rounds: <Map<String, dynamic>>[_r('customer', 'counter', _h(1), price: 36000, note: 'ميزانيتي محدودة')]);
+      await _pump(tester, _page(q, answers: const Text('الإجابات', key: ValueKey<String>('theAnswers'))));
+      expect(find.text('بانتظار ردك'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('quoteStepWaitsOnYou')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('talkState')), findsNothing);
+      // Where the answers are not drawn (the doors are shut) the header says where the talk stands.
+      await _pump(tester, _page(q));
+      expect(find.byKey(const ValueKey<String>('quoteStepWaitsOnYou')), findsNothing);
+      expect(_textOf(tester, 'talkState'), 'بانتظار ردك');
+    });
+  });
+
+  group('APP-DA-WHEN: the dates read the clock again each minute while the page is shown', () {
+    ServiceApplication fresh() => _offer(rounds: <Map<String, dynamic>>[_r('customer', 'counter', const Duration(seconds: 30), price: 36000, note: 'سعر مقابل')]);
+
+    testWidgets('the customer\'s card: «الآن» becomes «منذ دقيقة», then «منذ 3 دقائق», with no new read', (WidgetTester tester) async {
+      await _pump(tester, _card(fresh()));
+      expect(_textOf(tester, 'talkTime1'), 'الآن');
+      await tester.pump(const Duration(seconds: 59));
+      expect(_textOf(tester, 'talkTime1'), 'الآن', reason: 'not before the minute is over');
+      await tester.pump(const Duration(seconds: 1));
+      expect(_textOf(tester, 'talkTime1'), 'منذ دقيقة');
+      await tester.pump(const Duration(minutes: 2));
+      expect(_textOf(tester, 'talkTime1'), 'منذ 3 دقائق');
+      // The offer sent said «منذ يومين» all along.
+      expect(_textOf(tester, 'talkTime0'), 'منذ يومين');
+    });
+
+    testWidgets('the contractor\'s page re-draws the same way', (WidgetTester tester) async {
+      await _pump(tester, _page(fresh()));
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('quoteWhen1'))).data, 'الآن');
+      await tester.pump(const Duration(minutes: 1));
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('quoteWhen1'))).data, 'منذ دقيقة');
+    });
+
+    testWidgets('a page covered by another route does not re-draw, and the next minute after it is shown draws the right words', (WidgetTester tester) async {
+      final ValueNotifier<bool> shown = ValueNotifier<bool>(true);
+      addTearDown(shown.dispose);
+      await _pump(tester, ValueListenableBuilder<bool>(valueListenable: shown, builder: (BuildContext _, bool on, Widget? __) => TickerMode(enabled: on, child: _card(fresh()))));
+      expect(_textOf(tester, 'talkTime1'), 'الآن');
+      shown.value = false;
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 3));
+      expect(_textOf(tester, 'talkTime1'), 'الآن', reason: 'nobody sees it: it is not drawn again');
+      shown.value = true;
+      await tester.pump();
+      await tester.pump(const Duration(minutes: 1));
+      expect(_textOf(tester, 'talkTime1'), isNot('الآن'));
+    });
+
+    testWidgets('the timer goes with the page: the tree is taken away and no timer is left (the framework fails a test that leaves one)', (WidgetTester tester) async {
+      await _pump(tester, _card(fresh()));
+      await tester.pump(const Duration(minutes: 2));
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(minutes: 5));
+      expect(find.byType(NegotiationThread), findsNothing);
+    });
+  });
+
+  group('APP-DA-BIDI: a bubble reads in the direction of its own text, inside an Arabic page', () {
+    for (final bool customer in <bool>[true, false]) {
+      testWidgets('${customer ? 'the customer\'s card' : 'the contractor\'s page'}: English and numbers-first messages', (WidgetTester tester) async {
+        final List<Map<String, dynamic>> rounds = <Map<String, dynamic>>[
+          _r('customer', 'counter', _h(5), price: 36000, note: 'Can you do 36,000 SAR?'),
+          _r('contractor', 'counter', _h(4), price: 38000, note: '38000 ريال هو أقل سعر'),
+          _r('customer', 'counter', _h(3), price: 37000, note: '37,000 SAR final'),
+          _r('contractor', 'counter', _h(2), price: 37500, note: '١٠٠٠'),
+        ];
+        await _pump(tester, customer ? _card(_offer(rounds: rounds)) : _page(_offer(rounds: rounds)));
+        final List<TextDirection?> dirs = <TextDirection?>[
+          for (int i = 1; i <= 4; i++) tester.widget<Text>(find.byKey(ValueKey<String>('${customer ? 'talkMessage' : 'quoteMessage'}$i'))).textDirection,
+        ];
+        expect(dirs, <TextDirection>[TextDirection.ltr, TextDirection.rtl, TextDirection.ltr, TextDirection.rtl],
+            reason: 'English: left to right; digits then Arabic: right to left; digits then English: left to right; digits alone: the page');
+      });
+    }
+  });
+
+  group('APP-DIGITS: amounts and times are in Western digits, with grouping', () {
+    testWidgets('the header, the titles and the times carry no Arabic-Indic digit; a message is shown as it was typed', (WidgetTester tester) async {
+      final List<Map<String, dynamic>> rounds = <Map<String, dynamic>>[
+        _r('customer', 'counter', _h(5), price: 150000, note: 'أقترح ١٥٠٠٠٠ ريال'),
+        _r('contractor', 'counter', const Duration(minutes: 5), price: 170000, note: 'سعري 170000'),
+      ];
+      for (final Widget side in <Widget>[_card(_offer(price: 170000, rounds: rounds)), _page(_offer(price: 170000, rounds: rounds))]) {
+        await _pump(tester, side);
+        final String chrome = <String>[
+          for (final Text t in tester.widgetList<Text>(find.byType(Text)))
+            if (t.data != null && !(t.key is ValueKey<String> && ((t.key! as ValueKey<String>).value.startsWith('talkMessage') || (t.key! as ValueKey<String>).value.startsWith('quoteMessage')))) t.data!,
+        ].join(' ');
+        expect(chrome, contains('150,000 ريال'));
+        expect(chrome, contains('السعر الحالي: 170,000 ريال'));
+        expect(chrome, contains('منذ 5 دقائق'));
+        expect(RegExp(r'[٠-٩]').hasMatch(chrome), isFalse, reason: 'no Arabic-Indic digit in the words the app draws');
+        expect(find.text('أقترح ١٥٠٠٠٠ ريال'), findsOneWidget, reason: 'a message is the person\'s own text');
+      }
+    });
+  });
+
+  group('APP-DA-LONG / APP-SCALE (LY2, LY3): a long message and long names wrap without overflow, at 320 and 360 wide, text ×1 and ×1.3', () {
+    // Marks and emoji: «بَ» is two code points, «😀» one (two UTF-16 units), «👨‍👩‍👧» five.
+    final Map<String, String> messages = <String, String>{
+      'L code points of letters with their marks, no space': 'بَ' * (kMaxQuoteMessage ~/ 2),
+      'L emoji, no space': '😀' * kMaxQuoteMessage,
+      'a family of emoji run together': '👨‍👩‍👧' * (kMaxQuoteMessage ~/ 5),
+      'words, marks and emoji at L': cutTextToCodePoints(List<String>.generate(100, (int i) => 'سعرٌ٣😀').join(' '), kMaxQuoteMessage),
+      'the old limit, 1000 code points': 'م' * 1000,
+    };
+    for (final MapEntry<String, String> m in messages.entries) {
+      for (final double width in <double>[320, 360]) {
+        for (final double scale in <double>[1.0, 1.3]) {
+          for (final bool customer in <bool>[true, false]) {
+            testWidgets('${m.key}: ${customer ? 'customer\'s card' : 'contractor\'s page'}, $width wide, ×$scale', (WidgetTester tester) async {
+              final ServiceApplication q = _offer(
+                contractorName: 'مؤسسة ${'الإنشاءات الحديثة ' * 3}للمقاولات العامة',
+                rounds: <Map<String, dynamic>>[
+                  _r('customer', 'counter', _h(5), price: 36000, note: 'ميزانيتي محدودة'),
+                  _r('contractor', 'counter', _h(4), price: 38000, note: 'قصيرة'),
+                ],
+                changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(2), message: m.value)],
+              );
+              final AskedService project = _project(firstName: 'عبدالعزيز بن عبدالرحمن بن فيصل آل سعود الكبير');
+              await _pump(tester, customer ? _card(q, project: project) : _page(q, project: project), width: width, scale: scale);
+              expect(tester.takeException(), isNull, reason: 'no overflow');
+              final Finder bubble = find.byKey(ValueKey<String>(customer ? 'talkNote3' : 'quoteNote3'));
+              expect(bubble, findsOneWidget);
+              final Rect r = tester.getRect(bubble);
+              expect(r.left, greaterThanOrEqualTo(0));
+              expect(r.right, lessThanOrEqualTo(width + 0.5), reason: 'the bubble stays inside the screen');
+              // Shown whole: the full text is in the tree, and nothing folds it.
+              expect(find.text(m.value), findsOneWidget);
+              expect(find.text('المزيد'), findsNothing);
+              final Finder name = find.byKey(ValueKey<String>(customer ? 'talkWriter1' : 'quoteWriter1'));
+              expect(tester.getRect(name).right, lessThanOrEqualTo(width + 0.5));
+            });
+          }
+        }
+      }
+    }
+  });
+}

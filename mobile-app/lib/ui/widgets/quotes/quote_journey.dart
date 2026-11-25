@@ -9,9 +9,11 @@ import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../applications_section.dart' show myQuoteStatus;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'minute_clock.dart';
 import 'offer_path.dart';
 import 'price_talk_sheets.dart' show kResplitButton, kResplitLine;
 import 'quote_terms.dart';
+import 'talk_header.dart';
 
 const Color _amber = Color(0xFFB26A00);
 
@@ -27,7 +29,9 @@ String quoteDateWord(DateTime d) {
 /// عرضك»: what happened, and what waits now, with its buttons in its step; [offerPathItems], the same list the customer's card
 /// draws), then the offer as sent («العرض كما أرسلته»: the price as it was sent and how it is priced), «تفاصيل عرضك» (the offer
 /// as it stands now: when the work runs, the warranty, the price lines, and «تحديث التفاصيل»), the milestones with their
-/// amounts as they stand now, and the contractor's message (plan §6.8).
+/// amounts as they stand now, and the contractor's message (plan §6.8). The path opens with the [TalkHeader] once the price was talked
+/// over («السعر الحالي»: the customer's card has the same), its steps carry their dates and messages as Design A draws them, and the
+/// dates read the clock again each minute ([MinuteClock]).
 class QuoteJourney extends StatelessWidget {
   const QuoteJourney({
     super.key,
@@ -46,6 +50,7 @@ class QuoteJourney extends StatelessWidget {
     this.lockLine,
     this.holdLine,
     this.detailsLine,
+    this.viewerImageUrl = '',
     this.now,
   });
 
@@ -98,18 +103,25 @@ class QuoteJourney extends StatelessWidget {
   /// the button's place.
   final String? detailsLine;
 
-  /// The clock the validity is read on; tests pass one.
+  /// The contractor's OWN photograph: the picture of the bubbles they wrote. The customer's is not drawn here and not asked for: the
+  /// customer's bubble carries their first name and the stock picture (plan §6.13).
+  final String viewerImageUrl;
+
+  /// The clock the validity is read on; tests pass one. Each minute shown moves it on a minute ([MinuteClock]).
   final DateTime? now;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => MinuteClock(now: now, builder: _drawn);
+
+  Widget _drawn(BuildContext context, DateTime clock) {
     final ServiceApplication q = application;
-    final DateTime clock = now ?? DateTime.now();
     final List<OfferPathItem> steps = offerPathItems(
       q,
       viewerIsCustomer: false,
       now: clock,
       myPhone: myPhone,
+      customerName: project.posterFirstName,
+      viewerImageUrl: viewerImageUrl,
       others: project.applicationsCount,
       projectClosed: !project.isOpen,
       answers: answers,
@@ -122,7 +134,8 @@ class QuoteJourney extends StatelessWidget {
       lockLine: lockLine,
       holdLine: holdLine,
     );
-    final String today = riyadhToday(now);
+    // The day the page's words are said against: the clock handed in, else the app's own (`quoteNow`, which a test may pin).
+    final String today = riyadhToday(now == null ? null : clock);
     // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, so the
     // price said here is the one sent ([ServiceApplication.offeredTerms]), and none where nobody can say it any more, rather
     // than the one that stands now. «بعد المعاينة» where it was sent with no price (a «حدد السعر» step set it later).
@@ -132,8 +145,18 @@ class QuoteJourney extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        _section('مسار عرضك', Icons.route_outlined, offerPathStepWidgets(steps, contractorPage: true),
-            key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
+        _section('مسار عرضك', Icons.route_outlined, <Widget>[
+          if (TalkHeader.isShownFor(q)) ...<Widget>[
+            // The step that waits holds «بانتظار ردك» beside the answers: the header leaves that to it.
+            TalkHeader(
+              application: q,
+              viewerIsCustomer: false,
+              waitsSaidBelow: answers != null && offerAnswersWait(q, viewerIsCustomer: false),
+            ),
+            SizedBox(height: 10.h),
+          ],
+          ...offerPathStepWidgets(steps, contractorPage: true),
+        ], key: const ValueKey<String>('quoteJourneyPath'), trailing: _status(q)),
         if (onResplit != null) _resplitCard(),
         _section('العرض كما أرسلته', Icons.description_outlined, <Widget>[
           if (sentPriceless)

@@ -27,6 +27,7 @@ import 'path_step.dart';
 import 'quote_journey.dart' show quoteDateWord;
 import 'quote_terms.dart';
 import 'schedule_talk.dart';
+import 'step_comment.dart' show PathWriter;
 
 const Color _amber = Color(0xFFB26A00);
 const Color _blue = Color(0xFF1565C0);
@@ -52,6 +53,11 @@ const String kVisitExpiredTitle = 'انتهى الموعد المقترح';
 const String kVisitProposeAnother = 'اقترح موعدًا آخر';
 const String kVisitEndedTitle = 'أُلغيت المعاينة';
 
+/// What a bubble calls the reader's own words, and a customer a contractor reads whose first name the page does not know.
+const String kYouName = 'أنت';
+const String kCustomerName = 'العميل';
+const String kContractorName = 'المقاول';
+
 /// One step of the path, ready to draw: the words in the reader's voice, its look, and the widget that sits in it (the
 /// answers to a price that waits, the visit's card, the contractor's buttons).
 class OfferPathItem {
@@ -61,7 +67,9 @@ class OfferPathItem {
     required this.icon,
     required this.colour,
     this.sub = '',
-    this.note = '',
+    this.when = '',
+    this.writer,
+    this.message = '',
     this.tag = '',
     this.now = false,
     this.child,
@@ -71,10 +79,21 @@ class OfferPathItem {
 
   final OfferPathKind kind;
   final String title;
+
+  /// The line under the title, with neither the date nor the message.
   final String sub;
 
-  /// The message the step carried: drawn in «» in the step's bubble. '' for none.
-  final String note;
+  /// When the step happened, relative («منذ 4 ساعات»), drawn at the end of the title's row. '' for none: the visit's step and the
+  /// outcome's carry none (the app keeps no moment for them), nor does the step that waits for a price.
+  final String when;
+
+  /// Who wrote [message], as its bubble draws them (the contractor's NAME and photo to the customer; the customer's FIRST name and
+  /// the stock picture, never the photo, to the contractor; «أنت» and their own photo for their own).
+  final PathWriter? writer;
+
+  /// The message the step carried, drawn as a comment under it. '' for none: no bubble is drawn (an acceptance with no message, a
+  /// refusal with no reason, the offer sent).
+  final String message;
 
   /// «بانتظار ردك», on the contractor's step that waits on their answer. '' for none.
   final String tag;
@@ -205,6 +224,33 @@ const List<(String, String)> _detailFields = <(String, String)>[
 }
 
 // ---------------------------------------------------------------------------------------------------------------------------
+// Who wrote a message
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// The writer of a step that [by] filed, for the reader [viewerIsCustomer] names (plan §6.9, §6.13):
+///   * the reader's own: «أنت» and [viewerImageUrl], their own photograph;
+///   * the contractor, read by the customer: the contractor's name and photograph;
+///   * the customer, read by the contractor: [customerName] (the poster's FIRST name, else «العميل») and NO photograph — the empty
+///     url is what draws the stock picture of a customer, so nothing on the contractor's side is ever given the customer's.
+PathWriter offerPathWriter(
+  RoundBy by,
+  ServiceApplication q, {
+  required bool viewerIsCustomer,
+  required String customerName,
+  required String viewerImageUrl,
+}) {
+  final bool contractor = by == RoundBy.contractor;
+  final bool mine = (by == RoundBy.customer) == viewerIsCustomer;
+  if (mine) return PathWriter(name: kYouName, imageUrl: viewerImageUrl.trim(), contractor: contractor, mine: true);
+  if (contractor) {
+    final String name = q.contractorName.trim();
+    return PathWriter(name: name.isEmpty ? kContractorName : name, imageUrl: q.contractorImageUrl.trim(), contractor: true);
+  }
+  final String first = customerName.trim();
+  return PathWriter(name: first.isEmpty ? kCustomerName : first, imageUrl: '', contractor: false);
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
 // The builder
 // ---------------------------------------------------------------------------------------------------------------------------
 
@@ -236,11 +282,17 @@ class _Event {
 /// viewer and the talk is open to them) in the decision step beside [newPrice]. Both null where the page shuts the doors (the contractor's
 /// lock states, the customer's closed project or block).
 /// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
+///
+/// A step that carries a message names who wrote it ([offerPathWriter]): [customerName] is the poster's FIRST name for the contractor's
+/// reading of the customer's bubble, [viewerImageUrl] the reader's OWN photograph. The customer's photograph is not a parameter: the
+/// contractor's side cannot be handed it.
 List<OfferPathItem> offerPathItems(
   ServiceApplication q, {
   required bool viewerIsCustomer,
   required DateTime now,
   String myPhone = '',
+  String customerName = '',
+  String viewerImageUrl = '',
   int others = 0,
   bool projectClosed = false,
   bool pairBlocked = false,
@@ -263,10 +315,9 @@ List<OfferPathItem> offerPathItems(
   path.add(OfferPathItem(
     kind: OfferPathKind.sent,
     title: talkOfferSentence(q, viewerIsCustomer: viewerIsCustomer, today: today),
-    sub: <String>[
-      talkAgo(q.date, now: now),
-      if (!viewerIsCustomer && others > 1) 'بين ${offersCountLabel(others)}',
-    ].where((String s) => s.isNotEmpty).join(' · '),
+    // It keeps its date, and draws no bubble: the offer's own message is a section of the contractor's page, not a step.
+    when: talkAgo(q.date, now: now),
+    sub: !viewerIsCustomer && others > 1 ? 'بين ${offersCountLabel(others)}' : '',
     icon: Icons.send,
     colour: AppTheme.accent,
   ));
@@ -286,6 +337,7 @@ List<OfferPathItem> offerPathItems(
       RoundKind.declined => (Icons.do_not_disturb_on_outlined, Colors.blueGrey.shade600),
     };
     final bool holdsAnswers = waits && i == q.rounds.length - 1;
+    final String message = r.note.trim();
     events.add(_Event(
       carry,
       _rankRound,
@@ -294,8 +346,13 @@ List<OfferPathItem> offerPathItems(
       OfferPathItem(
         kind: OfferPathKind.round,
         title: talkRoundSentence(q.rounds, i, viewerIsCustomer: viewerIsCustomer),
-        sub: talkAgo(r.at, now: now),
-        note: r.note.trim(),
+        when: talkAgo(r.at, now: now),
+        // An acceptance with no message and a refusal with no reason draw no bubble.
+        writer: message.isEmpty
+            ? null
+            : offerPathWriter(r.by, q,
+                viewerIsCustomer: viewerIsCustomer, customerName: customerName, viewerImageUrl: viewerImageUrl),
+        message: message,
         // The contractor's step that waits on them says so.
         tag: holdsAnswers && !viewerIsCustomer && r.by == RoundBy.customer ? 'بانتظار ردك' : '',
         icon: icon,
@@ -320,8 +377,14 @@ List<OfferPathItem> offerPathItems(
       OfferPathItem(
         kind: OfferPathKind.change,
         title: words.title,
-        sub: <String>[words.sub, talkAgo(c.at, now: now)].where((String s) => s.isNotEmpty).join(' · '),
-        note: words.note,
+        sub: words.sub,
+        when: talkAgo(c.at, now: now),
+        // Only a changed MESSAGE has one, and it is the contractor's own.
+        writer: words.note.isEmpty
+            ? null
+            : offerPathWriter(RoundBy.contractor, q,
+                viewerIsCustomer: viewerIsCustomer, customerName: customerName, viewerImageUrl: viewerImageUrl),
+        message: words.note,
         icon: switch (c.kind) {
           OfferChangeKind.priced => Icons.sell_outlined,
           OfferChangeKind.resplit => Icons.balance_outlined,
@@ -382,10 +445,15 @@ List<OfferPathItem> offerPathItems(
         title: words.title,
         sub: <String>[
           words.sub,
-          <String>[talkAgo(r.at, now: now), if (stateLine != null) stateLine].where((String x) => x.isNotEmpty).join(' · '),
+          if (stateLine != null) stateLine,
           if (closedLine != null) closedLine,
         ].where((String x) => x.isNotEmpty).join('\n'),
-        note: words.note,
+        when: talkAgo(r.at, now: now),
+        writer: words.note.isEmpty
+            ? null
+            : offerPathWriter(r.by, q,
+                viewerIsCustomer: viewerIsCustomer, customerName: customerName, viewerImageUrl: viewerImageUrl),
+        message: words.note,
         tag: tag,
         icon: icon,
         colour: colour,
@@ -565,7 +633,13 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
       key: ValueKey<String>('quoteStep$i'),
       title: s.title,
       sub: s.sub,
-      note: s.note,
+      when: s.when,
+      whenKey: s.when.isEmpty ? null : ValueKey<String>('quoteWhen$i'),
+      writer: s.writer,
+      message: s.message,
+      commentKey: s.message.isEmpty ? null : ValueKey<String>('quoteNote$i'),
+      writerKey: s.message.isEmpty ? null : ValueKey<String>('quoteWriter$i'),
+      messageKey: s.message.isEmpty ? null : ValueKey<String>('quoteMessage$i'),
       icon: s.icon,
       colour: s.colour,
       now: s.now,
@@ -594,12 +668,17 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
             : null,
     sub: s.sub,
     subKey: talk
-        ? ValueKey<String>('talkTime$i')
+        ? ValueKey<String>('talkSub$i')
         : s.kind == OfferPathKind.outcome
             ? const ValueKey<String>('offerPathOutcomeSub')
             : null,
-    note: s.note,
-    noteKey: s.note.isEmpty ? null : ValueKey<String>('talkNote$i'),
+    when: s.when,
+    whenKey: s.when.isEmpty ? null : ValueKey<String>('talkTime$i'),
+    writer: s.writer,
+    message: s.message,
+    commentKey: s.message.isEmpty ? null : ValueKey<String>('talkNote$i'),
+    writerKey: s.message.isEmpty ? null : ValueKey<String>('talkWriter$i'),
+    messageKey: s.message.isEmpty ? null : ValueKey<String>('talkMessage$i'),
     icon: s.icon,
     colour: s.colour,
     now: s.now,

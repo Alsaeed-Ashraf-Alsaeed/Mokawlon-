@@ -78,7 +78,7 @@ void main() {
     testWidgets('an English message in an Arabic page is drawn left to right at its own left edge; an Arabic one right to left', (WidgetTester tester) async {
       await _host(
         tester,
-        Column(children: const <Widget>[
+        const Column(children: <Widget>[
           StepComment(key: ValueKey<String>('en'), writer: _them, message: 'I can do it for less', reach: 26, messageKey: ValueKey<String>('enText'), nameKey: ValueKey<String>('enName')),
           StepComment(key: ValueKey<String>('ar'), writer: _them, message: 'أقدر أنفذه بسعر أقل', reach: 26, messageKey: ValueKey<String>('arText'), nameKey: ValueKey<String>('arName')),
         ]),
@@ -161,7 +161,7 @@ void main() {
         .map((AssetImage a) => a.assetName);
 
     testWidgets('no url: the contractor\'s stock picture to a contractor, the customer\'s to a customer, both 28 across', (WidgetTester tester) async {
-      await _host(tester, Column(children: const <Widget>[PersonAvatar(url: '', contractor: true), PersonAvatar(url: '  ', contractor: false)]));
+      await _host(tester, const Column(children: <Widget>[PersonAvatar(url: '', contractor: true), PersonAvatar(url: '  ', contractor: false)]));
       expect(assets(tester).toList(), <String>[kContractorPictureAsset, kCustomerPictureAsset]);
       expect(tester.getSize(find.byType(PersonAvatar).first), Size(28.r, 28.r));
       expect(tester.takeException(), isNull);

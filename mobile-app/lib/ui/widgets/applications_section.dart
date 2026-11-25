@@ -2648,6 +2648,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 application: _mine!,
                 project: widget.askedService,
                 myPhone: userPhone ?? '',
+                viewerImageUrl: _usersCubit.currentUserModel?.imageUrl ?? '',
                 // The customer's price waits on the contractor: the three answers, in the step that waits.
                 answers: _mine!.awaitingRoundFrom == RoundBy.contractor && _mine!.canAnswer && offerActionsLock(_mine!, widget.askedService) == null
                     ? _priceAnswers(_mine!)
@@ -3150,6 +3151,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   application: application,
                   viewerIsCustomer: _isOwner,
                   myPhone: userPhone ?? '',
+                  customerName: widget.askedService.posterFirstName,
+                  viewerImageUrl: _usersCubit.currentUserModel?.imageUrl ?? '',
                   projectClosed: !widget.askedService.isOpen,
                   pairBlocked: pairBlocked,
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).

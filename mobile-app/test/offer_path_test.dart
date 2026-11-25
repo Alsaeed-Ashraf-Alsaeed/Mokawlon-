@@ -20,6 +20,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
 import 'package:real_state/ui/widgets/quotes/offer_path.dart';
 import 'package:real_state/ui/widgets/quotes/path_step.dart';
@@ -174,7 +175,7 @@ void main() {
       ]);
       final List<OfferPathItem> steps = _path(q, customer: true).where((OfferPathItem i) => i.kind == OfferPathKind.change).toList();
       expect(steps.map((OfferPathItem i) => i.ordinal).toList(), <int>[2, 5, 9]);
-      expect(steps.map((OfferPathItem i) => i.note).toList(), <String>['الأولى للعميل', 'الثانية للعميل', 'الثالثة للعميل']);
+      expect(steps.map((OfferPathItem i) => i.message).toList(), <String>['الأولى للعميل', 'الثانية للعميل', 'الثالثة للعميل']);
     });
 
     test('APP-PATH-TIE: two things at the very same moment keep ONE order on every phone: a round, then a step of the offer, '
@@ -358,11 +359,10 @@ void main() {
         for (final bool customer in <bool>[true, false]) {
           final OfferPathItem step = _path(q, customer: customer).singleWhere((OfferPathItem i) => i.kind == OfferPathKind.change);
           expect(step.title, customer ? c.customer : c.contractor);
-          // The line under the title: what the step says, then when («منذ …»).
-          final List<String> sub = step.sub.split(' · ');
-          expect(sub.last, startsWith('منذ '), reason: 'the time is the last part of the line');
-          expect(sub.sublist(0, sub.length - 1).join(' · '), c.sub);
-          expect(step.note, c.note, reason: 'a message is in the step\'s bubble, and only a changed MESSAGE has one');
+          // The line under the title says what the step says and nothing else: the time is at the end of the title's row.
+          expect(step.when, startsWith('منذ '), reason: 'the time is the title row\'s, not the line under it');
+          expect(step.sub, c.sub);
+          expect(step.message, c.note, reason: 'a message is in the step\'s bubble, and only a changed MESSAGE has one');
         }
       });
     }
@@ -374,7 +374,7 @@ void main() {
       ]);
       for (final bool customer in <bool>[true, false]) {
         final OfferPathItem step = _path(q, customer: customer).singleWhere((OfferPathItem i) => i.kind == OfferPathKind.change);
-        expect(RegExp(r'\d').hasMatch('${step.title}${step.sub.split(' · ').sublist(0, 4).join()}'), isFalse);
+        expect(RegExp(r'\d').hasMatch('${step.title}${step.sub}'), isFalse);
         expect('${step.title} ${step.sub}', isNot(contains('البدء')));
       }
     });
@@ -721,27 +721,28 @@ void main() {
       );
       await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, now: _now));
       expect(find.byKey(const ValueKey<String>('talkMove1')), findsOneWidget, reason: 'the step of the offer takes the next place');
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('talkNote1')), matching: find.text('«سأحدد السعر بعد المعاينة»')), findsOneWidget);
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('talkNote1')), matching: find.text('سأحدد السعر بعد المعاينة')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('offerPathPending')), findsOneWidget);
       expect(find.text('بانتظار تحديد السعر'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('offerPathSetPrice')), findsNothing);
     });
 
-    testWidgets('DISCLOSURE: a step carries words only: no name, no phone, no picture beyond what the path has always drawn',
+    testWidgets('DISCLOSURE (the customer reading): the contractor\'s bubble names the contractor and draws their photograph; no step\'s words carry a number',
         (WidgetTester tester) async {
       final ServiceApplication q = _offer(
         filedPrice: 42000,
+        extra: <String, dynamic>{'contractorImageUrl': 'https://img.invalid/contractor.jpg', 'contractorPhone': '+966552160050'},
         changes: <Map<String, dynamic>>[
           _change(1, 'details', <String>['message'], const Duration(hours: 3), message: 'رسالة جديدة للعميل'),
           _change(2, 'priced', <String>['price'], const Duration(hours: 2), price: 42000),
         ],
       );
       await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, now: _now));
-      expect(find.byType(Image), findsNothing);
-      expect(find.byType(CircleAvatar), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkWriter1'))).data, 'سعيد الغامدي');
+      expect(tester.widgetList<RemoteAvatar>(find.byType(RemoteAvatar)).map((RemoteAvatar a) => a.url).toList(),
+          <String>['https://img.invalid/contractor.jpg'], reason: 'one bubble: one picture, the contractor\'s own');
       for (final PathStep s in tester.widgetList<PathStep>(find.byType(PathStep))) {
-        expect('${s.title} ${s.sub} ${s.note}', isNot(anyOf(contains('سعيد'), contains('الغامدي'))),
-            reason: 'the contractor is «المقاول», never a name');
+        expect('${s.title} ${s.sub} ${s.when} ${s.message}', isNot(contains('966')), reason: 'the contractor\'s phone is nowhere on the path');
       }
     });
   });

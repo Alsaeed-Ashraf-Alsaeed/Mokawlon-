@@ -74,7 +74,7 @@ void main() {
       expect(find.byKey(const ValueKey<String>('scheduleRefuse')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('scheduleCounter')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing, reason: 'the counter is among the answers');
-      expect(find.text('«نبدأ بعد الإجازة»'), findsOneWidget);
+      expect(find.text('نبدأ بعد الإجازة'), findsOneWidget, reason: 'the proposal\'s message is a comment under its step, with no «»');
     });
 
     testWidgets('«قبول»: current and proposed SIDE BY SIDE with the contractor\'s milestones, no shift hint while the start is ahead; '

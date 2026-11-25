@@ -5,6 +5,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../styles/app_theme.dart';
+import 'step_comment.dart';
 
 /// One step of an offer's path, as both sides draw it: «مسار عرضك» on the contractor's own page ([QuoteJourney]) and
 /// «مسار العرض» on the customer's card of the offer ([NegotiationThread]) — the owner, 23 Nov 2026, first-hand: «The stepper
@@ -12,8 +13,9 @@ import '../../../styles/app_theme.dart';
 ///
 /// Its dot on the start side, filled in the step's colour where the step is [now] (what happened last, or what waits), tinted
 /// otherwise; the line down to the next step drawn as the content's start border (not an intrinsic-height row, which a step's
-/// buttons and the visit card cannot be measured inside); the title, the line under it, a quoted message in a bubble, a tag of
-/// whose move it is, and the step's own buttons or card ([child]).
+/// buttons and the visit card cannot be measured inside); the title with its [when] at the END of the same row (so it sits on the
+/// LEFT in Arabic), the line under it, the writer's [message] as a comment ([StepComment], Design A: the owner, 23 Nov 2026: «I pick
+/// design A»), a tag of whose move it is, and the step's own buttons or card ([child]).
 class PathStep extends StatelessWidget {
   const PathStep({
     super.key,
@@ -21,26 +23,39 @@ class PathStep extends StatelessWidget {
     required this.icon,
     required this.colour,
     this.sub = '',
-    this.note = '',
+    this.when = '',
+    this.writer,
+    this.message = '',
     this.tag = '',
     this.now = false,
     this.last = false,
     this.child,
     this.titleKey,
     this.subKey,
-    this.noteKey,
+    this.whenKey,
+    this.commentKey,
+    this.writerKey,
+    this.messageKey,
     this.tagKey,
-  });
+  }) : assert(message == '' || writer != null, 'a message is a comment: it needs the person who wrote it');
 
   final String title;
   final IconData icon;
   final Color colour;
 
-  /// The line under the title: when, with what, or what it means. '' for none.
+  /// The line under the title: with what, or what it means. '' for none. It carries neither the date nor the message.
   final String sub;
 
-  /// A message the step carried, drawn in «» in a bubble edged in the step's colour. '' for none.
-  final String note;
+  /// When the step happened, relative («منذ 4 ساعات»), grey and small, at the end of the title's row. '' for none: the visit's step and
+  /// the outcome's carry none (the app stores no moment for them).
+  final String when;
+
+  /// Who wrote [message]; null where the step carries none.
+  final PathWriter? writer;
+
+  /// The message the step carried, drawn as a comment under it. '' for none: an acceptance with no message, a refusal with no reason
+  /// and the offer sent draw no bubble.
+  final String message;
 
   /// Whose move it is («بانتظار ردك»), in the step's colour. '' for none.
   final String tag;
@@ -55,40 +70,53 @@ class PathStep extends StatelessWidget {
 
   final Key? titleKey;
   final Key? subKey;
-  final Key? noteKey;
+  final Key? whenKey;
+  final Key? commentKey;
+  final Key? writerKey;
+  final Key? messageKey;
   final Key? tagKey;
 
   @override
   Widget build(BuildContext context) {
     final double dot = 30.r;
+    final double gap = dot / 2 + 10.w;
     return Stack(
       children: <Widget>[
         Container(
           margin: EdgeInsetsDirectional.only(start: dot / 2 - 1),
-          padding: EdgeInsetsDirectional.only(start: dot / 2 + 10.w, top: 4.h, bottom: last ? 0 : 14.h),
+          padding: EdgeInsetsDirectional.only(start: gap, top: 4.h, bottom: last ? 0 : 14.h),
           decoration: last
               ? null
-              : const BoxDecoration(border: BorderDirectional(start: BorderSide(color: Colors.black12, width: 2))),
+              : const BoxDecoration(border: BorderDirectional(start: BorderSide(color: kPathRail, width: 2))),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
-              Text(title,
-                  key: titleKey,
-                  style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.w800, color: now ? colour : AppTheme.textPrimary)),
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.baseline,
+                textBaseline: TextBaseline.alphabetic,
+                children: <Widget>[
+                  Expanded(
+                    child: Text(title,
+                        key: titleKey,
+                        style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.w700, color: now ? colour : AppTheme.textPrimary)),
+                  ),
+                  if (when.isNotEmpty) ...<Widget>[
+                    SizedBox(width: 8.w),
+                    Text(when, key: whenKey, style: TextStyle(fontSize: 11.r, color: const Color(0x73000000))),
+                  ],
+                ],
+              ),
               if (sub.isNotEmpty)
                 Text(sub, key: subKey, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
-              if (note.isNotEmpty)
-                Container(
-                  key: noteKey,
-                  width: double.infinity,
-                  margin: EdgeInsets.only(top: 4.h),
-                  padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 6.h),
-                  decoration: BoxDecoration(
-                    color: AppTheme.surface,
-                    borderRadius: BorderRadius.circular(10.r),
-                    border: BorderDirectional(start: BorderSide(color: colour.withValues(alpha: 0.5), width: 2.5)),
-                  ),
-                  child: Text('«$note»', style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary)),
+              if (message.isNotEmpty && writer != null)
+                StepComment(
+                  key: commentKey,
+                  writer: writer!,
+                  message: message,
+                  // From the rail's outer edge (the border above) to this comment's start edge.
+                  reach: (last ? 0 : 2) + gap,
+                  nameKey: writerKey,
+                  messageKey: messageKey,
                 ),
               if (tag.isNotEmpty)
                 Padding(

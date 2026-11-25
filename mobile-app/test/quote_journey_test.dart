@@ -81,8 +81,8 @@ void main() {
     // the offer's own step says what it was sent at, as the customer's card does (offrw B2: one path builder for both sides).
     expect(steps.map((OfferPathItem s) => s.title).toList(),
         <String>['أرسلتَ عرضك بـ 36,000 ريال · 21 يومًا', 'اقترح العميل 32,000 ريال', 'قرار العميل']);
-    expect(steps.first.sub, startsWith('منذ '));
-    expect(steps.first.sub, endsWith('بين 5 عروض'));
+    expect(steps.first.when, startsWith('منذ '), reason: 'the offer sent keeps its date, at the end of its title row');
+    expect(steps.first.sub, 'بين 5 عروض', reason: 'and the line under it is only how many offers it stands among');
     // No «صالح حتى»: an offer never expires (the owner, 16 Nov 2026: «the offer should never expire»).
     expect(steps.last.sub, 'يقبل العرض أو يختار غيره');
     expect(_items(_q(), offers: 1).first.sub, isNot(contains('بين')));

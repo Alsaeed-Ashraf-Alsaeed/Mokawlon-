@@ -82,7 +82,7 @@ List<(String?, String?, String?)> _moves(WidgetTester tester) {
     final double top = tester.getTopLeft(find.byKey(ValueKey<String>('talkMove$i'))).dy;
     expect(top, greaterThan(last), reason: 'move $i is drawn under move ${i - 1}');
     last = top;
-    out.add((_text(tester, 'talkSentence$i'), _text(tester, 'talkTime$i'), _text(tester, 'talkNote$i')));
+    out.add((_text(tester, 'talkSentence$i'), _text(tester, 'talkTime$i'), _text(tester, 'talkMessage$i')));
   }
   return out;
 }
@@ -114,9 +114,9 @@ void main() {
     expect(_text(tester, 'talkState'), 'تم الاتفاق على 38,000 ريال');
     expect(_moves(tester), <(String?, String?, String?)>[
       ('أرسل المقاول عرضه بـ 40,000 ريال · 45 يومًا', 'منذ يومين', null),
-      ('اقترحتَ 36,000 ريال', 'منذ 5 ساعات', '«ميزانيتي محدودة»'),
-      ('رفض المقاول السعر المقترح 36,000 ريال', 'منذ 4 ساعات', '«لا يغطي التكلفة»'),
-      ('اقترح المقاول 38,000 ريال · 30 يومًا', 'منذ 3 ساعات', '«هذا أقل سعر»'),
+      ('اقترحتَ 36,000 ريال', 'منذ 5 ساعات', 'ميزانيتي محدودة'),
+      ('رفض المقاول السعر المقترح 36,000 ريال', 'منذ 4 ساعات', 'لا يغطي التكلفة'),
+      ('اقترح المقاول 38,000 ريال · 30 يومًا', 'منذ 3 ساعات', 'هذا أقل سعر'),
       ('وافقتَ على سعر المقاول 38,000 ريال', 'منذ ساعة', null),
     ]);
     expect(find.textContaining('من 8'), findsNothing);
@@ -241,15 +241,15 @@ void main() {
       'وافق العميل على سعرك 38,000 ريال',
       'قرار العميل',
     ]);
-    // The time under each step, and each message in its own bubble (the customer's card draws the same).
-    expect(steps.map((OfferPathItem s) => s.sub).toList().sublist(0, 5), <String>[
+    // The time at the end of each step's title row, and each message in its own bubble (the customer's card draws the same).
+    expect(steps.map((OfferPathItem s) => s.when).toList().sublist(0, 5), <String>[
       'منذ يومين',
       'منذ 5 ساعات',
       'منذ 4 ساعات',
       'منذ 3 ساعات',
       'منذ ساعة',
     ]);
-    expect(steps.map((OfferPathItem s) => s.note).toList().sublist(0, 5), <String>[
+    expect(steps.map((OfferPathItem s) => s.message).toList().sublist(0, 5), <String>[
       '',
       'ميزانيتي محدودة',
       'لا يغطي التكلفة',

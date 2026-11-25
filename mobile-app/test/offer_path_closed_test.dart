@@ -138,7 +138,7 @@ void main() {
         'رفضت هذا العرض',
       ]);
       // The customer's message, in its bubble, in its own move's step.
-      expect(find.descendant(of: find.byKey(const ValueKey<String>('talkNote1')), matching: find.text('«ميزانيتي محدودة»')),
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('talkNote1')), matching: find.text('ميزانيتي محدودة')),
           findsOneWidget);
       // The visit's card sits in the visit's step.
       expect(find.descendant(of: find.byKey(const ValueKey<String>('offerPathVisit')), matching: find.byKey(const ValueKey<String>('aVisitCard'))),
