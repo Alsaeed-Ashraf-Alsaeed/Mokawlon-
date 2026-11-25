@@ -162,6 +162,18 @@ describe('0515 AF «answer first»: the hire waits for the answers the customer 
     assert.equal((await hire(t)).rows[0].v, 'approved', 'the customer\'s own waiting counter does not block');
     assert.equal((await status(t)).price, 140000, 'the hire is at the CURRENT price: the offer\'s, not the waiting counter\'s');
   });
+  test('AF-PRICE: a latest round that is an ANSWER waits on nobody: the contractor declined, or accepted, the customer\'s counter -> the hire goes on', async () => {
+    const t = await talk();
+    await counter(t.customer, t, 120000, 'أريده أقل');
+    assert.equal(await round(t.contractor, t, 'declined'), 'declined');
+    assert.deepEqual((await roundsOf(t.q)).map((r) => [r.by, r.kind]), [['customer', 'counter'], ['contractor', 'declined']]);
+    assert.equal((await hire(t)).rows[0].v, 'approved', 'the contractor\'s own decline is not an item waiting on the customer');
+    const u = await talk();
+    await counter(u.customer, u, 120000, 'أريده أقل');
+    assert.equal(await round(u.contractor, u, 'accepted'), 'agreed');
+    assert.equal((await hire(u)).rows[0].v, 'approved', 'the contractor\'s own acceptance is not an item waiting on the customer');
+    assert.equal((await status(u)).price, 120000);
+  });
   test('AF-PRICE: the contractor\'s counter AT the nineteenth round blocks; a loaded one AT the twentieth does not (H5, DB-HIRE-LEGACY-20TH), and then the hire is at the standing price', async () => {
     const t19 = await talk();
     await loadTalk(t19, 19, 'contractor');           // 1, 3, … 19 are the contractor's: the nineteenth is his counter
