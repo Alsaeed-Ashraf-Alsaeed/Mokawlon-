@@ -12,10 +12,16 @@
 -- holds when the publisher withdraws, when the ad leaves the board (0396's void, 0434's notice), and when an account leaves (0435).
 --
 -- F45, THE OPEN CHAT THAT DOES NOT MOVE. The strip in a chat room (the question, the wait, «لم يؤكد أخذ …», the rating prompt) is read when
--- the room opens and when the room hears a PUSH (ShownPageNudge). A push is best effort by design: the worker sends at most three to a
--- person in a round and sixty a day per sender (worker.ts), a notice a person muted or a phone with no permission or no token gets none,
--- and a page that was in the middle of a read when it came drops it. The one channel an open room is certain to hold is its own live
--- stream (J7, `GET /chats/:id/stream`): the messages arrive on it as they are sent. A deal moving sent nothing down it.
+-- the room opens and when the room hears a PUSH (ShownPageNudge). F45 WAS NOT REPRODUCED FROM ORIGIN: the walk's likely cause was F33's
+-- keyboard (the confirm dialog hands the focus back to the composer, whose keyboard rises and hides the strip: pathwalk item 24, which
+-- origin's 5bddc623f already stops; the app half of this batch also draws an answer in one quiet line while the keyboard is up). What
+-- this batch closes are the gaps a push has, the ones the finding names: the worker sends at most three to a person in a round and sixty a
+-- day per sender (worker.ts), a notice a person muted or a phone with no permission or no token gets none, and a page that was in the
+-- middle of a read when it came drops it. It adds the room's own channel, its live stream (J7, `GET /chats/:id/stream`), which carries
+-- the messages as they are sent: a deal moving sent nothing down it. WHAT THAT MAKES CERTAIN, AND NO MORE: a room that holds its stream is
+-- told when the deal moves, and a room whose stream dropped and came back reads its strip again as it returns (the app keeps a mark for
+-- an event it may have missed; a `deal` frame has no id, so the stream cannot replay it). It does not reach a move that lands between the
+-- room's first read of the strip and its stream's subscription: only a push does.
 --
 -- WHAT THIS ADDS, in one place that every writer of a deal passes through, the row's state:
 --   (1) `proposal_notice_id` on both deal tables: the id of the `dealProposed` notice the proposal wrote, named before either row is
@@ -27,8 +33,8 @@
 --         - and the chat the deal is shown in (deal_conversation, 0450's rule) is told on the realtime channel, at COMMIT:
 --           {"t":"deal","conv":<chat id>}. The hub turns it into `event: deal` on the stream of that conversation (api/realtime.ts,
 --           stream-routes.ts), and the open room reads its strip again.
---   (3) an AFTER trigger on each rating table (a rating written, a reply written, a rating taken down): the strip also draws the rating
---       and the reply, so the same chat is told.
+--   (3) an AFTER trigger on each rating table (a rating written, its stars or its words changed, a reply written, a rating taken down,
+--       a rating row deleted): the strip also draws the rating and the reply, so the same chat is told.
 --   (4) a backfill of the deals that exist: each deal is linked to the notice its proposal wrote (the one `dealProposed` notice of that
 --       person from that person, written in the proposal's own transaction, so at the proposal's own moment), and the notice of each deal
 --       that is no longer proposed is read. A deal with no single such notice is left unlinked, and its notice as it was.
@@ -38,12 +44,19 @@
 -- answered in the seconds before the worker reached it sends nothing, and its answer or withdrawal still does). Nobody is
 -- woken in ETL mode (the wake is news, and no loader writes a deal); a notice is still read there, because a state is not news. A proposal that ends only BY TIME (its advert's run ran out, its
 -- licence lapsed: no row changes, so no trigger sees it; the strip and the answer door read it 'voided') keeps its notice unread until
--- the person opens the chat or answers: no writer of the deal runs at that moment.
+-- the person taps it in the inbox or taps its push: no writer of the deal runs at that moment. Opening the chat from the list does not
+-- read it (only the inbox row and a push tap mark a notice), and a voided deal offers no answer to give. Closing that gap needs the sweeps
+-- that end a run to touch the deals: another batch.
 --
--- LOCKS. The mark is one UPDATE of one row of `notifications` by its id, inside the transaction that already holds the account, the advert
--- and the deal in the order of every deal door (accounts, then the advert, then the deal). A notice's row is taken by nobody holding any
--- of those, so the mark closes no cycle: `notification_mark_read` and `notifications_mark_all_read` hold only notice rows. The wake takes
--- no lock at all.
+-- LOCKS. The mark is one row of `notifications` by its id, inside the transaction that already holds the account, the advert and the deal
+-- in the order of every deal door (accounts, then the advert, then the deal). It is taken `FOR UPDATE SKIP LOCKED`, and the UPDATE
+-- follows by the id that came back. WHY NOT A PLAIN UPDATE: `notifications_mark_all_read` locks a person's unread rows in the order its
+-- scan finds them, and `account_delete` of a publisher with two ads proposed to one person marks that person's notices in the order of
+-- the ads. A person marking all read holds the second notice and waits for the first; the deletion holds the first and waits for the
+-- second: a deadlock, which fails one of the two calls with a 500. A notice another transaction holds is skipped instead of waited for.
+-- Every holder of a notice's row marks that notice read (the person's `notification_mark_read` or `notifications_mark_all_read`) or
+-- deletes it, so the skip loses nothing unless the holder rolls back, and then the notice stays unread, as one never told would. The
+-- wake takes no lock at all.
 --
 -- COST. A deal row's state changes about three times in its life: per change one probe of conversations_pair_advert (deal_conversation,
 -- 0450: measured there at 4 buffers), one pg_notify (a payload of two uuids, delivered at COMMIT), and, when it leaves 'proposed', one
@@ -227,13 +240,16 @@ REVOKE ALL ON FUNCTION deal_chat_wake(uuid, uuid, text, uuid) FROM PUBLIC, mokaw
 
 -- A property deal: its chat is told when it is proposed and each time its state changes; the notice it holds is read when it stops
 -- being proposed. `account_id = OLD.taker_id` binds the mark to the person named (a deal written by hand with another's id marks nothing
--- of theirs). In ETL mode the notice is still read (a void the loader's UPDATE of an advert causes is a state, not news) and nobody is told.
+-- of theirs). The row is taken SKIP LOCKED (LOCKS above). In ETL mode the notice is still read (a void the loader's UPDATE of an advert
+-- causes is a state, not news) and nobody is told.
 CREATE FUNCTION trg_property_deals_move() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD.state = 'proposed' AND NEW.state <> 'proposed' AND OLD.proposal_notice_id IS NOT NULL THEN
     UPDATE notifications SET read = true
-     WHERE id = OLD.proposal_notice_id AND account_id = OLD.taker_id AND NOT read;
+     WHERE id = (SELECT n.id FROM notifications n
+                  WHERE n.id = OLD.proposal_notice_id AND n.account_id = OLD.taker_id AND NOT n.read
+                  FOR UPDATE SKIP LOCKED);
   END IF;
   PERFORM deal_chat_wake(NEW.owner_id, NEW.taker_id, 'property', NEW.property_id);
   RETURN NULL;
@@ -249,7 +265,9 @@ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
   IF TG_OP = 'UPDATE' AND OLD.state = 'proposed' AND NEW.state <> 'proposed' AND OLD.proposal_notice_id IS NOT NULL THEN
     UPDATE notifications SET read = true
-     WHERE id = OLD.proposal_notice_id AND account_id = OLD.taker_id AND NOT read;
+     WHERE id = (SELECT n.id FROM notifications n
+                  WHERE n.id = OLD.proposal_notice_id AND n.account_id = OLD.taker_id AND NOT n.read
+                  FOR UPDATE SKIP LOCKED);
   END IF;
   PERFORM deal_chat_wake(NEW.owner_id, NEW.taker_id, 'listing', NEW.listing_id);
   RETURN NULL;
@@ -266,25 +284,33 @@ CREATE TRIGGER listing_deals_move AFTER INSERT OR UPDATE OF state ON listing_dea
 CREATE FUNCTION trg_property_reviews_wake() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM deal_chat_wake(OLD.subject_id, OLD.rater_id, 'property', OLD.property_id);
+    RETURN NULL;
+  END IF;
   PERFORM deal_chat_wake(NEW.subject_id, NEW.rater_id, 'property', NEW.property_id);
   RETURN NULL;
 END $$;
 COMMENT ON FUNCTION trg_property_reviews_wake() IS
-  '0520: after a property deal is rated, the rating is replied to or taken down: the chat the deal is shown in is told (deal_chat_wake), because its strip draws the rating and the reply.';
+  '0520: after a property deal is rated, the rating''s stars or words change, it is replied to, taken down or deleted: the chat the deal is shown in is told (deal_chat_wake), because its strip draws the rating and the reply.';
 REVOKE ALL ON FUNCTION trg_property_reviews_wake() FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
-CREATE TRIGGER property_reviews_wake AFTER INSERT OR UPDATE OF reply, replied_at, deleted_at ON property_reviews
+CREATE TRIGGER property_reviews_wake AFTER INSERT OR UPDATE OF reply, replied_at, deleted_at, rate, body OR DELETE ON property_reviews
   FOR EACH ROW EXECUTE FUNCTION trg_property_reviews_wake();
 
 CREATE FUNCTION trg_listing_reviews_wake() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
 BEGIN
+  IF TG_OP = 'DELETE' THEN
+    PERFORM deal_chat_wake(OLD.subject_id, OLD.rater_id, 'listing', OLD.listing_id);
+    RETURN NULL;
+  END IF;
   PERFORM deal_chat_wake(NEW.subject_id, NEW.rater_id, 'listing', NEW.listing_id);
   RETURN NULL;
 END $$;
 COMMENT ON FUNCTION trg_listing_reviews_wake() IS
-  '0520: after a goods deal is rated, the rating is replied to or taken down: the chat the deal is shown in is told (deal_chat_wake), because its strip draws the rating and the reply.';
+  '0520: after a goods deal is rated, the rating''s stars or words change, it is replied to, taken down or deleted: the chat the deal is shown in is told (deal_chat_wake), because its strip draws the rating and the reply.';
 REVOKE ALL ON FUNCTION trg_listing_reviews_wake() FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
-CREATE TRIGGER listing_reviews_wake AFTER INSERT OR UPDATE OF reply, replied_at, deleted_at ON listing_reviews
+CREATE TRIGGER listing_reviews_wake AFTER INSERT OR UPDATE OF reply, replied_at, deleted_at, rate, body OR DELETE ON listing_reviews
   FOR EACH ROW EXECUTE FUNCTION trg_listing_reviews_wake();
 
 -- ---------------------------------------------------------------------------------------------------------------------------------

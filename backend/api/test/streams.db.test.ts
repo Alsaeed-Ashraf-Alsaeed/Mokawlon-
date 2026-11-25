@@ -163,9 +163,10 @@ describe('J7 — a thread, live', () => {
       assert.equal(realtime!.size(), 0, 'a closed stream left its subscriber in the hub');
     } finally { await s.close(); }
   });
-  // 0520 (F45, the owner's walk of 22 Nov 2026): a deal moving reaches the OPEN room on the stream it already holds. The push that
-  // also names the conversation is best effort (a cap per recipient, a sixty-a-day ceiling, no permission or token, a read still out);
-  // the stream is the one channel an open room is certain to hold.
+  // 0520 (F45, the owner's walk of 22 Nov 2026; F45 was NOT reproduced from origin, and the walk's likely cause was F33's keyboard):
+  // a deal moving reaches the OPEN room on the stream it already holds, which closes the gaps of the push that also names the
+  // conversation (best effort: a cap per recipient, a sixty-a-day ceiling, no permission or token, a read still out). A room that
+  // holds its stream is told; a room whose stream dropped is told as it returns, by the app (a `deal` frame has no id to replay).
   test('a deal\'s wake is `event: deal` with no data, once per wake, to each party\'s open stream and to nobody else\'s', async (t) => {
     if (needDb(t)) return; const s = await listen();
     try {

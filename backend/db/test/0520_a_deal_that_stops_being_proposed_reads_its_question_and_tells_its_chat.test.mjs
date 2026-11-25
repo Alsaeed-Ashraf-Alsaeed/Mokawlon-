@@ -8,9 +8,11 @@
 //      the other kinds, the publisher's own notices and every other proposal's notice stay as they were.
 //   N  the narrow one: two proposals open at once to one person, answered one at a time; another person's proposal; a deal that holds
 //      no notice (one from before 0520); a deal that names another person's notice; a notice already read.
+//   D  no deadlock: the mark takes the notice's row SKIP LOCKED, so a transaction that ends two proposals to one person never waits for a
+//      notice another transaction holds (a person marking their inbox read holds the second while the first transaction holds the first).
 //   W  the wake: the chat a deal is shown in (the chat about THIS advert, not the pair's general one) is told {"t":"deal","conv"} at
-//      COMMIT, never before and never for a rolled-back transaction, for each way a deal and its rating move, and for nothing else: not
-//      for a column that is not its state, not in ETL mode, not for a pair with no chat.
+//      COMMIT, never before and never for a rolled-back transaction, for each way a deal and its rating move (a rating's stars and words, its reply, its takedown, its deleted row), and for nothing else:
+//      not for a column that is not its state, not in ETL mode, not for a pair with no chat.
 //   B  the backfill: its statements, run over deals of the shape the doors made before 0520, link each to its one notice and read the
 //      notice of each deal that is no longer proposed; a deal with two candidate notices, or a notice from another person, is left.
 //   M  the file: each propose door is 0454's statement with counted changes (0301's method), written here apart from the migration; the
@@ -371,14 +373,82 @@ for (const board of ['property', 'listing']) {
         assert.equal(await isRead(nn), false, 'a deal that had already left proposed read a notice again');
       });
 
-      test('a question already read stays read, and the move is not an error', async () => {
+      test('a question already read stays read, the move is not an error, and its row is not written again (no lock, no new version)', async () => {
         await clear([X, Y, Z]);
         const p = await propose(board, X, ad, tY);
         const nn = (await dealRow(board, p.deal_id)).proposal_notice_id;
         await asApp(Y, 'SELECT notification_mark_read($1)', [nn]);
         assert.equal(await isRead(nn), true);
+        const version = async () => (await db.query('SELECT xmin::text AS v FROM notifications WHERE id = $1', [nn])).rows[0].v;
+        const before = await version();
         assert.equal(await answer(board, Y, p.deal_id, false), 'declined');
         assert.equal(await isRead(nn), true);
+        assert.equal(await version(), before, 'a notice already read was written again by the deal moving');
+      });
+    });
+
+    // ----------------------------------------------------------------------------------------------------------------------------
+    describe('D no deadlock: the mark never waits for a notice another transaction holds', () => {
+      const isRead = async (id) => (await db.query('SELECT read FROM notifications WHERE id = $1', [id])).rows[0].read;
+      /** Two proposals open to Y, on two ads of X: their deals and their notices (ordered as the ids are, which is the order they were written). */
+      const twoOpen = async () => {
+        await clear([X, Y, Z]);
+        const ad2 = await MAKE[board](X, `${AD} ثان`), t2 = await chat(board, ad2, X, Y);
+        const p1 = await propose(board, X, ad, tY), p2 = await propose(board, X, ad2, t2);
+        assert.deepEqual([p1.outcome, p2.outcome], ['proposed', 'proposed']);
+        return { d1: p1.deal_id, d2: p2.deal_id, n1: (await dealRow(board, p1.deal_id)).proposal_notice_id, n2: (await dealRow(board, p2.deal_id)).proposal_notice_id };
+      };
+      /** Y's own transaction, open, holding one notice's row: a mark of that notice, not yet committed (what notification_mark_read does first). */
+      const holding = async (notice) => {
+        const t = await connect(APP_URL);
+        await t.query('BEGIN');
+        await t.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [Y]);
+        await t.query('SELECT notification_mark_read($1)', [notice]);
+        return t;
+      };
+      /** X's transaction: ends the first proposal (which marks its notice and holds it), then the second, while Y holds the second's notice. */
+      const endsBoth = async (o, second) => {
+        await app.query('BEGIN');
+        await app.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true)", [X]);
+        assert.equal((await app.query(`SELECT outcome FROM ${board}_deal_withdraw($1)`, [o.d1])).rows[0].outcome, 'withdrawn');
+        return Promise.race([
+          app.query(`SELECT outcome FROM ${board}_deal_withdraw($1)`, [second]).then((r) => r.rows[0].outcome),
+          sleep(2500).then(() => 'WAITING'),
+        ]);
+      };
+
+      /** However the test ended: Y lets go of its row (so a statement of X's that was waiting for it can finish), and X's transaction is
+       *  never left open: the app role's idle-in-transaction timeout (30 s) would end the shared connection, and the tests after this one with it. */
+      const letGo = async (y) => {
+        await y.query('ROLLBACK').catch(() => {});
+        await app.query('ROLLBACK').catch(() => {});
+        await y.end();
+      };
+
+      test('the second ending does not wait for the notice Y holds, and the notice is read when Y commits', async () => {
+        const o = await twoOpen();
+        const y = await holding(o.n2);
+        try {
+          const outcome = await endsBoth(o, o.d2);
+          assert.equal(outcome, 'withdrawn', 'the deal\'s ending waited for a notice another transaction held: a deadlock waits to happen');
+          assert.equal(await isRead(o.n1), false, 'CONTROL: nothing is visible before X commits (X\'s mark of the first notice is its own, uncommitted)');
+          // Y now marks everything read, which needs the first notice X holds: it waits for X, and X no longer waits for Y.
+          const all = y.query('SELECT notifications_mark_all_read() AS n');
+          await app.query('COMMIT');
+          await all; await y.query('COMMIT');
+          assert.deepEqual([await isRead(o.n1), await isRead(o.n2)], [true, true], 'a notice was left unread');
+        } finally { await letGo(y); }
+      });
+
+      test('a notice skipped because its holder rolls back stays unread, as one never told would: the holder is the only one who could mark it', async () => {
+        const o = await twoOpen();
+        const y = await holding(o.n2);
+        try {
+          assert.equal(await endsBoth(o, o.d2), 'withdrawn', 'the deal\'s ending waited for a notice another transaction held');
+          await app.query('COMMIT');
+          await y.query('ROLLBACK');
+          assert.deepEqual([await isRead(o.n1), await isRead(o.n2)], [true, false]);
+        } finally { await letGo(y); }
       });
     });
 
@@ -422,6 +492,27 @@ for (const board of ['property', 'listing']) {
         await quiet();
         assert.equal(await reply(board, X, r.review_id), 'replied');
         assert.deepEqual(await wakes(), [conv(t2)], 'the reply');
+      });
+
+      test('a rating whose stars or words change, and a rating row deleted, each tell the chat; a column that is none of them does not', async () => {
+        await clear([X, Y, Z]);
+        const ad2 = await MAKE[board](X, `${AD} يتغير تقييمه`), t2 = await chat(board, ad2, X, Y);
+        const p = await propose(board, X, ad2, t2);
+        assert.equal(await answer(board, Y, p.deal_id, true), 'confirmed');
+        const r = await rate(board, Y, p.deal_id);
+        assert.equal(r.outcome, 'written');
+        await quiet();
+        await db.query(`UPDATE ${board}_reviews SET rate = 5 WHERE id = $1`, [r.review_id]);
+        assert.deepEqual(await wakes(), [conv(t2)], 'the stars changed and the chat was not told');
+        await quiet();
+        await db.query(`UPDATE ${board}_reviews SET body = 'تعامل ممتاز' WHERE id = $1`, [r.review_id]);
+        assert.deepEqual(await wakes(), [conv(t2)], 'the words changed and the chat was not told');
+        await quiet();
+        await db.query(`UPDATE ${board}_reviews SET written_at = written_at WHERE id = $1`, [r.review_id]);
+        assert.deepEqual(await wakes(), [], 'a column the strip does not draw woke the chat');
+        await quiet();
+        await db.query(`DELETE FROM ${board}_reviews WHERE id = $1`, [r.review_id]);
+        assert.deepEqual(await wakes(), [conv(t2)], 'the rating row was deleted and the chat was not told');
       });
 
       test('nothing is heard before COMMIT, and nothing for a transaction rolled back', async () => {
@@ -605,12 +696,18 @@ describe('M the file', () => {
       ['property_deals', 'property_deals_move', 'trg_property_deals_move'],
       ['property_reviews', 'property_reviews_wake', 'trg_property_reviews_wake']]);
     for (const r of rows) {
-      assert.match(r.def, /AFTER INSERT OR UPDATE OF /, r.tgname);
+      assert.match(r.def, /^CREATE TRIGGER \w+ AFTER INSERT OR /, r.tgname);
       assert.match(r.def, /FOR EACH ROW/, r.tgname);
-      assert.doesNotMatch(r.def, /\bDELETE\b|\bTRUNCATE\b|\bBEFORE\b|INSTEAD/, r.tgname);
+      assert.doesNotMatch(r.def, /\bTRUNCATE\b|\bBEFORE\b|INSTEAD/, r.tgname);
+      // A rating row's deletion tells its chat too (the strip draws it); a deal row's deletion tells nobody (no door deletes one).
+      if (/_deals_move$/.test(r.tgname)) assert.doesNotMatch(r.def, /\bDELETE\b/, r.tgname);
+      else assert.match(r.def, / OR DELETE OR UPDATE OF /, r.tgname);
     }
     assert.match(rows.find((r) => r.tgname === 'property_deals_move').def, /UPDATE OF state ON/);
-    assert.match(rows.find((r) => r.tgname === 'property_reviews_wake').def, /UPDATE OF reply, replied_at, deleted_at ON/);
+    for (const t of ['property_reviews_wake', 'listing_reviews_wake']) {
+      // pg_get_triggerdef lists the events in its own order: INSERT, DELETE, then UPDATE with its columns.
+      assert.match(rows.find((r) => r.tgname === t).def, /AFTER INSERT OR DELETE OR UPDATE OF reply, replied_at, deleted_at, rate, body ON/, t);
+    }
   });
 
   test('who may execute: the app the two doors; nobody the triggers\' functions and the wake; the doors stay the app\'s alone', async () => {
