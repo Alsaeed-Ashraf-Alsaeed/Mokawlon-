@@ -2666,7 +2666,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // A contractor the customer has blocked (the device's own list: [BlockedUsers]): the offer waits for one decision only, «رفض»;
     // no counter, no answer and no hire (the server: `blocked`). A block the other way is not on the wire: the 409 says it.
     final bool pairBlocked = _isOwner && _contractorBlockedByMe(application);
-    final bool canAccept = _approvedApplication == null && actionable && !pairBlocked;
+    // A project that is closed (by hand, S13) refuses the hire and every round (`project_open`, `not_open`): none of their doors is drawn,
+    // one line says why, and «رفض» stays (the decide door asks «open» of a hire alone, 0510).
+    final bool projectOpen = widget.askedService.isOpen;
+    final bool canAccept = _approvedApplication == null && actionable && !pairBlocked && projectOpen;
     // Only on offers still worth arranging a visit for. A withdrawn or rejected offer is a record, and asking somebody
     // to a site over one is a wasted morning for both of them. A visit in play — proposed, confirmed, or declined and
     // waiting for another time — is said on the card with its own answers; with none yet, «معاينة» proposes the first.
@@ -2694,7 +2697,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         ),
       // A price of the customer's own, while nobody's price waits: before any, or after a refusal. A contractor's price that
       // waits on the customer is answered on the card instead, with «سعر آخر» among its three answers (0489).
-      if (_isOwner && !pairBlocked && application.canCounterAs(RoundBy.customer) && application.awaitingRoundFrom == null)
+      if (_isOwner && !pairBlocked && projectOpen && application.canCounterAs(RoundBy.customer) && application.awaitingRoundFrom == null)
         OfferFooterCell(
           key: ValueKey<String>('offerCounter-$key'),
           icon: Icons.swap_horiz,
@@ -2709,9 +2712,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           busy: visitBusy,
           onTap: visitBusy ? null : () => _pickVisit(application),
         ),
-      // «رفض» while there is something to decide, as the site draws it: the project open, nobody hired, this offer
-      // still undecided — a lapsed one too, which can no longer be accepted but can be answered (main2's parity sweep,
-      // rule 7).
+      // «رفض» while there is something to decide: nobody hired, this offer still undecided — a lapsed one too, which can no longer
+      // be accepted but can be answered (main2's parity sweep, rule 7) — and over a closed project too (S13: refusing creates nothing).
       if (_canReject(application))
         OfferFooterCell(
           key: ValueKey<String>('offerReject-$key'),
@@ -2858,6 +2860,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 if (pairBlocked && application.isPending) ...<Widget>[
                   SizedBox(height: 8.h),
                   OfferLockLine(kOfferBlockedLine, key: ValueKey<String>('offerBlocked-$key')),
+                ] else if (_isOwner && !projectOpen && application.isPending && _approvedApplication == null) ...<Widget>[
+                  SizedBox(height: 8.h),
+                  OfferLockLine(kCustomerOfferClosedLine, key: ValueKey<String>('offerProjectClosed-$key')),
                 ],
                 // «مسار العرض» (the owner, 23 Nov 2026: «make it like the contractor side»): the offer, the price talk, the
                 // visit in play with its card in its step, and what became of the offer — refused or withdrawn included.
@@ -2867,7 +2872,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   myPhone: userPhone ?? '',
                   projectClosed: !widget.askedService.isOpen,
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
-                  answers: _isOwner && !pairBlocked && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
+                  answers: _isOwner && !pairBlocked && projectOpen && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)
                       : null,
                   visit: visitInPlay
@@ -2907,8 +2912,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   bool _contractorBlockedByMe(ServiceApplication application) =>
       application.contractorId.isNotEmpty && BlockedUsers.instance.contains(application.contractorId);
 
+  /// «رفض» while there is an offer to decide: nobody hired, this offer pending. NOT gated on the project being open: refusing creates
+  /// nothing, and the door allows it on a closed project (0510, `application_decide`: only a hire asks «open»; S13).
   bool _canReject(ServiceApplication application) =>
-      widget.askedService.isOpen && _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
+      _approvedApplication == null && application.isPending && application.apiId.isNotEmpty;
 }
 
 /// The hire's confirmation, its first sentence: whose offer, at what price, and the chat it opens. Where that chat opens and the

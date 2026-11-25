@@ -40,6 +40,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   final List<List<num>?> lines = <List<num>?>[];
   final List<int?> seen = <int?>[];
   final List<String> approved = <String>[];
+  final List<String> rejected = <String>[];
 
   @override
   Future<void> fileRound(AskedService project, ServiceApplication quote, QuoteRound round, NegotiationStatus next,
@@ -60,7 +61,7 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async =>
       approved.add(quote.quoteKey);
   @override
-  Future<void> reject(AskedService project, ServiceApplication quote) async {}
+  Future<void> reject(AskedService project, ServiceApplication quote) async => rejected.add(quote.quoteKey);
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => mine;
   @override
@@ -94,6 +95,10 @@ String _hoursAgo(int h) => DateTime.now().subtract(Duration(hours: h)).toIso8601
 AskedService _ownApiRow() => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
       'status': 'open', 'isOpen': true, 'services': <String>['سباكة'],
+    });
+AskedService _closedApiRow() => AskedService.fromJson(<String, dynamic>{
+      'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': 'closed', 'isOpen': false, 'services': <String>['سباكة'],
     });
 AskedService _publicApiRow() => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
@@ -915,6 +920,74 @@ void main() {
       ]));
       await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
       expect(find.textContaining('(رفضته)'), findsNothing);
+    });
+  });
+
+  // B-M-2 (S13, plan §3.2): the customer has closed her project by hand. The hire and every round are refused (`project_open`,
+  // `not_open`), so «قبول», «سعر مقابل» and the three answers are not drawn; the decide door refuses a HIRE only (0510), so «رفض» is,
+  // and one line says why in the contractor side's style.
+  group('a closed project: the customer\'s card (B-M-2, S13)', () {
+    const String lock = 'المشروع مغلق، فلا يمكن قبول هذا العرض أو التفاوض على سعره. أعد فتح المشروع لمتابعته، أو ارفض العرض.';
+    final Finder hire = find.byKey(_k('offerAccept-api:q1'));
+    final Finder counter = find.byKey(_k('offerCounter-api:q1'));
+    final Finder reject = find.byKey(_k('offerReject-api:q1'));
+    final Finder lockLine = find.byKey(_k('offerProjectClosed-api:q1'));
+    final Finder answers = find.byKey(_k('priceAccept'));
+    String lockText(WidgetTester tester) => tester.widget<Text>(find.descendant(of: lockLine, matching: find.byType(Text))).data!;
+
+    ServiceApplication waiting() => _quote(asCustomer: true, price: 39000, rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000, note: 'بعد المعاينة')]);
+
+    testWidgets('THE CONTRACTOR\'S PRICE WAITS: no «قبول», no «سعر مقابل», none of the three answers; «رفض» and the lock line are there',
+        (WidgetTester tester) async {
+      userPhone = _customer;
+      await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[waiting()]), _customer));
+      expect(hire, findsOneWidget, reason: 'CONTROL, the same card over an OPEN project: the hire');
+      expect(answers, findsOneWidget, reason: 'CONTROL: the three answers');
+      expect(find.byKey(_k('priceDecline')), findsOneWidget);
+      expect(find.byKey(_k('priceCounter')), findsOneWidget);
+      expect(reject, findsOneWidget, reason: 'CONTROL: «رفض»');
+      expect(lockLine, findsNothing, reason: 'CONTROL: an open project says nothing');
+
+      await _pump(tester, _closedApiRow(), _Cubit(_Store(rows: <ServiceApplication>[waiting()]), _customer));
+      expect(hire, findsNothing, reason: 'the hire is refused `project_open`');
+      expect(counter, findsNothing);
+      expect(answers, findsNothing, reason: 'the answers are rounds: refused `not_open`');
+      expect(find.byKey(_k('priceDecline')), findsNothing);
+      expect(find.byKey(_k('priceCounter')), findsNothing);
+      expect(reject, findsOneWidget, reason: 'the decide door refuses a hire only, so «رفض» stays');
+      expect(lockText(tester), lock);
+      expect(lockLine, findsOneWidget, reason: 'one line');
+    });
+
+    testWidgets('NOTHING WAITS (S1): no «سعر مقابل» and no «قبول» either; «رفض» and the line', (WidgetTester tester) async {
+      userPhone = _customer;
+      await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[_quote(asCustomer: true)]), _customer));
+      expect(counter, findsOneWidget, reason: 'CONTROL: open');
+      await _pump(tester, _closedApiRow(), _Cubit(_Store(rows: <ServiceApplication>[_quote(asCustomer: true)]), _customer));
+      expect(counter, findsNothing);
+      expect(hire, findsNothing);
+      expect(reject, findsOneWidget);
+      expect(lockText(tester), lock);
+    });
+
+    testWidgets('«رفض» WORKS on a closed project: the confirm, then the door is asked (the offer is refused)', (WidgetTester tester) async {
+      userPhone = _customer;
+      final _Store store = _Store(rows: <ServiceApplication>[waiting()]);
+      await _pump(tester, _closedApiRow(), _Cubit(store, _customer));
+      await _tap(tester, reject);
+      await _tap(tester, find.widgetWithText(TextButton, 'رفض'));
+      expect(store.rejected, <String>['api:q1']);
+    });
+
+    testWidgets('AN OFFER THAT IS NOT PENDING (refused) says nothing of a lock over a closed project', (WidgetTester tester) async {
+      userPhone = _customer;
+      final ServiceApplication refused = ServiceApplication.fromJson(<String, dynamic>{
+        'apiId': 'q1', 'contractorId': 'c-q1', 'contractorName': 'مقاول q1', 'contractorPhone': '', 'status': 'rejected', 'message': 'عرض',
+        'price': 39000, 'date': _hoursAgo(5), 'negotiation': 'none', 'rounds': <Map<String, dynamic>>[], 'priceMode': 'total',
+      });
+      await _pump(tester, _closedApiRow(), _Cubit(_Store(rows: <ServiceApplication>[refused]), _customer));
+      expect(lockLine, findsNothing);
+      expect(reject, findsNothing, reason: 'already refused');
     });
   });
 
