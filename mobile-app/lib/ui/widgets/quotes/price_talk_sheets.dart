@@ -50,7 +50,7 @@ const String kNewPriceSend = 'إرسال السعر';
 const String kNewPriceField = 'السعر الجديد';
 const String kNewPriceMessageField = 'رسالتك';
 const String kAcceptMessageField = 'رسالتك (اختيارية)';
-const String kSamePriceLine = 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا';
+const String kWaitingCustomerPriceLabel = 'سعر العميل المقترح';
 const String kMessageRequiredLine = 'اكتب رسالة مع السعر';
 const String kMessageTooLongLine = 'الرسالة أطول من 280 حرفًا';
 const String kStagesMustMatchLine = 'عدّل مبالغ المراحل لتساوي السعر الجديد';
@@ -78,6 +78,10 @@ const String kResplitSend = 'حفظ التوزيع';
 const String kResplitDone = 'تم توزيع المبالغ';
 const String kResplitFailed = 'تعذر توزيع المبالغ، حاول مرة أخرى';
 
+/// What a «سعر جديد» typed equal to the latest counter says (the server's `same_price` compares with the latest counter, a refused one
+/// included, else with the offer's own price): it names that counter. «السعر الحالي» is the offer's price alone (the card's words).
+String samePriceLine(num latest) => 'هذا هو آخر سعر مقترح ${formatRiyals(latest)}، اكتب سعرًا مختلفًا';
+
 /// The acceptance's button, naming the price it accepts: «قبول السعر 38,000 ريال».
 String acceptPriceLabel(num price) => 'قبول السعر ${formatRiyals(price)}';
 
@@ -89,7 +93,9 @@ String stagesSumLine(num sum, num price) {
   return sum < price ? '$head · المتبقي ${formatRiyals(price - sum)}' : '$head · الزيادة ${formatRiyals(sum - price)}';
 }
 
-/// Whether the new price is far from the one on the table: more than half of it either way (LD-2). Exactly half is not.
+/// Whether the new price is far from the offer's price: more than half of it either way (LD-2). Exactly half is not. [current] is the
+/// OFFER's price (what the card says «السعر الحالي»), never a counter that waits: a customer's 40,000 against a 100,000 offer must
+/// not make a normal 95,000 look like a typing mistake.
 bool priceJumpsFar(num price, num current) => current > 0 && (price - current).abs() * 2 > current;
 
 /// The parts a contractor may re-split: the offer's own price lines, none when they are the old four-way `cost_*` lines read
@@ -547,7 +553,19 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     super.dispose();
   }
 
+  /// The latest counter's price (the server's `same_price` reads it) and what an acceptance accepts.
   num get _standing => widget.application.standingPrice;
+
+  /// The offer's own price: «السعر الحالي», as the card says it, and what the big-jump warning measures against.
+  num get _offerPrice => widget.application.price;
+
+  /// The customer's counter that waits for THIS contractor and differs from the offer's price (a customer's counter never moves the
+  /// price, 0512: only the contractor's own counter and any acceptance do). The twin on the customer's sheet cannot arise: the
+  /// contractor's counter that waits for the customer IS the offer's price.
+  bool get _customerCounterWaits {
+    final ServiceApplication a = widget.application;
+    return widget.asContractor && a.canAnswer && a.awaitingRoundFrom == RoundBy.contractor && _standing > 0 && _standing != a.price;
+  }
 
   /// The price this round is at: the one typed, or, accepting, the one on the table.
   num get _atPrice => widget.accepting || widget.resplitting ? _standing : quoteAmountOf(_price.text);
@@ -580,7 +598,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
       !_sending && !metered && !_stuck && _stagesOk && _partsOk && (!widget.resplitting || _stages != null || _parts != null);
 
   Future<bool> _confirm(num price) async {
-    final bool far = priceJumpsFar(price, _standing);
+    final bool far = priceJumpsFar(price, _offerPrice);
     final bool differ = _partsDiffer;
     final bool? yes = await showDialog<bool>(
       context: context,
@@ -603,7 +621,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
               if (far) ...<Widget>[
                 SizedBox(height: 8.h),
                 Text(
-                  'يختلف هذا السعر كثيرًا عن السعر الحالي ${formatRiyals(_standing)}. تأكد من الرقم قبل الإرسال.',
+                  'يختلف هذا السعر كثيرًا عن السعر الحالي ${formatRiyals(_offerPrice)}. تأكد من الرقم قبل الإرسال.',
                   key: const ValueKey<String>('priceConfirmBigJump'),
                   style: MyStyles.textsmall.copyWith(color: kOfferSheetRed, fontWeight: FontWeight.bold),
                 ),
@@ -676,7 +694,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
         return;
       }
       if (price == _standing) {
-        setState(() => _error = kSamePriceLine);
+        setState(() => _error = samePriceLine(_standing));
         return;
       }
       if (_note.text.trim().isEmpty) {
@@ -811,11 +829,16 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           ? kResplitSheetLine
           : accepting
               ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
-              : (standing > 0 ? 'السعر الحالي ${formatRiyals(standing)}' : null),
+              : (_offerPrice > 0 ? 'السعر الحالي ${formatRiyals(_offerPrice)}' : null),
       error: _error,
       stuck: _stuck,
       children: <Widget>[
         if (!accepting && !resplitting) ...<Widget>[
+          if (_customerCounterWaits) ...<Widget>[
+            Text('$kWaitingCustomerPriceLabel ${formatRiyals(standing)}',
+                key: const ValueKey<String>('priceSheetWaitingLine'), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+            SizedBox(height: 8.h),
+          ],
           TextField(
             key: const ValueKey<String>('priceSheetPrice'),
             controller: _price,

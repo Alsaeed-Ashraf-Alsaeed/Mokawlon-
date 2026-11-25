@@ -644,14 +644,82 @@ void main() {
       expect(store.rounds, isEmpty);
     });
 
-    testWidgets('THE CONTRACTOR\'S new price is confirmed too, against the price on the table', (WidgetTester tester) async {
+    testWidgets('THE CONTRACTOR\'S new price is confirmed too, against the OFFER\'s price and not the counter that waits (B-H-1)',
+        (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: _quote(rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000, note: 'ميزانيتي')]));
       await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
       await _tap(tester, find.text('سعر آخر'));
       await type(tester, '60000');
-      expect(find.byKey(_k('priceConfirmBigJump')), findsOneWidget, reason: '60,000 is more than half over the 36,000 on the table');
-      expect(_text(tester, 'priceConfirmBigJump'), contains('36,000 ريال'));
+      expect(find.byKey(_k('priceConfirmBigJump')), findsNothing, reason: '60,000 is exactly half over the offer\'s 40,000: not far');
+      await _tap(tester, _confirmEdit);
+      await type(tester, '70000');
+      expect(find.byKey(_k('priceConfirmBigJump')), findsOneWidget, reason: '70,000 is more than half over the offer\'s 40,000');
+      expect(_text(tester, 'priceConfirmBigJump'), contains('السعر الحالي 40,000 ريال'));
+      expect(_text(tester, 'priceConfirmBigJump'), isNot(contains('36,000')), reason: 'the customer\'s waiting counter is not «السعر الحالي»');
+    });
+
+    // S4 (the plan's per-state table): the offer is 100,000, the customer's 40,000 waits. «السعر الحالي» is the card's 100,000; the
+    // customer's number has its own line; and an ordinary counter of 95,000 gets no red warning (it did against 40,000).
+    testWidgets('S4: THE SHEET says «السعر الحالي 100,000» and names the customer\'s 40,000 apart; a counter of 95,000 draws no warning',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(
+          mine: _quote(price: 100000, rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 40000, note: 'ميزانيتي')]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      expect(_text(tester, 'priceSheetLine'), 'السعر الحالي 100,000 ريال');
+      expect(_text(tester, 'priceSheetWaitingLine'), 'سعر العميل المقترح 40,000 ريال');
+      await type(tester, '95000');
+      expect(find.byKey(_k('priceConfirm')), findsOneWidget, reason: 'the confirm is asked');
+      expect(find.byKey(_k('priceConfirmBigJump')), findsNothing, reason: '95,000 against the offer\'s 100,000 is a small step');
+      await _tap(tester, _confirmEdit);
+      await type(tester, '30000');
+      expect(find.byKey(_k('priceConfirmBigJump')), findsOneWidget, reason: 'CONTROL: 30,000 is over half under the offer\'s 100,000');
+      expect(_text(tester, 'priceConfirmBigJump'), contains('السعر الحالي 100,000 ريال'));
+    });
+
+    testWidgets('S4: the same-price check stays on the LATEST counter, and says so; the offer\'s own price is a different one',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(
+          mine: _quote(price: 100000, rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 40000, note: 'ميزانيتي')]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      await tester.enterText(_priceField, '40000');
+      await tester.enterText(_messageField, 'رد');
+      await _tap(tester, _send);
+      expect(_text(tester, 'priceSheetError'), 'هذا هو آخر سعر مقترح 40,000 ريال، اكتب سعرًا مختلفًا');
+      expect(find.byKey(_k('priceConfirm')), findsNothing, reason: 'nothing is asked of the confirm');
+      await tester.enterText(_priceField, '100000');
+      await _tap(tester, _send);
+      expect(find.byKey(_k('priceConfirm')), findsOneWidget, reason: 'the server\'s same_price compares with the counter: 100,000 is a new price');
+    });
+
+    // S6: the contractor refused the customer's 40,000. Nothing waits, and the refused number is not «السعر الحالي» on either sheet.
+    testWidgets('S6: after a refusal both sheets say «السعر الحالي 100,000», none draws a waiting line, and the refused 40,000 is the last price '
+        'proposed', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final List<Map<String, dynamic>> rounds = <Map<String, dynamic>>[
+        _r('customer', 'counter', price: 40000, note: 'ميزانيتي', hoursAgo: 3),
+        _r('contractor', 'declined', hoursAgo: 2),
+      ];
+      _Store store = _Store(mine: _quote(price: 100000, rounds: rounds));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.byKey(_k('priceNewAfterDecline')));
+      expect(_text(tester, 'priceSheetLine'), 'السعر الحالي 100,000 ريال', reason: 'the contractor\'s «سعر جديد»');
+      expect(find.byKey(_k('priceSheetWaitingLine')), findsNothing, reason: 'the refused counter waits for nobody');
+      await tester.enterText(_priceField, '40000');
+      await tester.enterText(_messageField, 'رد');
+      await _tap(tester, _send);
+      expect(_text(tester, 'priceSheetError'), 'هذا هو آخر سعر مقترح 40,000 ريال، اكتب سعرًا مختلفًا');
+
+      userPhone = _customer;
+      store = _Store(rows: <ServiceApplication>[_quote(asCustomer: true, price: 100000, rounds: rounds)]);
+      await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+      await _tap(tester, find.byKey(_k('offerCounter-api:q1')));
+      expect(_text(tester, 'priceSheetLine'), 'السعر الحالي 100,000 ريال', reason: 'the customer\'s «سعر مقابل»');
+      expect(find.byKey(_k('priceSheetWaitingLine')), findsNothing);
     });
 
     // APP-SCALE: the confirm's own layout. One size per test: Flutter reports an overflow once per render object.
