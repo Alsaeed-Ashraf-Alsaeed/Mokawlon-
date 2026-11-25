@@ -11,8 +11,10 @@ import 'package:flutter/widgets.dart';
 ///    is both at once.
 ///  * Between, a finger moving the content up (the list scrolls DOWN, [ScrollDirection.reverse]) hides it, and a finger moving
 ///    it back (scrolling UP, [ScrollDirection.forward]) shows it. A fling keeps the direction of the drag that threw it.
-///  * With no finger on it ([ScrollDirection.idle]: a stop mid-list, or a scroll by accessibility actions, which never hide the
-///    button) it stays as it was.
+///  * With no finger on it ([ScrollDirection.idle]: a stop mid-list) it stays as it was.
+///
+/// A screen reader's scroll actions (TalkBack's and VoiceOver's swipes) are driven by Flutter as a drag, so they hide and show the
+/// button exactly as a finger does: scrolling down with them hides it, scrolling up brings it back. The pwL review measured it.
 ///
 /// [slack] is the pixels short of an edge that still count as the edge (a fling ends a fraction short of it).
 bool floatingButtonShownAfterScroll({
@@ -43,6 +45,12 @@ bool floatingButtonShownAfterScroll({
 /// it moved without a finger and nothing else would say so (the new list may answer before the frame, with no spinner in between).
 ///
 /// Hidden, the button is out of the touch and the accessibility trees, not only out of sight: the card under it takes the tap.
+///
+/// A list can move under a hidden button with no scroll at all: shrunk by a delete or a read again, or grown by the first-deal tip being
+/// closed. Flutter then moves the position to fit and tells no listener (`ScrollPosition.applyContentDimensions` corrects the pixels
+/// silently), and on Android's clamping physics a list that no longer scrolls cannot be dragged either, so nothing would bring the
+/// button back. Every rebuild of the wrapper therefore ends with a look at where the list stands: at its top or its end, or too short
+/// to scroll, the button shows (the pwL review's B1).
 class HidesWhileScrollingDown extends StatefulWidget {
   const HidesWhileScrollingDown({
     super.key,
@@ -78,6 +86,19 @@ class _HidesWhileScrollingDownState extends State<HidesWhileScrollingDown> {
       widget.controller.addListener(_onScroll);
     }
     if (widget.forceShown || oldWidget.resetToken != widget.resetToken) _shown = true;
+    if (!_shown) _lookWhereTheListStands();
+  }
+
+  /// After this frame's layout, which is where a list that shrank or grew has moved its own position: a hidden button shows if the list
+  /// stands at an edge now ([floatingButtonShownAfterScroll] with no finger on it). A list in the middle keeps the button hidden.
+  void _lookWhereTheListStands() {
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (!mounted || _shown || widget.controller.positions.length != 1) return;
+      final ScrollPosition position = widget.controller.position;
+      if (!position.hasContentDimensions) return;
+      final bool shown = floatingButtonShownAfterScroll(metrics: position, direction: ScrollDirection.idle, wasShown: false);
+      if (shown) setState(() => _shown = true);
+    });
   }
 
   @override
@@ -101,6 +122,8 @@ class _HidesWhileScrollingDownState extends State<HidesWhileScrollingDown> {
   @override
   Widget build(BuildContext context) {
     final bool shown = _shown;
+    // Out of the touch tree and out of the accessibility tree from the first frame of the slide: IgnorePointer leaves the semantics in
+    // (its `ignoringSemantics` defaults to false), and the fade takes them only when it ends, so ExcludeSemantics holds the 200 ms between.
     return IgnorePointer(
       ignoring: !shown,
       child: ExcludeSemantics(

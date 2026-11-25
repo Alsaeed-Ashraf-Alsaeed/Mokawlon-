@@ -122,11 +122,11 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
       appBar: AppTheme.appBar(context, 'عقاراتي'),
       // Out of the way while the list scrolls DOWN, back when it scrolls up or ends (pathwalk, walk item 27: it sat over a card's bottom
       // row and hid its «تعديل» and «…»). The room under the last card stays ([kMyPropertiesButtonRoom]). With no list under it (the
-      // spinner, a filter switching, no ad) it shows.
+      // spinner, no ad) it shows; a filter chosen shows it again through [_filterChoices].
       floatingActionButton: BlocBuilder<PropertiesCubit, PropertiesStates>(
         buildWhen: (PropertiesStates previous, PropertiesStates current) => current is PropertiesMineState,
         builder: (BuildContext context, PropertiesStates state) {
-          final bool noList = state is! PropertiesMineState || state.isEmpty || _switching;
+          final bool noList = state is! PropertiesMineState || state.isEmpty;
           return HidesWhileScrollingDown(
             key: const ValueKey<String>('myPropertiesAddButton'),
             controller: _scroll,
@@ -403,7 +403,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
       children: <Widget>[
         // The form says the rest: its button reads «إعادة الإرسال للمراجعة» on an edit. Flexible: past the share the
         // card gives the actions, the label takes an ellipsis. NOT on a closed ad (pathwalk F39, the owner on 25 Nov 2026: «fix it»):
-        // «تم البيع / التأجير» is history, and an edit of it would send a sold advert back to the moderators; the menu keeps the
+        // a sold or rented advert is history, and an edit of it would send it back to the moderators; the menu keeps the
         // deal's reopening, which is what puts it back on the board.
         if (property.dealStatus != PropertyDealStatus.closed)
           Flexible(

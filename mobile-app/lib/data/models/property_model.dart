@@ -56,6 +56,7 @@ enum PropertyDealStatus {
   reserved,
   closed;
 
+  /// The state's own name, closed's for every offer at once. One property says its offer's verb instead: `closedAdWord` (property_card.dart).
   String get label {
     switch (this) {
       case PropertyDealStatus.available:

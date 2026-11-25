@@ -232,7 +232,7 @@ void main() {
     ], <int>[1, 1, 1, 1]);
   });
 
-  // The owner, 25 Nov 2026, pathwalk F39 and item 27: «fix it». A CLOSED ad («تم البيع / التأجير») is history: «تعديل» is not offered on it
+  // The owner, 25 Nov 2026, pathwalk F39 and item 27: «fix it». A CLOSED ad (sold or rented) is history: «تعديل» is not offered on it
   // (its menu keeps the deal's reopening and the delete), and the floating «إضافة عقار» leaves the last card's hint line clear.
   testWidgets('F39: a closed ad offers no «تعديل»; every other ad does, and the menu stays on both', (WidgetTester tester) async {
     await _open(tester, <Property>[_p('sold', deal: PropertyDealStatus.closed), _p('open'), _p('held', deal: PropertyDealStatus.reserved)]);
@@ -312,6 +312,10 @@ void main() {
         expect(hint, findsOneWidget, reason: 'CONTROL: scrolled to the last ad');
         final double hintBottom = tester.getRect(hint).bottom, cardBottom = tester.getRect(_card('c')).bottom;
         final double top = tester.getRect(button).top;
+        // The button must BE there to be cleared: a button that left the screen (hidden by the scroll that brought the list to its
+        // end) has a `top` below every card, so the two lines under this one would pass over an empty corner (pwL review, N2).
+        expect(tester.getRect(button).bottom, lessThanOrEqualTo(height), reason: 'the button is on the screen at the end of the list');
+        expect(button.hitTestable(), findsOneWidget, reason: 'and it takes a tap there');
         expect(hintBottom, lessThanOrEqualTo(top), reason: 'the hint line ($hintBottom) is under the button ($top)');
         expect(cardBottom, lessThanOrEqualTo(top), reason: 'the card ($cardBottom) is under the button ($top)');
       });

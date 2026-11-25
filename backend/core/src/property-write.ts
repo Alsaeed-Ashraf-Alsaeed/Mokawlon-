@@ -108,7 +108,7 @@ export const PROPERTY_PENDING_CAP_SQL =
      WHERE owner_id = app_account_id() AND status = 'pending' AND deleted_at IS NULL
      LIMIT $1) w`;
 
-/** `property_closed`: the advertisement is CLOSED («تم البيع / التأجير»), history; reopen it first (G9) to edit it (pwJ review N2, the owner's «27-fix it»). */
+/** `property_closed`: the advertisement is CLOSED (sold or rented: «تم البيع» or «تم التأجير» by its offer), history; reopen it first (G9) to edit it (pwJ review N2, the owner's «27-fix it»). */
 export type EditOutcome = { outcome: 'saved'; status: string } | { outcome: Refusal | 'unknown' | 'property_closed' };
 
 const SLUG_ATTEMPTS = 3;
@@ -777,7 +777,7 @@ function ratingOf(v: unknown): MyPropertyRating | null {
  * withdrew does not. It is read-only: myProperty and every write door take only a row with no `deleted_at`.
  */
 /** «عقاراتي»'s filter chips (owner, 12 Nov 2026, first-hand: «add filters my properties page with closed and opened»): 'closed' is
- *  a deal done (deal_status 'closed', «تم البيع / التأجير»); 'open' is every other (available or reserved). */
+ *  a deal done (deal_status 'closed': sold or rented, the «المغلقة» chip); 'open' is every other (available or reserved). */
 export const MY_PROPERTIES_DEAL = ['closed', 'open'] as const;
 export type MyPropertiesDeal = typeof MY_PROPERTIES_DEAL[number];
 
