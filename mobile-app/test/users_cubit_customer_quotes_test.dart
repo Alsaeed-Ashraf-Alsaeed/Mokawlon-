@@ -27,6 +27,17 @@ class _Quotes implements CustomerQuotes {
   final List<String> asked = <String>[];
   final List<String> approved = <String>[];
 
+  /// D18 (offrw B6b): the one quote, read from the same rows as the list, and what it was asked by.
+  final List<String> oneAsked = <String>[];
+  @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async {
+    oneAsked.add('${project.apiId}|${quote.apiId}');
+    if (readFailure != null) throw readFailure!;
+    return rows.where((ServiceApplication r) => r.isSameQuoteAs(quote)).firstOrNull;
+  }
+
+  /// Thrown by the one-quote read while set.
+  ApiException? readFailure;
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     asked.add('${project.apiId}|${project.customerPhone}|${after?.token ?? ''}');
@@ -83,6 +94,19 @@ void main() {
     // The next page, from the place the first named (D11-PAGE).
     expect((await cubit.loadAskedServiceApplications(_ownApiRow(), after: got.next)).next, isNull);
     expect(quotes.asked.last, '$_p1|$_customer|c2');
+  });
+
+  test('ONE QUOTE of the customer\'s own project is asked of the seam by the project AND the quote (D18), and no page of the list is read; null where the API finds none, a failure raised (offrw B6b)', () async {
+    final _Quotes quotes = _Quotes(rows: <ServiceApplication>[_apiQuote('a'), _apiQuote('b')]);
+    final _Customer cubit = _Customer(quotes);
+    final ServiceApplication? got = await cubit.loadAskedServiceApplication(_ownApiRow(), _apiQuote('b'));
+    expect(got == null ? null : _key(got), 'b');
+    expect(quotes.oneAsked, <String>['$_p1|b']);
+    expect(quotes.asked, isEmpty, reason: 'the list is not read to find one offer');
+    expect(await cubit.loadAskedServiceApplication(_ownApiRow(), _apiQuote('z')), isNull);
+    quotes.readFailure = const ApiException(503, 'unavailable');
+    await expectLater(cubit.loadAskedServiceApplication(_ownApiRow(), _apiQuote('a')), throwsA(isA<ApiException>()),
+        reason: 'a read that failed is raised: the hire says it could not check, and does not take it for an offer that is gone');
   });
 
   test('A HIRE THROUGH THE SEAM finds its rivals by each quote\'s own address — every API quote carries no phone, and a comparison of phones would call every rival the winner', () async {

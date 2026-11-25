@@ -23,6 +23,12 @@ abstract class CustomerQuotes {
   /// paging to it.
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after});
 
+  /// ONE quote of [project], as the server holds it now, with its rounds, its steps and its schedule talk (D18, `GET …/applications/:id`): the read
+  /// the hire's check makes, in place of paging the whole list to find the offer (offrw B6b). Null where the API answers 404, which is one answer for
+  /// a project that is not the caller's, a quote that is not on it, one the policy hides and one that does not exist; a read that FAILED throws. The
+  /// hire fails closed on both: an offer it could not read is an offer it did not check.
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote);
+
   /// Hires [quote]: it goes approved, every other undecided quote rejected, and the project to
   /// `inProgress` — one decision. The API decides the rivals itself; [losers] is not sent. A
   /// refusal is the API's to raise, by name.

@@ -211,9 +211,10 @@ void main() {
       expect(find.text('سيتم قبول العرض بالسعر 40,000 ريال الذي رفضته. متابعة؟'), findsOneWidget, reason: 'the questions name what she read last');
       await schedTap(tester, find.text('متابعة'));
       expect(find.text('قبول المقاول'), findsOneWidget);
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.reads, reads + 1, reason: 'the one read before the hire. The sheet that opens over that fresh copy does not read it again on opening (B-L-5 of the B3 review)');
+      expect(store.oneReads, one + 1, reason: 'the one read before the hire, of the one offer (D18, offrw B6b). The sheet that opens over that fresh copy does not read it again on opening (B-L-5 of the B3 review)');
+      expect(store.reads, reads, reason: 'and no page of the list');
       expect(store.approved, isEmpty, reason: 'no hire at a price nobody confirmed');
       expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
       expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget);
@@ -330,9 +331,10 @@ void main() {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.reads, reads + 1, reason: 'the one read before the hire');
+      expect(store.oneReads, one + 1, reason: 'the one read before the hire, of the one offer (D18, offrw B6b)');
+      expect(store.reads, reads, reason: 'and no page of the list');
       expect(store.approved, <String>['api:q1']);
       expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsNothing);
     });

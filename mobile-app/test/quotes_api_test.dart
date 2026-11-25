@@ -20,6 +20,7 @@ import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/offer_change_model.dart';
+import 'package:real_state/data/models/schedule_round_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -435,6 +436,58 @@ void main() {
     final ServiceApplication mine = (await d12.api().fetchMyQuote(_project(), contractorPhone: _me))!;
     expect(<Object?>[mine.apiId, mine.visitProposedByMe, mine.visitIsMine(_me), mine.rounds.single.by.name],
         <Object?>['01a0c1d2-0000-7000-8000-00000000ef01', true, true, 'contractor'], reason: 'D12\'s id is the address a round is filed by');
+  });
+
+  // ---- D18 (offrw B6b): ONE quote with its negotiation, the read the hire's check makes in place of paging the list.
+  Map<String, dynamic> d18(String id, {int price = 38000}) => <String, dynamic>{
+        'quote': <String, dynamic>{...row(id), 'negotiation': 'countered', 'rounds': 1, 'price': price, 'startsOn': '2026-12-01', 'endsOn': '2026-12-31'},
+        'rounds': <Map<String, dynamic>>[
+          <String, dynamic>{'ordinal': 1, 'byId': 'acct-k', 'byRole': 'customer', 'kind': 'counter', 'price': price, 'durationDays': 0, 'note': 'أقل قليلًا', 'at': '2026-09-27T09:00:00.000Z'},
+        ],
+        'changes': <Map<String, dynamic>>[
+          <String, dynamic>{'ordinal': 1, 'kind': 'priced', 'changed': <String>['price'], 'price': price, 'message': null, 'warranty': null, 'at': '2026-09-27T10:00:00.000Z'},
+        ],
+        'schedule': <Map<String, dynamic>>[
+          <String, dynamic>{
+            'ordinal': 1, 'kind': 'proposed', 'by': 'contractor', 'startsOn': '2026-12-05', 'endsOn': '2026-12-25', 'wasStartsOn': null,
+            'wasEndsOn': null, 'shiftDays': null, 'stageDates': null, 'note': 'نبدأ بعد الإجازة', 'at': '2026-09-27T11:00:00.000Z',
+          },
+        ],
+      };
+
+  test('D18, SIGNED, by the project\'s AND the quote\'s address: the quote as D11 brings the same row — its rounds (D18\'s `rounds` is D11\'s `thread`), its steps and its schedule talk', () async {
+    final _Server s = _Server(answer: (_) => http.Response(jsonEncode(d18(q1)), 200, headers: _json));
+    final ServiceApplication q = (await s.api().fetchQuoteOn(_project(), quote(q1)))!;
+    final http.Request req = s.requests.single;
+    expect(<Object?>[req.method, req.url.path, req.headers['authorization']], <Object?>['GET', '/api/v1/requests/$_p1/applications/$q1', 'Bearer acc']);
+    expect(<Object?>[q.apiId, q.contractorId, q.contractorName, q.price, q.startsOn, q.endsOn], <Object?>[q1, 'c-$q1', 'مقاول $q1', 38000, '2026-12-01', '2026-12-31']);
+    expect(q.rounds.map((QuoteRound r) => '${r.by.name}|${r.kind.name}|${r.price}|${r.note}'), <String>['customer|counter|38000|أقل قليلًا'],
+        reason: 'the rounds sit beside the row on D18 and inside it, as `thread`, on D11: the app reads one shape');
+    expect(q.changes.map((OfferChange c) => c.kind), <OfferChangeKind>[OfferChangeKind.priced]);
+    expect(q.schedule.map((ScheduleRound r) => '${r.kind.name}|${r.by.name}|${r.startsOn}|${r.endsOn}'), <String>['proposed|contractor|2026-12-05|2026-12-25']);
+    expect(q.contractorPhone, '', reason: 'the API sends a customer no contractor\'s phone');
+    // THE SAME ROW THROUGH D11 reads the same offer: what the hire's check compares against (hireOfferMoved) is one shape.
+    final Map<String, dynamic> listed = <String, dynamic>{
+      ...(d18(q1)['quote'] as Map<String, dynamic>),
+      'thread': d18(q1)['rounds'], 'changes': d18(q1)['changes'], 'schedule': d18(q1)['schedule'],
+    };
+    final _Server d11 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[listed]}), 200, headers: _json));
+    final ServiceApplication viaList = (await d11.api().fetchQuotesOn(_project())).items.single;
+    expect(<Object?>[q.price, q.rounds.length, q.scheduleRead, q.startsOn, q.endsOn, q.status, q.negotiation],
+        <Object?>[viaList.price, viaList.rounds.length, viaList.scheduleRead, viaList.startsOn, viaList.endsOn, viaList.status, viaList.negotiation]);
+  });
+
+  test('D18: one answer for «not yours», «not on this project» and «not there» — 404 — is null; a row with no address asks nothing; ANY OTHER FAILURE IS RAISED, and an answer with no quote in it is no answer', () async {
+    final _Server none = _Server();
+    expect(await none.api().fetchQuoteOn(_project(), quote(q1)), isNull);
+    expect(await none.api().fetchQuoteOn(_project(apiId: ''), quote(q1)), isNull);
+    expect(await none.api().fetchQuoteOn(_project(), quote('')), isNull);
+    expect(none.requests.length, 1, reason: 'a project or a quote the API did not answer has no address to ask by');
+    final _Server down = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'unavailable'}}), 503, headers: _json));
+    await expectLater(down.api().fetchQuoteOn(_project(), quote(q1)), throwsA(isA<ApiException>().having((ApiException e) => e.status, 'status', 503)),
+        reason: 'the hire fails closed on a read that failed as it does on one that found nothing, but the two are not the same answer here');
+    final _Server empty = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'rounds': <dynamic>[]}), 200, headers: _json));
+    expect(await empty.api().fetchQuoteOn(_project(), quote(q1)), isNull);
   });
 
   test('D15, SIGNED, by the quote\'s address: a counter sends its PRICE and note — never days (the door writes none, 0512); an acceptance '

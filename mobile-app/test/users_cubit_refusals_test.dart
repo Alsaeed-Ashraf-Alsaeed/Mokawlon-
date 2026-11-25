@@ -45,6 +45,8 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
           {List<ProposedStage>? stages, List<num>? lineAmounts, int? seenRounds}) async =>
       _door();
   @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async => null;
+  @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async => const QuotesOnPage(<ServiceApplication>[]);
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;

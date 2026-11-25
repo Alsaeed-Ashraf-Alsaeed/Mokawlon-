@@ -183,6 +183,20 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, O
   }
 
   @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async {
+    // Only a quote the API answered has an address to read it by.
+    if (project.apiId.isEmpty || quote.apiId.isEmpty) return null;
+    try {
+      final Map<String, dynamic> json = await _client.getJson(_quotePath(project, quote), auth: true);
+      return oneQuoteFromApi(json);
+    } on ApiException catch (e) {
+      // Not the caller's project, a quote that is not on it, one the policy hides, one that is not there: ONE answer on the server (D18), one here.
+      if (e.status == 404) return null;
+      rethrow;
+    }
+  }
+
+  @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
     // Only a quote the API answered has an address to decide by; the rivals are the server's.
     if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
@@ -198,6 +212,21 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, O
         '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}/decision',
         const <String, dynamic>{'decision': 'rejected'}, auth: true);
   }
+}
+
+/// D18's answer, `{ quote, rounds, changes, schedule }`, as the quote D11 hands for the same row: D11's row carries its negotiation, its steps and its
+/// schedule inline, as `thread`, `changes` and `schedule`, and D18 carries the same three beside the row, the thread as `rounds` (`quote-read.db.test.ts`
+/// holds the two to one thread). So the one table is [quoteRowJsonFromApi]'s, and the hire's check reads the offer exactly as the list brings it.
+/// An answer with no `quote` is no answer: null, and the hire's check says it could not check.
+ServiceApplication? oneQuoteFromApi(Map<String, dynamic> json) {
+  final Object? quote = json['quote'];
+  if (quote is! Map) return null;
+  return ServiceApplication.fromJson(quoteRowJsonFromApi(<String, dynamic>{
+    ...Map<String, dynamic>.from(quote),
+    'thread': json['rounds'],
+    'changes': json['changes'],
+    'schedule': json['schedule'],
+  }));
 }
 
 /// A quote row the API answered (D11, and D19 under [offerJsonFromApi]) → the document shape

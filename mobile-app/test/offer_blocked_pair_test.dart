@@ -59,6 +59,10 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
   @override
   Future<void> setVisit(AskedService project, ServiceApplication quote,
           {required SiteVisitStatus status, required String visitAt, required String proposedBy}) async {}
+  /// D18: the one quote, read from the same rows as the list (offrw B6b).
+  @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async =>
+      rows.where((ServiceApplication r) => r.isSameQuoteAs(quote)).firstOrNull;
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async => QuotesOnPage(rows);
   @override

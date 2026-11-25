@@ -11,9 +11,10 @@
 // And R1: the read between the confirm and the hire FAILS CLOSED. A read that threw, or brought no copy of the offer, is no check: nothing is hired and
 // one line says so. (It used to hand back the copy the page held before the read, which changed nothing, and the hire went on.)
 //
-// And B-L-2 of the B3 review: that read tells a FAILED read from an OVERTAKEN one. A push heard while it is on the wire starts a newer read, which
-// overtakes it; the hire then waits for the newer read and judges what IT brought, and only a read that failed says «تعذر التحقق من العرض». And an
-// offer that a new one pushed to the second page of a long list is looked for page by page, by its id, not given up.
+// And offrw B6b (the B3 review's B-L-2 follow-up): that read is D18, ONE offer by its id, not the page's list. It used to be a list read, so a push heard
+// while it was on the wire started a newer list read that overtook it (and the hire waited for the newer one), and an offer a new one pushed to the
+// second page of a long list was looked for page after page. D18 has neither problem: it does not go through the page's read generation, and the offer
+// is named. What is held here is that, and that the hire still FAILS CLOSED when the one read does not answer or does not find the offer.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -87,13 +88,14 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing);
       // His counter lands AFTER the read the confirm triggers and before the hire: only the server can see it.
       store.approveRefusals.add((refusal: _answerFirst, during: () => _contractorCounters(store.offer, 60000)));
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await _confirmHire(tester);
       expect(store.approveAttempts, 1, reason: 'the hire was sent once, and refused');
       expect(store.approved, isEmpty);
-      expect(store.reads, reads + 2,
-          reason: 'the read before the hire and the read after the refusal. The sheet that opens over that fresh copy does NOT read it again on opening '
-              '(RR15 is for a sheet opened by a tap): the same list asked twice in a row was the third read (B-L-5 of the B3 review)');
+      expect(store.oneReads, one + 2,
+          reason: 'the read before the hire and the read after the refusal: two reads of ONE offer (D18, offrw B6b). The sheet that opens over that fresh '
+              'copy does NOT read it again on opening (RR15 is for a sheet opened by a tap): the same offer asked twice in a row was a third read (B-L-5 of the B3 review)');
+      expect(store.reads, reads, reason: 'and not one page of the list: both of them used to be list reads (offrw B6b)');
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsOneWidget, reason: 'the hire sheet is open');
       expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
       expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'over the FRESH offer, not the one she confirmed');
@@ -146,11 +148,12 @@ void main() {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
       store.approveRefusals.add((refusal: _answerFirst, during: null));
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await _confirmHire(tester);
       expect(store.approveAttempts, 1, reason: 'no loop and no automatic second hire');
       expect(store.approved, isEmpty);
-      expect(store.reads, reads + 2, reason: 'the read before the hire and ONE read after the refusal');
+      expect(store.oneReads, one + 2, reason: 'the read before the hire and ONE read after the refusal, both of the one offer (D18)');
+      expect(store.reads, reads, reason: 'no page of the list');
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing to answer: no sheet');
       expect(find.text(kHireOfferMovedLine), findsOneWidget, reason: 'what is true: the offer moved and nothing was accepted');
       expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget, reason: 'written out, not read from the constant');
@@ -184,12 +187,13 @@ void main() {
         refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'}),
         during: () => _contractorCounters(store.offer, 60000),
       ));
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await _confirmHire(tester);
       expect(store.approveAttempts, 1);
       expect(find.text(kApiConflictMessages['not_open']!), findsOneWidget);
       expect(find.text(_sentence), findsNothing);
-      expect(store.reads, reads + 2, reason: 'the read before the hire and one read after the refusal, as before');
+      expect(store.oneReads, one + 1, reason: 'the read before the hire: ONE offer (D18, offrw B6b)');
+      expect(store.reads, reads + 1, reason: 'and one read of the LIST after the refusal, as before: a refusal that moved something is read again');
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'his counter waits, but this refusal is not about it: no sheet');
     });
   });
@@ -199,7 +203,7 @@ void main() {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
-      store.failReads = true;
+      store.failOneRead = true;
       await _confirmHire(tester);
       expect(store.approveAttempts, 0, reason: 'no hire over an offer nobody could check');
       expect(store.approved, isEmpty);
@@ -208,10 +212,10 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing);
     });
 
-    testWidgets('THE READ BRINGS NO COPY OF THE OFFER (it is not in the page\'s list): nothing is hired and the same line is said', (tester) async {
+    testWidgets('THE READ FINDS NO OFFER (D18 answers 404: it is not there, or not hers): nothing is hired and the same line is said', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
-      store.readsBringNoOffer = true;
+      store.oneReadFindsNothing = true;
       await _confirmHire(tester);
       expect(store.approveAttempts, 0);
       expect(store.approved, isEmpty);
@@ -221,9 +225,10 @@ void main() {
     testWidgets('CONTROL: the read works and the offer did not move: the hire is sent, once, and lands (no checked-line, no moved-line)', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await _confirmHire(tester);
-      expect(store.reads, reads + 1, reason: 'the one read before the hire');
+      expect(store.oneReads, one + 1, reason: 'the one read before the hire: of the one offer (D18, offrw B6b)');
+      expect(store.reads, reads, reason: 'the page\'s list is not read for it');
       expect(store.approveAttempts, 1);
       expect(store.approved, <String>['api:q1']);
       expect(find.text(kHireUncheckedLine), findsNothing);
@@ -236,7 +241,7 @@ void main() {
       await schedTap(tester, _hire());
       store.approveRefusals.add((refusal: _answerFirst, during: () {
         _contractorCounters(store.offer, 60000);
-        store.failReads = true;
+        store.failOneRead = true;
       }));
       await _confirmHire(tester);
       expect(store.approveAttempts, 1);
@@ -246,67 +251,65 @@ void main() {
     });
   });
 
-  // B-L-2 of the B3 review. A push heard while the pre-hire read is on the wire makes the page read again; the newer read overtakes the first.
-  // That is not a read that failed: the hire waits for the newer read and judges what it brought. The two reads are held on the wire (store.holds)
-  // and released in the order each test chooses.
-  group('B-L-2: the read before the hire tells a FAILED read from an OVERTAKEN one, and finds an offer a long list pushed to the second page', () {
-    /// The hire is confirmed with its read held on the wire, then a push starts a newer read (held too). Returns the two gates and the read count before.
-    Future<(Completer<void>, Completer<void>, int)> overtaken(WidgetTester tester, SchedStore store, ValueNotifier<int> push) async {
+  // B-L-2 of the B3 review, after offrw B6b. The check is D18, ONE offer by its id: it is not the page's list read, so a push heard while it is on the
+  // wire cannot overtake it (it used to start a newer list read that did, and the hire waited for that one), and an offer a long list pushed to the
+  // second page is not looked for page after page. The check is held on the wire (store.holdsOne) and released when each test chooses.
+  group('B-L-2 / B6b: the check is ONE offer by its id: a push heard meanwhile does not overtake it, and a long list is no matter', () {
+    /// The hire is confirmed with its check held on the wire, then a push makes the page read its list. Returns the gate and the reads before.
+    Future<(Completer<void>, int, int)> pushedDuringTheCheck(WidgetTester tester, SchedStore store, ValueNotifier<int> push) async {
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
-      final Completer<void> first = Completer<void>(), second = Completer<void>();
-      store.holds.addAll(<Completer<void>>[first, second]);
-      final int reads = store.reads;
+      final Completer<void> gate = Completer<void>();
+      store.holdsOne.add(gate);
+      final int reads = store.reads, one = store.oneReads;
       await _confirmHire(tester);
-      expect(store.reads, reads + 1, reason: 'the pre-hire read is out');
+      expect(store.oneReads, one + 1, reason: 'the check is out');
       push.value++;
       await schedFrames(tester, 2);
-      expect(store.reads, reads + 2, reason: 'a push heard while it is out: the page reads again, and that newer read overtakes the first');
-      return (first, second, reads);
+      expect(store.reads, reads + 1, reason: 'a push heard while it is out: the page reads its LIST again, on its own, as it always does');
+      return (gate, reads, one);
     }
 
-    testWidgets('OVERTAKEN, the newer read brings the offer unchanged: the hire waits for it and GOES ON (it used to say «تعذر التحقق»)', (tester) async {
+    testWidgets('A PUSH HEARD DURING THE CHECK, nothing changed: the check is not overtaken, and the hire goes on over ITS copy (no «تعذر التحقق», no second check)',
+        (tester) async {
       final ValueNotifier<int> push = ValueNotifier<int>(0);
       final SchedStore store = await card(tester, schedOffer(stages: false), readsAgain: push);
-      final (Completer<void> first, Completer<void> second, int _) = await overtaken(tester, store, push);
-      first.complete();
-      await schedFrames(tester, 4);
-      expect(store.approveAttempts, 0, reason: 'the first read ended overtaken: nothing is decided on it, and the newer one is still out');
-      expect(find.text(kHireUncheckedLine), findsNothing, reason: 'an overtaken read is not a failed one');
-      second.complete();
+      final (Completer<void> gate, int reads, int one) = await pushedDuringTheCheck(tester, store, push);
+      expect(store.approveAttempts, 0, reason: 'nothing is decided while the check is out');
+      gate.complete();
       await schedFrames(tester, 10);
       expect(store.approveAttempts, 1);
-      expect(store.approved, <String>['api:q1'], reason: 'the newer read brought the same offer: the hire is sent, over that copy');
-      expect(find.text(kHireUncheckedLine), findsNothing);
+      expect(store.approved, <String>['api:q1']);
+      expect(find.text(kHireUncheckedLine), findsNothing, reason: 'an overtaken read is not a failed one, and this one was not overtaken at all');
       expect(find.text(kHireOfferMovedLine), findsNothing);
+      expect(store.oneReads, one + 1, reason: 'ONE check: nothing waited for a newer read and nothing asked again');
+      expect(store.reads, reads + 1, reason: 'the push\'s list read, and no other');
     });
 
-    testWidgets('OVERTAKEN, the newer read brings an offer that MOVED (his 60,000): NOT hired, and the sheet opens over the newer copy, saying so — never over the copy held before', (tester) async {
+    testWidgets('A PUSH HEARD DURING THE CHECK, and it was HIS filing (60,000): the check answers with the offer as the server holds it, so NOT hired, and the sheet opens over that copy',
+        (tester) async {
       final ValueNotifier<int> push = ValueNotifier<int>(0);
       final SchedStore store = await card(tester, schedOffer(stages: false), readsAgain: push);
-      final (Completer<void> first, Completer<void> second, int reads) = await overtaken(tester, store, push);
-      first.complete();
-      await schedFrames(tester, 4);
-      _contractorCounters(store.offer, 60000);   // the push was HIS filing: only the newer read sees it
-      second.complete();
+      final (Completer<void> gate, int reads, int one) = await pushedDuringTheCheck(tester, store, push);
+      _contractorCounters(store.offer, 60000); // the push was HIS filing: the server holds it when the check is answered
+      gate.complete();
       await schedFrames(tester, 10);
-      expect(store.approveAttempts, 0, reason: 'a hire over the copy held before the newer read would be at a price she did not confirm');
+      expect(store.approveAttempts, 0, reason: 'a hire over the copy she confirmed would be at a price she did not see');
       expect(store.approved, isEmpty);
       expect(find.text(kHireUncheckedLine), findsNothing);
       expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
-      expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'over the newer copy');
+      expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'over the checked copy');
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('hireMovedNotice'))).data, kHireOfferMovedLine);
-      expect(store.reads, reads + 2, reason: 'the two held reads and no more: the sheet over the fresh copy reads nothing on opening'); 
+      expect(store.oneReads, one + 1, reason: 'the sheet over the fresh copy reads nothing on opening');
+      expect(store.reads, reads + 1, reason: 'the push\'s list read and no other');
     });
 
-    testWidgets('OVERTAKEN, and the newer read FAILS: fail closed, no hire, the line (a read that really failed)', (tester) async {
+    testWidgets('THE CHECK FAILS while a push was heard: fail closed, no hire, the line (a read that really failed)', (tester) async {
       final ValueNotifier<int> push = ValueNotifier<int>(0);
       final SchedStore store = await card(tester, schedOffer(stages: false), readsAgain: push);
-      final (Completer<void> first, Completer<void> second, int _) = await overtaken(tester, store, push);
-      first.complete();
-      await schedFrames(tester, 4);
-      store.failReads = true;
-      second.complete();
+      final (Completer<void> gate, int _, int _) = await pushedDuringTheCheck(tester, store, push);
+      store.failOneRead = true;
+      gate.complete();
       await schedFrames(tester, 10);
       expect(store.approveAttempts, 0);
       expect(store.approved, isEmpty);
@@ -314,33 +317,28 @@ void main() {
       expect(find.text('تعذر التحقق من العرض، حاول مرة أخرى'), findsOneWidget, reason: 'written out');
     });
 
-    testWidgets('THE OFFER IS ON THE SECOND PAGE (a new offer arrived on top of a long list): it is found by its id, page after page, and the hire goes on', (tester) async {
+    testWidgets('A LONG LIST (a new offer arrived on top, so the offer is on the second page): the check is ONE read of the offer by its id and pages nothing, and the hire goes on',
+        (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
-      // A new offer on top: the list the page drew (one offer) is two pages now, and his is on the second.
+      // A new offer on top: the list the page drew (one offer) is two pages now, and hers is on the second. It used to take two list reads to find.
       store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[schedOffer(id: 'q2', stages: false)], <Map<String, dynamic>>[store.offer]];
-      final int reads = store.reads;
+      final int reads = store.reads, one = store.oneReads;
       await _confirmHire(tester);
-      expect(store.reads, reads + 2, reason: 'the first page, which does not hold it, and the second, which does');
+      expect(store.oneReads, one + 1, reason: 'one read, of the offer');
+      expect(store.reads, reads, reason: 'no page of the list, the first or the second');
       expect(find.text(kHireUncheckedLine), findsNothing, reason: 'the offer is there: it is not gone');
       expect(store.approveAttempts, 1);
       expect(store.approved, <String>['api:q1']);
     });
 
-    testWidgets('THE OFFER IS REALLY GONE (on no page): every page is read, nothing is hired and the line is said', (tester) async {
-      final SchedStore store = await card(tester, schedOffer(stages: false));
-      await schedTap(tester, _hire());
-      store.pages = <List<Map<String, dynamic>>>[
-        <Map<String, dynamic>>[schedOffer(id: 'q2', stages: false)],
-        <Map<String, dynamic>>[schedOffer(id: 'q3', stages: false)],
-      ];
-      final int reads = store.reads;
+    testWidgets('THE CHECK ASKS FOR THIS OFFER, BY ITS ID (D18\'s address is the project and the offer): the hire of the second offer reads the second', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(id: 'q2', stages: false));
+      await schedTap(tester, find.byKey(const ValueKey<String>('offerAccept-api:q2')));
       await _confirmHire(tester);
-      expect(store.reads, reads + 2, reason: 'both pages were asked before it was called gone');
-      expect(store.approveAttempts, 0);
-      expect(store.approved, isEmpty);
-      expect(find.text(kHireUncheckedLine), findsOneWidget);
+      expect(store.asked, <String>['q2'], reason: 'the offer the card named');
+      expect(store.approved, <String>['api:q2']);
     });
   });
 }

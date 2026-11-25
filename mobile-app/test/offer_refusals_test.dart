@@ -80,6 +80,14 @@ class _Store implements ContractorQuotes, CustomerQuotes, QuoteNegotiation {
     if (landThenSilent) throw const ApiException(0, 'network');
   }
 
+  /// D18: the one quote, as the list brings it (offrw B6b). Counted as `oneReads`, not as the page's `reads`.
+  int oneReads = 0;
+  @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async {
+    oneReads++;
+    return _copy();
+  }
+
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     reads++;

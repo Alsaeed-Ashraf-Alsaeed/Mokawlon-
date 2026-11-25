@@ -56,6 +56,11 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
     return QuotesOnPage(List<ServiceApplication>.of(rows));
   }
 
+  /// D18 (offrw B6b): the one quote the hire's check reads, the same row the list holds.
+  @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async =>
+      rows.where((ServiceApplication r) => r.isSameQuoteAs(quote)).firstOrNull;
+
   @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async =>
       approved.add(quote.apiId);

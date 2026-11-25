@@ -2065,6 +2065,11 @@ class UsersCubit extends Cubit<UserStates> {
   Future<QuotesOnPage> loadAskedServiceApplications(AskedService askedService, {PageCursor? after}) =>
       _customerQuotes.fetchQuotesOn(askedService, after: after);
 
+  /// ONE quote of the customer's own [askedService] as the server holds it now (D18), through the seam: what the hire's checked read asks, in place
+  /// of paging the list to find the offer (offrw B6b). Null for a quote the API does not find; a read that failed throws.
+  Future<ServiceApplication?> loadAskedServiceApplication(AskedService askedService, ServiceApplication application) =>
+      _customerQuotes.fetchQuoteOn(askedService, application);
+
   /// The signed-in contractor's own application on [askedService], or `null`.
   Future<ServiceApplication?> loadMyApplication(
       AskedService askedService) async {

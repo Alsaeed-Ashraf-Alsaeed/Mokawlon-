@@ -122,6 +122,22 @@ class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, 
     return QuotesOnPage(readsBringNoOffer ? <ServiceApplication>[] : <ServiceApplication>[parsed]);
   }
 
+  /// D18 (offrw B6b): the hire's checked read, ONE offer by its id, apart from the page's list reads (`reads`: a hire's check reads no list). [holdsOne]
+  /// holds the next reads on the wire as [holds] does the list's; [failOneRead] throws (no answer); [oneReadFindsNothing] answers 404 (null).
+  int oneReads = 0;
+  final List<String> asked = <String>[];
+  final List<Completer<void>> holdsOne = <Completer<void>>[];
+  bool failOneRead = false;
+  bool oneReadFindsNothing = false;
+  @override
+  Future<ServiceApplication?> fetchQuoteOn(AskedService project, ServiceApplication quote) async {
+    oneReads++;
+    asked.add(quote.apiId);
+    if (holdsOne.isNotEmpty) await holdsOne.removeAt(0).future;
+    if (failOneRead) throw const ApiException(0, 'network');
+    return oneReadFindsNothing || quote.apiId != offer['apiId'] ? null : parsed;
+  }
+
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
     reads++;
