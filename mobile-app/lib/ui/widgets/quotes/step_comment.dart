@@ -68,6 +68,11 @@ const int kFoldAboveLines = 8;
 /// … and a folded message shows this many of them, with «عرض المزيد» under it.
 const int kFoldedLines = 6;
 
+/// «عرض المزيد»'s button, at least this big in LOGICAL px (never `.h` or `.w`: a target that scales with the screen is smallest on the
+/// smallest phone). With Material's padded tap target the area a thumb hits is 48x48, Android's own minimum.
+const double kStepMoreMinWidth = 48;
+const double kStepMoreMinHeight = 40;
+
 /// Which bubbles of a path the reader has unfolded, kept by the step's identity ([OfferPathItem.id]: its moment, its kind and its
 /// ordinal), not by its place in the list: the state survives the minute redraw and the page's own re-read, and a step that arrives
 /// before it moves the list under it without moving the unfolded bubble onto another step. The caller of a path ([QuoteJourney],
@@ -220,11 +225,14 @@ class StepComment extends StatelessWidget {
                                         child: TextButton(
                                           key: ValueKey<String>('stepMore:$id'),
                                           onPressed: () => folds.unfold(id!),
+                                          // The one way to read the rest of a long message, inside a bubble a thumb also scrolls through: a target in
+                                          // plain logical px, never `.h`, which shrinks it on a shorter phone (22 dp tall at 320x568, offrw B6 re-check, RC-1).
+                                          // The button is 48x40 at least; Material's own padded target brings what a thumb hits to 48x48.
                                           style: TextButton.styleFrom(
                                             foregroundColor: AppTheme.accent,
-                                            padding: EdgeInsets.symmetric(vertical: 6.h),
-                                            minimumSize: Size(0, 28.h),
-                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                            padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 6),
+                                            minimumSize: const Size(kStepMoreMinWidth, kStepMoreMinHeight),
+                                            tapTargetSize: MaterialTapTargetSize.padded,
                                           ),
                                           child: Text(kLoadMore, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
                                         ),

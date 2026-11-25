@@ -289,4 +289,84 @@ void main() {
           reason: 'where the photograph fails to load the stock picture of the role stands in');
     });
   });
+
+  group('RC-1 (offrw B6 re-check B): «عرض المزيد» is a target a thumb can hit, on the smallest phone too', () {
+    // 500 code points of plain Arabic words: folded at every size below (12 lines at the normal text size on a 360-wide phone).
+    final String long = List<String>.filled(40, 'مرحبا بكم في مقاولون').join(' ');
+    const String id = 'round:3:2026-11-25T09:00:00.000Z';
+    final Finder more = find.byKey(const ValueKey<String>('stepMore:$id'));
+
+    /// The bubble on a PHONE: the view is the phone's own size (a taller capture surface would inflate every `.h`, docs/LESSONS.md, B6).
+    Future<void> phone(WidgetTester tester, Size size, {double scale = 1.0}) async {
+      final ByteData font = ByteData.sublistView(File('assets/fonts/font.ttf').readAsBytesSync());
+      for (final String family in <String>['font', 'Roboto']) {
+        await (FontLoader(family)..addFont(Future<ByteData>.value(font))).load();
+      }
+      tester.view.devicePixelRatio = 2;
+      tester.view.physicalSize = size * 2;
+      addTearDown(tester.view.reset);
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(40, 16, 16, 16),
+                  child: StepFolds(child: StepComment(writer: _them, message: long, reach: 26, foldId: id)),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.pump();
+      await tester.ensureVisible(more);
+      await tester.pump();
+    }
+
+    const List<Size> phones = <Size>[Size(320, 568), Size(360, 740)];
+
+    for (final Size size in phones) {
+      for (final double scale in <double>[1.0, 1.3]) {
+        testWidgets('${size.width.toInt()}x${size.height.toInt()} at ×$scale: the area a thumb hits is at least 48x48 and the button itself at least 48x40, in logical px', (WidgetTester tester) async {
+          await phone(tester, size, scale: scale);
+          expect(more, findsOneWidget, reason: 'the message is folded: the button is there');
+          final Size hit = tester.getSize(more);
+          expect(hit.width, greaterThanOrEqualTo(48), reason: 'the hit area\'s width');
+          expect(hit.height, greaterThanOrEqualTo(48), reason: 'the hit area\'s height (Android\'s 48 dp)');
+          final Size face = tester.getSize(find.descendant(of: more, matching: find.byType(Material)).first);
+          expect(face.width, greaterThanOrEqualTo(48), reason: 'the button\'s own width');
+          expect(face.height, greaterThanOrEqualTo(40), reason: 'the button\'s own height, in plain px: `.h` made it 22 on this phone');
+          expect(tester.takeException(), isNull);
+        });
+      }
+
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}: a tap on each corner of the hit area unfolds the message, and one just outside it does not', (WidgetTester tester) async {
+        await phone(tester, size);
+        final Rect area = tester.getRect(more);
+        final List<Offset> corners = <Offset>[
+          area.topLeft + const Offset(1, 1),
+          area.topRight + const Offset(-1, 1),
+          area.bottomLeft + const Offset(1, -1),
+          area.bottomRight + const Offset(-1, -1),
+        ];
+        await tester.tapAt(area.topLeft + const Offset(-4, -4));
+        await tester.pump();
+        expect(more, findsOneWidget, reason: 'a tap outside the area does nothing');
+        for (final Offset corner in corners) {
+          await phone(tester, size);
+          expect(more, findsOneWidget, reason: 'folded again for the next corner');
+          expect(tester.getRect(more), area, reason: 'the same place every time');
+          await tester.tapAt(corner);
+          await tester.pump();
+          expect(more, findsNothing, reason: 'a tap at $corner of $area unfolds it');
+        }
+      });
+    }
+  });
 }
