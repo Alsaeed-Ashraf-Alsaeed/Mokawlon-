@@ -4,11 +4,13 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'offer_path.dart' show offerPeriodOwed, offerPriceOwed;
-import 'quote_terms.dart' show quoteDaysLabel;
+import 'quote_terms.dart' show quoteDaysLabel, quotePeriodLabel, riyadhToday;
+import 'schedule_talk.dart';
 import 'site_visit_card.dart' show formatVisitMoment;
 
 /// How an update on a contractor's offer card reads: [owed] is the contractor's move (amber, and the card's border with
@@ -21,7 +23,7 @@ enum OfferUpdateTone { owed, good, plain }
 class OfferUpdate {
   const OfferUpdate({required this.what, required this.icon, required this.title, this.detail = '', this.tag = '', required this.tone});
 
-  /// `negotiation` or `visit`: which of the two the line is about, and its key's last part.
+  /// `negotiation`, `schedule` or `visit`: which of the three the line is about, and its key's last part.
   final String what;
   final IconData icon;
   final String title;
@@ -54,6 +56,7 @@ const String kOfferOwedLine = 'حدد السعر بعد المعاينة';
 List<OfferUpdate> offerUpdatesFor(ServiceApplication a) {
   final List<OfferUpdate> out = <OfferUpdate>[
     if (_negotiation(a) case final OfferUpdate n) n,
+    if (_schedule(a) case final OfferUpdate d) d,
     if (_visit(a) case final OfferUpdate v) v,
   ];
   out.sort((OfferUpdate x, OfferUpdate y) => (x.tone == OfferUpdateTone.owed ? 0 : 1) - (y.tone == OfferUpdateTone.owed ? 0 : 1));
@@ -109,6 +112,28 @@ OfferUpdate? _negotiation(ServiceApplication a) {
         tone: OfferUpdateTone.plain,
       );
   }
+}
+
+/// The schedule talk's proposal that waits, from the contractor's side (the owner, 23 Nov 2026: «customer and contractor both can suggest a
+/// starting and ending time and the other side should approve it»; B review, L-3): the customer's «موعد جديد» is the contractor's to answer, as a
+/// price counter is, so it carries «بانتظار ردك» and draws the card amber; his own waits on the customer and leaves the card plain. Only while the
+/// offer is pending and a proposal stands waiting (an answered or agreed talk is on the offer's own path, as the price talk's answers are said
+/// by [_negotiation]; a closed offer owes nobody an answer).
+OfferUpdate? _schedule(ServiceApplication a) {
+  if (!a.isPending) return null;
+  final ScheduleRound? last = a.latestSchedule;
+  final RoundBy? owed = a.scheduleAwaiting;
+  if (last == null || last.kind != ScheduleKind.proposed || owed == null) return null;
+  final bool customer = last.by == RoundBy.customer;
+  final bool mine = owed == RoundBy.contractor;
+  return OfferUpdate(
+    what: 'schedule',
+    icon: Icons.date_range_outlined,
+    title: customer ? 'العميل اقترح موعدًا جديدًا' : 'اقترحت موعدًا جديدًا',
+    detail: last.hasDates ? quotePeriodLabel(last.startsOn, last.endsOn, today: riyadhToday()) : '',
+    tag: mine ? kScheduleWaitsOnYouLine : 'بانتظار رد العميل',
+    tone: mine ? OfferUpdateTone.owed : OfferUpdateTone.plain,
+  );
 }
 
 /// The site visit, from the contractor's side: who asked for it, and whose answer it waits on.

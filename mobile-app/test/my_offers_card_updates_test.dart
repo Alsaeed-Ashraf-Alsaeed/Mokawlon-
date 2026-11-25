@@ -21,6 +21,7 @@ import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160052';
@@ -36,6 +37,12 @@ Map<String, dynamic> _round(int ordinal, String by, String kind, {num price = 0,
       'at': '2026-11-18T0$ordinal:00:00.000Z',
     };
 
+/// A row of the schedule talk as every reader of an offer sends it (0514): by role, days as `YYYY-MM-DD`.
+Map<String, dynamic> _sched(int ordinal, String kind, String by, {String? start, String? end}) => <String, dynamic>{
+      'ordinal': ordinal, 'kind': kind, 'by': by, 'startsOn': start, 'endsOn': end, 'wasStartsOn': null, 'wasEndsOn': null, 'shiftDays': null,
+      'stageDates': null, 'note': kind == 'proposed' ? 'سبب' : '', 'at': '2026-11-2${ordinal % 10}T08:00:00.000Z',
+    };
+
 /// One offer as D19 answers it, then mapped as the API client maps it.
 PageRow _offer(String n,
     {String status = 'pending',
@@ -44,6 +51,7 @@ PageRow _offer(String n,
     String? visitAt,
     String visitStatus = 'none',
     bool proposedByMe = false,
+    List<Map<String, dynamic>> schedule = const <Map<String, dynamic>>[],
     num price = 50000}) {
   final Map<String, dynamic> wire = <String, dynamic>{
     'id': 'q$n', 'requestId': _project(n), 'message': 'عرض', 'price': price, 'durationDays': 30, 'validDays': 0,
@@ -53,7 +61,7 @@ PageRow _offer(String n,
     'proposedStages': const <dynamic>[], 'costLabour': 0, 'costMaterials': 0, 'costEquipment': 0, 'costOther': 0,
     'contractor': <String, dynamic>{'id': 'c', 'name': 'مقاول', 'slug': 's', 'imageUrl': ''},
     'request': <String, dynamic>{'id': _project(n), 'slug': 'p', 'details': 'مشروع $n', 'status': 'open', 'cityId': null},
-    'chip': status == 'pending' ? 'open' : 'notAccepted', 'thread': thread,
+    'chip': status == 'pending' ? 'open' : 'notAccepted', 'thread': thread, 'schedule': schedule,
   };
   return PageRow(id: 'q$n', data: offerJsonFromApi(wire, PlaceNames.fromJson(const <String, dynamic>{}), contractorPhone: _me));
 }
@@ -125,6 +133,60 @@ List<String> _words(WidgetTester tester, Finder f) =>
 }
 
 void main() {
+  late DateTime Function() wasNow;
+  setUp(() {
+    wasNow = terms.quoteNow;
+    terms.quoteNow = () => DateTime.utc(2026, 11, 25, 9);
+  });
+  tearDown(() => terms.quoteNow = wasNow);
+
+  // B review, L-3: «عروضي» tells the contractor a schedule answer is owed, the way a price counter gets «بانتظار ردك».
+  testWidgets('L-3: THE CUSTOMER\'S «موعد جديد» waits on the contractor: the card says what was proposed with «بانتظار ردك» and is drawn amber; his OWN waits on the customer and leaves the card plain',
+      (WidgetTester tester) async {
+    await _open(tester, <PageRow>[
+      _offer('01', schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25')]),
+      _offer('02', schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'contractor', start: '2026-12-08', end: '2026-12-28')]),
+    ]);
+    expect(_words(tester, _update('01', 'schedule')), <String>['العميل اقترح موعدًا جديدًا', 'من 5 ديسمبر إلى 25 ديسمبر', 'بانتظار ردك']);
+    expect(_words(tester, _tag('01', 'schedule')), <String>['بانتظار ردك']);
+    expect(_border(tester, '01'), (_amber, 1.4));
+    expect(_words(tester, _update('02', 'schedule')), <String>['اقترحت موعدًا جديدًا', 'من 8 ديسمبر إلى 28 ديسمبر', 'بانتظار رد العميل']);
+    expect(_border(tester, '02').$1, isNot(_amber), reason: 'nothing owed by the contractor on 02');
+  });
+
+  testWidgets('L-3: no schedule line where nobody owes an answer: none, refused, agreed, the ten rows over, and a closed offer', (WidgetTester tester) async {
+    final List<Map<String, dynamic>> ten = <Map<String, dynamic>>[
+      for (int i = 1; i <= 9; i++) _sched(i, 'refused', i.isEven ? 'customer' : 'contractor'),
+      _sched(10, 'refused', 'customer'),
+    ];
+    await _open(tester, <PageRow>[
+      _offer('01'),
+      _offer('02', schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25'), _sched(2, 'refused', 'contractor')]),
+      _offer('03', schedule: <Map<String, dynamic>>[
+        _sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25'),
+        _sched(2, 'accepted', 'contractor', start: '2026-12-05', end: '2026-12-25'),
+      ]),
+      _offer('04', schedule: ten),
+      _offer('05', status: 'rejected', schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25')]),
+    ]);
+    for (final String n in <String>['01', '02', '03', '04', '05']) {
+      if (n == '05' || n == '04') await tester.scrollUntilVisible(_pill(n), 300, scrollable: find.byType(Scrollable).last);
+      expect(_update(n, 'schedule'), findsNothing, reason: n);
+      expect(_border(tester, n).$1, isNot(_amber), reason: n);
+    }
+  });
+
+  testWidgets('L-3: a price counter AND a schedule proposal waiting: both lines, each with its tag, the price first', (WidgetTester tester) async {
+    await _open(tester, <PageRow>[
+      _offer('01', negotiation: 'countered',
+          thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 45000)],
+          schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25')]),
+    ]);
+    expect(_words(tester, _tag('01', 'negotiation')), <String>['بانتظار ردك']);
+    expect(_words(tester, _tag('01', 'schedule')), <String>['بانتظار ردك']);
+    expect(tester.getTopLeft(_update('01', 'negotiation')).dy, lessThan(tester.getTopLeft(_update('01', 'schedule')).dy));
+  });
+
   testWidgets('THE CUSTOMER\'S NEW PRICE is on the card, beside the one it would replace, with the duration and «بانتظار ردك»; the card is drawn amber', (WidgetTester tester) async {
     await _open(tester, <PageRow>[
       _offer('01', negotiation: 'countered', thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 45000, days: 20)]),
