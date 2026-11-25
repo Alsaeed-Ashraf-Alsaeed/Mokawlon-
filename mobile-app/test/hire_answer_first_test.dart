@@ -438,4 +438,22 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
     });
   });
+
+  // The B6b review's fixes (M-1, L-1, L-2). SchedStore parses a NEW object on every read, as the real client does, so these see what production sees where
+  // most fakes hand back the very object the list holds.
+  group('B6b review: what the page says after the check', () {
+    testWidgets('M-1: AFTER A HIRE LANDS the hired offer\'s card says it is hired, not «المشروع مغلق… أعد فتح المشروع»: the hire goes out on the copy the list holds', (tester) async {
+      userPhone = schedCustomer;
+      final SchedStore store = SchedStore(schedOffer(stages: false));
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 1400));
+      await schedTap(tester, _hire());
+      await _confirmHire(tester);
+      await schedFrames(tester, 10);
+      expect(store.approved, <String>['api:q1'], reason: 'CONTROL: the hire landed');
+      expect(store.reads, 1, reason: 'CONTROL: no read came after it: what the card says is what the hire left in the list');
+      expect(find.text('مقبول - جارٍ'), findsWidgets, reason: 'the hired offer\'s card says it is hired, as the server holds it');
+      expect(find.textContaining('أعد فتح المشروع'), findsNothing, reason: 'and not the lock line of a closed project');
+      expect(_hire(), findsNothing, reason: 'no «قبول» on a hired offer');
+    });
+  });
 }

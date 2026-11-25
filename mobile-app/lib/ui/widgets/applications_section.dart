@@ -1605,6 +1605,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       await _approve(fresh, moved: hireMovedLine(application, fresh, today: riyadhToday()), justRead: true);
       return;
     }
+    // The hire goes out on the copy the page holds: [_keepRead] put [fresh] in the list in place of the one the confirm named, and the cubit mirrors a
+    // landed hire onto the object it is handed, so handing it the old copy left the list's own pending, and the hired offer's card said «المشروع مغلق… أعد فتح
+    // المشروع، أو ارفض العرض» until the next read (the B6b review's M-1; the same at the base, where the check's list read also swapped the objects).
+    application = fresh;
 
     _usersCubit.lastQuoteFailureDetail = null;
     final OfferDoorResult hired = await runOfferDoor(
