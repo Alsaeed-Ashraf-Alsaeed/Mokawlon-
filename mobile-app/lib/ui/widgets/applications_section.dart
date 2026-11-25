@@ -990,7 +990,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 await QuoteDrafts.forget(account: account, project: project);
               }
               if (r.outcome == OfferDoorOutcome.refusedReadAgain) {
-                _usersCubit.offerRefusals.remember('send', project, body: _sendFingerprint(v), state: _sendState());
+                _usersCubit.offerRefusals.remember('send', project, body: _sendFingerprint(v), state: _sendState(), failure: r.failure);
               }
               throw refusalOf(r)!;
             }
@@ -1067,7 +1067,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             if (r.outcome != OfferDoorOutcome.sent) {
               if (r.outcome == OfferDoorOutcome.refusedReadAgain) {
                 _usersCubit.offerRefusals
-                    .remember('setPrice', quote, body: _setPriceBody(v, offer), state: offerStateFingerprint(offer));
+                    .remember('setPrice', quote, body: _setPriceBody(v, offer), state: offerStateFingerprint(offer), failure: r.failure);
               }
               throw refusalOf(r)!;
             }

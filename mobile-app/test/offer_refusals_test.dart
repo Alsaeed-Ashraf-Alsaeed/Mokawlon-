@@ -534,6 +534,55 @@ void main() {
     }
   });
 
+  // A-F4 (offrw B2 review): the memory compares the OFFER's state. A refusal whose cause is the project (`not_open`), the account
+  // relation (`blocked`) or the contractor's suspension (`contractor_away`) clears with the offer unchanged, so the same words must be
+  // askable again: the send is on, and no «تعذر حفظ هذا التعديل» is said.
+  group('A REFUSAL WHOSE CAUSE IS OUTSIDE THE OFFER is not remembered (A-F4)', () {
+    for (final _Door door in _doors) {
+      testWidgets('${door.name}: refused `not_open`, `blocked` or `contractor_away`, reopened with the same words: the send is on, no stuck line',
+          (WidgetTester tester) async {
+        for (final String reason in <String>['not_open', 'blocked', 'contractor_away']) {
+          final ({_Store store, _Cubit cubit}) w = await _open(tester, door);
+          w.store.refusal = _conflict(reason);
+          await door.open(tester);
+          await door.send(tester);
+          expect(_sheetTitle, findsNothing, reason: '$reason: the sheet closed on its sentence');
+          // The cause cleared (the project reopened, the block lifted, the suspension ended): the offer reads the same.
+          w.store.refusal = null;
+          await door.open(tester);
+          final Finder sendKey = door.kind == 'declined' ? _declineSend : _send;
+          if (door.kind == 'counter') {
+            await tester.enterText(_price, '38000');
+            await tester.enterText(_message, 'أقل قليلًا');
+            await tester.pump();
+          }
+          expect(_stuckLine, findsNothing, reason: '$reason: not the very same send once its cause is gone');
+          expect(_pressable(tester, sendKey), isTrue, reason: '$reason: the send is on');
+          await tester.pumpWidget(const SizedBox.shrink());
+          await tester.pump(const Duration(seconds: 5));
+        }
+      });
+    }
+
+    testWidgets('CONTROL: a refusal the offer explains (`rounds_full`) is remembered: the same words are off, with the line',
+        (WidgetTester tester) async {
+      final _Door door = _doors.first;
+      final ({_Store store, _Cubit cubit}) w = await _open(tester, door);
+      w.store.refusal = _conflict('rounds_full');
+      await door.open(tester);
+      await door.send(tester);
+      w.store.refusal = null;
+      await door.open(tester);
+      await tester.enterText(_price, '38000');
+      await tester.enterText(_message, 'أقل قليلًا');
+      await tester.pump();
+      expect(_stuckLine, findsOneWidget);
+      expect(_pressable(tester, _send), isFalse);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  });
+
   group('THE NEW LINES FIT (LY15): «تعذر حفظ هذا التعديل» and the longest 429 sentence, at 320 wide and text 1.3, each size its own test', () {
     for (final (double width, double text) in <(double, double)>[(320, 1.3), (360, 1.0)]) {
       testWidgets('${width.toInt()} wide, text $text: the stuck line and a 429 sentence are whole, inside the sheet, and apart',

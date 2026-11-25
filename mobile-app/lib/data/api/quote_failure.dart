@@ -41,7 +41,46 @@ class QuoteFailure {
   /// fault (a 5xx, which a proxy's 504 is when the door took longer than it waited). The page reads BEFORE it speaks, as the project's
   /// replacement does (`updateAskedServiceFromCubit`): what the read shows decides «تم الإرسال» or the failed line.
   bool get mayHaveLanded => status == 0 || status >= 500;
+
+  /// The cause is in the offer itself, so the stuck memory may hold this refusal (A-F4): not a meter, and not one of
+  /// [kRefusalsFromOutsideTheOffer] (by the 409's reason or by the wire's code).
+  bool get explainedByTheOffer =>
+      !isMeter && !kRefusalsFromOutsideTheOffer.contains(reason) && !kRefusalsFromOutsideTheOffer.contains(code);
 }
+
+/// The refusals whose cause is NOT in the offer (offrw B2 review, A-F4), by the wire's reason (a 409's) or code. The stuck memory below
+/// compares the offer's own state; a cause that lives elsewhere can clear with the offer unchanged, and the same body would then stay
+/// «the very same send» for as long as the cubit lives (a customer accepts with no message, the contractor is suspended: 409
+/// `contractor_away`; the suspension ends; the sheet stayed shut on «تعذر حفظ هذا التعديل»). Not remembered:
+///
+///  * `not_open` — the PROJECT is closed or hidden; the customer reopens it, or a moderator restores it.
+///  * `blocked` — a block between the two ACCOUNTS; either side lifts it.
+///  * `contractor_away` — the contractor's ACCOUNT is suspended (Q14a); it ends by itself.
+///  * `own_project` — the account's relation to the PROJECT, not the offer's (the first send's).
+///  * `nafath_required`, `not_a_contractor`, `not_a_customer` — the PERSON's verification or role, done or changed on another screen.
+///  * `withdraw_limit`, `details_limit`, `schedule_limit`, `replace_limit`, `toggle_limit`, `rate_limited_generic` — the METERS: time
+///    clears them (and a 429 is never remembered whatever it says: [QuoteFailure.isMeter]).
+///
+/// Every other reason the offer's doors answer is a fact of the offer itself — its life (`already_approved`, `not_picked`,
+/// `quote_refused`, `quote_withdrawn`, `not_undecided`, `not_pending`), its talk (`rounds_full`, `nothing_to_accept`,
+/// `nothing_to_decline`, `not_your_turn`, `same_price`, `already_agreed`, `round_open`, `talk_moved`), its amounts and lists
+/// (`stages_mismatch`, `stages_changed`, `lines_changed`, `lines_mismatch`, and the sheets' own terms), its steps (`already_priced`,
+/// `nothing_changed`, `details_full`, `already_resplit`, `not_agreed`, `nothing_to_resplit`) — and stays remembered.
+const Set<String> kRefusalsFromOutsideTheOffer = <String>{
+  'not_open',
+  'blocked',
+  'contractor_away',
+  'own_project',
+  'nafath_required',
+  'not_a_contractor',
+  'not_a_customer',
+  'withdraw_limit',
+  'details_limit',
+  'schedule_limit',
+  'replace_limit',
+  'toggle_limit',
+  'rate_limited_generic',
+};
 
 /// What the last refused write was, so a sheet reopened over the SAME state with the SAME body does not offer it again (offrw B2,
 /// plan §13.1 item 8, APP-RE-STUCK): a 409 whose cause the page's read does not change would otherwise be a loop of press, refusal,
@@ -52,9 +91,13 @@ class OfferRefusalMemory {
 
   String _key(String door, String quote) => '$door|$quote';
 
-  /// [body] is what the sheet would send, [state] what the offer was when it sent it ([offerStateFingerprint]).
-  void remember(String door, String quote, {required String body, required String state}) =>
-      _last[_key(door, quote)] = (body: body, state: state);
+  /// [body] is what the sheet would send, [state] what the offer was when it sent it ([offerStateFingerprint]). A [failure] whose
+  /// cause is not in the offer ([QuoteFailure.explainedByTheOffer] false) is not remembered: nothing here could see that cause clear,
+  /// so the same body would stay «the very same send» after it had (A-F4). No [failure] (a refusal nobody named) is remembered as before.
+  void remember(String door, String quote, {required String body, required String state, QuoteFailure? failure}) {
+    if (failure != null && !failure.explainedByTheOffer) return;
+    _last[_key(door, quote)] = (body: body, state: state);
+  }
 
   void forget(String door, String quote) => _last.remove(_key(door, quote));
 

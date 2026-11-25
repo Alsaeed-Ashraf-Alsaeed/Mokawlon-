@@ -169,7 +169,7 @@ bool settleOfferSheet(
       Navigator.of(context).pop(true);
       return true;
     case OfferDoorOutcome.refusedReadAgain:
-      memory.remember(door, quote, body: body, state: state);
+      memory.remember(door, quote, body: body, state: state, failure: r.failure);
       sayOfferLine(context, r.sentence ?? kOfferSendFailedLine);
       Navigator.of(context).pop(false);
       return true;
