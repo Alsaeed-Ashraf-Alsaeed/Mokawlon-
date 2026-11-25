@@ -5,6 +5,7 @@
 // A moderator's read of ONE offer's whole path (offrw B2, push 4a; plan §13.1 B4 item 10, case 4.1; the API's
 // `GET /admin/applications/:appId`, 0513), opened from the report card of an offer. Offers have no takedown, so this READS: what
 // the parties did, in order, and what the contractor wrote, with the steps the parties never see.
+import 'schedule_round_model.dart';
 import 'service_application_model.dart';
 
 /// One step of the offer outside the price talk, as the moderator reads it: the wire's own words kept as strings (a day stays
@@ -92,6 +93,7 @@ class ModeratorOffer {
     required this.rounds,
     required this.steps,
     required this.messages,
+    this.schedule = const <ScheduleRound>[],
   });
 
   final String offerId;
@@ -107,6 +109,10 @@ class ModeratorOffer {
   final List<QuoteRound> rounds;
   final List<ModeratorStep> steps;
   final List<ModeratorMessage> messages;
+
+  /// The offer's schedule talk (0514), both sides' moves in order, as every reader of an offer carries it. Empty on an offer with none, and
+  /// from a server before 0514.
+  final List<ScheduleRound> schedule;
 
   factory ModeratorOffer.fromJson(Map<String, dynamic> j) {
     final Map<dynamic, dynamic> quote = j['quote'] is Map ? j['quote'] as Map : const <dynamic, dynamic>{};
@@ -138,6 +144,7 @@ class ModeratorOffer {
         for (final Object? m in (j['messages'] is List ? j['messages'] as List : const <dynamic>[]))
           if (ModeratorMessage.tryParse(m) case final ModeratorMessage s) s,
       ],
+      schedule: scheduleRoundsFrom(j['schedule']),
     );
   }
 }

@@ -8,10 +8,13 @@ import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/report_queue_api.dart';
 import '../../data/models/moderator_offer.dart';
+import '../../data/models/schedule_round_model.dart';
 import '../../data/models/service_application_model.dart';
 import '../../data/riyadh_time.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/project_plan/plan_widgets.dart' show formatRiyals;
+import '../widgets/quotes/quote_terms.dart' show quotePeriodLabel, riyadhToday;
+import '../widgets/quotes/schedule_talk.dart' show scheduleShiftLabel;
 import '../widgets/reads_again_when_shown.dart';
 
 /// «مسار العرض», for a moderator (offrw B2, push 4a; plan §13.1 B4 item 10 and B2+B5 item 15, case 4.1): everything one offer's
@@ -215,6 +218,7 @@ List<ModeratorEvent> moderatorEvents(ModeratorOffer o) {
     ModeratorEvent(key: 'moderatorEvent-sent', at: o.filedAt, rank: 0, ordinal: 0, title: 'أُرسل العرض'),
     for (int i = 0; i < o.rounds.length; i++) _roundEvent(o.rounds[i], i + 1),
     for (final ModeratorStep s in o.steps) _stepEvent(s),
+    for (final ScheduleRound r in o.schedule) _scheduleEvent(r),
   ];
   // Stable on a tie: the sort key carries the rank and the ordinal, then the arrival order of the list above.
   final List<(int, ModeratorEvent)> numbered = <(int, ModeratorEvent)>[for (int i = 0; i < out.length; i++) (i, out[i])];
@@ -240,6 +244,32 @@ ModeratorEvent _roundEvent(QuoteRound r, int n) {
     RoundKind.declined => 'رفض $who السعر المقترح',
   };
   return ModeratorEvent(key: 'moderatorEvent-round-$n', at: r.at, rank: 1, ordinal: n, title: title, lines: <String>[if (r.note.trim().isNotEmpty) 'الرسالة: ${r.note.trim()}']);
+}
+
+/// A row of the schedule talk in the third person (0514): who proposed what days, who accepted (and what it replaced and moved), who refused.
+ModeratorEvent _scheduleEvent(ScheduleRound r) {
+  final String who = r.by == RoundBy.customer ? 'العميل' : 'المقاول';
+  final String today = riyadhToday();
+  String period(String a, String b) => a.isEmpty || b.isEmpty ? '' : quotePeriodLabel(a, b, today: today);
+  final String key = 'moderatorEvent-schedule-${r.ordinal}';
+  switch (r.kind) {
+    case ScheduleKind.proposed:
+      final String days = period(r.startsOn, r.endsOn);
+      return ModeratorEvent(key: key, at: r.at, rank: 3, ordinal: r.ordinal, title: 'اقترح $who موعدًا جديدًا${days.isEmpty ? '' : ': $days'}',
+          lines: <String>[if (r.note.isNotEmpty) 'الرسالة: ${r.note}']);
+    case ScheduleKind.accepted:
+      final String days = period(r.startsOn, r.endsOn);
+      final String was = period(r.wasStartsOn, r.wasEndsOn);
+      return ModeratorEvent(key: key, at: r.at, rank: 3, ordinal: r.ordinal, title: 'وافق $who على الموعد الجديد', lines: <String>[
+        if (days.isNotEmpty) days,
+        if (was.isNotEmpty) 'كان $was',
+        if (r.shiftDays > 0) 'نُقلت المواعيد بمقدار ${scheduleShiftLabel(r.shiftDays)} لأن بداية الموعد المقترح كانت قد مضت',
+        if (r.stageDates.isNotEmpty) 'ونُقلت مواعيد المراحل',
+        if (r.note.isNotEmpty) 'الرسالة: ${r.note}',
+      ]);
+    case ScheduleKind.refused:
+      return ModeratorEvent(key: key, at: r.at, rank: 3, ordinal: r.ordinal, title: 'رفض $who الموعد الجديد', lines: <String>[if (r.note.isNotEmpty) 'السبب: ${r.note}']);
+  }
 }
 
 const Map<String, String> _fieldWords = <String, String>{
