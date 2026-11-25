@@ -18,8 +18,9 @@ const Color _green = Color(0xFF2E7D32);
 /// «انتهت جولات التفاوض»). The customer's card had it since 18 Nov 2026; the contractor's page draws the same widget, so the
 /// contractor too is told why his price buttons are gone at the nineteenth round and that the talk is over (review B of push 4a, L-2).
 ///
-/// Drawn once the price was talked over or a «حدد السعر» step set it ([isShownFor]); nothing before that, so an offer nobody has
-/// moved shows no header.
+/// Drawn once the price was talked over or a «حدد السعر» step set the PRICE ([isShownFor]); nothing before that, so an offer nobody has
+/// moved shows no header, and neither does one whose only «priced» step set the dates (the price never moved there: the step under
+/// it already says what the offer was sent at).
 class TalkHeader extends StatelessWidget {
   const TalkHeader({
     super.key,
@@ -44,9 +45,11 @@ class TalkHeader extends StatelessWidget {
   /// `scheduleStateLine(…, answerable:)` has the same rule (review A, F2; review B, L-3). What the talk IS — agreed, over — is still said.
   final bool answerable;
 
-  /// Whether [q] has a header: a price round was filed, or the contractor set the price afterwards («حدد السعر», a `priced` step).
+  /// Whether [q] has a header: a price round was filed, or the contractor set the PRICE afterwards («حدد السعر»: a `priced` step that
+  /// changed it). A `priced` step that only set the dates moved no price, so «السعر الحالي» over it would be the number the offer was
+  /// sent at, said twice (review B, N-1).
   static bool isShownFor(ServiceApplication q) =>
-      q.hasNegotiation || q.changes.any((OfferChange c) => c.kind == OfferChangeKind.priced);
+      q.hasNegotiation || q.changes.any((OfferChange c) => c.kind == OfferChangeKind.priced && c.changes('price'));
 
   @override
   Widget build(BuildContext context) {

@@ -35,6 +35,7 @@ import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
 import 'package:real_state/ui/widgets/quotes/quote_message_limit.dart' show kMaxQuoteMessage;
 import 'package:real_state/ui/widgets/quotes/set_price.dart' show SetPriceNeeds;
 import 'package:real_state/ui/widgets/quotes/step_comment.dart';
+import 'package:real_state/ui/widgets/quotes/talk_header.dart' show TalkHeader;
 
 /// UTC, so the clock is the same on a phone in any zone.
 final DateTime _now = DateTime.utc(2026, 11, 24, 12);
@@ -376,6 +377,17 @@ void main() {
       await _pump(tester, _card(_offer()));
       expect(find.byKey(const ValueKey<String>('talkHeader')), findsNothing);
       final ServiceApplication priced = _offer(price: 42000, filed: 42000, changes: <Map<String, dynamic>>[_change(1, 'priced', <String>['price'], _h(2), price: 42000)]);
+      // B-N-1: the dates alone («حدد مواعيد التنفيذ» on a priced offer) moved no price: no «السعر الحالي» over the number the offer was sent at.
+      final ServiceApplication datesOnly = _offer(price: 42000, filed: 42000, changes: <Map<String, dynamic>>[
+        <String, dynamic>{...<String, dynamic>{'ordinal': 1, 'kind': 'priced', 'changed': <String>['period'], 'at': _ago(_h(3))}, 'startsOn': '2026-12-05', 'endsOn': '2026-12-31'},
+      ]);
+      expect(TalkHeader.isShownFor(datesOnly), isFalse);
+      expect(TalkHeader.isShownFor(priced), isTrue);
+      for (final Widget side in <Widget>[_card(datesOnly), _page(datesOnly)]) {
+        await _pump(tester, side);
+        expect(find.byKey(const ValueKey<String>('talkHeader')), findsNothing, reason: 'nothing but the dates was set: the header would only repeat the price the offer was sent at');
+        expect(find.byKey(const ValueKey<String>('talkCurrent')), findsNothing);
+      }
       for (final Widget side in <Widget>[_card(priced), _page(priced)]) {
         await _pump(tester, side);
         expect(_textOf(tester, 'talkCurrent'), 'السعر الحالي: 42,000 ريال');
