@@ -156,7 +156,17 @@ void main() {
       expect(find.text('موعد جديد'), findsWidgets);
       await tester.enterText(key('priceSheetMessage'), 'x');
       await tester.pump();
-      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'the dates are the offer\'s own');
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'the dates are the offer\'s own: nothing differs');
+      await tester.enterText(key('priceSheetMessage'), '');
+      await tester.enterText(key('scheduleLength'), '10');
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'a different period but NO MESSAGE: the message is required');
+      await tester.enterText(key('priceSheetMessage'), '   ');
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'blanks are no message');
+      await tester.enterText(key('priceSheetMessage'), 'عشرة أيام');
+      await tester.pump();
+      expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNotNull, reason: 'a difference and a message');
     });
 
     testWidgets('THE TURN RULE: the customer\'s own proposal waits: no «موعد جديد», no answers, «بانتظار رد المقاول»', (tester) async {
@@ -315,6 +325,28 @@ void main() {
       expect(find.byKey(const ValueKey<String>('scheduleFitHeading')), findsNothing);
       await schedTap(tester, key('scheduleAnswerSend'));
       expect(store.sent.single.stageDates, isNull);
+    });
+
+    testWidgets('THE FIRST DAY ANYONE MAY PICK IS TODAY IN RIYADH, the last a year on; moving the start keeps the length and moves the milestones with it', (tester) async {
+      // 23:30 in London is already tomorrow (26 Nov) in Riyadh: the picker must open on Riyadh's day, never the phone's.
+      terms.quoteNow = () => DateTime.utc(2026, 11, 25, 23, 30);
+      final SchedStore store = await page(tester, schedOffer());
+      await schedTap(tester, key('scheduleNew'));
+      await schedTap(tester, key('scheduleStartsOn'));
+      final CalendarDatePicker start = tester.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));
+      expect((start.firstDate, start.lastDate), (DateTime(2026, 11, 26), DateTime(2027, 11, 26)));
+      await schedTap(tester, find.descendant(of: find.byType(CalendarDatePicker), matching: find.text('17')).hitTestable());
+      await schedTap(tester, find.text('تم'));
+      expect(find.descendant(of: key('scheduleStartsOn'), matching: find.text('17 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleEndsOn'), matching: find.textContaining('16 يناير')), findsOneWidget, reason: 'the 31 days of the offer, from the 17th');
+      expect(find.byKey(const ValueKey<String>('schedulePeriodDays')), findsOneWidget);
+      expect(tester.widget<Text>(key('schedulePeriodDays')).data, 'المدة: 31 يومًا');
+      // The end picker opens no earlier than the start.
+      await schedTap(tester, key('scheduleEndsOn'));
+      final CalendarDatePicker end = tester.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));
+      expect(end.firstDate, DateTime(2026, 12, 17));
+      await schedTap(tester, find.text('إلغاء'));
+      expect(store.sent, isEmpty);
     });
 
     testWidgets('a project closed by hand shuts the contractor\'s doors too (no line: the details\' lock line is the page\'s)', (tester) async {
