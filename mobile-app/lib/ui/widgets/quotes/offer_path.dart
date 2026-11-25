@@ -224,7 +224,7 @@ class _Event {
 /// visit's card) in the visit's step, [outcome] (an accepted offer's commission) in the contractor's last step, [newPrice]
 /// («سعر جديد», the contractor's) in the decision step that waits on the customer, and [onSetPrice] («حدد السعر») in the
 /// contractor's pseudo-step, or [lockLine] in its place where the contractor's doors are shut (the project closed, taken down,
-/// a block: `offerActionsLock`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
+/// a block: `offerActionsLock`) or [holdLine] (a counter holds the price: `setPriceHoldLine`). [others] is how many offers the project holds (the contractor's sent step says «بين 5 عروض»);
 /// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
 List<OfferPathItem> offerPathItems(
   ServiceApplication q, {
@@ -239,6 +239,7 @@ List<OfferPathItem> offerPathItems(
   Widget? newPrice,
   VoidCallback? onSetPrice,
   String? lockLine,
+  String? holdLine,
 }) {
   final String today = riyadhToday(now);
   final bool waits = answers != null && offerAnswersWait(q, viewerIsCustomer: viewerIsCustomer);
@@ -373,7 +374,9 @@ List<OfferPathItem> offerPathItems(
                 )
               : lockLine != null
                   ? OfferLockLine(lockLine, key: const ValueKey<String>('offerPathLock'))
-                  : null,
+                  : holdLine != null
+                      ? OfferLockLine(holdLine, key: const ValueKey<String>('offerPathHold'))
+                      : null,
     ));
   }
 

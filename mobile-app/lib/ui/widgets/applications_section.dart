@@ -1021,14 +1021,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   /// in one call, after the site visit. The door of its path's pseudo-step; null where the offer owes nothing, is not pending, or is
   /// locked (the project closed, taken down, a block: [offerActionsLock] says why in its place).
   VoidCallback? _setPriceDoor(ServiceApplication offer) =>
-      offerMayChange(offer, widget.askedService) && SetPriceNeeds.of(offer).any ? _openSetPriceSheet : null;
+      offerMayChange(offer, widget.askedService) && SetPriceNeeds.of(offer).open ? _openSetPriceSheet : null;
 
   /// The sheet of «حدد السعر»: Nafath first (it tells the customer), then the sheet over the offer as the page last read it; the
   /// page reads once after it, whatever came of it (a 409 closes the sheet after its sentence; no answer reads before it speaks).
   Future<void> _openSetPriceSheet() async {
     if (!await requireNafath(context) || !mounted) return;
     final ServiceApplication? offer = _mine;
-    if (offer == null || !offerMayChange(offer, widget.askedService) || !SetPriceNeeds.of(offer).any) {
+    if (offer == null || !offerMayChange(offer, widget.askedService) || !SetPriceNeeds.of(offer).open) {
       // The offer moved under the page (it was priced from another phone, or closed): read it, do not open a sheet over what is not.
       await _load();
       return;
@@ -2416,6 +2416,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 onUpdateDetails: _detailsDoor(_mine!),
                 onResplit: _resplitDoor(_mine!),
                 lockLine: offerActionsLock(_mine!, widget.askedService),
+                // A customer's counter that waits on an offer sent without a price holds that price: the answers, not «حدد السعر».
+                holdLine: setPriceHoldLine(_mine!),
               ),
             ),
           // Under the offer, unless it was accepted (its door is above it, and the plan and the review under it keep

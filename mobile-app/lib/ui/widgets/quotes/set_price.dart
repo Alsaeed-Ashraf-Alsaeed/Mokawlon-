@@ -24,10 +24,21 @@ const String kSetPriceNotifies = 'يُبلَّغ العميل عند تحديد�
 const String kSetPriceDone = 'تم تحديد السعر';
 const String kSetDatesDone = 'تم تحديد المواعيد';
 
+/// In the pseudo-step's place while the price is owed AND a counter waits (the customer's, on an offer sent without a price): the
+/// door answers `round_open` to every «حدد السعر» then (0513 :256-260: a waiting counter holds the price), so the button is not drawn;
+/// the three answers are, and answering is the way forward. A draft of the owner's words.
+const String kSetPriceAnswerFirstLine = 'اقبل السعر المقترح أو ارفضه أولًا، ثم حدد السعر';
+
 /// What an offer still owes, and so what its sheet lets the contractor write: only what is missing (0513: a value the offer has is
 /// never changed here, `already_priced`).
 class SetPriceNeeds {
-  const SetPriceNeeds({required this.price, required this.period, required this.lengthOnly});
+  const SetPriceNeeds({
+    required this.price,
+    required this.period,
+    required this.lengthOnly,
+    this.alreadyPriced = false,
+    this.counterWaits = false,
+  });
 
   /// The offer was sent with no price (or has none): the price, the way it is priced and its parts are owed, and the milestones'
   /// amounts are the contractor's to split.
@@ -39,14 +50,34 @@ class SetPriceNeeds {
   /// A length and no dates: an offer from before 0501.
   final bool lengthOnly;
 
-  factory SetPriceNeeds.of(ServiceApplication offer) =>
-      SetPriceNeeds(price: !offer.hasPrice, period: !offer.hasPeriod, lengthOnly: offerHasLengthOnly(offer));
+  /// A `priced` step exists: «حدد السعر» was used, once, and the door answers `already_priced` to every later press whatever the offer
+  /// reads (0513 :230-233: the deployed D13's re-file can put a price back to zero, and an offer from before this push can read blank
+  /// again). A-F3: the button does not come back.
+  final bool alreadyPriced;
 
-  /// Something is owed at all: the door answers `already_priced` otherwise.
-  bool get any => price || period;
+  /// The latest round is a counter (the customer's, on an offer sent without a price): it waits for its answer.
+  final bool counterWaits;
 
-  /// Only the dates of a priced offer with a length: «حدد مواعيد التنفيذ», not «حدد السعر» (CO38).
-  bool get datesOnly => !price && period && lengthOnly;
+  factory SetPriceNeeds.of(ServiceApplication offer) => SetPriceNeeds(
+        price: !offer.hasPrice,
+        period: !offer.hasPeriod,
+        lengthOnly: offerHasLengthOnly(offer),
+        alreadyPriced: pricedStepCount(offer) > 0,
+        counterWaits: offer.latestRound?.kind == RoundKind.counter,
+      );
+
+  /// Something is owed at all, and «حدد السعر» has not been used: the door answers `already_priced` otherwise.
+  bool get any => !alreadyPriced && (price || period);
+
+  /// The price is owed and a counter waits: the door answers `round_open` (0513 :256-260), so the button waits for the answer.
+  bool get held => any && price && counterWaits;
+
+  /// The door may be drawn and pressed: something is owed, it was not used, and no counter holds the price.
+  bool get open => any && !held;
+
+  /// Only the dates of a priced offer: «حدد مواعيد التنفيذ», not «حدد السعر» (CO38; B-L-1: also an offer with neither dates nor days,
+  /// whose price stands: the sheet sets dates alone, so it says «تحديد المواعيد» and «تم تحديد المواعيد», never «تم تحديد السعر»).
+  bool get datesOnly => !price && period;
 
   String get title => datesOnly ? kSetDatesButton : kSetPriceButton;
   String get sendLabel => datesOnly ? kSetDatesSend : kSetPriceSend;
@@ -106,6 +137,9 @@ OfferPriceDraft setPriceDraftOf(QuoteSheetValues v, ServiceApplication offer) {
     stages: stages,
   );
 }
+
+/// The line in the pseudo-step's place while a counter holds the price owed ([SetPriceNeeds.held]); null otherwise.
+String? setPriceHoldLine(ServiceApplication offer) => SetPriceNeeds.of(offer).held ? kSetPriceAnswerFirstLine : null;
 
 /// How many «حدد السعر» steps the offer carries.
 int pricedStepCount(ServiceApplication offer) =>

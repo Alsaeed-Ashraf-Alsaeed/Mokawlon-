@@ -42,6 +42,7 @@ class QuoteJourney extends StatelessWidget {
     this.onUpdateDetails,
     this.onResplit,
     this.lockLine,
+    this.holdLine,
     this.now,
   });
 
@@ -80,6 +81,10 @@ class QuoteJourney extends StatelessWidget {
   /// place a button would be: the pseudo-step's, and under the length of an offer that has no dates. Null: nothing is shut.
   final String? lockLine;
 
+  /// Why «حدد السعر» waits though nothing is locked: a counter holds the price owed (`setPriceHoldLine`). Said in the pseudo-step's place;
+  /// the details stay open (0513: an open round does not block them).
+  final String? holdLine;
+
   /// The clock the validity is read on; tests pass one.
   final DateTime? now;
 
@@ -100,6 +105,7 @@ class QuoteJourney extends StatelessWidget {
       newPrice: newPrice,
       onSetPrice: onSetPrice,
       lockLine: lockLine,
+      holdLine: holdLine,
     );
     final String today = riyadhToday(now);
     // The offer as it was SENT (plan §1.4b-10, §14.3): a price talk moves the price (0489) and never the way it is priced, so the

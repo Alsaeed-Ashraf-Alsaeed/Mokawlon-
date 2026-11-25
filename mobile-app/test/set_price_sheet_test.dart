@@ -268,7 +268,11 @@ void main() {
       final SetPriceNeeds price = of(_offer(starts: '2026-12-01', ends: '2026-12-31'));
       expect(<bool>[price.price, price.period, price.datesOnly], <bool>[true, false, false]);
       final SetPriceNeeds period = of(_offer(price: 40000));
-      expect(<bool>[period.price, period.period, period.datesOnly], <bool>[false, true, false]);
+      expect(<bool>[period.price, period.period, period.datesOnly], <bool>[false, true, true],
+          reason: 'B-L-1: a priced offer with neither dates nor days gets dates alone: the sheet is «حدد مواعيد التنفيذ», not «حدد السعر»');
+      expect(period.title, 'حدد مواعيد التنفيذ');
+      expect(period.sendLabel, 'تحديد المواعيد');
+      expect(period.doneLine, 'تم تحديد المواعيد');
       final SetPriceNeeds both = of(_offer());
       expect(<bool>[both.price, both.period, both.datesOnly], <bool>[true, true, false]);
       final SetPriceNeeds length = of(_offer(price: 40000, days: 21));
@@ -540,7 +544,9 @@ void main() {
       await _pump(tester, quotes, edits);
       expect(find.text('المدة بعد المعاينة'), findsWidgets);
       await _open(tester);
-      expect(_text(tester, _keyed('quote-sheet-title')), 'حدد السعر');
+      expect(_text(tester, _keyed('quote-sheet-title')), 'حدد مواعيد التنفيذ', reason: 'B-L-1: only the dates are set, so it does not say it sets the price');
+      expect(find.descendant(of: _keyed('quote-send'), matching: find.text('تحديد المواعيد')), findsOneWidget, reason: 'the button says dates');
+      expect(find.text('تحديد السعر'), findsNothing);
       expect(_keyed('quote-total'), findsNothing, reason: 'the price stands: not typed over');
       expect(_text(tester, _keyed('setPriceStandingPrice')), '40,000 ريال');
       expect(_keyed('quote-starts-on'), findsOneWidget);
