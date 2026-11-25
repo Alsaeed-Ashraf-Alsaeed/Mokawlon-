@@ -718,11 +718,19 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
     assert.ok(now.indexOf('FOR UPDATE;') < now.indexOf(w) && now.indexOf(w) < now.indexOf('restore_nothing'));
     assert.ok(now.indexOf('report_tells_owner(p_report, true)') < now.indexOf(tell));
     // The refusal is report_resolve's, argument for argument: the same two calls, the moderator FIRST, the same words and name.
+    // 0519: report_resolve now asks them through `report_conflict(moderator, report)` (one body for the door and the card's reads, and
+    // the deadlock permit beside it), so the two calls are read in THAT body; report_restore keeps them inline, and keeps W unchanged.
     const resolve = installed('report_resolve(uuid,report_status,text,boolean)');
-    for (const part of ['accounts_related(app_account_id(), r.reported_id)', 'accounts_related(app_account_id(), r.reporter_id)',
-      "'this report is routed to a moderator without a connection to either party' USING ERRCODE = '42501', CONSTRAINT = 'report_routed'"]) {
-      assert.ok(w.includes(part) && (await resolve).includes(part), part);
+    const conflict = installed('report_conflict(uuid,uuid)');
+    for (const part of ['accounts_related(app_account_id(), r.reported_id)', 'accounts_related(app_account_id(), r.reporter_id)']) {
+      assert.ok(w.includes(part), part);
     }
+    for (const part of ['accounts_related(p_moderator, r.reported_id)', 'accounts_related(p_moderator, r.reporter_id)']) {
+      assert.ok((await conflict).includes(part), part);
+    }
+    assert.ok((await resolve).includes('report_conflict(app_account_id(), p_report)'));
+    const refusal = "'this report is routed to a moderator without a connection to either party' USING ERRCODE = '42501', CONSTRAINT = 'report_routed'";
+    assert.ok(w.includes(refusal) && (await resolve).includes(refusal));
   });
 
   test('review_delete is 0377\'s body with one line inserted, inside the block that already tells the writer', async () => {

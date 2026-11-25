@@ -515,6 +515,9 @@ const APP_DEFINERS = [
   // predicate as a read. A set, so a caller with no session gets no row (the probe reads that as a refusal, as
   // `moderation_bars` is read); the behaviour itself is 0399's test.
   { sig: 'reports_routed_away(uuid[])', call: 'reports_routed_away(ARRAY[$1]::uuid[])', open: null },
+  // 0519: the other half of the card's question: which reports the CALLER is tied to and may decide anyway, because no other live moderator is
+  // free (Decision W's deadlock permit). A set again; the behaviour is 0519's test.
+  { sig: 'reports_decidable_despite_tie(uuid[])', call: 'reports_decidable_despite_tie(ARRAY[$1]::uuid[])', open: null },
   { sig: 'review_delete(uuid,text)', call: 'review_delete($1)', open: null },
   { sig: 'moderator_elevate(uuid,bigint,inet)', call: 'moderator_elevate($1, 1)', open: null },
   { sig: 'moderator_totp_challenge()', call: 'moderator_totp_challenge()', open: null },
@@ -3229,7 +3232,10 @@ describe('nothing is declared and then forgotten', () => {
       'verification_document_open',                         // 46b: the look, recorded (0284)
       'trg_reports_tell_moderators',                        // 47: a filing is heard (0288)
       'trg_reports_insert', 'report_resolve', 'report_restore', 'reports_open_against',
-      'reports_routed_away',                              // 0399: which reports another moderator must decide
+      'reports_routed_away',                              // 0399: which reports another moderator must decide (0519: where a free moderator exists)
+      'reports_decidable_despite_tie',                    // 0519: which the caller is tied to and may decide anyway, no other moderator being free
+      // 0519: W on the reports door, as the complaints' three above: the per-moderator bar, "is anybody able to act", and the deadlock permit.
+      'report_conflict', 'report_has_decider', 'report_undecidable',
       'plan_recount',                                     // called by its trigger
       'arabic_duration', 'riyadh_year', 'case_token',
       'complaint_sla_days', 'complaint_appeal_window', 'complaint_digest',
@@ -3970,6 +3976,10 @@ describe('a grant cannot be talked into anything', () => {
         'complaint_conflict', 'accounts_related', 'verification_scan_cooldown', 'app_batch',
         'otp_demo_max_attempts_per_day', 'otp_max_attempts', 'otp_max_sends_per_day', 'rate_limit_take',
         'slug_resolve', 'complaint_has_decider',
+        // 0519: Decision W on the reports door: whether the caller is tied to a party, and the deadlock permit built on it (report_has_decider
+        // sits between them and is called by neither a writer nor a file that writes). They decide WHETHER report_resolve refuses (or flags
+        // and tells); the answer is never stored.
+        'report_conflict', 'report_undecidable',
         // 0498: decide WHETHER a publish or a contact is written (the caller has not verified with Nafath while the
         // switch is on): the refusal, core's first question at every door and the switch it reads; none is stored.
         'nafath_gate', 'nafath_stops_me', 'nafath_required',
@@ -4006,7 +4016,9 @@ describe('a grant cannot be talked into anything', () => {
         'app_is_listed_moderator',
         // 0399: which reports on a page the caller may not decide — reports-admin.ts folds it into each card's `routed`
         // and the card says so; it is the door's refusal read ahead, and nothing stores it.
-        'reports_routed_away']],
+        'reports_routed_away',
+        // 0519: the other half of it — the reports the caller is tied to and may decide anyway; the card draws its warning from it and nothing stores it.
+        'reports_decidable_despite_tie']],
       ['itself a writer another body or the loader calls; its own body is scanned, and what it returns is not '
        + 'stored', ['outbox_emit', 'plan_recount', 'conversation_recount', 'complaint_stage', 'plan_accept',
         // 0447: marks an advert's chats from advert_closure (the cache, pinned above) and tells; it returns how many it marked.

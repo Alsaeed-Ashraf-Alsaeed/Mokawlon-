@@ -102,6 +102,11 @@ describe('the card learns what the door would say, without pressing the door', (
   // one-directional too, so a mutual fixture cannot make a swapped argument order pass (`mokawlon-3a`).
   let mod, cases;
   before(async () => {
+    // 0519: a moderator tied to a party decides a report ANYWAY when no other live moderator is free (the deadlock permit), and this file asks
+    // the other question: the door's REFUSAL, read ahead. So one live moderator who is tied to nobody is made FIRST and stands for the whole
+    // file (the moderators are global and the later suites run after this one): with him there is always a free moderator, no case below is a
+    // deadlock, and the refusal is what the card is asked about. The deadlock is 0519's own test.
+    await elevated();
     mod = await elevated();
     // EVERY case below gets accounts of its own: a report the moderator files in one case ties its target for all of
     // them, and a fixture that shares a stranger across cases quietly stops having strangers in it.

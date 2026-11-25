@@ -2040,6 +2040,10 @@ export interface Reports {
   contentId: string | null;
   contentKey: string | null;
   contentSummary: Generated<string>;
+  /**
+   * 0519: the moment a moderator tied to a party of this report decided it because no other live moderator was free (Decision W's deadlock permit). Like took_down_at, a fact about that moment that is never cleared. NULL: never.
+   */
+  decidedInConflictAt: Timestamp | null;
   details: Generated<string>;
   filedAt: Generated<Timestamp>;
   id: Generated<string>;
