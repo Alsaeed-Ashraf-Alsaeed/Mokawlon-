@@ -401,7 +401,10 @@ describe('0259 atomicity has a CAUSE, and concurrency has one winner', () => {
                        project_ask_tell: { outbox: false, notify: true },
                        // 0503: the hire writes the card of the offer's milestones into the chat it opens and pings the stream as
                        // a message does; the push is the winner's notice's (trg_notifications_emit), so no outbox of its own.
-                       application_decide: { outbox: false, notify: true } };
+                       application_decide: { outbox: false, notify: true },
+                       // 0520: a deal that moves (or is rated) tells the chat it is shown in on the stream; no row and no push of its own
+                       // (the notice's push is trg_notifications_emit's), so no outbox. The four triggers on the deal and rating tables call it.
+                       deal_chat_wake: { outbox: false, notify: true } };
     const { rows: emit } = await db.query(
       `SELECT proname, prosrc ~ 'outbox_emit' AS outbox, prosrc ~ 'pg_notify' AS notify
          FROM pg_proc WHERE proname = ANY($1) ORDER BY proname`, [Object.keys(EMITTERS)]);
