@@ -21,13 +21,15 @@
 // `test/0010_reference.test.mjs` catches the case where somebody regenerated
 // one and not the other.
 //
-// EXCEPT THE PROPERTY CATALOGUE, since 19 Nov 2026: it is generated from the
-// Dart at seed time, by that same generator into a temporary file
-// (`property-catalogue.mjs`), so the chain is Dart -> generator -> this -> SQL
-// with no site file in it. The site's mirror is the site lane's to regenerate,
-// and the server's catalogue must not wait for it. A change to the app's
-// property catalogue therefore needs `npm run seed:gen` in the same push; the
-// drift test says so when it is missing.
+// EXCEPT THE PROPERTY CATALOGUE, since 19 Nov 2026, AND THE GOODS CATALOGUE, since
+// 25 Nov 2026 (and the projects and trades: `project-catalogue.mjs`): each is
+// generated from the Dart at seed time, by that same generator into a temporary
+// file (`property-catalogue.mjs`, `listing-catalogue.mjs`), so the chain is
+// Dart -> generator -> this -> SQL with no site file in it. The site's mirror is
+// the site lane's to regenerate, and the server's catalogue must not wait for
+// it. A change to the app's property or goods catalogue therefore needs
+// `npm run seed:gen` in the same push; the drift test says so when it is
+// missing.
 //
 // ## Why the output is committed
 //
@@ -47,11 +49,13 @@ import { TOP_TRADES } from '@/lib/generated/services';
 import { REGIONS, ALL_CITIES_SENTINEL } from '@/lib/cities';
 // The property catalogue from the app's Dart itself, not from the site's mirror: see property-catalogue.mjs.
 import { loadPropertyCatalogue } from './property-catalogue.mjs';
-import * as list from '@/lib/generated/listingSchema';
+// The goods catalogue from the app's Dart itself too: see listing-catalogue.mjs.
+import { loadListingCatalogue } from './listing-catalogue.mjs';
 // The project catalogue and the trades from the app's Dart itself, not from the site's mirrors: see project-catalogue.mjs.
 import { loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
 
 const prop = await loadPropertyCatalogue();
+const list = await loadListingCatalogue();
 const proj = await loadProjectCatalogue();
 const TRADES = loadTrades();
 

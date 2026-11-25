@@ -25,17 +25,20 @@ import { dirname, join } from 'node:path';
 import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 import { loadPropertyCatalogue } from '../seeds/property-catalogue.mjs';
+import { loadListingCatalogue } from '../seeds/listing-catalogue.mjs';
 import { loadProjectCatalogue, loadTrades } from '../seeds/project-catalogue.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
 const SEED = join(PKG, 'seeds', '0010_reference.sql');
-// The site's mirror of the property catalogue. Only the site lane writes under webapp/ (owner, 14 and 19 Nov 2026), so
-// building the seed must leave it as it is: the seed's catalogue is generated into a temporary file instead. Read as
-// its time and its bytes, so a write of the same bytes (a mirror already in step with the Dart) is seen too.
-const SITE_MIRROR = join(PKG, '..', '..', 'webapp', 'src', 'lib', 'generated', 'propertySchema.ts');
-const siteMirror = () => (existsSync(SITE_MIRROR)
-  ? `${statSync(SITE_MIRROR).mtimeMs} ${createHash('sha256').update(readFileSync(SITE_MIRROR)).digest('hex')}`
-  : null);
+// The site's mirrors of the property and goods catalogues. Only the site lane writes under webapp/ (owner, 14 and 19 Nov
+// 2026), so building the seed must leave them as they are: the seed's catalogues are generated into a temporary file
+// instead. Read as their time and their bytes, so a write of the same bytes (a mirror already in step with the Dart) is
+// seen too.
+const SITE_MIRRORS = ['propertySchema.ts', 'listingSchema.ts']
+  .map((f) => join(PKG, '..', '..', 'webapp', 'src', 'lib', 'generated', f));
+const siteMirror = () => SITE_MIRRORS.map((f) => (existsSync(f)
+  ? `${statSync(f).mtimeMs} ${createHash('sha256').update(readFileSync(f)).digest('hex')}`
+  : null)).join('\n');
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
@@ -55,8 +58,9 @@ before(async () => {
     import(g + 'cities.ts'),
     // The property catalogue from the app's Dart, as gen-seeds reads it (seeds/property-catalogue.mjs), not the site's mirror.
     loadPropertyCatalogue(),
-    // The project catalogue from the Dart too (seeds/project-catalogue.mjs, 20 Nov 2026), not the site's mirror.
-    import(g + 'generated/listingSchema.ts'), loadProjectCatalogue(),
+    // The goods catalogue (seeds/listing-catalogue.mjs, 25 Nov 2026) and the project catalogue
+    // (seeds/project-catalogue.mjs, 20 Nov 2026) from the Dart too, not the site's mirrors.
+    loadListingCatalogue(), loadProjectCatalogue(),
   ]);
   // The trades from the Dart (service_icons.dart), as gen-seeds reads them; the top-trade flags still from the mirror.
   src = { geo, places, alias, services: { ...services, TRADES: loadTrades() }, cities, prop, list, proj };
@@ -84,7 +88,7 @@ describe('the committed seed is what the generator emits', () => {
     assert.equal(after, before,
       'seeds/0010_reference.sql is stale — run `npm run seed:gen` and commit the result');
     assert.equal(siteMirror(), mirrorBefore,
-      'building the seed wrote the site\'s mirror (webapp/src/lib/generated/propertySchema.ts): only the site lane writes under webapp/');
+      'building the seed wrote a site mirror (webapp/src/lib/generated/propertySchema.ts or listingSchema.ts): only the site lane writes under webapp/');
   });
 
   test('it is marked generated, so nobody edits it by hand', () => {

@@ -6,7 +6,11 @@
 // mobile-app/lib/data/marketplace/listing_schema.dart — into the site's mirror
 // at webapp/src/lib/generated/listingSchema.ts.
 //
-// Run:  node backend/tools/generate_listing_schema.mjs
+// Run:  node backend/tools/generate_listing_schema.mjs [--out <path>]
+//
+// `--out <path>` writes the same file somewhere else, as the property generator does. The reference seed
+// (`backend/db/seeds/listing-catalogue.mjs`) builds its goods catalogue that way, straight from the Dart into a
+// temporary file, so the server's catalogue never waits on the site's mirror (only the site lane writes under webapp/).
 //
 // The sibling of generate_property_schema.mjs, and the Dart-reading half is
 // shared with it (backend/tools/lib/dart_catalogue.mjs). What differs is what this
@@ -40,19 +44,26 @@ import {
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DART = join(ROOT, 'mobile-app/lib/data/marketplace/listing_schema.dart');
-const OUT = join(ROOT, 'webapp/src/lib/generated/listingSchema.ts');
+const outAt = process.argv.indexOf('--out');
+const OUT = outAt > 1 && process.argv[outAt + 1]
+    ? process.argv[outAt + 1]
+    : join(ROOT, 'webapp/src/lib/generated/listingSchema.ts');
 
 const src = readFileSync(DART, 'utf8');
 
 // ------------------------------------------------ resolved from the source
 
+// A question's form copy — `hint`, and `whenTrue` for a follow-up — is carried when the Dart declares one, as the
+// project generator does. No goods question declares either today, so the output is what it always was; a hint added
+// in the Dart reaches the mirror and the seed without this file being touched.
+const EXTRAS = {extras: true};
 const namedStringLists = collectNamedStringLists(src);
-const namedFields = collectNamedFields(src, namedStringLists);
+const namedFields = collectNamedFields(src, namedStringLists, EXTRAS);
 // One object, shared: the parser resolves `..._bagGoodsFields` out of the same
 // map the collector is filling, so a list may spread one declared above it.
 const namedLists = {};
 const parseFieldList =
-    makeFieldListParser(namedFields, namedLists, namedStringLists);
+    makeFieldListParser(namedFields, namedLists, namedStringLists, EXTRAS);
 collectNamedFieldLists(src, parseFieldList, namedLists);
 const namedOfferLists = collectNamedEnumLists(src, 'ListingOfferType');
 
@@ -224,6 +235,17 @@ const offers = allOffers.map((name) => ({
 
 const json = (v) => JSON.stringify(v, null, 2);
 
+// The interface names `hint` and `whenTrue` only when some question carries them, so a catalogue that declares none
+// emits exactly the file it always did, and one that does stays valid TypeScript (an object literal with a key its
+// type does not name is an error).
+const everyField = [
+  ...commonFields, ...unitFields, ...machineFields, ...supplyFields,
+  ...rentFields, ...wantedFields, ...types.flatMap((t) => t.fields),
+];
+const copyLines = ['hint', 'whenTrue']
+    .filter((k) => everyField.some((f) => f[k] !== undefined))
+    .map((k) => `  ${k}?: string;\n`).join('');
+
 const out = `// منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
@@ -254,7 +276,7 @@ export interface SpecField {
   min?: number;
   max?: number;
   required?: boolean;
-}
+${copyLines}}
 
 /** materials | equipment | tools | spareParts — decides the question block. */
 export type ListingFamily = ${
