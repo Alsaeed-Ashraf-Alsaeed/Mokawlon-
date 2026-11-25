@@ -824,10 +824,19 @@ void main() {
       expect(edits.sent, isEmpty);
     });
 
-    testWidgets('A PENDING OFFER ON AN OPEN PROJECT draws «حدد السعر» in the pseudo-step, and no lock line', (WidgetTester tester) async {
+    testWidgets('A PENDING OFFER ON AN OPEN PROJECT draws its door in the pseudo-step, and no lock line: «حدد السعر» where the price is owed', (WidgetTester tester) async {
+      await _pump(tester, _Quotes()..mine = _offer(), _Edits());
+      expect(_keyed('offerPathSetPrice'), findsOneWidget);
+      expect(find.descendant(of: _keyed('offerPathSetPrice'), matching: find.text('حدد السعر')), findsOneWidget);
+      expect(_keyed('offerPathLock'), findsNothing);
+    });
+
+    testWidgets('…and «حدد مواعيد التنفيذ» where only the PERIOD is owed on a priced offer, as the sheet it opens is called (B3 re-check B, NIT)',
+        (WidgetTester tester) async {
       await _pump(tester, _Quotes()..mine = _offer(price: 40000), _Edits());
       expect(_keyed('offerPathSetPrice'), findsOneWidget);
-      expect(find.text('حدد السعر'), findsWidgets);
+      expect(find.descendant(of: _keyed('offerPathSetPrice'), matching: find.text('حدد مواعيد التنفيذ')), findsOneWidget);
+      expect(find.descendant(of: _keyed('offerPathSetPrice'), matching: find.text('حدد السعر')), findsNothing);
       expect(_keyed('offerPathLock'), findsNothing);
     });
 

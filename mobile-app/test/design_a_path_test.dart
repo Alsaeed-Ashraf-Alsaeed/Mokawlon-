@@ -28,9 +28,11 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/text_cut.dart' show cutTextToCodePoints;
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar, RemoteImage, kCustomerPictureAsset;
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
+import 'package:real_state/ui/widgets/quotes/offer_path.dart' show kSetDatesButton, kSetPriceButton;
 import 'package:real_state/ui/widgets/quotes/path_step.dart';
 import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
 import 'package:real_state/ui/widgets/quotes/quote_message_limit.dart' show kMaxQuoteMessage;
+import 'package:real_state/ui/widgets/quotes/set_price.dart' show SetPriceNeeds;
 import 'package:real_state/ui/widgets/quotes/step_comment.dart';
 
 /// UTC, so the clock is the same on a phone in any zone.
@@ -59,6 +61,12 @@ ServiceApplication _offer({
       'apiId': 'q1', 'contractorPhone': '', 'contractorName': contractorName, 'contractorImageUrl': _contractorPhoto, 'status': 'pending',
       'price': price, 'filedPrice': filed, 'durationDays': 0, 'message': 'رسالتي للعميل', 'date': _ago(const Duration(days: 2)),
       'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'rounds': rounds, if (rounds.isNotEmpty) 'negotiation': 'countered', 'changes': changes,
+    });
+
+/// An offer sent with no period: neither dates nor days.
+ServiceApplication _offerNoDates({num price = 42000}) => ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q1', 'contractorPhone': '', 'contractorName': 'سعيد الغامدي', 'status': 'pending', 'price': price, 'filedPrice': price,
+      'durationDays': 0, 'message': 'رسالتي للعميل', 'date': _ago(const Duration(days: 2)), 'rounds': <Map<String, dynamic>>[], 'changes': <Map<String, dynamic>>[],
     });
 
 Map<String, dynamic> _r(String by, String kind, Duration ago, {num price = 0, String note = ''}) =>
@@ -474,6 +482,26 @@ void main() {
       expect(find.text(over), findsNothing);
       await _pump(tester, _page(_offer(rounds: alternate(5, 'customer', lastKind: 'declined'))));
       expect(find.text(over), findsNothing, reason: 'five rounds: the talk goes on');
+    });
+  });
+
+  group('THE CARD\'S BUTTON says what its sheet is called (B3 re-check B, NIT)', () {
+    Future<void> button(WidgetTester tester, ServiceApplication q, String label) async {
+      await _pump(tester, QuoteJourney(application: q, project: _project(), myPhone: '', onSetPrice: () {}, now: _now));
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('offerPathSetPrice')), matching: find.text(label)), findsOneWidget);
+      // The button and the sheet it opens agree: the sheet's own title is the same words.
+      expect(SetPriceNeeds.of(q).title, label);
+    }
+
+    testWidgets('only the period owed on a priced offer: «حدد مواعيد التنفيذ»', (WidgetTester tester) async {
+      await button(tester, _offerNoDates(price: 42000), kSetDatesButton);
+      expect(find.text('حدد السعر'), findsNothing);
+    });
+
+    testWidgets('the price owed, alone or with the period: «حدد السعر»', (WidgetTester tester) async {
+      await button(tester, _offer(price: 0, filed: 0), kSetPriceButton);
+      await button(tester, _offerNoDates(price: 0), kSetPriceButton);
+      expect(find.text('حدد مواعيد التنفيذ'), findsNothing);
     });
   });
 

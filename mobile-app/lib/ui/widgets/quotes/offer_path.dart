@@ -518,10 +518,12 @@ List<OfferPathItem> offerPathItems(
       child: viewerIsCustomer
           ? null
           : onSetPrice != null
+              // Only the PERIOD is owed on a priced offer: the sheet it opens is «حدد مواعيد التنفيذ» (`SetPriceNeeds.datesOnly`), and so is
+              // its button (B3 re-check B, NIT). Wherever the price is owed, alone or with the period, it is «حدد السعر».
               ? _PathButton(
                   buttonKey: const ValueKey<String>('offerPathSetPrice'),
-                  label: kSetPriceButton,
-                  icon: Icons.sell_outlined,
+                  label: !priceOwed && periodOwed ? kSetDatesButton : kSetPriceButton,
+                  icon: !priceOwed && periodOwed ? Icons.date_range_outlined : Icons.sell_outlined,
                   onPressed: onSetPrice,
                 )
               : lockLine != null
