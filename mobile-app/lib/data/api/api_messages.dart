@@ -260,13 +260,13 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // 0515 (offrw B3, drafts for the owner): the offer is SENT ONCE (a first send on a project that has the caller's pending offer is refused; its
   // edits are in its path); a counter on an offer with no price (the contractor sets it with «حدد السعر», the customer waits); and a hire while
   // what the contractor proposed (a price below the twentieth round, a schedule that can still be answered) waits on the customer.
-  'quote_sent_once': 'أرسلت عرضك على هذا المشروع من قبل. تابع التفاوض وحدّث تفاصيله من مسار عرضك',
-  'price_not_set': 'لم يُحدَّد سعر هذا العرض بعد. يحدده المقاول من «حدد السعر»',
-  'answer_first': 'أجب عن اقتراح المقاول أولًا: اقبله أو ارفضه، ثم اقبل العرض',
+  'quote_sent_once': 'أرسلت عرضك على هذا المشروع من قبل. افتح «تفاصيل عرضك» لمتابعة التفاوض وتحديث التفاصيل',
+  'price_not_set': 'لم يُحدَّد سعر هذا العرض بعد، فلا يمكن اقتراح سعر مقابل الآن',
+  'answer_first': 'أجب عمّا اقترحه المقاول أولًا: اقبله أو ارفضه، ثم اقبل العرض',
   // 0513 (offrw B4a): the offer card's three doors, for a page that read an older offer than the server holds (the page reads again at once).
   // «حدد السعر» is once: the price and the period are set, and a new price is the talk's «سعر جديد» (§6.10's sentence).
-  // 0515 (offrw B3, a draft for the owner): said only where the price stands (a `priced` step with a price at zero may be priced again, LOW-2), and
-  // it no longer promises «سعر جديد»: there is none on an offer whose talk is agreed or over.
+  // 0515 (offrw B3, a draft for the owner): said only where the price AND the period both stand (an offer missing either is given it by «حدد السعر»
+  // whatever steps it has, LOW-2), and it no longer promises «سعر جديد»: there is none on an offer whose talk is agreed or over.
   'already_priced': 'تم تحديد السعر والمدة من قبل',
   // «تحديث التفاصيل»: a save with nothing new, and the twenty it takes.
   'nothing_changed': 'لم تغيّر شيئًا في تفاصيل العرض',

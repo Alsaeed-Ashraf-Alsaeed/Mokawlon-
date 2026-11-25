@@ -163,9 +163,9 @@ void main() {
   test('0515: quote_sent_once, price_not_set and answer_first read as their own sentences; same_price and already_priced are reworded', () {
     String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
     final Map<String, String> said = <String, String>{
-      'quote_sent_once': 'أرسلت عرضك على هذا المشروع من قبل. تابع التفاوض وحدّث تفاصيله من مسار عرضك',
-      'price_not_set': 'لم يُحدَّد سعر هذا العرض بعد. يحدده المقاول من «حدد السعر»',
-      'answer_first': 'أجب عن اقتراح المقاول أولًا: اقبله أو ارفضه، ثم اقبل العرض',
+      'quote_sent_once': 'أرسلت عرضك على هذا المشروع من قبل. افتح «تفاصيل عرضك» لمتابعة التفاوض وتحديث التفاصيل',
+      'price_not_set': 'لم يُحدَّد سعر هذا العرض بعد، فلا يمكن اقتراح سعر مقابل الآن',
+      'answer_first': 'أجب عمّا اقترحه المقاول أولًا: اقبله أو ارفضه، ثم اقبل العرض',
       'same_price': 'هذا هو آخر سعر مقترح، اكتب سعرًا مختلفًا',
       'already_priced': 'تم تحديد السعر والمدة من قبل',
     };
