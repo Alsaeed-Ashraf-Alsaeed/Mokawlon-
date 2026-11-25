@@ -9,6 +9,7 @@ import 'package:real_state/data/api/quote_failure.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/verification.dart';
+import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireOfferMovedLine, kHireUncheckedLine;
 
 /// The codes the API's routes answer today (auth-routes, me-routes, the listing
 /// door, the shared handler). A new one on the wire joins this list AND the table.
@@ -182,6 +183,14 @@ void main() {
       final QuoteFailure f = QuoteFailure.of(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
       expect(<Object?>[f.readsAgain, f.isMeter, f.explainedByTheOffer, f.sentence], <Object?>[true, false, true, said[reason]], reason: reason);
     }
+  });
+
+  // The two lines the hire says itself, not the API (hire_sheet.dart), written out for the same reason: a test that names the constant passes for any words.
+  // «تعذر التحقق من العرض» is said when the read before the hire failed, so nothing was hired; a line that said «تم قبول العرض» would be the opposite of the truth.
+  test('0515: the hire\'s own «could not check» and «the offer moved» lines are written out (B-L-6)', () {
+    expect(kHireUncheckedLine, 'تعذر التحقق من العرض، حاول مرة أخرى');
+    expect(kHireOfferMovedLine, 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى');
+    expect(kHireUncheckedLine, isNot(contains('تم قبول')), reason: 'nothing was accepted');
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {
