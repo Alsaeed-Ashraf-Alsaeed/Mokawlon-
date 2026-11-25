@@ -264,7 +264,12 @@ Map<String, dynamic> priceDraftToApi(OfferPriceDraft d) => <String, dynamic>{
       if (d.priceLines != null) 'priceLines': <Map<String, dynamic>>[for (final QuotePriceLine l in d.priceLines!) l.toJson()],
       if (d.startsOn != null) 'startsOn': d.startsOn,
       if (d.endsOn != null) 'endsOn': d.endsOn,
-      if (d.stages != null) 'proposedStages': stagesToApi(d.stages!),
+      // Where the price STANDS (none sent) the milestones are the offer's OWN and the door writes the stored list with only the end dates
+      // new (0513 :280-286: a note is compared only when the key is PRESENT, `e.v ? 'note'`, and the list written is the stored one). A
+      // note read from the wire is re-normalised on the way in (`clampRoundNote` trims and collapses), so sending it back could differ
+      // from the stored bytes and loop on `stages_changed` (A-F7): it is left out, and the stored note stays. Where the price is owed the
+      // list is the sheet's own, notes included.
+      if (d.stages != null) 'proposedStages': stagesToApi(d.stages!, notes: d.price != null),
     };
 
 /// «تحديث التفاصيل» as `PATCH …/me/details` takes it (0513, `additionalProperties: false`): only what changed. A body with a
@@ -298,11 +303,11 @@ Map<String, dynamic> amountsToApi({List<StageAmount>? stageAmounts, List<num>? l
 /// Milestones as D13 and D15 take them (`PROPOSED_STAGES_IN`): each by its `stageKey`. Its end date only when it has one
 /// (0501): a milestone sent without `endsOn` keeps the date stored under its key, so a round's re-split, or a stage of an
 /// older offer, never clears one.
-List<Map<String, dynamic>> stagesToApi(List<ProposedStage> stages) => <Map<String, dynamic>>[
+List<Map<String, dynamic>> stagesToApi(List<ProposedStage> stages, {bool notes = true}) => <Map<String, dynamic>>[
       for (final ProposedStage s in stages)
         <String, dynamic>{
           'stageKey': s.id, 'title': s.title, 'amount': s.amount,
-          'durationDays': s.durationDays, 'note': s.note,
+          'durationDays': s.durationDays, if (notes) 'note': s.note,
           if (s.hasEnd) 'endsOn': s.endsOn,
         },
     ];
