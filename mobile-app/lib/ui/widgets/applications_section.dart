@@ -360,12 +360,6 @@ String closeSentLine(String contractorName) => 'تم إرسال طلب الإغ�
 /// contractor who can no longer answer one.
 enum HireCloseStands { none, mine, theirs, gone }
 
-/// How one read of the page ended: [read] ran to its end and the page holds what it brought; [failed] threw (the page then says so and keeps what it
-/// had), or was for a guest, or the page went away; [overtaken] was dropped because a NEWER read started while it was out (a push heard during it), so
-/// the page holds that newer read's result instead. The hire's own check is not one of these reads any more (offrw B6b): it asks D18 for the one offer
-/// ([_ApplicationsSectionState._readOfferChecked]), so a newer page read cannot overtake it.
-enum _LoadResult { read, failed, overtaken }
-
 class ApplicationsSection extends StatefulWidget {
   const ApplicationsSection({
     Key? key,
@@ -628,14 +622,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   }
 
   /// Reads the page again. True only when this read ran to its end and the page now holds what it brought: false for a guest, for a read
-  /// that failed (the page then says so and keeps the offers it had), for one a newer read overtook, and for a page that went away. The hire's own
-  /// check does not come through here (offrw B6b): it reads the one offer by D18, [_readOfferChecked].
-  Future<bool> _load() async => await _readPage() == _LoadResult.read;
-
-  Future<_LoadResult> _readPage() async {
+  /// that failed (the page then says so and keeps the offers it had), for one a NEWER read overtook (a push heard while it was out: the page holds that newer
+  /// read's result, or the copy [_keepRead] wrote), and for a page that went away. The hire's own check does not come through here (offrw B6b): it reads
+  /// the one offer by D18, [_readOfferChecked]. Nothing tells those apart any more, so the answer is a bool (the B6b review's N-5).
+  Future<bool> _load() async {
     if (isGuestUser) {
       setState(() => _loading = false);
-      return _LoadResult.failed;
+      return false;
     }
     try {
       if (_isOwner) {
@@ -666,8 +659,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         } finally {
           if (mounted) setState(() => _rereads--);
         }
-        if (!mounted) return _LoadResult.failed;
-        if (generation != _readGeneration) return _LoadResult.overtaken;
+        if (!mounted) return false;
+        if (generation != _readGeneration) return false;
         setState(() {
           _applications = list;
           _next = next;
@@ -694,7 +687,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         if (hired != null) await _readHirePage();
       } else if (_isContractor) {
         final mine = await _usersCubit.loadMyApplication(widget.askedService);
-        if (!mounted) return _LoadResult.failed;
+        if (!mounted) return false;
         // An offer is sent once, so a draft of this project's first send that the READ finds an offer over is an orphan (one
         // begun on another phone, or kept by a sheet that was closed as the send landed): forgotten here, where the page
         // reads, not where a sheet happens to open (offrw B2, L-10).
@@ -710,15 +703,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       } else {
         setState(() => _loading = false);
       }
-      return _LoadResult.read;
+      return true;
     } catch (_) {
-      if (!mounted) return _LoadResult.failed;
+      if (!mounted) return false;
       // Surfaced, never silent — a failed load must not look like "no one applied".
       setState(() {
         _loading = false;
         _error = 'تعذر تحميل الطلبات، حاول مرة أخرى';
       });
-      return _LoadResult.failed;
+      return false;
     }
   }
 
