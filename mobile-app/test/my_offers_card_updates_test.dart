@@ -272,18 +272,20 @@ void main() {
     expect(_update('03', 'visit'), findsNothing);
   });
 
-  testWidgets('it fits: a small phone at large text draws both lines without running past the card', (WidgetTester tester) async {
+  testWidgets('it fits: a small phone at large text draws all three lines without running past the card', (WidgetTester tester) async {
     await _open(
       tester,
       <PageRow>[
         _offer('01', negotiation: 'countered', price: 1250000, visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'proposed',
-            thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 1180000, days: 120)]),
+            thread: <Map<String, dynamic>>[_round(1, 'customer', 'counter', price: 1180000, days: 120)],
+            schedule: <Map<String, dynamic>>[_sched(1, 'proposed', 'customer', start: '2026-12-05', end: '2027-03-25')]),
       ],
       size: const Size(360, 740),
       scale: 1.3,
     );
     expect(tester.takeException(), isNull);
     expect(_update('01', 'negotiation'), findsOneWidget);
+    expect(_update('01', 'schedule'), findsOneWidget, reason: 'L-3: the schedule line fits with the other two');
     expect(_update('01', 'visit'), findsOneWidget);
   });
 }
