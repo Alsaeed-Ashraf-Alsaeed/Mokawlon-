@@ -829,13 +829,19 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     final ServiceApplication a = widget.application;
     final RoundBy me = widget.asContractor ? RoundBy.contractor : RoundBy.customer;
     final bool waits = a.canAnswer && a.awaitingRoundFrom == me;
-    final bool crosses = widget.asContractor ? typed <= _standing : typed >= _standing;
-    if (!crosses) return null;
     if (!waits) {
       if (widget.asContractor) return null;
-      return Text('سعر العرض الحالي ${formatRiyals(_standing)} لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
+      // Nothing waits for the customer: the card's «قبول» hires at the OFFER's price, which a refused counter of the customer's own
+      // never moved (0512 :451). So this compares with, and names, that price: not the latest counter (`_standing`), which here
+      // may be the customer's own refused one (offer 100,000, her 80,000 refused: typing 85,000 is under the offer, not over it).
+      final num offer = _offerPrice;
+      if (offer <= 0 || typed < offer) return null;
+      return Text('سعر العرض الحالي ${formatRiyals(offer)} لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
           key: const ValueKey<String>('priceCrossHint'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber));
     }
+    // A price waits for this side: the one on the table (`_standing`) is the other side's counter, and it is what the acceptance takes.
+    final bool crosses = widget.asContractor ? typed <= _standing : typed >= _standing;
+    if (!crosses) return null;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[

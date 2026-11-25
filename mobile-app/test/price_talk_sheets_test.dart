@@ -691,6 +691,39 @@ void main() {
       expect(_text(tester, 'priceCrossHint'), 'سعر العرض الحالي 40,000 ريال لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.');
       expect(find.byKey(_k('priceCrossAccept')), findsNothing, reason: 'there is no price waiting to be answered: the hire is the card\'s');
     });
+
+    testWidgets('A CUSTOMER\'S «سعر جديد» AFTER THE CONTRACTOR REFUSED HER COUNTER compares with, and names, the OFFER\'S price, not her refused '
+        'counter (A-R1: offer 100,000, her 80,000 refused)', (WidgetTester tester) async {
+      userPhone = _customer;
+      final ServiceApplication quote = _quote(
+        asCustomer: true,
+        price: 100000,
+        rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 80000, note: 'ميزانيتي', hoursAgo: 3), _r('contractor', 'declined', hoursAgo: 2)],
+      );
+      expect(quote.standingPrice, 80000, reason: 'CONTROL: the latest counter is her own refused 80,000');
+      expect(quote.price, 100000, reason: 'CONTROL: and the offer\'s price, where the hire is, stayed at 100,000 (the server: 0512 :451)');
+      expect(quote.canAnswer, isFalse, reason: 'CONTROL: nothing waits for her');
+      final _Store store = _Store(rows: <ServiceApplication>[quote]);
+      await _pump(tester, _ownApiRow(), _Cubit(store, _customer));
+      await _tap(tester, find.byKey(_k('offerCounter-api:q1')));
+      final Finder hint = find.byKey(_k('priceCrossHint'));
+      expect(find.textContaining('السعر الحالي 100,000 ريال'), findsOneWidget, reason: 'CONTROL: the sheet names the offer\'s price');
+      await tester.enterText(_priceField, '85000');
+      await tester.pump();
+      expect(hint, findsNothing, reason: '85,000 is over her refused 80,000 and UNDER the offer\'s 100,000: nothing crosses');
+      await tester.enterText(_priceField, '99000');
+      await tester.pump();
+      expect(hint, findsNothing, reason: 'just under the offer');
+      await tester.enterText(_priceField, '100000');
+      await tester.pump();
+      expect(_text(tester, 'priceCrossHint'), 'سعر العرض الحالي 100,000 ريال لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
+          reason: 'at the offer\'s price: it names the offer\'s 100,000');
+      await tester.enterText(_priceField, '110000');
+      await tester.pump();
+      expect(_text(tester, 'priceCrossHint'), 'سعر العرض الحالي 100,000 ريال لا يزيد على ما كتبته. يمكنك قبول العرض مباشرة من بطاقته.',
+          reason: 'over it: the same line, the same 100,000');
+      expect(find.byKey(_k('priceCrossAccept')), findsNothing, reason: 'nothing waits to be answered: the hire is the card\'s');
+    });
   });
 
   group('a new price is confirmed in words (LD-2, APP-SHEET-BIGJUMP)', () {
