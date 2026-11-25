@@ -8,7 +8,8 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PH = { customer: '+966552180011', contractor: '+966552180012', rival: '+966552180013' };
-const NAMES = { customer: 'سالم العتيبي', contractor: 'مقاول الشرق', rival: 'غريب' };
+// 0515 (the owner, Q12): a notice of the customer's move names him to the CONTRACTOR by his FIRST name; the visit's notice (0263) still names him in full (a later batch's).
+const NAMES = { customer: 'سالم العتيبي', customerFirst: 'سالم', contractor: 'مقاول الشرق', rival: 'غريب' };
 let db, app, ids = {};
 before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL }); app = new pg.Client({ connectionString: APP_URL });
@@ -99,7 +100,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number(s.price), 15000, 'a customer\'s counter rewrote the contractor\'s price'); assert.equal(s.negotiation, 'countered');
     let t = await told(ids.contractor);
     // 0512 (case 5.6): the quoted message is wrapped in the first-strong isolate (U+2068 … U+2069), written here as code points.
-    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customer} يقترح 25,000 ريال: "${FSI}ممكن؟${PDI}"`, ids.customer, req]);
+    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customerFirst} يقترح 25,000 ريال: "${FSI}ممكن؟${PDI}"`, ids.customer, req]);
     // 0489: the notice says the price, grouped, and the message in quotes (the owner, 18 Nov 2026).
     assert.equal((await told(ids.customer)).length, 0, 'the maker of a round was told about it');
 
@@ -205,7 +206,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     await round(ids.customer, q, 'declined');
     const t = await told(ids.contractor);
     // 0489: the decline names the price it turned down; with no reason given, nothing follows it.
-    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `${NAMES.customer} لم يوافق على السعر المقترح 18,000 ريال`]);
+    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `${NAMES.customerFirst} لم يوافق على السعر المقترح 18,000 ريال`]);
     assert.equal((await quote(q)).negotiation, 'declined');
   });
   test('twenty rounds is the most, named — not the CHECK\'s real name', async () => {

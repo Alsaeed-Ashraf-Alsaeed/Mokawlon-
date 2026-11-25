@@ -78,7 +78,8 @@ const mk = async (name, contractor = true) => {
   if (contractor) await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
   return id;
 };
-const NAMES = { customer: 'سالم الحربي', contractor: 'مؤسسة البناء الحديث' };
+// 0515 (the owner, Q12): the round's notices name the customer to the contractor by his FIRST name.
+const NAMES = { customer: 'سالم الحربي', customerFirst: 'سالم', contractor: 'مؤسسة البناء الحديث' };
 /** A customer, a contractor, an open project, and the contractor's pending offer at `price`. */
 async function talk(price = 200000) {
   const customer = await mk(NAMES.customer, false), contractor = await mk(NAMES.contractor);
@@ -536,18 +537,18 @@ describe('0512 NT the notices', () => {
     assert.deepEqual(await inbox(t.contractor), [], 'the actor was told of their own counter');
     // Whole riyals read without decimals; a halala reads with two.
     assert.equal(await round(t.customer, t.q, 'counter', 900, 'ميزانيتي'), 'countered');
-    assert.equal((await inbox(t.contractor)).at(-1).body, `${NAMES.customer} يقترح 900 ريال: ${q_('ميزانيتي')}`);
+    assert.equal((await inbox(t.contractor)).at(-1).body, `${NAMES.customerFirst} يقترح 900 ريال: ${q_('ميزانيتي')}`);
     assert.equal(await round(t.contractor, t.q, 'counter', 950.05, 'قريب'), 'countered');
     assert.equal((await inbox(t.customer)).at(-1).body, `${NAMES.contractor} يقترح 950.05 ريال: ${q_('قريب')}`);
     // The acceptance and the decline carry the id and say the price the same way.
     assert.equal(await round(t.customer, t.q, 'accepted', 0, 'موافق'), 'agreed');
     const acc = (await inbox(t.contractor)).at(-1);
-    assert.deepEqual([acc.title, acc.body, acc.application_id], ['تم قبول العرض المقابل', `${NAMES.customer} وافق على سعرك 950.05 ريال: ${q_('موافق')}`, t.q]);
+    assert.deepEqual([acc.title, acc.body, acc.application_id], ['تم قبول العرض المقابل', `${NAMES.customerFirst} وافق على سعرك 950.05 ريال: ${q_('موافق')}`, t.q]);
     const d = await talk(200000);
     assert.equal(await round(d.contractor, d.q, 'counter', 210000.5, 'ارتفعت الأسعار'), 'countered');
     assert.equal(await round(d.customer, d.q, 'declined', 0, 'لا'), 'declined');
     const dec = (await inbox(d.contractor)).at(-1);
-    assert.deepEqual([dec.title, dec.body, dec.application_id], ['تم رفض العرض المقابل', `${NAMES.customer} لم يوافق على السعر المقترح 210,000.50 ريال: ${q_('لا')}`, d.q]);
+    assert.deepEqual([dec.title, dec.body, dec.application_id], ['تم رفض العرض المقابل', `${NAMES.customerFirst} لم يوافق على السعر المقترح 210,000.50 ريال: ${q_('لا')}`, d.q]);
     // Every other notice of the person is about no offer: the column is NULL there (a reader of the inbox sees null).
     const other = await mk('شخص آخر', false);
     await inEtl("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'مرحبًا', 'أهلًا')", [other]);
@@ -658,7 +659,9 @@ describe('0512 LOCK the project, then the quote', () => {
         end = await going;
         await second.c.query('COMMIT');
       } finally { await closeAll(first, second); }
-      assert.equal(end.ok, true, `${k.name} after the round: ${JSON.stringify(end)}`);
+      // 0515: a HIRE of a quote whose contractor's counter now waits for the customer is `answer_first` (named, and the quote stays pending); the rest answer as before.
+      if (k.name === 'a hire') assert.deepEqual(end, named('23514', 'answer_first'), `${k.name} after the round: ${JSON.stringify(end)}`);
+      else assert.equal(end.ok, true, `${k.name} after the round: ${JSON.stringify(end)}`);
       assert.deepEqual((await stagesOf(t.q)).map((s) => s.amount), [70000, 60000, 60000], 'the round that came first stands');
     });
 

@@ -198,7 +198,7 @@ describe('0513 OC the log of what a contractor did to a sent offer', () => {
     const refusedBy = async (what, o, constraint) => assert.deepEqual(await ins(o), named('23514', constraint), what);
     // The kind, the ordinal, the lengths and the price.
     await refusedBy('an unknown kind', { kind: 'moved', changed: ['price'], price: 1 }, 'offer_changes_kind_check');
-    await refusedBy('ordinal 23', { ordinal: 23, kind: 'resplit', changed: ['stages'], price: 1 }, 'offer_changes_ordinal_check');
+    await refusedBy('ordinal 24', { ordinal: 24, kind: 'resplit', changed: ['stages'], price: 1 }, 'offer_changes_ordinal_check');   // 0515: 1..23, room for a second priced step
     await refusedBy('ordinal 0', { ordinal: 0, kind: 'resplit', changed: ['stages'], price: 1 }, 'offer_changes_ordinal_check');
     await refusedBy('a price of zero', { ordinal: 4, kind: 'resplit', changed: ['stages'], price: 0 }, 'offer_changes_price_check');
     await refusedBy('a price above 100,000,000', { ordinal: 4, kind: 'resplit', changed: ['stages'], price: 100000001 }, 'offer_changes_price_check');
@@ -971,7 +971,7 @@ describe('0513 PS-STANDING where the price stands the money split stands (the re
 });
 
 describe('0513 PS-ONCE the price is set once by its row, and the log\'s ordinal can never be the answer (the review\'s MEDIUM-3)', () => {
-  test('PS-ONCE: after the offer is re-filed at no price again, «حدد السعر» is already_priced by the step that exists; one priced row; the re-split is still ordinal 22 with twenty details', async () => {
+  test('PS-ONCE: after the offer is re-filed at no price again, «حدد السعر» prices it AGAIN (0515, LOW-2: a priced step ends the door only while the price stands); two priced rows; the re-split is ordinal 23 with twenty details', async () => {
     const d = await day(3), e = await day(20);
     const t = await talk(0);
     await putStages(t.q, [{ k: 'a', title: 'الأساسات', amount: 0, d: 5, note: '', ends: null }, { k: 'b', title: 'التشطيب', amount: 0, d: 5, note: '', ends: null }]);
@@ -980,18 +980,20 @@ describe('0513 PS-ONCE the price is set once by its row, and the log\'s ordinal 
     await setPrice(t, { price: 60000, start: d, end: e, stages: [stage('a', 'الأساسات', 30000, await day(10)), stage('b', 'التشطيب', 30000, e)] });
     // The live re-file writes the offer's columns as the contractor (applications_own): price 0 is «السعر بعد المعاينة» again, and the door sees a blank price.
     await asApp(t.contractor, 'UPDATE applications SET price = 0 WHERE id = $1', [t.q]);
-    assert.deepEqual(await priceRefused(t.contractor, t, { price: 60000 }), PRICED, 'a priced step exists: once, whatever the columns read');
-    assert.deepEqual((await changesOf(t.q)).filter((c) => c.kind === 'priced').length, 1);
+    // 0515 (LOW-2): such an offer is stuck (a counter is price_not_set), and «حدد السعر» is its way out: it prices again, with a second step.
+    await setPrice(t, { price: 60000 });
+    assert.deepEqual((await changesOf(t.q)).filter((c) => c.kind === 'priced').map((c) => c.ordinal), [21, 22]);
+    assert.deepEqual(await priceRefused(t.contractor, t, { price: 70000 }), PRICED, 'the price stands again: a priced step ends the door');
     await inEtl(`INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note)
                  VALUES ($1, 1, $2, 'customer', 'counter', 55000, 0, 'ميزانيتي'), ($1, 2, $3, 'contractor', 'accepted', 55000, 0, '')`, [t.q, t.customer, t.contractor]);
     await inEtl("UPDATE applications SET price = 55000, negotiation = 'agreed' WHERE id = $1", [t.q]);
     await resplit(t, { stages: [{ stageKey: 'a', amount: 25000 }, { stageKey: 'b', amount: 30000 }] });
-    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.kind]).slice(-2), [[21, 'priced'], [22, 'resplit']], '20 + 1 + 1 = 22: the ordinal CHECK is out of reach through the doors');
+    assert.deepEqual((await changesOf(t.q)).map((c) => [c.ordinal, c.kind]).slice(-3), [[21, 'priced'], [22, 'priced'], [23, 'resplit']], '20 + 2 + 1 = 23: the ordinal CHECK is out of reach through the doors');
   });
 
-  test('PS-ONCE: a row loaded outside the doors at ordinal 22 makes the details door\'s next ordinal 23 — the table\'s own CHECK answers, by name (core maps it to details_full)', async () => {
+  test('PS-ONCE: a row loaded outside the doors at ordinal 23 makes the details door\'s next ordinal 24 — the table\'s own CHECK answers, by name (core maps it to details_full)', async () => {
     const t = await talk(150000);
-    await inEtl("INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price) VALUES ($1, 22, 'resplit', ARRAY['stages'], now() - interval '1 day', 150000)", [t.q]);
+    await inEtl("INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price) VALUES ($1, 23, 'resplit', ARRAY['stages'], now() - interval '1 day', 150000)", [t.q]);
     assert.deepEqual(await detailsRefused(t, { message: A_MESSAGE(1) }), named('23514', 'offer_changes_ordinal_check'));
     assert.deepEqual(await told(t), [0, 0]);
     assert.equal((await changesOf(t.q)).length, 1, 'nothing was written');

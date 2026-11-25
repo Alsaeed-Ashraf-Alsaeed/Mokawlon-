@@ -68,7 +68,8 @@ const mk = async (name, contractor = true) => {
   if (contractor) await db.query('INSERT INTO contractor_profiles (account_id) VALUES ($1)', [id]);
   return id;
 };
-const NAMES = { customer: 'سالم الحربي', contractor: 'مؤسسة البناء الحديث' };
+// 0515 (the owner, Q12): the round's notices name the customer to the contractor by his FIRST name.
+const NAMES = { customer: 'سالم الحربي', customerFirst: 'سالم', contractor: 'مؤسسة البناء الحديث' };
 /** A customer, a contractor, an open project, and the contractor's pending offer at `price`. */
 async function talk(price = 200000) {
   const customer = await mk(NAMES.customer, false), contractor = await mk(NAMES.contractor);
@@ -264,7 +265,7 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal(await round(t.customer, t.q, 'counter', 1750000.4, long), 'countered');
     got = await inbox(t.contractor);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id]),
-      [['عرض مقابل جديد', `${NAMES.customer} يقترح 1,750,000.40 ريال: "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
+      [['عرض مقابل جديد', `${NAMES.customerFirst} يقترح 1,750,000.40 ريال: "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
     // The acceptance names the price agreed; the actor is told nothing.
     assert.equal(await round(t.contractor, t.q, 'accepted'), 'agreed');
     got = await inbox(t.customer);
@@ -277,7 +278,7 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal(await round(d.contractor, d.q, 'counter', 210000, 'ارتفعت الأسعار'), 'countered');
     assert.equal(await round(d.customer, d.q, 'declined'), 'declined');
     assert.deepEqual((await inbox(d.contractor)).map((x) => [x.title, x.body]),
-      [['تم رفض العرض المقابل', `${NAMES.customer} لم يوافق على السعر المقترح 210,000 ريال`]]);
+      [['تم رفض العرض المقابل', `${NAMES.customerFirst} لم يوافق على السعر المقترح 210,000 ريال`]]);
     assert.equal((await inbox(d.customer)).length, 1, 'the decliner was told of their own decline');
   });
 

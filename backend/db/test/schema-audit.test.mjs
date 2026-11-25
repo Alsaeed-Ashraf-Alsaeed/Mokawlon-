@@ -3123,7 +3123,7 @@ describe('nothing is declared and then forgotten', () => {
       'application_round', 'application_visit', 'visit_moment_label',  // 35: rounds, visits, the label (0262)
       'trg_applications_hired_terms', 'trg_proposed_stages_offer',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
-      'trg_application_approval',
+      'trg_application_approval', 'trg_applications_answer_first',   // 0515: «answer first», asked at the move to approved
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
@@ -4190,8 +4190,8 @@ describe('a grant cannot be talked into anything', () => {
         // H5-1b-1: a new quote's door writes the customer's notice in the save's transaction and
         // answers how many were told — a count nothing keeps (0307).
         'quote_filed_tells_customer',
-        // NOTIFY-ALL B1: the re-file's door, the same — a count nothing keeps (0376).
-        'quote_refiled_tells_customer',
+        // NOTIFY-ALL B1: the re-file's door, `quote_refiled_tells_customer` (0376), was declared here while core called it; since
+        // 0515 a quote is sent once, core no longer calls it, and no writer does (the reoffer's door went the same way in 0510).
         // B9: the re-offer's door, `quote_reoffered_tells_customer` (0489), was declared here while core called it; since
         // 0510 a withdrawn quote is never filed again, core no longer calls it, and no writer does.
         // NOTIFY-ALL C2/C3: a takedown's and a restore's notice to the owner, written in the moderator's transaction;
