@@ -39,16 +39,27 @@ class OfferUpdate {
 /// «حدد السعر بعد المعاينة»: the contractor still owes this offer its price or its period (it was sent after a visit was to settle
 /// them), the offer is pending and its project open (offrw B2, plan §13.1 item 13, case CO43, APP-OFFERS-OWED). Tapping the card
 /// opens the offer, where «حدد السعر» is; the card carries the reminder and no second door. The pseudo-step's own rule: a price
-/// blank, or neither dates nor days. An offer with a length and no dates (filed before the period) states its days, owes nothing
-/// and keeps «حدد مواعيد التنفيذ» on its page. Null where nothing is owed, the offer is decided, or the project is shut.
+/// blank, or neither dates nor days. Where ONLY the period is owed (the offer is priced) the door he opens is «حدد مواعيد التنفيذ», and
+/// so the line says «حدد مواعيد التنفيذ بعد المعاينة» ([kOfferOwedDatesLine]), as the button, the sheet and the customer's notice do
+/// (review B, L-1); wherever the price is owed, alone or with the period, it is [kOfferOwedLine]. An offer with a length and no dates
+/// (filed before the period) states its days, owes nothing and keeps «حدد مواعيد التنفيذ» on its page. Null where nothing is owed, the
+/// offer is decided, or the project is shut.
 OfferUpdate? offerOwedUpdate(ServiceApplication a, {required bool projectOpen}) {
   if (!a.isPending || !projectOpen) return null;
   if (!offerPriceOwed(a) && !offerPeriodOwed(a)) return null;
-  return const OfferUpdate(what: 'owed', icon: Icons.edit_calendar_outlined, title: kOfferOwedLine, tone: OfferUpdateTone.owed);
+  return OfferUpdate(
+    what: 'owed',
+    icon: Icons.edit_calendar_outlined,
+    title: offerPriceOwed(a) ? kOfferOwedLine : kOfferOwedDatesLine,
+    tone: OfferUpdateTone.owed,
+  );
 }
 
-/// The line's words.
+/// The line's words where the price is owed (alone, or with the period).
 const String kOfferOwedLine = 'حدد السعر بعد المعاينة';
+
+/// … and where only the period is owed on a priced offer.
+const String kOfferOwedDatesLine = 'حدد مواعيد التنفيذ بعد المعاينة';
 
 /// What the card says happened on [a], the contractor's own offer: the latest move in the price talks while the offer
 /// is still undecided (a decided one says so in its pill, and its price is already the agreed one), and the site visit

@@ -22,13 +22,14 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/my_offers_page.dart';
-import 'package:real_state/ui/widgets/quotes/offer_updates.dart' show OfferUpdate, OfferUpdateTone, kOfferOwedLine, offerOwedUpdate;
+import 'package:real_state/ui/widgets/quotes/offer_updates.dart' show OfferUpdate, OfferUpdateTone, kOfferOwedDatesLine, kOfferOwedLine, offerOwedUpdate;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160052';
 
 const String _priceLine = 'حدد السعر بعد المعاينة';
+const String _datesLine = 'حدد مواعيد التنفيذ بعد المعاينة';
 
 /// One row as D19 answers it, over the project [n].
 PageRow _row(int n,
@@ -129,6 +130,20 @@ void main() {
       expect(due.tone, OfferUpdateTone.owed);
     });
 
+    test('B-L-1: the line names the door that is owed: the price (alone or with the period) says «حدد السعر», only the period says «حدد مواعيد التنفيذ»', () {
+      ServiceApplication priced({required bool dated, num price = 42000}) => ServiceApplication.fromJson(<String, dynamic>{
+            'apiId': 'q-1', 'contractorPhone': _me, 'status': 'pending', 'price': price, 'message': 'عرض', 'date': '2026-11-10T08:00:00.000Z',
+            if (dated) ...<String, dynamic>{'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'durationDays': 31},
+          });
+      expect(offerOwedUpdate(priced(dated: false, price: 0), projectOpen: true)!.title, 'حدد السعر بعد المعاينة', reason: 'the price and the period');
+      expect(offerOwedUpdate(priced(dated: true, price: 0), projectOpen: true)!.title, 'حدد السعر بعد المعاينة', reason: 'the price alone');
+      final OfferUpdate? periodOnly = offerOwedUpdate(priced(dated: false), projectOpen: true);
+      expect(periodOnly!.title, 'حدد مواعيد التنفيذ بعد المعاينة', reason: 'the period alone: the button, the sheet and the notice all say «حدد مواعيد التنفيذ»');
+      expect(periodOnly.title, kOfferOwedDatesLine);
+      expect(kOfferOwedDatesLine, isNot(kOfferOwedLine));
+      expect(periodOnly.tone, OfferUpdateTone.owed, reason: 'still the contractor\'s move, in amber');
+    });
+
     test('a DECIDED offer owes nothing even over an open project: hired, refused or withdrawn', () {
       for (final String status in <String>['approved', 'rejected', 'withdrawn']) {
         expect(offerOwedUpdate(offer(status), projectOpen: true), isNull, reason: status);
@@ -146,7 +161,7 @@ void main() {
   });
 
   group('«حدد السعر بعد المعاينة» on the card (APP-OFFERS-OWED, CO43)', () {
-    testWidgets('a waiting offer of an open project with no price says it, and so does one with no period', (WidgetTester tester) async {
+    testWidgets('a waiting offer of an open project with no price says it, and one with no period says the period (B-L-1)', (WidgetTester tester) async {
       await _open(tester, _Quotes(<List<PageRow>>[
         <PageRow>[
           _row(1, price: 0),
@@ -157,7 +172,10 @@ void main() {
       expect(find.text('مشروع رقم 2'), findsOneWidget);
       expect(_owed(1), findsOneWidget);
       expect(_owed(2), findsOneWidget);
-      expect(find.text(_priceLine), findsNWidgets(2));
+      expect(find.descendant(of: _owed(1), matching: find.text(_priceLine)), findsOneWidget, reason: 'no price: «حدد السعر»');
+      expect(find.descendant(of: _owed(2), matching: find.text(_datesLine)), findsOneWidget, reason: 'priced, no period: «حدد مواعيد التنفيذ»');
+      expect(find.text(_priceLine), findsOneWidget);
+      expect(find.text(_datesLine), findsOneWidget);
     });
 
     testWidgets('an offer with only a LENGTH (before the period existed) states its days and owes nothing: its dates are optional and its '
