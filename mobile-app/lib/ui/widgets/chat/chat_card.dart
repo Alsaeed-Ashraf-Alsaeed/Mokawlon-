@@ -228,14 +228,17 @@ Listing _listing(ChatAboutListing a) => Listing.fromJson(
       id: '',
     );
 
-/// The price units that are a PERIOD (the six a hire is priced by), as the wire names them.
-const Set<String> _periodUnits = <String>{'perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'};
-
-/// The offer group the card is drawn by. Where the server names the offer (`offerType` or `offerGroup`), that is the answer. Today's chat `about`
-/// (`backend/core/src/chat.ts`) sends `priceUnit` and no offer at all, and a good priced per a period is a hire's: read it as a rent, or
-/// «450 ريال / يوم» reads «450 ريال» (a sale priced by a time unit says no «per»). A sale's `perUnit` and `total` stay a sale's.
-String _offerGroupOfListing(ChatAboutListing a) =>
-    a.offerType.isEmpty && a.offerGroup.isEmpty && _periodUnits.contains(a.priceUnit) ? 'rent' : a.offerGroup;
+/// The offer group the card is drawn by. Where the server names the offer (`offerType` or `offerGroup`), that is the answer, whatever the price
+/// unit says: a sale that kept a time unit stays a sale (no «per») and a wish to rent priced per a period stays a wish. The chat `about` names
+/// both keys since the goods P3 follow-up (`backend/core/src/chat.ts`). The guess below is only for a server that does not (an older one): a
+/// good priced per a period is then read as a hire's, or «450 ريال / يوم» reads «450 ريال». It misreads exactly the rows the keys exist for (a
+/// sale that kept a time unit, a wish to rent priced per a period), and it never runs once the keys are on the wire. A sale's `perUnit` and
+/// `total` stay a sale's.
+String _offerGroupOfListing(ChatAboutListing a) {
+  if (a.offerType.isNotEmpty || a.offerGroup.isNotEmpty) return a.offerGroup;
+  final bool byAPeriod = ListingPriceUnit.values.any((ListingPriceUnit u) => u.name == a.priceUnit && u.isTimed);
+  return byAPeriod ? 'rent' : '';
+}
 
 final PlaceNames _noPlaces = PlaceNames(regions: const <int, String>{}, cities: const <int, PlaceCity>{}, districts: const <int, PlaceDistrict>{});
 

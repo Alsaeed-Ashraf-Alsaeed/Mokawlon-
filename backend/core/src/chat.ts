@@ -121,6 +121,10 @@ export interface ListingAbout {
   kind: 'listing'; title: string; mine: boolean;
   status: Exclude<typeof ABOUT_STATUSES.listing[number], GoneStatus>;
   categoryKey: string | null; condition: string | null; price: number | null; priceText: string; priceUnit: string | null;
+  // The offer the good is advertised under, as the property's card carries it: the app reads the card's price line and its sold word
+  // from the offer, and with none named it can only guess a rent from a period price unit, which misreads a sale that kept a time
+  // unit (a migrated good, an old sale kept through an edit) and a wish to rent priced per a period (goods P3 follow-up, R1).
+  offerType: string | null; offerGroup: string | null;
   // What a per-unit price is per, as the board's card names it (listings.ts `unitKey`, `unitRaw`): a per-unit price with no unit
   // read «2,990 ريال» on the card where the board said «2,990 ريال / طن» (pathwalk item 29). Two columns of the row already read.
   unitKey: string | null; unitRaw: string | null;
@@ -330,6 +334,7 @@ function cardSql(): string {
                          ELSE 'expired' END,
           'category_key', g.category_key, 'condition', g.condition, 'price', g.price, 'price_text', g.price_text,
           'price_unit', g.price_unit, 'unit_key', g.unit_key, 'unit_raw', g.unit_raw,
+          'offer_type', g.offer_type, 'offer_group', g.offer_group,
           'price_negotiable', g.price_negotiable, 'city_id', g.city_id, 'district_id', g.district_id,
           'deal', (SELECT jsonb_build_object('state', ${dealStateSql('good')}, 'mine', d.owner_id = app_account_id())
                      FROM listing_deals d
@@ -427,6 +432,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
       kind, title, mine, status: status as ListingAbout['status'],
       categoryKey: str(r.category_key), condition: str(r.condition), price: num(r.price), priceText: String(r.price_text ?? ''),
       priceUnit: str(r.price_unit), unitKey: str(r.unit_key), unitRaw: str(r.unit_raw),
+      offerType: str(r.offer_type), offerGroup: str(r.offer_group),
       priceNegotiable: r.price_negotiable === true, cityId: num(r.city_id), districtId: num(r.district_id),
       deal: deal(r.deal),
     };

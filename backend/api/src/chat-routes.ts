@@ -44,6 +44,8 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
     properties: {
       kind: { type: 'string', enum: [...THREAD_ADVERT_KINDS] }, title: { type: 'string' }, mine: { type: 'boolean' },
       status: { type: 'string', enum: [...new Set(Object.values(ABOUT_STATUSES).flat())] },
+      // The offer a property or a good is advertised under (a good's since the goods P3 follow-up: the card reads its price line and its
+      // sold word from it, and guesses only where a server names none).
       propertyType: { type: ['string', 'null'] }, offerType: { type: ['string', 'null'] }, offerGroup: { type: ['string', 'null'] },
       price: { type: ['number', 'null'] }, priceNegotiable: { type: 'boolean' }, area: { type: ['number', 'null'] },
       bedrooms: { type: ['integer', 'null'] }, bathrooms: { type: ['integer', 'null'] },

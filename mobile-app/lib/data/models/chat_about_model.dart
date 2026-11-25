@@ -289,9 +289,10 @@ class ChatAboutListing extends ChatAbout {
   /// What a per-unit price is per («طن»), the catalogue's unit or the seller's own words; '' for none.
   final String unit;
 
-  /// How the good is offered, as sent (`sale`, `rent`, `wantedBuy`, …) and its board (`sale`, `rent`, `wanted`); '' while the server sends none
-  /// (goods plan B3b adds them to the `about`). The card reads them like the board does, so «للإيجار · 450 ريال / يوم» and «محجوز» / «تم التأجير»
-  /// are right the day they arrive; '' reads as a sale, which is what the card said before.
+  /// How the good is offered, as sent (`sale`, `rent`, `wantedBuy`, …) and its board (`sale`, `rent`, `wanted`); '' only from an older server
+  /// that sends none (the chat `about` names both since the goods P3 follow-up). The card reads them like the board does, so a sale that kept a
+  /// time unit stays «45 ريال» and «متاح», and a wish to rent stays a wish. With none named it guesses: a price per a period is a rent's, any
+  /// other a sale's (`chat_card.dart`, `_offerGroupOfListing`).
   final String offerType;
   final String offerGroup;
   final bool priceNegotiable;

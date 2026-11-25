@@ -255,7 +255,7 @@ const aboutOf = async (k: string, n: string) => {
 const PROPERTY = { propertyType: 'chalet', offerType: 'sale', offerGroup: 'sale', price: 900000, priceNegotiable: true, area: 250,
   bedrooms: 3, bathrooms: 2, cityId: 3, districtId: 250 };
 const LISTING = { categoryKey: 'cement', condition: 'isNew', price: 50, priceText: '50 ريال للكيس', priceUnit: 'perUnit', unitKey: 'طن', unitRaw: null,
-  priceNegotiable: false, cityId: 3, districtId: 251 };
+  offerType: 'sale', offerGroup: 'sale', priceNegotiable: false, cityId: 3, districtId: 251 };
 const REQUEST = { projectTypeKey: 'bathroom', trades: [4, 2], budgetMin: 50000, budgetMax: 80000, isUrgent: true, cityId: 3, districtId: 250 };
 const SPONSORED = { price: 1000, priceText: '1000 ريال', cityId: 3 };
 
@@ -343,6 +343,37 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
     } finally {
       await set('طن', null);
     }
+  });
+
+  // Goods P3 follow-up (R1): the app drew a good's price line and its sold word from its offer, and a server that named none left it to
+  // guess «a period price unit = a rent», which misread two kinds of real row: a SALE that keeps a time unit (every good migrated with a
+  // «يومي» in its price text, and a sale saved so before the create-time refusal, kept through edits) and a WISH to rent priced per a
+  // period. The about now names the offer the way the property's does: both keys, each read from the good's own row. Written the way the
+  // doors leave the rows (an owner's UPDATE, then the decision that approved it, as the unit test above does), read through the route.
+  test('a good names its offer: a sale that keeps a time unit is still a sale, a wish to rent priced per a day is still a wish, and a rent, and an old daily rent, carry theirs', async (t) => {
+    if (needDb(t)) return;
+    const own = async () => (await listed('V')).get(T.lLive)?.about as Record<string, unknown>;
+    const set = async (offer: string, group: string, unit: string, key: string | null) => {
+      await owner!.query('UPDATE listings SET offer_type = $2, offer_group = $3, price_unit = $4::price_unit, unit_key = $5 WHERE id = $1',
+        [AD.lLive, offer, group, unit, key]);
+      await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [AD.lLive]);
+    };
+    const read = async () => { const a = await own(); return [a.status, a.offerType, a.offerGroup, a.priceUnit]; };
+    const before = await read();
+    assert.deepEqual(before, ['live', 'sale', 'sale', 'perUnit'], 'the fixture\'s good is a live sale priced per a unit');
+    try {
+      await set('sale', 'sale', 'perHour', null);
+      assert.deepEqual(await read(), ['live', 'sale', 'sale', 'perHour'], 'a sale that keeps an hourly price unit says it is a sale');
+      await set('rent', 'rent', 'perDay', null);
+      assert.deepEqual(await read(), ['live', 'rent', 'rent', 'perDay'], 'a rent says it is a rent');
+      await set('wantedRent', 'wanted', 'perDay', null);
+      assert.deepEqual(await read(), ['live', 'wantedRent', 'wanted', 'perDay'], 'a wish to rent priced per a day says it is a wish');
+      await set('dailyRent', 'rent', 'perDay', null);
+      assert.deepEqual(await read(), ['live', 'dailyRent', 'rent', 'perDay'], 'an old daily rent keeps its own key');
+    } finally {
+      await set('sale', 'sale', 'perUnit', 'طن');
+    }
+    assert.deepEqual(await read(), before, 'the fixture is put back as it was');
   });
 
   test('a project: open with the contractor\'s quote, in progress, completed and cancelled with their hire, closed by hand; withdrawn has no fact, «withdrawn» to the customer', async (t) => {

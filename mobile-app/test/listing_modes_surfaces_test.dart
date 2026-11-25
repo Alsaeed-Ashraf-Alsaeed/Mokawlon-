@@ -510,7 +510,7 @@ void main() {
     ChatAboutListing about(ChatAboutStatus status, {String offerType = '', String offerGroup = '', num? price, String priceUnit = '', String unit = ''}) =>
         ChatAboutListing(status: status, title: 'حفار', mine: false, categoryKey: 'excavator', price: price, priceUnit: priceUnit, unit: unit, offerType: offerType, offerGroup: offerGroup);
 
-    test('THE STATUS CHIP uses the mode\'s words once the server names the offer; before that it reads as a sale, as it always did', () {
+    test('THE STATUS CHIP uses the mode\'s words once the server names the offer; with none named and no period price it reads as a sale, as it always did', () {
       String? chip(ChatAboutStatus s, String offer) => chatStatusChip(about(s, offerType: offer))?.label;
       expect(<String?>[chip(ChatAboutStatus.live, ''), chip(ChatAboutStatus.reserved, ''), chip(ChatAboutStatus.sold, '')], <String?>['متاح', 'محجوز', 'تم البيع']);
       expect(<String?>[chip(ChatAboutStatus.live, 'rent'), chip(ChatAboutStatus.reserved, 'dailyRent'), chip(ChatAboutStatus.sold, 'rent')],
@@ -523,7 +523,7 @@ void main() {
       expect(chatStatusChip(about(ChatAboutStatus.sold))!, isA<ChatCardChip>());
     });
 
-    test('THE PRICE LINE is the board\'s, by the offer the server names, and the sale\'s while it names none', () {
+    test('THE PRICE LINE is the board\'s, by the offer the server names, and the sale\'s while it names none and the price is not per a period', () {
       expect(chatPrice(about(ChatAboutStatus.live, price: 900, priceUnit: 'perUnit', unit: 'طن')), '900 ريال / طن');
       expect(chatPrice(about(ChatAboutStatus.live, offerType: 'rent', price: 450, priceUnit: 'perDay')), '450 ريال / يوم');
       expect(chatPrice(about(ChatAboutStatus.live, offerType: 'rent', priceUnit: 'perDay')), 'إيجار يومي · السعر عند الطلب');
@@ -531,9 +531,9 @@ void main() {
       expect(chatPrice(about(ChatAboutStatus.live, offerType: 'wantedRent')), 'الميزانية غير محددة');
     });
 
-    test('TODAY\'S WIRE names no offer: a price per a period is a hire\'s and keeps its period, a price per a unit or a total is a sale\'s', () {
-      // `backend/core/src/chat.ts`'s `about` sends `price_unit` and no offer type or group (B3b adds them): the card used to read every good as a sale and
-      // drop a rental's period («450 ريال / يوم» read «450 ريال»). The about is built the way the wire builds it, with no offer key at all.
+    test('A SERVER THAT NAMES NO OFFER (an older one): a price per a period is guessed a hire\'s and keeps its period, a price per a unit or a total is a sale\'s', () {
+      // The fallback only: `backend/core/src/chat.ts` names both keys since the goods P3 follow-up. Before the guess the card read every good as a sale and
+      // drop a rental's period («450 ريال / يوم» read «450 ريال»). The about is built the way an older wire builds it, with no offer key at all.
       String price(num p, String unit, {String unitKey = ''}) {
         final ChatAboutListing a = ChatAbout.fromWire(<String, dynamic>{
           'kind': 'listing', 'status': 'live', 'title': 'حفار', 'mine': false, 'categoryKey': 'excavator', 'price': p, 'priceUnit': unit,
@@ -565,7 +565,43 @@ void main() {
       ], <String?>['متاح للتأجير', 'متاح', 'متاح', 'متاح']);
     });
 
-    test('THE WIRE\'S offerType and offerGroup are read when the server sends them, and are empty when it does not (B3b adds them)', () {
+    test('WHERE THE SERVER NAMES THE OFFER, a sale that kept a time unit, a wish to rent priced per a period, a rent and an old daily rent read as the board reads them (goods P3 follow-up, R1)', () {
+      // The rows the guess misread, built the way the server's `about` is built since it names the offer (`backend/core/src/chat.ts`): both keys, each
+      // from the good's own row. The board's side is the board's own reader on the same row; the strings are written out beside it, as measured on
+      // the phone's face by the re-check of the goods P3 fixes, so the expectation is not only the code agreeing with itself.
+      void same(String offerType, String offerGroup, num price, String unit, String status, {required String line, required String? chip}) {
+        final String why = '$offerType/$offerGroup $unit $status';
+        final Map<String, dynamic> wire = <String, dynamic>{
+          'kind': 'listing', 'status': status, 'title': 'حفار', 'mine': false, 'categoryKey': 'excavator', 'price': price, 'priceUnit': unit,
+        };
+        final ChatAboutListing named = ChatAbout.fromWire(<String, dynamic>{...wire, 'offerType': offerType, 'offerGroup': offerGroup}, advertKind: 'listing') as ChatAboutListing;
+        expect(<String>[named.offerType, named.offerGroup], <String>[offerType, offerGroup], reason: 'CONTROL: the wire names the offer ($why)');
+        final Listing board = Listing.fromJson(<String, dynamic>{
+          'title': 't', 'date': '2026-09-01 10:00:00.000000', 'status': 'approved', 'offerType': offerType, 'price': price, 'priceUnit': unit,
+          'dealStatus': status == 'sold' ? 'sold' : 'available',
+        }, id: 'x');
+        final String boardWord = board.dealWord(board.dealStatus);
+        expect(chatPrice(named), line, reason: why);
+        expect(chatPrice(named), board.priceLabel, reason: '$why: the board\'s price line');
+        expect(chatStatusChip(named)?.label, chip, reason: why);
+        expect(chatStatusChip(named)?.label, boardWord.isEmpty ? null : boardWord, reason: '$why: the board\'s word (an open wish draws none)');
+      }
+
+      same('sale', 'sale', 45, 'perHour', 'live', line: '45 ريال', chip: 'متاح');
+      same('sale', 'sale', 450, 'perDay', 'sold', line: '450 ريال', chip: 'تم البيع');
+      same('wantedRent', 'wanted', 450, 'perDay', 'live', line: 'الميزانية 450 ريال / يوم', chip: null);
+      same('wantedRent', 'wanted', 450, 'perDay', 'sold', line: 'الميزانية 450 ريال / يوم', chip: 'تمت تلبية الطلب');
+      same('dailyRent', 'rent', 450, 'perDay', 'live', line: '450 ريال / يوم', chip: 'متاح للتأجير');
+      same('rent', 'rent', 450, 'perDay', 'sold', line: '450 ريال / يوم', chip: 'تم التأجير');
+
+      // CONTROL: the keys are what decide. The same sale row from a server that names no offer is the guess's, a rent, with its false «متاح للتأجير».
+      final ChatAboutListing guessed = ChatAbout.fromWire(<String, dynamic>{
+        'kind': 'listing', 'status': 'live', 'title': 'حفار', 'mine': false, 'categoryKey': 'excavator', 'price': 45, 'priceUnit': 'perHour',
+      }, advertKind: 'listing') as ChatAboutListing;
+      expect(<String?>[chatPrice(guessed), chatStatusChip(guessed)?.label], <String?>['45 ريال / ساعة', 'متاح للتأجير']);
+    });
+
+    test('THE WIRE\'S offerType and offerGroup are read when the server sends them, and are empty when it does not (an older server sends none)', () {
       final ChatAboutListing sent = ChatAbout.fromWire(<String, dynamic>{
         'kind': 'listing', 'status': 'live', 'title': 'حفار', 'mine': false, 'categoryKey': 'excavator', 'offerType': 'rent', 'offerGroup': 'rent',
         'price': 450, 'priceUnit': 'perDay',
