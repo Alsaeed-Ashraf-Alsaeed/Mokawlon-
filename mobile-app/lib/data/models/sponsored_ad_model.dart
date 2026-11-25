@@ -31,6 +31,10 @@ const int kMaxAdImages = 4;
 /// Function behind it.
 const int kSponsoredAdDurationDays = 30;
 
+/// What an advert says in place of an advertiser whose account set no name: the boards' words for an owner with none
+/// (`ChatApi.someone`, `kNoPersonName`).
+const String kAdvertiserWithoutName = 'أحد المستخدمين';
+
 /// Which side of the market an announcement comes from.
 ///
 /// The two are not cosmetic variants of each other — they are read by opposite
@@ -213,7 +217,10 @@ class SponsoredAd {
   /// avatar tap, and for block filtering.
   final String publisherPhone;
 
-  /// Snapshot of the author's display name at publish time.
+  /// The advertiser's display name, as the API gives it on every read of the advert (the strip, the page, «إعلاناتي», the queue): live
+  /// from their account since 0518, not a copy taken at publish time (the owner, 25 Nov 2026, pathwalk item 37: «the advertiser's real
+  /// display name everywhere»). '' for an account with no name, and for an advert built before the first read lands: draw
+  /// [publisherLabel], which says «أحد المستخدمين» then.
   String publisherName;
 
   /// Snapshot of the author's photo at publish time. Empty is normal — plenty
@@ -312,6 +319,10 @@ class SponsoredAd {
   /// and incremented with `FieldValue.increment`.
   int views;
 
+  /// The advertiser as a card or a page names them: the display name, trimmed, or [kAdvertiserWithoutName]. One answer for the strip card, the
+  /// page, the chat the page opens and the report menu, so no surface says «أحد المستخدمين» where another says the name.
+  String get publisherLabel => publisherName.trim().isEmpty ? kAdvertiserWithoutName : publisherName.trim();
+
   /// The number to dial: the one typed for the ad, and no other (the owner's answer BC).
   String get callablePhone => contactPhone.trim();
 
@@ -337,6 +348,12 @@ class SponsoredAd {
     if (until.isEmpty) return false;
     return until.compareTo(DateTime.now().toString()) <= 0;
   }
+
+  /// Whether the advert holds NO run yet, so its approval is what gives it one: a first approval, or a renewal (`ad_renew`, 0349, leaves no
+  /// run held). Then the moderator chooses the run (the owner, 25 Nov 2026, pathwalk item 39: «approving an ad asks a duration»). One that
+  /// still holds a run (an approved advert its publisher edited) keeps it through the approval, because a moderator cannot extend what was
+  /// sold (`ad_review`, 0253: `coalesce(expires_at, now() + run)`), so asking him for a number there would promise what the server will not do.
+  bool get awaitsItsRun => expiresAt.trim().isEmpty;
 
   /// Whether this ad belongs on the home screen right now.
   ///

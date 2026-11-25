@@ -26,6 +26,8 @@ import '../widgets/home/remote_image.dart';
 import '../../data/api/content_ref.dart';
 import '../widgets/moderation/moderation_menu.dart';
 import '../widgets/request/site_photos.dart';
+import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
+import '../widgets/sponsored/ad_price.dart';
 import '../widgets/sponsored/sponsored_card.dart';
 import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/ad_queue_api.dart';
@@ -148,7 +150,9 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
               chatId: chat.chatId,
               myPhone: myPhone,
               otherPhone: chat.otherKey,
-              otherName: ad.publisherName,
+              // The advertiser's name, never blank: the room's header and its avatar are drawn from it until the thread is read
+              // (pathwalk item 37: the header showed the avatar's initial and no name).
+              otherName: ad.publisherLabel,
             ),
           ),
         ),
@@ -180,7 +184,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
       lines.add('المنطقة: ${ad.location.trim()}');
     }
     if (ad.hasPrice) {
-      lines.add('السعر: ${ad.price}');
+      lines.add('السعر: ${adPriceLabel(ad.price)}');
     }
 
     await openExternalUri(
@@ -254,7 +258,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
           if (!ownHeld && !_own)
             ModerationMenu(
               authorPhone: ad.publisherPhone,
-              authorName: ad.publisherName,
+              authorName: ad.publisherLabel,
               kind: ReportedContentKind.sponsoredAd,
               contentId: ad.id,
               contentSummary: ad.title,
@@ -291,9 +295,11 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // No publisher card: the new backend names nobody on a public
-                // advert (BC).
+                // No publisher CARD (no picture to open a profile by, no number: BC, 10 Nov), but the advertiser's NAME, which the API gives
+                // on a public advert since 0518 (the owner, 25 Nov 2026, item 37).
                 _disclosure(),
+                SizedBox(height: 10.h),
+                _publisherLine(),
               ],
             ),
           ),
@@ -393,6 +399,30 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
     );
   }
 
+  /// Who is advertising: the advertiser's display name, under the disclosure (the owner, 25 Nov 2026, pathwalk item 37: «the advertiser's
+  /// real display name everywhere»). The name and nothing else of them: no picture to open a profile by and no number, since contact is
+  /// through the app («مراسلة»); the same name the strip's card draws, the one [SponsoredAd.publisherLabel] says.
+  Widget _publisherLine() {
+    return Row(
+      children: <Widget>[
+        Icon(Icons.person_outline, size: 18.r, color: AppTheme.textSecondary),
+        SizedBox(width: 6.w),
+        Text('المعلن:', style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary)),
+        SizedBox(width: 4.w),
+        Expanded(
+          child: Text(
+            ad.publisherLabel,
+            key: const ValueKey<String>('adPublisherName'),
+            textAlign: TextAlign.start,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 13.5.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+          ),
+        ),
+      ],
+    );
+  }
+
   /// The disclosure, restated at the top of the page.
   ///
   /// The card carried a badge; somebody arriving here from a notification never
@@ -438,7 +468,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
         if (_isMine && ad.views > 0)
           AppChip(label: '${ad.views} مشاهدة', icon: Icons.visibility_outlined),
         if (ad.hasPrice)
-          AppChip(label: ad.price, icon: Icons.sell_outlined),
+          AppChip(label: adPriceLabel(ad.price), icon: Icons.sell_outlined),
         if (ad.location.trim().isNotEmpty)
           AppChip(label: ad.location, icon: Icons.location_on_outlined),
         SponsoredKindChip(kind: ad.kind),
@@ -556,7 +586,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
         final int? days = ad.daysRemaining;
         return days == null
             ? 'هذا إعلانك، وهو معروض الآن في الصفحة الرئيسية.'
-            : 'هذا إعلانك، وهو معروض الآن. متبقٍ $days يومًا.';
+            : 'هذا إعلانك، وهو معروض الآن. متبقٍ ${quoteDaysLabel(days)}.';
     }
   }
 }

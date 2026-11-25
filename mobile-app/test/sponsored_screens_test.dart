@@ -18,6 +18,7 @@ import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
+import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 
 // The author's screens, which only exist once there is data, rendered with data.
 //
@@ -54,15 +55,17 @@ SponsoredAd _ad({
   bool isActive = true,
   String expiresAt = '2999-01-01 00:00:00.000000',
   int views = 0,
+  String publisherName = 'السعيد',
+  String price = '5000',
 }) {
   return SponsoredAd(
     id: id,
     title: title,
     details: 'تنفيذ تشطيبات فلل وشقق بالرياض بخبرة عشر سنوات.',
     publisherPhone: _author,
-    publisherName: 'السعيد',
+    publisherName: publisherName,
     location: 'الرياض',
-    price: '5000',
+    price: price,
     status: status,
     reviewNote: reviewNote,
     isActive: isActive,
@@ -116,6 +119,45 @@ void main() {
           viewer: '+966500000009');
       expect(find.textContaining('وليس توصية من مقاولون'), findsOneWidget);
     });
+
+    testWidgets('names the advertiser by their display name, and «أحد المستخدمين» only for an account that set none (pathwalk item 37)',
+        (WidgetTester tester) async {
+      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved), viewer: '+966500000009');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('adPublisherName'))).data, 'السعيد');
+      expect(find.text('المعلن:'), findsOneWidget);
+      expect(find.text('أحد المستخدمين'), findsNothing);
+      // A page pumped again in the same tree keeps its State (and the advert it was handed): clear it first.
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, publisherName: '   '), viewer: '+966500000009');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('adPublisherName'))).data, 'أحد المستخدمين');
+    });
+
+    testWidgets('says the price as the app\'s other prices do — grouped digits and «ريال» — and leaves the author\'s own words alone (pathwalk item 38)',
+        (WidgetTester tester) async {
+      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, price: '25'), viewer: '+966500000009');
+      expect(find.text('25 ريال'), findsOneWidget);
+      expect(find.text('25'), findsNothing, reason: 'the bare number is what the walk read');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, price: '1250000'), viewer: '+966500000009');
+      expect(find.text('1,250,000 ريال'), findsOneWidget);
+      await tester.pumpWidget(const SizedBox.shrink());
+      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, price: 'حسب الاتفاق'), viewer: '+966500000009');
+      expect(find.text('حسب الاتفاق'), findsOneWidget);
+      expect(find.textContaining('ريال'), findsNothing);
+    });
+
+    for (final (int days, String said) in <(int, String)>[
+      (1, 'يوم واحد'), (2, 'يومان'), (5, '5 أيام'), (11, '11 يومًا'), (30, '30 يومًا'),
+    ]) {
+      testWidgets('the author\'s own page counts the days left in Arabic: $days → «$said»', (WidgetTester tester) async {
+        await pumpAd(
+          tester,
+          _ad(status: SponsoredAdStatus.approved, expiresAt: DateTime.now().add(Duration(days: days)).toString()),
+          viewer: _author,
+        );
+        expect(find.text('هذا إعلانك، وهو معروض الآن. متبقٍ $said.'), findsOneWidget);
+      });
+    }
 
     testWidgets('the author gets a status line instead of calling themselves',
         (WidgetTester tester) async {
@@ -291,7 +333,25 @@ void main() {
           expiresAt: DateTime.now().add(const Duration(days: 9)).toString(),
         ),
       ]);
-      expect(find.textContaining('متبقٍ 9 يوم'), findsOneWidget);
+      expect(find.textContaining('متبقٍ 9 أيام'), findsOneWidget);
+    });
+
+    for (final (int days, String said) in <(int, String)>[
+      (1, 'يوم واحد'), (2, 'يومان'), (5, '5 أيام'), (11, '11 يومًا'), (30, '30 يومًا'),
+    ]) {
+      testWidgets('«إعلاناتي» counts the days left in Arabic — «معروض · متبقٍ $said» for $days (pathwalk item 39: it read «30 يوم»)',
+          (WidgetTester tester) async {
+        await pumpMine(tester, <SponsoredAd>[
+          _ad(status: SponsoredAdStatus.approved, expiresAt: DateTime.now().add(Duration(days: days)).toString()),
+        ]);
+        expect(find.text('معروض · متبقٍ $said'), findsOneWidget);
+      });
+    }
+
+    testWidgets('the card says the advertiser\'s name and the price in riyals (pathwalk items 37 and 38)', (WidgetTester tester) async {
+      await pumpMine(tester, <SponsoredAd>[_ad(status: SponsoredAdStatus.approved, price: '25')]);
+      expect(find.descendant(of: find.byType(SponsoredAdCard), matching: find.text('السعيد')), findsOneWidget);
+      expect(find.descendant(of: find.byType(SponsoredAdCard), matching: find.text('25 ريال')), findsOneWidget);
     });
 
     testWidgets('offers pause only on an ad that is actually running',
@@ -410,6 +470,9 @@ void main() {
       await settle(tester);
       expect(door.renewed, isEmpty,
           reason: 'nothing is sent before the confirmation');
+      // The run is the moderator's to choose at his approval (pathwalk item 39), so the question promises no number of days.
+      expect(find.textContaining('وبعد اعتماده يُعرض للمدة التي يحددها المشرف'), findsOneWidget);
+      expect(find.textContaining('30 يومًا'), findsNothing);
       await tester.tap(find.text('إعادة النشر').last);
       await settle(tester);
       expect(<Object>[

@@ -19,6 +19,7 @@ import '../widgets/sponsored/sponsored_card.dart';
 import '../widgets/sponsored/sponsored_strip.dart';
 import 'sponsored_ad_page.dart';
 import '../widgets/moderation/review_decision_bar.dart';
+import '../widgets/moderation/run_days_sheet.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
@@ -149,7 +150,25 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
     }
   }
 
-  Future<bool> _approve(SponsoredAd ad) => _decide(ad, approve: true);
+  /// The runs a moderator can choose from, the property queue's six: the advert's own thirty days among them, pre-marked.
+  static const List<int> _runOptions = <int>[7, 14, 30, 60, 90, 180];
+
+  /// Approves [ad]. An advert with no run yet (a first approval, or a renewal) asks «مدة النشر» first, as the property and goods queues do (the
+  /// owner, 25 Nov 2026, pathwalk item 39 «3-yes»); a dismissed sheet decides nothing. One that already holds a run (an approved advert its
+  /// publisher edited) keeps it through the approval, because the server never extends what was sold (0253): asking would promise what it
+  /// does not do, so it is approved at once, sending no run.
+  Future<bool> _approve(SponsoredAd ad) async {
+    if (!ad.awaitsItsRun) return _decide(ad, approve: true);
+    final int? runDays = await showRunDaysSheet(
+      context,
+      days: _runOptions,
+      initial: kSponsoredAdDurationDays,
+      note: 'يظهر الإعلان أعلى الصفحة الرئيسية حتى نهاية المدة، ثم يتوقف تلقائياً.',
+    );
+    // `null` is a dismissed sheet; nothing was decided.
+    if (runDays == null || !mounted) return false;
+    return _decide(ad, approve: true, runDays: runDays);
+  }
 
   /// Refuses [ad], asking for a reason first. Optional but prompted for, as on
   /// the Firebase page: the note is the only thing the publisher is told about
@@ -162,10 +181,10 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
     return _decide(ad, approve: false, note: note);
   }
 
-  Future<bool> _decide(SponsoredAd ad, {required bool approve, String note = ''}) async {
+  Future<bool> _decide(SponsoredAd ad, {required bool approve, String note = '', int? runDays}) async {
     setState(() => _busy.add(ad.id));
     try {
-      await _queue.decide(ad.id, approve: approve, note: note);
+      await _queue.decide(ad.id, approve: approve, note: note, runDays: runDays);
     } catch (e) {
       if (!mounted) return false;
       setState(() => _busy.remove(ad.id));

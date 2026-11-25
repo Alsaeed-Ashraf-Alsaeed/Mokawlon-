@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../../data/models/sponsored_ad_model.dart';
 import '../../../styles/app_theme.dart';
 import '../home/remote_image.dart';
+import 'ad_price.dart';
 
 /// The palette الإعلانات الممولة identify themselves with.
 ///
@@ -336,9 +337,7 @@ class SponsoredAdCard extends StatelessWidget {
             mainAxisSize: MainAxisSize.min,
             children: <Widget>[
               Text(
-                ad.publisherName.trim().isEmpty
-                    ? 'أحد المستخدمين'
-                    : ad.publisherName,
+                ad.publisherLabel,
                 textAlign: TextAlign.start,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -426,7 +425,7 @@ class SponsoredAdCard extends StatelessWidget {
                         fit: BoxFit.scaleDown,
                         alignment: AlignmentDirectional.centerStart,
                         child: Text(
-                          ad.price,
+                          adPriceLabel(ad.price),
                           maxLines: 1,
                           style: TextStyle(
                             fontSize: 12.r,

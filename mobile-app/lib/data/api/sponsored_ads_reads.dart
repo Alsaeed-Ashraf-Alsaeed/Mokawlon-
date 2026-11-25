@@ -96,9 +96,11 @@ class SponsoredAdsApi implements SponsoredAdsReads {
 ///   read draws a way to reach the advertiser outside the app (owner, 10 Nov 2026: contact is
 ///   through the app), the server stopped sending the number on I2 (S3b), and one that still does
 ///   is not read: the owner's own number is the owner's read's (`sponsored_ads_owner.dart`) ·
-///   status approved and running: I1 and I2 serve only what is live · publisherPhone,
-///   publisherName, publisherImageUrl: '' — the API names no publisher on a public advert (the
-///   owner's answer BC: no publisher card, only the number typed).
+///   status approved and running: I1 and I2 serve only what is live · publisherName: the display name
+///   the API gives (0518; the owner, 25 Nov 2026, item 37: «the advertiser's real display name
+///   everywhere»), '' for an account with none · publisherPhone, publisherImageUrl: '' — the API
+///   names no phone, account or picture on a public advert (the owner's answer BC, which only the
+///   name overrides).
 Map<String, dynamic> adJsonFromPublic(
     Map<String, dynamic> a, PlaceNames names, TradeNames trades) {
   final List<String> services = <String>[];
@@ -128,7 +130,7 @@ Map<String, dynamic> adJsonFromPublic(
     'status': 'approved',
     'isActive': true,
     'publisherPhone': '',
-    'publisherName': '',
+    'publisherName': a['publisherName'] is String ? (a['publisherName'] as String).trim() : '',
     'publisherImageUrl': '',
     'views': 0,
   };

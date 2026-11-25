@@ -216,9 +216,10 @@ Listing _listing({String contact = _publisher, String status = 'approved'}) => L
       'quantity': 5, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': status, 'isActive': true,
     }, id: _id);
 
-/// A sponsored advert as the new backend serves it: no publisher, the contact number typed if any, live.
-SponsoredAd _ad({String contact = _publisher, SponsoredAdStatus status = SponsoredAdStatus.approved}) => SponsoredAd(
-      id: _id, title: 'مؤسسة الإنشاءات', details: 'خدمات صيانة', publisherPhone: '', publisherName: '',
+/// A sponsored advert as the new backend serves it: the advertiser's display name if the account set one (0518), no phone and no account,
+/// the contact number typed if any, live.
+SponsoredAd _ad({String contact = _publisher, SponsoredAdStatus status = SponsoredAdStatus.approved, String name = ''}) => SponsoredAd(
+      id: _id, title: 'مؤسسة الإنشاءات', details: 'خدمات صيانة', publisherPhone: '', publisherName: name,
       date: '2026-10-01T10:00:00.000Z', contactPhone: contact, status: status, expiresAt: '2099-01-01T00:00:00.000Z');
 
 Future<void> _settle(WidgetTester tester) async {
@@ -315,6 +316,26 @@ void main() {
       final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
       expect(<String>[room.chatId, room.otherPhone], <String>[_thread, _owner]);
     });
+
+    if (what == 'A SPONSORED ADVERT') {
+      // Pathwalk item 37: the asker's room header showed the advertiser's initial and no name, because the page handed the room a name it did
+      // not have. It hands the advertiser's display name, or «أحد المستخدمين» for an account with none, never blank.
+      for (final (String name, String header) in <(String, String)>[('مؤسسة النور', 'مؤسسة النور'), ('', 'أحد المستخدمين'), ('   ', 'أحد المستخدمين')]) {
+        testWidgets("$what: «مراسلة» opens a room whose header names the advertiser — '$name' is drawn as «$header»", (WidgetTester tester) async {
+          final _Wire wire = _Wire();
+          final ChatCubit chat = ChatCubit(store: wire.api());
+          addTearDown(chat.close);
+          await _pump(tester, chat, SponsoredAdPage(ad: _ad(name: name)));
+          await tester.tap(find.text('مراسلة'));
+          await _settle(tester);
+          final ChatRoomPage room = tester.widget(find.byType(ChatRoomPage));
+          expect(room.otherName, header);
+          expect(find.descendant(of: find.byType(ChatRoomPage), matching: find.text(header)), findsWidgets, reason: 'the header drew no name');
+          // The request names the ADVERT and no person: the name is for the header, the server finds the publisher.
+          expect(jsonDecode(wire.requests.first.body), <String, dynamic>{'sponsoredAdId': _id, 'projectSummary': 'مؤسسة الإنشاءات'});
+        });
+      }
+    }
 
     for (final (int status, String code, String said) in <(int, String, String)>[
       (403, 'blocked', 'لا يمكن التواصل مع هذا الحساب'),

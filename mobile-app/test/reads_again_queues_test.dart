@@ -121,7 +121,7 @@ class _AdQueue implements AdQueueApi {
   }
 
   @override
-  Future<void> decide(String id, {required bool approve, String note = ''}) async => pendingReads.decided.add(id);
+  Future<void> decide(String id, {required bool approve, String note = '', int? runDays}) async => pendingReads.decided.add(id);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -269,6 +269,9 @@ void main() {
       await _uncover(tester);
       expect(reads.reads, 2);
       await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      // «مدة النشر» (pathwalk item 39): an advert with no run yet asks the moderator for one before it is decided.
+      await tester.tap(find.text('30 يوماً'));
       await _settle(tester);
       expect(reads.decided, <String>['a1']);
       expect(find.text('إعلان أول'), findsNothing, reason: 'decided: the row leaves at once');

@@ -55,8 +55,11 @@ const Map<String, dynamic> _trades = <String, dynamic>{
 };
 
 Map<String, dynamic> _card(String id,
-        {int? cityId = 7, String? cover = 'https://files.example.invalid/ads/c.webp', Object? end = '2099-01-01T00:00:00.000Z'}) =>
+        {int? cityId = 7, String? cover = 'https://files.example.invalid/ads/c.webp', Object? end = '2099-01-01T00:00:00.000Z',
+        String? publisher = 'مؤسسة النور'}) =>
     <String, dynamic>{
+      // The advertiser's display name (0518; the owner, 25 Nov 2026, item 37): the one thing of them a public advert says.
+      if (publisher != null) 'publisherName': publisher,
       'id': id, 'slug': 's-$id', 'title': 'مؤسسة الإنشاءات', 'details': 'خدمات صيانة', 'kind': 'offering', 'cityId': cityId,
       'regionId': null, 'districtId': null, 'districtRaw': '', 'price': 1250, 'priceText': '١٢٥٠ ريال',
       'postedAt': '2026-10-01T10:00:00.000Z', 'expiresAt': end, 'coverImage': cover,
@@ -79,7 +82,7 @@ class _Api {
         if (p.endsWith('/trades')) return http.Response(jsonEncode(_trades), 200, headers: _json);
         if (p.endsWith('/ads/strip')) {
           return http.Response(
-              jsonEncode(<Map<String, dynamic>>[_card(_id, end: end), _card(_id2, cityId: null, cover: null)]), 200, headers: _json);
+              jsonEncode(<Map<String, dynamic>>[_card(_id, end: end), _card(_id2, cityId: null, cover: null, publisher: null)]), 200, headers: _json);
         }
         if (p.endsWith('/ads/$_id')) {
           return http.Response(jsonEncode(<String, dynamic>{
@@ -134,8 +137,8 @@ class _Blocks implements BlockedRemote {
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
-SponsoredAd _ad(String id, {String contact = '', String publisher = '', String title = 'مؤسسة الإنشاءات'}) => SponsoredAd(
-      id: id, title: title, details: 'خدمات صيانة', publisherPhone: publisher, publisherName: '',
+SponsoredAd _ad(String id, {String contact = '', String publisher = '', String title = 'مؤسسة الإنشاءات', String name = ''}) => SponsoredAd(
+      id: id, title: title, details: 'خدمات صيانة', publisherPhone: publisher, publisherName: name,
       date: '2026-10-01T10:00:00.000Z', contactPhone: contact, status: SponsoredAdStatus.approved,
       expiresAt: '2099-01-01T00:00:00.000Z');
 
@@ -160,7 +163,7 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   group('I1 and I2 (SponsoredAdsApi)', () {
-    test('I1: the strip, as many as the carousel shows; each card the city by name, the trades by label, the price as text, the cover as its photograph, live, with no publisher and no number', () async {
+    test("I1: the strip, as many as the carousel shows; each card the city by name, the trades by label, the price as text, the cover as its photograph, live, with the advertiser's NAME and no number or picture", () async {
       final _Api api = _Api();
       final SponsoredAdsPage page = await api.reads().fetchStrip();
       final http.Request get = api.requests.singleWhere((http.Request r) => r.url.path.endsWith('/ads/strip'));
@@ -170,8 +173,11 @@ void main() {
       expect(<Object?>[a.title, a.location, a.services, a.price, a.images, a.date],
           <Object?>['مؤسسة الإنشاءات', 'الرياض', <String>['سباكة', 'كهرباء'], '١٢٥٠ ريال', <String>['https://files.example.invalid/ads/c.webp'], '2026-10-01T10:00:00.000Z']);
       expect(a.isLive, isTrue, reason: 'I1 serves only what is live, and the strip draws only what is live');
-      expect(<String>[a.publisherPhone, a.publisherName, a.contactPhone, a.callablePhone], <String>['', '', '', '']);
+      // The name the API gives, and nothing else of the publisher: no phone, no picture, no number to dial.
+      expect(<String>[a.publisherPhone, a.publisherName, a.publisherLabel, a.publisherImageUrl, a.contactPhone, a.callablePhone],
+          <String>['', 'مؤسسة النور', 'مؤسسة النور', '', '', '']);
       final SponsoredAd b = page.ads.last;
+      expect(<String>[b.publisherName, b.publisherLabel], <String>['', 'أحد المستخدمين'], reason: 'a card whose publisher the API gives no name (an older server)');
       expect(<Object?>[b.location, b.images], <Object?>['', <String>[]], reason: 'a national placement, and a card with no cover');
     });
 
@@ -179,7 +185,8 @@ void main() {
       final _Api api = _Api();
       final SponsoredAdsApi reads = api.reads();
       final SponsoredAd? whole = await reads.fetchById(_id);
-      expect(<Object?>[whole?.contactPhone, whole?.callablePhone, whole?.images.length], <Object?>['', '', 2],
+      expect(<Object?>[whole?.contactPhone, whole?.callablePhone, whole?.images.length, whole?.publisherName, whole?.publisherPhone],
+          <Object?>['', '', 2, 'مؤسسة النور', ''],
           reason: "the fixture's detail still carries the number (a server before S3b): the app does not take it");
       expect(api.requests.last.headers['authorization'], isNull, reason: 'one advert is the same for everybody');
       expect(await reads.fetchById('01a0c1d2-0000-7000-8000-00000000dead'), isNull);
@@ -366,11 +373,12 @@ void main() {
       await tester.pump();
     }
 
-    testWidgets('no number: «مراسلة» alone, no call or WhatsApp; no publisher, no publisher card', (WidgetTester tester) async {
-      await pumpPage(tester, _ad(_id));
+    testWidgets("no number: «مراسلة» alone, no call or WhatsApp; the advertiser's name and no more (no phone, no profile to open)", (WidgetTester tester) async {
+      await pumpPage(tester, _ad(_id, name: 'مؤسسة النور'));
       expect(find.text('مراسلة'), findsOneWidget);
       expect(find.text('اتصال'), findsNothing);
       expect(find.text('واتساب'), findsNothing);
+      expect(find.text('مؤسسة النور'), findsOneWidget, reason: 'the page says who is advertising');
       expect(find.text('أحد المستخدمين'), findsNothing);
       expect(find.text('مؤسسة الإنشاءات'), findsWidgets, reason: 'the page drew, or this proves nothing');
     });

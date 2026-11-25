@@ -84,6 +84,13 @@ Future<void> _settle(WidgetTester tester) async {
 
 Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(seconds: 6));
 
+/// «مدة النشر» (pathwalk item 39): the sheet an approval of an advert with no run asks, answered with [days], the thirty the advert's own
+/// default marks being the one a moderator takes without thinking.
+Future<void> _pickRun(WidgetTester tester, [int days = 30]) async {
+  await tester.tap(find.text('$days يوماً'));
+  await _settle(tester);
+}
+
 const String _read = 'GET /admin/ads?status=pending&limit=50';
 
 void main() {
@@ -111,12 +118,17 @@ void main() {
       await s.api.decide(_ad1, approve: false, note: '  الصورة لا تخص الإعلان  ');
       await s.api.decide(_ad1, approve: false, note: '😀' * 301);
       await s.api.decide(_ad1, approve: false, note: '   ');
-      expect(s.said, List<String>.filled(4, 'POST /admin/ads/$_ad1/decision'));
+      await s.api.decide(_ad1, approve: true, runDays: 60);
+      await s.api.decide(_ad1, approve: false, note: 'لا', runDays: 60);
+      expect(s.said, List<String>.filled(6, 'POST /admin/ads/$_ad1/decision'));
       final List<Object?> bodies = <Object?>[for (final http.Request r in s.requests) jsonDecode(r.body)];
       expect(bodies[0], <String, dynamic>{'status': 'approved', 'note': null});
       expect(bodies[1], <String, dynamic>{'status': 'rejected', 'note': 'الصورة لا تخص الإعلان'});
       expect((bodies[2]! as Map<String, dynamic>)['note'], '😀' * 150, reason: 'each emoji is two units: the 151st crosses 300');
       expect(bodies[3], <String, dynamic>{'status': 'rejected', 'note': null});
+      // The run chosen goes with an approval and only with one (item 39): I11 takes `runDays`, 1 to 365, thirty when none.
+      expect(bodies[4], <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 60});
+      expect(bodies[5], <String, dynamic>{'status': 'rejected', 'note': 'لا'}, reason: 'a refusal carried a run');
       expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
     });
 
@@ -176,16 +188,57 @@ void main() {
       expect(find.text('لا توجد إعلانات بانتظار المراجعة.\nكل شيء تمت مراجعته.'), findsOneWidget);
     });
 
-    testWidgets('APPROVED: I11 sent, the row leaves, «تم اعتماد الإعلان»', (WidgetTester tester) async {
+    testWidgets('APPROVED: the run is asked first («مدة النشر», six choices, thirty marked), I11 sent with the one chosen, the row leaves, «تم اعتماد الإعلان»', (WidgetTester tester) async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1), _row(_ad2, title: 'إعلان ثان')]));
       await pump(tester, s);
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
+      // The sheet, the property and goods queues' own: nothing was decided yet.
+      expect(find.text('مدة النشر'), findsOneWidget);
+      expect(<String>[for (final int d in <int>[7, 14, 30, 60, 90, 180]) if (find.text('$d يوماً').evaluate().isNotEmpty) '$d'],
+          <String>['7', '14', '30', '60', '90', '180']);
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '30 يوماً')).selected, isTrue, reason: 'the advert\'s thirty days are marked');
+      expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, '90 يوماً')).selected, isFalse);
+      expect(s.said, <String>[_read], reason: 'an approval went out before the run was chosen');
+      await _pickRun(tester, 90);
       expect(s.said.last, 'POST /admin/ads/$_ad1/decision');
-      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null});
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null, 'runDays': 90});
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[0, 1]);
       expect(find.text('تم اعتماد الإعلان'), findsOneWidget);
       await _drainToasts(tester);
+    });
+
+    testWidgets('A DISMISSED SHEET DECIDES NOTHING: no verdict is sent, the row stays and its buttons stay live', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[_row(_ad1)]));
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      expect(find.text('مدة النشر'), findsOneWidget);
+      // Tapped away, as a back press or a swipe down does.
+      await tester.tapAt(const Offset(10, 10));
+      await _settle(tester);
+      expect(find.text('مدة النشر'), findsNothing);
+      expect(s.said, <String>[_read], reason: 'a dismissed sheet sent a verdict');
+      expect(find.text('إعلان التجربة'), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(find.widgetWithText(ElevatedButton, 'اعتماد ونشر')).onPressed, isNotNull);
+    });
+
+    testWidgets('AN ADVERT THAT STILL HOLDS ITS RUN (an approved one its publisher edited) IS APPROVED AT ONCE, with no run sent: the server keeps what was sold', (WidgetTester tester) async {
+      final String held = DateTime.now().toUtc().add(const Duration(days: 12)).toIso8601String();
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        <String, dynamic>{..._row(_ad1), 'expiresAt': held},
+        _row(_ad2, title: 'إعلان ثان'),
+      ]));
+      await pump(tester, s);
+      await tester.tap(find.text('اعتماد ونشر').first);
+      await _settle(tester);
+      expect(find.text('مدة النشر'), findsNothing, reason: 'a run the server will not change was asked for');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'note': null});
+      await _drainToasts(tester);
+      // CONTROL: the other row, which holds none, asks.
+      await tester.tap(find.text('اعتماد ونشر'));
+      await _settle(tester);
+      expect(find.text('مدة النشر'), findsOneWidget);
     });
 
     testWidgets('REFUSED: the reason is asked for; a cancelled dialog sends nothing; the reason sent is the one typed; «تم رفض الإعلان وإبلاغ صاحبه»', (WidgetTester tester) async {
@@ -214,6 +267,7 @@ void main() {
       await pump(tester, s);
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
+      await _pickRun(tester);
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('تعذر اعتماد الإعلان').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
       s.decision = () => throw http.ClientException('offline');
@@ -228,6 +282,7 @@ void main() {
       s.decision = () => _refusal(404, 'not_found');
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
+      await _pickRun(tester);
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text(kAdQueueGone).evaluate().length], <int>[0, 1]);
       await _drainToasts(tester);
     });
@@ -239,6 +294,7 @@ void main() {
       await pump(tester, s);
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
+      await _pickRun(tester);
       expect(ModeratorSession.instance.isElevated, isFalse);
       expect(find.byType(AdQueueApiPage), findsNothing);
       expect(find.text('افتح القائمة'), findsOneWidget);
@@ -293,6 +349,7 @@ void main() {
         Future<void> decideFirst() async {
           await tester.tap(find.text('اعتماد ونشر').first);
           await _settle(tester);
+          await _pickRun(tester);
           await _drainToasts(tester);
         }
 

@@ -65,14 +65,18 @@ class AdQueueApi {
   }
 
   /// I11: the verdict, with the note the publisher reads — trimmed, cut between
-  /// characters, none when empty. The run is the API's default, thirty days
-  /// (0100), as the site sends none. Refused by name: 404 `not_found` (the ad
-  /// is no longer there to decide), 403 `forbidden` (no longer stepped up).
-  Future<void> decide(String id, {required bool approve, String note = ''}) async {
+  /// characters, none when empty. [runDays] is how long an approval runs, as the property
+  /// and goods queues send it (the owner, 25 Nov 2026, pathwalk item 39): sent only with an
+  /// approval that gives the advert its run (`SponsoredAd.awaitsItsRun`); none, and the API
+  /// takes its default, thirty days (0100), where the run is already held and the server
+  /// keeps it (0253). Refused by name: 404 `not_found` (the ad is no longer there to
+  /// decide), 403 `forbidden` (no longer stepped up).
+  Future<void> decide(String id, {required bool approve, String note = '', int? runDays}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/ads/${Uri.encodeComponent(id)}/decision', <String, dynamic>{
       'status': approve ? 'approved' : 'rejected',
       'note': cut.isEmpty ? null : cut,
+      if (approve && runDays != null) 'runDays': runDays,
     }, auth: true);
   }
 }

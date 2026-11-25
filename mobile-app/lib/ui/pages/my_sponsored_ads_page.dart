@@ -15,6 +15,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
+import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import '../widgets/sponsored/sponsored_card.dart';
 import '../widgets/sponsored/sponsored_strip.dart';
 import '../widgets/taken_down.dart';
@@ -135,8 +136,9 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
     final bool confirmed = await showConfirmDialog(
       context,
       title: 'إعادة نشر الإعلان',
+      // The run is the moderator's to choose when he approves (the owner, 25 Nov 2026, pathwalk item 39), so this promises no number of days.
       message: 'سيُرسل إعلانك للمراجعة من جديد، وبعد اعتماده يُعرض '
-          '$kSponsoredAdDurationDays يومًا أخرى.',
+          'للمدة التي يحددها المشرف.',
       confirmText: 'إعادة النشر',
     );
     if (!confirmed || !mounted) return;
@@ -401,7 +403,8 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
     if (ad.isExpired) return 'انتهت المدة';
     if (!ad.isActive) return 'متوقف مؤقتًا';
     final int? days = ad.daysRemaining;
-    return days == null ? 'معروض الآن' : 'معروض · متبقٍ $days يوم';
+    // «30 يومًا», «5 أيام», «يوم واحد»: the day count's own Arabic (the owner's list read «30 يوم», pathwalk item 39).
+    return days == null ? 'معروض الآن' : 'معروض · متبقٍ ${quoteDaysLabel(days)}';
   }
 
   static Color _tone(SponsoredAd ad) {

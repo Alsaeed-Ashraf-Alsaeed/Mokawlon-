@@ -34,6 +34,8 @@ Map<String, dynamic> _card({required String id, String status = 'pending', bool 
       'id': id, 'slug': 's-$id', 'title': 'مؤسسة الإنشاءات', 'details': 'خدمات', 'kind': 'offering', 'priceText': '١٢٥٠ ريال',
       'price': 1250, 'status': status, 'reviewNote': reviewNote, 'isActive': isActive, 'ownerVisible': true,
       'cityId': 7, 'tradeIds': <int>[3, 9],
+      // The caller's own display name (0518; the owner, 25 Nov 2026, item 37): «إعلاناتي» draws it on the card.
+      'publisherName': 'مؤسسة النور',
       'photos': photos ?? <Map<String, dynamic>>[<String, dynamic>{'uploadId': _u1, 'url': 'https://files.mokawlon.com/public/images/t2_$id.webp'}],
       'postedAt': '2026-09-24T10:00:00.000Z', 'expiresAt': expiresAt,
     };
@@ -85,6 +87,8 @@ void main() {
     expect(page.ads.map((SponsoredAd a) => a.id), <String>['p1', 'r1', 'a1']);
     // The publisher IS the bearer (rev, H4h-1 H1): the page decides "is this mine" by this phone.
     expect(page.ads.map((SponsoredAd a) => a.publisherPhone).toSet(), <String>{'+966552170078'});
+    expect(page.ads.map((SponsoredAd a) => a.publisherName).toSet(), <String>{'مؤسسة النور'}, reason: 'the owner\'s own card said «أحد المستخدمين»');
+    expect(page.ads.map((SponsoredAd a) => a.publisherImageUrl).toSet(), <String>{''}, reason: 'the picture is not published (item 37 is the name)');
     expect(page.ads.map((SponsoredAd a) => a.status.name), <String>['pending', 'rejected', 'approved']);
     expect(page.ads.map((SponsoredAd a) => a.isActive), <bool>[true, false, false]);
     expect(page.ads[1].reviewNote, 'الصور غير واضحة');
@@ -104,6 +108,7 @@ void main() {
     final _Server s = _Server();
     final SponsoredAd whole = (await s.api().fetchMineDetail(_id, phone: '+966552170078'))!;
     expect(whole.publisherPhone, '+966552170078', reason: 'an owner row left the publisher empty — they are a stranger on their own page');
+    expect(whole.publisherName, 'مؤسسة النور');
     expect(s.requests.last.url.path, '/api/v1/me/ads/$_id');
     expect(<Object?>[whole.kind.name, whole.status.name, whole.isActive], <Object?>['seeking', 'rejected', false]);
     expect(whole.uploadIds, <String?>[_u1, _u2]);

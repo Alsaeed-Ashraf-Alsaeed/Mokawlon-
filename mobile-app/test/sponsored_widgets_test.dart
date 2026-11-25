@@ -408,6 +408,16 @@ void main() {
           reason: 'an edit goes back to review, and says so on the button');
     });
 
+    testWidgets("the preview is the home card: the advertiser's own name and the price in riyals, «25 ريال», not «25» (pathwalk items 37 and 38)",
+        (WidgetTester tester) async {
+      await pumpForm(tester, existing: _ad(price: '25'));
+      final Finder card = await scrollTo(tester, find.byType(SponsoredAdCard));
+      expect(card, findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('السعيد')), findsOneWidget, reason: 'the account\'s name, as the home card will say it');
+      expect(find.descendant(of: card, matching: find.text('25 ريال')), findsOneWidget);
+      expect(find.descendant(of: card, matching: find.text('25')), findsNothing);
+    });
+
     // R22-P45-3: a save that fails says whose failure it was — the API's 503 as the API says it.
     for (final MapEntry<Object, String> arm in <Object, String>{
       const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',

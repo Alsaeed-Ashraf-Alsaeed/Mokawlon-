@@ -102,7 +102,8 @@ List<AdPhoto> adPhotosFromView(Object? raw) => raw is List
 ///   price (the model's free text) · photos → images · postedAt → date ·
 ///   status, reviewNote, isActive from the wire · expiresAt → the model's
 ///   stamp ([adEndFromWire]) · publisherPhone: the bearer's own, stamped from
-///   [phone] · publisherName, publisherImageUrl: withheld by the API, '' here.
+///   [phone] · publisherName: the caller's own display name, which the API gives on their own list and read (0518; the
+///   owner, 25 Nov 2026, item 37), '' when the account has none · publisherImageUrl: withheld by the API, '' here.
 Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, TradeNames trades, List<AdPhoto> photos,
     {required String phone}) {
   final List<String> services = <String>[];
@@ -128,7 +129,7 @@ Map<String, dynamic> adJsonFromMine(Map<String, dynamic> a, PlaceNames names, Tr
     // page decides "is this mine" by this phone — left empty, the publisher was a stranger on their
     // own announcement. See `listingJsonFromMine`.
     'publisherPhone': phone,
-    'publisherName': '',
+    'publisherName': a['publisherName'] is String ? (a['publisherName'] as String).trim() : '',
     'publisherImageUrl': '',
     // The publisher's own count (I9, VIEW-COUNTS, 6 Nov 2026); the public I2 never serves it.
     'views': a['views'] is num ? a['views'] : 0,
