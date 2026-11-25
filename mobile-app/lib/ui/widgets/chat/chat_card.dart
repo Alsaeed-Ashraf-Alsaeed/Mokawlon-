@@ -225,6 +225,7 @@ Listing _listing(ChatAboutListing a) => Listing.fromJson(
         'price': a.price,
         'priceText': a.priceText,
         'priceUnit': a.priceUnit,
+        'unitKey': a.unit,
       }, _noPlaces),
       id: '',
     );

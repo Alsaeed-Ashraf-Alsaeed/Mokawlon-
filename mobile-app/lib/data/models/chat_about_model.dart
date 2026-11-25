@@ -146,6 +146,9 @@ sealed class ChatAbout {
           price: _num(json['price']),
           priceText: _text(json['priceText']).trim(),
           priceUnit: _text(json['priceUnit']),
+          // What a per-unit price is per, as the board's card says it: the catalogue's unit, else the seller's own words
+          // (`listingJsonFromApi`'s `unitKey ?? unitRaw`). Without it the card read «2,990 ريال» for «2,990 ريال / طن».
+          unit: _text(json['unitKey']).isNotEmpty ? _text(json['unitKey']) : _text(json['unitRaw']),
           priceNegotiable: json['priceNegotiable'] == true,
           cityId: _int(json['cityId']),
           districtId: _int(json['districtId']),
@@ -254,6 +257,7 @@ class ChatAboutListing extends ChatAbout {
     this.price,
     this.priceText = '',
     this.priceUnit = '',
+    this.unit = '',
     this.priceNegotiable = false,
     this.cityId,
     this.districtId,
@@ -277,6 +281,9 @@ class ChatAboutListing extends ChatAbout {
 
   /// The API's word for what the price is per (`total`, `perUnit`, …), as sent.
   final String priceUnit;
+
+  /// What a per-unit price is per («طن»), the catalogue's unit or the seller's own words; '' for none.
+  final String unit;
   final bool priceNegotiable;
   final int? cityId;
   final int? districtId;

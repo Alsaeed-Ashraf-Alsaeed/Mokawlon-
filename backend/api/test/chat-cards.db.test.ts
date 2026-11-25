@@ -75,8 +75,8 @@ async function property(by: string, k: string, title: string, o: { type?: string
 /** A good, migrated (the photo floor skips those), with the facts the card shows. */
 const listing = (by: string, k: string, title: string, o: { deal?: string; active?: boolean; deleted?: boolean } = {}): Promise<string> => one(
   `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, condition, price, price_text, price_unit, price_negotiable,
-                         city_id, district_id, status, is_active, reviewed_at, migrated, deal_status, expires_at, deleted_at)
-   VALUES ($1, $2, $3, 'cement', 'sale', 'sale', 'isNew', 50, '50 ريال للكيس', 'perUnit', false, 3, 251, 'approved', $4, now(), true,
+                         city_id, district_id, unit_key, status, is_active, reviewed_at, migrated, deal_status, expires_at, deleted_at)
+   VALUES ($1, $2, $3, 'cement', 'sale', 'sale', 'isNew', 50, '50 ريال للكيس', 'perUnit', false, 3, 251, 'طن', 'approved', $4, now(), true,
            $5::listing_deal_status, now() + interval '90 days', CASE WHEN $6 THEN now() END) RETURNING id`,
   [by, slug(k), title, o.active ?? true, o.deal ?? 'available', o.deleted === true]);
 /** A project of `by`'s, in its final state, with its two trades (4 then 2). */
@@ -254,8 +254,8 @@ const aboutOf = async (k: string, n: string) => {
 /** The facts each kind's card carries, from the fixture (written out, never read from the code). */
 const PROPERTY = { propertyType: 'chalet', offerType: 'sale', offerGroup: 'sale', price: 900000, priceNegotiable: true, area: 250,
   bedrooms: 3, bathrooms: 2, cityId: 3, districtId: 250 };
-const LISTING = { categoryKey: 'cement', condition: 'isNew', price: 50, priceText: '50 ريال للكيس', priceUnit: 'perUnit', priceNegotiable: false,
-  cityId: 3, districtId: 251 };
+const LISTING = { categoryKey: 'cement', condition: 'isNew', price: 50, priceText: '50 ريال للكيس', priceUnit: 'perUnit', unitKey: 'طن', unitRaw: null,
+  priceNegotiable: false, cityId: 3, districtId: 251 };
 const REQUEST = { projectTypeKey: 'bathroom', trades: [4, 2], budgetMin: 50000, budgetMax: 80000, isUrgent: true, cityId: 3, districtId: 250 };
 const SPONSORED = { price: 1000, priceText: '1000 ريال', cityId: 3 };
 
@@ -318,6 +318,31 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
     assert.deepEqual(v.get(T.lWithdrawn)?.about, { kind: 'listing', title: 'بلوك محذوف', status: 'removed', mine: false });
     assert.deepEqual(o.get(T.lWithdrawn)?.about, { kind: 'listing', title: 'بلوك محذوف', status: 'withdrawn', mine: true });
     assert.deepEqual(o.get(T.lSold)?.about, { ...base, mine: true, title: 'حديد بيع', status: 'sold', deal: { state: 'confirmed', mine: true } });
+  });
+
+  // pathwalk item 29: a per-unit price said nothing of its unit on the card («2,990 ريال» for «2,990 ريال / طن»). The unit is two columns of the
+  // row the about-query already reads, named as the board's card names them; a seller's own words (unit_raw) ride the same way.
+  test('a good priced per a unit carries the unit the board uses: the catalogue\'s (unitKey), or the seller\'s own words (unitRaw) — one of the two, never both', async (t) => {
+    if (needDb(t)) return;
+    const own = async () => (await listed('V')).get(T.lLive)?.about as Record<string, unknown>;
+    // A change to a good's words sends it back for review (`trg_listings_publish`), and a card of one under review carries no facts: so each
+    // change is followed by the decision that approved it, as the moderator's would.
+    const set = async (key: string | null, raw: string | null) => {
+      await owner!.query('UPDATE listings SET unit_key = $2, unit_raw = $3 WHERE id = $1', [AD.lLive, key, raw]);
+      await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = $1", [AD.lLive]);
+    };
+    const before = await own();
+    assert.deepEqual([before.status, before.unitKey, before.unitRaw], ['live', 'طن', null], 'the fixture\'s good is live and sold per طن');
+    try {
+      await set(null, 'رول');
+      const raw = await own();
+      assert.deepEqual([raw.status, raw.unitKey, raw.unitRaw], ['live', null, 'رول']);
+      await set(null, null);
+      const none = await own();
+      assert.deepEqual([none.status, none.unitKey, none.unitRaw], ['live', null, null], 'a good that names no unit sends none');
+    } finally {
+      await set('طن', null);
+    }
   });
 
   test('a project: open with the contractor\'s quote, in progress, completed and cancelled with their hire, closed by hand; withdrawn has no fact, «withdrawn» to the customer', async (t) => {

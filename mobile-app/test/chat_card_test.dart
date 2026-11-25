@@ -79,6 +79,7 @@ const ChatAboutListing _rebar = ChatAboutListing(
   condition: 'isNew',
   price: 2450,
   priceUnit: 'perUnit',
+  unit: 'طن',
   city: 'جدة',
   district: 'الروضة',
   deal: ChatDeal(state: ChatDealState.confirmed, mine: true),
@@ -159,7 +160,7 @@ void main() {
     testWidgets('a good, the caller\'s: «مهتم», «تم البيع» with its lock, the board\'s price', (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[_t('l', kind: 'listing', about: _rebar, closedAs: ChatThreadModel.agreed)]);
       expect(<String?>[_text(tester, 'l', 'chatCardRole'), _text(tester, 'l', 'chatCardStatus'), _text(tester, 'l', 'chatCardPrice')],
-          <String?>['مهتم', 'تم البيع', '2,450 ريال']);
+          <String?>['مهتم', 'تم البيع', '2,450 ريال / طن']);
       expect(find.descendant(of: _in('l', 'chatCardStatus'), matching: find.byIcon(Icons.lock_outline)), findsOneWidget);
       expect(find.descendant(of: _in('l', 'chatCardPanel'), matching: find.byIcon(Icons.storefront_outlined)), findsOneWidget);
     });

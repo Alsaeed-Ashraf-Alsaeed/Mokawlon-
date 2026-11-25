@@ -121,6 +121,9 @@ export interface ListingAbout {
   kind: 'listing'; title: string; mine: boolean;
   status: Exclude<typeof ABOUT_STATUSES.listing[number], GoneStatus>;
   categoryKey: string | null; condition: string | null; price: number | null; priceText: string; priceUnit: string | null;
+  // What a per-unit price is per, as the board's card names it (listings.ts `unitKey`, `unitRaw`): a per-unit price with no unit
+  // read «2,990 ريال» on the card where the board said «2,990 ريال / طن» (pathwalk item 29). Two columns of the row already read.
+  unitKey: string | null; unitRaw: string | null;
   priceNegotiable: boolean; cityId: number | null; districtId: number | null; deal: AboutDeal | null;
 }
 export interface RequestAbout {
@@ -326,7 +329,8 @@ function cardSql(): string {
                          WHEN NOT g.is_active THEN 'paused'
                          ELSE 'expired' END,
           'category_key', g.category_key, 'condition', g.condition, 'price', g.price, 'price_text', g.price_text,
-          'price_unit', g.price_unit, 'price_negotiable', g.price_negotiable, 'city_id', g.city_id, 'district_id', g.district_id,
+          'price_unit', g.price_unit, 'unit_key', g.unit_key, 'unit_raw', g.unit_raw,
+          'price_negotiable', g.price_negotiable, 'city_id', g.city_id, 'district_id', g.district_id,
           'deal', (SELECT jsonb_build_object('state', ${dealStateSql('good')}, 'mine', d.owner_id = app_account_id())
                      FROM listing_deals d
                     WHERE d.listing_id = g.id AND d.owner_id = g.owner_id AND d.taker_id = ${other('g.owner_id')}
@@ -422,7 +426,8 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
     case 'listing': return {
       kind, title, mine, status: status as ListingAbout['status'],
       categoryKey: str(r.category_key), condition: str(r.condition), price: num(r.price), priceText: String(r.price_text ?? ''),
-      priceUnit: str(r.price_unit), priceNegotiable: r.price_negotiable === true, cityId: num(r.city_id), districtId: num(r.district_id),
+      priceUnit: str(r.price_unit), unitKey: str(r.unit_key), unitRaw: str(r.unit_raw),
+      priceNegotiable: r.price_negotiable === true, cityId: num(r.city_id), districtId: num(r.district_id),
       deal: deal(r.deal),
     };
     case 'request': return {

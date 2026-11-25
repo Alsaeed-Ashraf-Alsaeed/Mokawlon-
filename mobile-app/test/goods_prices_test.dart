@@ -240,10 +240,14 @@ void main() {
       expect(find.textContaining('2990'), findsNothing);
     });
 
-    test("THE CHAT'S CARD: a goods thread's price line is grouped too", () {
-      const ChatAboutListing about = ChatAboutListing(
+    test("THE CHAT'S CARD: a goods thread's price line is grouped, and says what it is per, exactly as the board does", () {
+      const ChatAboutListing total = ChatAboutListing(
           status: ChatAboutStatus.live, title: 'بلاط', mine: false, categoryKey: 'cement', price: 2990, priceUnit: 'total');
-      expect(chatPrice(about), '2,990 ريال');
+      const ChatAboutListing perTon = ChatAboutListing(
+          status: ChatAboutStatus.live, title: 'بلاط', mine: false, categoryKey: 'cement', price: 2990, priceUnit: 'perUnit', unit: 'طن');
+      expect(chatPrice(total), '2,990 ريال');
+      expect(chatPrice(perTon), '2,990 ريال / طن');
+      expect(chatPrice(perTon), _listing(2990, priceUnit: 'perUnit', unit: 'طن').priceLabel, reason: 'the card and the board say one price');
     });
   });
 }

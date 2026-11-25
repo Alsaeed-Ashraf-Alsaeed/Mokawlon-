@@ -48,7 +48,7 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       price: { type: ['number', 'null'] }, priceNegotiable: { type: 'boolean' }, area: { type: ['number', 'null'] },
       bedrooms: { type: ['integer', 'null'] }, bathrooms: { type: ['integer', 'null'] },
       categoryKey: { type: ['string', 'null'] }, condition: { type: ['string', 'null'] }, priceText: { type: 'string' },
-      priceUnit: { type: ['string', 'null'] },
+      priceUnit: { type: ['string', 'null'] }, unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
       projectTypeKey: { type: ['string', 'null'] }, trades: { type: 'array', items: { type: 'integer' } },
       budgetMin: { type: ['number', 'null'] }, budgetMax: { type: ['number', 'null'] }, isUrgent: { type: 'boolean' },
       applicationsCount: { type: 'integer' },

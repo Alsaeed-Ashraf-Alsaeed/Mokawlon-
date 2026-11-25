@@ -183,7 +183,8 @@ void main() {
         _row('l', kind: 'listing', extra: <String, Object?>{
           'about': <String, Object?>{
             'kind': 'listing', 'title': 'حديد', 'status': 'sold', 'mine': true, 'categoryKey': 'rebar', 'condition': 'isNew', 'price': 2450,
-            'priceText': '', 'priceUnit': 'perUnit', 'priceNegotiable': false, 'cityId': 11, 'districtId': null, 'deal': null,
+            'priceText': '', 'priceUnit': 'perUnit', 'unitKey': 'طن', 'unitRaw': null, 'priceNegotiable': false, 'cityId': 11, 'districtId': null,
+            'deal': null,
           },
         }),
         _row('r', kind: 'request', extra: <String, Object?>{
@@ -196,6 +197,13 @@ void main() {
         _row('s', kind: 'sponsoredAd', extra: <String, Object?>{
           'about': <String, Object?>{'kind': 'sponsoredAd', 'title': 'عرض', 'status': 'paused', 'mine': true, 'price': 10, 'priceText': 'من 10', 'cityId': 11},
         }),
+        // A good priced per a unit the seller wrote in their own words: the catalogue's unit is null, the words are the unit.
+        _row('l2', kind: 'listing', extra: <String, Object?>{
+          'about': <String, Object?>{
+            'kind': 'listing', 'title': 'سلك', 'status': 'live', 'mine': false, 'categoryKey': 'cable', 'price': 30, 'priceText': '',
+            'priceUnit': 'perUnit', 'unitKey': null, 'unitRaw': 'رول', 'priceNegotiable': false, 'cityId': null, 'districtId': null, 'deal': null,
+          },
+        }),
       ], places: () async => _places);
       final ChatAboutProperty p = got[0].about! as ChatAboutProperty;
       expect(<Object?>[p.kind, p.title, p.status, p.mine, p.propertyType, p.offerType, p.offerGroup, p.price, p.priceNegotiable, p.area,
@@ -205,6 +213,8 @@ void main() {
       final ChatAboutListing l = got[1].about! as ChatAboutListing;
       expect(<Object?>[l.status, l.mine, l.categoryKey, l.condition, l.price, l.priceUnit, l.city, l.district, l.deal],
           <Object?>[ChatAboutStatus.sold, true, 'rebar', 'isNew', 2450, 'perUnit', 'الرياض', '', null]);
+      expect(l.unit, 'طن', reason: 'the catalogue\'s unit rides with the price');
+      expect((got[4].about! as ChatAboutListing).unit, 'رول', reason: 'a unit the seller wrote in their own words is the unit');
       final ChatAboutRequest r = got[2].about! as ChatAboutRequest;
       expect(<Object?>[r.status, r.projectTypeKey, r.trades, r.budgetMin, r.budgetMax, r.isUrgent, r.applicationsCount, r.city, r.district,
             r.quote, r.hire],
