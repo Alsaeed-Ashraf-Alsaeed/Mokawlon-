@@ -250,7 +250,7 @@ List<MilestoneDay> offerMilestoneDays(ServiceApplication offer) => <MilestoneDay
 /// before the start; at most ten years; the end not before today in Riyadh (`end_in_past`); something differing from the offer's own dates and
 /// (a contractor's) milestone dates; where the proposal MOVES the start, a start not past (`start_in_past`) and not over a year ahead
 /// (`start_too_far`); the customer's period holding a day for every milestone (`period_too_short`); the contractor's every milestone dated,
-/// inside the period, on a day of its own.
+/// inside the period, on a day of its own (the last three are [scheduleFitProblem]'s sentences, which NAME the milestone at fault).
 ///
 /// [stageDates] is the contractor's list (every milestone); a customer's is empty and ignored.
 String? scheduleProposalProblem({
@@ -285,11 +285,16 @@ String? scheduleProposalProblem({
     return null;
   }
   if (offer.proposedStages.isNotEmpty) {
+    // The door's three milestone rules in its order (every one dated, inside the period, a day of its own), said as the acceptance's fit says
+    // them: naming the milestone at fault, never «إحدى المراحل» (offrw B6b; b2cfix «Left» 3). A milestone the list does not carry reads undated.
     final Map<String, String> sent = <String, String>{for (final StageDate d in stageDates) d.stageKey: d.endsOn};
-    if (offer.proposedStages.any((ProposedStage s) => (sent[s.id] ?? '').isEmpty)) return say('stages_undated');
-    final List<String> ends = <String>[for (final StageDate d in stageDates) d.endsOn];
-    if (ends.any((String e) => e.compareTo(startsOn) < 0 || e.compareTo(endsOn) > 0)) return say('stage_outside_period');
-    if (ends.toSet().length < ends.length) return say('stage_same_end');
+    final FitProblem? fit = scheduleFitProblem(
+      startsOn: startsOn,
+      endsOn: endsOn,
+      stageDates: <StageDate>[for (final ProposedStage s in offer.proposedStages) StageDate(s.id, sent[s.id] ?? '')],
+      titles: <String, String>{for (final ProposedStage s in offer.proposedStages) s.id: s.title},
+    );
+    if (fit != null) return fit.sentence;
   }
   return null;
 }

@@ -529,6 +529,14 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
   Widget build(BuildContext context) {
     final bool hasPeriod = _startsOn.isNotEmpty && _endsOn.isNotEmpty && _endsOn.compareTo(_startsOn) >= 0;
     final bool lapsed = _startsOn.isNotEmpty && _startsOn == _offer.startsOn && _startsOn.compareTo(_today) < 0;
+    // The milestones at fault, marked as the acceptance's fit marks them (the sentence that names the first of them is the send's).
+    final FitProblem? stageFault = widget.asContractor && hasPeriod && _stages.isNotEmpty
+        ? scheduleFitProblem(
+            startsOn: _startsOn,
+            endsOn: _endsOn,
+            stageDates: _stageDates,
+            titles: <String, String>{for (final ProposedStage o in _offer.proposedStages) o.id: o.title})
+        : null;
     return offerSheetFrame(
       context,
       title: kScheduleNewTitle,
@@ -587,7 +595,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
               child: Text(kScheduleStagesAuto, style: TextStyle(fontSize: 11.r)),
             ),
           ]),
-          for (int i = 0; i < _stages.length; i++) _stageRow(i, hasPeriod),
+          for (int i = 0; i < _stages.length; i++) _stageRow(i, hasPeriod, stageFault),
         ],
       ],
       button: SizedBox(
@@ -608,7 +616,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     );
   }
 
-  Widget _stageRow(int i, bool hasPeriod) {
+  Widget _stageRow(int i, bool hasPeriod, FitProblem? fault) {
     final MilestoneDay s = _stages[i];
     final String title = _offer.proposedStages.firstWhere((ProposedStage o) => o.id == s.key, orElse: () => ProposedStage(id: s.key, title: 'مرحلة')).title;
     final bool outside = hasPeriod && s.endsOn.isNotEmpty && (s.endsOn.compareTo(_startsOn) < 0 || s.endsOn.compareTo(_endsOn) > 0);
@@ -622,7 +630,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
             label: kScheduleEndField,
             day: s.endsOn,
             today: _today,
-            red: outside,
+            red: outside || (fault?.keys.contains(s.key) ?? false),
             onTap: _sending || !hasPeriod ? null : () => _pickStage(i)),
         if (outside) Text(kScheduleStageOutside, style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
       ]),

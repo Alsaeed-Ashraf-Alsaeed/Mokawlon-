@@ -301,15 +301,38 @@ void main() {
       expect(check(start: '2026-12-05', end: '2026-12-06'), isNull);
     });
 
-    test('a contractor\'s milestones: every one dated, inside the period, each on a day of its own', () {
-      expect(check(side: RoundBy.contractor), 'اختر تاريخ انتهاء كل مرحلة');
-      expect(check(side: RoundBy.contractor, stages: const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '')]), 'اختر تاريخ انتهاء كل مرحلة');
+    test('a contractor\'s milestones: every one dated, inside the period, each on a day of its own, and the sentence NAMES the milestone at fault (b2cfix «Left» 3)', () {
+      // The fixture's milestones are «مرحلة k1» and «مرحلة k2».
+      expect(check(side: RoundBy.contractor), 'اختر تاريخ انتهاء مرحلة «مرحلة k1»', reason: 'none dated: the first is named');
+      expect(check(side: RoundBy.contractor, stages: const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '')]), 'اختر تاريخ انتهاء مرحلة «مرحلة k2»');
       expect(check(side: RoundBy.contractor, stages: const <StageDate>[StageDate('k1', '2026-12-04'), StageDate('k2', '2026-12-25')]),
-          'تاريخ انتهاء إحدى المراحل خارج مدة التنفيذ');
+          'تاريخ انتهاء مرحلة «مرحلة k1» خارج مدة الموعد الجديد');
       expect(check(side: RoundBy.contractor, stages: const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-26')]),
-          'تاريخ انتهاء إحدى المراحل خارج مدة التنفيذ');
+          'تاريخ انتهاء مرحلة «مرحلة k2» خارج مدة الموعد الجديد');
       expect(check(side: RoundBy.contractor, stages: const <StageDate>[StageDate('k1', '2026-12-25'), StageDate('k2', '2026-12-25')]),
-          'لكل مرحلة تاريخ انتهاء مختلف');
+          'مرحلتا «مرحلة k1» و«مرحلة k2» تنتهيان في اليوم نفسه، لكل مرحلة تاريخ انتهاء مختلف');
+    });
+
+    test('the milestone is named by ITS title, in the door\'s order (undated, then outside, then the same day), whichever of the offer\'s it is', () {
+      final ServiceApplication named = ServiceApplication.fromJson(<String, dynamic>{
+        'apiId': 'q1', 'status': 'pending', 'price': 40000, 'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'schedule': const <dynamic>[],
+        'proposedStages': <Map<String, dynamic>>[
+          <String, dynamic>{'id': 'k1', 'title': 'الحفر', 'amount': 1000, 'endsOn': '2026-12-15'},
+          <String, dynamic>{'id': 'k2', 'title': 'التشطيب', 'amount': 1000, 'endsOn': '2026-12-31'},
+          <String, dynamic>{'id': 'k3', 'title': 'التسليم', 'amount': 1000, 'endsOn': '2026-12-31'},
+        ],
+      });
+      String? ask(List<StageDate> stages) => check(over: named, side: RoundBy.contractor, stages: stages);
+      expect(ask(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-12'), StageDate('k3', '')]), 'اختر تاريخ انتهاء مرحلة «التسليم»');
+      expect(ask(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-26'), StageDate('k3', '2026-12-25')]), 'تاريخ انتهاء مرحلة «التشطيب» خارج مدة الموعد الجديد');
+      expect(ask(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-25'), StageDate('k3', '2026-12-25')]),
+          'مرحلتا «التشطيب» و«التسليم» تنتهيان في اليوم نفسه، لكل مرحلة تاريخ انتهاء مختلف');
+      // Undated is asked before outside, outside before the same day (the door's order).
+      expect(ask(const <StageDate>[StageDate('k1', ''), StageDate('k2', '2026-12-26'), StageDate('k3', '2026-12-26')]), 'اختر تاريخ انتهاء مرحلة «الحفر»');
+      expect(ask(const <StageDate>[StageDate('k1', '2026-12-04'), StageDate('k2', '2026-12-25'), StageDate('k3', '2026-12-25')]), 'تاريخ انتهاء مرحلة «الحفر» خارج مدة الموعد الجديد');
+      expect(ask(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-20'), StageDate('k3', '2026-12-25')]), isNull, reason: 'CONTROL: a good fit passes');
+      // A milestone missing from the list reads undated, and is named.
+      expect(ask(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-20')]), 'اختر تاريخ انتهاء مرحلة «التسليم»');
     });
 
     test('an acceptance\'s fitted milestones are held to the period the acceptance LEAVES, and the sentence NAMES the milestone at fault (B L-5)', () {
