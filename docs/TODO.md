@@ -509,6 +509,32 @@ needed to be. Volume of real listings is what moves it from here.
 
 ---
 
+## 📍 App — later, your call
+
+- [ ] **D1.** 👤 **District outlines: pick more sources.** You, 25 November
+      2026: «skip it for now will check afterwards but add it in the docs in a
+      to do list».
+
+      **Today:** the app knows 476 of our 612 districts. 421 have an outline
+      on the map; 55 have a centre point only. All of it is openly licensed
+      (OpenStreetMap, Kontur, Who's On First, GeoNames, Wikidata) and credited
+      on «مصادر بيانات الأحياء». The other 136 open the map on the city, with
+      no outline.
+
+      **Choose one:**
+      - **(a) — recommended:** add official public government maps. These are
+        the Makkah and Qassim municipal maps (outlines) and GEOSA's national
+        basemap (points). They are public, but no licence is stated.
+      - **(b):** (a), plus unofficial copies of the national address data
+        (Tabaqat, saudi-national-address). They cover more districts, but
+        their licence is doubtful.
+      - **(c):** keep the 476 licensed districts only.
+
+      **Or ask for the data:** a Balady data request (about 5 working days),
+      Riyadh's open-data portal, or GEOSA's «Geospatial Data Request».
+
+---
+
 ## Count
 
 | | Tasks |
