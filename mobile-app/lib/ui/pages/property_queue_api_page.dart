@@ -433,7 +433,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
         // A sold or rented advert says so (0425), not «منشور»: it is under «المكتملة» and off the board. The takedown stays (an
         // approved advert can still be hidden, closed or not: moderator_takedown.dart's rule, unchanged).
         badgeOf: (Property p) =>
-            p.status == PropertyStatus.approved && p.dealStatus == PropertyDealStatus.closed ? p.dealStatus.label : p.status.label,
+            p.status == PropertyStatus.approved && p.dealStatus == PropertyDealStatus.closed ? closedAdWord(p.offerGroup) : p.status.label,
         isPublished: propertyIsLive,
         isRejected: (Property p) => p.status == PropertyStatus.rejected,
         noteOf: (Property p) => p.reviewNote,

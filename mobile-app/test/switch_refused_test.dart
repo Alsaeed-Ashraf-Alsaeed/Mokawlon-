@@ -439,7 +439,8 @@ void main() {
       final _PropertyOwner owner = _PropertyOwner(<Property>[_property(isActive: true)]);
       await _myProperties(tester, writes, owner);
       await _pick(tester, 'تحديث حالة الصفقة');
-      await tester.tap(find.text(PropertyDealStatus.closed.label).last);
+      // The closed choice says the advert's own verb (a sale: «تم البيع»; pathwalk, 25 Nov 2026).
+      await tester.tap(find.text('تم البيع').last);
       await _settle(tester);
       expect(<int>[_n(_gone), _n('تعذر تحديث حالة الصفقة'), owner.reads], <int>[1, 0, 1]);
       await tester.pump(const Duration(seconds: 5));

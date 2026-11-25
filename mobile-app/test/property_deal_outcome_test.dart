@@ -296,9 +296,13 @@ void main() {
       await _pump(tester, MyPropertiesPage(user: _user()), <Property>[
         _mine(id: 'sold'),
         _mine(id: 'byhand', taker: null, rating: null),
+        _mine(id: 'rented', offer: 'yearlyRent'),
         _mine(id: 'open', deal: 'available', taker: null, rating: null),
       ]);
-      expect(find.text('تم البيع / التأجير'), findsNWidgets(2), reason: 'the two closed ads keep their pill');
+      // The pill says the offer's own verb (pathwalk, 25 Nov 2026), not the deal's combined «تم البيع / التأجير».
+      expect(find.text('تم البيع'), findsNWidgets(2), reason: 'the two closed sales keep their pill');
+      expect(find.text('تم التأجير'), findsOneWidget, reason: 'the closed rental says rented');
+      expect(find.text('تم البيع / التأجير'), findsNothing);
       expect(_outcome, findsNothing);
       expect(find.text(kDealChatLink), findsNothing);
       expect(find.textContaining('قيّمك'), findsNothing);

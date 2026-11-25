@@ -22,6 +22,7 @@ import 'package:real_state/data/api/listings_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/properties/property_schema.dart' show PropertyOfferType;
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_states.dart';
@@ -64,8 +65,10 @@ Property _property({
   String licence = '2999-01-01',
   String expiresAt = '2999-01-01 00:00:00.000000',
   bool falHidden = false,
+  PropertyOfferType offer = PropertyOfferType.sale,
 }) =>
     Property(
+      offerType: offer,
       id: 'p1', title: 'شقة للاختبار', description: 'شقة جديدة بدور أول مع مصعد وموقف خاص.', ownerPhone: _seller,
       ownerName: 'السعيد', date: '2026-08-31 10:00:00.000000', propertyType: 'apartment', city: 'الرياض',
       district: 'النرجس', area: 180, price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: licence,
@@ -216,14 +219,19 @@ void main() {
           _falHidden),
       'switched off, its run over': (_property(isActive: false, expiresAt: _past), _ended),
       'paused by its owner, licence and run good': (_property(isActive: false), _propertyPaused),
-      'closed, its licence lapsed': (_property(deal: PropertyDealStatus.closed, isActive: false, licence: '2020-01-01'),
-          'تم البيع / التأجير'),
+      // The offer's own verb on a closed advert, never the deal's combined «تم البيع / التأجير» (pathwalk, 25 Nov 2026): the same word
+      // the closed advert's page says to the person who took it.
+      'closed, its licence lapsed': (_property(deal: PropertyDealStatus.closed, isActive: false, licence: '2020-01-01'), 'تم البيع'),
+      'a rental, closed': (_property(deal: PropertyDealStatus.closed, offer: PropertyOfferType.yearlyRent), 'تم التأجير'),
+      'a wanted post, closed': (_property(deal: PropertyDealStatus.closed, offer: PropertyOfferType.wantedBuy), 'تمت الصفقة'),
       'live': (_property(), 'منشور'),
     };
     for (final MapEntry<String, (Property, String)> arm in arms.entries) {
       testWidgets('${arm.key}: «${arm.value.$2}»', (WidgetTester tester) async {
         await _pump(tester, PropertyStatusPill(property: arm.value.$1));
-        final List<String> all = <String>[_ended, _licenceHidden, _falHidden, _propertyPaused, 'تم البيع / التأجير', 'منشور'];
+        final List<String> all = <String>[
+          _ended, _licenceHidden, _falHidden, _propertyPaused, 'تم البيع', 'تم التأجير', 'تمت الصفقة', 'تم البيع / التأجير', 'منشور',
+        ];
         expect(_count(all), <int>[for (final String t in all) t == arm.value.$2 ? 1 : 0]);
       });
     }

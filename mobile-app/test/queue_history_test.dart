@@ -76,10 +76,12 @@ class _Server {
   );
 }
 
-Map<String, dynamic> _property(String id, String title, {String status = 'approved', String reviewNote = '', String deal = 'available'}) => <String, dynamic>{
+Map<String, dynamic> _property(String id, String title,
+        {String status = 'approved', String reviewNote = '', String deal = 'available', String offer = 'sale', String group = 'sale'}) =>
+    <String, dynamic>{
       'dealStatus': deal,
       'id': id, 'slug': 'villa-$id', 'title': title, 'description': 'فيلا دورين', 'propertyType': 'villa',
-      'offerType': 'sale', 'offerGroup': 'sale', 'price': 1500000, 'area': 400, 'rooms': 6, 'bedrooms': 5,
+      'offerType': offer, 'offerGroup': group, 'price': 1500000, 'area': 400, 'rooms': 6, 'bedrooms': 5,
       'bathrooms': 4, 'floors': 2, 'status': status, 'reviewNote': reviewNote, 'cityId': 7, 'districtId': null,
       'contactPhone': '+966552160050', 'hasDisputes': false, 'rightsNotes': '', 'adLicenseNumber': '7200000001',
       'adLicenseExpiry': '2099-12-31', 'licenceLapsed': false, 'advertiserRole': 'owner', 'falLicenseNumber': '',
@@ -385,7 +387,13 @@ void main() {
         case 'published':
           return _ok(<String, dynamic>{'items': <Object>[_property(_p2, 'فيلا منشورة')], 'nextCursor': null});
         case 'completed':
-          return _ok(<String, dynamic>{'items': <Object>[_property(_p1, 'فيلا مباعة', deal: 'closed')], 'nextCursor': null});
+          return _ok(<String, dynamic>{
+            'items': <Object>[
+              _property(_p1, 'فيلا مباعة', deal: 'closed'),
+              _property(_p2, 'شقة مؤجرة', deal: 'closed', offer: 'yearlyRent', group: 'rent'),
+            ],
+            'nextCursor': null,
+          });
         default:
           return _ok(<String, dynamic>{'items': <Object>[], 'nextCursor': null});
       }
@@ -399,7 +407,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey<String>('queue-tab-completed')));
     await _settle(tester);
     expect(find.text('فيلا مباعة'), findsOneWidget);
-    expect(find.text('تم البيع / التأجير'), findsWidgets);
+    // The offer's own verb, one for each (pathwalk, 25 Nov 2026: the combined «تم البيع / التأجير» is no ad's word).
+    expect(find.text('تم البيع'), findsOneWidget, reason: 'the sold villa');
+    expect(find.text('تم التأجير'), findsOneWidget, reason: 'the rented flat');
+    expect(find.text('تم البيع / التأجير'), findsNothing);
     expect(find.text('منشور'), findsNothing);
 
     await tester.tap(find.byKey(const ValueKey<String>('queue-tab-rejected')));

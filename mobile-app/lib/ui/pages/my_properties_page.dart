@@ -514,7 +514,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                 for (final PropertyDealStatus status
                     in PropertyDealStatus.values)
                   ListTile(
-                    title: Text(status.label,
+                    // The closed choice says the offer's own verb, as the pill it leads to will («تم التأجير» on a rental).
+                    title: Text(status == PropertyDealStatus.closed ? closedAdWord(property.offerGroup) : status.label,
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13.r,

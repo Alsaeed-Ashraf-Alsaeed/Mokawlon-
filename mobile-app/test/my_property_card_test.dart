@@ -47,12 +47,13 @@ Property _p(
   int views = 0,
   bool takenDown = false,
   bool checked = false,
+  PropertyOfferType offer = PropertyOfferType.sale,
 }) =>
     Property(
       id: id, title: 'عقار $id', description: 'شقة جديدة بدور أول مع مصعد.', ownerPhone: _seller, ownerName: 'السعيد',
       date: '2026-11-01 10:00:00.000000', propertyType: 'apartment', city: 'الرياض', district: 'النرجس', area: 180,
       price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: licence, expiresAt: _future, status: status,
-      dealStatus: deal, isActive: true, offerType: PropertyOfferType.sale, reviewNote: note, views: views, takenDown: takenDown,
+      dealStatus: deal, isActive: true, offerType: offer, reviewNote: note, views: views, takenDown: takenDown,
       adLicenceChecked: checked,
     );
 
@@ -247,6 +248,43 @@ void main() {
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('تحديث حالة الصفقة'), findsOneWidget);
   });
+
+  // The owner, 25 Nov 2026 (the walk of «محل للإيجار السنوي»): a closed ad's pill says the offer's own verb, the word the taker reads on the same
+  // advert, never the deal's combined «تم البيع / التأجير».
+  testWidgets('a closed ad\'s pill in its card says «تم البيع» for a sale and «تم التأجير» for a rental', (WidgetTester tester) async {
+    await _open(tester, <Property>[
+      _p('sold', deal: PropertyDealStatus.closed),
+      _p('rented', deal: PropertyDealStatus.closed, offer: PropertyOfferType.yearlyRent),
+      _p('open', offer: PropertyOfferType.yearlyRent),
+    ]);
+    expect(<int>[
+      _in('sold', find.text('تم البيع')).evaluate().length,
+      _in('sold', find.text('تم التأجير')).evaluate().length,
+      _in('rented', find.text('تم التأجير')).evaluate().length,
+      _in('rented', find.text('تم البيع')).evaluate().length,
+      _in('open', find.text('تم التأجير')).evaluate().length,
+      find.text('تم البيع / التأجير').evaluate().length,
+    ], <int>[1, 0, 1, 0, 0, 0]);
+  });
+
+  for (final (String name, PropertyOfferType offer, String word, String other) in <(String, PropertyOfferType, String, String)>[
+    ('a rental', PropertyOfferType.yearlyRent, 'تم التأجير', 'تم البيع'),
+    ('a sale', PropertyOfferType.sale, 'تم البيع', 'تم التأجير'),
+  ]) {
+    testWidgets('«حالة الصفقة» of $name offers «$word» as its closed choice, the verb its pill will say', (WidgetTester tester) async {
+      await _open(tester, <Property>[_p('a', offer: offer)]);
+      await tester.tap(_in('a', _menu));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.tap(find.text('تحديث حالة الصفقة'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(find.text('حالة الصفقة'), findsOneWidget, reason: 'CONTROL: the sheet is open');
+      expect(<int>[find.text('متاح').evaluate().length, find.text('محجوز').evaluate().length], <int>[1, 1], reason: 'CONTROL: the other choices');
+      expect(<int>[find.text(word).evaluate().length, find.text(other).evaluate().length, find.text('تم البيع / التأجير').evaluate().length],
+          <int>[1, 0, 0]);
+    });
+  }
 
   group('F39: the floating «إضافة عقار» leaves the last card clear', () {
     final Finder button = find.byType(FloatingActionButton);

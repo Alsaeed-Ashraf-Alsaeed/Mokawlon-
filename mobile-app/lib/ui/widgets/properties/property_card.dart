@@ -170,7 +170,9 @@ class PropertyStatusPill extends StatelessWidget {
       label = property.status.label;
       ink = const Color(0xFFB8860B);
     } else if (property.dealStatus == PropertyDealStatus.closed) {
-      label = property.dealStatus.label;
+      // The offer's own verb, as the closed advert's page says it to the person who took it ([ClosedAdPill]): this pill used the deal's
+      // generic «تم البيع / التأجير», so the owner read a different word from the taker's on the same advert (pathwalk, 25 Nov 2026).
+      label = closedAdWord(property.offerGroup);
       ink = AppTheme.textSecondary;
     } else if (property.falHidden) {
       // Hidden by the FAL's end, back by itself on the renewal (0484; the owner, 18 Nov 2026: «put a status on them hidden
@@ -207,8 +209,10 @@ class PropertyStatusPill extends StatelessWidget {
 }
 
 /// A closed property by how it was offered: the deal's own verb, one word for a sale, one for a rental and a neutral one for the
-/// rest (the chat card's chip, the owner's «تم البيع إلى» and «تم التأجير إلى» of deal_outcome.dart, and since 25 Nov 2026 the closed
-/// advert's page). [group] null is an offer this build cannot name.
+/// rest (the chat card's chip, the owner's «تم البيع إلى» and «تم التأجير إلى» of deal_outcome.dart, the closed advert's page, and every
+/// status pill and badge drawn for ONE closed property: [PropertyStatusPill], the moderators' «المكتملة» tab, «حالة الصفقة»'s choice).
+/// [PropertyDealStatus]'s own «تم البيع / التأجير» names the state for every offer at once and is drawn for no single property.
+/// [group] null is an offer this build cannot name.
 String closedAdWord(PropertyOfferGroup? group) {
   switch (group) {
     case PropertyOfferGroup.sale:

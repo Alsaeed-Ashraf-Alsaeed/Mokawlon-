@@ -44,9 +44,14 @@ const String _thread = '01a1cfd3-2f24-73e0-aa5c-e3ba08f3c316';
 const String _publisher = '01a1cfd3-2f24-73e0-aa5c-e3ba08f3c999';
 final String _future = DateTime.now().add(const Duration(days: 30)).toString();
 
-Property _closed({bool takenByYou = false, PropertyOfferType offer = PropertyOfferType.sale, PropertyDealStatus deal = PropertyDealStatus.closed}) =>
+Property _closed({
+  bool takenByYou = false,
+  PropertyOfferType offer = PropertyOfferType.sale,
+  PropertyDealStatus deal = PropertyDealStatus.closed,
+  String ownerPhone = '',
+}) =>
     Property(
-      id: _ad, title: 'شقة للبيع في حي النرجس', ownerPhone: '', ownerName: 'السعيد', date: _future, propertyType: 'apartment',
+      id: _ad, title: 'شقة للبيع في حي النرجس', ownerPhone: ownerPhone, ownerName: 'السعيد', date: _future, propertyType: 'apartment',
       dealStatus: deal, status: PropertyStatus.approved, offerType: offer, expiresAt: _future, adLicenseNumber: '7200012345',
       adLicenseExpiry: '2999-01-01', adLicenceChecked: true, takenByYou: takenByYou, servedLive: false, priceNegotiable: true,
       // What the detail serves with no ratings read: zeros, which the page must not draw as «لا تقييمات» on a closed advert.
@@ -222,6 +227,33 @@ void main() {
       expect(find.text(ChatCubit.openFailure(const ApiException(404, 'not_found'))), findsOneWidget, reason: 'and says why, in the app\'s own words');
       await tester.pump(const Duration(seconds: 6)); // the toast leaves
     });
+  });
+
+  // The owner, walking «محل للإيجار السنوي في حي السداد» on 25 Nov 2026: the taker read «تم التأجير» and the OWNER read «تم البيع / التأجير» on the
+  // same page, two label paths for one fact. Every viewer reads the offer's own verb now, by whichever door they hold the advert.
+  group('the closed word is the offer\'s own verb for EVERY viewer of the advert: the owner as well as the taker', () {
+    const List<String> words = <String>['تم البيع', 'تم التأجير', 'تمت الصفقة', 'تم البيع / التأجير'];
+    List<int> found() => <int>[for (final String w in words) find.text(w).evaluate().length];
+
+    for (final (String offerName, PropertyOfferType offer, String word) in <(String, PropertyOfferType, String)>[
+      ('a sale', PropertyOfferType.sale, 'تم البيع'),
+      ('an annual rent', PropertyOfferType.yearlyRent, 'تم التأجير'),
+      ('a monthly rent', PropertyOfferType.monthlyRent, 'تم التأجير'),
+      ('a wanted post', PropertyOfferType.wantedBuy, 'تمت الصفقة'),
+    ]) {
+      for (final (String who, bool mine, bool taker, String ownerPhone) in <(String, bool, bool, String)>[
+        ('the taker', false, true, ''),
+        ('the owner, who holds the row (it names them)', false, false, _me),
+        ('the owner, whom the server names', true, false, ''),
+        ('a moderator or anybody the server let open it', false, false, ''),
+      ]) {
+        testWidgets('$offerName, read by $who: «$word», and no other', (WidgetTester tester) async {
+          await _open(tester, _closed(offer: offer, takenByYou: taker, ownerPhone: ownerPhone), mine: mine);
+          expect(find.text('شقة للبيع في حي النرجس'), findsOneWidget, reason: 'CONTROL: the advert is drawn');
+          expect(found(), <int>[for (final String w in words) w == word ? 1 : 0]);
+        });
+      }
+    }
   });
 
   group('NOBODY ELSE is offered «مراسلة» on a closed advert', () {
