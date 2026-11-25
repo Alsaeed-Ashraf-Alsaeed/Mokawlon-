@@ -443,6 +443,11 @@ class PushService {
       if (isMilestonePushInChat(message.data)) {
         ChatUnread.refreshShared();
         ChatNudge.conversation((message.data['targetId'] ?? '').toString());
+      } else if ((message.data['targetType'] ?? '').toString() == NotificationTarget.chat) {
+        // Any other notice that names a conversation (a deal's, a chat closed or opened with its advert, a reply to a rating): the
+        // room it names, if open, reads its strip and its card again at once, by its id, and not only when it happens to be the page on
+        // screen with no read out (owner, 25 Nov 2026, F45). The server tells the same room on its stream as well (0520); either is enough.
+        ChatNudge.moved((message.data['targetId'] ?? '').toString());
       }
     }
     // A deal push while the app is open (a proposal made to this account, the answer to theirs, a rating of theirs): what waits on

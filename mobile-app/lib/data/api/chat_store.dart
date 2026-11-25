@@ -318,6 +318,8 @@ class ChatApi implements ChatStore {
       // J3 answers its page oldest first.
       readOnce: () async => _messages((await _client.getJson(path, auth: true))['messages'], myPhone),
       retryDelay: _retryDelay,
+      // `event: deal` (0520): the conversation's deal or its rating moved; the open room reads its strip (ChatNudge.moves).
+      onDeal: () => ChatNudge.moved(chatId),
     );
     return out.stream;
   }
@@ -543,6 +545,7 @@ class _Room {
     required this.connect,
     required this.readOnce,
     required this.retryDelay,
+    required this.onDeal,
   });
 
   final StreamController<List<ChatMessageModel>> _out;
@@ -550,6 +553,9 @@ class _Room {
   final Future<Stream<SseEvent>> Function(String lastEventId) connect;
   final Future<List<ChatMessageModel>> Function() readOnce;
   final Duration Function(int failures) retryDelay;
+
+  /// Told when the server says the conversation's deal moved (`event: deal`).
+  final void Function() onDeal;
 
   List<ChatMessageModel> _window = <ChatMessageModel>[];
 
@@ -662,6 +668,9 @@ class _Room {
         _reconnect();
       case 'reauth':
         _reconnect();
+      case 'deal':
+        // Nothing to take into the window: it says only that the strip is stale.
+        onDeal();
       default:
         // `read`: the room draws no read receipts.
         break;

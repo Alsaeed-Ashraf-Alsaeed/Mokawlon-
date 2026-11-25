@@ -18,6 +18,7 @@ import '../../data/api/chat_nudge.dart';
 import '../../data/api/chat_store.dart' show ChatApi;
 import '../../data/api/deals_api.dart';
 import '../../data/api/milestones_api.dart';
+import '../../data/api/notices_moved.dart';
 import '../../data/api/project_reviews.dart';
 import '../../data/api/reviews_api.dart';
 import '../../data/api/saved_remote.dart' show isApiId;
@@ -137,6 +138,12 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
 
   /// What the deal cubit says, heard so a proposal waiting on this person is ASKED in a dialog (E6, [_askIfAsked]).
   StreamSubscription<DealStripState>? _asking;
+
+  /// The deal or the card of THIS conversation moved (the owner, 25 Nov 2026, first-hand on the walk's F45: the publisher's open
+  /// chat did not change when the buyer answered «لا»): told by the server on the room's own stream (`event: deal`, 0520) and by a
+  /// push about a notice naming it ([ChatNudge.moves]), so a room is not left on «بانتظار التأكيد» for want of a push that was capped,
+  /// muted, never sent or dropped while a read was out. See [_heardTheMove].
+  StreamSubscription<String>? _moves;
   late final bool _dealsBuilt;
 
   /// Whether the keyboard is up. The deal strip gives its room to the conversation while it is; told here, once each way,
@@ -179,6 +186,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     _dealsBuilt = widget.deals == null;
     _deals = widget.deals ?? DealCubit(DealApi.fromEnvironment(), widget.chatId);
     _asking = _deals.stream.listen(_askIfAsked);
+    _moves = ChatNudge.moves.where((String id) => id == widget.chatId).listen((String _) => _heardTheMove());
     unawaited(_deals.load());
     WidgetsBinding.instance.addObserver(this);
     _attachment = _cubit.watchRoom(widget.chatId, myPhone: widget.myPhone);
@@ -682,6 +690,15 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   @override
   Future<void> readAgain() => Future.wait(<Future<void>>[_deals.load(), _loadThread()]);
 
+  /// This conversation's deal or card moved ([_moves]): the strip and the card are read again at once, whether or not this room is
+  /// the page on screen with no read out ([DealCubit]'s reads are numbered, so the newest wins however many are out), and the
+  /// inbox is told, because a deal that stops being proposed has read its question's notice on the server (0520, F59).
+  void _heardTheMove() {
+    if (!mounted) return;
+    unawaited(readAgain());
+    NoticesMoved.tell();
+  }
+
   @override
   void didChangeMetrics() {
     if (!mounted) return;
@@ -701,6 +718,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     unawaited(_asking?.cancel());
+    unawaited(_moves?.cancel());
     if (_dealsBuilt) unawaited(_deals.close());
     _roomSub?.cancel();
     _scroll

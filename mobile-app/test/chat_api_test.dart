@@ -662,6 +662,32 @@ void main() {
       await sub.cancel();
     });
 
+    test('J7 DEAL (0520, F45): `event: deal` tells whoever draws the conversation, by its id, and puts nothing in the window and asks '
+        'for nothing again', () async {
+      server = _Server(retries: <int>[]);
+      api = server.api();
+      final List<List<ChatMessageModel>> windows = <List<ChatMessageModel>>[];
+      final List<String> moved = <String>[];
+      final StreamSubscription<String> heard = ChatNudge.moves.listen(moved.add);
+      final StreamSubscription<List<ChatMessageModel>> sub = api.watchRecentMessages(_t1, myPhone: _me).listen(windows.add);
+      await pumpEventQueue();
+      server.emit('message', _message(_m1), id: _m1);
+      await pumpEventQueue();
+      final int held = windows.length;
+      expect(<Object?>[held > 0, windows.last.map((ChatMessageModel m) => m.id).contains(_m1), moved], <Object?>[true, true, isEmpty],
+          reason: 'CONTROL: a message is a window and moves no deal');
+      server.emit('deal', <String, dynamic>{});
+      await pumpEventQueue();
+      expect(moved, <String>[_t1], reason: 'the open room was not told that its deal moved');
+      server.emit('deal', <String, dynamic>{});
+      await pumpEventQueue();
+      expect(moved, <String>[_t1, _t1], reason: 'each event is told');
+      expect(<Object?>[windows.length, server.askedAfter, server.retries], <Object?>[held, <String>[''], isEmpty],
+          reason: 'a deal event took a window, opened a connection, or was counted a failure');
+      await heard.cancel();
+      await sub.cancel();
+    });
+
     test('J7 ON A SERVER WITH NO STREAM (503 not_configured): the room is read once, through J3', () async {
       server.refuse['/chats/$_t1/stream'] = (503, 'not_configured');
       final List<ChatMessageModel> first = await api.watchRecentMessages(_t1, myPhone: _me).first;

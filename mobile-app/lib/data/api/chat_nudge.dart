@@ -41,6 +41,35 @@ class ChatNudge {
     _pushes.add(id);
   }
 
+  static final StreamController<String> _moves = StreamController<String>.broadcast();
+  static int _movers = 0;
+
+  /// The conversations whose DEAL or card moved, as they come (the owner, 25 Nov 2026, first-hand on the walk's F45: «fix it»; the
+  /// publisher's open chat did not change when the buyer answered «لا»). Two things tell it, because neither is certain alone: the
+  /// server's own event on the room's live stream (`deal`, 0520: the deal or its rating moved, whatever the push did), and a push
+  /// about a notice that names the conversation (`PushService`: a deal's, a chat closed or opened with its advert, a reply to a
+  /// rating). The open room reads its strip and its card again, at once, and is not asked twice at the same moment by the cubit that
+  /// numbers its reads. Each listener is counted until it cancels ([listeningToMoves]).
+  static Stream<String> get moves => Stream<String>.multi((MultiStreamController<String> out) {
+        _movers++;
+        final StreamSubscription<String> sub = _moves.stream.listen(out.add);
+        out.onCancel = () {
+          _movers--;
+          return sub.cancel();
+        };
+      });
+
+  /// How many listen to [moves] now: the only way a test can see that a room that was left stopped listening.
+  @visibleForTesting
+  static int get listeningToMoves => _movers;
+
+  /// Tells whoever listens that the deal or card of [chatId] moved. An empty id names nothing and is not told.
+  static void moved(String chatId) {
+    final String id = chatId.trim();
+    if (id.isEmpty) return;
+    _moves.add(id);
+  }
+
   static final StreamController<void> _back = StreamController<void>.broadcast();
   static int _rooms = 0;
 
