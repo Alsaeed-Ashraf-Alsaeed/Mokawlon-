@@ -1378,7 +1378,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return goOn == true;
   }
 
-  Future<void> _approve(ServiceApplication tapped) async {
+  /// [moved] is set when the hire comes round again over an offer that moved after the customer's confirm (F1): it is said at the top of the
+  /// hire sheet, or, where nothing waits and no sheet opens, first in the confirm.
+  Future<void> _approve(ServiceApplication tapped, {String? moved}) async {
     ServiceApplication application = tapped;
     // Belt and braces behind the button logic: one hire per project. A second
     // approval would mean two hire records, two review entitlements and two
@@ -1414,6 +1416,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             done();
           },
         ),
+        notice: moved,
         scheduleAnswers: (ServiceApplication offer, VoidCallback done) => ScheduleAnswers(
           busy: _roundBusyFor == offer.quoteKey,
           onAccept: offer.canAcceptSchedule(RoundBy.customer)
@@ -1474,6 +1477,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // moment every other offer loses, which the customer should agree
             // to knowingly rather than discover afterwards.
             <String>[
+              if (moved != null && !warned) moved,
               hireConfirmLine(application, opensChat: opensChat),
               if (moves.isNotEmpty) moves,
               if (rivals)
@@ -1494,6 +1498,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       ),
     );
     if (confirmed != true || !mounted) return;
+
+    // F1: the offer is read ONCE more, right after the confirm and before the hire. The questions above named the offer as it was read last;
+    // if the contractor filed a price or a schedule since (so something waits on the customer again), or the price, the rounds, the schedule's
+    // rows or the dates changed, nothing is hired: the hire comes round again over the fresh offer, with the reason. A pending offer only: a
+    // withdrawn or hired one is the door's to refuse by name, and a read that did not bring the offer changes nothing.
+    final ServiceApplication? fresh = await _readOffer(application);
+    if (!mounted) return;
+    if (fresh != null && fresh.isPending && hireOfferMoved(application, fresh)) {
+      await _approve(fresh, moved: kHireOfferMovedLine);
+      return;
+    }
 
     _usersCubit.lastQuoteFailureDetail = null;
     final OfferDoorResult hired = await runOfferDoor(

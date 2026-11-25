@@ -169,7 +169,7 @@ Future<void> _pump(WidgetTester tester, Widget page, UsersCubit cubit) async {
 
 /// One door of a page without a sheet: who is signed in, the offer, the page, and how the door is pressed.
 class _Door {
-  const _Door(this.name, this.who, this.asCustomer, this.visit, this.press, this.landed);
+  const _Door(this.name, this.who, this.asCustomer, this.visit, this.press, this.landed, {this.preReads = 0});
   final String name;
   final String who;
   final bool asCustomer;
@@ -178,6 +178,10 @@ class _Door {
 
   /// What the server's offer says once the write has landed.
   final bool Function(Map<String, dynamic> server) landed;
+
+  /// The reads the door makes BEFORE it writes, which a refusal does not add to: the hire reads the offer once more after the confirm
+  /// (review A, F1), so it has one. The counts below are what the REFUSAL costs.
+  final int preReads;
 
   Future<({_Store store, _Cubit cubit})> open(WidgetTester tester) async {
     userPhone = who;
@@ -199,7 +203,7 @@ final List<_Door> _doors = <_Door>[
   _Door('the customer\'s hire', _customer, true, false, (WidgetTester t) async {
     await _tap(t, find.byKey(const ValueKey<String>('offerAccept-api:q1')));
     await _tap(t, find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, 'قبول')));
-  }, (Map<String, dynamic> s) => s['status'] == 'approved'),
+  }, (Map<String, dynamic> s) => s['status'] == 'approved', preReads: 1),
   _Door('the customer\'s refusal of the offer', _customer, true, false, (WidgetTester t) async {
     await _tap(t, find.byKey(const ValueKey<String>('offerReject-api:q1')));
     await _tap(t, find.descendant(of: find.byType(AlertDialog), matching: find.widgetWithText(TextButton, 'رفض')));
@@ -235,7 +239,7 @@ void main() {
         for (final String reason in kApiConflictMessages.keys) {
           final ({_Store store, _Cubit cubit}) w = await door.open(tester);
           w.store.refusal = _conflict(reason);
-          final int before = w.store.reads;
+          final int before = w.store.reads + door.preReads;
           await door.press(tester);
           expect(w.store.attempts, 1, reason: '$reason: the door was asked once');
           expect(find.text(kApiConflictMessages[reason]!), findsWidgets, reason: '$reason: its sentence is on screen');
@@ -249,7 +253,7 @@ void main() {
           (WidgetTester tester) async {
         final ({_Store store, _Cubit cubit}) a = await door.open(tester);
         a.store.refusal = const ApiException(404, 'not_found');
-        final int beforeA = a.store.reads;
+        final int beforeA = a.store.reads + door.preReads;
         await door.press(tester);
         expect(find.text(kApiMessages['not_found']!), findsWidgets);
         expect(a.store.reads - beforeA, 1);
@@ -258,7 +262,7 @@ void main() {
 
         final ({_Store store, _Cubit cubit}) b = await door.open(tester);
         b.store.refusal = const ApiException(429, 'rate_limited');
-        final int beforeB = b.store.reads;
+        final int beforeB = b.store.reads + door.preReads;
         await door.press(tester);
         expect(find.text(kApiMessages['rate_limited']!), findsWidgets, reason: 'the sentence');
         expect(b.store.reads - beforeB, 0, reason: 'a meter says nothing moved: no read');
@@ -272,7 +276,7 @@ void main() {
       testWidgets('A 422 keeps today\'s behaviour: the sentence, and no read', (WidgetTester tester) async {
         final ({_Store store, _Cubit cubit}) w = await door.open(tester);
         w.store.refusal = const ApiException(422, 'invalid');
-        final int before = w.store.reads;
+        final int before = w.store.reads + door.preReads;
         await door.press(tester);
         expect(w.store.attempts, 1);
         expect(w.store.reads - before, 0);
@@ -286,7 +290,7 @@ void main() {
         w.store.landThenSilent = true;
         final List<bool> spokenAtRead = <bool>[];
         w.store.onRead = () => spokenAtRead.add(find.text(kApiMessages['network']!).evaluate().isNotEmpty);
-        final int before = w.store.reads;
+        final int before = w.store.reads + door.preReads;
         await door.press(tester);
         await _frames(tester, 10);
         expect(w.store.attempts, 1, reason: 'sent once, not again');
@@ -304,10 +308,10 @@ void main() {
         w.store.refusal = const ApiException(0, 'network');
         final List<bool> spokenAtRead = <bool>[];
         w.store.onRead = () => spokenAtRead.add(find.text(kApiMessages['network']!).evaluate().isNotEmpty);
-        final int before = w.store.reads;
+        final int before = w.store.reads + door.preReads;
         await door.press(tester);
         expect(w.store.reads - before, 1, reason: 'read BEFORE speaking: once');
-        expect(spokenAtRead, <bool>[false]);
+        expect(spokenAtRead, List<bool>.filled(1 + door.preReads, false), reason: 'the door\'s own reads, then the one that looks for the write');
         expect(find.text(kApiMessages['network']!), findsWidgets);
         expect(door.landed(w.store.server), isFalse);
         await tester.pumpWidget(const SizedBox.shrink());

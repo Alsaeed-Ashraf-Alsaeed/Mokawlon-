@@ -35,6 +35,21 @@ const String kHireButton = 'قبول العرض';
 bool hireWaitsOnCustomer(ServiceApplication a) =>
     a.isPending && ((a.canAnswer && a.awaitingRoundFrom == RoundBy.customer) || a.scheduleWaitsOnCustomer);
 
+/// Said when the offer moved between what the hire's questions named and the read made right after the confirm (review A, F1): nothing was hired.
+const String kHireOfferMovedLine = 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى';
+
+/// Whether the offer [now] read (once, right after the customer's confirm and before the hire) is no longer the one [named] the confirm named:
+/// something waits on the customer again (the contractor filed a price or a schedule meanwhile), or the price, the rounds, the schedule's rows or
+/// the dates changed. The hire is then NOT sent: the server does not refuse `answer_first` yet (B3), so this read is the app's only guard against
+/// a hire at a price nobody confirmed. A hire is one read more, not a listener.
+bool hireOfferMoved(ServiceApplication named, ServiceApplication now) =>
+    hireWaitsOnCustomer(now) ||
+    now.price != named.price ||
+    now.rounds.length != named.rounds.length ||
+    now.scheduleRead != named.scheduleRead ||
+    now.startsOn != named.startsOn ||
+    now.endsOn != named.endsOn;
+
 /// The customer's own price waits on the contractor and the hire is at the contractor's price (the dialog's and the sheet's one sentence).
 String hireOverOwnPriceNote(num mine, num theirs) =>
     'سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}.';
@@ -54,7 +69,8 @@ typedef HireSheetResult = ServiceApplication;
 /// Opens the hire sheet over [application]. [read] is the page's own read of the offer (called when the sheet opens); [current] finds the offer
 /// in what the page last read WITHOUT reading (called after an answer, whose own door already read the page). [priceAnswers] and
 /// [scheduleAnswers] draw the answer buttons of an item, each wired to the page's own sheets and calling `done` once its answer is over (the
-/// sheet then takes the offer the page read). Null: the customer closed the sheet, nobody is hired.
+/// sheet then takes the offer the page read). Null: the customer closed the sheet, nobody is hired. [notice] says why a sheet opens again over
+/// an offer that moved after the confirm (F1).
 Future<HireSheetResult?> showHireSheet(
   BuildContext context, {
   required ServiceApplication application,
@@ -62,10 +78,12 @@ Future<HireSheetResult?> showHireSheet(
   required ServiceApplication? Function() current,
   required Widget Function(ServiceApplication offer, VoidCallback done) priceAnswers,
   required Widget? Function(ServiceApplication offer, VoidCallback done) scheduleAnswers,
+  String? notice,
 }) =>
     showOfferSheet<HireSheetResult>(
       context,
-      (BuildContext _) => HireSheet(application: application, read: read, current: current, priceAnswers: priceAnswers, scheduleAnswers: scheduleAnswers),
+      (BuildContext _) =>
+          HireSheet(application: application, read: read, current: current, priceAnswers: priceAnswers, scheduleAnswers: scheduleAnswers, notice: notice),
     );
 
 class HireSheet extends StatefulWidget {
@@ -76,7 +94,11 @@ class HireSheet extends StatefulWidget {
     required this.current,
     required this.priceAnswers,
     required this.scheduleAnswers,
+    this.notice,
   });
+
+  /// One line at the top of the sheet saying why it was opened again ([kHireOfferMovedLine]); null when the customer opened it.
+  final String? notice;
 
   final ServiceApplication application;
   final Future<ServiceApplication?> Function() read;
@@ -127,6 +149,7 @@ class _HireSheetState extends State<HireSheet> {
       title: kHireSheetTitle,
       line: waits ? kHireSheetWaitsLine : kHireSheetClearLine,
       children: <Widget>[
+        if (widget.notice != null) _warning(const ValueKey<String>('hireMovedNotice'), widget.notice!),
         if (priceWaits)
           _item(
             const ValueKey<String>('hireItemPrice'),

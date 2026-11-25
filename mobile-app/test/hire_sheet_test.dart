@@ -184,6 +184,102 @@ void main() {
     });
   });
 
+  // F1 (review A): the offer is read ONCE more right after the confirm and before the hire. The server does not refuse `answer_first` yet (B3), so
+  // a hire after the contractor filed something meanwhile would land at a price nobody confirmed. The fake server below hires whatever it is asked to.
+  group('F1: the hire reads the offer once more after the confirm, and does not go on over an offer that moved', () {
+    Future<void> confirmHire(WidgetTester tester) => schedTap(tester, find.widgetWithText(TextButton, 'قبول'));
+
+    testWidgets('the reviewer\'s scenario: she refuses 40,000 on the sheet, the contractor files 60,000, she presses «توظيف» and confirms: NOT hired, the sheet is back on 60,000',
+        (tester) async {
+      final SchedStore store = await card(tester, schedOffer(rounds: <Map<String, dynamic>>[_theirPrice], stages: false));
+      await schedTap(tester, _hire());
+      await schedTap(tester, find.descendant(of: key('hireItemPrice'), matching: find.byKey(const ValueKey<String>('priceDecline'))));
+      await schedTap(tester, key('declineSheetSend'));
+      // THE RACE: the contractor counters at 60,000 after the sheet's last read.
+      store.offer['rounds'] = <Map<String, dynamic>>[...(store.offer['rounds'] as List<dynamic>).cast<Map<String, dynamic>>(), _round('contractor', 'counter', price: 60000, note: 'سعر جديد')];
+      store.offer['price'] = 60000;
+      await schedTap(tester, key('hireSheetButton'));
+      expect(find.text('سيتم قبول العرض بالسعر 40,000 ريال الذي رفضته. متابعة؟'), findsOneWidget, reason: 'the questions name what she read last');
+      await schedTap(tester, find.text('متابعة'));
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      final int reads = store.reads;
+      await confirmHire(tester);
+      expect(store.reads, reads + 2, reason: 'the one read before the hire, and the reopened sheet\'s own read on opening (RR15)');
+      expect(store.approved, isEmpty, reason: 'no hire at a price nobody confirmed');
+      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
+      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget);
+      expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'the sheet shows the fresh offer: 60,000 waiting');
+      expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNull, reason: 'the hire waits on her answer');
+    });
+
+    testWidgets('the same with a SCHEDULE proposal: she refuses his, he files a new one, she confirms: not hired, the sheet shows the new one', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_theirSchedule()]));
+      await schedTap(tester, _hire());
+      await schedTap(tester, find.descendant(of: key('hireItemSchedule'), matching: key('scheduleRefuse')));
+      await schedTap(tester, key('scheduleAnswerSend'));
+      expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNotNull);
+      store.offer['schedule'] = <Map<String, dynamic>>[
+        ...(store.offer['schedule'] as List<dynamic>).cast<Map<String, dynamic>>(),
+        schedRow(3, 'proposed', 'contractor', start: '2026-12-08', end: '2026-12-28', note: 'موعد آخر', stages: <List<String>>[<String>['k1', '2026-12-15'], <String>['k2', '2026-12-28']]),
+      ];
+      await schedTap(tester, key('hireSheetButton'));
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      await confirmHire(tester);
+      expect(store.approved, isEmpty);
+      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
+      expect(find.descendant(of: key('hireItemSchedule'), matching: find.text('اقترح المقاول موعدًا جديدًا: من 8 ديسمبر إلى 28 ديسمبر')), findsOneWidget);
+      expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNull);
+    });
+
+    testWidgets('the DIALOG path (only her own proposal waits, so no sheet): he answers it with his own meanwhile: not hired, the sheet opens with the reason', (tester) async {
+      final SchedStore store = await card(
+          tester,
+          schedOffer(talk: <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25', note: 'أبكر')], stages: false));
+      await schedTap(tester, _hire());
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet');
+      expect(find.text('موعدك المقترح (من 5 ديسمبر إلى 25 ديسمبر) لم يُرد عليه بعد، سيتم القبول بالموعد الحالي (من 1 ديسمبر إلى 31 ديسمبر). متابعة؟'), findsOneWidget);
+      await schedTap(tester, find.text('متابعة'));
+      store.offer['schedule'] = <Map<String, dynamic>>[
+        ...(store.offer['schedule'] as List<dynamic>).cast<Map<String, dynamic>>(),
+        schedRow(2, 'proposed', 'contractor', start: '2026-12-10', end: '2026-12-30', note: 'مقابل'),
+      ];
+      await confirmHire(tester);
+      expect(store.approved, isEmpty);
+      expect(find.byKey(const ValueKey<String>('hireItemSchedule')), findsOneWidget, reason: 'his schedule waits on her now: the sheet opens');
+      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
+    });
+
+    testWidgets('the dialog path, nothing waits but the PRICE moved (he accepted her counter): not hired; the confirm comes round with the reason and the new price, and a second confirm hires',
+        (tester) async {
+      final SchedStore store = await card(
+          tester,
+          schedOffer(rounds: <Map<String, dynamic>>[_round('customer', 'counter', price: 36000, note: 'ميزانيتي')], stages: false));
+      await schedTap(tester, _hire());
+      await schedTap(tester, find.text('متابعة'));
+      expect(find.textContaining('40,000'), findsWidgets, reason: 'the confirm names 40,000');
+      store.offer['rounds'] = <Map<String, dynamic>>[...(store.offer['rounds'] as List<dynamic>).cast<Map<String, dynamic>>(), _round('contractor', 'accepted', price: 36000)];
+      store.offer['price'] = 36000;
+      await confirmHire(tester);
+      expect(store.approved, isEmpty, reason: 'the price the confirm named is not the price now');
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet');
+      expect(find.textContaining('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget, reason: 'the reason is first in the confirm');
+      expect(find.textContaining('36,000'), findsWidgets, reason: 'and the confirm names the new price');
+      await confirmHire(tester);
+      expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
+    });
+
+    testWidgets('an offer that did NOT move is hired at once after that one read (no second question, no notice)', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      final int reads = store.reads;
+      await confirmHire(tester);
+      expect(store.reads, reads + 1, reason: 'the one read before the hire');
+      expect(store.approved, <String>['api:q1']);
+      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsNothing);
+    });
+  });
+
   group('LY18: it fits at text ×1.3 on a phone, with a price AND a schedule waiting', () {
     for (final Size size in const <Size>[Size(360, 740), Size(360, 640)]) {
       testWidgets('${size.width.toInt()}x${size.height.toInt()}', (tester) async {
