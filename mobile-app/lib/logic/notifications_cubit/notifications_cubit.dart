@@ -8,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
+import 'package:real_state/data/api/notices_moved.dart';
 import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/notification_model.dart';
@@ -74,6 +75,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   bool completed = false;
 
   StreamSubscription<UnreadSnapshot>? _unreadSubscription;
+
+  /// The server read a notice of this person's (a deal's question, answered or taken back): asked again as a push heard is.
+  StreamSubscription<void>? _movedSubscription;
   PageCursor? _cursor;
   DateTime? _firstPageLoadedAt;
 
@@ -158,6 +162,11 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       _watchingFilters = true;
     }
 
+    // A deal that stopped being proposed read its question's notice on the server (0520); the answer given here and a deal heard to
+    // move say so (NoticesMoved), and the list held and the bell are read again, as on a push (owner, 25 Nov 2026, F59).
+    unawaited(_movedSubscription?.cancel());
+    _movedSubscription = NoticesMoved.stream.listen((void _) => heardOfArrival());
+
     // Before the first ask, which the subscription makes.
     _tellMuted(ask: false);
     _unreadSubscription = _inbox
@@ -177,6 +186,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   void stop() {
     _unreadSubscription?.cancel();
     _unreadSubscription = null;
+    unawaited(_movedSubscription?.cancel());
+    _movedSubscription = null;
     phone = '';
     notifications = <NotificationModel>[];
     unreadCount = 0;
@@ -703,6 +714,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   Future<void> close() {
     _unreadSubscription?.cancel();
     _unreadSubscription = null;
+    unawaited(_movedSubscription?.cancel());
+    _movedSubscription = null;
     // Both are app-lifetime singletons: a listener left attached here would
     // keep this cubit alive and fire into it after close.
     if (_watchingFilters) {

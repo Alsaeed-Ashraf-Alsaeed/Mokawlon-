@@ -17,6 +17,7 @@ import 'package:flutter/foundation.dart';
 import '../models/notification_model.dart' show NotificationType, NotificationTypeWire;
 import 'api_client.dart';
 import 'deals_api.dart';
+import 'notices_moved.dart';
 import 'secure_token_store.dart';
 
 // A deal's kind is the deal client's (deals_api.dart: the strip reads it too); the banner's readers keep finding it here.
@@ -214,7 +215,8 @@ class DealTasks extends ChangeNotifier {
     if (_busy != null) return Future<String?>.value(null);
     final DealTask? task = _find(_data.toAnswer, dealId);
     if (task == null) return _gone();
-    return _call(task, () => _store.answer(dealId, accept: accept));
+    // The answer reads the question's notice on the server (0520): the inbox and its bell are told, as the chat's own answer tells them.
+    return _call(task, () => _store.answer(dealId, accept: accept), tellsInbox: true);
   }
 
   /// The person who took the property rates its publisher, for [dealId]: the deal the rating sheet was opened for, and only while
@@ -246,7 +248,7 @@ class DealTasks extends ChangeNotifier {
 
   /// One call: the row leaves the banner at once, then the lists are read again, because the server knows the rest (the deal an
   /// acceptance has just made rateable). A refusal is read again too: it usually means the world moved.
-  Future<String?> _call(DealTask task, Future<Deal> Function() call) async {
+  Future<String?> _call(DealTask task, Future<Deal> Function() call, {bool tellsInbox = false}) async {
     final String dealId = task.dealId;
     _lastFailure = null;
     _busy = dealId;
@@ -257,8 +259,10 @@ class DealTasks extends ChangeNotifier {
       _data = _data.without(dealId);
       notifyListeners();
       unawaited(refresh());
+      if (tellsInbox) NoticesMoved.tell();
       return null;
     } catch (e) {
+      if (tellsInbox) NoticesMoved.tell();
       _busy = null;
       _lastFailure = e;
       notifyListeners();

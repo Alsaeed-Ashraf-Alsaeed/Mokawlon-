@@ -8,6 +8,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import '../../data/api/api_client.dart' show sendMayBeTriedAgain;
 import '../../data/api/deal_tasks.dart';
 import '../../data/api/deals_api.dart';
+import '../../data/api/notices_moved.dart';
 
 /// What the chat room's deal strip draws (S-A; owner, 10 Nov 2026).
 class DealStripState {
@@ -97,7 +98,9 @@ class DealCubit extends Cubit<DealStripState> {
     if (open == null || open.phase != DealPhase.proposed || open.mine != DealSide.taker || (dealId != null && open.id != dealId)) {
       return dealId == null ? Future<bool>.value(false) : _notOffered();
     }
-    return _call(open.thing, () => _store.answer(open.id, accept: accept), _keepCandidates);
+    // The server reads the question's notice in the answer's own transaction (0520), a refusal included when the proposal had ended
+    // meanwhile: the inbox and its bell are told (NoticesMoved), so they do not show it asking after it was answered (F59).
+    return _call(open.thing, () => _store.answer(open.id, accept: accept), _keepCandidates, tellsInbox: true);
   }
 
   /// The publisher takes their open proposal back. True when the server took it.
@@ -153,7 +156,7 @@ class DealCubit extends Cubit<DealStripState> {
   ///
   /// [quietWhen]: a failure it holds is not said here (its box says it); [failed] hears every failure.
   Future<bool> _call(DealThing thing, Future<Deal> Function() call, ThreadDeal Function(ThreadDeal before, Deal now) draw,
-      {bool Function(Object error)? quietWhen, void Function(Object error)? failed}) async {
+      {bool Function(Object error)? quietWhen, void Function(Object error)? failed, bool tellsInbox = false}) async {
     if (isClosed || state.busy) return false;
     final ThreadDeal before = state.data ?? const ThreadDeal();
     emit(state.copyWith(busy: true));
@@ -163,12 +166,14 @@ class DealCubit extends Cubit<DealStripState> {
       // What waits on this account moved (an answer given, a rating sent): the shell's banner reads it again, whether or not
       // this room is still open.
       DealTasks.refreshShared();
+      if (tellsInbox) NoticesMoved.tell();
       if (isClosed) return true;
       emit(DealStripState(data: draw(before, now), busy: false, error: state.error, errors: state.errors));
       unawaited(load());
       return true;
     } catch (e) {
       DealTasks.refreshShared();
+      if (tellsInbox) NoticesMoved.tell();
       failed?.call(e);
       if (isClosed) return false;
       if (quietWhen?.call(e) ?? false) {
