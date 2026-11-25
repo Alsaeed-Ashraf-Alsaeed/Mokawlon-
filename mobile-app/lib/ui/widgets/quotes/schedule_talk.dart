@@ -161,15 +161,20 @@ int scheduleShiftDays(ServiceApplication offer, ScheduleRound proposal, {require
   return (startsOn: quoteDayPlus(proposal.startsOn, shift), endsOn: quoteDayPlus(proposal.endsOn, shift), shift: shift);
 }
 
-/// «بمقدار 3 أيام»: the days a lapsed start moves, in the accusative the sentence wants.
-String scheduleShiftLabel(int n) => arabicCounted(n, const <String>['يومًا واحدًا', 'يومين', 'أيام', 'يومًا']);
+/// «بمقدار يوم واحد» · «بمقدار يومين» · «بمقدار 3 أيام» · «بمقدار 11 يومًا»: the days a lapsed start moves, as the number after «بمقدار» agrees:
+/// one is «يوم واحد» (genitive: no tanween, no «يومًا واحدًا»), two the dual, three to ten the plural, eleven and over the singular accusative.
+String scheduleShiftLabel(int n) => arabicCounted(n, const <String>['يوم واحد', 'يومين', 'أيام', 'يومًا']);
 
 /// What the answer sheet says while the proposed start has passed (H4): it will start today and every date moves.
 String scheduleShiftHint(int shift) => 'مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار ${scheduleShiftLabel(shift)}';
 
-/// The path's hint under an accepted row that moved: «نُقل إلى 5 ديسمبر لأن الموعد قُبل في 5 ديسمبر».
+/// The path's hint under an accepted row that moved, saying what moved and from what (B review, L-6): the start the proposal named and the one
+/// it was moved to, never the same day twice («نُقل إلى 25 نوفمبر لأن الموعد قُبل في 25 نوفمبر», which it always was: a shifted start IS the day of
+/// the acceptance). The accepted row keeps the start it was moved TO and the days it was moved by, so the proposed one is [ScheduleRound.shiftDays]
+/// earlier.
 String scheduleMovedHint(ScheduleRound accepted, {required String today}) =>
-    'نُقل إلى ${quoteDayLabel(accepted.startsOn, today: today)} لأن الموعد قُبل في ${quoteDayLabel(riyadhDayOf(accepted.at), today: today)}';
+    'كان البدء المقترح ${quoteDayLabel(quoteDayPlus(accepted.startsOn, -accepted.shiftDays), today: today)}، '
+    'ونُقل إلى ${quoteDayLabel(accepted.startsOn, today: today)} لأن الموعد قُبل بعد بدايته';
 
 // ---------------------------------------------------------------------------------------------------------------------------
 // S3: the fit
@@ -308,13 +313,39 @@ bool scheduleSentEvidence(
         (startsOn == null || r.startsOn == startsOn) &&
         (endsOn == null || r.endsOn == endsOn));
 
+/// What is wrong with the milestones an acceptance would carry: the sentence, which NAMES the milestone, and the keys of the milestones to mark.
+typedef FitProblem = ({String sentence, Set<String> keys});
+
 /// The problem an ACCEPTANCE would meet at the milestones the contractor fitted (the door's date rules, never the sums): every milestone
-/// dated, inside the proposed period (the shift is the door's), on a day of its own.
-String? scheduleFitProblem({required ScheduleRound proposal, required List<StageDate> stageDates}) {
-  final List<String> ends = <String>[for (final StageDate d in stageDates) d.endsOn];
-  if (ends.any((String e) => e.isEmpty)) return writeFailureText('stages_undated', otherwise: '');
-  if (ends.any((String e) => e.compareTo(proposal.startsOn) < 0 || e.compareTo(proposal.endsOn) > 0)) return writeFailureText('stage_outside_period', otherwise: '');
-  if (ends.toSet().length < ends.length) return writeFailureText('stage_same_end', otherwise: '');
+/// dated, inside the period it leaves [startsOn]..[endsOn] (AFTER any lapsed start's shift: the sheet draws and picks in that frame and
+/// subtracts the shift on the send), on a day of its own. Said in the door's order, naming the first milestone at fault ([titles]: key -> name),
+/// with every milestone at fault in [FitProblem.keys] so the sheet can mark them (B review, L-5).
+FitProblem? scheduleFitProblem({
+  required String startsOn,
+  required String endsOn,
+  required List<StageDate> stageDates,
+  Map<String, String> titles = const <String, String>{},
+}) {
+  String name(String key) => '«${(titles[key] ?? '').isEmpty ? 'مرحلة' : titles[key]}»';
+  final List<StageDate> undated = <StageDate>[for (final StageDate d in stageDates) if (d.endsOn.isEmpty) d];
+  if (undated.isNotEmpty) {
+    return (sentence: 'اختر تاريخ انتهاء مرحلة ${name(undated.first.stageKey)}', keys: <String>{for (final StageDate d in undated) d.stageKey});
+  }
+  final List<StageDate> outside = <StageDate>[for (final StageDate d in stageDates) if (d.endsOn.compareTo(startsOn) < 0 || d.endsOn.compareTo(endsOn) > 0) d];
+  if (outside.isNotEmpty) {
+    return (sentence: 'تاريخ انتهاء مرحلة ${name(outside.first.stageKey)} خارج مدة الموعد الجديد', keys: <String>{for (final StageDate d in outside) d.stageKey});
+  }
+  final Map<String, List<StageDate>> byDay = <String, List<StageDate>>{};
+  for (final StageDate d in stageDates) {
+    byDay.putIfAbsent(d.endsOn, () => <StageDate>[]).add(d);
+  }
+  final List<List<StageDate>> same = <List<StageDate>>[for (final List<StageDate> g in byDay.values) if (g.length > 1) g];
+  if (same.isNotEmpty) {
+    return (
+      sentence: 'مرحلتا ${name(same.first[0].stageKey)} و${name(same.first[1].stageKey)} تنتهيان في اليوم نفسه، لكل مرحلة تاريخ انتهاء مختلف',
+      keys: <String>{for (final List<StageDate> g in same) for (final StageDate d in g) d.stageKey},
+    );
+  }
   return null;
 }
 

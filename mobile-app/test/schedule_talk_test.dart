@@ -167,11 +167,11 @@ void main() {
       expect(scheduleShiftDays(lapsed, proposal('2026-11-10', '2026-12-20'), today: '2026-11-25'), 0, reason: 'an end-only proposal');
     });
 
-    test('the hint says the schedule starts today and every date moves, in the accusative', () {
+    test('the hint says the schedule starts today and every date moves, and the number after «بمقدار» AGREES: one, two, three to ten, eleven and over', () {
       expect(scheduleShiftHint(5), 'مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار 5 أيام');
-      expect(scheduleShiftLabel(1), 'يومًا واحدًا');
-      expect(scheduleShiftLabel(2), 'يومين');
-      expect(scheduleShiftLabel(12), '12 يومًا');
+      expect(scheduleShiftHint(1), 'مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار يوم واحد');
+      expect(<String>[for (final int n in <int>[1, 2, 3, 10, 11, 12, 99, 100]) scheduleShiftLabel(n)],
+          <String>['يوم واحد', 'يومين', '3 أيام', '10 أيام', '11 يومًا', '12 يومًا', '99 يومًا', '100 يوم']);
     });
   });
 
@@ -312,14 +312,30 @@ void main() {
           'لكل مرحلة تاريخ انتهاء مختلف');
     });
 
-    test('an acceptance\'s fitted milestones are held to the PROPOSED period (the shift is the door\'s)', () {
-      final ScheduleRound p = ScheduleRound.tryParse(_row(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25'))!;
-      expect(scheduleFitProblem(proposal: p, stageDates: okStages), isNull);
-      expect(scheduleFitProblem(proposal: p, stageDates: const <StageDate>[StageDate('k1', '2026-12-04'), StageDate('k2', '2026-12-25')]),
-          'تاريخ انتهاء إحدى المراحل خارج مدة التنفيذ');
-      expect(scheduleFitProblem(proposal: p, stageDates: const <StageDate>[StageDate('k1', '2026-12-25'), StageDate('k2', '2026-12-25')]),
-          'لكل مرحلة تاريخ انتهاء مختلف');
-      expect(scheduleFitProblem(proposal: p, stageDates: const <StageDate>[StageDate('k1', ''), StageDate('k2', '2026-12-25')]), 'اختر تاريخ انتهاء كل مرحلة');
+    test('an acceptance\'s fitted milestones are held to the period the acceptance LEAVES, and the sentence NAMES the milestone at fault (B L-5)', () {
+      const Map<String, String> titles = <String, String>{'k1': 'الحفر', 'k2': 'التشطيب', 'k3': 'التسليم'};
+      FitProblem? fit(List<StageDate> dates, {String start = '2026-12-05', String end = '2026-12-25'}) =>
+          scheduleFitProblem(startsOn: start, endsOn: end, stageDates: dates, titles: titles);
+      expect(fit(okStages), isNull);
+      expect(fit(const <StageDate>[StageDate('k1', '2026-12-04'), StageDate('k2', '2026-12-25')])!.sentence, 'تاريخ انتهاء مرحلة «الحفر» خارج مدة الموعد الجديد');
+      expect(fit(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '2026-12-26')])!.sentence, 'تاريخ انتهاء مرحلة «التشطيب» خارج مدة الموعد الجديد');
+      expect(fit(const <StageDate>[StageDate('k1', '2026-12-25'), StageDate('k2', '2026-12-25')])!.sentence,
+          'مرحلتا «الحفر» و«التشطيب» تنتهيان في اليوم نفسه، لكل مرحلة تاريخ انتهاء مختلف');
+      expect(fit(const <StageDate>[StageDate('k1', ''), StageDate('k2', '2026-12-25')])!.sentence, 'اختر تاريخ انتهاء مرحلة «الحفر»');
+      expect(fit(const <StageDate>[StageDate('k1', '2026-12-10'), StageDate('k2', '')])!.sentence, 'اختر تاريخ انتهاء مرحلة «التشطيب»');
+      // The keys to mark: every milestone at fault, none other.
+      expect(fit(const <StageDate>[StageDate('k1', '2026-12-25'), StageDate('k2', '2026-12-25'), StageDate('k3', '2026-12-10')])!.keys, <String>{'k1', 'k2'});
+      expect(fit(const <StageDate>[StageDate('k1', '2026-12-04'), StageDate('k2', '2026-12-26'), StageDate('k3', '2026-12-10')])!.keys, <String>{'k1', 'k2'});
+      expect(fit(const <StageDate>[StageDate('k1', ''), StageDate('k2', '2026-12-25'), StageDate('k3', '')])!.keys, <String>{'k1', 'k3'});
+      // A milestone with no name known is still named something.
+      expect(scheduleFitProblem(startsOn: '2026-12-05', endsOn: '2026-12-25', stageDates: const <StageDate>[StageDate('zz', '')])!.sentence, 'اختر تاريخ انتهاء مرحلة «مرحلة»');
+    });
+
+    test('the frame is the SHIFTED period: milestones that sit inside the proposal but past the shifted end are outside it', () {
+      // Proposed 20 Nov - 20 Dec, accepted on 25 Nov: the acceptance leaves 25 Nov - 25 Dec.
+      const List<StageDate> shifted = <StageDate>[StageDate('k1', '2026-12-09'), StageDate('k2', '2026-12-25')];
+      expect(scheduleFitProblem(startsOn: '2026-11-25', endsOn: '2026-12-25', stageDates: shifted), isNull);
+      expect(scheduleFitProblem(startsOn: '2026-11-20', endsOn: '2026-12-20', stageDates: shifted)!.keys, <String>{'k2'}, reason: 'against the unshifted frame the last would be outside');
     });
   });
 
@@ -408,7 +424,7 @@ void main() {
       expect(w.sub.split('\n'), <String>[
         'من 25 نوفمبر إلى 15 ديسمبر · المدة 21 يومًا · انتقلت مواعيد المراحل',
         'كان من 1 ديسمبر إلى 31 ديسمبر',
-        'نُقل إلى 25 نوفمبر لأن الموعد قُبل في 25 نوفمبر',
+        'كان البدء المقترح 20 نوفمبر، ونُقل إلى 25 نوفمبر لأن الموعد قُبل بعد بدايته',
       ]);
       expect(scheduleStepWords(acc, viewerIsCustomer: true, today: '2026-11-25').title, 'وافقتَ على الموعد الجديد');
       final ScheduleRound ref = ScheduleRound.tryParse(_row(3, 'refused', 'contractor', more: <String, dynamic>{'note': 'ضيق الوقت'}))!;

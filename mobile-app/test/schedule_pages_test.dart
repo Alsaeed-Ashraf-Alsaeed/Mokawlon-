@@ -11,6 +11,7 @@ import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/schedule_moves.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/schedule_round_model.dart';
+import 'package:real_state/ui/widgets/quotes/schedule_sheets.dart' show ScheduleDayField;
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait, kSentLine;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
@@ -117,6 +118,56 @@ void main() {
       await schedTap(tester, key('scheduleAnswerSend'));
       final ScheduleDraft d = store.sent.single;
       expect((d.kind, d.note, d.stageDates), (ScheduleKind.refused, 'بعيد جدًا', null));
+    });
+
+    testWidgets('M-2, the customer\'s side: after a lapsed start the «المقترح» column shows the dates the acceptance will LEAVE (shifted by 5 days), milestones too',
+        (tester) async {
+      final Map<String, dynamic> lapsed = schedRow(1, 'proposed', 'contractor', start: '2026-11-20', end: '2026-12-10', note: 'ن', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']]);
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[lapsed]));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('25 نوفمبر')), findsOneWidget, reason: '20 November moved to today');
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('20 نوفمبر')), findsNothing);
+      expect(find.descendant(of: key('scheduleCompareEnd'), matching: find.text('15 ديسمبر')), findsOneWidget, reason: '10 December moved by 5 days');
+      expect(find.descendant(of: key('scheduleCompareLength'), matching: find.text('21 يومًا')), findsOneWidget, reason: 'the length is kept');
+      expect(find.descendant(of: key('scheduleCompareStage-k1'), matching: find.text('5 ديسمبر')), findsOneWidget, reason: '30 November moved by 5 days');
+      expect(find.descendant(of: key('scheduleCompareStage-k2'), matching: find.text('15 ديسمبر')), findsOneWidget);
+      expect(find.text('سيصبح الموعد: من 25 نوفمبر إلى 15 ديسمبر'), findsOneWidget);
+    });
+
+    testWidgets('M-2: a REFUSAL shows the lapsed proposal as it was filed (it moves nothing)', (tester) async {
+      final Map<String, dynamic> lapsed = schedRow(1, 'proposed', 'contractor', start: '2026-11-20', end: '2026-12-10', note: 'ن', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']]);
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[lapsed]));
+      await schedTap(tester, key('scheduleRefuse'));
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('20 نوفمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareEnd'), matching: find.text('10 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleCompareStage-k1'), matching: find.text('30 نوفمبر')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleShiftHint')), findsNothing);
+    });
+
+    testWidgets('L-7: the side-by-side reads «الحالي ← المقترح» in RTL: the struck current day sits to the RIGHT of the proposed one, the arrow between them is the text-direction forward arrow; the header too',
+        (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      await schedTap(tester, key('scheduleAccept'));
+      for (final String row in <String>['scheduleCompareStart', 'scheduleCompareEnd', 'scheduleCompareStage-k1']) {
+        final Finder was = find.descendant(of: key(row), matching: key('scheduleWas'));
+        final Finder now = find.descendant(of: key(row), matching: key('scheduleNow'));
+        final Finder arrow = find.descendant(of: key(row), matching: find.byIcon(Icons.arrow_forward));
+        expect(was, findsOneWidget, reason: row);
+        expect(arrow, findsOneWidget, reason: '$row: the arrow');
+        expect(find.descendant(of: key(row), matching: find.byIcon(Icons.arrow_back)), findsNothing, reason: '$row: never the reverse arrow');
+        expect(tester.widget<Icon>(arrow).icon!.matchTextDirection, isTrue, reason: '$row: it turns with the text direction (it points LEFT in RTL)');
+        final double w = tester.getCenter(was).dx, a = tester.getCenter(arrow).dx, n = tester.getCenter(now).dx;
+        expect(w, greaterThan(a), reason: '$row: the current day is to the right of the arrow');
+        expect(a, greaterThan(n), reason: '$row: the proposed day is to the left of it');
+      }
+      final Finder header = key('scheduleCompareHeader');
+      final double current = tester.getCenter(find.descendant(of: header, matching: find.text('الحالي'))).dx;
+      final double proposed = tester.getCenter(find.descendant(of: header, matching: find.text('المقترح'))).dx;
+      final Finder arrow = find.descendant(of: header, matching: find.byIcon(Icons.arrow_forward));
+      expect(arrow, findsOneWidget);
+      expect(find.descendant(of: header, matching: find.byIcon(Icons.arrow_back)), findsNothing);
+      expect(current, greaterThan(tester.getCenter(arrow).dx));
+      expect(tester.getCenter(arrow).dx, greaterThan(proposed), reason: '«الحالي» on the right, «المقترح» on the left');
     });
 
     // F2 (review A): the evidence that a send which got no answer landed is a row of MINE, of the kind sent, on the days sent: where both sides may
@@ -310,7 +361,8 @@ void main() {
             }),
           ]));
       expect(find.text('وافقتَ على الموعد الجديد'), findsOneWidget);
-      expect(find.textContaining('نُقل إلى 25 نوفمبر لأن الموعد قُبل في 25 نوفمبر'), findsOneWidget);
+      expect(find.textContaining('كان البدء المقترح 20 نوفمبر، ونُقل إلى 25 نوفمبر لأن الموعد قُبل بعد بدايته'), findsOneWidget, reason: 'L-6: what moved and from what, never the same day twice');
+      expect(find.textContaining('لأن الموعد قُبل في'), findsNothing);
       expect(find.textContaining('كان من 1 ديسمبر إلى 31 ديسمبر'), findsOneWidget);
       expect(find.textContaining('تم الاتفاق على الموعد'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('scheduleNew')), findsNothing);
@@ -500,12 +552,78 @@ void main() {
       expect(sent.last.endsOn, '2026-12-10', reason: 'inside the PROPOSED period, never pre-shifted (a client that sends shifted dates is `stage_outside_period`)');
     });
 
+    testWidgets('M-2: proposed 20 Nov - 20 Dec, accepted on 25 Nov: the fit DRAWS and PICKS the milestones in the shifted period (25 Nov - 25 Dec), and SENDS them as the proposal holds them (the door adds the 5 days)',
+        (tester) async {
+      final SchedStore store = await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer(start: '2026-11-20', end: '2026-12-20')]));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.text('سيصبح الموعد: من 25 نوفمبر إلى 25 ديسمبر'), findsOneWidget);
+      expect(find.descendant(of: key('scheduleFit-k1'), matching: find.text('9 ديسمبر')), findsOneWidget, reason: '4 December in the proposal, plus the 5 days it moves');
+      expect(find.descendant(of: key('scheduleFit-k2'), matching: find.text('25 ديسمبر')), findsOneWidget, reason: 'the last on the shifted end');
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('25 نوفمبر')), findsOneWidget, reason: 'the «المقترح» column is the shifted one too');
+      expect(find.descendant(of: key('scheduleCompareEnd'), matching: find.text('25 ديسمبر')), findsOneWidget);
+      // The pickers are bounded to the shifted period: today..the shifted end (21-25 December can be picked, a day before today cannot).
+      await schedTap(tester, key('scheduleFit-k1'));
+      final CalendarDatePicker picker = tester.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));
+      expect((picker.firstDate, picker.lastDate), (DateTime(2026, 11, 25), DateTime(2026, 12, 25)));
+      await schedTap(tester, find.descendant(of: find.byType(CalendarDatePicker), matching: find.text('22')).hitTestable());
+      await schedTap(tester, find.text('تم'));
+      expect(find.descendant(of: key('scheduleFit-k1'), matching: find.text('22 ديسمبر')), findsOneWidget);
+      await schedTap(tester, key('scheduleAnswerSend'));
+      expect(store.sent.single.stageDates, const <StageDate>[StageDate('k1', '2026-12-17'), StageDate('k2', '2026-12-20')],
+          reason: 'what the contractor sees minus the 5 days: the door adds them back, so he gets 22 and 25 December');
+    });
+
+    testWidgets('M-2: with nothing shifted the fit is drawn and sent as it always was (a start still ahead)', (tester) async {
+      final SchedStore store = await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer(start: '2026-12-05', end: '2026-12-25')]));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(find.descendant(of: key('scheduleFit-k1'), matching: find.text('14 ديسمبر')), findsOneWidget);
+      await schedTap(tester, key('scheduleFit-k1'));
+      final CalendarDatePicker picker = tester.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));
+      expect((picker.firstDate, picker.lastDate), (DateTime(2026, 12, 5), DateTime(2026, 12, 25)));
+      await schedTap(tester, find.text('إلغاء'));
+      await schedTap(tester, key('scheduleAnswerSend'));
+      expect(store.sent.single.stageDates, const <StageDate>[StageDate('k1', '2026-12-14'), StageDate('k2', '2026-12-25')]);
+    });
+
+    testWidgets('L-5: each milestone of the fit shows the day it ends NOW beside the new one; two on one day name BOTH, mark both red and hold the send; a fixed pick frees it',
+        (tester) async {
+      await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer(start: '2026-12-05', end: '2026-12-25')]));
+      await schedTap(tester, key('scheduleAccept'));
+      expect(tester.widget<Text>(key('scheduleFitWas-k1')).data, 'كان 15 ديسمبر');
+      expect(tester.widget<Text>(key('scheduleFitWas-k2')).data, 'كان 31 ديسمبر');
+      expect(tester.widget<ScheduleDayField>(key('scheduleFit-k1')).red, isFalse);
+      // Both milestones on 25 December.
+      await schedTap(tester, key('scheduleFit-k1'));
+      await schedTap(tester, find.descendant(of: find.byType(CalendarDatePicker), matching: find.text('25')).hitTestable());
+      await schedTap(tester, find.text('تم'));
+      expect(find.text('مرحلتا «الحفر» و«التشطيب» تنتهيان في اليوم نفسه، لكل مرحلة تاريخ انتهاء مختلف'), findsOneWidget, reason: 'the sentence names them');
+      expect(tester.widget<ScheduleDayField>(key('scheduleFit-k1')).red, isTrue);
+      expect(tester.widget<ScheduleDayField>(key('scheduleFit-k2')).red, isTrue);
+      expect(tester.widget<ElevatedButton>(key('scheduleAnswerSend')).onPressed, isNull, reason: 'the send waits');
+      // A different day for the first milestone frees the send and clears the marks.
+      await schedTap(tester, key('scheduleFit-k1'));
+      await schedTap(tester, find.descendant(of: find.byType(CalendarDatePicker), matching: find.text('20')).hitTestable());
+      await schedTap(tester, find.text('تم'));
+      expect(find.byType(Text).evaluate().any((Element e) => (e.widget as Text).data?.contains('تنتهيان في اليوم نفسه') ?? false), isFalse);
+      expect(tester.widget<ScheduleDayField>(key('scheduleFit-k1')).red, isFalse);
+      expect(tester.widget<ElevatedButton>(key('scheduleAnswerSend')).onPressed, isNotNull);
+    });
+
     testWidgets('an offer with no milestones: the contractor\'s accept sends no list, and no fit is drawn', (tester) async {
       final SchedStore store = await page(tester, schedOffer(talk: <Map<String, dynamic>>[_byCustomer()], stages: false));
       await schedTap(tester, key('scheduleAccept'));
       expect(find.byKey(const ValueKey<String>('scheduleFitHeading')), findsNothing);
       await schedTap(tester, key('scheduleAnswerSend'));
       expect(store.sent.single.stageDates, isNull);
+    });
+
+    testWidgets('NIT 4: the proposal sheet\'s two date fields KEEP their labels once filled', (tester) async {
+      await page(tester, schedOffer());
+      await schedTap(tester, key('scheduleNew'));
+      expect(find.descendant(of: key('scheduleStartsOn'), matching: find.text('1 ديسمبر')), findsOneWidget, reason: 'CONTROL: filled with the offer\'s own day');
+      expect(find.descendant(of: key('scheduleStartsOn'), matching: find.text('تاريخ البدء')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleEndsOn'), matching: find.text('31 ديسمبر')), findsOneWidget);
+      expect(find.descendant(of: key('scheduleEndsOn'), matching: find.text('تاريخ الانتهاء')), findsOneWidget);
     });
 
     testWidgets('THE FIRST DAY ANYONE MAY PICK IS TODAY IN RIYADH, the last a year on; moving the start keeps the length and moves the milestones with it', (tester) async {
