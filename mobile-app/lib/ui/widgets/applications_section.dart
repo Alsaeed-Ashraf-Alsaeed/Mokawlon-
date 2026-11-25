@@ -335,10 +335,18 @@ String? offerStandingWord(ServiceApplication application, AskedService project) 
 /// What the hire says after `answer_first` when the read of the offer finds NOTHING waiting on the customer any more. Pending, it is still hers to accept,
 /// and what changed is that she answered it elsewhere: [kHireOfferMovedLine]. Anything else closed it in the seconds before the read (the contractor
 /// withdrew it right after his counter; it was refused or accepted elsewhere): «…ثم اقبل مرة أخرى» would send her to a «قبول» the card no longer
-/// has, so the card's own word is said (offerStandingWord: «سحب المقاول عرضه» for a withdrawal). That word stays a literal in offerStandingWord, as the
-/// site's test (projectOffers.test.ts) pins that line of this file.
-String hireNothingWaitsLine(ServiceApplication now, AskedService project) =>
-    now.isPending ? kHireOfferMovedLine : (offerStandingWord(now, project) ?? kHireOfferMovedLine);
+/// has, so the card's own word is said (offerStandingWord: «سحب المقاول عرضه» for a withdrawal), after [kHireNotAcceptedPrefix], so a bare status word
+/// right after her «قبول» (a «مرفوض» alone read as «your acceptance was refused») says that nothing was accepted. The word stays a literal in
+/// offerStandingWord, as the site's test (projectOffers.test.ts) pins that line of this file.
+String hireNothingWaitsLine(ServiceApplication now, AskedService project) {
+  if (now.isPending) return kHireOfferMovedLine;
+  final String? word = offerStandingWord(now, project);
+  return word == null ? kHireOfferMovedLine : '$kHireNotAcceptedPrefix$word';
+}
+
+/// «لم يتم القبول: »: said before the card's word where the hire was not made because the offer closed in the seconds before the read (the B6b review's
+/// L-4: a draft for the owner, the lead's pick (b) of three). One constant, with its colon and its space.
+const String kHireNotAcceptedPrefix = 'لم يتم القبول: ';
 
 /// A-a's state 4 (the owner, 19 Nov 2026; Q2's (a)): the contractor's account is not live any more, deleted or suspended — never
 /// said apart — so nothing can be asked of them, and «تم إنجاز المشروع» finishes the project alone after this warning.

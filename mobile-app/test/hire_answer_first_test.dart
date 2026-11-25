@@ -170,7 +170,8 @@ void main() {
       await _confirmHire(tester);
       expect(store.approveAttempts, 1, reason: 'no loop and no automatic second hire');
       expect(store.approved, isEmpty);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'the line the card uses for a withdrawn offer, written out');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: سحب المقاول عرضه')), findsOneWidget,
+          reason: 'nothing was accepted, and the card\'s word for a withdrawn offer, written out');
       expect(find.text(kHireOfferMovedLine), findsNothing, reason: 'nothing to review and nothing to accept again');
       expect(find.textContaining('اقبل مرة أخرى'), findsNothing);
       expect(find.text(_sentence), findsNothing);
@@ -186,7 +187,7 @@ void main() {
       store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'rejected'));
       await _confirmHire(tester);
       expect(store.approveAttempts, 1);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('مرفوض')), findsOneWidget);
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: مرفوض')), findsOneWidget, reason: 'not a bare «مرفوض» right after her «قبول»');
       expect(find.text(kHireOfferMovedLine), findsNothing);
       expect(_hire(), findsNothing);
     });
@@ -475,7 +476,7 @@ void main() {
       await _confirmHire(tester);
       await schedFrames(tester, 6);
       expect(_hire(), findsNothing, reason: 'CONTROL: after the check the card has no «قبول»');
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'CONTROL: and the check said so');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: سحب المقاول عرضه')), findsOneWidget, reason: 'CONTROL: and the check said so');
       slow.complete();
       await schedFrames(tester, 10);
       expect(_hire(), findsNothing, reason: 'the older list read, which saw the offer pending, was dropped: it does not undo what the check read');
