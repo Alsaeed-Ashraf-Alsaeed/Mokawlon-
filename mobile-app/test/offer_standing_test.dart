@@ -39,6 +39,28 @@ void main() {
     expect(suggestSplit(<num>[5, 9, 2], 3), <num>[1, 1, 1]);
   });
 
+  // B-L-3 (the review): the fields take nine digits, so a row of 999,999,999 riyals is 99,999,999,900 halalas and `whole * weight` was past
+  // a 64-bit integer: it wrapped NEGATIVE (rows [999999999, 1] at 100,000,000 -> [-84467439, 1]) and the sheet blanked the field.
+  test('AT THE FIELDS\' NINE-DIGIT LIMIT nothing overflows: every row is positive and the sum is the price, exactly', () {
+    for (final (List<num> rows, num price) in <(List<num>, num)>[
+      (<num>[999999999, 1], 100000000),
+      (<num>[999999999, 999999999, 999999999], 999999999),
+      (<num>[999999999, 999999999], 100000000),
+      (<num>[1, 999999999], 999999999),
+      (<num>[999999999, 1, 1, 1], 999999999.50),
+    ]) {
+      final List<num> got = suggestSplit(rows, price)!;
+      expect(got.every((num v) => v >= 1), isTrue, reason: '$rows at $price: $got');
+      expect(got.every((num v) => v <= 999999999), isTrue, reason: 'a row must fit the field\'s nine digits: $got');
+      expect(_sumHalalas(got), (price * 100).round(), reason: '$rows at $price: $got');
+    }
+    // The case the review printed: proportional by the current amounts, the huge row keeping nearly everything.
+    expect(suggestSplit(<num>[999999999, 1], 100000000), <num>[99999999, 1]);
+    // The leftover riyal goes to the larger REMAINDER. At 638,888,934 the exact remainders send it to the SECOND row; wrapped remainders
+    // sent it to the first (found by comparing against exact integer arithmetic).
+    expect(suggestSplit(<num>[449467786, 625923578], 638888934), <num>[267028362, 371860572]);
+  });
+
   test('A CURRENT SUM OF ZERO splits equally; a single row takes the whole price', () {
     expect(suggestSplit(<num>[0, 0, 0], 100), <num>[34, 33, 33]);
     expect(suggestSplit(<num>[0, 0], 40000), <num>[20000, 20000]);

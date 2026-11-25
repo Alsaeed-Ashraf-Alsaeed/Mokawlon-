@@ -41,8 +41,12 @@ List<num>? suggestSplit(List<num> rows, num price) {
   final List<int> weights = sum > 0 ? current : List<int>.filled(n, 1);
   final int weightSum = sum > 0 ? sum : n;
 
-  final List<int> share = <int>[for (final int w in weights) whole * w ~/ weightSum];
-  final List<int> remainder = <int>[for (final int w in weights) whole * w % weightSum];
+  // `whole * w` is up to ~10^9 x 10^11 at the fields' nine-digit limit: past a 64-bit integer, where it wrapped negative and blanked a
+  // field (B-L-3). BigInt cannot overflow; every result is below `whole`, so it fits an int again.
+  final BigInt bigWhole = BigInt.from(whole);
+  final BigInt bigSum = BigInt.from(weightSum);
+  final List<int> share = <int>[for (final int w in weights) (bigWhole * BigInt.from(w) ~/ bigSum).toInt()];
+  final List<int> remainder = <int>[for (final int w in weights) (bigWhole * BigInt.from(w) % bigSum).toInt()];
   int left = whole - share.fold<int>(0, (int a, int b) => a + b);
   final List<int> order = <int>[for (int i = 0; i < n; i++) i]
     ..sort((int a, int b) {
