@@ -12,6 +12,7 @@ import '../applications_section.dart' show kNotPickedClosedLine, kRefusedClosedL
 import 'minute_clock.dart';
 import 'offer_path.dart';
 import 'quote_terms.dart';
+import 'step_comment.dart' show StepFolds;
 import 'talk_header.dart';
 
 // The price talk in words, for either side (the owner, 18 Nov 2026, first-hand: «in the offers page of the one who
@@ -273,7 +274,8 @@ class NegotiationThread extends StatelessWidget {
       contractorPage: false,
     );
 
-    return Container(
+    // What the reader unfolded stays with its step across the minute redraw and the page's re-read ([StepFolds]).
+    return StepFolds(child: Container(
       key: const ValueKey<String>('talkBox'),
       margin: EdgeInsets.only(top: 10.h),
       padding: EdgeInsets.symmetric(horizontal: 10.w, vertical: 10.h),
@@ -305,6 +307,6 @@ class NegotiationThread extends StatelessWidget {
           ...steps,
         ],
       ),
-    );
+    ));
   }
 }

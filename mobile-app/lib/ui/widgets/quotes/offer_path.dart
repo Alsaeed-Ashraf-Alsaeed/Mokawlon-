@@ -76,6 +76,7 @@ class OfferPathItem {
     this.child,
     this.round,
     this.ordinal,
+    this.id = '',
   });
 
   final OfferPathKind kind;
@@ -109,6 +110,10 @@ class OfferPathItem {
   /// A round's place in [ServiceApplication.rounds]; a change's [OfferChange.ordinal].
   final int? round;
   final int? ordinal;
+
+  /// The step's identity: its kind, its ordinal and its moment, as the wire writes them. Not its place in the list, which moves when a step
+  /// arrives before it: what the reader unfolded ([StepFolds]) stays with this step. '' for a step with no message of its own.
+  final String id;
 }
 
 /// Whether the viewer's own answers (accept, refuse, another price) belong in a step of the path: the other side's price
@@ -373,6 +378,7 @@ List<OfferPathItem> offerPathItems(
         child: holdsAnswers ? answers : null,
         round: i,
         ordinal: i + 1,
+        id: 'round:${i + 1}:${r.at}',
       ),
     ));
   }
@@ -408,6 +414,7 @@ List<OfferPathItem> offerPathItems(
         },
         child: null,
         ordinal: c.ordinal,
+        id: 'change:${c.ordinal}:${c.at}',
       ),
     ));
   }
@@ -472,6 +479,7 @@ List<OfferPathItem> offerPathItems(
         now: holdsAnswers,
         child: holdsAnswers ? scheduleAnswers : null,
         ordinal: r.ordinal,
+        id: 'schedule:${r.ordinal}:${r.at}',
       ),
     ));
   }
@@ -653,6 +661,7 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
       whenKey: s.when.isEmpty ? null : ValueKey<String>('quoteWhen$i'),
       writer: s.writer,
       message: s.message,
+      foldId: s.id.isEmpty ? null : s.id,
       commentKey: s.message.isEmpty ? null : ValueKey<String>('quoteNote$i'),
       writerKey: s.message.isEmpty ? null : ValueKey<String>('quoteWriter$i'),
       messageKey: s.message.isEmpty ? null : ValueKey<String>('quoteMessage$i'),
@@ -693,6 +702,7 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
     whenKey: s.when.isEmpty ? null : ValueKey<String>('talkTime$i'),
     writer: s.writer,
     message: s.message,
+    foldId: s.id.isEmpty ? null : s.id,
     commentKey: s.message.isEmpty ? null : ValueKey<String>('talkNote$i'),
     writerKey: s.message.isEmpty ? null : ValueKey<String>('talkWriter$i'),
     messageKey: s.message.isEmpty ? null : ValueKey<String>('talkMessage$i'),

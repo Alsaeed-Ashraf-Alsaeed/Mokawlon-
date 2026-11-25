@@ -13,6 +13,7 @@ import 'minute_clock.dart';
 import 'offer_path.dart';
 import 'price_talk_sheets.dart' show kResplitButton, kResplitLine;
 import 'quote_terms.dart';
+import 'step_comment.dart' show StepFolds;
 import 'talk_header.dart';
 
 const Color _amber = Color(0xFFB26A00);
@@ -143,7 +144,8 @@ class QuoteJourney extends StatelessWidget {
     final ({num price, int days})? sent = q.offeredTerms;
     final num sentPrice = sent?.price ?? 0;
     final bool sentPriceless = offerSentWithoutPrice(q);
-    return Column(
+    // What the reader unfolded stays with its step across the minute redraw and the page's re-read ([StepFolds]).
+    return StepFolds(child: Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         _section('مسار عرضك', Icons.route_outlined, <Widget>[
@@ -230,7 +232,7 @@ class QuoteJourney extends StatelessWidget {
             ),
           ], key: const ValueKey<String>('quoteJourneyMessage')),
       ],
-    );
+    ));
   }
 
   /// The agreed offer's amounts do not add up to its price (a customer's acceptance is never refused for sums): one amber line and

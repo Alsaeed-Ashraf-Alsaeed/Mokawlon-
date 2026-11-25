@@ -8,6 +8,8 @@
 // pass it on drew the stock picture with every one of them green (review B, L-8, mutants R5 and R6). Held here:
 //   * B-L-8: the reader's OWN photograph reaches the bubbles the reader wrote, on both pages, and nobody else's does;
 //   * A-F6: the customer's page holds ONE minute timer for the whole list of offers, not one per card;
+//   * B-L-4: a bubble the reader unfolded («عرض المزيد») stays unfolded when the page reads its offers again and a step has arrived
+//     before it, and the other long bubble stays folded;
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966552160053, +966552160052).
 import 'dart:async';
 
@@ -30,6 +32,7 @@ import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/pages/project_offers_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar;
 import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show kMinuteTick;
+import 'package:real_state/ui/widgets/reads_again_when_shown.dart' show ShownPageNudge;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _customer = '+966552160053';
@@ -63,14 +66,58 @@ ServiceApplication _offer(int n) => ServiceApplication.fromJson(<String, dynamic
       ],
     });
 
+/// The moments are the server's: the same each time the page reads, as a step's identity depends on them.
+final DateTime _opened = DateTime.now();
+String _at(Duration ago) => _opened.subtract(ago).toUtc().toIso8601String();
+
+/// Nine lines and ten lines, so each is past the eight a bubble shows whole.
+final String _lineA = List<String>.generate(9, (int i) => 'سطر ${i + 1} من الرسالة الأولى').join('\n');
+final String _lineB = List<String>.generate(10, (int i) => 'سطر ${i + 1} من الرسالة الثانية').join('\n');
+
+/// An offer whose two message changes are long ([_lineB] first, the older, then [_lineA]); with [earlier], a customer's counter older than
+/// both has arrived (the server's answer to the page's second read).
+ServiceApplication _longOffer({required bool earlier}) => ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q-1', 'contractorId': '01a0c1d2-0000-7000-8000-00000000ef81', 'contractorName': 'مقاول التجربة 1', 'contractorPhone': _contractor,
+      'contractorImageUrl': _theirs, 'status': 'pending', 'message': 'عرض تفصيلي للمشروع بكامل التفاصيل', 'price': 40000,
+      'date': _at(const Duration(days: 2)), 'negotiation': earlier ? 'countered' : 'none',
+      'rounds': <Map<String, dynamic>>[
+        if (earlier)
+          <String, dynamic>{
+            'by': 'customer', 'kind': 'counter', 'price': 36000, 'note': 'ميزانيتي محدودة', 'durationDays': 0,
+            'at': _at(const Duration(hours: 20)),
+          },
+      ],
+      'changes': <Map<String, dynamic>>[
+        <String, dynamic>{
+          'ordinal': 1, 'kind': 'details', 'changed': <String>['message'], 'message': _lineB,
+          'at': _at(const Duration(hours: 5)),
+        },
+        <String, dynamic>{
+          'ordinal': 2, 'kind': 'details', 'changed': <String>['message'], 'message': _lineA,
+          'at': _at(const Duration(hours: 4)),
+        },
+      ],
+    });
+
 class _Quotes implements ContractorQuotes, CustomerQuotes {
-  _Quotes(this.count);
+  _Quotes(this.count, {this.longTalk = false});
   final int count;
+
+  /// The offer is the one with two long message changes ([_longOffer]); [earlier] is whether the older counter has arrived.
+  final bool longTalk;
+  bool earlier = false;
+  int reads = 0;
   @override
-  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async =>
-      QuotesOnPage(<ServiceApplication>[for (int n = 1; n <= count; n++) _offer(n)]);
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
+    reads++;
+    return QuotesOnPage(<ServiceApplication>[if (longTalk) _longOffer(earlier: earlier) else for (int n = 1; n <= count; n++) _offer(n)]);
+  }
+
   @override
-  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => _offer(1);
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
+    reads++;
+    return longTalk ? _longOffer(earlier: earlier) : _offer(1);
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -175,6 +222,36 @@ void main() {
       expect(urls, <String, String>{'quoteNote1': _own, 'quoteNote2': ''});
       expect(urls.values, isNot(contains(_posterSecret)), reason: 'the project carries it; the contractor\'s side is never given it');
     });
+  });
+
+  group('B-L-4: what the reader unfolded stays with its step when the page reads again', () {
+    const String more = 'عرض المزيد';
+    for (final bool customer in <bool>[true, false]) {
+      testWidgets('${customer ? 'the customer\'s page' : 'the contractor\'s page'}: a push is heard, a step arrives before the unfolded bubble, and it stays unfolded while the other stays folded', (WidgetTester tester) async {
+        final String me = customer ? _customer : _contractor;
+        userPhone = me;
+        final _Quotes quotes = _Quotes(1, longTalk: true);
+        await _pump(tester, _Users(me, quotes), customer ? ProjectOffersPage(askedService: _row(own: true)) : MyQuotePage(askedService: _row(own: false)));
+        final String note = customer ? 'talkNote' : 'quoteNote';
+        // Steps: 0 the offer sent, 1 the older long change (ten lines, B), 2 the newer (nine lines, A).
+        Finder moreIn(int step) => find.descendant(of: find.byKey(ValueKey<String>('$note$step')), matching: find.text(more));
+        expect(moreIn(1), findsOneWidget);
+        expect(moreIn(2), findsOneWidget);
+        await tester.tap(moreIn(2));
+        await tester.pump();
+        expect(moreIn(2), findsNothing, reason: 'A is unfolded');
+        expect(find.text('ميزانيتي محدودة'), findsNothing, reason: 'CONTROL: the new step has not arrived');
+        final int before = quotes.reads;
+        quotes.earlier = true;
+        ShownPageNudge.pushHeard();
+        await _frames(tester);
+        expect(quotes.reads - before, 1, reason: 'the page read its offers again');
+        expect(find.text('ميزانيتي محدودة'), findsWidgets, reason: 'the page draws the step that arrived under it');
+        // A and B moved down one place: A is step 3 now, B step 2.
+        expect(moreIn(3), findsNothing, reason: 'A stays unfolded, whatever place it is in now');
+        expect(moreIn(2), findsOneWidget, reason: 'B stays folded: A\'s state did not move onto the step that took A\'s old place');
+      });
+    }
   });
 
   group('A-F6: the customer\'s offers page holds ONE minute timer however many offers it lists', () {

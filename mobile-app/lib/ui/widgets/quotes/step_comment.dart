@@ -6,6 +6,8 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../styles/app_theme.dart';
+import '../../pages/contractor_works_page.dart' show kLoadMore;
 import 'person_avatar.dart';
 
 /// The rail of the offer's path, and the stroke of the elbow that leaves it: one colour, so the two read as one line (Design A, the
@@ -59,6 +61,49 @@ bool _isRtlLetter(int rune) =>
     _isLetter(rune) &&
     ((rune >= 0x0590 && rune <= 0x08FF) || (rune >= 0xFB1D && rune <= 0xFDFF) || (rune >= 0xFE70 && rune <= 0xFEFF));
 
+/// A message that lays out taller than this many lines is folded (offrw B6 fix, review B, L-4; the lead's decision). The longest message
+/// a step carries is 500 code points (the database's CHECK): about 12 lines at the normal text size on a 360-wide phone and 15 at ×1.3,
+/// which one bubble must not spend a screen on.
+const int kFoldAboveLines = 8;
+
+/// … and a folded message shows this many of them, with «عرض المزيد» under it.
+const int kFoldedLines = 6;
+
+/// Which bubbles of a path the reader has unfolded, kept by the step's identity ([OfferPathItem.id]: its moment, its kind and its
+/// ordinal), not by its place in the list: the state survives the minute redraw and the page's own re-read, and a step that arrives
+/// before it moves the list under it without moving the unfolded bubble onto another step. The caller of a path ([QuoteJourney],
+/// [NegotiationThread]) holds one above its steps. Unfolding is one way: there is no way back, and nothing is stored.
+class StepFolds extends StatefulWidget {
+  const StepFolds({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  State<StepFolds> createState() => _StepFoldsState();
+}
+
+class _StepFoldsState extends State<StepFolds> {
+  Set<String> _open = <String>{};
+
+  void _unfold(String id) {
+    if (_open.contains(id)) return;
+    setState(() => _open = <String>{..._open, id});
+  }
+
+  @override
+  Widget build(BuildContext context) => _StepFoldScope(open: _open, unfold: _unfold, child: widget.child);
+}
+
+class _StepFoldScope extends InheritedWidget {
+  const _StepFoldScope({required this.open, required this.unfold, required super.child});
+
+  final Set<String> open;
+  final void Function(String id) unfold;
+
+  @override
+  bool updateShouldNotify(_StepFoldScope old) => !identical(open, old.open);
+}
+
 /// The message of a step as a comment under it (Design A): the writer's picture OUTSIDE the bubble on the start side, a grey bubble
 /// with the writer's name in bold and the message under it, and an [ElbowPainter] from the path's rail into the picture, as the
 /// replies of a social feed hang from their thread.
@@ -67,13 +112,18 @@ bool _isRtlLetter(int rune) =>
 /// same marks the server's notices put round a quoted text), so a Latin or a mixed name reads whole whatever the message is («مؤسسة ABC
 /// للمقاولات» stays in order, and «… Est.» does not turn into «.Est») and the name stays beside the picture it belongs to. The picture
 /// and the elbow stay on the page's start side. A message wraps anywhere (a run of letters with no space breaks at the edge, a letter is
-/// never cut from its marks) and is shown whole: nothing here folds it.
+/// never cut from its marks).
+///
+/// A message that lays out taller than [kFoldAboveLines] lines, at the bubble's real width and the phone's text size (measured with a
+/// TextPainter), is folded to its first [kFoldedLines] with «عرض المزيد» under it, which unfolds it in place; nothing folds it back. The
+/// name stays in view. Only a bubble with a [foldId] under a [StepFolds] is ever folded: it is the key its unfolded state is kept by.
 class StepComment extends StatelessWidget {
   const StepComment({
     super.key,
     required this.writer,
     required this.message,
     required this.reach,
+    this.foldId,
     this.nameKey,
     this.messageKey,
   });
@@ -84,6 +134,9 @@ class StepComment extends StatelessWidget {
   /// How far the path's rail is from this comment's start edge, so the elbow starts on the rail.
   final double reach;
 
+  /// The step's identity ([OfferPathItem.id]), which its unfolded state is kept by. Null: never folded.
+  final String? foldId;
+
   final Key? nameKey;
   final Key? messageKey;
 
@@ -91,11 +144,34 @@ class StepComment extends StatelessWidget {
   static const double _elbowRise = 8;
   static const double _stroke = 2;
 
+  /// How many lines [message] lays out to in [width], in [dir], as a [Text] with [style] would draw it here (the same default style,
+  /// text scale, locale and height behaviour).
+  static int _linesAt(BuildContext context, String message, TextStyle style, TextDirection dir, double width) {
+    final DefaultTextStyle defaults = DefaultTextStyle.of(context);
+    TextStyle effective = defaults.style.merge(style);
+    if (MediaQuery.boldTextOf(context)) effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+    final TextPainter painter = TextPainter(
+      text: TextSpan(text: message, style: effective),
+      textDirection: dir,
+      textScaler: MediaQuery.textScalerOf(context),
+      locale: Localizations.maybeLocaleOf(context),
+      textWidthBasis: defaults.textWidthBasis,
+      textHeightBehavior: defaults.textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
+    )..layout(maxWidth: width);
+    final int lines = painter.computeLineMetrics().length;
+    painter.dispose();
+    return lines;
+  }
+
   @override
   Widget build(BuildContext context) {
     final TextDirection page = Directionality.of(context);
     final TextDirection dir = stepMessageDirection(message, fallback: page);
     final double avatar = PersonAvatar.size.r;
+    final TextStyle messageStyle = TextStyle(fontSize: 13.r, height: 1.5, color: const Color(0xFF1C1E21));
+    final String? id = foldId;
+    final _StepFoldScope? folds = id == null ? null : context.dependOnInheritedWidgetOfExactType<_StepFoldScope>();
+    final bool foldable = folds != null && !folds.open.contains(id);
     return Padding(
       padding: EdgeInsets.only(top: 6.h),
       child: Stack(
@@ -120,10 +196,43 @@ class StepComment extends StatelessWidget {
                           style: TextStyle(fontSize: 12.5.r, height: 1.4, fontWeight: FontWeight.w700, color: const Color(0xFF050505))),
                       Padding(
                         padding: EdgeInsets.only(top: 1.h),
-                        child: Text(message,
-                            key: messageKey,
-                            textDirection: dir,
-                            style: TextStyle(fontSize: 13.r, height: 1.5, color: const Color(0xFF1C1E21))),
+                        child: !foldable
+                            ? Text(message, key: messageKey, textDirection: dir, style: messageStyle)
+                            : LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
+                                final bool folded = _linesAt(context, message, messageStyle, dir, box.maxWidth) > kFoldAboveLines;
+                                final Text text = Text(message,
+                                    key: messageKey,
+                                    textDirection: dir,
+                                    style: messageStyle,
+                                    maxLines: folded ? kFoldedLines : null,
+                                    overflow: folded ? TextOverflow.ellipsis : null);
+                                if (!folded) return text;
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: <Widget>[
+                                    text,
+                                    // The label is Arabic whatever the message's direction is: it sits at the page's start.
+                                    Directionality(
+                                      textDirection: page,
+                                      child: Align(
+                                        alignment: AlignmentDirectional.centerStart,
+                                        child: TextButton(
+                                          key: ValueKey<String>('stepMore:$id'),
+                                          onPressed: () => folds.unfold(id!),
+                                          style: TextButton.styleFrom(
+                                            foregroundColor: AppTheme.accent,
+                                            padding: EdgeInsets.symmetric(vertical: 6.h),
+                                            minimumSize: Size(0, 28.h),
+                                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                                          ),
+                                          child: Text(kLoadMore, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w700)),
+                                        ),
+                                      ),
+                                    ),
+                                  ],
+                                );
+                              }),
                       ),
                     ],
                   ),

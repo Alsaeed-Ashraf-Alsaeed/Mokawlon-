@@ -13,14 +13,18 @@
 //     holds no url of the customer's picture, whatever the project carries;
 //   * APP-HEADER: the same «السعر الحالي» header on both sides;
 //   * APP-DA-WHEN: the dates read the clock again each minute while the page is shown, and the timer goes with the page;
-//   * APP-DA-LONG / APP-DA-BIDI / APP-SCALE / APP-DIGITS: a message at the limit (and at the old limit of 1000), with marks and emoji,
-//     wraps without overflow at 320 and 360 wide at text ×1 and ×1.3; a bubble reads in the direction of its own text; digits are Western.
+//   * APP-DA-LONG / APP-DA-BIDI / APP-SCALE / APP-DIGITS: a message at the limit (500 code points, the database's CHECK), with marks and
+//     emoji, wraps without overflow at 320 and 360 wide at text ×1 and ×1.3; a bubble reads in the direction of its own text; digits are
+//     Western;
+//   * B-L-4 (the lead's decision): a message that lays out taller than 8 lines is folded to 6 with «عرض المزيد» under it, which unfolds it
+//     in place and for good (no «عرض أقل»); what was unfolded stays with its STEP across the minute redraw and the page's re-read.
 // Fit claims come from the phone-face render (offrw-plan/b6/render/): the widths here are measured in the test's own face.
 import 'dart:async';
 import 'dart:io' show File;
 import 'dart:typed_data' show ByteData;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -38,6 +42,8 @@ import 'package:real_state/ui/widgets/quotes/quote_message_limit.dart' show kMax
 import 'package:real_state/ui/widgets/quotes/set_price.dart' show SetPriceNeeds;
 import 'package:real_state/ui/widgets/quotes/step_comment.dart';
 import 'package:real_state/ui/widgets/quotes/talk_header.dart' show TalkHeader;
+
+const String _words = 'نبدأ العمل بعد الاتفاق مباشرة، وأوفر المواد من مورد معتمد، وأسلم المشروع في الموعد المحدد مع ضمان على التنفيذ. ';
 
 /// UTC, so the clock is the same on a phone in any zone.
 final DateTime _now = DateTime.utc(2026, 11, 24, 12);
@@ -114,6 +120,20 @@ Future<void> _pump(WidgetTester tester, Widget child, {double width = 360, doubl
   tester.platformDispatcher.textScaleFactorTestValue = scale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   await tester.pumpWidget(const SizedBox.shrink());
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(
+        textDirection: dir,
+        child: Scaffold(body: SingleChildScrollView(child: Center(child: SizedBox(width: width, child: child)))),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
+/// Pumps [child] into the tree [_pump] built, WITHOUT taking it down first: the page's own re-read, as a parent rebuilding with new data.
+Future<void> _rePump(WidgetTester tester, Widget child, {double width = 360, TextDirection dir = TextDirection.rtl}) async {
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
     builder: (BuildContext context, Widget? _) => MaterialApp(
@@ -712,13 +732,14 @@ void main() {
   });
 
   group('APP-DA-LONG / APP-SCALE (LY2, LY3): a long message and long names wrap without overflow, at 320 and 360 wide, text ×1 and ×1.3', () {
-    // Marks and emoji: «بَ» is two code points, «😀» one (two UTF-16 units), «👨‍👩‍👧» five.
+    // Marks and emoji: «بَ» is two code points, «😀» one (two UTF-16 units), «👨‍👩‍👧» five. Every message is at most 500 code points: the
+    // database's CHECK on a step's message (0513), and a round's note is held to 280. The old limit of 1000 can no longer be on a page.
     final Map<String, String> messages = <String, String>{
       'L code points of letters with their marks, no space': 'بَ' * (kMaxQuoteMessage ~/ 2),
       'L emoji, no space': '😀' * kMaxQuoteMessage,
       'a family of emoji run together': '👨‍👩‍👧' * (kMaxQuoteMessage ~/ 5),
       'words, marks and emoji at L': cutTextToCodePoints(List<String>.generate(100, (int i) => 'سعرٌ٣😀').join(' '), kMaxQuoteMessage),
-      'the old limit, 1000 code points': 'م' * 1000,
+      'plain words at L': cutTextToCodePoints(List<String>.filled(30, _words).join(), kMaxQuoteMessage),
     };
     for (final MapEntry<String, String> m in messages.entries) {
       for (final double width in <double>[320, 360]) {
@@ -741,15 +762,151 @@ void main() {
               final Rect r = tester.getRect(bubble);
               expect(r.left, greaterThanOrEqualTo(0));
               expect(r.right, lessThanOrEqualTo(width + 0.5), reason: 'the bubble stays inside the screen');
-              // Shown whole: the full text is in the tree, and nothing folds it.
+              // The whole text is in the tree: a fold clips what is drawn, never the string.
               expect(find.text(m.value), findsOneWidget);
-              expect(find.text('المزيد'), findsNothing);
+              // «عرض المزيد» is under the bubble exactly where its message was cut at six lines, and nowhere else on the page.
+              final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(
+                  find.descendant(of: find.byKey(ValueKey<String>(customer ? 'talkMessage3' : 'quoteMessage3')), matching: find.byType(RichText)));
+              expect(find.text('عرض المزيد'), paragraph.didExceedMaxLines ? findsOneWidget : findsNothing);
+              expect(find.descendant(of: bubble, matching: find.text('عرض المزيد')), paragraph.didExceedMaxLines ? findsOneWidget : findsNothing);
               final Finder name = find.byKey(ValueKey<String>(customer ? 'talkWriter1' : 'quoteWriter1'));
               expect(tester.getRect(name).right, lessThanOrEqualTo(width + 0.5));
             });
           }
         }
       }
+    }
+  });
+
+  group('B-L-4: a message taller than 8 lines is folded to 6 behind «عرض المزيد», which unfolds it in place and for good', () {
+    const String more = 'عرض المزيد';
+    String lines(int n) => List<String>.generate(n, (int i) => 'سطر ${i + 1} من الرسالة').join('\n');
+    ServiceApplication carrying(List<String> messages, {List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[]}) => _offer(
+          rounds: rounds,
+          changes: <Map<String, dynamic>>[
+            // The last is the newest; its moment is 30 seconds ago, so a minute redraws its date.
+            for (int i = 0; i < messages.length; i++)
+              _change(i + 1, 'details', <String>['message'], i == messages.length - 1 ? const Duration(seconds: 30) : _h(5 - i), message: messages[i]),
+          ],
+        );
+    Finder moreIn(String noteKey) => find.descendant(of: find.byKey(ValueKey<String>(noteKey)), matching: find.text(more));
+    /// A line of the message (13 at 1.5), which the engine rounds up to a whole pixel: the tolerance is 0.6 a line, far below the 17 that
+    /// separate six lines from seven.
+    double lineHeight(double scale) => 13.r * 1.5 * scale;
+
+    test('the label is the app\'s own «عرض المزيد»', () {
+      expect(more, 'عرض المزيد');
+    });
+
+    for (final bool customer in <bool>[true, false]) {
+      for (final double width in <double>[320, 360]) {
+        for (final double scale in <double>[1.0, 1.3]) {
+          testWidgets('500 code points on ${customer ? 'the customer\'s card' : 'the contractor\'s page'}, $width wide, ×$scale: folded to six lines, the name still shown, «عرض المزيد» under it', (WidgetTester tester) async {
+            final String text = cutTextToCodePoints(List<String>.filled(30, _words).join(), kMaxQuoteMessage);
+            expect(text.runes.length, kMaxQuoteMessage, reason: 'CONTROL: the longest message a step can carry');
+            await _pump(tester, customer ? _card(carrying(<String>[text])) : _page(carrying(<String>[text])), width: width, scale: scale);
+            final String note = customer ? 'talkNote1' : 'quoteNote1';
+            final Finder message = find.byKey(ValueKey<String>(customer ? 'talkMessage1' : 'quoteMessage1'));
+            expect(tester.widget<Text>(message).maxLines, 6);
+            expect(tester.widget<Text>(message).data, text, reason: 'the whole text is in the tree');
+            final RenderParagraph p = tester.renderObject<RenderParagraph>(find.descendant(of: message, matching: find.byType(RichText)));
+            expect(p.didExceedMaxLines, isTrue, reason: 'the message is longer than the six lines it shows');
+            expect(p.size.height, closeTo(6 * lineHeight(scale), 6 * 0.6), reason: 'six lines, not seven and not twelve');
+            expect(moreIn(note), findsOneWidget);
+            // The name is above the message and in view.
+            final Finder name = find.byKey(ValueKey<String>(customer ? 'talkWriter1' : 'quoteWriter1'));
+            expect(tester.getRect(name).bottom, lessThanOrEqualTo(tester.getRect(message).top + 1));
+            expect(tester.getRect(name).right, lessThanOrEqualTo(width + 0.5));
+            // The button is under the message, inside the bubble.
+            expect(tester.getRect(find.text(more)).top, greaterThanOrEqualTo(tester.getRect(message).bottom - 1));
+            expect(tester.getRect(find.text(more)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(ValueKey<String>(note))).bottom + 0.5));
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    }
+
+    testWidgets('the threshold is eight lines: seven and eight are shown whole, nine are folded (the lines are explicit, so it holds in any face)', (WidgetTester tester) async {
+      for (final int n in <int>[1, 7, 8]) {
+        await _pump(tester, _card(carrying(<String>[lines(n)])));
+        final RenderParagraph p = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(const ValueKey<String>('talkMessage1')), matching: find.byType(RichText)));
+        expect(find.text(more), findsNothing, reason: '$n lines: nothing to fold');
+        expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkMessage1'))).maxLines, isNull);
+        expect(p.didExceedMaxLines, isFalse);
+        expect(p.size.height, closeTo(n * lineHeight(1.0), n * 0.6), reason: '$n lines, all of them');
+      }
+      await _pump(tester, _card(carrying(<String>[lines(9)])));
+      expect(find.text(more), findsOneWidget, reason: '9 lines: folded');
+      final RenderParagraph nine = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(const ValueKey<String>('talkMessage1')), matching: find.byType(RichText)));
+      expect(nine.size.height, closeTo(6 * lineHeight(1.0), 6 * 0.6));
+      // The same on the contractor's page, and at text ×1.3: the lines are explicit, so the count does not move with the scale.
+      await _pump(tester, _page(carrying(<String>[lines(8)])), scale: 1.3);
+      expect(find.text(more), findsNothing);
+      await _pump(tester, _page(carrying(<String>[lines(9)])), scale: 1.3);
+      expect(find.text(more), findsOneWidget);
+    });
+
+    testWidgets('a short message has no «عرض المزيد», and neither has a bubble that is not a message', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      expect(find.byType(StepComment), findsNWidgets(3));
+      expect(find.text(more), findsNothing);
+      await _pump(tester, _page(_offer(rounds: _whole(), schedule: _schedule())));
+      expect(find.text(more), findsNothing);
+    });
+
+    testWidgets('«عرض المزيد» unfolds that bubble in place and for good: all the lines, no button, no «عرض أقل», the other long bubble still folded', (WidgetTester tester) async {
+      await _pump(tester, _card(carrying(<String>[lines(9), lines(10)])));
+      // Steps: 0 the offer sent, 1 the older message change, 2 the newer one.
+      expect(find.text(more), findsNWidgets(2));
+      await tester.tap(moreIn('talkNote1'));
+      await tester.pump();
+      final RenderParagraph first = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(const ValueKey<String>('talkMessage1')), matching: find.byType(RichText)));
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkMessage1'))).maxLines, isNull);
+      expect(first.size.height, closeTo(9 * lineHeight(1.0), 9 * 0.6), reason: 'all nine lines');
+      expect(moreIn('talkNote1'), findsNothing, reason: 'the button is gone');
+      expect(moreIn('talkNote2'), findsOneWidget, reason: 'the other bubble still holds its own fold');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkMessage2'))).maxLines, 6);
+      expect(find.text('عرض أقل'), findsNothing, reason: 'there is no way back');
+      expect(find.textContaining('أقل'), findsNothing);
+      // The second, driven while the first still holds its own unfolded state: neither takes the other back.
+      await tester.tap(moreIn('talkNote2'));
+      await tester.pump();
+      expect(find.text(more), findsNothing);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkMessage1'))).maxLines, isNull);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkMessage2'))).maxLines, isNull);
+      expect(tester.takeException(), isNull);
+    });
+
+    for (final bool customer in <bool>[true, false]) {
+      testWidgets('an unfolded bubble stays unfolded across the minute redraw and a re-read that puts a step before it (${customer ? 'the customer\'s card' : 'the contractor\'s page'}); the other bubble stays folded', (WidgetTester tester) async {
+        final String a = lines(9), b = lines(10);
+        final String note = customer ? 'talkNote' : 'quoteNote', when = customer ? 'talkTime' : 'quoteWhen';
+        Widget side(ServiceApplication q) => customer ? _card(q) : _page(q);
+        // B is the older message change (step 1), A the newer, 30 seconds old (step 2): a minute moves its date.
+        await _pump(tester, side(carrying(<String>[b, a])));
+        expect(_textOf(tester, '${when}2'), 'الآن');
+        await tester.tap(moreIn('${note}2'));
+        await tester.pump();
+        expect(moreIn('${note}2'), findsNothing, reason: 'A is unfolded');
+        expect(moreIn('${note}1'), findsOneWidget, reason: 'B is folded');
+        // The minute redraw: the date moved, and A stayed unfolded.
+        await tester.pump(const Duration(minutes: 1));
+        expect(_textOf(tester, '${when}2'), 'منذ دقيقة', reason: 'CONTROL: the page was drawn again');
+        expect(find.text(a), findsOneWidget);
+        expect(moreIn('${note}2'), findsNothing, reason: 'A stays unfolded');
+        expect(moreIn('${note}1'), findsOneWidget, reason: 'B stays folded');
+        // The re-read: the server's answer now has an older step as well (a round 20 hours old), so A and B move down one place in the list.
+        await _rePump(
+          tester,
+          side(carrying(<String>[b, a], rounds: <Map<String, dynamic>>[_r('customer', 'counter', _h(20), price: 36000, note: 'ميزانيتي محدودة')])),
+        );
+        expect(find.text('ميزانيتي محدودة'), findsOneWidget, reason: 'CONTROL: the new step is drawn, before the others');
+        expect(moreIn('${note}3'), findsNothing, reason: 'A (now step 3) stays unfolded: its state went with it');
+        expect(moreIn('${note}2'), findsOneWidget, reason: 'B (now step 2) stays folded: A\'s state did not move onto the step now in A\'s old place');
+        expect(tester.widget<Text>(find.byKey(ValueKey<String>('${customer ? 'talkMessage' : 'quoteMessage'}3'))).data, a);
+        expect(tester.widget<Text>(find.byKey(ValueKey<String>('${customer ? 'talkMessage' : 'quoteMessage'}2'))).data, b);
+        expect(tester.takeException(), isNull);
+      });
     }
   });
 }

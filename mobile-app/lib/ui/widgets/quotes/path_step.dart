@@ -26,6 +26,7 @@ class PathStep extends StatelessWidget {
     this.when = '',
     this.writer,
     this.message = '',
+    this.foldId,
     this.tag = '',
     this.now = false,
     this.last = false,
@@ -56,6 +57,9 @@ class PathStep extends StatelessWidget {
   /// The message the step carried, drawn as a comment under it. '' for none: an acceptance with no message, a refusal with no reason
   /// and the offer sent draw no bubble.
   final String message;
+
+  /// The step's identity, which an unfolded [message] is remembered by ([StepFolds]). Null: the message is never folded.
+  final String? foldId;
 
   /// Whose move it is («بانتظار ردك»), in the step's colour. '' for none.
   final String tag;
@@ -113,6 +117,7 @@ class PathStep extends StatelessWidget {
                   key: commentKey,
                   writer: writer!,
                   message: message,
+                  foldId: foldId,
                   // From the rail's outer edge (the border above) to this comment's start edge.
                   reach: (last ? 0 : 2) + gap,
                   nameKey: writerKey,
