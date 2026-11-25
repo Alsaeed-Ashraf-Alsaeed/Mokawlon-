@@ -7,6 +7,7 @@
 // shared with someone the contractor blocked; the place where the button would be says why instead. One predicate, so the two
 // doors can never disagree about it.
 import '../../../data/models/asked_service_model.dart';
+import '../../../data/models/offer_change_model.dart';
 import '../../../data/models/service_application_model.dart';
 
 /// The project is closed, completed or cancelled: the offer waits, and nothing about it changes until the customer reopens it
@@ -41,3 +42,34 @@ String? offerActionsLock(ServiceApplication offer, AskedService project) {
 
 /// Whether the contractor may be offered «حدد السعر» / «تحديث التفاصيل» on [offer] over [project]: it is pending and nothing locks it.
 bool offerMayChange(ServiceApplication offer, AskedService project) => offer.isPending && offerActionsLock(offer, project) == null;
+
+/// The most «تحديث التفاصيل» rows an offer takes (0513 `quote_details_set`: `n_details >= 20` is `details_full`).
+const int kMaxDetailsChanges = 20;
+
+/// A save merges into the latest visible row, and so is not counted against the cap, while that row is the contractor's own details row
+/// under this old (0513: `lastc.at > now_ - interval '15 minutes'`).
+const Duration kDetailsMergeWindow = Duration(minutes: 15);
+
+/// In «تحديث التفاصيل»'s place once the offer has taken all it takes: the server's own sentence for `details_full`, as a line.
+const String kDetailsFullLine = 'بلغ عرضك الحد الأقصى من تحديثات التفاصيل';
+
+/// Whether «تحديث التفاصيل» is shut because the offer has reached the server's cap (B-L-9), counted the way the server counts:
+///  * every `details` row counts, the merged ones too (a row a change-back made void counts as well, and the readers never carry a void
+///    row, so the app sees a LOWER BOUND: where it counts 20 the server certainly does, where it counts 19 the server may already);
+///  * a save that MERGES into the latest visible row (the contractor's own details row, under [kDetailsMergeWindow] old) is not asked the
+///    cap at all, so the button stays while the latest visible step is such a row — the server decides what merges next to rounds and
+///    visits, and says `details_full` itself if it does not.
+/// The message log's own cap (sixty message changes) is not visible to the app.
+bool offerDetailsFull(ServiceApplication offer, {DateTime? now}) {
+  final int rows = offer.changes.where((OfferChange c) => c.kind == OfferChangeKind.details).length;
+  if (rows < kMaxDetailsChanges) return false;
+  OfferChange? last;
+  for (final OfferChange c in offer.changes) {
+    if (last == null || c.ordinal > last.ordinal) last = c;
+  }
+  final DateTime? at = last?.when;
+  if (last != null && last.kind == OfferChangeKind.details && at != null && (now ?? DateTime.now()).difference(at) < kDetailsMergeWindow) {
+    return false;
+  }
+  return true;
+}

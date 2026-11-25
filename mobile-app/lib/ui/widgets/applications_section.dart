@@ -1096,14 +1096,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// «تحديث التفاصيل» (plan §3.3 A7; B4a's door): the contractor's message, warranty and milestone and part names, changed after the offer
   /// was sent. The door of its section on the offer's page; null where the offer is not pending or is locked.
-  VoidCallback? _detailsDoor(ServiceApplication offer) => offerMayChange(offer, widget.askedService) ? _openDetailsSheet : null;
+  VoidCallback? _detailsDoor(ServiceApplication offer) =>
+      offerMayChange(offer, widget.askedService) && !offerDetailsFull(offer) ? _openDetailsSheet : null;
 
   /// The sheet of «تحديث التفاصيل»: Nafath first (it tells the customer), then the sheet over the offer as the page last read it; the
   /// page reads once after it, whatever came of it.
   Future<void> _openDetailsSheet() async {
     if (!await requireNafath(context) || !mounted) return;
     final ServiceApplication? offer = _mine;
-    if (offer == null || !offerMayChange(offer, widget.askedService)) {
+    if (offer == null || !offerMayChange(offer, widget.askedService) || offerDetailsFull(offer)) {
       // The offer moved under the page (closed, withdrawn, hired): read it, do not open a sheet over what is not.
       await _load();
       return;
@@ -2433,6 +2434,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                 lockLine: offerActionsLock(_mine!, widget.askedService),
                 // A customer's counter that waits on an offer sent without a price holds that price: the answers, not «حدد السعر».
                 holdLine: setPriceHoldLine(_mine!),
+                // The offer took all the «تحديث التفاصيل» it takes (0513: twenty rows): the line, in the button's place.
+                detailsLine: offerMayChange(_mine!, widget.askedService) && offerDetailsFull(_mine!) ? kDetailsFullLine : null,
               ),
             ),
           // Under the offer, unless it was accepted (its door is above it, and the plan and the review under it keep

@@ -43,6 +43,7 @@ class QuoteJourney extends StatelessWidget {
     this.onResplit,
     this.lockLine,
     this.holdLine,
+    this.detailsLine,
     this.now,
   });
 
@@ -84,6 +85,10 @@ class QuoteJourney extends StatelessWidget {
   /// Why «حدد السعر» waits though nothing is locked: a counter holds the price owed (`setPriceHoldLine`). Said in the pseudo-step's place;
   /// the details stay open (0513: an open round does not block them).
   final String? holdLine;
+
+  /// Why «تحديث التفاصيل» is not drawn though nothing is locked: the offer took all the updates it takes (`kDetailsFullLine`). Said in
+  /// the button's place.
+  final String? detailsLine;
 
   /// The clock the validity is read on; tests pass one.
   final DateTime? now;
@@ -154,6 +159,11 @@ class QuoteJourney extends StatelessWidget {
             Padding(
               padding: EdgeInsets.only(top: 8.h),
               child: OfferLockLine(lockLine!, key: const ValueKey<String>('quoteDetailsLock')),
+            ),
+          if (onUpdateDetails == null && q.isPending && lockLine == null && detailsLine != null)
+            Padding(
+              padding: EdgeInsets.only(top: 8.h),
+              child: OfferLockLine(detailsLine!, key: const ValueKey<String>('quoteDetailsFull')),
             ),
           if (onUpdateDetails != null) ...<Widget>[
             SizedBox(height: 8.h),
