@@ -4,6 +4,7 @@
 import '../text_cut.dart';
 import 'json_parsing.dart';
 import 'offer_change_model.dart';
+import 'schedule_round_model.dart';
 
 /// Outcome of a contractor's application to a service request.
 ///
@@ -515,8 +516,11 @@ class ServiceApplication {
     List<QuotePriceLine>? priceLines,
     this.warranty = '',
     List<OfferChange>? changes,
+    List<ScheduleRound>? schedule,
+    this.unreadSchedule = 0,
   })  : priceLines = <QuotePriceLine>[...(priceLines ?? const <QuotePriceLine>[]).take(kMaxPriceLines)],
         changes = <OfferChange>[...(changes ?? const <OfferChange>[]).take(kMaxOfferChanges)],
+        schedule = <ScheduleRound>[...(schedule ?? const <ScheduleRound>[]).take(kMaxScheduleRows)],
         proposedStages = <ProposedStage>[
           ...(proposedStages ?? const <ProposedStage>[])
               .take(kMaxProposedStages),
@@ -670,6 +674,19 @@ class ServiceApplication {
   /// from a server before 0513. The cubit mirrors a step the server took. The ordinals skip (a void step is hidden and
   /// keeps its number): key on [OfferChange.ordinal], never on a position.
   final List<OfferChange> changes;
+
+  /// The offer's schedule talk, oldest first (B4b, 0514's `schedule_rounds`): each side's «موعد جديد» proposals and the answers, at most ten.
+  /// Independent of [rounds] (the price talk) and of [changes]: it never decides whose price turn it is. Empty on an offer nobody proposed a
+  /// schedule for, and on one read from a server before 0514. The cubit mirrors the rows a door answered. The state and the doors are
+  /// `schedule_talk.dart`'s (`ScheduleTalkOf`).
+  final List<ScheduleRound> schedule;
+
+  /// Rows the wire carried that this build cannot draw (a kind or side it does not know): not in [schedule], but counted by [scheduleRead],
+  /// because the door compares `seenRounds` with every row it holds.
+  final int unreadSchedule;
+
+  /// How many rows of the schedule talk the page has read: what the door's `seenRounds` is (another number under its lock is `schedule_moved`).
+  int get scheduleRead => schedule.length + unreadSchedule;
 
   /// Where the haggling stands, denormalised so a card can say so without
   /// walking [rounds]. Mutable: the cubit mirrors a round the server took.
@@ -1020,6 +1037,9 @@ class ServiceApplication {
         'changes': <Map<String, dynamic>>[
           for (final OfferChange c in changes) c.toJson(),
         ],
+        'schedule': <Map<String, dynamic>>[
+          for (final ScheduleRound r in schedule) r.toJson(),
+        ],
       };
 
   /// Tolerates missing and wrong-typed fields — one malformed application must
@@ -1107,8 +1127,12 @@ class ServiceApplication {
       ],
       // The server holds it to 120 code points (0501's applications_warranty_length).
       warranty: asString(json['warranty']).trim(),
-      // Whatever cannot be drawn is dropped, a void step and an unknown kind among it; `schedule` is not read (4b).
+      // Whatever cannot be drawn is dropped, a void step and an unknown kind among it.
       changes: offerChangesFrom(json['changes']),
+      // The schedule talk (0514): a row this build cannot draw is dropped but counted, so `seenRounds` is the server's count. A missing or
+      // null list is an offer with no talk.
+      schedule: scheduleRoundsFrom(json['schedule']),
+      unreadSchedule: scheduleRowsIn(json['schedule']) - scheduleRoundsFrom(json['schedule']).length,
     );
   }
 }

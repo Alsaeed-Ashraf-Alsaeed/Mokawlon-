@@ -111,8 +111,8 @@ class OfferRefusalMemory {
   }
 }
 
-/// The parts of an offer a refusal can depend on: its life, its price, how many rounds it has, which steps, and where the site visit
-/// stands. A read that changes none of them leaves the same body meeting the same refusal.
+/// The parts of an offer a refusal can depend on: its life, its price, how many rounds it has, which steps, where the site visit
+/// stands, and how many rows its schedule talk has (B4b: a «موعد جديد» refused over the same talk is the very same send). A read that changes none of them leaves the same body meeting the same refusal.
 String offerStateFingerprint(ServiceApplication a) =>
     '${a.status.name}|${a.negotiation.name}|${a.price}|${a.rounds.length}|${a.changes.map((c) => c.ordinal).join(',')}|'
-    '${a.visitStatus.name}|${a.visitAt}';
+    '${a.visitStatus.name}|${a.visitAt}|s${a.scheduleRead}';

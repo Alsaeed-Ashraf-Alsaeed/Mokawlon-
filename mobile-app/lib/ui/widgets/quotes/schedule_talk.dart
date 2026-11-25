@@ -1,0 +1,359 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE SCHEDULE TALK OF AN OFFER, in rules (offrw B2c, push 4b; the owner, 23 Nov 2026, first-hand: «customer and contractor both can
+// suggest a starting and ending time and the other side should approve it»; DECISIONS-v3 §S, §H; PLAN-v2 §14.3; the server's door is
+// 0514's `application_schedule`). Pure: the sheets, the path, the hire sheet and the tests all read these, so none of them can disagree
+// about whose turn it is, how many rows are left, what a date rule says, where a lapsed start moves to, or where a milestone falls.
+//
+//   * TWO-WAY. Either side proposes «موعد جديد» (a start AND an end, a message); the other accepts, refuses (an optional note on both),
+//     or proposes back, which answers the waiting proposal. A side whose OWN proposal is the latest waits; nothing is taken back.
+//   * TEN ROWS, the tenth only an answer: a proposal is filed while fewer than nine rows stand ([kMaxScheduleProposals]).
+//   * AN ACCEPT IS FINAL. The offer's dates change in the same transaction; an agreed schedule is never moved again.
+//   * NO TALK on an offer with no price or no dates («حدد السعر» first); a REFUSAL is not asked that.
+//   * H4: a proposal accepted after its START has passed is SHIFTED, not refused: the schedule starts today in Riyadh and every date
+//     moves by the delay (the length kept). Only where the proposal moved the start (a start the offer already had is 0503's hire shift).
+//   * S3: the contractor who accepts a customer's proposal fits the milestones inside the new period ([fitMilestoneDates]), in whole days,
+//     distinct, the last on the end date, relative to the PROPOSAL's dates (the door adds the shift itself).
+import '../../../data/api/api_messages.dart' show kApiConflictMessages, kApiMessages;
+import '../../../data/models/schedule_round_model.dart';
+import '../../../data/models/service_application_model.dart';
+import '../../../data/riyadh_time.dart' show riyadhClock;
+import '../../../data/text_cut.dart';
+import '../notifications/arabic_relative_time.dart' show arabicCounted;
+import 'quote_terms.dart';
+
+/// Where an offer's schedule talk stands, from the latest row alone (0514: the state is derived, nothing is stored).
+enum ScheduleTalkState {
+  /// No row: nobody proposed.
+  none,
+
+  /// The contractor's proposal waits for the customer.
+  waitingOnCustomer,
+
+  /// The customer's proposal waits for the contractor.
+  waitingOnContractor,
+
+  /// The latest row is a refusal and a proposal may still be filed.
+  refused,
+
+  /// The latest row is an acceptance: FINAL.
+  agreed,
+
+  /// Ten rows, or nine with the last a refusal: nothing may be filed any more.
+  over,
+}
+
+extension ScheduleTalkOf on ServiceApplication {
+  ScheduleRound? get latestSchedule => schedule.isEmpty ? null : schedule.last;
+
+  ScheduleTalkState get scheduleState {
+    final ScheduleRound? last = latestSchedule;
+    if (last == null && unreadSchedule == 0) return ScheduleTalkState.none;
+    if (last == null) return ScheduleTalkState.over; // rows this build cannot draw: nothing it knows how to do is safe
+    if (last.kind == ScheduleKind.accepted) return ScheduleTalkState.agreed;
+    if (scheduleRead >= kMaxScheduleRows) return ScheduleTalkState.over;
+    if (last.kind == ScheduleKind.proposed) {
+      return last.by == RoundBy.contractor ? ScheduleTalkState.waitingOnCustomer : ScheduleTalkState.waitingOnContractor;
+    }
+    return scheduleRead >= kMaxScheduleProposals ? ScheduleTalkState.over : ScheduleTalkState.refused;
+  }
+
+  /// The side that owes an answer to a waiting proposal, or null when none waits.
+  RoundBy? get scheduleAwaiting => switch (scheduleState) {
+        ScheduleTalkState.waitingOnCustomer => RoundBy.customer,
+        ScheduleTalkState.waitingOnContractor => RoundBy.contractor,
+        _ => null,
+      };
+
+  /// The offer has what a schedule is talked about: a price AND dates (`schedule_needs_terms`; S6: a periodless offer has no talk until
+  /// «حدد السعر» gives it its first period). A length with no dates is not a period.
+  bool get scheduleHasTerms => hasPrice && hasPeriod;
+
+  /// Whether [side] may file «موعد جديد» now: the offer is pending and has terms, the talk is not agreed or over, fewer than nine rows stand
+  /// (the tenth is only an answer), and [side]'s own proposal is not the latest (the turn rule). The LOCK states (a project closed, a block)
+  /// are the page's: they hide the door over this.
+  bool canProposeSchedule(RoundBy side) {
+    if (!isPending || !scheduleHasTerms) return false;
+    // The tenth row is only an answer (0514: a proposal at `nth >= 10` is `schedule_rounds_full`), a counter included.
+    if (scheduleRead >= kMaxScheduleProposals) return false;
+    switch (scheduleState) {
+      case ScheduleTalkState.agreed:
+      case ScheduleTalkState.over:
+        return false;
+      case ScheduleTalkState.waitingOnCustomer:
+        return side == RoundBy.customer; // the customer's «موعد جديد» answers the contractor's waiting proposal
+      case ScheduleTalkState.waitingOnContractor:
+        return side == RoundBy.contractor;
+      case ScheduleTalkState.none:
+      case ScheduleTalkState.refused:
+        return true;
+    }
+  }
+
+  /// Whether a proposal of the other side waits on [side] and the offer is pending: «رفض» and «موعد جديد» are then open to it (a refusal is
+  /// not asked the offer's terms). «قبول» is [canAcceptSchedule].
+  bool canAnswerSchedule(RoundBy side) => isPending && scheduleAwaiting == side;
+
+  /// Whether [side] may ACCEPT the waiting proposal: it may answer, the offer has terms (the door asks, as for any move but a refusal), and a
+  /// CONTRACTOR's proposal still dates the very milestones the offer has now (else it reads closed: the accept is `stages_changed`; a
+  /// refusal and a counter still pass).
+  bool canAcceptSchedule(RoundBy side) {
+    if (!canAnswerSchedule(side) || !scheduleHasTerms) return false;
+    final ScheduleRound p = latestSchedule!;
+    return p.by == RoundBy.customer || scheduleKeysMatch(p);
+  }
+
+  /// Whether the milestone dates a proposal carries are for the very milestones the offer has now (the door's key set check).
+  bool scheduleKeysMatch(ScheduleRound proposal) {
+    final Set<String> want = <String>{for (final ProposedStage s in proposedStages) s.id};
+    final Set<String> have = <String>{for (final StageDate s in proposal.stageDates) s.stageKey};
+    return want.length == have.length && want.containsAll(have);
+  }
+
+  /// A contractor's proposal waits for the customer and can still be ANSWERED by an acceptance: the thing the hire waits on (H1). One whose
+  /// milestones moved reads closed and blocks nothing (§14.3.8).
+  bool get scheduleWaitsOnCustomer => canAcceptSchedule(RoundBy.customer);
+
+  /// The customer's OWN proposal waits for the contractor: it does not block the hire (H2); the hire sheet names it.
+  bool get scheduleOwnWaitsOnContractor => isPending && scheduleState == ScheduleTalkState.waitingOnContractor;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// Days
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// The day one year after [day], as Postgres counts `today + interval '1 year'` (29 February goes to 28 February).
+String quoteDayOneYearAfter(String day) {
+  final DateTime d = quoteDate(day);
+  final int day28 = d.month == 2 && d.day == 29 ? 28 : d.day;
+  return quoteDayOf(DateTime.utc(d.year + 1, d.month, day28));
+}
+
+/// Whole days from [from] to [to] (negative when [to] is before it).
+int quoteDaysBetween(String from, String to) => quoteDate(to).difference(quoteDate(from)).inDays;
+
+/// The Riyadh day an instant [at] falls on (YYYY-MM-DD), or '' where it does not parse.
+String riyadhDayOf(String at) {
+  final DateTime? d = DateTime.tryParse(at);
+  if (d == null) return '';
+  final DateTime c = riyadhClock(d);
+  return quoteDayOf(DateTime.utc(c.year, c.month, c.day));
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// H4: a proposal accepted after its start has passed
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// The days an acceptance of [proposal] over [offer] would move every date forward by, today being [today] (Riyadh): the days between the
+/// proposed start and today, WHEN the proposal moves the start and that start is before today (the door's rule, 0514: a start the proposal did
+/// not move is the offer's own, and the hire's shift is for it). 0 when nothing moves.
+int scheduleShiftDays(ServiceApplication offer, ScheduleRound proposal, {required String today}) {
+  if (!proposal.hasDates || proposal.startsOn == offer.startsOn) return 0;
+  final int late = quoteDaysBetween(proposal.startsOn, today);
+  return late > 0 ? late : 0;
+}
+
+/// The dates the acceptance would leave, after any shift: the start, the end, and the days moved.
+({String startsOn, String endsOn, int shift}) scheduleAcceptedDates(ServiceApplication offer, ScheduleRound proposal, {required String today}) {
+  final int shift = scheduleShiftDays(offer, proposal, today: today);
+  return (startsOn: quoteDayPlus(proposal.startsOn, shift), endsOn: quoteDayPlus(proposal.endsOn, shift), shift: shift);
+}
+
+/// «بمقدار 3 أيام»: the days a lapsed start moves, in the accusative the sentence wants.
+String scheduleShiftLabel(int n) => arabicCounted(n, const <String>['يومًا واحدًا', 'يومين', 'أيام', 'يومًا']);
+
+/// What the answer sheet says while the proposed start has passed (H4): it will start today and every date moves.
+String scheduleShiftHint(int shift) => 'مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار ${scheduleShiftLabel(shift)}';
+
+/// The path's hint under an accepted row that moved: «نُقل إلى 5 ديسمبر لأن الموعد قُبل في 5 ديسمبر».
+String scheduleMovedHint(ScheduleRound accepted, {required String today}) =>
+    'نُقل إلى ${quoteDayLabel(accepted.startsOn, today: today)} لأن الموعد قُبل في ${quoteDayLabel(riyadhDayOf(accepted.at), today: today)}';
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// S3: the fit
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// A milestone's key and the day it ends.
+typedef MilestoneDay = ({String key, String endsOn});
+
+/// The milestones' end dates inside a new period (S3): shifted by the start's move, scaled to the new length, in whole days, distinct, the
+/// last on the end date.
+///
+/// [rows] are the milestones with the days they end NOW inside [oldStart]..[oldEnd]; the result is the same keys, in the same order, with the
+/// days they would end inside [newStart]..[newEnd]. A milestone's place is its offset from the start; the new offset is that one scaled to the
+/// new length and rounded to a whole day (a pure shift when the length is unchanged), then pushed to be strictly later than the one before it,
+/// the last pinned to [newEnd], and each held at least one day before the next — so with as many days as milestones (the door's
+/// `period_too_short` keeps it so) every milestone gets a day of its own. A row with no end yet (a legacy offer) is laid out evenly. The
+/// door adds a lapsed start's shift to every date itself, so these are RELATIVE TO THE PROPOSAL's dates: send them as they sit inside it.
+List<MilestoneDay> fitMilestoneDates(List<MilestoneDay> rows, String oldStart, String oldEnd, String newStart, String newEnd) {
+  final int n = rows.length;
+  if (n == 0) return const <MilestoneDay>[];
+  final int newLen = quoteDaysBetween(newStart, newEnd) + 1;
+  if (newLen < n) return rows; // the door refuses such a period first: there is nothing to fit
+  final int oldLen = quoteDaysBetween(oldStart, oldEnd) + 1;
+  // By their present ends (ties and undated rows keep the list's order).
+  final List<int> order = List<int>.generate(n, (int i) => i)
+    ..sort((int a, int b) {
+      final String ea = rows[a].endsOn, eb = rows[b].endsOn;
+      if (ea.isEmpty || eb.isEmpty) return a.compareTo(b);
+      final int byEnd = ea.compareTo(eb);
+      return byEnd != 0 ? byEnd : a.compareTo(b);
+    });
+  final List<int> offset = List<int>.filled(n, 0);
+  for (int k = 0; k < n; k++) {
+    final String end = rows[order[k]].endsOn;
+    final int scaled;
+    if (end.isEmpty || oldLen <= 1) {
+      // No date to scale from: an even spread, the last on the last day.
+      scaled = ((k + 1) * newLen / n).round() - 1;
+    } else {
+      final int old = quoteDaysBetween(oldStart, end).clamp(0, oldLen - 1);
+      scaled = newLen == 1 ? 0 : (old * (newLen - 1) / (oldLen - 1)).round();
+    }
+    offset[k] = scaled.clamp(0, newLen - 1);
+  }
+  // Strictly later than the one before, from the first day on.
+  for (int k = 0; k < n; k++) {
+    final int least = k == 0 ? 0 : offset[k - 1] + 1;
+    if (offset[k] < least) offset[k] = least;
+  }
+  // The last on the end date; each at least a day before the next (never before its own place: the first is not before day 0).
+  offset[n - 1] = newLen - 1;
+  for (int k = n - 2; k >= 0; k--) {
+    if (offset[k] > offset[k + 1] - 1) offset[k] = offset[k + 1] - 1;
+  }
+  final List<MilestoneDay> out = List<MilestoneDay>.of(rows);
+  for (int k = 0; k < n; k++) {
+    out[order[k]] = (key: rows[order[k]].key, endsOn: quoteDayPlus(newStart, offset[k]));
+  }
+  return out;
+}
+
+/// The offer's milestones as the fit reads them, in their order.
+List<MilestoneDay> offerMilestoneDays(ServiceApplication offer) => <MilestoneDay>[
+      for (final ProposedStage s in offer.proposedStages) (key: s.id, endsOn: s.endsOn),
+    ];
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The date rules, asked before a send (0501's, as the door asks them)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+/// A proposal's own problem in the door's order, as the sentence the door would answer (`kApiMessages` / `kApiConflictMessages`: no sentence
+/// of its own), or null when the door would take it. The door asks, in this order: both dates; the message (at most 280 CODE POINTS); the end not
+/// before the start; at most ten years; the end not before today in Riyadh (`end_in_past`); something differing from the offer's own dates and
+/// (a contractor's) milestone dates; where the proposal MOVES the start, a start not past (`start_in_past`) and not over a year ahead
+/// (`start_too_far`); the customer's period holding a day for every milestone (`period_too_short`); the contractor's every milestone dated,
+/// inside the period, on a day of its own.
+///
+/// [stageDates] is the contractor's list (every milestone); a customer's is empty and ignored.
+String? scheduleProposalProblem({
+  required ServiceApplication offer,
+  required RoundBy side,
+  required String startsOn,
+  required String endsOn,
+  required List<StageDate> stageDates,
+  required String note,
+  required String today,
+}) {
+  String say(String code) => kApiMessages[code] ?? '';
+  if (startsOn.isEmpty || endsOn.isEmpty) return say('period_incomplete');
+  if (note.trim().isEmpty) return say('schedule_note_required');
+  if (codePointCount(note) > 280) return say('note_too_long');
+  if (endsOn.compareTo(startsOn) < 0) return say('period_backwards');
+  if (quoteDaysBetween(startsOn, endsOn) >= 3650) return say('period_too_long');
+  if (endsOn.compareTo(today) < 0) return say('end_in_past');
+  final bool contractor = side == RoundBy.contractor;
+  final Map<String, String> have = <String, String>{for (final ProposedStage s in offer.proposedStages) s.id: s.endsOn};
+  final bool stagesMoved = contractor && stageDates.any((StageDate d) => have[d.stageKey] != d.endsOn);
+  if (startsOn == offer.startsOn && endsOn == offer.endsOn && !stagesMoved) return kApiConflictMessages['schedule_unchanged'];
+  if (startsOn != offer.startsOn) {
+    if (startsOn.compareTo(today) < 0) return say('start_in_past');
+    if (startsOn.compareTo(quoteDayOneYearAfter(today)) > 0) return say('start_too_far');
+  }
+  final int days = quoteDaysBetween(startsOn, endsOn) + 1;
+  if (!contractor) {
+    if (offer.proposedStages.length > days) return say('period_too_short');
+    return null;
+  }
+  if (offer.proposedStages.isNotEmpty) {
+    final Map<String, String> sent = <String, String>{for (final StageDate d in stageDates) d.stageKey: d.endsOn};
+    if (offer.proposedStages.any((ProposedStage s) => (sent[s.id] ?? '').isEmpty)) return say('stages_undated');
+    final List<String> ends = <String>[for (final StageDate d in stageDates) d.endsOn];
+    if (ends.any((String e) => e.compareTo(startsOn) < 0 || e.compareTo(endsOn) > 0)) return say('stage_outside_period');
+    if (ends.toSet().length < ends.length) return say('stage_same_end');
+  }
+  return null;
+}
+
+/// The problem an ACCEPTANCE would meet at the milestones the contractor fitted (the door's date rules, never the sums): every milestone
+/// dated, inside the proposed period (the shift is the door's), on a day of its own.
+String? scheduleFitProblem({required ScheduleRound proposal, required List<StageDate> stageDates}) {
+  final List<String> ends = <String>[for (final StageDate d in stageDates) d.endsOn];
+  if (ends.any((String e) => e.isEmpty)) return kApiMessages['stages_undated'];
+  if (ends.any((String e) => e.compareTo(proposal.startsOn) < 0 || e.compareTo(proposal.endsOn) > 0)) return kApiMessages['stage_outside_period'];
+  if (ends.toSet().length < ends.length) return kApiMessages['stage_same_end'];
+  return null;
+}
+
+// ---------------------------------------------------------------------------------------------------------------------------
+// The words (drafts, every one the owner's to change)
+// ---------------------------------------------------------------------------------------------------------------------------
+
+const String kScheduleNewTitle = 'موعد جديد';
+const String kScheduleSend = 'إرسال الموعد';
+const String kScheduleAnswerTitle = 'موعد جديد مقترح';
+const String kScheduleAccept = 'قبول';
+const String kScheduleRefuse = 'رفض';
+const String kScheduleAgreedLine = 'تم الاتفاق على الموعد';
+const String kScheduleOverLine = 'انتهت جولات الموعد';
+const String kScheduleWaitsOnYouLine = 'بانتظار ردك';
+
+/// Under the viewer's own proposal that waits and under the other side's answer that they owe: who has the move.
+String? scheduleStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
+  switch (q.scheduleState) {
+    case ScheduleTalkState.none:
+    case ScheduleTalkState.refused:
+      return null;
+    case ScheduleTalkState.agreed:
+      return kScheduleAgreedLine;
+    case ScheduleTalkState.over:
+      return kScheduleOverLine;
+    case ScheduleTalkState.waitingOnCustomer:
+      return viewerIsCustomer ? kScheduleWaitsOnYouLine : 'بانتظار رد العميل';
+    case ScheduleTalkState.waitingOnContractor:
+      return viewerIsCustomer ? 'بانتظار رد المقاول' : kScheduleWaitsOnYouLine;
+  }
+}
+
+/// A row of the schedule talk in the reader's words: its title (with the dates of a proposal), the lines under it before the time, and the
+/// message or the reason it carried.
+({String title, String sub, String note}) scheduleStepWords(ScheduleRound r,
+    {required bool viewerIsCustomer, required String today}) {
+  final bool mine = (r.by == RoundBy.customer) == viewerIsCustomer;
+  final String who = r.by == RoundBy.customer ? 'العميل' : 'المقاول';
+  String period(String a, String b) => quotePeriodLabel(a, b, today: today);
+  switch (r.kind) {
+    case ScheduleKind.proposed:
+      return (
+        title: '${mine ? 'اقترحتَ' : 'اقترح $who'} موعدًا جديدًا: ${period(r.startsOn, r.endsOn)}',
+        sub: '',
+        note: r.note,
+      );
+    case ScheduleKind.accepted:
+      final bool hasDates = r.startsOn.isNotEmpty && r.endsOn.isNotEmpty;
+      final String span = hasDates ? '${period(r.startsOn, r.endsOn)} · المدة ${quoteDaysLabel(quotePeriodDays(r.startsOn, r.endsOn))}' : '';
+      return (
+        title: mine ? 'وافقتَ على الموعد الجديد' : 'وافق $who على موعدك الجديد',
+        sub: <String>[
+          if (span.isNotEmpty) r.stageDates.isEmpty ? span : '$span · انتقلت مواعيد المراحل',
+          if (r.wasStartsOn.isNotEmpty && r.wasEndsOn.isNotEmpty) 'كان ${period(r.wasStartsOn, r.wasEndsOn)}',
+          if (r.shiftDays > 0 && hasDates) scheduleMovedHint(r, today: today),
+        ].join('\n'),
+        note: r.note,
+      );
+    case ScheduleKind.refused:
+      return (title: mine ? 'رفضتَ الموعد الجديد' : 'رفض $who موعدك الجديد', sub: '', note: r.note);
+  }
+}

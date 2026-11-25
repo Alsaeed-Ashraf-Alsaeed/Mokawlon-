@@ -397,6 +397,9 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       // model's, so the maps pass through and `OfferChange.tryParse` reads them (a void step, an unknown kind, a `schedule`
       // next to them: dropped there, never an error). A server before 0513 sends none.
       'changes': q['changes'] is List ? q['changes'] : const <dynamic>[],
+      // The schedule talk (0514's `schedule`, on every reader of an offer): the rows as sent; `ScheduleRound.tryParse` reads them and drops
+      // what it cannot draw. A server before 0514 sends none.
+      'schedule': q['schedule'] is List ? q['schedule'] : const <dynamic>[],
       'proposedStages': <Map<String, dynamic>>[
         for (final Object? s in (q['proposedStages'] is List ? q['proposedStages'] as List : const <dynamic>[]))
           if (s is Map)
