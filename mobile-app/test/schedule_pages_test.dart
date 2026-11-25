@@ -638,8 +638,8 @@ void main() {
       await schedTap(tester, find.text('تم'));
       expect(find.descendant(of: key('scheduleStartsOn'), matching: find.text('17 ديسمبر')), findsOneWidget);
       expect(find.descendant(of: key('scheduleEndsOn'), matching: find.textContaining('16 يناير')), findsOneWidget, reason: 'the 31 days of the offer, from the 17th');
-      expect(find.byKey(const ValueKey<String>('schedulePeriodDays')), findsOneWidget);
-      expect(tester.widget<Text>(key('schedulePeriodDays')).data, 'المدة: 31 يومًا');
+      expect(tester.widget<TextField>(key('scheduleLength')).controller!.text, '31', reason: 'the length is said once, by its field');
+      expect(find.byKey(const ValueKey<String>('schedulePeriodDays')), findsNothing, reason: 'the «المدة: N يومًا» line that said it twice is gone (B6b)');
       // The end picker opens no earlier than the start.
       await schedTap(tester, key('scheduleEndsOn'));
       final CalendarDatePicker end = tester.widget<CalendarDatePicker>(find.byType(CalendarDatePicker));

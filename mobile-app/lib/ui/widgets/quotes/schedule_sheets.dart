@@ -561,7 +561,9 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
             padding: EdgeInsets.only(top: 4.h),
             child: Text('بدأت المدة في ${quoteDayLabel(_startsOn, today: _today)}', style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
           ),
-        SizedBox(height: 8.h),
+        // Room for the length field's floating label, which rises half its own height above the field: at 8 it sat on the date row's edge
+        // (offrw B6b; 4b's review NIT 4). It is the label's height at the reader's text size, so it grows with it.
+        SizedBox(height: 8.h + 8 * MediaQuery.textScalerOf(context).scale(1)),
         TextField(
           key: const ValueKey<String>('scheduleLength'),
           controller: _length,
@@ -577,12 +579,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r), borderSide: BorderSide.none),
           ),
         ),
-        if (hasPeriod)
-          Padding(
-            padding: EdgeInsets.only(top: 6.h),
-            child: Text('المدة: ${quoteDaysLabel(quotePeriodDays(_startsOn, _endsOn))}',
-                key: const ValueKey<String>('schedulePeriodDays'), style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w600, color: Colors.black87)),
-          ),
+        // The length is said once, by the field above (the number and «يوم»): the «المدة: N يومًا» line that stood here said it twice.
         SizedBox(height: 10.h),
         OfferMessageField(key: const ValueKey<String>('scheduleMessageField'), controller: _note, hint: kScheduleMessageField, onChanged: () => setState(() {})),
         if (widget.asContractor && _stages.isNotEmpty) ...<Widget>[
