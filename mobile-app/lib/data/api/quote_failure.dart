@@ -111,8 +111,18 @@ class OfferRefusalMemory {
   }
 }
 
-/// The parts of an offer a refusal can depend on: its life, its price, how many rounds it has, which steps, where the site visit
-/// stands, and how many rows its schedule talk has (B4b: a «موعد جديد» refused over the same talk is the very same send). A read that changes none of them leaves the same body meeting the same refusal.
+/// The parts of an offer a PRICE-TALK refusal can depend on (and the offer's own steps: «حدد السعر», «تحديث التفاصيل», the first send): its
+/// life, its price, how many rounds it has, which steps, and where the site visit stands. A read that changes none of them leaves the same
+/// body meeting the same refusal. The schedule talk's rows are NOT here: a row the other side filed there is no reason to offer a refused
+/// price again (B4b review A, F4.3); the schedule's own memory keys on [scheduleStateFingerprint].
 String offerStateFingerprint(ServiceApplication a) =>
     '${a.status.name}|${a.negotiation.name}|${a.price}|${a.rounds.length}|${a.changes.map((c) => c.ordinal).join(',')}|'
-    '${a.visitStatus.name}|${a.visitAt}|s${a.scheduleRead}';
+    '${a.visitStatus.name}|${a.visitAt}';
+
+/// The parts of an offer a SCHEDULE-TALK refusal can depend on (0514): its life, its price and dates (`schedule_needs_terms`,
+/// `schedule_unchanged`), its milestones and the steps that rewrite them (`stages_changed`, `period_too_short`), and how many rows the talk
+/// has (a «موعد جديد» refused over the same talk is the very same send). The price talk's rounds and the visit are NOT here: a counter on the
+/// price is no reason to offer a refused schedule again.
+String scheduleStateFingerprint(ServiceApplication a) =>
+    '${a.status.name}|${a.price}|${a.startsOn}|${a.endsOn}|${a.proposedStages.map((s) => s.id).join(',')}|'
+    '${a.changes.map((c) => c.ordinal).join(',')}|s${a.scheduleRead}';

@@ -136,17 +136,55 @@ void main() {
     });
   });
 
-  group('the stuck-send fingerprint follows the schedule talk', () {
-    test('the same offer with one more schedule row is another state, so a refused body may be tried again', () {
+  group('the stuck-send fingerprint is one per talk (review A, F4.3)', () {
+    ServiceApplication withRow(ServiceApplication a) => ServiceApplication.fromJson(<String, dynamic>{
+          ...a.toJson(),
+          'schedule': <Map<String, dynamic>>[
+            <String, dynamic>{'ordinal': 1, 'kind': 'refused', 'by': 'customer', 'at': '2026-11-25T09:00:00.000Z'},
+          ],
+        });
+    ServiceApplication withRound(ServiceApplication a) => ServiceApplication.fromJson(<String, dynamic>{
+          ...a.toJson(),
+          'negotiation': 'countered',
+          'rounds': <Map<String, dynamic>>[
+            <String, dynamic>{'by': 'customer', 'kind': 'counter', 'price': 36000, 'note': 'x', 'at': '2026-11-25T09:00:00.000Z'},
+          ],
+        });
+
+    test('a new schedule row is another state for the SCHEDULE\'s memory and none for the price talk\'s', () {
       final ServiceApplication a = _offer();
-      final ServiceApplication b = ServiceApplication.fromJson(<String, dynamic>{
-        ...a.toJson(),
-        'schedule': <Map<String, dynamic>>[
-          <String, dynamic>{'ordinal': 1, 'kind': 'refused', 'by': 'customer', 'at': '2026-11-25T09:00:00.000Z'},
-        ],
-      });
+      final ServiceApplication b = withRow(a);
+      expect(scheduleStateFingerprint(a) == scheduleStateFingerprint(b), isFalse, reason: 'a refused «موعد جديد» may be tried again over the new talk');
+      expect(scheduleStateFingerprint(a), scheduleStateFingerprint(_offer()));
+      expect(offerStateFingerprint(a), offerStateFingerprint(b), reason: 'a price refusal is not offered again because a schedule row landed');
+    });
+
+    test('a new price round is another state for the PRICE talk\'s memory and none for the schedule\'s', () {
+      final ServiceApplication a = _offer();
+      final ServiceApplication b = withRound(a);
       expect(offerStateFingerprint(a) == offerStateFingerprint(b), isFalse);
-      expect(offerStateFingerprint(a), offerStateFingerprint(_offer()));
+      expect(scheduleStateFingerprint(a), scheduleStateFingerprint(b), reason: 'a schedule refusal is not offered again because a price round landed');
+    });
+
+    test('through the memory: a price refusal stays stuck over a schedule row, a schedule refusal over a price round', () {
+      final OfferRefusalMemory memory = OfferRefusalMemory();
+      final ServiceApplication a = _offer();
+      memory.remember('accept', a.quoteKey, body: 'x', state: offerStateFingerprint(a));
+      memory.remember('scheduleAccept', a.quoteKey, body: 'x', state: scheduleStateFingerprint(a));
+      expect(memory.isStuck('accept', a.quoteKey, body: 'x', state: offerStateFingerprint(withRow(a))), isTrue);
+      expect(memory.isStuck('scheduleAccept', a.quoteKey, body: 'x', state: scheduleStateFingerprint(withRound(a))), isTrue);
+      expect(memory.isStuck('scheduleAccept', a.quoteKey, body: 'x', state: scheduleStateFingerprint(withRow(a))), isFalse);
+      expect(memory.isStuck('accept', a.quoteKey, body: 'x', state: offerStateFingerprint(withRound(a))), isFalse);
+    });
+
+    test('the schedule\'s state moves with what its refusals depend on: the price, the dates, the life of the offer', () {
+      final ServiceApplication a = _offer();
+      ServiceApplication with_(Map<String, dynamic> change) => ServiceApplication.fromJson(<String, dynamic>{...a.toJson(), ...change});
+      final String base = scheduleStateFingerprint(a);
+      expect(scheduleStateFingerprint(with_(<String, dynamic>{'price': 41000})), isNot(base));
+      expect(scheduleStateFingerprint(with_(<String, dynamic>{'startsOn': '2026-12-02'})), isNot(base));
+      expect(scheduleStateFingerprint(with_(<String, dynamic>{'endsOn': '2026-12-30'})), isNot(base));
+      expect(scheduleStateFingerprint(with_(<String, dynamic>{'status': 'withdrawn'})), isNot(base));
     });
   });
 }

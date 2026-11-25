@@ -433,7 +433,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
 
   static const String _door = 'schedule';
 
-  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: offerStateFingerprint(_offer));
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: scheduleStateFingerprint(_offer));
 
   bool get _canSend =>
       !_sending && !metered && !_stuck && _startsOn.isNotEmpty && _endsOn.isNotEmpty && _note.text.trim().isNotEmpty && _differs;
@@ -475,7 +475,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     if (!await _confirm() || !mounted) return;
     setState(() => _sending = true);
     final String body = _body();
-    final String state = offerStateFingerprint(_offer);
+    final String state = scheduleStateFingerprint(_offer);
     final OfferDoorResult r = await runOfferDoor(
       door: () async =>
           await widget.usersCubit.fileScheduleMove(
@@ -679,7 +679,7 @@ class _AnswerState extends State<ScheduleAnswerSheet> with OfferMeterWait<Schedu
 
   String _body() => '${_note.text.trim()}|${_stages.map((MilestoneDay s) => '${s.key}=${s.endsOn}').join(',')}';
 
-  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: offerStateFingerprint(_offer));
+  bool get _stuck => widget.usersCubit.offerRefusals.isStuck(_door, _offer.quoteKey, body: _body(), state: scheduleStateFingerprint(_offer));
 
   bool get _canSend => !_sending && !metered && !_stuck && _fitProblem == null;
 
@@ -701,7 +701,7 @@ class _AnswerState extends State<ScheduleAnswerSheet> with OfferMeterWait<Schedu
       _error = null;
     });
     final String body = _body();
-    final String state = offerStateFingerprint(_offer);
+    final String state = scheduleStateFingerprint(_offer);
     final ScheduleKind kind = widget.accepting ? ScheduleKind.accepted : ScheduleKind.refused;
     final OfferDoorResult r = await runOfferDoor(
       door: () async =>
