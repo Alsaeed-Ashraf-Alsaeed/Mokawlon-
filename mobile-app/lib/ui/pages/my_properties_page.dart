@@ -19,6 +19,7 @@ import '../../logic/properties_cubit/properties_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/hides_while_scrolling_down.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/properties/deal_hint.dart';
@@ -63,6 +64,9 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
 
   /// A chip was tapped and its first page has not come yet: the list shows the spinner, not the last chip's rows.
   bool _switching = false;
+
+  /// How many chips were chosen: the floating button shows again at each, whether or not a spinner stood between the lists.
+  int _filterChoices = 0;
 
   @override
   void initState() {
@@ -116,20 +120,34 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'عقاراتي'),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'addMyProperty',
-        backgroundColor: AppTheme.accent,
-        onPressed: () => _openComposer(),
-        icon: Icon(Icons.add_home_work_outlined,
-            size: 20.r, color: Colors.white),
-        label: Text(
-          'إضافة عقار',
-          style: TextStyle(
-            fontSize: 13.r,
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+      // Out of the way while the list scrolls DOWN, back when it scrolls up or ends (pathwalk, walk item 27: it sat over a card's bottom
+      // row and hid its «تعديل» and «…»). The room under the last card stays ([kMyPropertiesButtonRoom]). With no list under it (the
+      // spinner, a filter switching, no ad) it shows.
+      floatingActionButton: BlocBuilder<PropertiesCubit, PropertiesStates>(
+        buildWhen: (PropertiesStates previous, PropertiesStates current) => current is PropertiesMineState,
+        builder: (BuildContext context, PropertiesStates state) {
+          final bool noList = state is! PropertiesMineState || state.isEmpty || _switching;
+          return HidesWhileScrollingDown(
+            key: const ValueKey<String>('myPropertiesAddButton'),
+            controller: _scroll,
+            forceShown: noList,
+            resetToken: _filterChoices,
+            child: FloatingActionButton.extended(
+              heroTag: 'addMyProperty',
+              backgroundColor: AppTheme.accent,
+              onPressed: () => _openComposer(),
+              icon: Icon(Icons.add_home_work_outlined, size: 20.r, color: Colors.white),
+              label: Text(
+                'إضافة عقار',
+                style: TextStyle(
+                  fontSize: 13.r,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          );
+        },
       ),
       body: BlocBuilder<PropertiesCubit, PropertiesStates>(
         buildWhen: (PropertiesStates previous, PropertiesStates current) =>
@@ -243,7 +261,10 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
 
   Future<void> _selectDeal(PropertiesCubit cubit, String? deal) async {
     if (deal == cubit.mineDeal || _switching) return;
-    setState(() => _switching = true);
+    setState(() {
+      _switching = true;
+      _filterChoices++;
+    });
     try {
       await cubit.filterMine(deal);
     } finally {
