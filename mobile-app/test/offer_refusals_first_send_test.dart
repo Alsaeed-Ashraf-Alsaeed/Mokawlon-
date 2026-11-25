@@ -5,8 +5,9 @@
 // The first send when it is REFUSED or never answers (offrw B2, push 4a; plan §13.1 items 6, 7, 8; APP-RE, APP-RE-STUCK,
 // APP-FAIL-TIMEOUT, L15): every 409 reason says its sentence, closes the sheet and the page reads ONCE; a 429 keeps the sheet,
 // reads nothing and makes the send wait; no answer reads BEFORE it speaks («تم إرسال عرضك» when the offer is there, the failed
-// line when it is not); and the very send just refused is not offered again over a project that did not change (the page's read
-// brings the offer, not the project: a project that closed under the sheet loses its «تقديم عرض سعر» door, which is the page's own).
+// line when it is not); and the very send just refused is not offered again over a state that did not change, for a refusal that is a
+// fact of the offer. A `not_open` is NOT remembered (A-R2): the page's read brings the offer, not the project, and a project that closed
+// under the sheet loses its «تقديم عرض سعر» door, which is the page's own; when it reopens the kept draft is sent again.
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -94,9 +95,9 @@ class _Contractor extends UsersCubit {
   String get phone => _me;
 }
 
-AskedService _row() => AskedService.fromJson(<String, dynamic>{
+AskedService _row({String status = 'open'}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': 'open', 'isOpen': true, 'services': <String>['سباكة'],
+      'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'],
     });
 
 Future<void> _frames(WidgetTester tester, [int n = 8]) async {
@@ -105,11 +106,12 @@ Future<void> _frames(WidgetTester tester, [int n = 8]) async {
   }
 }
 
-Future<_Contractor> _pump(WidgetTester tester, _Quotes quotes) async {
+/// [keep]: the same cubit (its memory and its drafts) over a new page, as the project changes under it; [status]: what the page reads.
+Future<_Contractor> _pump(WidgetTester tester, _Quotes quotes, {_Contractor? keep, String status = 'open'}) async {
   tester.view.physicalSize = const Size(1080, 2400);
   tester.view.devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
-  final _Contractor cubit = _Contractor(quotes);
+  final _Contractor cubit = keep ?? _Contractor(quotes);
   await tester.pumpWidget(const SizedBox());
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
@@ -120,7 +122,7 @@ Future<_Contractor> _pump(WidgetTester tester, _Quotes quotes) async {
           value: cubit,
           child: BlocProvider<ChatCubit>(
             create: (_) => ChatCubit(),
-            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: _row()))),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: _row(status: status)))),
           ),
         ),
       ),
@@ -279,21 +281,48 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('THE SAME SEND IS NOT OFFERED AGAIN over a project the read did not change; other words make it a new send '
-      '(APP-RE-STUCK)', (WidgetTester tester) async {
-    final _Quotes quotes = _Quotes()..failWith = _conflict('not_open');
+  testWidgets('THE SAME SEND IS NOT OFFERED AGAIN over a state the read did not change; other words make it a new send '
+      '(APP-RE-STUCK, a refusal that is a fact of the offer)', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes()..failWith = _conflict('quote_refused');
     await _pump(tester, quotes);
     await _openSheet(tester);
     expect(_keyed('offerStuckLine'), findsNothing, reason: 'CONTROL: not said before anything was refused');
     await _fillAndSend(tester);
     expect(find.byType(QuoteFormSheet), findsNothing);
-    // The draft was kept: the same sheet, the same words, over the same project.
+    // The draft was kept: the same sheet, the same words, over the same state.
     await _openSheet(tester);
     expect(find.text(kStuckLine), findsOneWidget);
     expect(_pressable(tester), isFalse, reason: 'the very send just refused');
     await _typeIn(tester, _hinted(_messageHint), 'كلمات أخرى تمامًا للعميل');
     expect(_keyed('offerStuckLine'), findsNothing);
     expect(_pressable(tester), isTrue, reason: 'another message is another send');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 5));
+  });
+
+  testWidgets('A `not_open` REFUSAL IS NOT REMEMBERED at the first send: the project closes, REOPENS, and the kept draft shows its words '
+      'again with the send on; the door answers again, with its sentence (A-R2, A-F4)', (WidgetTester tester) async {
+    final _Quotes quotes = _Quotes()..failWith = _conflict('not_open');
+    final _Contractor cubit = await _pump(tester, quotes);
+    await _openSheet(tester);
+    await _fillAndSend(tester);
+    expect(find.text(kApiConflictMessages['not_open']!), findsOneWidget, reason: 'the refusal says its sentence');
+    expect(find.byType(QuoteFormSheet), findsNothing, reason: 'and the sheet closed');
+    await tester.pump(const Duration(seconds: 5));
+    // The page reads the project and sees it closed: no send door.
+    await _pump(tester, quotes, keep: cubit, status: 'closed');
+    expect(find.text('تقديم عرض سعر'), findsNothing, reason: 'CONTROL: a closed project has no send door');
+    // The customer reopens it, and the page reads it again.
+    await _pump(tester, quotes, keep: cubit, status: 'open');
+    await _openSheet(tester);
+    expect(find.text(_message), findsOneWidget, reason: 'the draft was kept: its words are in the field');
+    expect(find.text(kStuckLine), findsNothing, reason: 'the cause cleared with the project: nothing says the draft is stuck');
+    expect(_keyed('offerStuckLine'), findsNothing);
+    expect(_pressable(tester), isTrue, reason: 'the kept draft can be sent again');
+    await tester.tap(find.text('إرسال العرض'));
+    await _frames(tester, 8);
+    expect(quotes.filed, 2, reason: 'the send went to the door again');
+    expect(find.text(kApiConflictMessages['not_open']!), findsOneWidget, reason: 'and the door says its sentence again');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
   });

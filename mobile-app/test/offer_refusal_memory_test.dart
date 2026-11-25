@@ -22,19 +22,20 @@ void main() {
     }
   });
 
-  test('THE FIRST SEND\'s state includes the PROJECT\'s status, so `not_open` is remembered there (and only there)', () {
-    final OfferRefusalMemory m = OfferRefusalMemory();
-    m.remember('send', 'api:p1', body: 'a', state: 's', failure: _conflict('not_open'));
-    expect(m.isStuck('send', 'api:p1', body: 'a', state: 's'), isTrue, reason: 'a reopened project moves that state: the memory sees it clear');
-    // The rest of the excluded set stays out at the first send: its state sees none of them.
-    for (final String reason in <String>['blocked', 'own_project', 'nafath_required', 'details_limit']) {
-      final OfferRefusalMemory other = OfferRefusalMemory();
-      other.remember('send', 'api:p1', body: 'a', state: 's', failure: _conflict(reason));
-      expect(other.isStuck('send', 'api:p1', body: 'a', state: 's'), isFalse, reason: reason);
+  test('THE FIRST SEND is no exception (A-R2): `not_open` is not remembered there either, and every other excluded code stays out', () {
+    // Its state is the page's project as the page had it (`_sendState`): a page that did not know the project had closed records
+    // «open», and a project that reopens reads «open» again, the same string. So the memory could never see `not_open` clear.
+    for (final String reason in <String>[
+      'not_open', 'blocked', 'contractor_away', 'own_project', 'nafath_required', 'not_a_contractor', 'not_a_customer',
+      'withdraw_limit', 'details_limit', 'schedule_limit', 'replace_limit', 'toggle_limit', 'rate_limited_generic',
+    ]) {
+      final OfferRefusalMemory m = OfferRefusalMemory();
+      m.remember('send', 'api:p1', body: 'a', state: 's', failure: _conflict(reason));
+      expect(m.isStuck('send', 'api:p1', body: 'a', state: 's'), isFalse, reason: '$reason at the first send');
     }
-    final OfferRefusalMemory counter = OfferRefusalMemory();
-    counter.remember('counter', 'api:q1', body: 'a', state: 's', failure: _conflict('not_open'));
-    expect(counter.isStuck('counter', 'api:q1', body: 'a', state: 's'), isFalse, reason: 'a round\'s state is the offer\'s: not_open is out');
+    final OfferRefusalMemory kept = OfferRefusalMemory();
+    kept.remember('send', 'api:p1', body: 'a', state: 's', failure: _conflict('quote_refused'));
+    expect(kept.isStuck('send', 'api:p1', body: 'a', state: 's'), isTrue, reason: 'CONTROL: a fact of the offer is still remembered at the first send');
   });
 
   test('A METER (any 429, whatever it says) is not remembered', () {
