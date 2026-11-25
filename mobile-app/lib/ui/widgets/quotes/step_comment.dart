@@ -61,8 +61,8 @@ bool _isRtlLetter(int rune) =>
     ((rune >= 0x0590 && rune <= 0x08FF) || (rune >= 0xFB1D && rune <= 0xFDFF) || (rune >= 0xFE70 && rune <= 0xFEFF));
 
 /// A message that lays out taller than this many lines is folded (offrw B6 fix, review B, L-4; the lead's decision). The longest message
-/// a step carries is 500 code points (the database's CHECK): about 12 lines at the normal text size on a 360-wide phone and 15 at ×1.3,
-/// which one bubble must not spend a screen on.
+/// a step carries is 500 code points (the database's CHECK): 12 lines at the normal text size on a 360-wide phone and 17 at ×1.3
+/// (the phone-face render of plain Arabic words), which one bubble must not spend a screen on.
 const int kFoldAboveLines = 8;
 
 /// … and a folded message shows this many of them, with «عرض المزيد» under it.
