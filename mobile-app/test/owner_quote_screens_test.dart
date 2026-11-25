@@ -118,6 +118,10 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
   /// While set, a read of the first page waits for it: a re-read held in flight.
   Completer<void>? holdFirst;
 
+  /// How many first-page reads pass before [holdFirst] holds one: the hire reads the list once BEFORE its door (review A, F1), so the read a
+  /// refused hire makes AFTER it is the second.
+  int holdAfter = 0;
+
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     asked++;
@@ -125,7 +129,13 @@ class _Quotes implements ContractorQuotes, CustomerQuotes {
     from.add(key);
     if (pages == null) return QuotesOnPage(rows);
     if (key.isNotEmpty && olderFailure != null) throw olderFailure!;
-    if (key.isEmpty && holdFirst != null) await holdFirst!.future;
+    if (key.isEmpty && holdFirst != null) {
+      if (holdAfter > 0) {
+        holdAfter--;
+      } else {
+        await holdFirst!.future;
+      }
+    }
     return pages![key]!;
   }
 
@@ -541,7 +551,7 @@ void main() {
     await _settle(tester);
     expect(find.text('سبق أن قبلت عرضًا على هذا الطلب'), findsOneWidget);
     expect(find.text('تعذر قبول الطلب، حاول مرة أخرى'), findsNothing);
-    expect(quotes.asked, 2, reason: 'what the server refused has changed; the list must say how');
+    expect(quotes.asked, 3, reason: 'the load, the read before the hire (F1) and the one what the server refused has changed; the list must say how');
   });
 
   testWidgets('THE PROFILE of an API quote opens by the contractor\'s account — the page fetches it by that address', (WidgetTester tester) async {
@@ -694,7 +704,7 @@ void main() {
     await _settle(tester);
     await tester.tap(_inDialog('قبول'));
     await _settle(tester);
-    expect(quotes.from, <String>['', 'c2', '', 'c2']);
+    expect(quotes.from, <String>['', 'c2', '', 'c2', '', 'c2'], reason: 'the two pages drawn, then BOTH pages again before the hire (F1), then both again after its refusal');
     expect(find.text('مقاول d'), findsOneWidget, reason: 'the quote acted on is still drawn');
   });
 
@@ -713,12 +723,13 @@ void main() {
     expect(find.text('مقاول c'), findsOneWidget, reason: 'CONTROL: page two drawn, a page left');
     // A refused hire reads the list again; its first page is held in flight.
     quotes.holdFirst = Completer<void>();
+    quotes.holdAfter = 1; // the hire's own read BEFORE its door (F1) passes; the refusal's re-read is the one held
     await tester.ensureVisible(find.text('قبول').first);
     await tester.tap(find.text('قبول').first);
     await _settle(tester);
     await tester.tap(_inDialog('قبول'));
     await _settle(tester);
-    expect(quotes.from, <String>['', 'c2', ''], reason: 'CONTROL: the re-read is out');
+    expect(quotes.from, <String>['', 'c2', '', 'c2', ''], reason: 'CONTROL: the read before the hire is done (two pages), the re-read after its refusal is out');
     // The press a person makes then, once the refusal's snackbar has gone from over the footer: on «عروض أقدم» if it is drawn,
     // else where the footer is.
     await tester.pump(const Duration(seconds: 6));
@@ -728,17 +739,17 @@ void main() {
     await tester.ensureVisible(find.byType(ListEndFooter));
     await tester.tap(offered ? older : find.byType(ListEndFooter), warnIfMissed: false);
     await _settle(tester);
-    expect(quotes.from, <String>['', 'c2', ''], reason: 'nothing asked while the re-read is out');
+    expect(quotes.from, <String>['', 'c2', '', 'c2', ''], reason: 'nothing asked while the re-read is out');
     expect(offered, isFalse, reason: 'drawn busy while the re-read is out');
     quotes.holdFirst!.complete();
     quotes.holdFirst = null;
     await _settle(tester);
-    expect(quotes.from, <String>['', 'c2', '', 'c2'], reason: 'the re-read reads to the depth drawn');
+    expect(quotes.from, <String>['', 'c2', '', 'c2', '', 'c2'], reason: 'the re-read reads to the depth drawn');
     expect(find.text('مقاول c'), findsOneWidget);
     await tester.ensureVisible(find.text('عروض أقدم'));
     await tester.tap(find.text('عروض أقدم'));
     await _settle(tester);
-    expect(quotes.from, <String>['', 'c2', '', 'c2', 'c3'], reason: 'from the re-read\'s own cursor');
+    expect(quotes.from, <String>['', 'c2', '', 'c2', '', 'c2', 'c3'], reason: 'from the re-read\'s own cursor');
     expect(<int>[find.text('مقاول c').evaluate().length, find.text('مقاول d').evaluate().length], <int>[1, 1]);
     expect(find.text('عروض أقدم'), findsNothing, reason: 'the list is whole');
   });
@@ -773,7 +784,7 @@ void main() {
     await _settle(tester);
     await tester.tap(_inDialog('قبول'));
     await _settle(tester);
-    expect(quotes.from, <String>['', ''], reason: 'three on page one cover the two drawn');
+    expect(quotes.from, <String>['', '', ''], reason: 'the load, the read before the hire (F1) and the one after its refusal: three on page one cover the two drawn each time');
     expect(find.text('عروض أقدم'), findsOneWidget);
     expect(<bool>[top('n') < top('a'), top('a') < top('d')], <bool>[true, true], reason: 'newest first, as D11 pages them');
   });
