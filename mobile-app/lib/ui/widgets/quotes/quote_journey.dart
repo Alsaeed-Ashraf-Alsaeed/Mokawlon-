@@ -103,8 +103,9 @@ class QuoteJourney extends StatelessWidget {
   /// the button's place.
   final String? detailsLine;
 
-  /// The contractor's OWN photograph: the picture of the bubbles they wrote. The customer's is not drawn here and not asked for: the
-  /// customer's bubble carries their first name and the stock picture (plan §6.13).
+  /// The contractor's OWN photograph: the picture of the bubbles they wrote. The customer's bubble carries her first name and the stock
+  /// picture by the plan's choice (PLAN-v2 §6.9, the owner's «5a» of 23 Nov 2026), although [project] carries her photograph (the project
+  /// page draws it): this widget never passes it on to the path.
   final String viewerImageUrl;
 
   /// The clock the validity is read on; tests pass one. Each minute shown moves it on a minute ([MinuteClock]).

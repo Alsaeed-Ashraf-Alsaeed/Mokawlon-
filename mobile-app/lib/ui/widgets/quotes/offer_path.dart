@@ -89,7 +89,7 @@ class OfferPathItem {
   final String when;
 
   /// Who wrote [message], as its bubble draws them (the contractor's NAME and photo to the customer; the customer's FIRST name and
-  /// the stock picture, never the photo, to the contractor; «أنت» and their own photo for their own).
+  /// the stock picture to the contractor, by the plan's choice: PLAN-v2 §6.9; «أنت» and their own photo for their own).
   final PathWriter? writer;
 
   /// The message the step carried, drawn as a comment under it. '' for none: no bubble is drawn (an acceptance with no message, a
@@ -231,8 +231,9 @@ const List<(String, String)> _detailFields = <(String, String)>[
 /// The writer of a step that [by] filed, for the reader [viewerIsCustomer] names (plan §6.9, §6.13):
 ///   * the reader's own: «أنت» and [viewerImageUrl], their own photograph;
 ///   * the contractor, read by the customer: the contractor's name and photograph;
-///   * the customer, read by the contractor: [customerName] (the poster's FIRST name, else «العميل») and NO photograph — the empty
-///     url is what draws the stock picture of a customer, so nothing on the contractor's side is ever given the customer's.
+///   * the customer, read by the contractor: [customerName] (the poster's FIRST name, else «العميل») and NO url — the empty url is
+///     what draws the stock picture of a customer, as the plan chose (PLAN-v2 §6.9, the owner's «5a» of 23 Nov 2026). The contractor
+///     may see her photograph on the project page; the bubble is simply never handed it.
 PathWriter offerPathWriter(
   RoundBy by,
   ServiceApplication q, {
@@ -285,8 +286,8 @@ class _Event {
 /// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
 ///
 /// A step that carries a message names who wrote it ([offerPathWriter]): [customerName] is the poster's FIRST name for the contractor's
-/// reading of the customer's bubble, [viewerImageUrl] the reader's OWN photograph. The customer's photograph is not a parameter: the
-/// contractor's side cannot be handed it.
+/// reading of the customer's bubble, [viewerImageUrl] the reader's OWN photograph. This builder has no parameter for the customer's
+/// photograph: the plan draws her stock picture in every bubble the contractor reads (PLAN-v2 §6.9).
 List<OfferPathItem> offerPathItems(
   ServiceApplication q, {
   required bool viewerIsCustomer,

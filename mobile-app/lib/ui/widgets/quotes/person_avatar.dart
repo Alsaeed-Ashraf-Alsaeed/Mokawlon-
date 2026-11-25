@@ -14,9 +14,12 @@ import '../home/remote_image.dart' show RemoteAvatar, personPictureAsset;
 /// worker with the plans for a contractor, the man in the thobe for a customer, the pictures every other avatar of the app falls back
 /// to, so the same person is the same picture on every page). No role icons of its own: no new asset, no new bytes.
 ///
-/// THE DISCLOSURE RULE (plan §6.13): the contractor's side is never given the customer's picture (0318: a customer's photo is not a
-/// contractor's to see on an offer). The caller hands the contractor's page a customer's bubble with [url] empty, and this widget
-/// draws what it is given, so nothing on that side can ever ask the network for it.
+/// THE CUSTOMER'S BUBBLE IS THE STOCK PICTURE BY THE PLAN'S CHOICE, not because the photograph is secret (PLAN-v2 §6.9; the owner's
+/// answer «5a» of 23 Nov 2026: «the customer's always the default to the contractor»). The project page draws the poster's photograph
+/// to every reader, contractors included (the owner, 16 Nov 2026), and the contractor's [QuoteJourney] is handed that url through its
+/// `project`. The path's builder simply never gives a customer's bubble a url (`offerPathWriter`), so this avatar is built with none
+/// and draws what it is given: the customer's stock picture. design_a_path_test.dart's «DISCLOSURE PIN» holds the choice, so a change
+/// of it (the owner's call) is a change of that test.
 class PersonAvatar extends StatelessWidget {
   const PersonAvatar({super.key, required this.url, required this.contractor});
 
