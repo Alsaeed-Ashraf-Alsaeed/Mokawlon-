@@ -291,4 +291,49 @@ void main() {
       });
     }
   });
+
+  // ----- offrw B6b path review F5: the rows this build cannot draw count -----
+  group('F5: the last-proposal line counts the rows this build cannot draw (the doc of `scheduleLastProposalLine`)', () {
+    /// 8 rows, the first of a kind this build does not know: 7 are drawn, 8 are read. The 8th is a refusal, or the customer's proposal.
+    List<Map<String, dynamic>> eightWithOneUnknown({required bool lastIsProposal}) => <Map<String, dynamic>>[
+          schedRow(1, 'renegotiated', 'customer', start: '2026-12-02', end: '2026-12-30', note: 'غير معروف'),
+          for (int i = 2; i <= 7; i++) schedRow(i, 'refused', i.isEven ? 'customer' : 'contractor', note: 'رفض $i'),
+          lastIsProposal
+              ? schedRow(8, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25', note: 'أقترح هذا')
+              : schedRow(8, 'refused', 'customer', note: 'رفض 8'),
+        ];
+
+    testWidgets('the customer\'s 9th proposal, over 8 rows read and 7 drawn, still shows the line', (WidgetTester tester) async {
+      final SheetStore store = SheetStore(schedOffer(stages: false, talk: eightWithOneUnknown(lastIsProposal: false)));
+      final SchedCubit cubit = SchedCubit(store, schedCustomer);
+      final ServiceApplication offer = asCustomerOffer(store.offer);
+      expect((offer.schedule.length, offer.scheduleRead), (7, 8), reason: 'CONTROL: one row is not drawn, and it is still counted');
+      expect(offer.canProposeSchedule(RoundBy.customer), isTrue, reason: 'CONTROL: this IS the true 9th proposal, and it is fileable');
+      await mountSheetHost(
+        tester,
+        cubit,
+        (BuildContext context) => showScheduleProposalSheet(context, usersCubit: cubit, askedService: projectFor(false), application: offer, asContractor: false),
+      );
+      await openHostSheet(tester);
+      expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget, reason: 'CONTROL: the proposal sheet is open');
+      expect(_said(tester), _proposalToContractor, reason: 'counted by `scheduleRead`, not by the rows drawn');
+    });
+
+    testWidgets('the same with the 8th row the customer\'s proposal waiting on the contractor: his refusal (row 9) is warned', (WidgetTester tester) async {
+      final SheetStore store = SheetStore(schedOffer(stages: false, talk: eightWithOneUnknown(lastIsProposal: true)));
+      final SchedCubit cubit = SchedCubit(store, schedContractor);
+      final ServiceApplication offer = asContractorOffer(store.offer);
+      expect((offer.schedule.length, offer.scheduleRead), (7, 8));
+      expect(offer.canAnswerSchedule(RoundBy.contractor), isTrue, reason: 'CONTROL: the customer\'s proposal waits on him');
+      await mountSheetHost(
+        tester,
+        cubit,
+        (BuildContext context) =>
+            showScheduleAnswerSheet(context, usersCubit: cubit, askedService: projectFor(true), application: offer, asContractor: true, accepting: false),
+      );
+      await openHostSheet(tester);
+      expect(find.byKey(const ValueKey<String>('scheduleAnswerSend')), findsOneWidget, reason: 'CONTROL: the refusal sheet is open');
+      expect(_said(tester), _refusalSchedule, reason: 'the refusal is row 9 whether or not one of the rows before it can be drawn');
+    });
+  });
 }
