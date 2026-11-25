@@ -26,7 +26,11 @@ const MODERATOR = '+966552180115', REPORTER = '+966552180116', REPORTED = '+9665
 // The last two are the stranger pair of the routed test (0399): neither is tied to the moderator. Eight digits after the
 // country code, so no scan reads them as a Saudi mobile.
 const STRANGER_A = '+96656230191', STRANGER_B = '+96656230192';
-const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B];
+// 0519: a SECOND moderator, tied to nobody, listed for the whole file. Decision W refuses a tied moderator only while another live moderator is
+// free (and lets them decide, recorded, when none is), so without him the tied tests below would pass or fail by who else the database holds.
+// The deadlock tests take him off and put him back. And the stranger pair of THOSE.
+const FREE_MODERATOR = '+96656230193', STRANGER_C = '+96656230194', STRANGER_D = '+96656230195';
+const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -41,6 +45,7 @@ async function clean(): Promise<void> {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
     await owner!.query('DELETE FROM reports WHERE reported_id IN (SELECT id FROM accounts WHERE phone = ANY($1)) OR reporter_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
     await owner!.query("DELETE FROM outbox WHERE aggregate = 'notification' AND (payload->>'account')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
+    await owner!.query("DELETE FROM outbox WHERE event_type = 'report.decided_in_conflict' AND payload->>'by' IN (SELECT id::text FROM accounts WHERE phone = ANY($1))", [PHONES]);
     await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
     await owner!.query('COMMIT');
   } catch (e) { await owner!.query('ROLLBACK'); throw e; }
@@ -68,6 +73,8 @@ before(async () => {
     };
     moderator = await signIn(MODERATOR, 'مشرف', false); reporter = await signIn(REPORTER, 'مبلّغ', false); reported = await signIn(REPORTED, 'مُبلَّغ عنه', true);
     await owner.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [moderator.id]);
+    const free = (await owner.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [FREE_MODERATOR, 'مشرف حر'])).rows[0].id as string;
+    await owner.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [free]);
     const session = (await owner.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id;
     await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [moderator.id, session]);
     await first.close();
@@ -217,6 +224,61 @@ describe('a moderator tied to a party is told up front that another moderator de
     const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
     const page = await withActor(pool!, { role: 'moderator', accountId: moderator.id, sessionId: session }, (tx) => reportQueue(tx, { limit: 50 }));
     assert.ok(page.items.length > 0 && page.items.every((x) => typeof x.routed === 'boolean'), 'a row came back without the flag');
+  });
+});
+
+describe('a moderator tied to a party decides ONLY when no other moderator is free, and says so up front (0519)', () => {
+  test('O2 and its one row carry inConflict (not routed) at deadlock; the press is let through and recorded; a free moderator brings the refusal back', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    // The moderators are global to the database: take every live one but the signed-in moderator off for the test and put them back, so
+    // the tied moderator is the only live moderator and the state is a deadlock whatever the other files left listed.
+    const others = (await owner!.query('UPDATE moderators SET revoked_at = now() WHERE revoked_at IS NULL AND account_id <> $1 RETURNING account_id', [moderator.id]))
+      .rows.map((r) => r.account_id as string);
+    try {
+      const stranger = async (phone: string): Promise<string> =>
+        (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, 'غريب'])).rows[0].id as string;
+      const [c, d] = [await stranger(STRANGER_C), await stranger(STRANGER_D)];
+      const insert = async (by: string, about: string): Promise<string> =>
+        (await owner!.query("INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'تدقيق') RETURNING id", [by, about])).rows[0].id as string;
+      await insert(moderator.id, c);                                   // the moderator reported C: their own act, so a report about C is a tie
+      const tied = await insert(reporter.id, c);
+      const free = await insert(reporter.id, d);
+      type Card = { id: string; routed: boolean; inConflict: boolean; decidedInConflict: boolean };
+      const items = (await queue(app, moderator, '?status=pending&limit=50')).json().items as Card[];
+      const card = (id: string): Card | undefined => items.find((x) => x.id === id);
+      assert.deepEqual([card(tied)?.routed, card(tied)?.inConflict, card(tied)?.decidedInConflict], [false, true, false], 'alone, the tied report is decidable despite the tie, and says so');
+      assert.deepEqual([card(free)?.routed, card(free)?.inConflict], [false, false], 'a report the moderator is not tied to says neither');
+      const one1 = (await one(app, moderator, tied)).json() as Card;
+      assert.deepEqual([one1.routed, one1.inConflict, one1.decidedInConflict], [false, true, false]);
+      // The press is let through, and the answer already carries the record.
+      const done = await resolve(app, moderator, tied, { status: 'resolved', note: 'تم' });
+      assert.equal(done.statusCode, 200, done.body);
+      assert.equal(done.json().report.decidedInConflict, true);
+      assert.equal(done.json().report.status, 'resolved');
+      assert.equal((await owner!.query('SELECT decided_in_conflict_at IS NOT NULL AS v FROM reports WHERE id = $1', [tied])).rows[0].v, true);
+      assert.equal((await owner!.query("SELECT count(*)::int AS n FROM outbox WHERE event_type = 'report.decided_in_conflict' AND aggregate_id = $1", [tied])).rows[0].n, 1);
+      // The one that is not tied is decided as ever: nothing recorded.
+      const plain = await resolve(app, moderator, free, { status: 'dismissed' });
+      assert.equal(plain.statusCode, 200, plain.body);
+      assert.equal(plain.json().report.decidedInConflict, false);
+      // A free moderator is listed again: the same tie is routed away again, in the words the flag stands for, and nothing is written.
+      await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1::uuid[])', [others]);
+      const second = await insert(reporter.id, c);
+      const after = (await one(app, moderator, second)).json() as Card;
+      assert.deepEqual([after.routed, after.inConflict], [true, false], 'with a free moderator the card is routed again');
+      assert.deepEqual(refusal(await resolve(app, moderator, second, { status: 'dismissed' })), { status: 409, code: 'conflict', reason: 'routed' });
+      assert.equal((await owner!.query('SELECT decided_in_conflict_at IS NOT NULL AS v FROM reports WHERE id = $1', [second])).rows[0].v, false);
+    } finally {
+      await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1::uuid[])', [others]);
+      await app.close();
+    }
+  });
+
+  test('core: every row carries both flags, true or false, for an elevated moderator', async (t) => {
+    if (needDb(t)) return;
+    const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
+    const page = await withActor(pool!, { role: 'moderator', accountId: moderator.id, sessionId: session }, (tx) => reportQueue(tx, { limit: 50 }));
+    assert.ok(page.items.length > 0 && page.items.every((x) => typeof x.inConflict === 'boolean' && typeof x.decidedInConflict === 'boolean'), 'a row came back without a flag');
   });
 });
 

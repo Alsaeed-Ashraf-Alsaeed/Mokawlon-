@@ -4,7 +4,8 @@
 // anybody else, and the route's `elevated` guard has answered 403 first. The moderator sees
 // both parties' phones and names, the words of the report, and what else is open against the
 // reported party. A verdict is `report_resolve` (a takedown in the same statement when asked)
-// and a restore is `report_restore`; both refuse by name (0288).
+// and a restore is `report_restore`; both refuse by name (0288). A moderator tied to a party is refused (Decision W, `report_routed`) unless no other live
+// moderator is free, when `report_resolve` lets them decide and records it (0519): each card says which, BEFORE the press (`routed`, `inConflict`).
 import type { Queryer } from './properties.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
@@ -36,10 +37,18 @@ export interface QueuedReport {
    *  held first, at most HELD_PHOTOS_MAX. Empty for any other report, and for this one once it closes (closing lets them
    *  go). */
   heldPhotos: string[];
-  /** Another moderator must decide this report: the CALLER is tied to a party of it, so `report_resolve` would refuse them with
-   *  `report_routed` (0399's `reports_routed_away`: the door's own predicate, read ahead). The card says so and offers no
-   *  verdict. false for a caller who is not an elevated moderator, who has no card. */
+  /** Another moderator must decide this report: the CALLER is tied to a party of it AND a free moderator exists, so `report_resolve` would
+   *  refuse them with `report_routed` (0399's `reports_routed_away`: the door's own refusal, read ahead; 0519 left out the deadlock, which the
+   *  door lets through). The card says so and offers no verdict. false for a caller who is not an elevated moderator, who has no card. */
   routed: boolean;
+  /** The CALLER is tied to a party of it and may decide it ANYWAY, because no other live moderator is free (0519's
+   *  `reports_decidable_despite_tie`: Decision W's deadlock permit, read ahead). The card warns BEFORE the press, in the server's word: the
+   *  decision will be recorded, with that note, and the owner told. Never true together with `routed`. false for a caller who is not an
+   *  elevated moderator. */
+  inConflict: boolean;
+  /** A moderator tied to a party decided this report because no other moderator was free (0519's `decided_in_conflict_at`): the record, a fact
+   *  about that moment that is never cleared (a reopened report keeps it). Names nobody: neither the moderator nor the party. */
+  decidedInConflict: boolean;
 }
 
 /** At most this many held pictures on one report's card: a project shows ten, and edits can drop more over time. */
@@ -72,6 +81,14 @@ async function routedAwayOf(tx: Queryer, ids: readonly string[]): Promise<Set<st
   return new Set(rows.map((r) => String(r.id)));
 }
 
+/** Which of the reports `ids` the CALLER is tied to a party of and may decide anyway, because no other live moderator is free (0519): one
+ *  query for the page, ids only, at most 100 as `routedAwayOf`'s. Disjoint from it. */
+async function despiteTieOf(tx: Queryer, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const { rows } = await tx.query('SELECT reports_decidable_despite_tie($1::uuid[]) AS id', [ids]);
+  return new Set(rows.map((r) => String(r.id)));
+}
+
 export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
@@ -81,8 +98,9 @@ const strOrNull = (v: unknown): string | null => (v === null || v === undefined 
 const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details, q.content_id, q.content_key, q.content_summary, q.filed_at,
         q.status, q.resolved_by, q.resolved_at, q.resolution_note, q.took_down, q.took_down_at,
         q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
-        EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available`;
-const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>): QueuedReport => ({
+        EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available,
+        EXISTS (SELECT 1 FROM reports d WHERE d.id = q.id AND d.decided_in_conflict_at IS NOT NULL) AS decided_in_conflict`;
+const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>, despite: ReadonlySet<string>): QueuedReport => ({
   id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
   details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),
   filedAt: iso(r.filed_at), status: String(r.status), resolvedBy: strOrNull(r.resolved_by), resolvedAt: isoOrNull(r.resolved_at), resolutionNote: String(r.resolution_note ?? ''),
@@ -91,6 +109,8 @@ const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, ro
   openAgainstReported: Number(r.open_against_reported ?? 0), takedownAvailable: r.takedown_available === true,
   heldPhotos: held.get(String(r.id)) ?? [],
   routed: routed.has(String(r.id)),
+  inConflict: despite.has(String(r.id)),
+  decidedInConflict: r.decided_in_conflict === true,
 });
 
 /**
@@ -113,7 +133,8 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const held = await heldPhotosOf(tx, ids);
   const routed = await routedAwayOf(tx, ids);
-  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held, routed));
+  const despite = await despiteTieOf(tx, ids);
+  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held, routed, despite));
   const last = page[limit - 1];
   return { items, nextCursor: page.length > limit && last ? cursorFor(last, null) : null };
 }
@@ -121,7 +142,7 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
 /** O2's one row. */
 export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | null> {
   const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = $1`, [id]);
-  return r ? row(r, await heldPhotosOf(tx, [id]), await routedAwayOf(tx, [id])) : null;
+  return r ? row(r, await heldPhotosOf(tx, [id]), await routedAwayOf(tx, [id]), await despiteTieOf(tx, [id])) : null;
 }
 
 export type ResolveOutcome =

@@ -32,9 +32,12 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       heldPhotos: { type: 'array', items: { type: 'string' } },
       // 0399: another moderator must decide it, because the CALLER is tied to a party (the door's refusal, read ahead).
       routed: { type: 'boolean' },
+      // 0519: the CALLER is tied to a party and may decide it anyway, because no other moderator is free (the deadlock permit, read ahead): the
+      // card warns before the press. And whether such a decision was made on it (a record; names nobody).
+      inConflict: { type: 'boolean' }, decidedInConflict: { type: 'boolean' },
     },
     required: ['id', 'kind', 'kindLabel', 'reason', 'reasonLabel', 'details', 'contentId', 'contentKey', 'contentSummary', 'filedAt', 'status', 'resolvedBy', 'resolvedAt',
-      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed'],
+      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed', 'inConflict', 'decidedInConflict'],
   } as const;
 
   // O1 — file. A guest may (0120); a signed-in caller is the reporter. The address has a share.
