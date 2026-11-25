@@ -759,7 +759,7 @@ void main() {
       edits.onLand = (OfferPriceDraft d) => quotes.mine = _offer(price: d.price!, starts: '2026-12-01', ends: '2026-12-31');
       final int before = quotes.reads;
       await _send(tester);
-      expect(quotes.reads - before, greaterThanOrEqualTo(1), reason: 'it read');
+      expect(quotes.reads - before, 1, reason: 'it read once: the door\'s own read, and no second one after the sheet (A-F6)');
       expect(find.text(kSentLine), findsOneWidget, reason: 'the offer shows what was sent: «تم الإرسال»');
       expect(find.text('تعذر حفظ ما كتبته، حاول مرة أخرى'), findsNothing);
       expect(find.byType(QuoteFormSheet), findsNothing, reason: 'the sheet closed');

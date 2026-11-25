@@ -432,7 +432,8 @@ void main() {
         expect(find.text(kSentLine), findsOneWidget);
         expect(find.text(kApiMessages['network']!), findsNothing, reason: 'the failure line is never said over a write that landed');
         expect(_sheetTitle, findsNothing);
-        expect(w.store.reads - before, greaterThanOrEqualTo(1));
+        // ONE read: the door's own, before it spoke. The opener reads no second time (A-F6: `OfferDoorResult.readDone`).
+        expect(w.store.reads - before, 1, reason: 'one read, not two (A-F6)');
         expect(spokenAtRead.first, isFalse, reason: 'the first read began before anything was said');
         expect((w.store.server['rounds'] as List<dynamic>).where((dynamic r) => (r as Map<String, dynamic>)['kind'] == door.kind).length,
             door.kind == 'counter' && door.counters ? 2 : 1,

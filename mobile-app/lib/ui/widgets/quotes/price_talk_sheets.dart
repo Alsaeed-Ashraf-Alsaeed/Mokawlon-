@@ -155,6 +155,7 @@ Future<bool> showNewPriceSheet(
   required ServiceApplication application,
   required bool asContractor,
   ReadOffer? readAgain,
+  OfferDoorTrace? trace,
 }) async {
   final Object? out = await showOfferSheet<Object?>(
     context,
@@ -166,6 +167,7 @@ Future<bool> showNewPriceSheet(
       accepting: false,
       resplitting: false,
       readAgain: readAgain,
+      trace: trace,
     ),
   );
   if (out == _Handover.accept) {
@@ -175,7 +177,8 @@ Future<bool> showNewPriceSheet(
         askedService: askedService,
         application: application,
         asContractor: asContractor,
-        readAgain: readAgain);
+        readAgain: readAgain,
+        trace: trace);
   }
   return out == true;
 }
@@ -189,6 +192,7 @@ Future<bool> showAcceptPriceSheet(
   required ServiceApplication application,
   required bool asContractor,
   ReadOffer? readAgain,
+  OfferDoorTrace? trace,
 }) async =>
     await showOfferSheet<bool>(
           context,
@@ -201,13 +205,15 @@ Future<bool> showAcceptPriceSheet(
                   accepting: true,
                   resplitting: false,
                   readAgain: readAgain,
+                  trace: trace,
                 )
               : _AcceptSheet(
                   usersCubit: usersCubit,
                   askedService: askedService,
                   application: application,
                   asContractor: asContractor,
-                  readAgain: readAgain),
+                  readAgain: readAgain,
+                  trace: trace),
         ) ??
         false;
 
@@ -219,6 +225,7 @@ Future<bool> showResplitSheet(
   required AskedService askedService,
   required ServiceApplication application,
   ReadOffer? readAgain,
+  OfferDoorTrace? trace,
 }) async =>
     await showOfferSheet<bool>(
       context,
@@ -230,6 +237,7 @@ Future<bool> showResplitSheet(
         accepting: false,
         resplitting: true,
         readAgain: readAgain,
+        trace: trace,
       ),
     ) ??
     false;
@@ -242,6 +250,7 @@ Future<bool> showDeclinePriceSheet(
   required ServiceApplication application,
   bool asContractor = false,
   ReadOffer? readAgain,
+  OfferDoorTrace? trace,
 }) async =>
     await showOfferSheet<bool>(
       context,
@@ -250,7 +259,8 @@ Future<bool> showDeclinePriceSheet(
           askedService: askedService,
           application: application,
           asContractor: asContractor,
-          readAgain: readAgain),
+          readAgain: readAgain,
+          trace: trace),
     ) ??
     false;
 
@@ -535,6 +545,7 @@ class _AmountsSheet extends StatefulWidget {
     required this.accepting,
     required this.resplitting,
     this.readAgain,
+    this.trace,
   });
 
   final UsersCubit usersCubit;
@@ -544,6 +555,7 @@ class _AmountsSheet extends StatefulWidget {
   final bool accepting;
   final bool resplitting;
   final ReadOffer? readAgain;
+  final OfferDoorTrace? trace;
 
   @override
   State<_AmountsSheet> createState() => _AmountsSheetState();
@@ -794,7 +806,12 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
   /// said first, the opener reads once after it), stays on any other refusal, and waits after a 429.
   void _settle(OfferDoorResult r, {required String body, required String state}) {
     if (settleOfferSheet(context, r,
-        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
+        memory: widget.usersCubit.offerRefusals,
+        door: _door,
+        quote: widget.application.quoteKey,
+        body: body,
+        state: state,
+        trace: widget.trace)) {
       return;
     }
     setState(() {
@@ -966,6 +983,7 @@ class _AcceptSheet extends StatefulWidget {
     required this.application,
     required this.asContractor,
     this.readAgain,
+    this.trace,
   });
 
   final UsersCubit usersCubit;
@@ -973,6 +991,7 @@ class _AcceptSheet extends StatefulWidget {
   final ServiceApplication application;
   final bool asContractor;
   final ReadOffer? readAgain;
+  final OfferDoorTrace? trace;
 
   @override
   State<_AcceptSheet> createState() => _AcceptSheetState();
@@ -1025,7 +1044,12 @@ class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptS
     );
     if (!mounted) return;
     if (settleOfferSheet(context, r,
-        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
+        memory: widget.usersCubit.offerRefusals,
+        door: _door,
+        quote: widget.application.quoteKey,
+        body: body,
+        state: state,
+        trace: widget.trace)) {
       return;
     }
     setState(() {
@@ -1073,6 +1097,7 @@ class _DeclineSheet extends StatefulWidget {
     required this.application,
     required this.asContractor,
     this.readAgain,
+    this.trace,
   });
 
   final UsersCubit usersCubit;
@@ -1080,6 +1105,7 @@ class _DeclineSheet extends StatefulWidget {
   final ServiceApplication application;
   final bool asContractor;
   final ReadOffer? readAgain;
+  final OfferDoorTrace? trace;
 
   @override
   State<_DeclineSheet> createState() => _DeclineSheetState();
@@ -1131,7 +1157,12 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
     );
     if (!mounted) return;
     if (settleOfferSheet(context, r,
-        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
+        memory: widget.usersCubit.offerRefusals,
+        door: _door,
+        quote: widget.application.quoteKey,
+        body: body,
+        state: state,
+        trace: widget.trace)) {
       return;
     }
     setState(() {

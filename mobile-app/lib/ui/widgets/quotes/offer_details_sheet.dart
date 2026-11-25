@@ -149,6 +149,7 @@ Future<bool> showOfferDetailsSheet(
   required AskedService askedService,
   required ServiceApplication application,
   ReadOffer? readAgain,
+  OfferDoorTrace? trace,
 }) async =>
     await showOfferSheet<bool>(
       context,
@@ -157,6 +158,7 @@ Future<bool> showOfferDetailsSheet(
         askedService: askedService,
         application: application,
         readAgain: readAgain,
+        trace: trace,
       ),
     ) ??
     false;
@@ -167,12 +169,14 @@ class _DetailsSheet extends StatefulWidget {
     required this.askedService,
     required this.application,
     this.readAgain,
+    this.trace,
   });
 
   final UsersCubit usersCubit;
   final AskedService askedService;
   final ServiceApplication application;
   final ReadOffer? readAgain;
+  final OfferDoorTrace? trace;
 
   @override
   State<_DetailsSheet> createState() => _DetailsSheetState();
@@ -250,7 +254,12 @@ class _DetailsSheetState extends State<_DetailsSheet> with OfferMeterWait<_Detai
     // A write that was answered says what it did here; one learned by reading says «تم الإرسال» (the helper).
     if (r.outcome == OfferDoorOutcome.sent && !r.recovered) sayOfferLine(context, kDetailsDone);
     if (settleOfferSheet(context, r,
-        memory: widget.usersCubit.offerRefusals, door: _door, quote: widget.application.quoteKey, body: body, state: state)) {
+        memory: widget.usersCubit.offerRefusals,
+        door: _door,
+        quote: widget.application.quoteKey,
+        body: body,
+        state: state,
+        trace: widget.trace)) {
       return;
     }
     setState(() {

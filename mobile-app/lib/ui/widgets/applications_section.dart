@@ -832,30 +832,35 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // A price answered is a round to the other side: Nafath first (0498), whichever of the three answers.
     if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
+    final OfferDoorTrace trace = OfferDoorTrace();
     await showAcceptPriceSheet(context,
         usersCubit: _usersCubit,
         askedService: widget.askedService,
         application: application,
         asContractor: !_isOwner,
-        readAgain: () => _readOffer(application));
+        readAgain: () => _readOffer(application),
+        trace: trace);
     if (!mounted) return;
     setState(() => _roundBusyFor = null);
-    await _load();
+    // A send that got no answer and was found to have landed was read by the door already: no second read (A-F6).
+    if (!trace.readDone) await _load();
   }
 
   /// «رفض السعر»: the other side's latest price refused, with an optional reason.
   Future<void> _declinePrice(ServiceApplication application) async {
     if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
+    final OfferDoorTrace trace = OfferDoorTrace();
     await showDeclinePriceSheet(context,
         usersCubit: _usersCubit,
         askedService: widget.askedService,
         application: application,
         asContractor: !_isOwner,
-        readAgain: () => _readOffer(application));
+        readAgain: () => _readOffer(application),
+        trace: trace);
     if (!mounted) return;
     setState(() => _roundBusyFor = null);
-    await _load();
+    if (!trace.readDone) await _load();
   }
 
   /// «سعر جديد», by either side: a price and a message (0489). The contractor's own sheet re-splits a staged offer's
@@ -867,17 +872,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
   Future<void> _openCounterSheet(ServiceApplication application) async {
     if (!await requireNafath(context) || !mounted) return;
     setState(() => _roundBusyFor = application.quoteKey);
+    final OfferDoorTrace trace = OfferDoorTrace();
     await showNewPriceSheet(context,
         usersCubit: _usersCubit,
         askedService: widget.askedService,
         application: application,
         asContractor: !_isOwner,
-        readAgain: () => _readOffer(application));
+        readAgain: () => _readOffer(application),
+        trace: trace);
     if (!mounted) return;
     // Re-read so the thread shows the round that was just filed. One document
-    // read, on an explicit action, rather than a listener on every offer.
+    // read, on an explicit action, rather than a listener on every offer; none when the door's own read after no answer showed it.
     setState(() => _roundBusyFor = null);
-    await _load();
+    if (!trace.readDone) await _load();
   }
 
   /// The three answers to a price that waits on the viewer: «قبول السعر X ريال», «رفض السعر», «سعر آخر». The last is offered only
@@ -907,6 +914,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       lines: <QuotePriceLine>[for (final String name in kFirstLineNames) QuotePriceLine(label: name, amount: 0)],
     );
     bool submitted = false;
+    // The send got no answer and the page's own read (the door's) showed it landed: no second read after the sheet (A-F6).
+    bool readDone = false;
     // The offer is on the server already (`quote_sent_once`): nothing the sheet hands over after that is kept as a draft of it.
     bool alreadySent = false;
     final String account = SignedIn.phone;
@@ -998,6 +1007,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // Sent: no draft is kept of it.
             await QuoteDrafts.forget(account: account, project: project);
             submitted = true;
+            readDone = r.readDone;
           },
         ),
       ),
@@ -1005,7 +1015,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
     if (!mounted) return;
     // Success feedback only after the sheet closed on a completed write: a sheet swiped away unsent sent nothing.
-    await _load();
+    if (!readDone) await _load();
     if (!mounted) return;
     if (submitted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -1036,6 +1046,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     final SetPriceNeeds needs = SetPriceNeeds.of(offer);
     final int opened = pricedStepCount(offer);
     final String quote = offer.quoteKey;
+    // The door read the page already when its send got no answer and was found to have landed: no second read after the sheet (A-F6).
+    bool readDone = false;
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
@@ -1072,13 +1084,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               throw refusalOf(r)!;
             }
             _usersCubit.offerRefusals.forget('setPrice', quote);
+            readDone = r.readDone;
             if (r.recovered && mounted) sayOfferLine(context, kSentLine);
           },
         ),
       ),
     );
     if (!mounted) return;
-    await _load();
+    if (!readDone) await _load();
   }
 
   /// «تحديث التفاصيل» (plan §3.3 A7; B4a's door): the contractor's message, warranty and milestone and part names, changed after the offer
@@ -1095,10 +1108,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       await _load();
       return;
     }
+    final OfferDoorTrace trace = OfferDoorTrace();
     await showOfferDetailsSheet(context,
-        usersCubit: _usersCubit, askedService: widget.askedService, application: offer, readAgain: () => _readOffer(offer));
+        usersCubit: _usersCubit, askedService: widget.askedService, application: offer, readAgain: () => _readOffer(offer), trace: trace);
     if (!mounted) return;
-    await _load();
+    if (!trace.readDone) await _load();
   }
 
   /// The agreed offer's one re-split (CO46): offered where its milestones or parts do not add up to the agreed price and it has not been
@@ -1113,10 +1127,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       await _load();
       return;
     }
+    final OfferDoorTrace trace = OfferDoorTrace();
     await showResplitSheet(context,
-        usersCubit: _usersCubit, askedService: widget.askedService, application: offer, readAgain: () => _readOffer(offer));
+        usersCubit: _usersCubit, askedService: widget.askedService, application: offer, readAgain: () => _readOffer(offer), trace: trace);
     if (!mounted) return;
-    await _load();
+    if (!trace.readDone) await _load();
   }
 
   /// What «حدد السعر» would send, as a string: the stuck line compares it with the last refusal of the same door.

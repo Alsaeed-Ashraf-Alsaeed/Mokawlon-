@@ -568,7 +568,7 @@ void main() {
       edits.onDetails = (OfferDetailsDraft d) => quotes.mine = _full(warranty: d.warranty!);
       final int before = quotes.reads;
       await _send(tester);
-      expect(quotes.reads - before, greaterThanOrEqualTo(1), reason: 'it read');
+      expect(quotes.reads - before, 1, reason: 'it read once: the door\'s own read, and no second one after the sheet (A-F6)');
       expect(find.text(kSentLine), findsOneWidget, reason: 'the offer shows what was sent');
       expect(find.text(kDetailsFailed), findsNothing);
       expect(find.text(kDetailsDone), findsNothing, reason: 'learned by reading: «تم الإرسال», not the done line');

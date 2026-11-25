@@ -251,7 +251,7 @@ void main() {
     await _fillAndSend(tester);
     await _frames(tester, 12);
     expect(quotes.filed, 1, reason: 'sent once, not again');
-    expect(quotes.reads - before, greaterThanOrEqualTo(1));
+    expect(quotes.reads - before, 1, reason: 'one read: the door\'s own, before it spoke; none again after the sheet (A-F6)');
     expect(spokenAtRead.first, isFalse, reason: 'the first read began before the failed line could be said');
     expect(find.text(kApiMessages['network']!), findsNothing, reason: 'the failed line is never said over an offer that landed');
     expect(find.text('تم إرسال عرضك للعميل'), findsOneWidget, reason: 'the page says it went, as for any send');

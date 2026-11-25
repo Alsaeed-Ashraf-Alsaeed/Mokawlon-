@@ -148,6 +148,13 @@ bool roundSentEvidence(
 }) =>
     fresh.rounds.skip(opened).any((QuoteRound r) => r.by == by && r.kind == kind && (price == null || r.price == price));
 
+/// What the sheet that closed says to its opener about reads (offrw B2 review, A-F6): after a send that got NO ANSWER and was found to
+/// have landed, the helper already read the page ([OfferDoorResult.readDone]), so the opener must not read it again at once. The sheet
+/// sets [readDone] when it closes on a send; every other close (a refusal, a swipe) leaves it false and the opener reads once, as before.
+class OfferDoorTrace {
+  bool readDone = false;
+}
+
 /// What a sheet does with a door's answer once it has it: on a send it forgets the last refusal and closes with `true` (saying
 /// [kSentLine] when the send was learned by reading); on an offer that moved it remembers the refusal ([body] over [state], so the
 /// very same send is not offered again), says the sentence and closes with `false`, and the opener reads once. Returns true when
@@ -161,9 +168,11 @@ bool settleOfferSheet(
   required String quote,
   required String body,
   required String state,
+  OfferDoorTrace? trace,
 }) {
   switch (r.outcome) {
     case OfferDoorOutcome.sent:
+      trace?.readDone = r.readDone;
       memory.forget(door, quote);
       if (r.recovered) sayOfferLine(context, kSentLine);
       Navigator.of(context).pop(true);
