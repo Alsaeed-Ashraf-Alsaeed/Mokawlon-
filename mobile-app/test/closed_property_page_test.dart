@@ -111,7 +111,7 @@ class _Chat implements ChatStore {
     String requestId = '',
   }) async {
     asked.add(other);
-    if (refuse) throw ApiException(404, 'not_found');
+    if (refuse) throw const ApiException(404, 'not_found');
     return const ChatOpened(chatId: _thread, otherKey: _publisher);
   }
 
@@ -218,7 +218,7 @@ void main() {
       }
       expect(find.byType(ChatRoomPage), findsNothing);
       expect(find.byType(PropertyPage), findsOneWidget, reason: 'the page stays');
-      expect(find.text(ChatCubit.openFailure(ApiException(404, 'not_found'))), findsOneWidget, reason: 'and says why, in the app\'s own words');
+      expect(find.text(ChatCubit.openFailure(const ApiException(404, 'not_found'))), findsOneWidget, reason: 'and says why, in the app\'s own words');
       await tester.pump(const Duration(seconds: 6)); // the toast leaves
     });
   });
