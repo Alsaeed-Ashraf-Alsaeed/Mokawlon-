@@ -188,7 +188,8 @@ String moderatorOfferStatus(String status) => switch (status) {
       'approved' => 'تم قبول العرض',
       'rejected' => 'رفضه العميل أو اختير غيره',
       'withdrawn' => 'سحبه المقاول',
-      _ => 'قيد المراجعة',
+      // A pending offer waits for the CUSTOMER. «قيد المراجعة» read, to a moderator, as «waiting for moderation» (B-L-6).
+      _ => 'بانتظار الرد',
     };
 
 /// One line of the path as the moderator reads it: [key] makes it findable, [hidden] marks a step the parties are never shown.

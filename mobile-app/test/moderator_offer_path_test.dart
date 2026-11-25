@@ -168,7 +168,9 @@ void main() {
       expect(_words(tester, 'moderatorOfferHeader'), contains('المقاول: مقاول التجربة'));
       expect(_words(tester, 'moderatorOfferHeader'), contains('العميل: خالد القحطاني'));
       expect(_words(tester, 'moderatorOfferHeader'), contains('السعر الحالي 38,000 ريال'));
-      expect(_words(tester, 'moderatorOfferHeader'), contains('قيد المراجعة'));
+      expect(_words(tester, 'moderatorOfferHeader'), contains('بانتظار الرد'), reason: 'a pending offer waits for the customer');
+      expect(_words(tester, 'moderatorOfferHeader'), isNot(contains('قيد المراجعة')),
+          reason: '«قيد المراجعة» read, to a moderator, as «waiting for moderation» (B-L-6)');
       final List<String> order = <String>[
         'moderatorEvent-sent', 'moderatorEvent-round-1', 'moderatorEvent-step-1', 'moderatorEvent-round-2', 'moderatorEvent-step-2', 'moderatorEvent-round-3',
       ];
