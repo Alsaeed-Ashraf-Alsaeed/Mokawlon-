@@ -876,9 +876,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
   /// [fresh] in the place of the page's copy of the same offer (the list is otherwise as it was). An offer the list does not hold is not added: the
   /// list is the pages drawn, and this is one offer read beside them.
+  ///
+  /// It bumps [_readGeneration], as every read of the list does, so a list read that STARTED before this one and is still out is dropped when it lands
+  /// instead of writing its older copy over this one (the B6b review's L-1). Before B6b the check was itself a list read with a newer generation, which
+  /// dropped it; D18 does not go through the generation, so nothing did. What the dropped read brought for the OTHER offers waits for the next read.
   void _keepRead(ServiceApplication fresh) {
     final int at = _applications.indexWhere((ServiceApplication a) => a.isSameQuoteAs(fresh));
     if (at < 0) return;
+    _readGeneration++;
     setState(() => _applications = List<ServiceApplication>.of(_applications)..[at] = fresh);
   }
 

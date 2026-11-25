@@ -455,5 +455,31 @@ void main() {
       expect(find.textContaining('أعد فتح المشروع'), findsNothing, reason: 'and not the lock line of a closed project');
       expect(_hire(), findsNothing, reason: 'no «قبول» on a hired offer');
     });
+
+    testWidgets('L-1: A LIST READ OLDER THAN THE CHECK lands after it: the page keeps what the check read, and the card does not draw «قبول» again on a withdrawn offer', (tester) async {
+      userPhone = schedCustomer;
+      final SchedStore store = SchedStore(schedOffer(stages: false));
+      final ValueNotifier<int> push = ValueNotifier<int>(0);
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 1400), readsAgain: push);
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      // A push heard while the confirm is up starts a list read; the server answers it with the offer as it was THEN (pending: `pages` is its copy),
+      // and the answer is slow on the wire.
+      store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[Map<String, dynamic>.of(store.offer)]];
+      final Completer<void> slow = Completer<void>();
+      store.holds.add(slow);
+      push.value++;
+      await schedFrames(tester, 2);
+      // The contractor withdraws during the hire's POST, which the server refuses `answer_first`.
+      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'withdrawn'));
+      await _confirmHire(tester);
+      await schedFrames(tester, 6);
+      expect(_hire(), findsNothing, reason: 'CONTROL: after the check the card has no «قبول»');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'CONTROL: and the check said so');
+      slow.complete();
+      await schedFrames(tester, 10);
+      expect(_hire(), findsNothing, reason: 'the older list read, which saw the offer pending, was dropped: it does not undo what the check read');
+      expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget);
+    });
   });
 }
