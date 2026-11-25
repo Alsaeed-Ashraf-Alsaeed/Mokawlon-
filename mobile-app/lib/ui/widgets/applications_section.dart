@@ -328,18 +328,15 @@ String? offerStandingWord(ServiceApplication application, AskedService project) 
   }
   if (application.notPicked) return OfferFilter.notPicked.label;
   if (application.isRejected) return OfferFilter.notAccepted.label;
-  if (application.isWithdrawn) return kContractorWithdrewLine;
+  if (application.isWithdrawn) return 'سحب المقاول عرضه';
   return null;
 }
-
-/// «سحب المقاول عرضه»: the word on a withdrawn offer's card (the customer's side), and what the hire says when the offer was withdrawn in the
-/// seconds before its read (offrw B6b).
-const String kContractorWithdrewLine = 'سحب المقاول عرضه';
 
 /// What the hire says after `answer_first` when the read of the offer finds NOTHING waiting on the customer any more. Pending, it is still hers to accept,
 /// and what changed is that she answered it elsewhere: [kHireOfferMovedLine]. Anything else closed it in the seconds before the read (the contractor
 /// withdrew it right after his counter; it was refused or accepted elsewhere): «…ثم اقبل مرة أخرى» would send her to a «قبول» the card no longer
-/// has, so the card's own word is said (offerStandingWord).
+/// has, so the card's own word is said (offerStandingWord: «سحب المقاول عرضه» for a withdrawal). That word stays a literal in offerStandingWord, as the
+/// site's test (projectOffers.test.ts) pins that line of this file.
 String hireNothingWaitsLine(ServiceApplication now, AskedService project) =>
     now.isPending ? kHireOfferMovedLine : (offerStandingWord(now, project) ?? kHireOfferMovedLine);
 

@@ -10,7 +10,6 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
-import 'package:real_state/ui/widgets/applications_section.dart' show kContractorWithdrewLine;
 import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show hireDatesNowLine, hireMovedLine, kHireOfferMovedLine, kHireUncheckedLine;
 
 /// The codes the API's routes answer today (auth-routes, me-routes, the listing
@@ -232,15 +231,14 @@ void main() {
     expect(kHireOfferMovedLine.endsWith('.'), isTrue, reason: 'the dialog\'s next sentence follows it (the 4b review\'s NIT 1)');
   });
 
-  // offrw B6b: the sentence that names the dates when only they moved, and the line the card has for an offer withdrawn meanwhile, written out.
-  test('B6b: the F1 dialog names the new dates in the app\'s own date words; the withdrawn line is the card\'s', () {
+  // offrw B6b: the sentence that names the dates when they moved, written out (the withdrawn line is the card's own word: hire_answer_first_test).
+  test('B6b: the F1 dialog names the new dates in the app\'s own date words', () {
     final ServiceApplication named = ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q1', 'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'price': 40000});
     final ServiceApplication moved = ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q1', 'startsOn': '2026-12-03', 'endsOn': '2026-12-29', 'price': 40000});
     expect(hireDatesNowLine(moved, today: '2026-11-25'), 'الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.');
     expect(hireMovedLine(named, moved, today: '2026-11-25'),
         'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى. الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.');
     expect(hireMovedLine(named, named, today: '2026-11-25'), kHireOfferMovedLine, reason: 'nothing about the dates when they stand');
-    expect(kContractorWithdrewLine, 'سحب المقاول عرضه');
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {
