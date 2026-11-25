@@ -261,7 +261,8 @@ String? scheduleProposalProblem({
   String say(String code) => writeFailureText(code, otherwise: '');
   if (startsOn.isEmpty || endsOn.isEmpty) return say('period_incomplete');
   if (note.trim().isEmpty) return say('schedule_note_required');
-  if (codePointCount(note) > 280) return say('note_too_long');
+  // The door counts the note TRIMMED (`app_trim`), and the body sends it trimmed: so does this (review A, F3).
+  if (codePointCount(note.trim()) > 280) return say('note_too_long');
   if (endsOn.compareTo(startsOn) < 0) return say('period_backwards');
   if (quoteDaysBetween(startsOn, endsOn) >= 3650) return say('period_too_long');
   if (endsOn.compareTo(today) < 0) return say('end_in_past');

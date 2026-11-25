@@ -262,6 +262,10 @@ void main() {
       expect(check(note: '   '), 'اكتب رسالة مع الموعد الجديد');
       expect(check(note: '😀' * 280), isNull, reason: '280 code points, 560 UTF-16 units');
       expect(check(note: '😀' * 281), 'الرسالة أطول من 280 حرفًا');
+      // The door counts the note TRIMMED, and the body sends it trimmed: blanks around 280 letters are no excess (review A, F3).
+      expect(check(note: '${'ب' * 278}     '), isNull, reason: '278 letters and five blanks: 278 after the trim');
+      expect(check(note: '   ${'ب' * 280}  '), isNull, reason: '280 letters between blanks');
+      expect(check(note: '  ${'ب' * 281}'), 'الرسالة أطول من 280 حرفًا', reason: '281 letters are 281 whatever surrounds them');
       expect(check(start: '2026-12-25', end: '2026-12-05'), 'تاريخ الانتهاء قبل تاريخ البدء');
       expect(check(end: quoteDayPlusForTest('2026-12-05', 3650)), 'المدة أطول من الحد المسموح');
       expect(check(end: quoteDayPlusForTest('2026-12-05', 3649)), isNull, reason: '3650 days, both ends counted, is the most');

@@ -692,7 +692,7 @@ class _AnswerState extends State<ScheduleAnswerSheet> with OfferMeterWait<Schedu
 
   Future<void> _send() async {
     if (!_canSend) return;
-    if (codePointCount(_note.text) > 280) {
+    if (codePointCount(_note.text.trim()) > 280) {
       setState(() => _error = 'الرسالة أطول من 280 حرفًا');
       return;
     }

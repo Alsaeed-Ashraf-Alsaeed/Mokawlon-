@@ -118,6 +118,22 @@ void main() {
       expect((d.kind, d.note, d.stageDates), (ScheduleKind.refused, 'بعيد جدًا', null));
     });
 
+    testWidgets('F3: an answer whose note is 280 letters between blanks is sent (the door counts it trimmed); 281 letters are refused before the send', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      await schedTap(tester, key('scheduleRefuse'));
+      await tester.enterText(key('priceSheetMessage'), '${'ب' * 278}     ');
+      await tester.pump();
+      await tester.enterText(key('priceSheetMessage'), '${'ب' * 281}');
+      await schedTap(tester, key('scheduleAnswerSend'));
+      expect(find.text('الرسالة أطول من 280 حرفًا'), findsOneWidget);
+      expect(store.sent, isEmpty);
+      await tester.enterText(key('priceSheetMessage'), '${'ب' * 278}     ');
+      await tester.pump();
+      await schedTap(tester, key('scheduleAnswerSend'));
+      expect(find.text('الرسالة أطول من 280 حرفًا'), findsNothing);
+      expect(store.sent.single.kind, ScheduleKind.refused, reason: 'sent: 278 letters after the trim');
+    });
+
     testWidgets('«موعد جديد» among the answers is a COUNTER: its sheet carries the customer\'s days and message; sent, no milestone list', (tester) async {
       final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
       await schedTap(tester, key('scheduleCounter'));
