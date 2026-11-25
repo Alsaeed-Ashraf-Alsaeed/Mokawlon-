@@ -667,20 +667,21 @@ void main() {
       expect(_answers(), <int>[1, 1, 0], reason: 'accept and refuse are the twentieth round; a counter would be rounds_full');
       expect(counter, findsNothing);
       expect(footerCounter, findsNothing, reason: 'nor a «سعر مقابل» in the footer');
-      expect(lastRound, findsOneWidget);
+      // The line is said twice (offrw B6, review B of push 4a, L-2): at the head of the path and beside the buttons.
+      expect(lastRound, findsNWidgets(2));
       expect(over, findsNothing);
 
       await card(talk(20, 'contractor'));
       expect(_answers(), <int>[0, 0, 0]);
       expect(footerCounter, findsNothing);
-      expect(over, findsOneWidget);
+      expect(over, findsNWidgets(2), reason: 'the header, and the decision step where the buttons that are left are');
       expect(find.byKey(const ValueKey<String>('offerAccept-api:q1')), findsOneWidget, reason: 'CONTROL: the hire stays');
 
       // The nineteenth round a refusal: nothing to answer and no counter left, so the talk is over — and the hire stays.
       await card(talk(19, 'contractor', lastKind: 'declined'));
       expect(_answers(), <int>[0, 0, 0]);
       expect(footerCounter, findsNothing);
-      expect(over, findsOneWidget);
+      expect(over, findsNWidgets(2));
     });
 
     testWidgets('THE CONTRACTOR\'S PAGE: the customer\'s counter at 18 rounds has the three answers; at 19 «قبول» and «رفض» stay and '

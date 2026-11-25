@@ -410,6 +410,73 @@ void main() {
     });
   });
 
+  group('APP-GET at 19 (review B of push 4a, L-2): «هذه آخر جولة» and «انتهت جولات التفاوض» sit beside the buttons, and in the header', () {
+    /// [n] rounds alternating the two sides from [first], each a counter with a message but the last, which is [lastKind].
+    List<Map<String, dynamic>> alternate(int n, String first, {String lastKind = 'counter'}) => <Map<String, dynamic>>[
+          for (int i = 0; i < n; i++)
+            _r((i.isEven ? first : (first == 'customer' ? 'contractor' : 'customer')), i == n - 1 ? lastKind : 'counter', Duration(hours: 60 - i),
+                price: i == n - 1 && lastKind != 'counter' ? 0 : 30000 + i * 100, note: 'جولة ${i + 1}'),
+        ];
+    const String lastRound = 'هذه آخر جولة: اقبل السعر أو ارفضه';
+    const String over = 'انتهت جولات التفاوض';
+    const Widget answers = Text('الإجابات', key: ValueKey<String>('theAnswers'));
+
+    testWidgets('the contractor at the 19th round, the customer\'s counter waiting: the line is in the step with the answers, above them, and in the header', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer(rounds: alternate(19, 'customer')), answers: answers));
+      final Finder step = find.byKey(const ValueKey<String>('quoteStep19'));
+      expect(find.descendant(of: step, matching: find.byKey(const ValueKey<String>('theAnswers'))), findsOneWidget);
+      expect(tester.widget<Text>(find.descendant(of: step, matching: find.byKey(const ValueKey<String>('quoteStepWaitsOnYou')))).data, lastRound);
+      expect(tester.getRect(find.byKey(const ValueKey<String>('quoteStepWaitsOnYou'))).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('theAnswers'))).top), reason: 'the line is above the buttons it explains');
+      expect(_textOf(tester, 'talkState'), lastRound, reason: 'and the header says it at the top');
+      expect(find.text('بانتظار ردك'), findsNothing, reason: 'at the 19th round it is the line, not «بانتظار ردك»');
+    });
+
+    testWidgets('the customer at the 19th round, the contractor\'s counter waiting: the same line beside her answers and in her header', (WidgetTester tester) async {
+      await _pump(
+        tester,
+        NegotiationThread(
+            application: _offer(rounds: alternate(19, 'contractor')), viewerIsCustomer: true, answers: answers, viewerImageUrl: _customerOwn, now: _now),
+      );
+      final Finder step = find.byKey(const ValueKey<String>('talkMove19'));
+      expect(find.descendant(of: step, matching: find.byKey(const ValueKey<String>('theAnswers'))), findsOneWidget);
+      expect(_textOf(tester, 'talkTag19'), lastRound);
+      expect(tester.getRect(find.byKey(const ValueKey<String>('talkTag19'))).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('theAnswers'))).top));
+      expect(_textOf(tester, 'talkState'), lastRound);
+      expect(find.text(lastRound), findsNWidgets(2), reason: 'the header, and beside the buttons');
+    });
+
+    testWidgets('at the 18th round nothing says «آخر جولة»; the contractor\'s own 19th counter waiting on the customer says it to nobody', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer(rounds: alternate(18, 'contractor')), answers: answers));
+      expect(find.text(lastRound), findsNothing);
+      expect(_textOf(tester, 'quoteStepWaitsOnYou'), 'بانتظار ردك');
+      await _pump(tester, _page(_offer(rounds: alternate(19, 'contractor'))));
+      expect(find.text(lastRound), findsNothing, reason: 'his own counter is the last one; the customer\'s page says it to her');
+      expect(_textOf(tester, 'talkState'), 'بانتظار رد العميل');
+    });
+
+    for (final bool customer in <bool>[true, false]) {
+      testWidgets('${customer ? 'the customer' : 'the contractor'} after the 19th round was refused: the header and the decision step say the talk is over', (WidgetTester tester) async {
+        final ServiceApplication q = _offer(rounds: alternate(19, customer ? 'contractor' : 'customer', lastKind: 'declined').toList());
+        // 19 rounds, the last a refusal: nobody may counter and nothing waits.
+        await _pump(tester, customer ? _card(q) : _page(q));
+        expect(q.isTalkOver, isTrue);
+        expect(_textOf(tester, 'talkState'), over);
+        final Finder tag = find.byKey(ValueKey<String>(customer ? 'talkTag20' : 'quoteStepTalkOver'));
+        expect(tester.widget<Text>(tag).data, over);
+        // It sits in the decision step, the last of the path.
+        expect(find.descendant(of: find.byKey(ValueKey<String>(customer ? 'offerPathOutcome' : 'quoteStep20')), matching: find.byKey(ValueKey<String>(customer ? 'talkTag20' : 'quoteStepTalkOver'))), findsOneWidget);
+      });
+    }
+
+    testWidgets('an agreed talk, an offer no longer pending and a talk with moves left say nothing of the end', (WidgetTester tester) async {
+      await _pump(tester, _card(_offer(rounds: _whole())));
+      expect(find.text(over), findsNothing);
+      await _pump(tester, _page(_offer(rounds: alternate(5, 'customer', lastKind: 'declined'))));
+      expect(find.text(over), findsNothing, reason: 'five rounds: the talk goes on');
+    });
+  });
+
   group('APP-DA-LONG / APP-SCALE (LY2, LY3): a long message and long names wrap without overflow, at 320 and 360 wide, text ×1 and ×1.3', () {
     // Marks and emoji: «بَ» is two code points, «😀» one (two UTF-16 units), «👨‍👩‍👧» five.
     final Map<String, String> messages = <String, String>{

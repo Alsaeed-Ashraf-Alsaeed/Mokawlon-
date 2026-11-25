@@ -22,7 +22,8 @@ import '../../../data/riyadh_time.dart' show riyadhClock;
 import '../../../styles/app_theme.dart';
 import '../project_card.dart' show offersCountLabel;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
-import 'negotiation_thread.dart' show offerOutcomeStep, talkAgo, talkOfferSentence, talkRoundSentence;
+import 'negotiation_thread.dart'
+    show kLastRoundLine, kTalkOverLine, offerOutcomeStep, talkAgo, talkOfferSentence, talkRoundSentence;
 import 'path_step.dart';
 import 'quote_journey.dart' show quoteDateWord;
 import 'quote_terms.dart';
@@ -353,8 +354,16 @@ List<OfferPathItem> offerPathItems(
             : offerPathWriter(r.by, q,
                 viewerIsCustomer: viewerIsCustomer, customerName: customerName, viewerImageUrl: viewerImageUrl),
         message: message,
-        // The contractor's step that waits on them says so.
-        tag: holdsAnswers && !viewerIsCustomer && r.by == RoundBy.customer ? 'بانتظار ردك' : '',
+        // The step that waits on the viewer says so, next to the answers: «بانتظار ردك» to the contractor, and, at the nineteenth
+        // round, «هذه آخر جولة» to whichever side must answer (it can no longer counter: review B of push 4a, L-2). The header says
+        // the same at the top of a path nineteen steps long; this is the copy beside the buttons.
+        tag: !holdsAnswers
+            ? ''
+            : q.rounds.length >= kMaxCounters
+                ? kLastRoundLine
+                : !viewerIsCustomer && r.by == RoundBy.customer
+                    ? 'بانتظار ردك'
+                    : '',
         icon: icon,
         colour: colour,
         now: holdsAnswers,
@@ -530,6 +539,8 @@ List<OfferPathItem> offerPathItems(
     kind: OfferPathKind.outcome,
     title: o.title,
     sub: o.sub,
+    // Where the contractor's «سعر جديد» was, and above the customer's buttons, the talk's end is said once more: nobody can name a price.
+    tag: q.isPending && q.isTalkOver ? kTalkOverLine : '',
     icon: o.icon,
     colour: o.colour,
     now: o.now,
@@ -645,7 +656,8 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
       now: s.now,
       last: last,
       tag: s.tag,
-      tagKey: const ValueKey<String>('quoteStepWaitsOnYou'),
+      // The end of the talk is not «بانتظار ردك»: its own key, so a page that finds «waits on you» finds it only there.
+      tagKey: s.kind == OfferPathKind.outcome ? const ValueKey<String>('quoteStepTalkOver') : const ValueKey<String>('quoteStepWaitsOnYou'),
       child: s.child,
     );
   }
@@ -679,6 +691,8 @@ Widget _stepFor(OfferPathItem s, int i, {required bool last, required bool contr
     commentKey: s.message.isEmpty ? null : ValueKey<String>('talkNote$i'),
     writerKey: s.message.isEmpty ? null : ValueKey<String>('talkWriter$i'),
     messageKey: s.message.isEmpty ? null : ValueKey<String>('talkMessage$i'),
+    tag: s.tag,
+    tagKey: s.tag.isEmpty ? null : ValueKey<String>('talkTag$i'),
     icon: s.icon,
     colour: s.colour,
     now: s.now,
