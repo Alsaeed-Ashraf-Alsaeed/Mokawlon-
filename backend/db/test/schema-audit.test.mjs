@@ -239,6 +239,10 @@ const APP_DEFINERS = [
   // only for a row properties_live shows, and NULL otherwise, as for nobody.
   { sig: 'property_advertiser_name(uuid)', call: 'property_advertiser_name($1)',
     open: 'the advertiser name REGA requires beside a live advert, which the page publishes; NULL for anything not live' },
+  // 0518 (the owner, 25 Nov 2026, pathwalk item 37): the same kind for a sponsored advert's publisher: the display name the card
+  // and the page publish, for an advert the strip shows, NULL for anything else and for an account id.
+  { sig: 'ad_publisher_name(uuid)', call: 'ad_publisher_name($1)',
+    open: 'the advertiser\'s display name beside a live sponsored advert, which the card and the page publish; NULL for anything not live, and for an account id' },
   // S-A (0396): the property deal. Each derives the caller and refuses one with no session; the deal's three doors answer
   // `unknown` for a deal or an ad that is not the caller's, as for one that is not there.
   { sig: 'advert_contact_note(text,uuid)', call: "advert_contact_note('property', $1)", open: null },
@@ -3297,6 +3301,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_is_suspended', 'account_is_live',
       'contractor_is_visible',                            // accounts_read's directory arm (0214)
       'property_advertiser_name', 'property_firestore_id', // a live property page's extras (0215)
+      'ad_publisher_name',                                // a live sponsored advert's publisher, by display name (0518)
       'property_map_pins',                                // G3, the public map's pins, as the owner (0480)
       // 0495: whether G3's viewport holds so many pins it is read in order, and from how many; property_map_pins asks.
       'property_map_viewport_is_wide', 'property_map_viewport_cap',
@@ -3985,6 +3990,9 @@ describe('a grant cannot be talked into anything', () => {
       ['a read a page renders and nothing stores — core calls it inside a SELECT whose rows go to a caller, '
        + 'never into a table (0215)',
        ['property_advertiser_name', 'property_firestore_id',
+        // 0518: the sponsored strip's and page's publisher name: core asks it in the SELECT whose rows go to a caller, and nothing keeps
+        // what it answered (a name copied onto the advert when it was posted was the Firebase build's, and went stale).
+        'ad_publisher_name',
         // 0490: a filter on the board and the map: core and property_map_pins ask it in a WHERE whose rows go to a
         // caller, and nothing keeps what it answered. (spec_number was here too until 0502 indexed it: CACHES.)
         'spec_choices_published',
@@ -4651,6 +4659,7 @@ describe('a grant cannot be talked into anything', () => {
       account_register: 'a single-use signup ticket IS the credential, spent in the same statement that makes the account for the number it proved',
       otp_account: 'the credential IS the proof it takes — minted by otp_verify for that number, live and unspent — and it answers one account id for that one number; without the code there is no proof, so it cannot tell whether a number is registered (0219)',
       property_advertiser_name: 'a public read, not a door: it returns the advertiser name REGA requires beside an advert, only for a row properties_live shows, and NULL for anything else — the page it serves prints the same name to everyone (0215)',
+      ad_publisher_name: 'a public read, not a door: the display name the strip\'s card and the advert\'s page print beside a LIVE sponsored advert (sponsored_ads_live: approved, switched on, in its run, its owner neither deleted nor suspended), NULL for anything else and for an account id; it takes the ADVERT and returns one text, never an id, a phone or a picture (0518; the owner, 25 Nov 2026, item 37)',
       property_firestore_id: 'a public read, not a door: a live advert\'s Firestore auto-id, which is already its public URL, and NULL for anything not live; for the writes that stay on Firestore until the write flip (0215)',
       property_map_pins: 'a public read, not a door: G3, the map\'s pins — exactly the adverts an anonymous reader sees through properties_live, a pin\'s fields only, each filter a bound value; it runs as the owner so the planner reads the statistics row security withholds (0480)',
       contractor_is_visible: 'a policy predicate rather than a door: accounts_read calls it as the app AND analytics (as the worker too until batch 31 revoked it, the worker reading no table the policy guards), so it cannot authorise a caller. It answers whether an id is a contractor the public directory shows — which the directory itself publishes — and false for anything else',
