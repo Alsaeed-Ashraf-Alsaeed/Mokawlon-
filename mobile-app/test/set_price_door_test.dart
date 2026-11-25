@@ -3,13 +3,14 @@
 // المؤلف: السيد بدير
 //
 // When «حدد السعر» is a door and when it is not (offrw B2 review, A-F2, A-F3): the server refuses it `round_open` while a counter waits
-// on an offer sent without a price (0513 :256-260), and `already_priced` once a `priced` step exists AND the price stands (0513 :230-233, restated
-// by 0515: a price that reads zero again is priced again). A door that is always refused is not drawn; the place says why or says nothing, and
-// the three answers (the way forward for a waiting counter) stay.
+// on an offer sent without a price (0513 :256-260), and `already_priced` once the price AND the period both stand (0513 :230-233; 0515 dropped the
+// rule that a `priced` step ends the door: a price that reads zero again, or a period that was cleared, is given again, whatever steps the offer has).
+// A door that is always refused is not drawn; the place says why or says nothing, and the three answers (the way forward for a waiting counter) stay.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/offer_edits.dart' show OfferPriceDraft;
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/ui/widgets/quotes/quote_form.dart' show QuoteSheetValues;
 import 'package:real_state/ui/widgets/quotes/set_price.dart';
 
 import 'offer_edits_support.dart';
@@ -29,9 +30,10 @@ const Map<String, dynamic> _pricedStep = <String, dynamic>{
   'ordinal': 1, 'kind': 'priced', 'changed': <String>['price'], 'price': 40000, 'at': '2026-11-20T10:00:00.000Z',
 };
 
-/// The contractor's offer with NO length and no dates (`offerTestOffer` always carries 30 days, which makes a length-only offer).
+/// The contractor's offer with NO length and no dates (`offerTestOffer` always carries 30 days, which makes a length-only offer); [dates] gives it its period.
 ServiceApplication _bare({
   num price = 0,
+  bool dates = false,
   List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> changes = const <Map<String, dynamic>>[],
   List<Map<String, dynamic>> stages = const <Map<String, dynamic>>[],
@@ -41,6 +43,7 @@ ServiceApplication _bare({
       'message': 'عرض تفصيلي للمشروع بكامل التفاصيل', 'warranty': '', 'date': '2026-10-25T10:00:00.000Z',
       'negotiation': rounds.isEmpty ? 'none' : (rounds.last['kind'] == 'declined' ? 'declined' : (rounds.last['kind'] == 'accepted' ? 'agreed' : 'countered')),
       'rounds': rounds, 'durationDays': 0, 'priceMode': 'total',
+      if (dates) ...<String, dynamic>{'startsOn': '2026-12-01', 'endsOn': '2026-12-31'},
       if (stages.isNotEmpty) 'proposedStages': stages,
       if (changes.isNotEmpty) 'changes': changes,
     });
@@ -97,10 +100,11 @@ void main() {
     });
   });
 
-  // 0515 (the lead's decision on B4a's LOW-2): the deployed D13's re-file could put an offer that was already priced back to price 0, which left it stuck:
-  // «حدد السعر» refused `already_priced` and a counter refused `price_not_set`. The door now prices again WHILE THE PRICE READS ZERO, a `priced` step or not;
-  // `already_priced` is the answer only where a priced step exists AND the price stands. The app's door follows the server's.
-  group('A-F3 and LOW-2: «حدد السعر» does not come back once the price stands, and does come back while it reads zero', () {
+  // 0515 (the lead's decision on B4a's LOW-2, widened to the period by the review of B3): the deployed D13's re-file could put an offer that was already
+  // priced back to price 0, or clear its period, which left it stuck: «حدد السعر» refused `already_priced`, a counter refused `price_not_set`, a schedule
+  // proposal `schedule_needs_terms`. The door now gives an offer what it lacks, a `priced` step or not; `already_priced` is the answer only where the price
+  // AND the period both stand. The app's door follows the server's, and the sheet sends only the missing half.
+  group('A-F3 and LOW-2: «حدد السعر» does not come back once the price and the period stand, and does come back while either is missing', () {
     testWidgets('A priced step exists and the price reads ZERO again (a re-file by an older build): the door IS drawn, the price and the period are owed again',
         (WidgetTester tester) async {
       final OfferTestQuotes quotes = OfferTestQuotes()
@@ -113,18 +117,50 @@ void main() {
       expect(_holdLine, findsNothing);
     });
 
-    testWidgets('THE OTHER SIDE: a priced step over a price that STANDS hides the door, whether the dates are owed or not (the server answers already_priced)',
+    testWidgets('THE OTHER SIDE: a priced step over a price AND a period that STAND hides the door, however many steps there are (the server answers already_priced)',
         (WidgetTester tester) async {
-      for (final (String why, List<Map<String, dynamic>> changes, num price) c in <(String, List<Map<String, dynamic>>, num)>[
-        ('the price stands and the dates are owed', <Map<String, dynamic>>[_pricedStep], 40000),
-        ('the price stands (two steps, as an offer priced again would carry)', <Map<String, dynamic>>[_pricedStep, <String, dynamic>{..._pricedStep, 'ordinal': 2}], 40000),
+      for (final (String why, List<Map<String, dynamic>> changes) c in <(String, List<Map<String, dynamic>>)>[
+        ('one step', <Map<String, dynamic>>[_pricedStep]),
+        ('two steps, as an offer given its period after a re-file would carry', <Map<String, dynamic>>[_pricedStep, <String, dynamic>{..._pricedStep, 'ordinal': 2}]),
+        ('no step at all: the offer was sent with both', const <Map<String, dynamic>>[]),
       ]) {
-        final OfferTestQuotes quotes = OfferTestQuotes()..mine = _bare(price: c.$3, changes: c.$2);
+        final OfferTestQuotes quotes = OfferTestQuotes()..mine = _bare(price: 40000, dates: true, changes: c.$2);
         await pumpOfferPage(tester, quotes, OfferTestEdits());
         final SetPriceNeeds needs = SetPriceNeeds.of(quotes.mine!);
-        expect(<bool>[needs.alreadyPriced, needs.any, needs.open], <bool>[true, false, false], reason: c.$1);
-        expect(_door, findsNothing, reason: '${c.$1}: used once, for good');
+        expect(<bool>[needs.price, needs.period, needs.alreadyPriced, needs.any, needs.open], <bool>[false, false, true, false, false], reason: c.$1);
+        expect(_door, findsNothing, reason: '${c.$1}: the price and the period stand, for good');
       }
+    });
+
+    testWidgets('A priced step, a price that STANDS and the dates gone (a re-file by an older build): the door IS drawn and sends the PERIOD alone (the review of B3, LOW-2)',
+        (WidgetTester tester) async {
+      for (final (String why, List<Map<String, dynamic>> changes) c in <(String, List<Map<String, dynamic>>)>[
+        ('one step', <Map<String, dynamic>>[_pricedStep]),
+        ('two steps', <Map<String, dynamic>>[_pricedStep, <String, dynamic>{..._pricedStep, 'ordinal': 2}]),
+      ]) {
+        final OfferTestQuotes quotes = OfferTestQuotes()..mine = _bare(price: 40000, changes: c.$2);
+        await pumpOfferPage(tester, quotes, OfferTestEdits());
+        final SetPriceNeeds needs = SetPriceNeeds.of(quotes.mine!);
+        expect(<bool>[needs.price, needs.period, needs.datesOnly, needs.alreadyPriced, needs.any, needs.open], <bool>[false, true, true, false, true, true],
+            reason: '${c.$1}: only the period is owed');
+        expect(_door, findsOneWidget, reason: '${c.$1}: the offer is not left without its period');
+        expect(_holdLine, findsNothing);
+      }
+    });
+
+    test('THE SHEET SENDS ONLY THE MISSING HALF: a standing price is never sent again (the server answers already_priced), and an owed price is sent without dates over a period that stands', () {
+      const QuoteSheetValues typed = QuoteSheetValues(total: 99000, startsOn: '2026-12-05', endsOn: '2026-12-25');
+      // The price stands, the period is gone: the dates alone.
+      final OfferPriceDraft datesOnly = setPriceDraftOf(typed, _bare(price: 40000, changes: <Map<String, dynamic>>[_pricedStep]));
+      expect(<Object?>[datesOnly.price, datesOnly.priceMode, datesOnly.priceLines, datesOnly.startsOn, datesOnly.endsOn],
+          <Object?>[null, null, null, '2026-12-05', '2026-12-25'], reason: 'the price stands: it is not sent, whatever the sheet holds');
+      // The price is gone, the period stands: the price alone.
+      final OfferPriceDraft priceOnly = setPriceDraftOf(typed, _bare(price: 0, dates: true, changes: <Map<String, dynamic>>[_pricedStep]));
+      expect(<Object?>[priceOnly.price, priceOnly.startsOn, priceOnly.endsOn], <Object?>[99000, null, null],
+          reason: 'the period stands: the dates are not sent, whatever the sheet holds');
+      // Both gone: both.
+      final OfferPriceDraft both = setPriceDraftOf(typed, _bare(price: 0, changes: <Map<String, dynamic>>[_pricedStep]));
+      expect(<Object?>[both.price, both.startsOn, both.endsOn], <Object?>[99000, '2026-12-05', '2026-12-25']);
     });
 
     testWidgets('a counter that waits still HOLDS the price owed after a priced step (the door answers round_open): the line, not the door',
@@ -153,8 +189,11 @@ void main() {
       await pumpOfferPage(tester, OfferTestQuotes()..mine = _bare(price: 40000), OfferTestEdits());
       expect(_door, findsOneWidget);
       await pumpOfferPage(
+          tester, OfferTestQuotes()..mine = _bare(price: 40000, dates: true, changes: <Map<String, dynamic>>[_pricedStep]), OfferTestEdits());
+      expect(_door, findsNothing, reason: 'the price and the period stand: for good');
+      await pumpOfferPage(
           tester, OfferTestQuotes()..mine = _bare(price: 40000, changes: <Map<String, dynamic>>[_pricedStep]), OfferTestEdits());
-      expect(_door, findsNothing, reason: 'used once: for good');
+      expect(_door, findsOneWidget, reason: 'LOW-2 of the review of B3: a step is not the rule, the period is still owed');
     });
   });
 

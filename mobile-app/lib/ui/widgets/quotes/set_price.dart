@@ -30,13 +30,13 @@ const String kSetDatesDone = 'تم تحديد المواعيد';
 const String kSetPriceAnswerFirstLine = 'اقبل السعر المقترح أو ارفضه أولًا، ثم حدد السعر';
 
 /// What an offer still owes, and so what its sheet lets the contractor write: only what is missing (0513: a value the offer has is
-/// never changed here, `already_priced`).
+/// never changed here, `already_priced`). The sheet sends ONLY the missing half: the price (with its mode and parts) where the price is owed,
+/// the dates where the period is, and the server refuses the other half (a price sent while the price stands, dates sent while the period does).
 class SetPriceNeeds {
   const SetPriceNeeds({
     required this.price,
     required this.period,
     required this.lengthOnly,
-    this.alreadyPriced = false,
     this.counterWaits = false,
   });
 
@@ -50,11 +50,12 @@ class SetPriceNeeds {
   /// A length and no dates: an offer from before 0501.
   final bool lengthOnly;
 
-  /// A `priced` step exists AND the price stands: «حدد السعر» was used, once, and the door answers `already_priced` to every later press
-  /// (0513 :230-233). A-F3: the button does not come back. A `priced` step over a price that reads ZERO again does NOT count (0515, the lead's
-  /// decision on B4a's LOW-2): the deployed D13's re-file could put a price back to zero, and the door now prices it again while the price is
-  /// zero, so the button stays until the price stands (`already_priced` is asked only where a priced step exists AND the price is above zero).
-  final bool alreadyPriced;
+  /// The price AND the period both stand: the door answers `already_priced` to every press (0513 :230-233). A-F3: the button does not come back.
+  /// A `priced` step does NOT decide it (0515, the lead's decision on B4a's LOW-2 and on the review of B3): the deployed D13's re-file could put a
+  /// price back to zero or clear the period, and an offer missing either half is given it by «حدد السعر» whatever steps it has, so the button
+  /// stays until both halves stand. (Priced steps stay at most two an offer: nothing blanks a price or a period after 0515, so the count is
+  /// no part of the rule and 0513's «once by its row» is gone from the server.)
+  bool get alreadyPriced => !price && !period;
 
   /// The latest round is a counter (the customer's, on an offer sent without a price): it waits for its answer.
   final bool counterWaits;
@@ -63,12 +64,11 @@ class SetPriceNeeds {
         price: !offer.hasPrice,
         period: !offer.hasPeriod,
         lengthOnly: offerHasLengthOnly(offer),
-        alreadyPriced: pricedStepCount(offer) > 0 && offer.hasPrice,
         counterWaits: offer.latestRound?.kind == RoundKind.counter,
       );
 
-  /// Something is owed at all, and «حدد السعر» has not been used: the door answers `already_priced` otherwise.
-  bool get any => !alreadyPriced && (price || period);
+  /// Something is owed at all (the price or the period): the door answers `already_priced` otherwise.
+  bool get any => price || period;
 
   /// The price is owed and a counter waits: the door answers `round_open` (0513 :256-260), so the button waits for the answer.
   bool get held => any && price && counterWaits;
