@@ -250,7 +250,14 @@ void main() {
         expect(priceUnitsFor(o).any((ListingPriceUnit u) => u.isTimed), o.takesTimedPrice, reason: '${o.name}: offered iff it takes them');
         expect(priceUnitsFor(o), contains(defaultPriceUnitFor(o)), reason: '${o.name}: its default is one of its choices');
       }
-      expect(<String>[for (final ListingPriceUnit u in ListingPriceUnit.values) if (u.isTimed) u.name], <String>['perHour', 'perDay', 'perWeek', 'perMonth']);
+      // The server's `TIMED_PRICE_UNITS`, six since goods B1a (0516): the two long periods count as time, so a sale priced «لكل سنة» is the same refusal as
+      // one priced «لكل ساعة». And no offer's choices carry either of them yet: the rent form that offers them is a later batch.
+      expect(<String>[for (final ListingPriceUnit u in ListingPriceUnit.values) if (u.isTimed) u.name],
+          <String>['perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear']);
+      for (final ListingOfferType o in ListingOfferType.values) {
+        expect(priceUnitsFor(o), isNot(contains(ListingPriceUnit.perSixMonths)), reason: '${o.name} offers «لكل 6 أشهر» before its form exists');
+        expect(priceUnitsFor(o), isNot(contains(ListingPriceUnit.perYear)), reason: '${o.name} offers «لكل سنة» before its form exists');
+      }
     });
 
     test('THE PRICE LINE of a listing priced by each default reads as the offer says it', () {

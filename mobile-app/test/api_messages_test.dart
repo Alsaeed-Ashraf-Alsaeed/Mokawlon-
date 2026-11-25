@@ -70,6 +70,9 @@ const List<String> _wireCodes = <String>[
   'stages_undated', 'period_required', 'stage_unpriced', 'stage_outside_period', 'stage_same_end',
   // pathwalk F42 (owner, 25 Nov 2026): «لكل ساعة / يوم / أسبوع / شهر» on an offer that is not a hire — a conflict reason, in both tables.
   'price_unit_not_for_offer',
+  // Goods plan B1b (owner GO 25 Nov 2026): the write door's mode rules. Conflict reasons, in BOTH tables
+  // (`price_unit_not_for_offer`, above, is pathwalk's and also answers a six-months or yearly price on an offer that is not a hire).
+  'rent_period_required', 'rent_has_no_quantity', 'min_order_above_quantity',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
@@ -109,6 +112,32 @@ void main() {
     }
     expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
     expect(said['not_open'], 'لم يعد هذا الطلب يستقبل عروضًا', reason: 'the sentence the Firestore path has always said for a closed project');
+  });
+
+  // Goods plan B1b (owner GO 25 Nov 2026), written out — not read from the table under test: the three refusals the write door gives a rent
+  // and a lowest order, each a conflict REASON with its own sentence, said by `apiMessage` for a 409 and by `writeFailureText`, the door the
+  // goods form's cubit takes them through. The fourth of the plan's four, a time unit the offer does not take, is pathwalk's
+  // `price_unit_not_for_offer` and keeps pathwalk's sentence (the last lines below), the six months and the year included.
+  test('THE GOODS DOOR\'S MODE RULES each read as their own sentence, by their conflict reason, in both tables', () {
+    const Map<String, String> said = <String, String>{
+      'rent_period_required': 'اختر مدة الإيجار',
+      'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
+      'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
+    };
+    for (final MapEntry<String, String> e in said.entries) {
+      expect(apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': e.key, 'field': 'priceUnit'})), e.value, reason: e.key);
+      expect(writeFailureText(e.key, otherwise: 'x'), e.value, reason: '${e.key} through the cubit\'s door');
+      expect(kApiConflictMessages[e.key], e.value, reason: '${e.key} in the conflict table');
+      expect(kApiMessages[e.key], e.value, reason: '${e.key} in the code table');
+    }
+    expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
+    // The offer sheet's own 422 keeps its own sentence: the rent's period is a DIFFERENT code, so the goods form never reads that one.
+    expect(kApiMessages['period_required'], 'حدد السعر والمدة لتبقى المراحل، أو احذفها');
+    // pathwalk's sentence for a time unit on an offer that is not a hire is not overwritten by this batch, in either table.
+    const String pathwalks = 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي';
+    expect(kApiMessages['price_unit_not_for_offer'], pathwalks);
+    expect(kApiConflictMessages['price_unit_not_for_offer'], pathwalks);
+    expect(writeFailureText('price_unit_not_for_offer', otherwise: 'x'), pathwalks);
   });
 
   // 0489 (the owner, 18 Nov 2026: a new price comes with a message, «… and so on till one agrees»), written out — not read

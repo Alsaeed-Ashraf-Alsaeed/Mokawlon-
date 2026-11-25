@@ -91,7 +91,12 @@ extension ListingDealStatusLabel on ListingDealStatus {
 /// what lets one ruleset govern both the migrated listings — which have
 /// nothing to say about how their price was meant — and new ones, with no
 /// grandfather branch.
-enum ListingPriceUnit { total, perUnit, perHour, perDay, perWeek, perMonth, unstated }
+///
+/// `perSixMonths` and `perYear` are a rental's (goods plan B1a, 0516): time units like the four before them, so the server gives a six-months
+/// or a yearly price on an offer that is not a hire the same refusal as an hourly one (`price_unit_not_for_offer`), and the form that
+/// offers them is a later batch, so today's price-unit row leaves them out ([priceUnitsFor] lists neither, for any offer).
+/// Their place is the database enum's, after `perMonth` (0015's drift test holds this declaration to it, in order).
+enum ListingPriceUnit { total, perUnit, perHour, perDay, perWeek, perMonth, perSixMonths, perYear, unstated }
 
 ListingPriceUnit _priceUnitFrom(dynamic value) {
   final String raw = asString(value).trim();
@@ -128,13 +133,17 @@ extension ListingPriceUnitLabel on ListingPriceUnit {
         return 'لكل أسبوع';
       case ListingPriceUnit.perMonth:
         return 'لكل شهر';
+      case ListingPriceUnit.perSixMonths:
+        return 'لكل 6 أشهر';
+      case ListingPriceUnit.perYear:
+        return 'لكل سنة';
       case ListingPriceUnit.unstated:
         return '';
     }
   }
 }
 
-/// Whether the unit counts time: «لكل ساعة / يوم / أسبوع / شهر», the price of a hire.
+/// Whether the unit counts time: «لكل ساعة / يوم / أسبوع / شهر / 6 أشهر / سنة», the price of a hire: the server's `TIMED_PRICE_UNITS`.
 extension ListingPriceUnitTimed on ListingPriceUnit {
   bool get isTimed {
     switch (this) {
@@ -142,6 +151,8 @@ extension ListingPriceUnitTimed on ListingPriceUnit {
       case ListingPriceUnit.perDay:
       case ListingPriceUnit.perWeek:
       case ListingPriceUnit.perMonth:
+      case ListingPriceUnit.perSixMonths:
+      case ListingPriceUnit.perYear:
         return true;
       case ListingPriceUnit.total:
       case ListingPriceUnit.perUnit:
@@ -160,7 +171,9 @@ extension ListingOfferPricing on ListingOfferType {
 }
 
 /// The choices of «السعر لكل» for [offer], in the order the form draws them: the first is what a seller who touched nothing
-/// gets ([defaultPriceUnitFor]). The hour, day, week and month only for an offer that takes them ([takesTimedPrice]).
+/// gets ([defaultPriceUnitFor]). The hour, day, week and month only for an offer that takes them ([takesTimedPrice]). Never the six
+/// months or the year (goods plan B1a): the server takes them from a hire already, and the rent form that offers them is a later batch,
+/// so today's form leaves them out for every offer (pinned in listing_price_unit_test.dart).
 List<ListingPriceUnit> priceUnitsFor(ListingOfferType offer) {
   const List<ListingPriceUnit> timed = <ListingPriceUnit>[
     ListingPriceUnit.perHour,
@@ -558,6 +571,10 @@ class Listing {
         return '$n ريال / أسبوع';
       case ListingPriceUnit.perMonth:
         return '$n ريال / شهر';
+      case ListingPriceUnit.perSixMonths:
+        return '$n ريال / 6 أشهر';
+      case ListingPriceUnit.perYear:
+        return '$n ريال / سنة';
       case ListingPriceUnit.total:
       case ListingPriceUnit.unstated:
         return '$n ريال';

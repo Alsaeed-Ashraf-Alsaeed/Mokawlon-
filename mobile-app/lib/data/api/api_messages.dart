@@ -39,6 +39,12 @@ const Map<String, String> kApiMessages = <String, String>{
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
   // The price is per an hour, day, week or month on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict reason, in both tables.
   'price_unit_not_for_offer': 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي',
+  // The goods door's mode rules (goods plan B1b, owner GO 25 Nov 2026): conflict reasons, so in BOTH tables, word for word. A rental is priced by
+  // a period and by nothing else; `rent_period_required` is not `period_required`, which is the offer sheet's own 422 and says another thing, and
+  // it is also what a rent priced by anything that is not a period earns (not `price_unit_not_for_offer`, which is pathwalk's, above).
+  'rent_period_required': 'اختر مدة الإيجار',
+  'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
+  'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   'needs_a_photo': 'أضف صورة واحدة على الأقل',
@@ -304,6 +310,12 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'unknown_unit': 'وحدة القياس لا تناسب هذه الفئة، اختر وحدة من القائمة',
   // The price is per an hour, day, week or month on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026): a conflict reason, in both tables.
   'price_unit_not_for_offer': 'السعر لكل ساعة أو يوم أو أسبوع أو شهر للإيجار فقط، اختر السعر لكل وحدة أو الإجمالي',
+  // The goods door's mode rules (goods plan B1b, owner GO 25 Nov 2026): conflict reasons, so in BOTH tables, word for word. A rental is priced by
+  // a period and by nothing else; `rent_period_required` is not `period_required`, which is the offer sheet's own 422 and says another thing, and
+  // it is also what a rent priced by anything that is not a period earns (not `price_unit_not_for_offer`, which is pathwalk's, above).
+  'rent_period_required': 'اختر مدة الإيجار',
+  'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
+  'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   // B4's (0238): a picture already in the caller's portfolio.
