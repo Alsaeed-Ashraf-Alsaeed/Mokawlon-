@@ -204,19 +204,18 @@ void main() {
       expect(find.byType(PropertyFormPage), findsOneWidget, reason: 'and it works again');
     });
 
-    testWidgets('the first moment of the hide already takes no tap, while the button is still partly on the screen',
-        (WidgetTester tester) async {
+    testWidgets('the first moment of the hide already takes no tap, while the button is still on the screen', (WidgetTester tester) async {
       await _open(tester);
       final TestGesture finger = await tester.startGesture(tester.getCenter(find.byType(ListView).last));
       await finger.moveBy(const Offset(0, -80));
       await tester.pump(const Duration(milliseconds: 16));
       await finger.moveBy(const Offset(0, -80));
-      await tester.pump(const Duration(milliseconds: 50));
-      await finger.up();
-      await tester.pump(const Duration(milliseconds: 50));
-      // 50 ms into a 200 ms slide: on the screen still, and already out of the touch tree.
-      expect(tester.getRect(_button).top, lessThan(800), reason: 'CONTROL: the button is still partly on the screen');
+      await tester.pump(const Duration(milliseconds: 16));
+      await tester.pump(const Duration(milliseconds: 16));
+      // Two frames into a 200 ms slide: the button's centre is on the screen still, and it is already out of the touch tree.
+      expect(tester.getCenter(_button).dy, lessThan(800), reason: 'CONTROL: the centre of the button is still on the screen');
       expect(_button.hitTestable(), findsNothing);
+      await finger.up();
       await _settle(tester);
     });
 

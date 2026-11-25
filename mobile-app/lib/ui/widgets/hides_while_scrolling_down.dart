@@ -100,7 +100,7 @@ class _HidesWhileScrollingDownState extends State<HidesWhileScrollingDown> {
 
   @override
   Widget build(BuildContext context) {
-    final bool shown = widget.forceShown || _shown;
+    final bool shown = _shown;
     return IgnorePointer(
       ignoring: !shown,
       child: ExcludeSemantics(
