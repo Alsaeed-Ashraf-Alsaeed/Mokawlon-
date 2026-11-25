@@ -46,12 +46,14 @@ Property _p(
   String note = '',
   int views = 0,
   bool takenDown = false,
+  bool checked = false,
 }) =>
     Property(
       id: id, title: 'عقار $id', description: 'شقة جديدة بدور أول مع مصعد.', ownerPhone: _seller, ownerName: 'السعيد',
       date: '2026-11-01 10:00:00.000000', propertyType: 'apartment', city: 'الرياض', district: 'النرجس', area: 180,
       price: 850000, adLicenseNumber: '7200012345', adLicenseExpiry: licence, expiresAt: _future, status: status,
       dealStatus: deal, isActive: true, offerType: PropertyOfferType.sale, reviewNote: note, views: views, takenDown: takenDown,
+      adLicenceChecked: checked,
     );
 
 class _Writes implements PropertiesWrites {
@@ -130,6 +132,15 @@ final Finder _menu = find.byTooltip('إجراءات');
 void main() {
   // The first-deal tip is seen: it sits above the list and is not what these tests are about.
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{kDealTipSeenKey: true}));
+
+  // The owner, 25 Nov 2026, pathwalk F31: «ad should be verified to display it is verified». The owner's own card says «إعلان موثّق» only
+  // for an advert whose licence was checked at REGA (the server's `checks.adLicenceChecked`), never for a number they typed.
+  testWidgets('F31: «إعلان موثّق» stands on the REGA check: an advert with a live number and no check says nothing of it', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('a', checked: true), _p('b'), _p('c', checked: true, licence: _lapsed)]);
+    expect(_in('a', find.text('إعلان موثّق')), findsOneWidget, reason: 'CONTROL: a checked advert');
+    expect(_in('b', find.text('إعلان موثّق')), findsNothing, reason: 'a number nobody checked');
+    expect(_in('c', find.text('إعلان موثّق')), findsNothing, reason: 'a checked advert whose licence has lapsed');
+  });
 
   testWidgets('THE OWNER\'S ASK: the status, the views and «تعديل» are drawn inside the card they belong to', (WidgetTester tester) async {
     await _open(tester, <Property>[_p('a', views: 128), _p('b', status: PropertyStatus.pending, views: 7)]);
@@ -218,6 +229,65 @@ void main() {
       _in('live', find.byKey(const ValueKey<String>('dealHint'))).evaluate().length,
       find.byKey(const ValueKey<String>('dealHint')).evaluate().length,
     ], <int>[1, 1, 1, 1]);
+  });
+
+  // The owner, 25 Nov 2026, pathwalk F39 and item 27: «fix it». A CLOSED ad («تم البيع / التأجير») is history: «تعديل» is not offered on it
+  // (its menu keeps the deal's reopening and the delete), and the floating «إضافة عقار» leaves the last card's hint line clear.
+  testWidgets('F39: a closed ad offers no «تعديل»; every other ad does, and the menu stays on both', (WidgetTester tester) async {
+    await _open(tester, <Property>[_p('sold', deal: PropertyDealStatus.closed), _p('open'), _p('held', deal: PropertyDealStatus.reserved)]);
+    expect(_card('sold'), findsOneWidget, reason: 'CONTROL: the closed ad is drawn');
+    expect(_edit('sold'), findsNothing, reason: 'an edit of an ad that is sold');
+    expect(_in('sold', find.text('تعديل')), findsNothing);
+    expect(_edit('open'), findsOneWidget);
+    expect(_edit('held'), findsOneWidget, reason: 'a reserved ad is still on the board');
+    expect(_in('sold', _menu), findsOneWidget, reason: 'the menu still reopens the deal');
+    expect(find.text('تحديث حالة الصفقة'), findsNothing, reason: 'CONTROL: the menu is closed until it is tapped');
+    await tester.tap(_in('sold', _menu));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('تحديث حالة الصفقة'), findsOneWidget);
+  });
+
+  group('F39: the floating «إضافة عقار» leaves the last card clear', () {
+    final Finder button = find.byType(FloatingActionButton);
+
+    /// Three ads that each carry the hint line under the card, on the phone's own face (the Pixel 6 profile, 1080x2400 at 2.625), scrolled
+    /// to the end of the list.
+    Future<void> toTheEnd(WidgetTester tester, {double textScale = 1, double width = 411.4, double height = 914.3}) async {
+      await _open(tester, <Property>[_p('a'), _p('b'), _p('c')], width: width, height: height, textScale: textScale);
+      expect(find.byKey(const ValueKey<String>('dealHint')), findsWidgets, reason: 'CONTROL: the hint lines are drawn');
+      await tester.drag(find.byType(ListView).last, const Offset(0, -20000));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    for (final (String label, double scale, double width, double height) in <(String, double, double, double)>[
+      ('the Pixel 6', 1, 411.4, 914.3),
+      ('the Pixel 6 at text x1.3', 1.3, 411.4, 914.3),
+      ('a small phone, 360x640', 1, 360, 640),
+      ('a small phone at text x1.3', 1.3, 360, 640),
+    ]) {
+      testWidgets('$label: the last card, its hint line and all, ends above the button', (WidgetTester tester) async {
+        await toTheEnd(tester, textScale: scale, width: width, height: height);
+        final Finder hint = _in('c', find.byKey(const ValueKey<String>('dealHint')));
+        expect(hint, findsOneWidget, reason: 'CONTROL: scrolled to the last ad');
+        final double hintBottom = tester.getRect(hint).bottom, cardBottom = tester.getRect(_card('c')).bottom;
+        final double top = tester.getRect(button).top;
+        expect(hintBottom, lessThanOrEqualTo(top), reason: 'the hint line ($hintBottom) is under the button ($top)');
+        expect(cardBottom, lessThanOrEqualTo(top), reason: 'the card ($cardBottom) is under the button ($top)');
+      });
+    }
+
+    testWidgets('the room is the button\'s own height and margin, not a share of the screen\'s: the same on a tall phone and a short one', (WidgetTester tester) async {
+      double room(WidgetTester t) => t.widget<ListView>(find.byType(ListView).last).padding!.resolve(TextDirection.rtl).bottom;
+      await _open(tester, <Property>[_p('a')], width: 411.4, height: 914.3);
+      final double tall = room(tester);
+      await _open(tester, <Property>[_p('a')], width: 360, height: 640);
+      final double short = room(tester);
+      expect(short, tall, reason: 'the button does not shrink with the screen, so neither may the room under the list');
+      expect(short, greaterThanOrEqualTo(56 + 16 + 16), reason: 'the extended button\'s height, its margin and a gap');
+    });
   });
 
   testWidgets('a hidden ad says so where its status goes, and offers nothing', (WidgetTester tester) async {

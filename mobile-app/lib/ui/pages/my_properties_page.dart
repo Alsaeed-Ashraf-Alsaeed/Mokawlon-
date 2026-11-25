@@ -31,6 +31,12 @@ import 'property_form_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/nafath/nafath_guard.dart';
 
+/// The room under «عقاراتي»'s last card for the floating «إضافة عقار» (pathwalk F39, the owner on 25 Nov 2026: «fix it»): the extended
+/// button's own height (56), its margin from the screen's foot (16) and a gap of one more (16), in logical pixels and not a share of the
+/// screen's height: the button does not shrink on a short phone, so neither may the room (a `.h` of 90 was 72 at a height of 640, exactly
+/// the button's top, with no gap). The foot's own inset (a gesture bar) is added where it is used.
+const double kMyPropertiesButtonRoom = 56 + 16 + 16;
+
 /// «عقاراتي»: the signed-in user's listings in every status — including the
 /// refused ones, because this is the only place the rejection reason is
 /// shown, and a refusal the author cannot find reads as the app having eaten
@@ -158,7 +164,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                     : ListView.builder(
                         controller: _scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.only(top: 12.h, bottom: 90.h),
+                        padding: EdgeInsets.only(top: 12.h, bottom: kMyPropertiesButtonRoom + MediaQuery.paddingOf(context).bottom),
                         itemCount: mine.properties.length + 1,
                         itemBuilder: (BuildContext ctx, int index) {
                           if (index == mine.properties.length) {
@@ -375,26 +381,29 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
       mainAxisSize: MainAxisSize.min,
       children: <Widget>[
         // The form says the rest: its button reads «إعادة الإرسال للمراجعة» on an edit. Flexible: past the share the
-        // card gives the actions, the label takes an ellipsis.
-        Flexible(
-          child: TextButton.icon(
-            key: ValueKey<String>('myPropertyEdit-${property.id}'),
-            onPressed: busy ? null : () => _handle(property, 'edit'),
-            style: TextButton.styleFrom(
-              foregroundColor: AppTheme.accent,
-              padding: EdgeInsets.symmetric(horizontal: 10.w),
-            ),
-            icon: Icon(Icons.edit_outlined, size: 15.r),
-            label: Text(
-              property.status == PropertyStatus.rejected || needsFreshLicence
-                  ? 'تعديل وإعادة الإرسال'
-                  : 'تعديل',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
+        // card gives the actions, the label takes an ellipsis. NOT on a closed ad (pathwalk F39, the owner on 25 Nov 2026: «fix it»):
+        // «تم البيع / التأجير» is history, and an edit of it would send a sold advert back to the moderators; the menu keeps the
+        // deal's reopening, which is what puts it back on the board.
+        if (property.dealStatus != PropertyDealStatus.closed)
+          Flexible(
+            child: TextButton.icon(
+              key: ValueKey<String>('myPropertyEdit-${property.id}'),
+              onPressed: busy ? null : () => _handle(property, 'edit'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppTheme.accent,
+                padding: EdgeInsets.symmetric(horizontal: 10.w),
+              ),
+              icon: Icon(Icons.edit_outlined, size: 15.r),
+              label: Text(
+                property.status == PropertyStatus.rejected || needsFreshLicence
+                    ? 'تعديل وإعادة الإرسال'
+                    : 'تعديل',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.bold),
+              ),
             ),
           ),
-        ),
         if (busy)
           Padding(
             padding: EdgeInsets.symmetric(horizontal: 14.w),
