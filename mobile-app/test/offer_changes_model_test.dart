@@ -125,11 +125,28 @@ void main() {
     expect(q.toJson()['changes'], isA<List<dynamic>>());
   });
 
-  test('A LIST BEYOND THE SERVER\'S BOUND (twenty details, one priced, one re-split) is cut, not drawn', () {
+  test('A LIST BEYOND THE SERVER\'S BOUND (twenty details, two priced, one re-split) is cut, not drawn', () {
     final List<Map<String, dynamic>> many = <Map<String, dynamic>>[
       for (int i = 1; i <= 30; i++) <String, dynamic>{..._details, 'ordinal': i},
     ];
     expect(ServiceApplication.fromJson(quoteJsonFromApi(_offer(changes: many))).changes.length, kMaxOfferChanges);
+    expect(kMaxOfferChanges, 23, reason: '0515\'s ordinal CHECK is 1..23: twenty details, two priced, one re-split');
+  });
+
+  test('THE 23rd STEP IS KEPT (review A, NIT-1): twenty details, two priced and the re-split, in ordinal order, none lost; a 24th is cut', () {
+    final List<Map<String, dynamic>> all = <Map<String, dynamic>>[
+      for (int i = 1; i <= 20; i++) <String, dynamic>{..._details, 'ordinal': i},
+      <String, dynamic>{..._priced, 'ordinal': 21},
+      <String, dynamic>{..._priced, 'ordinal': 22},
+      <String, dynamic>{..._resplit, 'ordinal': 23},
+    ];
+    final List<OfferChange> kept = ServiceApplication.fromJson(quoteJsonFromApi(_offer(changes: all))).changes;
+    expect(kept.length, 23);
+    expect(kept.last.ordinal, 23, reason: 'the NEWEST step, the re-split, is the one a cut at 22 lost');
+    expect(kept.last.kind, OfferChangeKind.resplit);
+    expect(kept.where((OfferChange c) => c.kind == OfferChangeKind.priced).length, 2);
+    final List<Map<String, dynamic>> beyond = <Map<String, dynamic>>[...all, <String, dynamic>{..._details, 'ordinal': 24}];
+    expect(ServiceApplication.fromJson(quoteJsonFromApi(_offer(changes: beyond))).changes.length, 23, reason: 'a list the server cannot send is cut');
   });
 
   test('EVERY READER CARRIES THEM: D11\'s rows and its approved card, and D19\'s offers, go through the one mapper', () {

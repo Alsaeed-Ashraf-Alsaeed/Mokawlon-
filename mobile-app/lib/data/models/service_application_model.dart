@@ -279,9 +279,10 @@ class QuotePriceLine {
 /// The most price lines an offer carries: the API's (0501, `too_many_lines`).
 const int kMaxPriceLines = 20;
 
-/// The most steps one offer's `changes` carries: twenty details steps, the one «حدد السعر» and the one re-split (0513's
-/// ordinal CHECK is 1..22). A list longer than that came from a server this build does not know, and is cut rather than drawn.
-const int kMaxOfferChanges = 22;
+/// The most steps one offer's `changes` carries: twenty details steps, TWO «حدد السعر» (an offer re-filed to no price or no period by an
+/// older build is given what it lacks once more; 0515) and the one re-split (the ordinal CHECK is 1..23). A list longer than that came from a
+/// server this build does not know, and is cut rather than drawn.
+const int kMaxOfferChanges = 23;
 
 /// A warranty line's length, at most: the API's and the column's (0501, 120 code points).
 const int kMaxWarrantyLength = 120;
