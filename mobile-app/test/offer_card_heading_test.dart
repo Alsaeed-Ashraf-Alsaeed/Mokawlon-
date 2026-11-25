@@ -67,4 +67,28 @@ void main() {
     await card(tester, 'مؤسسة النور للمقاولات');
     expect(tester.widget<Text>(heading('مؤسسة النور')).data, '\u2068مؤسسة النور للمقاولات\u2069');
   });
+
+  // N-2 of the B6b review: a Latin name too long for the line was cut with its ellipsis at the LEFT, beside «Al», because the paragraph was right to left. The
+  // heading takes the direction of the name's own first letter.
+  testWidgets('A LONG LATIN NAME is cut at its END: laid out left to right, its first letter is at the paragraph\'s left edge and the ellipsis follows the last visible one', (tester) async {
+    await card(tester, _long);
+    final Finder f = heading('Al Waha');
+    expect(tester.widget<Text>(f).textDirection, TextDirection.ltr, reason: 'the direction of the name\'s first letter');
+    final RenderParagraph p = tester.renderObject<RenderParagraph>(f);
+    expect(p.didExceedMaxLines, isTrue, reason: 'CONTROL: the name is too long for the line, so it is cut');
+    final String text = tester.widget<Text>(f).data!;
+    final int first = text.indexOf('A');
+    expect(leftOf(tester, f, first), lessThan(2), reason: 'at the left edge (it sat a whole ellipsis, about 15 px, to the right of it when the ellipsis was at the left)');
+    expect(leftOf(tester, f, first + 1), greaterThan(leftOf(tester, f, first)), reason: 'and the letters run left to right from there');
+  });
+
+  testWidgets('A LONG ARABIC NAME and a short one keep the page\'s direction: right to left, as before', (tester) async {
+    const String name = 'مؤسسة النور الحديثة للمقاولات العامة والتشطيبات الداخلية والخارجية';
+    await card(tester, name);
+    expect(tester.widget<Text>(heading('مؤسسة النور')).textDirection, TextDirection.rtl);
+    await card(tester, 'شركة الإتقان');
+    expect(tester.widget<Text>(heading('شركة الإتقان')).textDirection, TextDirection.rtl);
+    await card(tester, '1234');
+    expect(tester.widget<Text>(heading('1234')).textDirection, TextDirection.rtl, reason: 'a name with no letter keeps the page\'s direction');
+  });
 }

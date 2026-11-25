@@ -67,7 +67,7 @@ import 'quotes/quote_journey.dart';
 import 'quotes/quote_terms.dart';
 import 'quotes/quote_widgets.dart';
 import 'quotes/set_price.dart';
-import 'quotes/step_comment.dart' show isolated;
+import 'quotes/step_comment.dart' show isolated, stepMessageDirection;
 import 'quotes/site_visit_card.dart';
 import 'request/budget_chip.dart';
 import 'nafath/nafath_guard.dart';
@@ -3093,7 +3093,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                         children: [
                           // An isolate (U+2068…U+2069), as the path's writer names are (B6): a Latin name that ends in a full stop, «Al Waha … Est.»,
                           // read in this right-to-left row drew «.Al Waha … Est» with the stop at the wrong end (B6 re-check B).
+                          // The direction of the name's own first letter (the B6b review's N-2): in this right-to-left row a Latin name too long for the line was
+                          // cut with its ellipsis at the LEFT, beside «Al», so the start looked cut when the end was; laid out left to right its stop and its
+                          // ellipsis are at its end. An Arabic name is as it was.
                           Text(isolated(application.contractorName),
+                              textDirection: stepMessageDirection(application.contractorName, fallback: TextDirection.rtl),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: MyStyles.textsmall.copyWith(
