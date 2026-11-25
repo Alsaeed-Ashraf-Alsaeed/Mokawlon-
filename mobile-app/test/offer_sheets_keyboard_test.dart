@@ -8,7 +8,6 @@
 // on that phone, a field is focused, the keyboard rises, and the button must lie wholly above the keyboard's top edge (y = 440) and be
 // hit by a tap (`hitTestWarningShouldBeFatal` is on: a tap that lands on nothing fails the test). Text ×1.0 and ×1.3.
 import 'package:flutter/material.dart';
-import 'package:flutter/widgets.dart' show FakeViewPadding;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 
