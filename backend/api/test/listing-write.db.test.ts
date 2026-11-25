@@ -132,8 +132,13 @@ describe('the write door speaks the database\'s words (53a)', () => {
         'the decisions are two of the enum\'s words and never pending');
       const pic = await uploaded(app);
       const base = { title: 'أسمنت مقاوم للكبريتات', categoryKey: 'cement', offerType: 'sale', uploadIds: [pic] };
-      const ok = await post(app, { ...base, condition: 'isNew', priceUnit: 'perMonth', deliveryScope: 'kingdom' });
+      // `perUnit`, not `perMonth`: base is a SALE, and a time unit on a sale is refused by name (F42, below). The word still
+      // passes the schema — 409 with the offer's reason, never a 400 — which is the pin this test is for.
+      const ok = await post(app, { ...base, condition: 'isNew', priceUnit: 'perUnit', deliveryScope: 'kingdom' });
       assert.ok(ok.statusCode < 300, `the enum's own words were refused: ${ok.statusCode} ${ok.body}`);
+      const timed = await post(app, { ...base, priceUnit: 'perMonth' });
+      assert.deepEqual([timed.statusCode, timed.json().error.reason], [409, 'price_unit_not_for_offer'],
+        `a time unit's word is the enum's, so the schema takes it; the sale refuses it by name: ${timed.statusCode} ${timed.body}`);
       for (const bad of [{ condition: 'good' }, { condition: 'new' }, { priceUnit: 'perSquareMetre' }, { deliveryScope: 'planet' }]) {
         const r = await post(app, { ...base, ...bad });
         assert.equal(r.statusCode, 400, `${JSON.stringify(bad)} answered ${r.statusCode}: ${r.body}`);
@@ -921,5 +926,139 @@ describe("a region's own entry is a city (the owner, 22 October 2026)", () => {
     const row = (await owner!.query('SELECT city_id, region_id, district_id FROM listings WHERE id = $1', [id])).rows[0];
     assert.deepEqual([Number(row.city_id), Number(row.region_id), Number(row.district_id)], [seat.id, seat.region, seat.district]);
     await app.close();
+  });
+});
+
+// pathwalk F42 (the owner, 25 Nov 2026: «30-fix it» — per hour, day, week or month only when the listing is for rent). The goods form
+// stopped offering a time unit on an item for sale; the door refuses one too, so a client that is not the form, or an old build, cannot
+// file «٤٥ ريال / ساعة» on a bag of cement. THE NINE OFFER TYPES are written out below, not read from `takesTimedPrice`.
+describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () => {
+  /** The offers, with the group the catalogue gives each, and whether its price may count time. */
+  const OFFERS: [offer: string, group: string, timed: boolean][] = [
+    ['sale', 'sale', false], ['clearance', 'sale', false], ['exchange', 'sale', false],
+    ['dailyRent', 'rent', true], ['weeklyRent', 'rent', true], ['monthlyRent', 'rent', true], ['withOperator', 'rent', true],
+    ['wantedBuy', 'wanted', false], ['wantedRent', 'wanted', true],
+  ];
+  const TIMED = ['perHour', 'perDay', 'perWeek', 'perMonth'];
+  const PLAIN = ['total', 'perUnit'];
+
+  /** A category that takes [offer], from the catalogue's own table. */
+  async function categoryFor(offer: string): Promise<string> {
+    const { rows: [r] } = await owner!.query('SELECT type_key FROM listing_type_offers WHERE offer_key = $1 ORDER BY type_key LIMIT 1', [offer]);
+    assert.ok(r, `no category takes ${offer}`);
+    return String(r.type_key);
+  }
+  const draftOf = async (app: ReturnType<typeof buildServer>, offer: string, extra: object = {}) => ({
+    title: 'عرض لاختبار وحدة السعر', categoryKey: await categoryFor(offer), offerType: offer, price: 450,
+    uploadIds: offer.startsWith('wanted') ? [] : [await uploaded(app)], ...extra,
+  });
+  const edit = (app: ReturnType<typeof buildServer>, id: string, payload: object) =>
+    app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload, headers: me.headers });
+  const refusal = (r: { statusCode: number; json(): { error: { reason?: string; field?: string } } }) =>
+    [r.statusCode, r.json().error.reason, r.json().error.field];
+
+  test('THE NINE OFFERS are the catalogue\'s nine, with the groups this table says (a tenth is a new row here)', async (t) => {
+    if (needDb(t)) return;
+    const { rows } = await owner!.query('SELECT key, group_key FROM listing_offer_types ORDER BY key');
+    assert.deepEqual(rows.map((r) => [r.key, r.group_key]), [...OFFERS].map(([o, g]) => [o, g]).sort((a, b) => a[0].localeCompare(b[0])));
+  });
+
+  test('A CREATE: every offer takes the plain units; a time unit only a rent and a wish to rent — every other answers 409 by name, and leaves no row', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      for (const [offer, , timedOffer] of OFFERS) {
+        for (const unit of [...PLAIN, ...TIMED, null]) {
+          const isTimedUnit = unit !== null && TIMED.includes(unit);
+          const refused = isTimedUnit && !timedOffer;
+          const r = await post(app, await draftOf(app, offer, { priceUnit: unit }));
+          if (refused) {
+            assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${offer} + ${unit}: ${r.statusCode} ${r.body}`);
+          } else {
+            assert.equal(r.statusCode, 200, `${offer} + ${unit} was refused: ${r.body}`);
+            // Row by row: the cap of ten waiting is a different test's, and a hire's grid is bigger than ten.
+            await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+          }
+        }
+      }
+      assert.equal((await owner!.query('SELECT count(*)::int AS n FROM listings WHERE owner_id = $1', [me.id])).rows[0].n, 0,
+        'a refused create left a row behind');
+    } finally {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      await app.close();
+    }
+  });
+
+  test('AN EDIT: a sale cannot be given a time unit, nor a hire moved to a sale carrying its «لكل يوم»; an unchanged one a migrated sale already holds is left alone', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      // A sale priced per unit, and a daily hire priced per day.
+      const sale = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
+      const hire = (await post(app, await draftOf(app, 'dailyRent', { priceUnit: 'perDay' }))).json().id as string;
+      // (a) Giving the sale a time unit is refused, whichever one, and the row is as it was.
+      for (const unit of TIMED) {
+        const r = await edit(app, sale, await draftOf(app, 'sale', { priceUnit: unit }));
+        assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${unit}: ${r.statusCode} ${r.body}`);
+      }
+      assert.equal((await owner!.query('SELECT price_unit::text AS u FROM listings WHERE id = $1', [sale])).rows[0].u, 'perUnit');
+      // (b) A hire moved to a sale WITH its period is a new combination: refused. Without it, saved.
+      const moved = await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perDay' }));
+      assert.deepEqual(refusal(moved), [409, 'price_unit_not_for_offer', 'priceUnit'], `${moved.statusCode} ${moved.body}`);
+      assert.equal((await owner!.query('SELECT offer_type FROM listings WHERE id = $1', [hire])).rows[0].offer_type, 'dailyRent');
+      assert.equal((await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
+      // (c) A hire stays a hire: any period, any plain unit.
+      const stillHire = (await post(app, await draftOf(app, 'monthlyRent', { priceUnit: 'perMonth' }))).json().id as string;
+      for (const unit of [...TIMED, ...PLAIN]) {
+        const r = await edit(app, stillHire, await draftOf(app, 'weeklyRent', { priceUnit: unit }));
+        assert.equal(r.statusCode, 200, `${unit}: ${r.body}`);
+      }
+
+      // (d) THE MIGRATED SALE that read «يومي» out of its free text (backend/tools/migrate_goods.mjs's guessPriceUnit): written as the
+      // loader writes it, a sale holding «perDay». An edit that leaves the unit alone saves; any other time unit is refused; a plain one saves.
+      const legacy = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
+      await owner!.query("UPDATE listings SET price_unit = 'perDay' WHERE id = $1", [legacy]);
+      const kept = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay', title: 'عنوان معدل للعرض القديم' }));
+      assert.equal(kept.statusCode, 200, `an unchanged unit on a row that already holds it was refused: ${kept.body}`);
+      const other = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perHour' }));
+      assert.deepEqual(refusal(other), [409, 'price_unit_not_for_offer', 'priceUnit'], `another time unit: ${other.statusCode} ${other.body}`);
+      // …and the exemption is the row's, not the unit's: moved to «تصفية» (still a sale) it is kept; the same unit on a DIFFERENT row is not.
+      assert.equal((await edit(app, legacy, await draftOf(app, 'clearance', { priceUnit: 'perDay' }))).statusCode, 200);
+      const fresh = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
+      assert.equal((await edit(app, fresh, await draftOf(app, 'sale', { priceUnit: 'perDay' }))).statusCode, 409, 'the legacy row\'s exemption leaked to another row');
+      assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
+      // Once moved off it, the time unit is not kept: putting it back is refused like any new one.
+      assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay' }))).statusCode, 409);
+    } finally {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      await app.close();
+    }
+  });
+
+  test('A LISTING THAT IS NOT THE CALLER\'S answers 404 as it always did, with a time unit or without — the refusal does not speak for it', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const STRANGER = '+966552170080'; // declared in backend/etl/fixtures/known-numbers.txt
+    try {
+      await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+      const stranger = (await owner!.query("INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id", [STRANGER])).rows[0].id;
+      await owner!.query('BEGIN');
+      const theirs = (await owner!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price, price_unit)
+         VALUES ($1, $2, 'أسمنت الغريب', 'cement', 'sale', 'sale', 30, 'perDay') RETURNING id`, [stranger, `غريب-${Date.now()}`])).rows[0].id as string;
+      await owner!.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/theirs.webp')", [theirs]);
+      await owner!.query('COMMIT');
+      for (const id of [theirs, '01a0c1d2-0000-7000-8000-00000000dead']) {
+        for (const unit of ['perDay', 'perUnit']) {
+          const r = await edit(app, id, await draftOf(app, 'sale', { priceUnit: unit }));
+          assert.equal(r.statusCode, 404, `${id} + ${unit}: ${r.statusCode} ${r.body}`);
+        }
+      }
+    } finally {
+      await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+      await app.close();
+    }
   });
 });

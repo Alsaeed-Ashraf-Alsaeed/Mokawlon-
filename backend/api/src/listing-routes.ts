@@ -294,6 +294,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'unknown_offer': return fail(reply, 409, 'conflict', { reason: 'unknown_offer', field: 'offerType' });
       case 'offer_not_for_category': return fail(reply, 409, 'conflict', { reason: 'offer_not_for_category', field: 'offerType' });
       case 'unknown_unit': return fail(reply, 409, 'conflict', { reason: 'unknown_unit', field: 'unitKey' });
+      // «لكل ساعة / يوم / أسبوع / شهر» on an offer that is not a hire (pathwalk F42, owner 25 Nov 2026).
+      case 'price_unit_not_for_offer': return fail(reply, 409, 'conflict', { reason: 'price_unit_not_for_offer', field: 'priceUnit' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: gallery });
       // Only a `photos` list can earn these two, and the customer's answer to both is the same:

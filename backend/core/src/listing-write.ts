@@ -70,7 +70,20 @@ export interface ListingDraft {
 export type CreateOutcome =
   | { outcome: 'created'; id: string; slug: string }
   | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_unit' | 'unknown_city'
-      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | KeepRefusal };
+      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | 'price_unit_not_for_offer' | KeepRefusal };
+
+/** The price units that count time — a hire's: `price_unit`'s «لكل ساعة / يوم / أسبوع / شهر». */
+export const TIMED_PRICE_UNITS: readonly string[] = ['perHour', 'perDay', 'perWeek', 'perMonth'];
+
+/**
+ * Whether an offer's price may count time: a rent (its group), or a wish to rent. An item for sale, or wanted to buy, is not
+ * hired by the hour: «٤٥ ريال / ساعة» on a bag of cement was the walk's finding (pathwalk F42, the owner 25 Nov 2026: «30-fix
+ * it» — per hour, day, week or month only when the listing is for rent). The app's `takesTimedPrice`, the same nine offer
+ * types, and held to the catalogue's own offer table (listing-write.db.test.ts, «THE NINE OFFERS»).
+ */
+export function takesTimedPrice(offerType: string, offerGroup: string): boolean {
+  return offerGroup === 'rent' || offerType === 'wantedRent';
+}
 
 const SLUG_ATTEMPTS = 3;
 
@@ -130,6 +143,12 @@ export async function createListing(
     'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
+
+  // WHAT THE PRICE IS PER must be a thing the offer can be priced by: the hour, day, week or month only for a rent. A
+  // create has no row that could already hold it, so it is refused outright (the edit spares one that does).
+  if (TIMED_PRICE_UNITS.includes(draft.priceUnit ?? '') && !takesTimedPrice(draft.offerType, offerGroup)) {
+    return { outcome: 'price_unit_not_for_offer' };
+  }
 
   // The unit is one the category sells in (`listing_type_units`, a composite key with the
   // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
@@ -238,7 +257,7 @@ export async function createListing(
 export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
-      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | KeepRefusal };
+      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | KeepRefusal };
 
 /**
  * H5. An edit sends the listing as it now stands — every field, and the photographs as a
@@ -271,6 +290,21 @@ export async function editListing(
     'SELECT 1 AS ok FROM listing_type_offers WHERE type_key = $1 AND offer_key = $2',
     [draft.categoryKey, draft.offerType]);
   if (!pair) return { outcome: 'offer_not_for_category' };
+
+  // The same refusal as a create's, with one exception that is the point of asking the row: a listing that ALREADY holds a
+  // time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out of its free text: backend/tools/migrate_goods.mjs's `guessPriceUnit`)
+  // keeps it through an edit that leaves it alone, as the owner's «an edit keeps its saved choice» has it. Only that
+  // unit, and only while the row's own offer is still one that took none: moving a hire to a sale with its «لكل يوم» is a
+  // new combination and is refused. A row that is not the caller's is not asked about — the update below answers it
+  // `unknown`, as it always has.
+  if (TIMED_PRICE_UNITS.includes(draft.priceUnit ?? '') && !takesTimedPrice(draft.offerType, offerGroup)) {
+    const { rows: [held] } = await tx.query(
+      `SELECT offer_type, offer_group, price_unit::text AS price_unit FROM listings
+        WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
+    const alreadyThatWay = held !== undefined && held.price_unit === draft.priceUnit
+      && !takesTimedPrice(String(held.offer_type), String(held.offer_group));
+    if (held !== undefined && !alreadyThatWay) return { outcome: 'price_unit_not_for_offer' };
+  }
 
   // The unit is one the category sells in (`listing_type_units`, a composite key with the
   // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
