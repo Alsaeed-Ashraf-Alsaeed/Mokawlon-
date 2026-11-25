@@ -86,8 +86,8 @@ Map<String, dynamic> _draftFor(ListingOfferType offer, {String? pick, String? ol
 }
 
 /// A listing saved earlier, as a seller opens it to edit: [offer] in a type that sells in «طن», 500 طن at 2990 by [priceUnit].
-Listing _saved(ListingOfferType offer, ListingPriceUnit priceUnit) {
-  final String key = _typeFor(offer);
+Listing _saved(ListingOfferType offer, ListingPriceUnit priceUnit, {String? type}) {
+  final String key = type ?? _typeFor(offer);
   return Listing.fromJson(<String, dynamic>{
     'ownerPhone': _seller, 'ownerName': 'مورد', 'title': 'عرض محفوظ للتعديل', 'description': 'وصف كافٍ للاختبار', 'category': key,
     'offerType': offer.name, 'condition': 'new', 'city': 'الرياض', 'placeTags': <String>['الرياض'],
@@ -404,6 +404,37 @@ void main() {
     testWidgets('THE SAME MIGRATED SALE, left alone, sends «لكل يوم» as it was (the API accepts an unchanged one)', (WidgetTester tester) async {
       final _ApiWrites api = await _onPriceStep(tester, existing: _saved(ListingOfferType.sale, ListingPriceUnit.perDay));
       expect(await _sendFromPriceStep(tester, api, edit: true), ListingPriceUnit.perDay);
+    });
+
+    // The review of pwK, N1: the API spares the unit only on the offer the row already holds, so the form keeps it only there.
+    testWidgets('THE MIGRATED SALE moved to «تصفية», another sale, loses «لكل يوم» (the API refuses the new pairing) and is priced by its unit; '
+        'moved back to «للبيع» the day is the saved choice again', (WidgetTester tester) async {
+      final String type = kListingTypes.entries
+          .firstWhere((MapEntry<String, ListingTypeSpec> e) =>
+              e.value.offerTypes.contains(ListingOfferType.sale) &&
+              e.value.offerTypes.contains(ListingOfferType.clearance) &&
+              e.value.units.contains('طن') &&
+              validateListingSpecs(e.value, ListingOfferType.sale, _filled(e.value, ListingOfferType.sale)) == null &&
+              validateListingSpecs(e.value, ListingOfferType.clearance, _filled(e.value, ListingOfferType.sale)) == null)
+          .key;
+      final _ApiWrites api = await _open(tester, existing: _saved(ListingOfferType.sale, ListingPriceUnit.perDay, type: type));
+      await tester.tap(find.widgetWithText(ChoiceChip, ListingOfferType.clearance.label));
+      await tester.pump();
+      await _next(tester, 2);
+      expect(_chips(tester), <String, bool>{_perTon: true, _totalWord: false}, reason: 'another offer: the saved day is not kept');
+      expect(find.text(_dayWord), findsNothing);
+      // Back on step 0 and back to «للبيع»: the pairing the row holds is whole again.
+      for (int i = 0; i < 2; i++) {
+        await tester.tap(find.text('السابق'));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        await tester.pump(const Duration(milliseconds: 400));
+      }
+      await tester.tap(find.widgetWithText(ChoiceChip, ListingOfferType.sale.label));
+      await tester.pump();
+      await _next(tester, 2);
+      expect(_chips(tester), <String, bool>{_perTon: false, _totalWord: false, _dayWord: true});
+      expect(api.updated, isEmpty);
     });
   });
 

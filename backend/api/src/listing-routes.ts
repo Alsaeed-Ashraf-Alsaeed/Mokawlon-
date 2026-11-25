@@ -48,6 +48,8 @@ const MY_LISTING = {
     id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
     categoryKey: { type: 'string' }, offerType: { type: 'string' }, offerGroup: { type: 'string' },
     price: { type: ['number', 'null'] }, priceText: { type: 'string' },
+    // What the price is per and what the item is counted in: the seller's own card says «2,990 ريال / طن» from these (pathwalk item 29).
+    priceUnit: { type: ['string', 'null'] }, unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
     status: { type: 'string' }, reviewNote: { type: 'string' },
     dealStatus: { type: 'string' }, isActive: { type: 'boolean' },
     ownerVisible: { type: 'boolean' }, coverImage: { type: ['string', 'null'] },

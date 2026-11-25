@@ -181,12 +181,14 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   bool get _isWanted => _offer?.group == ListingOfferGroup.wanted;
 
-  /// An edit of a listing saved with a time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out
-  /// of its free text): the edit KEEPS it, as a choice beside the offer's own, until the seller moves off it. The API
-  /// accepts it unchanged and refuses it anywhere new (`price_unit_not_for_offer`).
+  /// An edit of a listing saved with a time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out of its free text):
+  /// the edit KEEPS it, as a choice beside the offer's own, while the offer is still the one it was saved with. The API accepts the unit
+  /// unchanged on that same offer and refuses it on any other (`price_unit_not_for_offer`: the whole pairing is what is left alone), so
+  /// the choice goes the moment the seller picks another offer, and comes back with the first.
   ListingPriceUnit? get _keptTimedUnit {
     final Listing? existing = widget.existing;
-    return existing != null && existing.priceUnit.isTimed && !existing.offerType.takesTimedPrice ? existing.priceUnit : null;
+    if (existing == null || _offer != existing.offerType) return null;
+    return existing.priceUnit.isTimed && !existing.offerType.takesTimedPrice ? existing.priceUnit : null;
   }
 
   /// The choices of «السعر لكل» for the offer made: per hour, day, week and month only for a rent ([priceUnitsFor]).

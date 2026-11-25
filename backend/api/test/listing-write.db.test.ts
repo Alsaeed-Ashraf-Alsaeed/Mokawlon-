@@ -948,9 +948,12 @@ describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () 
     assert.ok(r, `no category takes ${offer}`);
     return String(r.type_key);
   }
-  const draftOf = async (app: ReturnType<typeof buildServer>, offer: string, extra: object = {}) => ({
+  // A photograph is a real upload only where the draft is meant to SAVE: a refusal answers before the photographs are read, and the
+  // sign door meters an account, so a grid of refusals does not buy an upload each (`refused`: any well-formed id will do).
+  const GHOST = '01a0c1d2-0000-7000-8000-00000000f00d';
+  const draftOf = async (app: ReturnType<typeof buildServer>, offer: string, extra: object = {}, refused = false) => ({
     title: 'عرض لاختبار وحدة السعر', categoryKey: await categoryFor(offer), offerType: offer, price: 450,
-    uploadIds: offer.startsWith('wanted') ? [] : [await uploaded(app)], ...extra,
+    uploadIds: offer.startsWith('wanted') ? [] : [refused ? GHOST : await uploaded(app)], ...extra,
   });
   const edit = (app: ReturnType<typeof buildServer>, id: string, payload: object) =>
     app.inject({ method: 'PUT', url: `/api/v1/listings/${id}`, payload, headers: me.headers });
@@ -972,7 +975,7 @@ describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () 
         for (const unit of [...PLAIN, ...TIMED, null]) {
           const isTimedUnit = unit !== null && TIMED.includes(unit);
           const refused = isTimedUnit && !timedOffer;
-          const r = await post(app, await draftOf(app, offer, { priceUnit: unit }));
+          const r = await post(app, await draftOf(app, offer, { priceUnit: unit }, refused));
           if (refused) {
             assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${offer} + ${unit}: ${r.statusCode} ${r.body}`);
           } else {
@@ -1000,12 +1003,12 @@ describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () 
       const hire = (await post(app, await draftOf(app, 'dailyRent', { priceUnit: 'perDay' }))).json().id as string;
       // (a) Giving the sale a time unit is refused, whichever one, and the row is as it was.
       for (const unit of TIMED) {
-        const r = await edit(app, sale, await draftOf(app, 'sale', { priceUnit: unit }));
+        const r = await edit(app, sale, await draftOf(app, 'sale', { priceUnit: unit }, true));
         assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `${unit}: ${r.statusCode} ${r.body}`);
       }
       assert.equal((await owner!.query('SELECT price_unit::text AS u FROM listings WHERE id = $1', [sale])).rows[0].u, 'perUnit');
       // (b) A hire moved to a sale WITH its period is a new combination: refused. Without it, saved.
-      const moved = await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perDay' }));
+      const moved = await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true));
       assert.deepEqual(refusal(moved), [409, 'price_unit_not_for_offer', 'priceUnit'], `${moved.statusCode} ${moved.body}`);
       assert.equal((await owner!.query('SELECT offer_type FROM listings WHERE id = $1', [hire])).rows[0].offer_type, 'dailyRent');
       assert.equal((await edit(app, hire, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
@@ -1022,15 +1025,52 @@ describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () 
       await owner!.query("UPDATE listings SET price_unit = 'perDay' WHERE id = $1", [legacy]);
       const kept = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay', title: 'عنوان معدل للعرض القديم' }));
       assert.equal(kept.statusCode, 200, `an unchanged unit on a row that already holds it was refused: ${kept.body}`);
-      const other = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perHour' }));
+      const other = await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perHour' }, true));
       assert.deepEqual(refusal(other), [409, 'price_unit_not_for_offer', 'priceUnit'], `another time unit: ${other.statusCode} ${other.body}`);
-      // …and the exemption is the row's, not the unit's: moved to «تصفية» (still a sale) it is kept; the same unit on a DIFFERENT row is not.
-      assert.equal((await edit(app, legacy, await draftOf(app, 'clearance', { priceUnit: 'perDay' }))).statusCode, 200);
+      // …and the exemption is the PAIRING's, not the unit's (the review of pwK, N1): the row moved to another offer — «تصفية», another sale,
+      // or «مطلوب للشراء», which takes no time unit either — and still carrying «perDay» is a new pairing and is refused. Same unit, same offer,
+      // saves; and so does the move once the unit goes (perUnit, below). The row is as it was after each refusal.
+      for (const other of ['clearance', 'exchange', 'wantedBuy']) {
+        const r = await edit(app, legacy, await draftOf(app, other, { priceUnit: 'perDay' }, true));
+        assert.deepEqual(refusal(r), [409, 'price_unit_not_for_offer', 'priceUnit'], `sale + perDay moved to ${other}: ${r.statusCode} ${r.body}`);
+      }
+      assert.deepEqual((await owner!.query('SELECT offer_type, price_unit::text AS u FROM listings WHERE id = $1', [legacy])).rows[0], { offer_type: 'sale', u: 'perDay' });
+      assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay' }))).statusCode, 200, 'the same offer and the same unit is still saved');
       const fresh = (await post(app, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).json().id as string;
-      assert.equal((await edit(app, fresh, await draftOf(app, 'sale', { priceUnit: 'perDay' }))).statusCode, 409, 'the legacy row\'s exemption leaked to another row');
+      assert.deepEqual(refusal(await edit(app, fresh, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true))), [409, 'price_unit_not_for_offer', 'priceUnit'],
+        'the legacy row\'s exemption leaked to another row');
       assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perUnit' }))).statusCode, 200);
       // Once moved off it, the time unit is not kept: putting it back is refused like any new one.
-      assert.equal((await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay' }))).statusCode, 409);
+      assert.deepEqual(refusal(await edit(app, legacy, await draftOf(app, 'sale', { priceUnit: 'perDay' }, true))), [409, 'price_unit_not_for_offer', 'priceUnit']);
+    } finally {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      await app.close();
+    }
+  });
+
+  // The review of pwK, B1: «عروضي في السوق» (H9, /me/listings) carried NO unit at all, so a seller's own card read «2,990 ريال» for «2,990 ريال / طن»,
+  // where the board, the page and the chat said the unit. The card carries what it is priced per and what the item is counted in.
+  test('THE SELLER\'S OWN CARD (H9) carries what the price is per and the unit — the catalogue\'s, or the seller\'s own words — and null where none was said', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
+      const { rows: [u] } = await owner!.query('SELECT unit_key FROM listing_type_units WHERE type_key = $1 ORDER BY ordinal LIMIT 1', [await categoryFor('sale')]);
+      const unit = String(u.unit_key);
+      const sold = (await post(app, await draftOf(app, 'sale', { price: 2990, priceUnit: 'perUnit', unitKey: unit, quantity: 500 }))).json().id as string;
+      const words = (await post(app, await draftOf(app, 'dailyRent', { price: 450, priceUnit: 'perDay', unitRaw: 'رول' }))).json().id as string;
+      const bare = (await post(app, await draftOf(app, 'sale', { price: null }))).json().id as string;
+      const cards = (await app.inject({ method: 'GET', url: '/api/v1/me/listings', headers: me.headers })).json().items as Record<string, unknown>[];
+      const of = (id: string) => cards.find((c) => c.id === id)!;
+      const unitsOf = (id: string) => [of(id).price, of(id).priceUnit, of(id).unitKey, of(id).unitRaw];
+      assert.deepEqual(unitsOf(sold), [2990, 'perUnit', unit, null]);
+      assert.deepEqual(unitsOf(words), [450, 'perDay', null, 'رول']);
+      assert.deepEqual(unitsOf(bare), [null, null, null, null], 'a listing that names no price names no unit');
+      // THE WIRE SHAPE, written out: the app's «عروضي في السوق» test (mobile-app/test/goods_prices_test.dart, `_mineItem`) feeds the real reader
+      // exactly these keys, so a key added here without it there is red, and the app is never tested against a card the API does not send.
+      assert.deepEqual(Object.keys(of(sold)).sort(), [
+        'categoryKey', 'coverImage', 'dealStatus', 'expiresAt', 'id', 'isActive', 'offerGroup', 'offerType', 'ownerVisible', 'photos', 'postedAt',
+        'price', 'priceText', 'priceUnit', 'reviewNote', 'slug', 'status', 'takenDown', 'title', 'unitKey', 'unitRaw', 'views']);
     } finally {
       await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
       await app.close();
@@ -1052,7 +1092,7 @@ describe('a price per hour, day, week or month is a hire\'s (pathwalk F42)', () 
       await owner!.query('COMMIT');
       for (const id of [theirs, '01a0c1d2-0000-7000-8000-00000000dead']) {
         for (const unit of ['perDay', 'perUnit']) {
-          const r = await edit(app, id, await draftOf(app, 'sale', { priceUnit: unit }));
+          const r = await edit(app, id, await draftOf(app, 'sale', { priceUnit: unit }, true));
           assert.equal(r.statusCode, 404, `${id} + ${unit}: ${r.statusCode} ${r.body}`);
         }
       }

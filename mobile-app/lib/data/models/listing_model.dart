@@ -4,9 +4,10 @@
 import '../../data.dart';
 import '../places.dart';
 import '../marketplace/listing_schema.dart';
-// The one thousands separator the property prices use (`propertyPriceLabel`, the page's «المواصفات»): a goods price says its
-// number the same way, «2,990 ريال / طن», not «2990 ريال» (owner, 25 Nov 2026, pathwalk item 29).
-import '../../ui/widgets/properties/property_facts.dart' show groupThousands;
+// The data layer's own thousands separator, the one the boards' filters and the quote form already use (`groupDigits`; the property
+// prices group the same way, western digits): a goods price says its number the same way, «2,990 ريال / طن», not «2990 ريال»
+// (owner, 25 Nov 2026, pathwalk item 29). It lives under data/ so a model does not import a widget file for it (the review of pwK, N2).
+import '../properties/board_filters.dart' show groupDigits;
 import 'json_parsing.dart';
 import 'ratings_summary_model.dart';
 
@@ -545,7 +546,7 @@ class Listing {
     if (priceText.trim().isNotEmpty) return priceText.trim();
     if (price <= 0) return 'السعر عند الطلب';
     // Grouped in thousands, as the property price is (pathwalk item 29, F41): «2,990 ريال / طن», never «2990 ريال».
-    final String n = groupThousands(price.truncate());
+    final String n = groupDigits(price.truncate());
     switch (priceUnit) {
       case ListingPriceUnit.perUnit:
         return unit.isEmpty ? '$n ريال' : '$n ريال / $unit';

@@ -292,17 +292,17 @@ export async function editListing(
   if (!pair) return { outcome: 'offer_not_for_category' };
 
   // The same refusal as a create's, with one exception that is the point of asking the row: a listing that ALREADY holds a
-  // time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out of its free text: backend/tools/migrate_goods.mjs's `guessPriceUnit`)
-  // keeps it through an edit that leaves it alone, as the owner's «an edit keeps its saved choice» has it. Only that
-  // unit, and only while the row's own offer is still one that took none: moving a hire to a sale with its «لكل يوم» is a
-  // new combination and is refused. A row that is not the caller's is not asked about — the update below answers it
-  // `unknown`, as it always has.
+  // time unit on an offer that takes none (a migrated «للبيع» advert read «يومي» out of its free text: backend/tools/migrate_goods.mjs's
+  // `guessPriceUnit`) keeps it through an edit that leaves it alone, as the owner's «an edit keeps its saved choice» has it. Only that
+  // unit, and only on the SAME offer type the row already holds: the unit is left alone because the whole pairing is. Moving the row to
+  // another offer (even another non-hire one, «مطلوب للشراء» for «للبيع»), or a hire to a sale carrying its period, is a new pairing and is
+  // refused (the review of pwK, N1). A row that is not the caller's is not asked about: the update below answers it `unknown`, as it
+  // always has.
   if (TIMED_PRICE_UNITS.includes(draft.priceUnit ?? '') && !takesTimedPrice(draft.offerType, offerGroup)) {
     const { rows: [held] } = await tx.query(
-      `SELECT offer_type, offer_group, price_unit::text AS price_unit FROM listings
+      `SELECT offer_type, price_unit::text AS price_unit FROM listings
         WHERE id = $1 AND owner_id = app_account_id() AND deleted_at IS NULL`, [id]);
-    const alreadyThatWay = held !== undefined && held.price_unit === draft.priceUnit
-      && !takesTimedPrice(String(held.offer_type), String(held.offer_group));
+    const alreadyThatWay = held !== undefined && held.price_unit === draft.priceUnit && held.offer_type === draft.offerType;
     if (held !== undefined && !alreadyThatWay) return { outcome: 'price_unit_not_for_offer' };
   }
 
@@ -449,6 +449,14 @@ export interface MyListing {
   offerGroup: string;
   price: number | null;
   priceText: string;
+  /**
+   * What the price is per and what the item is counted in, as the board's card carries them (`priceUnit`, `unitKey`, `unitRaw`; null where the
+   * seller said none). The seller's own card says «2,990 ريال / طن» from these: without them «عروضي في السوق» read «2,990 ريال» for a price
+   * per tonne (pathwalk item 29, the review of pwK).
+   */
+  priceUnit: string | null;
+  unitKey: string | null;
+  unitRaw: string | null;
   status: string;
   reviewNote: string;
   dealStatus: string;
@@ -485,7 +493,8 @@ export async function myListings(
   const after = afterNewest(opts.cursor, 'H9');
   const { rows } = await tx.query(
     `SELECT l.id, l.slug, l.title, l.category_key, l.offer_type, l.offer_group, l.price,
-            l.price_text, l.status::text AS status, l.review_note, l.deal_status::text AS deal_status,
+            l.price_text, l.price_unit::text AS price_unit, l.unit_key, l.unit_raw,
+            l.status::text AS status, l.review_note, l.deal_status::text AS deal_status,
             l.is_active, l.owner_visible, l.posted_at, l.expires_at,
             (SELECT i.url FROM listing_images i WHERE i.listing_id = l.id
               ORDER BY i.ordinal LIMIT 1) AS cover_image,
@@ -510,6 +519,9 @@ export async function myListings(
     offerGroup: String(r.offer_group),
     price: r.price === null || r.price === undefined ? null : Number(r.price),
     priceText: String(r.price_text ?? ''),
+    priceUnit: r.price_unit === null || r.price_unit === undefined ? null : String(r.price_unit),
+    unitKey: r.unit_key === null || r.unit_key === undefined ? null : String(r.unit_key),
+    unitRaw: r.unit_raw === null || r.unit_raw === undefined ? null : String(r.unit_raw),
     status: String(r.status),
     reviewNote: String(r.review_note ?? ''),
     dealStatus: String(r.deal_status),
