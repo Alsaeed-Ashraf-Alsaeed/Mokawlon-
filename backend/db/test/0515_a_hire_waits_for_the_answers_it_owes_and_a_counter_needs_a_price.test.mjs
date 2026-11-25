@@ -174,6 +174,22 @@ describe('0515 AF «answer first»: the hire waits for the answers the customer 
     assert.equal((await hire(u)).rows[0].v, 'approved', 'the contractor\'s own acceptance is not an item waiting on the customer');
     assert.equal((await status(u)).price, 120000);
   });
+  // The schedule twin of the test above (review A, LOW-1): the trigger asks `ls.kind = 'proposed'` and nothing else about the latest schedule row's KIND, so a contractor's
+  // ANSWER (a refusal or an acceptance of the customer's proposal) as the latest row leaves the hire free. Without the kind test the hire answered answer_first and the app
+  // drew no answer to give: a dead end.
+  const schedOf = async (q) => (await db.query('SELECT ordinal, kind, by_role AS by FROM schedule_rounds WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
+  test('AF-SCHEDULE: a latest schedule row that is an ANSWER waits on nobody: the contractor refused, or accepted, the customer\'s proposal -> the hire goes on', async () => {
+    const t = await talk();
+    await sched(t.customer, t, 'proposed', { start: await day(11), end: await day(41), note: 'موعد يناسبني' });
+    await sched(t.contractor, t, 'refused', { note: 'لا يناسبني' });
+    assert.deepEqual((await schedOf(t.q)).map((r) => [r.by, r.kind]), [['customer', 'proposed'], ['contractor', 'refused']]);
+    assert.equal((await hire(t)).rows[0].v, 'approved', 'the contractor\'s own refusal is not an item waiting on the customer');
+    const u = await talk();
+    await sched(u.customer, u, 'proposed', { start: await day(11), end: await day(41), note: 'موعد يناسبني' });
+    await sched(u.contractor, u, 'accepted');
+    assert.deepEqual((await schedOf(u.q)).map((r) => [r.by, r.kind]), [['customer', 'proposed'], ['contractor', 'accepted']]);
+    assert.equal((await hire(u)).rows[0].v, 'approved', 'the contractor\'s own acceptance is not an item waiting on the customer');
+  });
   test('AF-PRICE: the contractor\'s counter AT the nineteenth round blocks; a loaded one AT the twentieth does not (H5, DB-HIRE-LEGACY-20TH), and then the hire is at the standing price', async () => {
     const t19 = await talk();
     await loadTalk(t19, 19, 'contractor');           // 1, 3, … 19 are the contractor's: the nineteenth is his counter
