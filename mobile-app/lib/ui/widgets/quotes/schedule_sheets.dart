@@ -342,6 +342,10 @@ class ScheduleProposalSheet extends StatefulWidget {
 class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<ScheduleProposalSheet> {
   final TextEditingController _note = TextEditingController();
   final TextEditingController _length = TextEditingController();
+  // The length field says what it holds while it is typed in, and the REAL length (the one the period now has) once it is left: a value the sheet
+  // ignores (empty, 0, over 3650) must not stay on the field beside the period that will be sent (offrw B6b path review, F3). The confirm that a
+  // send opens takes the focus too, so a send pressed with the field still held ends the same way.
+  final FocusNode _lengthFocus = FocusNode();
   // The rows this sheet's page had read when it opened: what the door is told, whatever happens to the page meanwhile.
   late final int _opened;
   late final String _today;
@@ -365,13 +369,22 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     _endsOn = _offer.endsOn;
     _stages = widget.asContractor ? offerMilestoneDays(_offer) : const <MilestoneDay>[];
     _syncLength();
+    _lengthFocus.addListener(_onLengthFocus);
   }
 
   @override
   void dispose() {
+    _lengthFocus.removeListener(_onLengthFocus);
+    _lengthFocus.dispose();
     _note.dispose();
     _length.dispose();
     super.dispose();
+  }
+
+  /// The field was left: whatever it holds, it now shows the period's real length.
+  void _onLengthFocus() {
+    if (_lengthFocus.hasFocus || !mounted) return;
+    setState(_syncLength);
   }
 
   void _syncLength() {
@@ -567,6 +580,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
         TextField(
           key: const ValueKey<String>('scheduleLength'),
           controller: _length,
+          focusNode: _lengthFocus,
           keyboardType: TextInputType.number,
           textDirection: TextDirection.ltr,
           textAlign: TextAlign.right,
