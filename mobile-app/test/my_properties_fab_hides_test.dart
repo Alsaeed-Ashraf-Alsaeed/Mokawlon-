@@ -67,8 +67,9 @@ class _Owner implements PropertiesOwnerReads {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-/// Twelve ads at the design's own size (400 x 800, one logical pixel a unit): a list far longer than the screen.
-Future<void> _open(WidgetTester tester, {int ads = 12, List<Property> closed = const <Property>[]}) async {
+/// Twelve ads at the design's own size (400 x 800, one logical pixel a unit): a list far longer than the screen. Answers with the cubit
+/// the page reads and the owner's door, so a test can change what the next read finds.
+Future<(PropertiesCubit, _Owner)> _open(WidgetTester tester, {int ads = 12, List<Property> closed = const <Property>[]}) async {
   userPhone = _seller;
   isGuestUser = false;
   final _Owner owner = _Owner(<Property>[for (int i = 0; i < ads; i++) _p('a$i')], closed: closed);
@@ -100,6 +101,7 @@ Future<void> _open(WidgetTester tester, {int ads = 12, List<Property> closed = c
   for (int i = 0; i < 8; i++) {
     await tester.pump(const Duration(milliseconds: 100));
   }
+  return (properties, owner);
 }
 
 final Finder _button = find.byType(FloatingActionButton);
@@ -279,6 +281,18 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('mine-deal-closed')));
       await _settle(tester);
       expect(find.text('لا توجد عقارات مغلقة.\nيُغلق العقار حين يتم بيعه أو تأجيره'), findsOneWidget, reason: 'CONTROL: the empty list');
+      expect(_opacity(tester), 1);
+      expect(_button.hitTestable(), findsOneWidget);
+    });
+
+    testWidgets('a list read again to nothing with no chip chosen (another phone withdrew them all) brings it back too', (WidgetTester tester) async {
+      final (PropertiesCubit properties, _Owner owner) = await _open(tester);
+      await _scrollDown(tester, 300);
+      expect(_opacity(tester), 0, reason: 'CONTROL: hidden');
+      owner.all.clear();
+      await properties.loadMine(reset: true);
+      await _settle(tester);
+      expect(find.byKey(const ValueKey<String>('myPropertyCard-a0')), findsNothing, reason: 'CONTROL: no ad is drawn');
       expect(_opacity(tester), 1);
       expect(_button.hitTestable(), findsOneWidget);
     });
