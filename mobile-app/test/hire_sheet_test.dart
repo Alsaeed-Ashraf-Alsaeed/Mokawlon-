@@ -128,6 +128,38 @@ void main() {
       expect(find.descendant(of: key('hireItemSchedule'), matching: find.text('قبول')), findsNothing);
     });
 
+    // The 4b review's NIT 2 (offrw B6b): «المقترح» meant two things, the proposal as filed in the hire sheet and what the acceptance leaves in the answer
+    // sheet. Where the proposed start has passed the answer sheet says a hint (H4); the hire sheet says it under the item too.
+    final Map<String, dynamic> lapsed = schedRow(1, 'proposed', 'contractor',
+        start: '2026-11-20', end: '2026-12-10', note: 'نبدأ بعد الإجازة', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']]);
+
+    testWidgets('a proposal whose START HAS PASSED says, under its item, the answer sheet\'s hint — the same words — and a proposal that starts later says none', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[lapsed]));
+      await schedTap(tester, _hire());
+      expect(find.descendant(of: key('hireItemSchedule'), matching: key('hireItemShiftHint')), findsOneWidget, reason: 'under the item it is about');
+      expect(find.text('مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار 5 أيام'), findsOneWidget, reason: 'written out: 20 to 25 November is five days');
+      await schedTap(tester, find.descendant(of: key('hireItemSchedule'), matching: key('scheduleAccept')));
+      expect(find.byKey(const ValueKey<String>('scheduleShiftHint')), findsOneWidget, reason: 'CONTROL: the answer sheet «قبول الموعد» opens says its own');
+      expect(tester.widget<Text>(key('hireItemShiftHint')).data, tester.widget<Text>(key('scheduleShiftHint')).data, reason: 'one sentence in both places');
+    });
+
+    testWidgets('NO HINT where nothing would move: a proposal that starts later, and one whose start is the offer\'s own (the hire\'s shift is for that one, not this)', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_theirSchedule()]));
+      await schedTap(tester, _hire());
+      expect(find.byKey(const ValueKey<String>('hireItemSchedule')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('hireItemShiftHint')), findsNothing, reason: 'a start on 5 December has not passed');
+      await tester.pumpWidget(const SizedBox.shrink());
+      await card(
+          tester,
+          schedOffer(
+              start: '2026-11-20',
+              end: '2026-12-10',
+              talk: <Map<String, dynamic>>[schedRow(1, 'proposed', 'contractor', start: '2026-11-20', end: '2026-12-15', note: 'أطول', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-15']])]));
+      await schedTap(tester, _hire());
+      expect(find.byKey(const ValueKey<String>('hireItemSchedule')), findsOneWidget, reason: 'CONTROL: the proposal waits');
+      expect(find.byKey(const ValueKey<String>('hireItemShiftHint')), findsNothing, reason: 'the start is the offer\'s own: the proposal moves no start');
+    });
+
     testWidgets('BOTH waiting: answering the price alone leaves the schedule, and the hire still waits', (tester) async {
       await card(tester, schedOffer(rounds: <Map<String, dynamic>>[_theirPrice], talk: <Map<String, dynamic>>[_theirSchedule()]));
       await schedTap(tester, _hire());
@@ -378,6 +410,26 @@ void main() {
 
   group('LY18: it fits at text ×1.3 on a phone, with a price AND a schedule waiting', () {
     for (final Size size in const <Size>[Size(360, 740), Size(360, 640)]) {
+      testWidgets('${size.width.toInt()}x${size.height.toInt()}, the schedule\'s start passed (the shift hint under its item)', (tester) async {
+        await card(
+            tester,
+            schedOffer(
+                rounds: <Map<String, dynamic>>[_theirPrice],
+                talk: <Map<String, dynamic>>[
+                  schedRow(1, 'proposed', 'contractor', start: '2026-11-20', end: '2026-12-10', note: 'نبدأ بعد الإجازة', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']])
+                ]),
+            size: size,
+            scale: 1.3);
+        await schedTap(tester, _hire());
+        await tester.ensureVisible(key('hireItemShiftHint'));
+        await schedFrames(tester, 3);
+        expect(find.byKey(const ValueKey<String>('hireItemShiftHint')), findsOneWidget);
+        expect(tester.takeException(), isNull, reason: 'no overflow');
+        final Rect hint = tester.getRect(key('hireItemShiftHint'));
+        expect(hint.left, greaterThanOrEqualTo(0));
+        expect(hint.right, lessThanOrEqualTo(size.width), reason: 'the hint wraps inside the phone');
+      });
+
       testWidgets('${size.width.toInt()}x${size.height.toInt()}', (tester) async {
         await card(tester, schedOffer(rounds: <Map<String, dynamic>>[_theirPrice], talk: <Map<String, dynamic>>[_theirSchedule()]), size: size, scale: 1.3);
         await schedTap(tester, _hire());

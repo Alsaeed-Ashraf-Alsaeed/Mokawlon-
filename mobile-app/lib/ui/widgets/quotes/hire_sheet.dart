@@ -176,6 +176,8 @@ class _HireSheetState extends State<HireSheet> {
     final bool ownPrice = a.isPending && a.canAnswer && a.awaitingRoundFrom == RoundBy.contractor && ownRound != null && ownRound.hasPrice;
     final bool ownSchedule = a.scheduleOwnWaitsOnContractor;
     final ScheduleRound? proposal = a.latestSchedule;
+    // The days a proposal whose start has passed would move every date by, were it accepted today (H4): 0 while the start stands.
+    final int shift = scheduleWaits && proposal != null ? scheduleShiftDays(a, proposal, today: _today) : 0;
     final Widget? scheduleButtons = scheduleWaits ? widget.scheduleAnswers(a, _afterAnswer) : null;
     return offerSheetFrame(
       context,
@@ -196,6 +198,13 @@ class _HireSheetState extends State<HireSheet> {
             title: '$kHireSheetSchedule: ${quotePeriodLabel(proposal.startsOn, proposal.endsOn, today: _today)}',
             note: proposal.note,
             compare: ScheduleCompare(offer: a, proposal: proposal, today: _today, stages: false),
+            // «المقترح» in the compare is the proposal as he filed it, while the answer sheet «قبول الموعد» opens says «المقترح» for what the acceptance will
+            // LEAVE: where the start has passed it says this hint (H4) and shows the shifted dates. Said here too, in the same words, so the word means one
+            // thing in both (the 4b review's NIT 2; offrw B6b).
+            hint: shift > 0
+                ? Text(scheduleShiftHint(shift),
+                    key: const ValueKey<String>('hireItemShiftHint'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber, height: 1.5))
+                : null,
             body: scheduleButtons,
           ),
         if (ownPrice)
@@ -219,7 +228,7 @@ class _HireSheetState extends State<HireSheet> {
     );
   }
 
-  Widget _item(Key key, {required String title, String note = '', Widget? compare, Widget? body}) => Container(
+  Widget _item(Key key, {required String title, String note = '', Widget? compare, Widget? hint, Widget? body}) => Container(
         key: key,
         margin: EdgeInsets.only(bottom: 10.h),
         padding: EdgeInsets.all(10.r),
@@ -228,6 +237,7 @@ class _HireSheetState extends State<HireSheet> {
           Text(title, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w800, color: Colors.black87)),
           if (note.isNotEmpty) Padding(padding: EdgeInsets.only(top: 4.h), child: Text('«$note»', style: TextStyle(fontSize: 11.5.r, height: 1.5, color: Colors.black54))),
           if (compare != null) Padding(padding: EdgeInsets.only(top: 6.h), child: compare),
+          if (hint != null) Padding(padding: EdgeInsets.only(top: 6.h), child: hint),
           if (body != null) Padding(padding: EdgeInsets.only(top: 8.h), child: body),
         ]),
       );
