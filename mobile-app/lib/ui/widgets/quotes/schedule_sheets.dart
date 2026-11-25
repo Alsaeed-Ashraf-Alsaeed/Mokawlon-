@@ -781,6 +781,8 @@ class _AnswerState extends State<ScheduleAnswerSheet> with OfferMeterWait<Schedu
       line: 'اقترح $who موعدًا جديدًا',
       error: _error ?? fit?.sentence,
       stuck: _stuck,
+      // A refusal that ends the talk says so; an acceptance is final and says nothing of the kind.
+      lastMove: widget.accepting ? null : scheduleLastRefusalLine(rows: _opened),
       children: <Widget>[
         ScheduleCompare(offer: _offer, proposal: p, today: _today, stages: !_fits, shift: shift),
         if (p.note.isNotEmpty)

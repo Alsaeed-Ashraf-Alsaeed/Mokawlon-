@@ -382,6 +382,15 @@ const String kScheduleLastProposalByCustomerLine = 'هذا آخر اقتراح �
 String? scheduleLastProposalLine({required int rows, required bool asContractor}) =>
     rows + 1 >= kMaxScheduleProposals ? (asContractor ? kScheduleLastProposalByContractorLine : kScheduleLastProposalByCustomerLine) : null;
 
+/// Above the send of the REFUSAL that ends the talk (offrw B6b path review, F1): refusing the other side's proposal as row 9 or 10 leaves the
+/// talk over (`scheduleState` reads `over` from nine rows on), so the side that refuses is told so (a draft of the owner's words; it reuses the
+/// words of «انتهت جولات الموعد»). One sentence for both sides.
+const String kScheduleLastRefusalLine = 'بعد رفضك تنتهي جولات الموعد، ولا يمكن لأي منكما اقتراح موعد آخر';
+
+/// The line a refusal sheet opened over [rows] rows says: the refusal it files is row [rows] + 1, and from row 9 on ([kMaxScheduleProposals]) no
+/// proposal can follow it. Null for every refusal before that. [rows] counts the rows this build cannot draw too.
+String? scheduleLastRefusalLine({required int rows}) => rows + 1 >= kMaxScheduleProposals ? kScheduleLastRefusalLine : null;
+
 /// Under a proposal that was never answered and never will be: the offer left «pending» (hired with it waiting, refused, withdrawn, passed
 /// over), so nobody can answer it (the door says `schedule_ended`). PLAN-v2 §14.3.8: it reads closed, followed by the outcome step (B review, M-1).
 const String kScheduleClosedUnansweredLine = 'أُغلق الاقتراح دون رد';

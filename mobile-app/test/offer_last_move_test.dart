@@ -23,6 +23,9 @@ const ValueKey<String> _line = ValueKey<String>('offerSheetLastMove');
 const String _counterToCustomer = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للعميل بعده إلا قبوله أو رفضه';
 const String _counterToContractor = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للمقاول بعده إلا قبوله أو رفضه';
 const String _proposalToCustomer = 'هذا آخر اقتراح للموعد: لا يبقى للعميل بعده إلا قبوله أو رفضه';
+/// The refusal that ends the talk (F1): one sentence for both sides.
+const String _refusalPrice = 'بعد رفضك تنتهي جولات التفاوض، ولا يمكن لأي منكما اقتراح سعر آخر';
+const String _refusalSchedule = 'بعد رفضك تنتهي جولات الموعد، ولا يمكن لأي منكما اقتراح موعد آخر';
 const String _proposalToContractor = 'هذا آخر اقتراح للموعد: لا يبقى للمقاول بعده إلا قبوله أو رفضه';
 
 /// The sentence on the sheet, or null where it has none.
@@ -87,7 +90,7 @@ void main() {
     });
 
     for (final bool contractor in <bool>[true, false]) {
-      testWidgets('${contractor ? 'the contractor' : 'the customer'}\'s ANSWERS at 19 rounds say nothing of the kind: an acceptance and a refusal are not counters', (WidgetTester tester) async {
+      testWidgets('${contractor ? 'the contractor' : 'the customer'}\'s ANSWERS at 19 rounds carry no counter line: an acceptance says nothing and a refusal says only what it ends', (WidgetTester tester) async {
         final String by = contractor ? 'customer' : 'contractor';
         final SheetStore store = SheetStore(schedOffer(stages: false, rounds: alternatingRounds(19, lastBy: by)));
         final SchedCubit cubit = SchedCubit(store, contractor ? schedContractor : schedCustomer);
@@ -102,7 +105,8 @@ void main() {
           );
           await openHostSheet(tester);
           expect(find.byKey(const ValueKey<String>('priceSheetMessage')), findsOneWidget, reason: 'CONTROL: the ${accept ? 'acceptance' : 'refusal'} sheet is open');
-          expect(_said(tester), isNull, reason: accept ? 'accept' : 'refuse');
+          // No COUNTER line on either; the refusal says what its own consequence is (F1), the acceptance says nothing.
+          expect(_said(tester), accept ? isNull : _refusalPrice, reason: accept ? 'accept' : 'refuse');
         }
       });
     }
@@ -177,7 +181,7 @@ void main() {
       expect(tester.getRect(find.byKey(const ValueKey<String>('scheduleSend'))).bottom, lessThanOrEqualTo(568));
     });
 
-    testWidgets('the ANSWER sheets say nothing of the kind: an acceptance and a refusal are not proposals', (WidgetTester tester) async {
+    testWidgets('the ANSWER sheets carry no proposal line: an acceptance says nothing and a refusal says only what it ends', (WidgetTester tester) async {
       // 9 rows, the last the customer's proposal: the contractor answers it (the 10th row is the answer).
       final SheetStore store = SheetStore(schedOffer(talk: alternatingSchedule(9, lastProposer: 'customer'), stages: false));
       final SchedCubit cubit = SchedCubit(store, schedContractor);
@@ -191,8 +195,100 @@ void main() {
         );
         await openHostSheet(tester);
         expect(find.byKey(const ValueKey<String>('scheduleAnswerSend')), findsOneWidget, reason: 'CONTROL: the answer sheet is open');
-        expect(_said(tester), isNull);
+        // No PROPOSAL line on either; the refusal says what its own consequence is (F1), the acceptance says nothing.
+        expect(_said(tester), accept ? isNull : _refusalSchedule);
       }
     });
+  });
+
+  // ----- offrw B6b path review F1: the REFUSAL that ends the talk is warned too -----
+
+  group('F1: the refusal that is round 19 or 20 ends the price talk, and the side that refuses is told', () {
+    /// The refusal («رفض السعر») or the acceptance sheet of [contractor] over [rounds] rounds, the last the OTHER side's counter.
+    Future<void> answerSheet(WidgetTester tester, {required bool contractor, required int rounds, required bool refuse}) async {
+      final String other = contractor ? 'customer' : 'contractor';
+      final SheetStore store = SheetStore(schedOffer(stages: false, rounds: alternatingRounds(rounds, lastBy: other)));
+      final SchedCubit cubit = SchedCubit(store, contractor ? schedContractor : schedCustomer);
+      final ServiceApplication offer = contractor ? asContractorOffer(store.offer) : asCustomerOffer(store.offer);
+      expect(offer.canAnswer, isTrue, reason: 'CONTROL: the other side\'s counter waits on this side over $rounds rounds');
+      await mountSheetHost(
+        tester,
+        cubit,
+        (BuildContext context) => refuse
+            ? showDeclinePriceSheet(context, usersCubit: cubit, askedService: projectFor(contractor), application: offer, asContractor: contractor)
+            : showAcceptPriceSheet(context, usersCubit: cubit, askedService: projectFor(contractor), application: offer, asContractor: contractor),
+      );
+      await openHostSheet(tester);
+      expect(find.byKey(const ValueKey<String>('priceSheetMessage')), findsOneWidget, reason: 'CONTROL: the sheet is open');
+    }
+
+    for (final bool contractor in <bool>[true, false]) {
+      final String who = contractor ? 'the CONTRACTOR' : 'the CUSTOMER';
+      testWidgets('$who refusing the 18th counter files round 19: the talk is then over, and the sheet says so above the button', (WidgetTester tester) async {
+        await answerSheet(tester, contractor: contractor, rounds: 18, refuse: true);
+        expect(_said(tester), _refusalPrice);
+        expect(find.descendant(of: find.byKey(const ValueKey<String>('offerSheetFooter')), matching: find.byKey(_line)), findsOneWidget);
+        expect(tester.getRect(find.byKey(_line)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('declineSheetSend'))).top));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$who refusing the 19th counter files round 20: the same line (already told «هذه آخر جولة» on the path)', (WidgetTester tester) async {
+        await answerSheet(tester, contractor: contractor, rounds: 19, refuse: true);
+        expect(_said(tester), _refusalPrice);
+      });
+
+      testWidgets('$who refusing the 17th counter files round 18: nothing is said (the other side may counter)', (WidgetTester tester) async {
+        await answerSheet(tester, contractor: contractor, rounds: 17, refuse: true);
+        expect(_said(tester), isNull);
+      });
+
+      testWidgets('$who ACCEPTING at 18 rounds: nothing is said (an acceptance is final, not a refusal)', (WidgetTester tester) async {
+        await answerSheet(tester, contractor: contractor, rounds: 18, refuse: false);
+        expect(_said(tester), isNull);
+      });
+    }
+  });
+
+  group('F1: the refusal that is row 9 or 10 ends the schedule talk, and the side that refuses is told', () {
+    Future<void> refuseSheet(WidgetTester tester, {required bool contractor, required int rows, required bool refuse}) async {
+      final String other = contractor ? 'customer' : 'contractor';
+      final SheetStore store = SheetStore(schedOffer(stages: false, talk: scheduleTalkWaiting(rows, proposer: other)));
+      final SchedCubit cubit = SchedCubit(store, contractor ? schedContractor : schedCustomer);
+      final ServiceApplication offer = contractor ? asContractorOffer(store.offer) : asCustomerOffer(store.offer);
+      expect(offer.canAnswerSchedule(contractor ? RoundBy.contractor : RoundBy.customer), isTrue, reason: 'CONTROL: the other side\'s proposal waits over $rows rows');
+      await mountSheetHost(
+        tester,
+        cubit,
+        (BuildContext context) => showScheduleAnswerSheet(context,
+            usersCubit: cubit, askedService: projectFor(contractor), application: offer, asContractor: contractor, accepting: !refuse),
+      );
+      await openHostSheet(tester);
+      expect(find.byKey(const ValueKey<String>('scheduleAnswerSend')), findsOneWidget, reason: 'CONTROL: the answer sheet is open');
+    }
+
+    for (final bool contractor in <bool>[true, false]) {
+      final String who = contractor ? 'the CONTRACTOR' : 'the CUSTOMER';
+      testWidgets('$who refusing the proposal that is row 8 files row 9: the talk is then over, and the sheet says so above the button', (WidgetTester tester) async {
+        await refuseSheet(tester, contractor: contractor, rows: 8, refuse: true);
+        expect(_said(tester), _refusalSchedule);
+        expect(tester.getRect(find.byKey(_line)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('scheduleAnswerSend'))).top));
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('$who refusing the 9th proposal files row 10: the same line', (WidgetTester tester) async {
+        await refuseSheet(tester, contractor: contractor, rows: 9, refuse: true);
+        expect(_said(tester), _refusalSchedule);
+      });
+
+      testWidgets('$who refusing the proposal that is row 7 files row 8: nothing is said (the other side may still propose)', (WidgetTester tester) async {
+        await refuseSheet(tester, contractor: contractor, rows: 7, refuse: true);
+        expect(_said(tester), isNull);
+      });
+
+      testWidgets('$who ACCEPTING at 8 rows: nothing is said', (WidgetTester tester) async {
+        await refuseSheet(tester, contractor: contractor, rows: 8, refuse: false);
+        expect(_said(tester), isNull);
+      });
+    }
   });
 }

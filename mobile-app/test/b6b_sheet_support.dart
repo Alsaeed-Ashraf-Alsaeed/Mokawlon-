@@ -72,6 +72,13 @@ List<Map<String, dynamic>> alternatingSchedule(int n, {required String lastPropo
   ];
 }
 
+/// [n] rows of a schedule talk whose LAST row is a proposal by [proposer] ('customer' or 'contractor') waiting to be answered: the rows before it
+/// are refusals (the state reads only the last row and the count). The last proposal dates the same period with a message.
+List<Map<String, dynamic>> scheduleTalkWaiting(int n, {required String proposer}) => <Map<String, dynamic>>[
+      for (int i = 1; i < n; i++) schedRow(i, 'refused', i.isEven ? 'customer' : 'contractor', note: 'رفض $i'),
+      schedRow(n, 'proposed', proposer, start: '2026-12-05', end: '2026-12-25', note: 'أقترح هذا'),
+    ];
+
 /// The project a sheet is opened over: the customer's own (her phone is its owner's), or the public one the contractor reads.
 AskedService projectFor(bool contractor) => contractor ? schedPublicProject() : schedOwnProject();
 

@@ -74,6 +74,16 @@ const String kPriceConfirmNoTakeBack = 'لا يمكن سحب السعر بعد �
 const String kLastCounterByContractorLine = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للعميل بعده إلا قبوله أو رفضه';
 const String kLastCounterByCustomerLine = 'هذا آخر سعر يمكن اقتراحه: لا يبقى للمقاول بعده إلا قبوله أو رفضه';
 
+/// Above the send of the REFUSAL that ends the talk (offrw B6b path review, F1): refusing the other side's counter as round 19 or 20 leaves no
+/// counter to file and nothing to answer (`canCounter` and `canAnswer` are false), so the talk is over at a price the person has just refused. The
+/// side that refuses is told so, one sentence for both sides (a draft of the owner's words; it reuses the words of «انتهت جولات التفاوض»).
+const String kLastRefusalPriceLine = 'بعد رفضك تنتهي جولات التفاوض، ولا يمكن لأي منكما اقتراح سعر آخر';
+
+/// The line a refusal sheet opened over [rounds] rounds says: the refusal it files is round [rounds] + 1, and from round 19 on ([kMaxCounters]) no
+/// counter can follow it. Null for every refusal before that (the talk goes on: the other side may counter). An acceptance is final anyway, and
+/// says nothing of the kind.
+String? lastRefusalLine({required int rounds}) => rounds + 1 >= kMaxCounters ? kLastRefusalPriceLine : null;
+
 /// The line a counter sheet opened over [rounds] rounds says: the counter it files is round [rounds] + 1, and when that is the last the talk takes
 /// ([kMaxCounters]) the sheet says so. Null for every counter before it.
 String? lastCounterLine({required int rounds, required bool asContractor}) =>
@@ -1231,6 +1241,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
       line: 'رفض السعر المقترح ${formatRiyals(widget.application.standingPrice)}',
       error: _error,
       stuck: _stuck,
+      lastMove: lastRefusalLine(rounds: _opened),
       children: <Widget>[
         OfferMessageField(controller: _note, hint: kDeclineReasonField, onChanged: () => setState(() {})),
       ],
