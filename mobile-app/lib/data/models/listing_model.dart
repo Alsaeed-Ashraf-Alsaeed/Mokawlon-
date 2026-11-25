@@ -4,6 +4,9 @@
 import '../../data.dart';
 import '../places.dart';
 import '../marketplace/listing_schema.dart';
+// The one thousands separator the property prices use (`propertyPriceLabel`, the page's «المواصفات»): a goods price says its
+// number the same way, «2,990 ريال / طن», not «2990 ريال» (owner, 25 Nov 2026, pathwalk item 29).
+import '../../ui/widgets/properties/property_facts.dart' show groupThousands;
 import 'json_parsing.dart';
 import 'ratings_summary_model.dart';
 
@@ -472,7 +475,8 @@ class Listing {
   String get priceLabel {
     if (priceText.trim().isNotEmpty) return priceText.trim();
     if (price <= 0) return 'السعر عند الطلب';
-    final String n = price.truncate().toString();
+    // Grouped in thousands, as the property price is (pathwalk item 29, F41): «2,990 ريال / طن», never «2990 ريال».
+    final String n = groupThousands(price.truncate());
     switch (priceUnit) {
       case ListingPriceUnit.perUnit:
         return unit.isEmpty ? '$n ريال' : '$n ريال / $unit';

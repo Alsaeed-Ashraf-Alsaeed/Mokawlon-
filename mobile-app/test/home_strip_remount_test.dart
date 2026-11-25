@@ -367,7 +367,7 @@ void main() {
     expect(villa.offerType, PropertyOfferType.yearlyRent, reason: 'CONTROL: the widest unit, «ريال / سنويًا»');
     final Listing steel =
         _listing('w', <String, dynamic>{'price': 100000000000, 'priceUnit': 'perWeek', 'district': 'حي الملك عبدالله الشمالي'});
-    expect(steel.priceLabel, '100000000000 ريال / أسبوع', reason: 'CONTROL');
+    expect(steel.priceLabel, '100,000,000,000 ريال / أسبوع', reason: 'CONTROL: the widest label, now grouped in thousands (item 29)');
     final AskedService request = _request(<String, dynamic>{
       'budgetMin': 100000000, 'budgetMax': 100000000, 'applicationsCount': 12, 'views': 1234, 'date': '2026-01-01T10:00:00.000Z',
       // The board card's photo and its longest start window (owner's «A», 15 Nov 2026).
