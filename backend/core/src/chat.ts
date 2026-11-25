@@ -14,7 +14,7 @@
 // SYMMETRIC BY CHOICE, not by inheritance: the blocker loses the thread too, as they already
 // lost the send (decision P refuses both directions) — a block closes the pair, and nothing is
 // erased, so lifting it restores the history to both (c8 measured both arms, batch 40 fix).
-import { publishedCount, type Queryer } from './properties.ts';
+import { publishedCount, type Queryer, CLOSED_AD, TAKER_OF_THE_CLOSING } from './properties.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
@@ -724,7 +724,7 @@ export async function openThreadByAdvert(
 /**
  * The thread of the person who TOOK a closed property with its publisher: found, never made. The advert must be CLOSED and the caller
  * the taker of the confirmed deal that closed it and was never reopened (the page's own gate, `CLOSED_PARTY_GATE` in
- * property-detail.ts, minus the owner's arm: the owner has no chat with themselves). The thread is the deal's own
+ * property-detail.ts, minus the owner's arm: the owner has no chat with themselves; the two share CLOSED_AD and TAKER_OF_THE_CLOSING). The thread is the deal's own
  * ([dealThreadSql]: the pair's thread about this advert, else the pair's general or oldest one), read under the caller's row
  * security, so a deal always names a thread the taker can already open. Answers like J2: `otherId` null when a block has closed
  * the thread since, as `openThread` answers it.
@@ -732,9 +732,7 @@ export async function openThreadByAdvert(
 async function openTakenPropertyThread(tx: Queryer, advertId: string): Promise<OpenOutcome> {
   const { rows: [taken] } = await tx.query(
     `SELECT p.owner_id FROM properties p
-      WHERE p.id = $1 AND p.status = 'approved' AND p.deal_status = 'closed' AND p.deleted_at IS NULL AND p.owner_visible
-        AND EXISTS (SELECT 1 FROM property_deals d
-                     WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL)`,
+      WHERE p.id = $1 AND ${CLOSED_AD} AND p.owner_visible AND ${TAKER_OF_THE_CLOSING}`,
     [advertId]);
   if (!taken) return { outcome: 'unknown' };
   const { rows: [t] } = await tx.query(

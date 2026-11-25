@@ -193,6 +193,19 @@ export { BadCursorError };
 
 export interface Queryer { query(text: string, values?: unknown[]): Promise<{ rows: Record<string, unknown>[] }> }
 
+/**
+ * THE TAKER OF A CLOSED ADVERT, written once (pwJ review N3): the confirmed deal that closed it and was never reopened (`reopened_at`:
+ * the very definition «عقاراتي» names a taker by, 0424), whose taker is the caller. SQL over a `properties p`; `property_deals_party`
+ * (row security) bounds it again underneath, and the owner-role tests hold THIS predicate itself. Used by the closed page's gate
+ * (property-detail.ts CLOSED_PARTY_GATE), the page's `takenByYou`, and the taker's chat (chat.ts openTakenPropertyThread): three readers of
+ * one fact, so they cannot name different people.
+ */
+export const TAKER_OF_THE_CLOSING = `EXISTS (SELECT 1 FROM property_deals d
+         WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL)`;
+
+/** An advert that CLOSED and is still the advert it was: approved, closed, not deleted. SQL over a `properties p`. */
+export const CLOSED_AD = `p.status = 'approved' AND p.deal_status = 'closed' AND p.deleted_at IS NULL`;
+
 export interface PropertyCard {
   id: string;
   slug: string | null;

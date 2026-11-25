@@ -82,7 +82,7 @@
 // string leaves; until it does, these 18 are unmeasured rather than cleared.
 // (`mokawlon-2f`, who attacked the reasoning I asked them to attack and found
 // the comparison false at the join.)
-import { type Queryer, publishedCount, COUNT_KEYS, roomsKeyOf } from './properties.ts';
+import { type Queryer, publishedCount, COUNT_KEYS, roomsKeyOf, CLOSED_AD, TAKER_OF_THE_CLOSING } from './properties.ts';
 import { RATING_SUMMARY_SCHEMA, ratingSummaryColumns, ratingSummaryFrom, type RatingSummary } from './ratings.ts';
 import {
   type Catalogue, type SpecField, readCatalogue, compose, filterValues,
@@ -158,10 +158,8 @@ export async function resolveProperty(
  *     read, as the live set says. The row policy (`properties_board`, `property_deals_party`) bounds it again underneath.
  * `app_account_id()` is NULL for a guest, so a guest matches neither arm. Read as the CALLER, never on the pool.
  */
-export const CLOSED_PARTY_GATE = `p.status = 'approved' AND p.deal_status = 'closed' AND p.deleted_at IS NULL
-   AND (p.owner_id = app_account_id()
-        OR (p.owner_visible AND EXISTS (SELECT 1 FROM property_deals d
-             WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL)))`;
+export const CLOSED_PARTY_GATE = `${CLOSED_AD}
+   AND (p.owner_id = app_account_id() OR (p.owner_visible AND ${TAKER_OF_THE_CLOSING}))`;
 
 /**
  * The closed advert `address` names, when the caller may open it ([CLOSED_PARTY_GATE]): by id or by its canonical slug. A legacy address
@@ -456,8 +454,7 @@ export async function propertyById(
   const source = closedParty ? 'properties' : 'properties_live';
   const gate = closedParty ? `AND ${CLOSED_PARTY_GATE}` : '';
   const takenByYou = closedParty
-    ? `(p.owner_id <> app_account_id() AND EXISTS (SELECT 1 FROM property_deals d
-         WHERE d.property_id = p.id AND d.taker_id = app_account_id() AND d.state = 'confirmed' AND d.reopened_at IS NULL))`
+    ? `(p.owner_id <> app_account_id() AND ${TAKER_OF_THE_CLOSING})`
     : 'false';
   // THE PUBLISHER'S NAME AND PICTURE. A live advert reads them through the definers the live page has always used (the name REGA
   // requires, 0215; the profile card, 0427), which answer only for a row `properties_live` shows. A closed advert is no such row, so
