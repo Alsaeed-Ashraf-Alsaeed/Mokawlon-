@@ -49,7 +49,7 @@
 // was relying on to stop at four. The reasoning and both plans are in the
 // migration; the short version is that the absent rail index is a decision.
 import {
-  type Queryer, type PropertyCard, CARD_COLUMNS, card, PROPERTY_CARD_SCHEMA,
+  type Queryer, type PropertyCard, CARD_COLUMNS, card, PROPERTY_CARD_SCHEMA, withLicenceChecks,
 } from './properties.ts';
 
 /** Six, matching what the home page renders. Bounded so the route cannot ask for a board. */
@@ -79,7 +79,7 @@ export async function propertyStrip(
                        WHERE bl.blocker_id = app_account_id() AND bl.blocked_id = p.owner_id)
       ORDER BY p.posted_at DESC, p.id DESC
       LIMIT $1`, [n]);
-  return rows.map(card);
+  return withLicenceChecks(db, rows.map(card));
 }
 
 /** How many adverts the sitemap names at most. */
@@ -214,7 +214,7 @@ export async function similarProperties(
       ORDER BY p.posted_at DESC, p.id DESC
       LIMIT $5`,
     [id, s.property_type, s.offer_group, s.city_id, n]);
-  return rows.map(card);
+  return withLicenceChecks(db, rows.map(card));
 }
 
 /**

@@ -21,12 +21,25 @@ const LEAK = '+9665XXXXXXXX';
 const ID = '01890a5d-ac96-774b-bcce-b302099a9001';
 const ID2 = '01890a5d-ac96-774b-bcce-b302099a9002';
 
-function fakeDb(rows: Record<string, unknown>[]) {
+/**
+ * [checked]: the ids whose ad licence the fake database says was checked at REGA. A page's ONE licence-check read
+ * (`withLicenceChecks`, which is not the card's statement) is answered from it and recorded in [checks], so [seen] stays the
+ * card statements alone and every assertion about them keeps its meaning.
+ */
+function fakeDb(rows: Record<string, unknown>[], checked: readonly string[] = []) {
   const seen: { sql: string; params: readonly unknown[] }[] = [];
+  const checks: { sql: string; params: readonly unknown[] }[] = [];
   const db: Queryer = {
-    query: async (sql, params = []) => { seen.push({ sql, params }); return { rows }; },
+    query: async (sql, params = []) => {
+      if (sql.includes('ad_licence_check_id IS NOT NULL')) {
+        checks.push({ sql, params });
+        return { rows: (params[0] as string[]).filter((id) => checked.includes(id)).map((id) => ({ id })) };
+      }
+      seen.push({ sql, params });
+      return { rows };
+    },
   };
-  return { db, seen };
+  return { db, seen, checks };
 }
 
 const row = (over: Record<string, unknown> = {}) => ({
@@ -144,7 +157,7 @@ describe('THE PUBLISHED CARD IS A LITERAL LIST, and both the mapper and the sche
   const PUBLISHED = [
     'id', 'slug', 'title', 'description', 'propertyType', 'offerType', 'offerGroup',
     'advertiserRole', 'cityId', 'regionId', 'districtId', 'districtRaw', 'area', 'price',
-    'priceNegotiable', 'dealStatus', 'adLicenseExpiry', 'adLicenseNumber', 'coverImage', 'postedAt',
+    'priceNegotiable', 'dealStatus', 'adLicenseExpiry', 'adLicenseNumber', 'adLicenceChecked', 'coverImage', 'postedAt',
     'rooms', 'bedrooms', 'bathrooms', 'floors',
   ].sort();
 

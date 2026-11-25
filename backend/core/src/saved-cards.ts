@@ -38,7 +38,7 @@
 import { UUID_PATTERN } from './ids.ts';
 import { CARD_COLUMNS as CONTRACTOR_COLUMNS, card as contractorCard, type ContractorCard, type Queryer } from './contractors.ts';
 import { cardColumns as requestColumns, card as requestCard, type RequestCard } from './requests.ts';
-import { CARD_COLUMNS as PROPERTY_COLUMNS, card as propertyCard, type PropertyCard } from './properties.ts';
+import { CARD_COLUMNS as PROPERTY_COLUMNS, card as propertyCard, type PropertyCard, withLicenceChecks } from './properties.ts';
 import { CARD_COLUMNS as LISTING_COLUMNS, card as listingCard, type ListingCard } from './listings.ts';
 
 /** The most cards one call reads: each board's own page ceiling (MAX_LIMIT, 50). */
@@ -86,10 +86,11 @@ export const requestCardsByIds = (
     { column: 'customer_id', accounts: blocked });
 
 /** Properties' board cards, for the ids still live — less those whose owner is one of [blocked], the visitor's own. */
-export const propertyCardsByIds = (
+export const propertyCardsByIds = async (
   db: Queryer, ids: readonly string[], blocked: readonly string[] = [],
 ): Promise<PropertyCard[]> =>
-  byIds(db, ids, PROPERTY_COLUMNS, 'properties_live', 'p', propertyCard, { column: 'owner_id', accounts: blocked });
+  withLicenceChecks(db,
+    await byIds(db, ids, PROPERTY_COLUMNS, 'properties_live', 'p', propertyCard, { column: 'owner_id', accounts: blocked }));
 
 /** Listings' board cards, for the ids still live — less those whose owner is one of [blocked], the visitor's own. */
 export const listingCardsByIds = (

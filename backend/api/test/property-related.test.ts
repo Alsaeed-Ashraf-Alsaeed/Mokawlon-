@@ -15,12 +15,25 @@ import {
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
 const OTHER = '01890a5d-ac96-774b-bcce-b302099c0002';
 
-function spy(rows: Record<string, unknown>[] = []) {
+/**
+ * [checked]: the ids whose ad licence the fake says was checked at REGA. The page's ONE licence-check read (`withLicenceChecks`) is
+ * answered from it and recorded in [checks]; [seen] stays the card statements alone, so what these tests say about what the card
+ * ASKS FOR keeps its meaning.
+ */
+function spy(rows: Record<string, unknown>[] = [], checked: readonly string[] = []) {
   const seen: { sql: string; params: readonly unknown[] }[] = [];
+  const checks: { sql: string; params: readonly unknown[] }[] = [];
   const db: Queryer = {
-    query: async (sql, params = []) => { seen.push({ sql, params }); return { rows }; },
+    query: async (sql, params = []) => {
+      if (sql.includes('ad_licence_check_id IS NOT NULL')) {
+        checks.push({ sql, params });
+        return { rows: (params[0] as string[]).filter((id) => checked.includes(id)).map((id) => ({ id })) };
+      }
+      seen.push({ sql, params });
+      return { rows };
+    },
   };
-  return { db, seen };
+  return { db, seen, checks };
 }
 
 const row = (over: Record<string, unknown> = {}) => ({

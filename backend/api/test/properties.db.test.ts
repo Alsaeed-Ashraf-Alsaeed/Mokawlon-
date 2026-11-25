@@ -807,7 +807,10 @@ describe('the board pages over real rows without dropping or repeating one', () 
     // (`mokawlon-3a`). Editing it changes what three endpoints publish.
     let raw: Record<string, unknown>[] = [];
     const recording = { query: async (sql: string, params: readonly unknown[] = []) => {
-      raw = (await client!.query(sql, params as unknown[])).rows; return { rows: raw };
+      const rows = (await client!.query(sql, params as unknown[])).rows;
+      // The page's ONE licence-check read (`withLicenceChecks`, 25 Nov 2026) is not the card's statement: only the card's row is read.
+      if (!sql.includes('ad_licence_check_id IS NOT NULL')) raw = rows;
+      return { rows };
     } };
     await listProperties(recording, { limit: 1 });
     assert.ok(raw.length > 0, 'no row came back, so the key set was not read');

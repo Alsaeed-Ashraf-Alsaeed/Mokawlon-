@@ -212,6 +212,12 @@ export interface PropertyCard {
   dealStatus: string | null;
   adLicenseNumber: string | null;
   adLicenseExpiry: string | null;
+  /**
+   * The ad licence was CHECKED at REGA (`properties.ad_licence_check_id IS NOT NULL`, 0484): the one fact «إعلان موثّق» stands on
+   * (the owner, 25 Nov 2026: «ad should be verified to display it is verified»). A typed number that was never checked is not
+   * verified, so the card's mark reads this and never the number. `card()` says false; {@link withLicenceChecks} says the rest.
+   */
+  adLicenceChecked: boolean;
   coverImage: string | null;
   postedAt: string;
   rooms: number | null;
@@ -494,6 +500,8 @@ export function card(r: Record<string, unknown>): PropertyCard {
     // phone even though `properties_live` had already applied the rule. Public on the
     // detail already; `YYYY-MM-DD` as text, like there.
     adLicenseExpiry: str(r.ad_license_expiry),
+    // False here; withLicenceChecks reads it for the page (it is not a column of CARD_COLUMNS: see there).
+    adLicenceChecked: false,
     coverImage: str(r.cover_image),
     postedAt: iso(r.posted_at),
     // smallint, so pg hands back a number; `num` still maps NULL to null, which is
@@ -503,6 +511,28 @@ export function card(r: Record<string, unknown>): PropertyCard {
     bathrooms: num(r.bathrooms),
     floors: num(r.floors),
   };
+}
+
+/**
+ * WHICH OF A PAGE'S CARDS HAVE THEIR AD LICENCE CHECKED AT REGA (pathwalk F31, the owner on 25 Nov 2026: «ad should be verified
+ * to display it is verified»). «إعلان موثّق» used to stand on a typed number that had not lapsed, so an advert nobody had checked
+ * read «موثّق» on the board while the moderator's own line said «✗ ترخيص الإعلان لدى الهيئة». The check is `ad_licence_check_id`
+ * (0484), a column `properties_live` does not carry.
+ *
+ * ONE READ FOR THE WHOLE PAGE, never one per card: the page's ids (at most MAX_LIMIT, and only the adverts that name a licence number at
+ * all: a «مطلوب» ad has none) go to the primary key in one statement, as the caller reads them (`properties_board` shows an
+ * approved advert of a live owner, which is every row a card page holds). It is NOT a column of {@link CARD_COLUMNS}: that text is
+ * what `property_board_page` (0493) restates, and a test holds the two together, so a column added there would be a function to
+ * restate in a migration for a fact the page can ask once. A card not found stays false: the mark is never granted by a failed read's
+ * silence, only withheld.
+ */
+export async function withLicenceChecks(db: Queryer, cards: PropertyCard[]): Promise<PropertyCard[]> {
+  const ids = cards.filter((c) => (c.adLicenseNumber ?? '').trim() !== '').map((c) => c.id);
+  if (ids.length === 0) return cards;
+  const { rows } = await db.query(
+    'SELECT id FROM properties WHERE id = ANY($1::uuid[]) AND ad_licence_check_id IS NOT NULL', [ids]);
+  const checked = new Set(rows.map((r) => String(r.id)));
+  return cards.map((c) => (checked.has(c.id) ? { ...c, adLicenceChecked: true } : c));
 }
 
 /**
@@ -682,7 +712,7 @@ export async function listProperties(
   // minting from it is the defect `cursor.ts` exists to make unreachable.
   const lastRow = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
-    items: kept.map(card),
+    items: await withLicenceChecks(db, kept.map(card)),
     nextCursor: rows.length > limit && lastRow !== null ? cursorFor(lastRow, sort) : null,
   };
 }
@@ -727,7 +757,7 @@ export async function propertyBoardPage(db: Queryer, q: PropertyQuery = {}): Pro
   const kept = rows.slice(0, limit);
   const lastRow = kept.length > 0 ? kept[kept.length - 1] : null;
   return {
-    items: kept.map(card),
+    items: await withLicenceChecks(db, kept.map(card)),
     nextCursor: rows.length > limit && lastRow !== null ? cursorFor(lastRow, sort) : null,
   };
 }
@@ -757,6 +787,7 @@ export const PROPERTY_CARD_SCHEMA = {
     dealStatus: { type: ['string', 'null'] },
     adLicenseNumber: { type: ['string', 'null'] },
     adLicenseExpiry: { type: ['string', 'null'] },
+    adLicenceChecked: { type: 'boolean' },
     coverImage: { type: ['string', 'null'] },
     postedAt: { type: 'string' },
     rooms: { type: ['integer', 'null'] },
