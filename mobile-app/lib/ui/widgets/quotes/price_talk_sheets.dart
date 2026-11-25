@@ -86,18 +86,31 @@ String samePriceLine(num latest) => 'هذا هو آخر سعر مقترح ${form
 /// A price with halalas (1,000.50) cannot be laid out over amount fields that take whole riyals. The sheet says so where the milestones
 /// or the parts must add up to it, and what the contractor can do instead. (The app's and the site's price fields are whole riyals, so
 /// only a raw API caller files such a price; the door itself accepts halalas.)
-String halalaPriceLine(num price) {
-  // `formatRiyals` rounds to whole riyals: the line must show the halalas it is about.
-  final int halalas = (price * 100).round();
-  final String shown = '${formatAmount(halalas ~/ 100)}.${(halalas % 100).toString().padLeft(2, '0')}';
+String halalaPriceLine(num price, {bool agreed = false}) {
+  final String shown = exactAmount(price);
+  // An AGREED price is final: every round after it is refused (`already_agreed`), so «ارفض السعر أو اقترح سعرًا» would send the contractor
+  // to two doors that are shut. The re-split cannot be done from here, and the sentence says that (offrw B2c, B-R-2).
+  if (agreed) {
+    return 'السعر المتفق عليه $shown ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل، فلا يمكن توزيع المبالغ عليه من التطبيق.';
+  }
   return 'السعر $shown ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل. ارفض السعر أو اقترح سعرًا بالريال الكامل.';
 }
+
+/// [price] with its halalas, «1,000.50» (`formatRiyals` rounds to whole riyals, which is right for a whole price and wrong above a line that
+/// says «1,000.50»).
+String exactAmount(num price) {
+  final int halalas = (price * 100).round();
+  return '${formatAmount(halalas ~/ 100)}.${(halalas % 100).toString().padLeft(2, '0')}';
+}
+
+/// «1,000 ريال», or «1,000.50 ريال» where the price carries halalas: a title and a footer about the same price must say the same number.
+String priceLabelOf(num price) => priceHasHalalas(price) ? '${exactAmount(price)} ريال' : formatRiyals(price);
 
 /// Whether [price] carries halalas.
 bool priceHasHalalas(num price) => (price * 100).round() % 100 != 0;
 
 /// The acceptance's button, naming the price it accepts: «قبول السعر 38,000 ريال».
-String acceptPriceLabel(num price) => 'قبول السعر ${formatRiyals(price)}';
+String acceptPriceLabel(num price) => 'قبول السعر ${priceLabelOf(price)}';
 
 /// «المجموع 30,000 من 38,000 ريال · المتبقي 8,000 ريال»; past the price, «… · الزيادة 2,000 ريال». A list adds up when nothing is
 /// left over and nothing is over.
@@ -892,7 +905,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
     final bool resplitting = widget.resplitting;
     return offerSheetFrame(
       context,
-      title: resplitting ? 'السعر المتفق عليه ${formatRiyals(standing)}' : (accepting ? acceptPriceLabel(standing) : kNewPriceTitle),
+      title: resplitting ? 'السعر المتفق عليه ${priceLabelOf(standing)}' : (accepting ? acceptPriceLabel(standing) : kNewPriceTitle),
       // The acceptance's instruction is the milestones' (or parts') own heading below the message: said once, not twice (B NIT 6).
       line: resplitting
           ? kResplitSheetLine
@@ -900,7 +913,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
               ? null
               : (_offerPrice > 0 ? 'السعر الحالي ${formatRiyals(_offerPrice)}' : null),
       // In the pinned footer, where it stays in view: the send is off and this is why.
-      error: _error ?? (_halalaMismatch ? halalaPriceLine(standing) : null),
+      error: _error ?? (_halalaMismatch ? halalaPriceLine(standing, agreed: resplitting) : null),
       stuck: _stuck,
       children: <Widget>[
         if (!accepting && !resplitting) ...<Widget>[

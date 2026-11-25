@@ -327,6 +327,7 @@ void main() {
       await _tap(tester, find.byKey(_k('priceAccept')));
       expect(_text(tester, 'priceSheetError'),
           'السعر 1,000.50 ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل. ارفض السعر أو اقترح سعرًا بالريال الكامل.');
+      expect(_text(tester, 'priceSheetTitle'), 'قبول السعر 1,000.50 ريال', reason: 'the title says the figure the footer says, never 1,001');
       expect(tester.widget<TextButton>(find.byKey(_k('priceSheetAutoStages'))).onPressed, isNull, reason: 'it would write a rounded fraction');
       expect(_sendEnabled(tester), isFalse);
       await tester.enterText(find.byKey(_k('priceSheetStage-k1')), '500');

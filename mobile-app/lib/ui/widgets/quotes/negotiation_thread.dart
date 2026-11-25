@@ -113,9 +113,14 @@ String talkAgo(String at, {DateTime? now}) {
 /// [projectClosed]: the project left the open state. The customer's decision then cannot be «اقبل العرض»: the card's lock line says the
 /// offer cannot be accepted (`project_open`) and only the refusal is left, so the step says to reopen first (B-R-1).
 ({String title, String sub, IconData icon, Color colour, bool now}) offerOutcomeStep(ServiceApplication q,
-    {required bool viewerIsCustomer, bool projectClosed = false}) {
+    {required bool viewerIsCustomer, bool projectClosed = false, bool pairBlocked = false}) {
   switch (q.status) {
     case ServiceApplicationStatus.pending:
+      // A blocked pair: the hire stays `hire_blocked` whatever the project's state, so the step must not promise «اقبل العرض» or a reopening
+      // that would not help (offrw B2c, 4a's re-check, A-R2): only the refusal is left.
+      if (viewerIsCustomer && pairBlocked) {
+        return (title: 'قرارك', sub: kCustomerBlockedDecisionLine, icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false);
+      }
       if (viewerIsCustomer && projectClosed) {
         return (title: 'قرارك', sub: kCustomerClosedDecisionLine, icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false);
       }
@@ -146,6 +151,10 @@ String talkAgo(String at, {DateTime? now}) {
 /// not (0510 `application_decide` asks «open» only of a hire). Under the card's lock line (`kCustomerOfferClosedLine`); a draft of the
 /// owner's words.
 const String kCustomerClosedDecisionLine = 'أعد فتح المشروع لقبول العرض، أو ارفضه';
+
+/// The same step over a pair that is blocked: the offer cannot be accepted (`hire_blocked`) whether the project is open or closed, so only the
+/// refusal is offered. A draft of the owner's words.
+const String kCustomerBlockedDecisionLine = 'لا يمكن قبول هذا العرض بسبب الحظر، ويمكنك رفضه';
 
 /// The customer's words under the last step of an offer closed for good (0485, 0510).
 const String kCustomerRefusedLine = 'أُغلق العرض، فلا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك';
@@ -178,6 +187,7 @@ class NegotiationThread extends StatelessWidget {
     this.scheduleNew,
     this.myPhone = '',
     this.projectClosed = false,
+    this.pairBlocked = false,
     this.now,
   });
 
@@ -206,6 +216,9 @@ class NegotiationThread extends StatelessWidget {
   /// The project has left the open state: a booked visit a closing ended reads «أُلغيت المعاينة» (5.3).
   final bool projectClosed;
 
+  /// The customer has blocked this offer's contractor: the last step offers only the refusal.
+  final bool pairBlocked;
+
   /// The clock the times are read on; tests pass one.
   final DateTime? now;
 
@@ -232,6 +245,7 @@ class NegotiationThread extends StatelessWidget {
         now: now ?? DateTime.now(),
         myPhone: myPhone,
         projectClosed: projectClosed,
+        pairBlocked: pairBlocked,
         answers: answers,
         visit: visit,
         scheduleAnswers: scheduleAnswers,

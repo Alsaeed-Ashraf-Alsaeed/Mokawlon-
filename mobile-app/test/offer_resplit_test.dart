@@ -192,6 +192,25 @@ void main() {
       expect(_pressable(tester), isFalse, reason: 'one riyal short');
     });
 
+    // 4a's re-check (B-R-2): after an AGREEMENT every round is refused (`already_agreed`), so the old line («ارفض السعر أو اقترح سعرًا بالريال
+    // الكامل») sent the contractor to two shut doors; and the title rounded 1,000.50 to 1,001 above a footer that said 1,000.50.
+    testWidgets('AN AGREED PRICE WITH HALALAS: the title and the footer say the same figure, and the footer offers no refusal or counter that does not exist',
+        (WidgetTester tester) async {
+      final ServiceApplication offer = offerTestOffer(
+          price: 1000.5, rounds: offerTestAgreedRounds(price: 1000.5), stages: offerTestStages(amounts: <num>[500, 400]));
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = offer, OfferTestEdits());
+      await _open(tester);
+      expect(_text(tester, 'priceSheetTitle'), 'السعر المتفق عليه 1,000.50 ريال');
+      expect(_error(tester), 'السعر المتفق عليه 1,000.50 ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل، فلا يمكن توزيع المبالغ عليه من التطبيق.');
+      expect(find.textContaining('ارفض السعر'), findsNothing);
+      expect(find.textContaining('اقترح سعرًا'), findsNothing);
+      expect(_pressable(tester), isFalse);
+      await tester.enterText(keyed('priceSheetStage-k1'), '500');
+      await tester.enterText(keyed('priceSheetStage-k2'), '501');
+      await tester.pump();
+      expect(_pressable(tester), isFalse, reason: 'no whole-riyal list adds up to 1,000.50');
+    });
+
     testWidgets('«وزّع تلقائيًا» lays the milestones out at the agreed price and a second tap changes nothing', (WidgetTester tester) async {
       await pumpOfferPage(tester, OfferTestQuotes()..mine = _agreed(), OfferTestEdits());
       await _open(tester);

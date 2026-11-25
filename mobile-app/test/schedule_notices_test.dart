@@ -66,7 +66,7 @@ class _Board implements RequestsReads {
 
 class _Quotes implements ContractorQuotes, CustomerQuotes {
   @override
-  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async => QuotesOnPage(const <ServiceApplication>[]);
+  Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async => const QuotesOnPage(<ServiceApplication>[]);
   @override
   Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;
   @override

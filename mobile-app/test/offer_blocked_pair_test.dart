@@ -103,12 +103,12 @@ class _HoldsTheList implements BlockedRemote {
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
 }
 
-AskedService _ownRow() => AskedService.fromJson(<String, dynamic>{
+AskedService _ownRow({bool closed = false}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _p1, 'customerPhone': _customer, 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
-      'status': 'open', 'isOpen': true, 'services': <String>['سباكة'],
+      'status': closed ? 'closed' : 'open', 'isOpen': !closed, 'services': <String>['سباكة'],
     });
 
-Future<void> _pumpCustomer(WidgetTester tester, ServiceApplication offer, {double textScale = 1, double width = 400}) async {
+Future<void> _pumpCustomer(WidgetTester tester, ServiceApplication offer, {double textScale = 1, double width = 400, bool closed = false}) async {
   final _Customer cubit = _Customer(_Store(<ServiceApplication>[offer]));
   addTearDown(cubit.close);
   tester.view.devicePixelRatio = 1;
@@ -126,7 +126,7 @@ Future<void> _pumpCustomer(WidgetTester tester, ServiceApplication offer, {doubl
           value: cubit,
           child: BlocProvider<ChatCubit>(
             create: (_) => ChatCubit(),
-            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: _ownRow()))),
+            child: Scaffold(body: SingleChildScrollView(child: ApplicationsSection(askedService: _ownRow(closed: closed)))),
           ),
         ),
       ),
@@ -194,6 +194,24 @@ void main() {
       expect(_k('offerAccept-api:q-a'), findsNothing);
       expect(_k('offerReject-api:q-a'), findsOneWidget);
       expect(find.text(_blockedLine), findsOneWidget);
+    });
+
+    // 4a's re-check (A-R2): the last step promised «اقبل العرض أو ارفضه», or «أعد فتح المشروع لقبول العرض», over a pair whose hire stays
+    // `hire_blocked` whatever the project's state. Blocked, it offers the refusal alone, open or closed.
+    testWidgets('THE LAST STEP OF A BLOCKED PAIR offers only the refusal, over an open project and over a closed one; unblocked it says what it said',
+        (WidgetTester tester) async {
+      const String refuseOnly = 'لا يمكن قبول هذا العرض بسبب الحظر، ويمكنك رفضه';
+      String sub() => tester.widget<Text>(find.byKey(const ValueKey<String>('offerPathOutcomeSub'))).data!;
+      await _pumpCustomer(tester, _listed());
+      expect(sub(), 'اقبل العرض أو ارفضه', reason: 'CONTROL: open, unblocked');
+      await _pumpCustomer(tester, _listed(), closed: true);
+      expect(sub(), 'أعد فتح المشروع لقبول العرض، أو ارفضه', reason: 'CONTROL: closed, unblocked');
+      await blockContractor();
+      await _pumpCustomer(tester, _listed());
+      expect(sub(), refuseOnly);
+      await _pumpCustomer(tester, _listed(), closed: true);
+      expect(sub(), refuseOnly, reason: 'reopening the project would not help: the hire stays hire_blocked');
+      expect(find.textContaining('أعد فتح المشروع لقبول العرض'), findsNothing);
     });
 
     testWidgets('A BLOCK on another contractor leaves this card alone', (WidgetTester tester) async {

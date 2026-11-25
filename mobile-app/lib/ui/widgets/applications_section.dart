@@ -3029,6 +3029,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   viewerIsCustomer: _isOwner,
                   myPhone: userPhone ?? '',
                   projectClosed: !widget.askedService.isOpen,
+                  pairBlocked: pairBlocked,
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
                   answers: _isOwner && !pairBlocked && projectOpen && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)
