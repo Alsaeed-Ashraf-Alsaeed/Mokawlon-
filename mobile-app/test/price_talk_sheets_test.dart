@@ -1079,4 +1079,63 @@ void main() {
       expect(counter, findsOneWidget, reason: 'CONTROL: with a price it is there');
     });
   });
+  // 0515 (offrw B3): the round door now refuses a CONTRACTOR's counter or acceptance on a «سعر بالبنود» offer whose price lines do not add up to the
+  // round's price (`lines_mismatch`, 422), asked of the lines the offer holds after the amounts of the round are written. The app must therefore never
+  // send such a round: where it sends lines they add up to the price, and where it sends none (the compact acceptance) the offer's own lines already
+  // do, because the sheet that would not make them add up is the amounts sheet, which cannot be sent until they do.
+  group('the server\'s lines_mismatch can never be earned by this app (0515, plan item 1a)', () {
+    num sum(Iterable<num> xs) => xs.fold<num>(0, (num t, num x) => t + x);
+
+    testWidgets('A COUNTER in «سعر بالبنود»: the lines sent add up to the price sent', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(lines: _parts(25000, 15000), mode: 'parts', rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      await tester.enterText(_priceField, '38000');
+      await tester.enterText(_messageField, 'بعد المعاينة');
+      await tester.pump();
+      expect(_sendEnabled(tester), isFalse, reason: 'CONTROL: 25,000 + 15,000 is not 38,000: the sheet does not send it');
+      await _tap(tester, find.byKey(_k('priceSheetAutoParts')));
+      await _tap(tester, _send);
+      await _tap(tester, _confirmSend);
+      expect(store.rounds, <String>['api:q-mine|contractor|counter|38000']);
+      expect(store.lines.single, isNotNull, reason: 'the lines go with the round');
+      expect(sum(store.lines.single!), 38000, reason: 'and they add up to its price');
+    });
+
+    testWidgets('AN ACCEPTANCE that needs a re-split sends lines that add up to the accepted price; one that does not need it sends none, over lines that already add up',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      // Needs a re-split: 40,000 of parts against an accepted 38,000.
+      final _Store split = _Store(mine: _quote(lines: _parts(25000, 15000), mode: 'parts', rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(split, _contractor));
+      await _tap(tester, find.text('قبول السعر 38,000 ريال'));
+      expect(_sendEnabled(tester), isFalse, reason: 'CONTROL: the parts do not add up to 38,000: the acceptance cannot be sent as it stands');
+      await _tap(tester, find.byKey(_k('priceSheetAutoParts')));
+      await _tap(tester, _send);
+      expect(split.rounds, <String>['api:q-mine|contractor|accepted|38000']);
+      expect(sum(split.lines.single!), 38000);
+      // Needs none: the parts already are 38,000. The compact sheet sends no lines, and the server finds them adding up.
+      final ServiceApplication fits = _quote(lines: _parts(23000, 15000), mode: 'parts', rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)]);
+      expect(acceptNeedsResplit(fits), isFalse);
+      expect(sum(fits.priceLines.map((QuotePriceLine l) => l.amount)), fits.standingPrice, reason: 'so the lines the server will read add up');
+      final _Store compact = _Store(mine: fits);
+      await _pump(tester, _publicApiRow(), _Cubit(compact, _contractor));
+      await _tap(tester, find.text('قبول السعر 38,000 ريال'));
+      await _tap(tester, _send);
+      expect(compact.rounds, <String>['api:q-mine|contractor|accepted|38000']);
+      expect(compact.lines, <List<num>?>[null], reason: 'nothing to re-split: no lines sent');
+    });
+
+    testWidgets('THE OLD COST LINES (legacy, no line rows) are never sent and never needed: the server asks lines only of an offer that has them',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(lines: _parts(25000, 15000, legacy: true), mode: 'parts', rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('قبول السعر 38,000 ريال'));
+      await _tap(tester, _send);
+      expect(store.rounds, <String>['api:q-mine|contractor|accepted|38000']);
+      expect(store.lines, <List<num>?>[null]);
+    });
+  });
 }
