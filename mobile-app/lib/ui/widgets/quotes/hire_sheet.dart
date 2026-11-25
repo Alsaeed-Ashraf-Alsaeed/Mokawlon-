@@ -37,7 +37,21 @@ bool hireWaitsOnCustomer(ServiceApplication a) =>
     a.isPending && ((a.canAnswer && a.awaitingRoundFrom == RoundBy.customer) || a.scheduleWaitsOnCustomer);
 
 /// Said when the offer moved between what the hire's questions named and the read made right after the confirm (review A, F1): nothing was hired.
-const String kHireOfferMovedLine = 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى';
+/// It ends with a full stop (offrw B6b; the 4b review's NIT 1): in the dialog the next sentence follows it, and without the stop the two ran together.
+const String kHireOfferMovedLine = 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.';
+
+/// «الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.»: the offer's dates as they stand now, in the words the hire's other dialogs use for them
+/// («الموعد الحالي» of [hireOverOwnScheduleNote], «من … إلى …» of [quotePeriodLabel]). A draft for the owner.
+String hireDatesNowLine(ServiceApplication now, {required String today}) =>
+    'الموعد الحالي: ${quotePeriodLabel(now.startsOn, now.endsOn, today: today)}.';
+
+/// What the dialog says when the hire comes round again over an offer that moved after the confirm: [kHireOfferMovedLine], and where the offer's DATES
+/// are not the ones the confirm named, [hireDatesNowLine] after it, so «راجع التغيير» points at something the dialog shows (the 4b review's NIT 1: a
+/// price that moved is named by the confirm's own «بمبلغ X», and a date that moved was named nowhere). Said whether or not the price moved too.
+String hireMovedLine(ServiceApplication named, ServiceApplication now, {required String today}) {
+  final bool datesMoved = now.hasPeriod && (now.startsOn != named.startsOn || now.endsOn != named.endsOn);
+  return datesMoved ? '$kHireOfferMovedLine ${hireDatesNowLine(now, today: today)}' : kHireOfferMovedLine;
+}
 
 /// Said when the read made right after the confirm failed, or did not bring the offer (the 4b review's R1, 0515): nothing was hired, because the
 /// hire at a price and a schedule nobody could check is the one thing this read is for. A plain UI string, a draft for the owner.

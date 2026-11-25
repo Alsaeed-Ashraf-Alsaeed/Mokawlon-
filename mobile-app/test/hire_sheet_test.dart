@@ -217,7 +217,7 @@ void main() {
       expect(store.reads, reads, reason: 'and no page of the list');
       expect(store.approved, isEmpty, reason: 'no hire at a price nobody confirmed');
       expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
-      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget);
+      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.'), findsOneWidget);
       expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'the sheet shows the fresh offer: 60,000 waiting');
       expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNull, reason: 'the hire waits on her answer');
     });
@@ -274,8 +274,44 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet');
       expect(find.textContaining('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget, reason: 'the reason is first in the confirm');
       expect(find.textContaining('36,000'), findsWidgets, reason: 'and the confirm names the new price');
+      // The moved line ENDS and the confirm's own sentence follows it (the 4b review's NIT 1: they ran together), and no dates are named: they did not move.
+      expect(find.textContaining('راجع التغيير ثم اقبل مرة أخرى. سيتم قبول عرض'), findsOneWidget, reason: 'two sentences, not one');
+      expect(find.textContaining('الموعد الحالي'), findsNothing, reason: 'the dates stand as the confirm named them');
       await confirmHire(tester);
       expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
+    });
+
+    testWidgets('the dialog path, nothing waits but the DATES moved (a step of his moved them: no round, no row, the price as it was): the confirm comes round with the reason AND the new dates, written out',
+        (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      store.offer['startsOn'] = '2026-12-03';
+      store.offer['endsOn'] = '2026-12-29';
+      await confirmHire(tester);
+      expect(store.approved, isEmpty, reason: 'the dates the confirm named are not the dates now');
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet');
+      expect(
+          find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى. الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر. '
+              'سيتم قبول عرض مقاول q1 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟'),
+          findsOneWidget,
+          reason: 'the whole confirm, written out: the reason, the new dates, then the question');
+      await confirmHire(tester);
+      expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
+    });
+
+    testWidgets('the dates moved AND a question comes first (her own proposal waits): the dates are named in that question, once', (tester) async {
+      final SchedStore store = await card(
+          tester,
+          schedOffer(talk: <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25', note: 'أبكر')], stages: false));
+      await schedTap(tester, _hire());
+      await schedTap(tester, find.text('متابعة'));
+      store.offer['startsOn'] = '2026-12-02';
+      store.offer['endsOn'] = '2026-12-30';
+      await confirmHire(tester);
+      expect(store.approved, isEmpty);
+      expect(find.textContaining('الموعد الحالي: من 2 ديسمبر إلى 30 ديسمبر.'), findsOneWidget, reason: 'in the first thing she is asked over the fresh offer');
+      expect(find.textContaining('الموعد الحالي'), findsOneWidget, reason: 'said once');
     });
 
     // Each thing the check compares moves ALONE, with nothing waiting on her and the price unchanged: the hire still does not go on.

@@ -156,7 +156,7 @@ void main() {
       expect(store.reads, reads, reason: 'no page of the list');
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing to answer: no sheet');
       expect(find.text(kHireOfferMovedLine), findsOneWidget, reason: 'what is true: the offer moved and nothing was accepted');
-      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget, reason: 'written out, not read from the constant');
+      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.'), findsOneWidget, reason: 'written out, not read from the constant');
       expect(find.text(_sentence), findsNothing, reason: 'the server\'s sentence would send her to answer what is not there');
       expect(find.text('قبول المقاول'), findsNothing);
     });

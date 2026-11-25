@@ -1604,7 +1604,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       return;
     }
     if (fresh.isPending && hireOfferMoved(application, fresh)) {
-      await _approve(fresh, moved: kHireOfferMovedLine, justRead: true);
+      await _approve(fresh, moved: hireMovedLine(application, fresh, today: riyadhToday()), justRead: true);
       return;
     }
 
