@@ -445,7 +445,26 @@ describe('editing an advertisement (G8)', () => {
       // Only CLOSED is refused: a reserved advertisement is still on the board and edits.
       assert.equal((await flag('reserved')).statusCode, 200);
       assert.equal((await put()).statusCode, 200, 'a reserved advertisement was refused as if it were sold');
-      // A stranger\'s PUT is the 404 of every other miss before this check is reached (the owner\'s row is looked up first; the next test).
+      // THE OWNER\'S ROW IS FOUND BEFORE «CLOSED» IS ASKED (pwJ recheck Q1): a stranger\'s PUT on a closed advertisement is byte for byte the
+      // 404 of an id that never existed. Asked the other way round it would be a 409 `property_closed`, which tells whoever sent it that the
+      // advertisement exists and is sold. The taker, a moderator and a person who only wrote to it are the same branch: none of them is the
+      // owner, so `WHERE owner_id = app_account_id()` finds nothing before any deal is looked at.
+      assert.equal((await flag('closed')).statusCode, 200);
+      const stranger = await (async () => {
+        await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+        await owner!.query("INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true)", [STRANGER]);
+        await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone: STRANGER }, headers: APP });
+        const signed = (await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone: STRANGER, code: sent.get(STRANGER) }, headers: APP })).json();
+        assert.ok(signed.accessToken, 'the stranger never signed in, so the check below would measure nothing');
+        return { ...APP, authorization: `Bearer ${signed.accessToken}` };
+      })();
+      const asStranger = (url: string) => app.inject({ method: 'PUT', url, headers: stranger, payload: body });
+      const never = await asStranger('/api/v1/properties/01890a5d-ac96-774b-bcce-ffffffffff99');
+      assert.equal(never.statusCode, 404, 'CONTROL: an advertisement that never existed is a 404');
+      const closedOne = await asStranger(`/api/v1/properties/${id}`);
+      assert.deepEqual([closedOne.statusCode, closedOne.body], [never.statusCode, never.body],
+        'a stranger learnt from the answer that the advertisement exists and is sold');
+      assert.equal((await owner!.query('SELECT title FROM properties WHERE id = $1', [id])).rows[0].title, body.title, 'and it was left alone');
     } finally { await app.close(); }
   });
 
