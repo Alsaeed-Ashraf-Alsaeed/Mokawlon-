@@ -47,7 +47,7 @@ void _contractorProposes(Map<String, dynamic> offer) {
   ];
 }
 
-Finder _hire() => find.byKey(const ValueKey<String>('offerAccept-api:q1'));
+Finder _hire([String id = 'q1']) => find.byKey(ValueKey<String>('offerAccept-api:$id'));
 Future<void> _confirmHire(WidgetTester tester) => schedTap(tester, find.widgetWithText(TextButton, 'قبول'));
 
 void main() {
@@ -480,6 +480,30 @@ void main() {
       await schedFrames(tester, 10);
       expect(_hire(), findsNothing, reason: 'the older list read, which saw the offer pending, was dropped: it does not undo what the check read');
       expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget);
+    });
+
+    testWidgets('L-2: HIRED ELSEWHERE after `answer_first`: the check read one offer, so the list is read ONCE more, and the rival the hire turned out says «لم يُختر»', (tester) async {
+      userPhone = schedCustomer;
+      final Map<String, dynamic> offer = schedOffer(stages: false);
+      final Map<String, dynamic> rival = schedOffer(id: 'q2', price: 52000, stages: false);
+      final SchedStore store = SchedStore(offer);
+      store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[offer, rival]];
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 2400));
+      expect(find.byKey(const ValueKey<String>('offerAccept-api:q2')), findsOneWidget, reason: 'CONTROL: the rival is drawn, pending');
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((refusal: _answerFirst, during: () {
+        offer['status'] = 'approved';
+        rival['status'] = 'rejected';
+        rival['lostToHire'] = true;
+      }));
+      final int reads = store.reads, one = store.oneReads;
+      await _confirmHire(tester);
+      await schedFrames(tester, 10);
+      expect(store.approveAttempts, 1, reason: 'the hire was sent once, and refused');
+      expect(store.oneReads - one, 2, reason: 'the check, and the read after the refusal');
+      expect(store.reads - reads, 1, reason: 'ONE read of the list, only in this branch: before this fix none');
+      expect(find.descendant(of: key('offerStanding-api:q2'), matching: find.text('لم يُختر')), findsOneWidget, reason: 'the rival the hire turned out says so');
+      expect(_hire('q2'), findsNothing, reason: 'and has no «قبول»');
     });
   });
 }

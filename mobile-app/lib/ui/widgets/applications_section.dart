@@ -1647,6 +1647,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         // the copy this read brought (_keepRead), draws no «قبول» (offrw B6b; the B3 re-check's N-R1). A read that failed or did not bring the offer
         // cannot say either: the sentence stands.
         sayOfferLine(context, now != null ? hireNothingWaitsLine(now, widget.askedService) : (hired.sentence ?? kOfferSendFailedLine));
+        // HIRED elsewhere in those seconds (her other phone): that hire turned every rival out, and the check read ONE offer, so only this card is
+        // up to date. ONE read of the list, only in this branch, brings the rivals' «لم يُختر» and the project's state (the B6b review's L-2; the whole-list
+        // read this check replaced did it for every refusal, a refused or withdrawn offer has no rival to turn out and reads nothing more).
+        if (now != null && now.isApproved) await _load();
         return;
       }
       // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and
