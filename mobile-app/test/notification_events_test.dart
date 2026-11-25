@@ -153,7 +153,7 @@ void main() {
   // joined the halves with a '|' for months: `split` returns null for that, so
   // the highest-volume notification in the app — up to 25 contractors per
   // published project — resolved to nothing and answered a tap with
-  // "لم يعد هذا العنصر متاحا". Nothing on either side asserted the format, so
+  // "لم يعد هذا العنصر متاحًا". Nothing on either side asserted the format, so
   // nothing caught it.
   //
   // This is that assertion. Its counterpart lives in
@@ -225,7 +225,7 @@ void main() {
 
     test('a withdrawn request carries no link at all', () {
       // The document it would point at has just been deleted, and a tap
-      // resolving to "لم يعد هذا العنصر متاحا" is worse than no tap target.
+      // resolving to "لم يعد هذا العنصر متاحًا" is worse than no tap target.
       final NotificationEvent event = catalogue['requestWithdrawn']!;
 
       expect(event.targetId, isNull);

@@ -296,7 +296,7 @@ void main() {
       await tester.tap(find.byKey(_band));
       await _frames(tester);
       expect(asked, <String>['listing $_good']);
-      expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+      expect(find.text('لم يعد هذا العنصر متاحًا'), findsOneWidget);
     });
 
     testWidgets('a general conversation has no band', (WidgetTester tester) async {

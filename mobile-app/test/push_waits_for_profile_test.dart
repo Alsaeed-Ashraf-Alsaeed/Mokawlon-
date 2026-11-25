@@ -1,6 +1,6 @@
 // e2e D1 (16 Nov 2026, the owner's «fully end to end notifications check»): a launch tap is routed 340 ms after the home
 // shell starts the account's profile read (B1), and a place that reads through the profile — the reader's own project,
-// an own list, ratings, a queue — said «لم يعد هذا العنصر متاحا» when that read had not answered yet. The tap's place now
+// an own list, ratings, a queue — said «لم يعد هذا العنصر متاحًا» when that read had not answered yet. The tap's place now
 // waits for the read that is out; with none out it opens at once, as before.
 import 'dart:async';
 
@@ -21,7 +21,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 const String _me = '+966552160053';
 const String _project = '01a0c1d2-0000-7000-8000-0000000000d1';
-const String _gone = 'لم يعد هذا العنصر متاحا';
+const String _gone = 'لم يعد هذا العنصر متاحًا';
 
 class _Inbox extends NotificationsCubit {
   @override

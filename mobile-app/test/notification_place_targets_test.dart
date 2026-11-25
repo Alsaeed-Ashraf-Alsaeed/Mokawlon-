@@ -182,7 +182,7 @@ void main() {
     await settle();
     expect(find.byType(ModeratorGate), findsNothing);
     expect(find.byType(NotificationsPage), findsOneWidget);
-    expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+    expect(find.text('لم يعد هذا العنصر متاحًا'), findsOneWidget);
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(seconds: 1));
     }

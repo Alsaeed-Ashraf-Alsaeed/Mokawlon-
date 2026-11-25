@@ -418,7 +418,7 @@ void main() {
       if (built != null) {
         expect(find.text('صفحة العرض'), findsOneWidget, reason: label);
       } else {
-        expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget, reason: label);
+        expect(find.text('لم يعد هذا العنصر متاحًا'), findsOneWidget, reason: label);
         expect(find.byType(ChatRoomPage), findsOneWidget, reason: '$label: the room stays');
       }
     }

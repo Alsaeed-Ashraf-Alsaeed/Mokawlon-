@@ -35,7 +35,7 @@ const String _me = '+966552160053';
 const String _place = 'myOffers';
 
 /// The row's own words, written out here so a reworded constant fails this file instead of agreeing with itself.
-const String _gone = 'لم يعد هذا العنصر متاحا';
+const String _gone = 'لم يعد هذا العنصر متاحًا';
 
 /// «عروضي»'s reads: each first page asked for (a reset) counted; nothing goes to a server.
 class _Offers extends UsersCubit {
@@ -211,7 +211,7 @@ void main() {
   });
 
   testWidgets('A GUEST, OR AN ACCOUNT NOT YET LOADED, gets no page: the resolver opens nothing, the push keeps the list on top '
-      'and says «لم يعد هذا العنصر متاحا», the row says it too, and «عروضي» reads nothing', (WidgetTester tester) async {
+      'and says «لم يعد هذا العنصر متاحًا», the row says it too, and «عروضي» reads nothing', (WidgetTester tester) async {
     for (final ({String phone, UserModel? user}) who in <({String phone, UserModel? user})>[
       (phone: 'guest', user: _user()),
       (phone: '', user: _user()),

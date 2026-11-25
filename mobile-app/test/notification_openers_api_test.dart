@@ -211,16 +211,16 @@ void main() {
           createdAt: DateTime.utc(2026, 10, 27), targetType: 'property').isGone, isTrue);
     });
 
-    testWidgets('THE TAP says «لم يعد هذا العنصر متاحا» and asks nothing; a row with no target at all stays silent (the control)', (WidgetTester tester) async {
+    testWidgets('THE TAP says «لم يعد هذا العنصر متاحًا» and asks nothing; a row with no target at all stays silent (the control)', (WidgetTester tester) async {
       final dynamic state = await _Page().pump(tester);
       NotificationModel row(String? type) => NotificationModel(id: 'g9-${type ?? 'none'}', type: NotificationType.system, title: 't', body: 'b',
           read: true, createdAt: DateTime.utc(2026, 10, 27), targetType: type);
       await state.openNotification(row(null));
       await tester.pump();
-      expect(find.text('لم يعد هذا العنصر متاحا'), findsNothing);
+      expect(find.text('لم يعد هذا العنصر متاحًا'), findsNothing);
       await state.openNotification(row('request'));
       await tester.pump();
-      expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+      expect(find.text('لم يعد هذا العنصر متاحًا'), findsOneWidget);
       expect(_asked, isEmpty, reason: 'nothing to read for an item that is gone');
       await tester.pump(const Duration(seconds: 6));
     });

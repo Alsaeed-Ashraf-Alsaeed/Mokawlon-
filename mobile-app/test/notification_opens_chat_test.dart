@@ -8,7 +8,7 @@
 // or opened again with its advert, a reply to a rating — names it: targetType `chat`, the conversation's id. Its row, tapped,
 // opens the room, read first (J3) for the other party and their name, as a chat push that names no sender opens it. A guest,
 // an id that is not the API's, a conversation that reads as nothing and a read that fails open nothing, and the row says
-// «لم يعد هذا العنصر متاحا»; a row naming a conversation with no id opens nothing and says nothing, as a row with no target
+// «لم يعد هذا العنصر متاحًا»; a row naming a conversation with no id opens nothing and says nothing, as a row with no target
 // (G9 keeps a conversation out of the gone kinds, as the site does). Rows are tapped as a finger taps them.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -31,7 +31,7 @@ const String _chat = '01a0c1d2-0000-7000-8000-0000000000c1';
 const String _other = '01a0c1d2-0000-7000-8000-0000000000a1';
 
 /// The row's own words, written out here so a reworded constant fails this file instead of agreeing with itself.
-const String _gone = 'لم يعد هذا العنصر متاحا';
+const String _gone = 'لم يعد هذا العنصر متاحًا';
 
 NotificationModel _row(String? targetId, {required String id, required String title}) => NotificationModel.fromJson(
       <String, dynamic>{
@@ -163,7 +163,7 @@ void main() {
   });
 
   testWidgets('A GUEST, AN ID NOT THE API\'S, A CONVERSATION THAT READS AS NOTHING AND A READ THAT FAILS open nothing, and '
-      'the row says «لم يعد هذا العنصر متاحا»', (WidgetTester tester) async {
+      'the row says «لم يعد هذا العنصر متاحًا»', (WidgetTester tester) async {
     final _Chats chats = _Chats();
     final ChatCubit chat = ChatCubit(store: chats);
     addTearDown(chat.close);

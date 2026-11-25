@@ -196,7 +196,7 @@ void main() {
     PushService.instance.tapForTesting(push('myRequests'));
     await settle(tester);
     expect(<int>[find.byType(MyRequestsPage).evaluate().length, find.byType(NotificationsPage).evaluate().length], <int>[0, 1]);
-    expect(find.text('لم يعد هذا العنصر متاحا'), findsOneWidget);
+    expect(find.text('لم يعد هذا العنصر متاحًا'), findsOneWidget);
     for (int i = 0; i < 6; i++) {
       await tester.pump(const Duration(seconds: 1));
     }

@@ -134,7 +134,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   @override
   void initState() {
     super.initState();
-    if (widget.property.id.isNotEmpty) {
+    // Not for a CLOSED advert: the profile door answers a live advert only (profile_subject), so the read could only be refused. The
+    // «المعلن» row then names the publisher from the advert itself, with no stars and no tap (25 Nov 2026).
+    if (widget.property.id.isNotEmpty && widget.property.dealStatus != PropertyDealStatus.closed) {
       WidgetsBinding.instance.addPostFrameCallback((_) async {
         final PublicProfile? who = await _profiles.load(ProfileDoor.property, widget.property.id).catchError((Object _) => null);
         if (mounted && who != null) setState(() => _publisherProfile = who);
@@ -187,6 +189,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// offered, less what makes no sense on one's own ad — the heart, «إخفاء المحتوى», «مراسلة», the report menu.
   bool get _own => _isMine || _mineOnServer;
 
+  /// A CLOSED advert (taken, or closed by hand), opened by its owner or by the person who took it: the only two who can open one (the
+  /// owner, 25 Nov 2026: «the owner and the buyer can still open the advertise»; the server answers anybody else the 404 of an advert
+  /// that never existed). It is history: «تم البيع» / «تم التأجير» in the header, no heart, no report.
+  bool get _closed => property.dealStatus == PropertyDealStatus.closed;
+
   /// The signed-in account, which names the viewer on their own advert's «المعلن» row; null with nobody signed in, and in
   /// a tree that holds no [UsersCubit].
   UserModel? get _me {
@@ -206,7 +213,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
         property.typeLabel,
         actions: <Widget>[
           // Not on your own advert: nobody saves their own listing to a shortlist (the owner, 23 Nov 2026, pathwalk item 19).
-          if (!ownHeld && !_own) SavePropertyButton(property: property),
+          // Nor on a closed one: nobody shortlists an advert that is no longer offered.
+          if (!ownHeld && !_own && !_closed) SavePropertyButton(property: property),
           IconButton(
             tooltip: 'مشاركة',
             icon: Icon(Icons.share_outlined,
@@ -223,7 +231,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
             ),
           // By the property's id (REPORT-BY-CONTENT): the row names no author, and the server finds whom. None on
           // your own, by the row or by the server's word ([_mineOnServer]).
-          if (!ownHeld && !_own)
+          if (!ownHeld && !_own && !_closed)
             ModerationMenu(
               authorPhone: property.ownerPhone,
               authorName: property.ownerName,
@@ -376,15 +384,18 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
 
   // ------------------------------------------------------------------ header
 
-  /// An offer whose ad licence is live: «إعلان موثّق», REGA's mark beside «للبيع»/«للإيجار» and REGA's mark beside the
-  /// number all stand on it, for every viewer, a moderator and the review queue's page included (the owner, 21 Nov 2026:
-  /// «why the verification badge beside the title in the other user not the publisher is not displayed», read on a
+  /// An offer whose ad licence is live AND was checked at REGA: «إعلان موثّق», REGA's mark beside «للبيع»/«للإيجار» and REGA's
+  /// mark beside the number all stand on it, for every viewer, a moderator and the review queue's page included (the owner,
+  /// 21 Nov 2026: «why the verification badge beside the title in the other user not the publisher is not displayed», read on a
   /// moderator's phone, then «every one who sees the listing should see the badges»). A moderator reads the number and its
-  /// expiry as well ([_licenceNumbers]).
+  /// expiry as well ([_licenceNumbers]). The CHECK is the server's word ([Property.adLicenceChecked]; the owner, 25 Nov 2026:
+  /// «ad should be verified to display it is verified»): a typed number nobody checked is shown as a number, never as «موثّق»
+  /// (it read «إعلان موثّق» beside the moderator's «✗ ترخيص الإعلان لدى الهيئة», pathwalk F31).
   bool get _adLicenceLive =>
       property.offerGroup != PropertyOfferGroup.wanted &&
       property.adLicenseNumber.trim().isNotEmpty &&
-      !property.isLicenceExpired;
+      !property.isLicenceExpired &&
+      property.adLicenceChecked;
 
   Widget _headline() {
     return Column(
@@ -402,7 +413,10 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
             if (_adLicenceLive)
               OfficialBadge(OfficialMark.rega,
                   key: const ValueKey<String>('propertyOfferRega'), size: 20.r, text: kVerifiedByRega),
-            if (_isMine) PropertyStatusPill(property: property),
+            if (_isMine)
+              PropertyStatusPill(property: property)
+            else if (_closed)
+              ClosedAdPill(key: const ValueKey<String>('propertyClosedPill'), property: property),
             if (property.dealStatus == PropertyDealStatus.reserved && !_isMine)
               Container(
                 padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
@@ -620,7 +634,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // the door could not open is not offered.
           InkWell(
             key: const ValueKey<String>('propertyPublisherProfile'),
-            onTap: property.id.isEmpty || (mine && _publisherProfile == null)
+            onTap: property.id.isEmpty || _closed || (mine && _publisherProfile == null)
                 ? null
                 : () => Navigator.of(context).push(MaterialPageRoute<void>(
                     builder: (_) => PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile, store: _profiles))),
@@ -653,7 +667,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                 ),
                 // The advertiser's stars (owner, 14 Nov 2026): the detail's own copy of their profile's card, else the profile's
                 // read once it lands; nothing until one of them is in hand (a board's card carries none).
-                if (property.ownerRatings ?? _publisherProfile?.ratings case final RatingsSummary stars)
+                // None for a closed advert: its ratings are read through the live-only profile door, and a card of zeros would say
+                // «لا تقييمات» over a publisher who has some.
+                if (property.ownerRatings ?? _publisherProfile?.ratings case final RatingsSummary stars when !_closed)
                   Padding(
                     padding: EdgeInsetsDirectional.only(top: 6.h),
                     child: PublisherRatingLine(key: const ValueKey<String>('propertyPublisherStars'), summary: stars),
@@ -671,10 +687,13 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // The ad licence's number, to every viewer (REGA; the owner, 18 Nov 2026), while it is live.
           if (!moderating && !wanted && property.adLicenseNumber.trim().isNotEmpty && !property.isLicenceExpired) ...<Widget>[
             SizedBox(height: 8.h),
-            // REGA's mark beside the number (the owner, 19 Nov 2026).
+            // REGA's mark beside the number (the owner, 19 Nov 2026), once the advert's licence was checked there; the number itself
+            // is shown on every advert (the owner, 18 Nov 2026).
             _disclosureRow(Icons.confirmation_number_outlined, 'رقم ترخيص الإعلان', property.adLicenseNumber.trim(),
-                lead: OfficialBadge(OfficialMark.rega,
-                    key: const ValueKey<String>('propertyAdLicenceRega'), size: 18.r, labelled: false)),
+                lead: property.adLicenceChecked
+                    ? OfficialBadge(OfficialMark.rega,
+                        key: const ValueKey<String>('propertyAdLicenceRega'), size: 18.r, labelled: false)
+                    : null),
           ],
           // The advertiser's disclosure of disputes and rights, said whichever way it went (Art. 5; pathwalk F28, item 20: the
           // page drew it only when there was one, so an advert that declared none said nothing). Not from a board's card,
@@ -1052,6 +1071,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   ChatParty _publisher(String phone) => ChatParty(
         name: property.ownerName,
         phone: property.ownerPhone.trim().isEmpty ? phone : property.ownerPhone.trim(),
-        propertyId: property.isLive ? property.id : '',
+        // A CLOSED advert's «مراسلة» is the taker's alone (the server's word, `takenByYou`): it opens THEIR chat with the publisher, never a
+        // new one (the owner, 25 Nov 2026: «it should just open the chat»). Nobody else is offered it on a closed advert.
+        propertyId: property.isLive || property.takenByYou ? property.id : '',
       );
 }

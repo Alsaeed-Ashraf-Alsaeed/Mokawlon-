@@ -51,7 +51,7 @@ const String _other = '01a0c1d2-0000-7000-8000-0000000000a1';
 const String _property = '01a0c1d2-0000-7000-8000-0000000000e1';
 
 /// The row's own words, written out here so a reworded constant fails this file instead of agreeing with itself.
-const String _gone = 'لم يعد هذا العنصر متاحا';
+const String _gone = 'لم يعد هذا العنصر متاحًا';
 
 /// The inbox as a push meets it: each arrival it is told of counted; nothing goes to a server.
 class _Inbox extends NotificationsCubit {
@@ -339,7 +339,7 @@ void main() {
     expect(w.chats.read, isEmpty);
   });
 
-  testWidgets('A PLACE THAT OPENS NOTHING keeps the person on the notifications page, which says «لم يعد هذا العنصر متاحا»: a '
+  testWidgets('A PLACE THAT OPENS NOTHING keeps the person on the notifications page, which says «لم يعد هذا العنصر متاحًا»: a '
       'conversation that reads as nothing, one whose read fails, an id not the API\'s, a guest, a kind this build does not '
       'know, an item whose id is gone, and a read the resolver lets through', (WidgetTester tester) async {
     final _World w = _World();

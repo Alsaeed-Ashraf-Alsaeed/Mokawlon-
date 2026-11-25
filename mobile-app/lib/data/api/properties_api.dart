@@ -122,7 +122,9 @@ class PropertiesApi implements PropertiesReads {
     if (id.isEmpty) return null;
     final PlaceNames names = await _places.catalogue();
     try {
-      final Map<String, dynamic> json = await _client.getJson('/properties/${Uri.encodeComponent(id)}');
+      // As whoever asks (25 Nov 2026): a CLOSED advert opens for its owner and for the person who took it, and for nobody else, so a
+      // signed-in reader sends their token. A guest, or a build with no token store, reads as before.
+      final Map<String, dynamic> json = await _client.getJson('/properties/${Uri.encodeComponent(id)}', authIfSignedIn: true);
       return Property.fromJson(propertyJsonFromApi(json, names, detail: true), id: '${json['id']}');
     } on ApiException catch (e) {
       if (e.status == 404) return null;
@@ -280,6 +282,8 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     'adLicenceChecked': a['adLicenceChecked'] == true,
     'falVerified': a['falVerified'] == true,
     'extraLicensed': a['extraLicensed'] == true,
+    // A CLOSED advert read by the person who took it (the detail's own word): its «مراسلة» opens their chat with the publisher.
+    'takenByYou': a['takenByYou'] == true,
     'hasDisputes': a['hasDisputes'] == true,
     'rightsNotes': a['rightsNotes'] ?? '',
     'nationalAddress': a['nationalAddress'] ?? '',

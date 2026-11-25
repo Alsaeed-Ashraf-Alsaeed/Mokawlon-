@@ -48,8 +48,9 @@ class MyPropertyCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    // A lapsed licence is not drawn with the verified mark ([PropertyCard]'s rule).
-    final bool verified = !property.isLicenceExpired && property.adLicenseNumber.trim().isNotEmpty;
+    // A lapsed licence is not drawn with the verified mark ([PropertyCard]'s rule), and neither is one nobody checked at REGA
+    // (the server's `checks.adLicenceChecked`; the owner, 25 Nov 2026: «ad should be verified to display it is verified»).
+    final bool verified = !property.isLicenceExpired && property.adLicenseNumber.trim().isNotEmpty && property.adLicenceChecked;
     return Padding(
       padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
       child: PressableCard(

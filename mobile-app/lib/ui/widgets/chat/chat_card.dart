@@ -19,7 +19,7 @@ import '../asked_service_status.dart' show askedServiceStatusColor;
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 import '../notifications/arabic_relative_time.dart';
-import '../properties/property_card.dart' show kFalLicensed, propertyPriceLabel;
+import '../properties/property_card.dart' show closedAdWord, kFalLicensed, propertyPriceLabel;
 import '../request/budget_chip.dart';
 import '../sponsored/sponsored_card.dart' show SponsoredPalette;
 import 'chat_about.dart';
@@ -168,20 +168,8 @@ ChatCardChip? chatStatusChip(ChatAbout about, {String closedAs = ''}) {
   }
 }
 
-/// A closed property by how it was offered: the deal's own verb (deal_outcome.dart's «تم البيع إلى» / «تم التأجير إلى»).
-String _closedWord(ChatAbout about) {
-  final PropertyOfferGroup? group = about is ChatAboutProperty ? _offerGroupOf(about) : null;
-  switch (group) {
-    case PropertyOfferGroup.sale:
-      return 'تم البيع';
-    case PropertyOfferGroup.rent:
-      return 'تم التأجير';
-    case PropertyOfferGroup.wanted:
-    case PropertyOfferGroup.other:
-    case null:
-      return 'تمت الصفقة';
-  }
-}
+/// A closed property by how it was offered: the deal's own verb (property_card.dart's [closedAdWord], the closed advert's page's too).
+String _closedWord(ChatAbout about) => closedAdWord(about is ChatAboutProperty ? _offerGroupOf(about) : null);
 
 /// The offer the wire names, only when this build knows the word (a parser's fallback is not a fact: LESSONS).
 PropertyOfferType? _offerTypeOf(ChatAboutProperty a) {

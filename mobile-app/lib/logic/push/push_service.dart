@@ -583,7 +583,7 @@ class PushService {
     if (!gone) {
       // The place may read through the account's profile, and this tap may have come before the launch's profile read
       // answered (a launch tap is routed 340 ms after the home shell starts it): that read is waited for first, or a
-      // project, an own list, ratings or a queue said «لم يعد هذا العنصر متاحا» when it was there (e2e D1, 16 Nov 2026).
+      // project, an own list, ratings or a queue said «لم يعد هذا العنصر متاحًا» when it was there (e2e D1, 16 Nov 2026).
       final BuildContext? before = navigatorKey.currentContext;
       if (before == null) return;
       final UsersCubit? users = _usersIn(before);

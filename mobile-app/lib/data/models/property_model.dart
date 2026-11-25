@@ -163,6 +163,7 @@ class Property {
     this.falVerified = false,
     this.extraLicensed = false,
     this.falHidden = false,
+    this.takenByYou = false,
     this.nafathVerified = false,
     this.hasDisputes = false,
     this.rightsNotes = '',
@@ -332,6 +333,11 @@ class Property {
   /// Hidden by the FAL's end (`checks.falHidden`): «مخفي حتى تجديد رخصة فال» in «إعلاناتي», back by itself on the
   /// renewal (the owner, 18 Nov 2026: «hide them and tell him and put a status on them hidden till you renew»).
   final bool falHidden;
+
+  /// True only on a CLOSED advert read by the person who took it (the public detail's `takenByYou`, 25 Nov 2026; the owner:
+  /// «the owner and the buyer can still open the advertise»): the page then offers «مراسلة», which opens THEIR chat with the
+  /// publisher and never a new one. False for a live advert, for the owner and for anyone else.
+  final bool takenByYou;
 
   /// The publisher verified through نفاذ (`checks.nafathVerified`): read by the moderators' queue only.
   final bool nafathVerified;
@@ -616,6 +622,7 @@ class Property {
       falVerified: e['falVerified'] == true,
       extraLicensed: e['extraLicensed'] == true,
       falHidden: e['falHidden'] == true,
+      takenByYou: e['takenByYou'] == true,
       nafathVerified: e['nafathVerified'] == true,
       hasDisputes: asBool(e['hasDisputes']),
       rightsNotes: asString(e['rightsNotes']),

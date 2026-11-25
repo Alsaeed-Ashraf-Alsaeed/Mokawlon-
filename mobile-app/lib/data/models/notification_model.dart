@@ -309,7 +309,7 @@ class NotificationTarget {
 
   /// G9 (owner, 6 Nov: the old app's gaps closed): a Firebase-era notice whose item never reached
   /// the new backend — K1/K3 send its kind with no id (core's notifications.ts). A tap says
-  /// «لم يعد هذا العنصر متاحا», as the site does.
+  /// «لم يعد هذا العنصر متاحًا», as the site does.
   static bool gone(String? targetType, String? targetId) =>
       targetType != null && content.contains(targetType) && (targetId == null || targetId.isEmpty);
 

@@ -416,7 +416,7 @@ class _NotificationsPageState extends State<NotificationsPage> with ReadsAgainWh
 
 /// What a tap says when its target is gone or opens nothing: a row's, and a push's over this page
 /// (PushService, 14 Nov 2026).
-const String notificationGoneMessage = 'لم يعد هذا العنصر متاحا';
+const String notificationGoneMessage = 'لم يعد هذا العنصر متاحًا';
 
 /// Maps an error code — the API's refusal as `NotificationsCubit._describeError`
 /// words it — (or raw exception text) to Arabic copy.

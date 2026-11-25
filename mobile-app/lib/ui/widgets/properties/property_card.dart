@@ -23,6 +23,11 @@ const String kVerifiedByRega = 'موثّق من الهيئة العامة للع
 /// The card's licence line: [kVerifiedAd] and the ad licence's number (REGA).
 String verifiedAdLine(String number) => '$kVerifiedAd · ترخيص $number';
 
+/// The card's licence line for an advert whose licence NUMBER is given but was never checked at REGA: the number alone, with no
+/// «موثّق» over it (pathwalk F31, the owner on 25 Nov 2026: «ad should be verified to display it is verified»). The number stays
+/// on every advert (the owner, 18 Nov 2026); the claim is the server's check's, never the typed number's.
+String unverifiedAdLine(String number) => 'ترخيص $number';
+
 /// A broker's FAL licence, as a badge in place of its number (owner, 13 Nov 2026: «any licence don't show the number
 /// just show a badge as nafath licensed fal licensed and so on»).
 const String kFalLicensed = 'مرخّص من فال';
@@ -201,6 +206,45 @@ class PropertyStatusPill extends StatelessWidget {
   }
 }
 
+/// A closed property by how it was offered: the deal's own verb, one word for a sale, one for a rental and a neutral one for the
+/// rest (the chat card's chip, the owner's «تم البيع إلى» and «تم التأجير إلى» of deal_outcome.dart, and since 25 Nov 2026 the closed
+/// advert's page). [group] null is an offer this build cannot name.
+String closedAdWord(PropertyOfferGroup? group) {
+  switch (group) {
+    case PropertyOfferGroup.sale:
+      return 'تم البيع';
+    case PropertyOfferGroup.rent:
+      return 'تم التأجير';
+    case PropertyOfferGroup.wanted:
+    case PropertyOfferGroup.other:
+    case null:
+      return 'تمت الصفقة';
+  }
+}
+
+/// «تم البيع» / «تم التأجير» on the page of a CLOSED advert, to whoever may still open it: its owner and the person who took it (the
+/// owner, 25 Nov 2026: «the owner and the buyer can still open the advertise»). Quiet ink, no accent: the advert is history.
+class ClosedAdPill extends StatelessWidget {
+  const ClosedAdPill({super.key, required this.property});
+
+  final Property property;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.w),
+      decoration: BoxDecoration(
+        color: AppTheme.textSecondary.withValues(alpha: .1),
+        borderRadius: BorderRadius.circular(20.r),
+      ),
+      child: Text(
+        closedAdWord(property.offerGroup),
+        style: TextStyle(fontSize: 10.r, fontWeight: FontWeight.bold, color: AppTheme.textSecondary),
+      ),
+    );
+  }
+}
+
 /// One property listing, laid out for scanning: picture, what it is, the two
 /// or three facts, the price, and where.
 ///
@@ -353,7 +397,10 @@ class PropertyCard extends StatelessWidget {
     // owner's pill), as the site shows the lapse in the number's place (rev22,
     // Q-N5). A public board never shows one. A live licence reads [kVerifiedAd] and, since 18 Nov 2026, its number ([verifiedAdLine]; before it, not the number: the owner's rule for the
     // advert's page, 12 Nov 2026, on its card too: phone's crop showed the board still printing it).
+    // «موثّق» ALSO needs the REGA check ([Property.adLicenceChecked], the server's word; the owner, 25 Nov 2026: «ad should be
+    // verified to display it is verified»): a number nobody checked is still shown, as a number ([unverifiedAdLine]).
     final String licence = property.isLicenceExpired ? '' : property.adLicenseNumber.trim();
+    final bool checked = property.adLicenceChecked;
     return Padding(
       padding: EdgeInsets.fromLTRB(11.w, 7.w, 11.w, 7.w),
       child: Column(
@@ -440,16 +487,19 @@ class PropertyCard extends StatelessWidget {
           if (licence.isNotEmpty) ...<Widget>[
             SizedBox(height: 3.w),
             Row(
+              key: ValueKey<String>(checked ? 'propertyCardLicenceVerified' : 'propertyCardLicenceNumber'),
               children: <Widget>[
-                Icon(Icons.verified, size: 11.r, color: AppTheme.accent),
+                Icon(checked ? Icons.verified : Icons.confirmation_number_outlined, size: 11.r,
+                    color: checked ? AppTheme.accent : AppTheme.textSecondary),
                 SizedBox(width: 3.w),
                 Flexible(
                   child: Text(
-                    verifiedAdLine(licence),
+                    checked ? verifiedAdLine(licence) : unverifiedAdLine(licence),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     textDirection: TextDirection.rtl,
-                    style: TextStyle(fontSize: 9.5.r, fontWeight: FontWeight.w600, color: AppTheme.accent),
+                    style: TextStyle(
+                        fontSize: 9.5.r, fontWeight: FontWeight.w600, color: checked ? AppTheme.accent : AppTheme.textSecondary),
                   ),
                 ),
               ],

@@ -573,7 +573,7 @@ class UsersCubit extends Cubit<UserStates> {
   /// Done once the profile read that is out answers, or fails, or after [within] — at once when none is out, or the
   /// profile is already in. A notification's place reads through the profile (the reader's own project, an own list,
   /// ratings, a moderator's queue), and a tap can come before the launch's read answers: a launch tap is routed 340 ms
-  /// after the home shell starts it, and such a place said «لم يعد هذا العنصر متاحا» when it was there (e2e D1, 16 Nov
+  /// after the home shell starts it, and such a place said «لم يعد هذا العنصر متاحًا» when it was there (e2e D1, 16 Nov
   /// 2026). Never throws.
   Future<void> profileRead({Duration within = const Duration(seconds: 8)}) async {
     final Future<UserModel?>? out = _meRead;

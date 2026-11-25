@@ -426,12 +426,12 @@ void main() {
   group('the ad\'s publisher and its licence', () {
     Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
             String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = '',
-            bool falVerified = false, bool extraLicensed = false}) =>
+            bool falVerified = false, bool extraLicensed = false, bool checked = true}) =>
         Property(
           id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
           dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
           adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard, falLicenseNumber: fal, extraLicenseNumber: extra,
-          falVerified: falVerified, extraLicensed: extraLicensed,
+          falVerified: falVerified, extraLicensed: extraLicensed, adLicenceChecked: checked,
         );
 
     testWidgets('the publisher\'s picture comes once their profile is read, and a tap opens it with that read (no second)',
@@ -563,6 +563,34 @@ void main() {
       expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: 'REGA beside a wanted post');
       await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(), profiles: _Profiles(null)), const <Property>[]);
       expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsOneWidget, reason: 'the control: a live licence');
+    });
+
+    // The owner, 25 Nov 2026, pathwalk F31: «ad should be verified to display it is verified». A licence number nobody checked at
+    // REGA is still SHOWN (the owner, 18 Nov 2026), and claims nothing: no «إعلان موثّق», no REGA mark beside the offer or the number.
+    testWidgets('F31: a typed licence number with no REGA check is shown as a number and is NOT «إعلان موثّق»: no REGA mark anywhere, '
+        'for a viewer and for a moderator alike', (WidgetTester tester) async {
+      for (final bool moderator in <bool>[false, true]) {
+        await _pump(tester,
+            PropertyPage(
+                key: UniqueKey(),
+                property: ad(checked: false, falVerified: true, extraLicensed: true),
+                reviewBar: moderator ? const SizedBox.shrink() : null,
+                profiles: _Profiles(null)),
+            const <Property>[]);
+        final String who = moderator ? 'a moderator' : 'a viewer';
+        expect(find.text(kVerifiedAd), findsNothing, reason: '$who: «$kVerifiedAd» over an advert nobody checked');
+        expect(find.byKey(const ValueKey<String>('propertyVerifiedAd')), findsNothing, reason: who);
+        expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsNothing, reason: '$who: REGA beside the offer');
+        expect(find.byKey(const ValueKey<String>('propertyAdLicenceRega')), findsNothing, reason: '$who: REGA beside the number');
+        expect(find.text('L-77'), findsOneWidget, reason: '$who: the number stays on every advert');
+        // The other marks are the server's own words and do not depend on this one.
+        expect(find.byKey(const ValueKey<String>('propertyFalLicensed')), findsOneWidget, reason: '$who: «فال» is its own check');
+      }
+      // THE CONTROL: the same advert, checked, reads all of them.
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(), profiles: _Profiles(null)), const <Property>[]);
+      expect(find.byKey(const ValueKey<String>('propertyVerifiedAd')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('propertyOfferRega')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('propertyAdLicenceRega')), findsOneWidget);
     });
 
     // The owner, 21 Nov 2026: «why the verification badge beside the title in the other user not the publisher is not

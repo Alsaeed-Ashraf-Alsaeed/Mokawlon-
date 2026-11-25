@@ -535,7 +535,7 @@ class NotificationEvents {
   /// The customer deleted a request. → everyone who applied to it.
   ///
   /// Carries **no** deep link on purpose: the document it would point at has
-  /// just been deleted, and a tap that resolves to "لم يعد هذا العنصر متاحا"
+  /// just been deleted, and a tap that resolves to "لم يعد هذا العنصر متاحًا"
   /// is a worse experience than a row that plainly does not invite a tap.
   static NotificationEvent requestWithdrawn({
     required String customerName,

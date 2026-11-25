@@ -12,6 +12,7 @@ import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/properties_api.dart';
 import 'package:real_state/data/api/properties_reads.dart';
+import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/board_ranges.dart';
 import 'package:real_state/data/properties/property_schema.dart';
@@ -222,6 +223,62 @@ void main() {
       expect(await api.fetchById('gone'), isNull);
       expect(await api.fetchById(''), isNull);
       expect(await api.fetchSimilar(d), isEmpty, reason: 'a subject the server does not consider live is an empty rail, not an error');
+    });
+
+    // A CLOSED advert opens for its owner and for the person who took it, and for nobody else (25 Nov 2026; the owner: «the owner
+    // and the buyer can still open the advertise»): so the detail is read AS WHOEVER ASKS, as the strip is.
+    test('the detail goes with the reader\'s sign-in when there is one, and with nothing when there is not', () async {
+      final List<String?> bearers = <String?>[];
+      PropertiesApi api(MemoryTokenStore store) {
+        final ApiClient client = ApiClient(
+          baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android', tokens: store,
+          clock: () => DateTime.utc(2026, 9, 27, 10),
+          client: MockClient((http.Request req) async {
+            if (req.url.path.endsWith('/places')) return http.Response(jsonEncode(_places), 200, headers: _json);
+            bearers.add(req.headers['Authorization']);
+            return _ok(_card('h'));
+          }),
+        );
+        return PropertiesApi(client, PlacesApi(client));
+      }
+
+      await api(MemoryTokenStore(Tokens(
+              accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2026, 9, 27, 11), refreshToken: 'ref',
+              refreshValidUntil: DateTime.utc(2027))))
+          .fetchById('h');
+      await api(MemoryTokenStore(null)).fetchById('h');
+      expect(bearers, <String?>['Bearer acc', null], reason: 'a signed-in reader is asked as themselves, a guest as nobody');
+    });
+
+    test('a closed advert\'s detail says who is reading it: takenByYou is the server\'s word, false when absent; a card says whether its licence was checked', () async {
+      final _Server s = _Server((http.Request req) {
+        final Map<String, dynamic> d = _card('c')..['dealStatus'] = 'closed'..['takenByYou'] = true..['adLicenceChecked'] = true;
+        if (req.url.path.endsWith('/c')) return _ok(d);
+        return _ok(_card('o')..['dealStatus'] = 'closed');
+      });
+      final PropertiesApi api = s.api();
+      final Property taken = (await api.fetchById('c'))!;
+      expect(<Object?>[taken.dealStatus, taken.takenByYou, taken.adLicenceChecked, taken.isLive],
+          <Object?>[PropertyDealStatus.closed, true, true, false]);
+      final Property theirs = (await api.fetchById('o'))!;
+      expect(<Object?>[theirs.dealStatus, theirs.takenByYou, theirs.adLicenceChecked], <Object?>[PropertyDealStatus.closed, false, false],
+          reason: 'a server that says nothing of it is read as: not yours, not checked');
+    });
+
+    test("THE CLOSED PAGE'S NAMES are the detail's and the card's (25 Nov 2026): backend/core declares takenByYou and adLicenceChecked, and the app reads those keys", () {
+      final String core = File('../backend/core/src/property-detail.ts').readAsStringSync();
+      final int at = core.indexOf('export const PROPERTY_DETAIL_SCHEMA = {');
+      expect(at, isNonNegative, reason: 'the schema moved: find it, or this proves nothing');
+      final String detail = core.substring(at, core.indexOf('} as const;', at));
+      expect(detail, contains("\n    takenByYou: { type: 'boolean' },"), reason: 'the detail no longer says who is reading a closed advert');
+      expect(detail, contains("\n    adLicenceChecked: { type: 'boolean' },"));
+      final String cards = File('../backend/core/src/properties.ts').readAsStringSync();
+      final int c = cards.indexOf('export const PROPERTY_CARD_SCHEMA = {');
+      expect(cards.substring(c, cards.indexOf('} as const;', c)), contains("\n    adLicenceChecked: { type: 'boolean' },"),
+          reason: 'the card no longer says whether its licence was checked: «إعلان موثّق» has nothing to stand on');
+      final String app = File('lib/data/api/properties_api.dart').readAsStringSync();
+      expect(app, contains("'takenByYou': a['takenByYou'] == true,"), reason: 'the app reads another key');
+      expect(app, contains("'adLicenceChecked': a['adLicenceChecked'] == true,"), reason: 'the app reads another key');
     });
 
     test("THE PICTURE'S NAME is the detail's (S-C3, gen4 a8ee3e11): backend/core declares advertiserImageUrl on PROPERTY_DETAIL_SCHEMA, and the app reads that key — a rename on either side is red", () {
