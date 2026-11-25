@@ -187,13 +187,18 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
         }
       },
       failure: () => _usersCubit.lastQuoteFailureDetail,
-      // No answer: the list is read again BEFORE the failed line, and the offer withdrawn in it is the withdrawal.
+      // No answer: the OFFER ITSELF is read (one D12 read) BEFORE the failed line, and the list is then reset. The list is never the
+      // evidence: it is filtered («نشط» does not hold a withdrawn offer) and paged (an offer past the first page is not in a reset's
+      // first page), so a withdrawal that landed read as «not sent» there (A-F1).
       readFresh: () async {
-        await _loadMore(reset: true);
-        for (final MyOffer o in _usersCubit.myOffers) {
-          if (o.key == offer.key) return o.application;
+        ServiceApplication? fresh;
+        try {
+          fresh = await _usersCubit.loadMyApplicationOn(offer.projectApiId);
+        } catch (_) {
+          fresh = null;
         }
-        return null;
+        await _loadMore(reset: true);
+        return fresh;
       },
       sentEvidence: (ServiceApplication fresh) => fresh.isWithdrawn,
       otherwise: 'تعذر سحب العرض، حاول مرة أخرى',

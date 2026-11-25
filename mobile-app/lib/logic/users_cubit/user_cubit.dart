@@ -2065,6 +2065,14 @@ class UsersCubit extends Cubit<UserStates> {
     return _quotes.fetchMyQuote(askedService, contractorPhone: phone);
   }
 
+  /// The signed-in contractor's own offer on the project [projectApiId], by D12 alone: ONE read of the offer itself. «عروضي» judges a
+  /// withdrawal that got no answer by it (offrw B2 review, A-F1): its own list is filtered and paged, and an offer the withdrawal moved
+  /// out of the chip, or one that sits past the first page, is no longer in the list a reset reads. Null for no such offer.
+  Future<ServiceApplication?> loadMyApplicationOn(String projectApiId) async {
+    if (phone.isEmpty || projectApiId.isEmpty) return null;
+    return _quotes.fetchMyQuote(AskedService.fromJson(<String, dynamic>{'apiId': projectApiId}), contractorPhone: phone);
+  }
+
   /// Proposes, confirms or declines the site visit on one offer, and tells the
   /// other side.
   ///

@@ -25,37 +25,79 @@ import 'package:real_state/ui/pages/my_offers_page.dart';
 const String _me = '+966552160052';
 const String _project = '01a0c1d2-0000-7000-8000-000000000001';
 
+/// D19 and D12 as the server answers them, over [statuses] (one offer each, newest first): the list HONOURS its chip and its page
+/// (a withdrawn offer is not in «نشط»; an offer past the first page is not in a reset's first page), and D12 answers an offer by its project.
 class _Quotes implements ContractorQuotes {
-  String status = 'pending';
-  int reads = 0, withdrawals = 0;
+  _Quotes({List<String> statuses = const <String>['pending'], this.pageSize = 50}) : _statuses = <String>[...statuses];
+
+  final List<String> _statuses;
+  final int pageSize;
+  int _cursor = 0;
+
+  /// The list reads, the D12 reads, the withdrawals asked, and the chip each list read was asked under.
+  int reads = 0, quoteReads = 0, withdrawals = 0;
+  final List<OfferFilter> filters = <OfferFilter>[];
   ApiException? refusal;
   bool landThenSilent = false;
+  bool quoteReadFails = false;
   void Function()? onRead;
+  void Function()? onQuoteRead;
 
-  PageRow get _row => PageRow(id: 'q-1', data: <String, dynamic>{
-        'contractorPhone': _me, 'contractorName': 'مقاول', 'status': status, 'message': 'عرض', 'price': 42000,
-        'projectApiId': _project, 'date': '2026-11-10T08:00:00.000Z', 'projectSummary': 'تركيب مظلة سيارات',
-        'chip': status == 'pending' ? 'open' : 'withdrawn', 'lostToHire': false,
+  /// The offer the first test of this file withdraws: the only one, or the last.
+  String get status => _statuses.last;
+
+  String _projectOf(int i) => '$_project${i.toString().padLeft(2, '0')}';
+
+  PageRow _row(int i) => PageRow(id: 'q-$i', data: <String, dynamic>{
+        'contractorPhone': _me, 'contractorName': 'مقاول', 'status': _statuses[i], 'message': 'عرض', 'price': 42000,
+        'projectApiId': _projectOf(i), 'date': '2026-11-10T08:00:00.000Z', 'projectSummary': 'مشروع رقم $i',
+        'chip': _chipOf(_statuses[i]), 'lostToHire': false,
       });
+
+  static String _chipOf(String status) => switch (status) {
+        'pending' => 'open',
+        'withdrawn' => 'withdrawn',
+        _ => 'accepted',
+      };
 
   @override
   Future<QueryPage> fetchMyOffers(
       {required String contractorPhone, bool reset = false, OfferFilter filter = OfferFilter.all, OfferSort sort = OfferSort.latest}) async {
     reads++;
+    filters.add(filter);
     onRead?.call();
-    return OffersPage(<PageRow>[_row], exhausted: true);
+    if (reset) _cursor = 0;
+    // The chip narrows the list on the server: only what it holds, and a page of it from the cursor.
+    final List<int> held = <int>[
+      for (int i = 0; i < _statuses.length; i++)
+        if (filter == OfferFilter.all || _chipOf(_statuses[i]) == filter.name) i,
+    ];
+    final List<int> page = held.skip(_cursor).take(pageSize).toList();
+    _cursor += page.length;
+    return OffersPage(<PageRow>[for (final int i in page) _row(i)], exhausted: _cursor >= held.length);
   }
 
   @override
   Future<void> withdrawOffer(MyOffer offer) async {
     withdrawals++;
     if (refusal != null) throw refusal!;
-    status = 'withdrawn';
+    for (int i = 0; i < _statuses.length; i++) {
+      if (_projectOf(i) == offer.projectApiId) _statuses[i] = 'withdrawn';
+    }
     if (landThenSilent) throw const ApiException(0, 'network');
   }
 
   @override
-  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => null;
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
+    quoteReads++;
+    onQuoteRead?.call();
+    if (quoteReadFails) throw const ApiException(0, 'network');
+    for (int i = 0; i < _statuses.length; i++) {
+      if (_projectOf(i) == project.apiId) return ServiceApplication.fromJson(_row(i).data);
+    }
+    return null;
+  }
+
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) async => true;
 }
@@ -79,12 +121,12 @@ Future<void> _frames(WidgetTester tester, [int n = 10]) async {
   }
 }
 
-Future<_Quotes> _open(WidgetTester tester) async {
+Future<_Quotes> _open(WidgetTester tester, {List<String> statuses = const <String>['pending'], int pageSize = 50}) async {
   tester.view
     ..physicalSize = const Size(412 * 2.625, 915 * 2.625)
     ..devicePixelRatio = 2.625;
   addTearDown(tester.view.reset);
-  final _Quotes quotes = _Quotes();
+  final _Quotes quotes = _Quotes(statuses: statuses, pageSize: pageSize);
   final _Contractor users = _Contractor(quotes);
   addTearDown(users.close);
   await tester.pumpWidget(const SizedBox());
@@ -181,5 +223,65 @@ void main() {
     expect(quotes.status, 'pending');
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
+  });
+
+  // A-F1 (offrw B2 review): «عروضي»'s own list is FILTERED and PAGED. A withdrawal that landed and got no answer was judged by the offer
+  // in the list a reset read: under «نشط» the withdrawn offer is not in it, and an offer past the first page is not in a reset's first
+  // page. Both read as «not sent»: the network line was said, the card disappeared, and a retry from the project's page was 409
+  // `quote_withdrawn`. The evidence is now a read of the offer ITSELF (one D12 read), then the list is reset.
+  testWidgets('NO ANSWER under the «نشط» chip, the withdrawal landed: the offer itself is read, nothing failed is said, the list resets under the chip',
+      (WidgetTester tester) async {
+    final _Quotes quotes = await _open(tester, statuses: <String>['pending', 'approved']);
+    await tester.tap(find.byKey(const ValueKey<String>('offerChip:open')));
+    await _frames(tester);
+    expect(quotes.filters.last, OfferFilter.open, reason: 'CONTROL: the chip narrowed the list on the server');
+    expect(find.text('مشروع رقم 1'), findsNothing, reason: 'CONTROL: the other offer is not held by the chip');
+    quotes.landThenSilent = true;
+    final List<bool> spokenAtRead = <bool>[];
+    quotes.onQuoteRead = () => spokenAtRead.add(find.text(kApiMessages['network']!).evaluate().isNotEmpty);
+    final int listBefore = quotes.reads, quoteBefore = quotes.quoteReads;
+    await _withdraw(tester);
+    await _frames(tester, 10);
+    expect(quotes.withdrawals, 1);
+    expect(quotes.quoteReads - quoteBefore, 1, reason: 'one D12 read of the offer itself');
+    expect(spokenAtRead, <bool>[false], reason: 'read before anything was said');
+    expect(quotes.reads - listBefore, 1, reason: 'then the list is reset, once');
+    expect(quotes.filters.last, OfferFilter.open, reason: 'the reset keeps the chip');
+    expect(find.text(kApiMessages['network']!), findsNothing, reason: 'the withdrawal landed: nothing failed is said');
+    expect(find.text('تعذر سحب العرض، حاول مرة أخرى'), findsNothing);
+    expect(find.text('مشروع رقم 0'), findsNothing, reason: 'the withdrawn offer left the «نشط» list');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('NO ANSWER for an offer on the SECOND page, the withdrawal landed: judged by the offer itself, not by the first page a reset reads',
+      (WidgetTester tester) async {
+    final _Quotes quotes = await _open(tester, statuses: <String>[...List<String>.filled(11, 'approved'), 'pending'], pageSize: 10);
+    expect(find.text('مشروع رقم 11'), findsNothing, reason: 'CONTROL: the 12th offer is past the first page');
+    await tester.drag(find.byType(ListView), const Offset(0, -8000));
+    await _frames(tester, 12);
+    expect(find.text('مشروع رقم 11'), findsOneWidget, reason: 'CONTROL: the second page was read as the list was scrolled');
+    quotes.landThenSilent = true;
+    final int listBefore = quotes.reads, quoteBefore = quotes.quoteReads;
+    await _withdraw(tester);
+    await _frames(tester, 10);
+    expect(quotes.withdrawals, 1);
+    expect(quotes.quoteReads - quoteBefore, 1);
+    expect(quotes.reads - listBefore, 1, reason: 'the list resets to its first page, which does not hold the offer');
+    expect(find.text(kApiMessages['network']!), findsNothing, reason: 'the withdrawal landed: nothing failed is said');
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
+  });
+
+  testWidgets('NO ANSWER and the offer cannot be read either: nothing is known, so the failed line is said (CONTROL)', (WidgetTester tester) async {
+    final _Quotes quotes = await _open(tester);
+    quotes.landThenSilent = true;
+    quotes.quoteReadFails = true;
+    await _withdraw(tester);
+    await _frames(tester, 10);
+    expect(quotes.quoteReads, 1);
+    expect(find.text(kApiMessages['network']!), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+    await tester.pump(const Duration(seconds: 6));
   });
 }
