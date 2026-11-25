@@ -51,6 +51,14 @@
 // advertiser's OWN read of their advert (ad-write.ts, the edit form) keeps the
 // number: it is theirs.
 //
+// ## THE PUBLISHER'S NAME IS PUBLISHED, AND ONLY THE NAME (owner, 25 Nov 2026, pathwalk item 37: «1-a»)
+//
+// «The advertiser's real display name everywhere»: the card and the page carry `publisherName`, what `ad_publisher_name`
+// (0518) answers for a LIVE advert, '' for an account that set none. This overrides the owner's answer BC («no publisher card»)
+// for the name alone. The account id, the phone, the picture and the city of the publisher stay out, as everything above
+// says; the name is read through the definer and not by selecting `publisher_id`, so the account id is still selected
+// nowhere (ads.test.ts holds it by the statement and by value).
+//
 // `legacy_contact_phone` is NOT in `sponsored_ads_live` at all, so it cannot be
 // reached from here even by a mistake in this file. That is the view doing the
 // work, and it is worth naming: the base table has both columns and only one is
@@ -81,6 +89,8 @@ export interface AdCard {
   expiresAt: string | null;
   coverImage: string | null;
   tradeIds: number[];
+  /** The advertiser's display name (0518), '' when the account set none; never an id, a phone or a picture. */
+  publisherName: string;
 }
 
 /** I2 adds the two fields an advert exists to deliver. */
@@ -120,7 +130,10 @@ const CARD_COLUMNS = `a.id, a.slug, a.title, a.details, a.kind, a.city_id,
             (SELECT i.url FROM sponsored_ad_images i
               WHERE i.ad_id = a.id ORDER BY i.ordinal LIMIT 1) AS cover_image,
             (SELECT coalesce(array_agg(t.trade_id ORDER BY t.ordinal), '{}')
-               FROM sponsored_ad_trades t WHERE t.ad_id = a.id) AS trade_ids`;
+               FROM sponsored_ad_trades t WHERE t.ad_id = a.id) AS trade_ids,
+            -- The advertiser's display name and nothing else of them (0518): a definer that takes the ADVERT, so no account id
+            -- is selected here. At most STRIP_MAX calls a strip, each two primary-key lookups.
+            coalesce(ad_publisher_name(a.id), '') AS publisher_name`;
 
 function cardOf(r: Record<string, unknown>): AdCard {
   return {
@@ -139,6 +152,7 @@ function cardOf(r: Record<string, unknown>): AdCard {
     expiresAt: isoOrNull(r.expires_at),
     coverImage: str(r.cover_image),
     tradeIds: Array.isArray(r.trade_ids) ? r.trade_ids.map((t) => Number(t)) : [],
+    publisherName: String(r.publisher_name ?? ''),
   };
 }
 
@@ -270,6 +284,7 @@ const AD_CARD_PROPS = {
   expiresAt: { type: ['string', 'null'] },
   coverImage: { type: ['string', 'null'] },
   tradeIds: { type: 'array', items: { type: 'integer' } },
+  publisherName: { type: 'string' },
 } as const;
 
 export const AD_CARD_SCHEMA = {

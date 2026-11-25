@@ -685,6 +685,85 @@ describe('the moderator\'s queue and decision (I10, I11)', () => {
     }
     await app.close();
   });
+
+  test('THE RUN (pathwalk item 39, the owner 25 Nov 2026: «approving an ad asks a duration»): an approval takes the days it is given, 1 to 365 as the property and goods boards bound it, thirty when none; a run already held is kept; a refusal takes none; and the publisher is told in the same transaction', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+    const session = (await owner!.query(
+      'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [me.id])).rows[0].id;
+    await owner!.query(
+      `INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')`, [me.id, session]);
+    try {
+      await owner!.query('DELETE FROM accounts WHERE phone = $1', [STRANGER]);
+      const them = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary) VALUES ($1, 'غريب', true) RETURNING id`, [STRANGER])).rows[0].id as string;
+      /** A pending announcement of somebody else's, so the publisher is told and the notice can be read in their inbox. */
+      const pending = async (title: string): Promise<string> => {
+        const id = (await post(app, draft({ title }))).json().id as string;
+        await owner!.query('UPDATE sponsored_ads SET publisher_id = $2 WHERE id = $1', [id, them]);
+        return id;
+      };
+      const decide = (id: string, payload: object) =>
+        app.inject({ method: 'POST', url: `/api/v1/admin/ads/${id}/decision`, payload, headers: me.headers });
+      /** Days between now and the run's end, rounded: 90 for a run of ninety days given a moment ago. */
+      const days = async (id: string): Promise<number | null> => {
+        const r = (await owner!.query(
+          'SELECT round(extract(epoch FROM (expires_at - now())) / 86400)::int AS d FROM sponsored_ads WHERE id = $1', [id])).rows[0];
+        return r.d === null ? null : Number(r.d);
+      };
+      const told = async (id: string): Promise<string[]> => (await owner!.query(
+        `SELECT title FROM notifications WHERE account_id = $1 AND target_id = $2 AND type = 'moderation' ORDER BY created_at`, [them, id]))
+        .rows.map((r) => r.title as string);
+
+      // The days given are the run, and the publisher is told in the same transaction.
+      const a90 = await pending('إعلان تسعون');
+      const ok = await decide(a90, { status: 'approved', runDays: 90 });
+      assert.equal(ok.statusCode, 200, JSON.stringify(ok.json()));
+      assert.equal(await days(a90), 90, 'the run is not the days the moderator chose');
+      assert.deepEqual(await told(a90), ['تم نشر إعلانك المموّل'], 'the publisher was not told in their inbox');
+      // None given: thirty, the paid placement's own number (0100).
+      const a30 = await pending('إعلان ثلاثون');
+      assert.equal((await decide(a30, { status: 'approved' })).statusCode, 200);
+      assert.equal(await days(a30), 30);
+      // The bounds, the same as the property and goods boards: 1 to 365, an integer. A refusal leaves the advert pending and unannounced.
+      const bad = await pending('إعلان حدود');
+      for (const runDays of [0, -1, 366, 1.5, 'ثلاثون']) {
+        assert.equal((await decide(bad, { status: 'approved', runDays })).statusCode, 400, `runDays ${JSON.stringify(runDays)} was taken`);
+      }
+      assert.deepEqual((await owner!.query('SELECT status, expires_at FROM sponsored_ads WHERE id = $1', [bad])).rows[0],
+        { status: 'pending', expires_at: null }, 'a refused run moved the advert');
+      assert.deepEqual(await told(bad), [], 'a refused run told the publisher');
+      assert.equal((await decide(bad, { status: 'approved', runDays: 365 })).statusCode, 200);
+      assert.equal(await days(bad), 365);
+      const one = await pending('إعلان يوم');
+      assert.equal((await decide(one, { status: 'approved', runDays: 1 })).statusCode, 200);
+      assert.equal(await days(one), 1);
+
+      // A RUN ALREADY HELD IS KEPT (0253, 0349): an approved advert its publisher edited goes back to review with its run, and its
+      // approval gives it no new one, whatever the moderator chose: a moderator cannot extend what was sold.
+      const held = (await post(app, draft({ title: 'إعلان محتفظ بمدته' }))).json().id as string;
+      await approveInDb(held);
+      await owner!.query("UPDATE sponsored_ads SET expires_at = now() + interval '12 days' WHERE id = $1", [held]);
+      const edited = await app.inject({ method: 'PUT', url: `/api/v1/ads/${held}`, headers: me.headers, payload: draft({ title: 'إعلان محتفظ بمدته بعد التعديل' }) });
+      assert.equal(edited.json().status, 'pending', 'the edit did not send it back, so the fixture proves nothing');
+      assert.equal(await days(held), 12, 'CONTROL: the edit kept the run it was sold');
+      await owner!.query('UPDATE sponsored_ads SET publisher_id = $2 WHERE id = $1', [held, them]);
+      assert.equal((await decide(held, { status: 'approved', runDays: 180 })).statusCode, 200);
+      assert.equal(await days(held), 12, 'a moderator extended a run the publisher was sold');
+      assert.deepEqual(await told(held), ['تم نشر إعلانك المموّل']);
+
+      // A refusal takes no run: the schema allows the field, the database ignores it.
+      const refused = await pending('إعلان مرفوض');
+      assert.equal((await decide(refused, { status: 'rejected', note: 'مخالف', runDays: 90 })).statusCode, 200);
+      assert.equal(await days(refused), null, 'a refusal gave the advert a run');
+      assert.deepEqual(await told(refused), ['لم يتم نشر إعلانك المموّل']);
+    } finally {
+      await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [me.id]);
+      await owner!.query('DELETE FROM moderators WHERE account_id = $1', [me.id]);
+    }
+    await app.close();
+  });
 });
 
 /** A region's own entry that has districts, with one of them: «الرياض» and its 112 are the first in the seeds. */

@@ -187,6 +187,9 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
       // The number on the advert (W-5b): the edit form sends it back, so an edit read without it cleared it. I10's queue
       // spreads this view, so a moderator sees the number they approve for publication, as the app's queue shows it.
       contactPhone: { type: ['string', 'null'] },
+      // The publisher's display name (0518; owner, 25 Nov 2026, item 37): the caller's own on I8 and I9, the row's publisher on
+      // I10's queue (which names it again below). '' for an account with no name.
+      publisherName: { type: 'string' },
     },
     required: ['id', 'slug', 'title', 'kind', 'status', 'isActive', 'tradeIds', 'photos', 'views', 'postedAt', 'contactPhone'],
   } as const;

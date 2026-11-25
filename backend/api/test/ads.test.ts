@@ -100,6 +100,78 @@ describe('I1 shows every live advert in turn (AD-STRIP, 0372)', () => {
   });
 });
 
+describe('THE ADVERTISER\'S DISPLAY NAME IS PUBLISHED, AND ONLY IT (owner, 25 Nov 2026, pathwalk item 37 «1-a»; 0518)', () => {
+  // The card and the page say who is advertising by the name the account set. This overrides the owner's answer BC («no publisher
+  // card») for the NAME; the account id, the phone and the picture stay out, and the cheapest way to hold "nothing else" is to hold
+  // the whole key set, so a field added next month is a red test here before it is a disclosure.
+  const CARD_KEYS = ['id', 'slug', 'title', 'details', 'kind', 'cityId', 'regionId', 'districtId', 'districtRaw', 'price', 'priceText',
+    'postedAt', 'expiresAt', 'coverImage', 'tradeIds', 'publisherName'].sort();
+  const DETAIL_KEYS = [...CARD_KEYS, 'locationUrl', 'images'].sort();
+  // A row that carries EVERYTHING the database could hand over about the publisher, so a mapper that copies a row by `...r` fails.
+  const ACCOUNT = '01890a5d-ac96-774b-bcce-b302099d0099';
+  const loaded = ad({
+    publisher_name: 'مؤسسة النور', publisher_id: ACCOUNT, publisher_phone: LEAK, publisher_image: 'https://files.mokawlon.com/public/images/p.webp',
+    contact_phone: LEAK, email: 'x@example.invalid', account_id: ACCOUNT, location_url: 'https://maps.example/x', images: [],
+  });
+
+  test('THE STRIP AND THE PAGE CARRY publisherName, and exactly the keys they carried plus that one', async () => {
+    const card = (await adStrip(spy([loaded]).db))[0] as unknown as Record<string, unknown>;
+    assert.equal(card.publisherName, 'مؤسسة النور');
+    assert.deepEqual(Object.keys(card).sort(), CARD_KEYS, 'the strip card publishes a key it did not before the name');
+    const detail = await adById(spy([loaded]).db, ID) as unknown as Record<string, unknown>;
+    assert.equal(detail.publisherName, 'مؤسسة النور');
+    assert.deepEqual(Object.keys(detail).sort(), DETAIL_KEYS, 'the page publishes a key it did not before the name');
+    for (const body of [card, detail]) {
+      const wire = JSON.stringify(body);
+      assert.ok(!wire.includes('XXXX'), 'a phone reached the wire');
+      assert.ok(!wire.includes(ACCOUNT), 'an account id reached the wire');
+      assert.ok(!wire.includes('p.webp'), 'the publisher\'s picture reached the wire');
+      assert.ok(!wire.includes('example.invalid'), 'an email reached the wire');
+    }
+  });
+
+  test('an account with no name is the empty string, never null or a placeholder: the app says «أحد المستخدمين» for it', async () => {
+    const card = (await adStrip(spy([ad({ publisher_name: '' })]).db))[0];
+    assert.equal(card.publisherName, '');
+    const absent = (await adStrip(spy([ad()]).db))[0];
+    assert.equal(absent.publisherName, '', 'a row with no publisher_name column is the empty string');
+  });
+
+  test('THE NAME COMES THROUGH THE DEFINER BY THE ADVERT\'S ID: no account id is selected, no accounts table is joined', async () => {
+    for (const run of [(db: Queryer) => adStrip(db), (db: Queryer) => adById(db, ID)]) {
+      const { db, seen } = spy([loaded]);
+      await run(db);
+      const sql = seen[0].sql;
+      assert.ok(sql.includes("coalesce(ad_publisher_name(a.id), '') AS publisher_name"), 'the name is not asked of the 0518 definer by the advert');
+      assert.ok(!/\baccounts\b/.test(sql.replace(/--[^\n]*/g, '')), 'the statement reads accounts itself');
+      const selected = sql.slice(0, sql.lastIndexOf('FROM sponsored_ads_live a')).replace(/--[^\n]*/g, '');
+      assert.ok(!/a\.publisher_id|publisher_image|contact_phone/.test(selected.slice(selected.lastIndexOf('SELECT'))),
+        'the card\'s columns select the publisher\'s id, picture or phone');
+    }
+  });
+
+  test('the schemas name publisherName, on the card and on the page, and not as a required field', () => {
+    assert.deepEqual(Object.keys(AD_CARD_SCHEMA.properties).sort(), CARD_KEYS);
+    assert.deepEqual(Object.keys(AD_DETAIL_SCHEMA.properties).sort(), DETAIL_KEYS);
+    assert.deepEqual([...AD_CARD_SCHEMA.required], ['id', 'title', 'postedAt']);
+  });
+
+  test('THE ROUTES SERVE THE NAME and drop the rest of a row that carries everything', async () => {
+    const strip = await buildServer({ probes: [], keys: [], db: spy([loaded]).db });
+    const s = await strip.inject({ method: 'GET', url: '/api/v1/ads/strip' });
+    assert.equal(s.json()[0].publisherName, 'مؤسسة النور');
+    assert.deepEqual(Object.keys(s.json()[0]).sort(), CARD_KEYS);
+    assert.ok(!s.body.includes('XXXX') && !s.body.includes('p.webp') && !s.body.includes('example.invalid') && !s.body.includes(ACCOUNT));
+    await strip.close();
+    const page = await buildServer({ probes: [], keys: [], db: spy([loaded]).db });
+    const p = await page.inject({ method: 'GET', url: `/api/v1/ads/${ID}` });
+    assert.equal(p.json().publisherName, 'مؤسسة النور');
+    assert.deepEqual(Object.keys(p.json()).sort(), DETAIL_KEYS);
+    assert.ok(!p.body.includes('XXXX') && !p.body.includes('p.webp') && !p.body.includes('example.invalid') && !p.body.includes(ACCOUNT));
+    await page.close();
+  });
+});
+
 describe('I1 narrows by city, and this strip is right to', () => {
   test('A NATIONAL ADVERT IS SERVED TO EVERY CITY', async () => {
     // An advertiser who bought the Kingdom has `city_id IS NULL`. Dropping those

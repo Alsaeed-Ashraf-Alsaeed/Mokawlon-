@@ -361,6 +361,12 @@ export interface MyAd {
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
    *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */
   takenDown: boolean;
+  /**
+   * The publisher's display name (owner, 25 Nov 2026, item 37: «the advertiser's real display name everywhere»): on `/me/ads` and
+   * the one-row read it is the caller's own, read from their own account row; on the queue it is the row's publisher, as it
+   * always was. '' for an account with no name.
+   */
+  publisherName: string;
 }
 
 /** The columns `/me/ads` and the queue both read. The app role cannot SELECT
@@ -396,7 +402,11 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
     ? null : new Date(r.expires_at as string).toISOString(),
   contactPhone: r.contact_phone === null || r.contact_phone === undefined ? null : String(r.contact_phone),
   takenDown: r.taken_down === true,
+  publisherName: String(r.publisher_name ?? '').trim(),
 });
+
+/** The caller's own display name, for the lists that answer only their own adverts (`accounts_read`'s own-row arm). */
+const OWN_NAME = `(SELECT p.name FROM accounts p WHERE p.id = a.publisher_id) AS publisher_name`;
 
 /**
  * I8. NOT the live strip — the whole point is the rows that are not live: pending, rejected
@@ -415,7 +425,7 @@ export async function myAds(
   const limit = Math.min(Math.max(opts.limit ?? 50, 1), 50);
   const after = afterNewest(opts.cursor, 'I8');
   const { rows } = await tx.query(
-    `SELECT ${AD_COLUMNS}, a.deleted_at IS NOT NULL AS taken_down, a.posted_at::text AS sort_key FROM sponsored_ads a
+    `SELECT ${AD_COLUMNS}, ${OWN_NAME}, a.deleted_at IS NOT NULL AS taken_down, a.posted_at::text AS sort_key FROM sponsored_ads a
       WHERE a.publisher_id = app_account_id()
         AND (a.deleted_at IS NULL OR my_content_taken_down('sponsoredAd', a.id, a.deleted_at))
         AND ($2::uuid IS NULL OR (a.posted_at, a.id) < ($3::timestamptz, $2::uuid))
@@ -429,7 +439,7 @@ export async function myAds(
 /** I9. One of the caller's own, by id. `null` is "not yours or not there" — one answer. */
 export async function myAd_(tx: Queryer, id: string): Promise<MyAd | null> {
   const { rows: [row] } = await tx.query(
-    `SELECT ${AD_COLUMNS} FROM sponsored_ads a
+    `SELECT ${AD_COLUMNS}, ${OWN_NAME} FROM sponsored_ads a
       WHERE a.id = $1 AND a.publisher_id = app_account_id() AND a.deleted_at IS NULL`, [id]);
   return row ? myAd(row) : null;
 }
