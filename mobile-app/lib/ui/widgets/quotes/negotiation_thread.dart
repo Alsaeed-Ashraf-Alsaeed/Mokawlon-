@@ -292,7 +292,8 @@ class NegotiationThread extends StatelessWidget {
           ]),
           if (TalkHeader.isShownFor(q)) ...<Widget>[
             SizedBox(height: 6.h),
-            TalkHeader(application: q, viewerIsCustomer: viewerIsCustomer),
+            // The card's lock lines (a blocked contractor, a closed project) are the two things that take her answers away.
+            TalkHeader(application: q, viewerIsCustomer: viewerIsCustomer, answerable: !pairBlocked && !projectClosed),
           ],
           // Answers with no step to sit in (a caller's answers with no move of the other side's waiting): under the header.
           if (answers != null && !answersInStep) ...<Widget>[SizedBox(height: 8.h), answers!],

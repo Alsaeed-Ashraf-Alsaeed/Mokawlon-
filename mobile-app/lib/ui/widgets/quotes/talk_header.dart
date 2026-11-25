@@ -21,7 +21,13 @@ const Color _green = Color(0xFF2E7D32);
 /// Drawn once the price was talked over or a «حدد السعر» step set it ([isShownFor]); nothing before that, so an offer nobody has
 /// moved shows no header.
 class TalkHeader extends StatelessWidget {
-  const TalkHeader({super.key, required this.application, required this.viewerIsCustomer, this.waitsSaidBelow = false});
+  const TalkHeader({
+    super.key,
+    required this.application,
+    required this.viewerIsCustomer,
+    this.waitsSaidBelow = false,
+    this.answerable = true,
+  });
 
   final ServiceApplication application;
 
@@ -31,6 +37,12 @@ class TalkHeader extends StatelessWidget {
   /// The step that waits on the viewer already says «بانتظار ردك», beside its answers: the header does not say it a second time
   /// (the contractor's page; the customer's card has no such tag).
   final bool waitsSaidBelow;
+
+  /// The viewer has their doors open: nothing locks the offer for them (a project closed or taken down, a block). Where it is false the
+  /// header does not ASK them for an answer — neither «بانتظار ردك» nor «هذه آخر جولة: اقبل السعر أو ارفضه» — since there is no button
+  /// below it to give one; the lock line (the contractor's) or the decision step (the customer's) says why. The schedule talk's
+  /// `scheduleStateLine(…, answerable:)` has the same rule (review A, F2; review B, L-3). What the talk IS — agreed, over — is still said.
+  final bool answerable;
 
   /// Whether [q] has a header: a price round was filed, or the contractor set the price afterwards («حدد السعر», a `priced` step).
   static bool isShownFor(ServiceApplication q) =>
@@ -43,7 +55,8 @@ class TalkHeader extends StatelessWidget {
     final ({num price, int days})? first = q.offeredTerms;
     final bool moved = first != null && first.price > 0 && q.hasPrice && first.price != q.price;
     final String? said = talkStateLine(q, viewerIsCustomer: viewerIsCustomer);
-    final String? state = waitsSaidBelow && said == kWaitsOnYouLine ? null : said;
+    final bool asks = said == kWaitsOnYouLine || said == kLastRoundLine;
+    final String? state = asks && (!answerable || (waitsSaidBelow && said == kWaitsOnYouLine)) ? null : said;
     final Color stateTone = q.isAgreed
         ? _green
         : state == kWaitsOnYouLine || state == kLastRoundLine

@@ -153,6 +153,8 @@ class QuoteJourney extends StatelessWidget {
               application: q,
               viewerIsCustomer: false,
               waitsSaidBelow: answers != null && offerAnswersWait(q, viewerIsCustomer: false),
+              // His doors shut (the project closed or taken down, a block): no answer to ask for; the lock line below says why.
+              answerable: lockLine == null,
             ),
             SizedBox(height: 10.h),
           ],

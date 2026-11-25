@@ -28,6 +28,7 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/text_cut.dart' show cutTextToCodePoints;
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar, RemoteImage, kCustomerPictureAsset;
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
+import 'package:real_state/ui/widgets/quotes/offer_actions_lock.dart' show kOfferBlockedLine, kOfferProjectClosedLine, kOfferProjectGoneLine;
 import 'package:real_state/ui/widgets/quotes/offer_path.dart' show kSetDatesButton, kSetPriceButton;
 import 'package:real_state/ui/widgets/quotes/path_step.dart';
 import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
@@ -131,12 +132,13 @@ Widget _card(ServiceApplication q, {AskedService? project}) => NegotiationThread
     );
 
 /// The contractor's page of [q]: the project is the one the customer's photograph is on.
-Widget _page(ServiceApplication q, {AskedService? project, Widget? answers, DateTime? now}) => QuoteJourney(
+Widget _page(ServiceApplication q, {AskedService? project, Widget? answers, DateTime? now, String? lockLine}) => QuoteJourney(
       application: q,
       project: project ?? _project(),
       myPhone: '',
       viewerImageUrl: _contractorPhoto,
       answers: answers,
+      lockLine: lockLine,
       now: now ?? _now,
     );
 
@@ -398,10 +400,19 @@ void main() {
       expect(find.text('بانتظار ردك'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('quoteStepWaitsOnYou')), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('talkState')), findsNothing);
-      // Where the answers are not drawn (the doors are shut) the header says where the talk stands.
+      // A page whose doors are open but which hands no answers (CONTROL for the flag below: it is the LOCK that decides, A-F2) says it in the header.
       await _pump(tester, _page(q));
       expect(find.byKey(const ValueKey<String>('quoteStepWaitsOnYou')), findsNothing);
       expect(_textOf(tester, 'talkState'), 'بانتظار ردك');
+      // Where the doors are SHUT (a closed or taken-down project, a block) there is no button to answer with: the header does not ask for
+      // one (A-F2, B-L-3), and the lock line, further down, says why.
+      for (final String lock in <String>[kOfferProjectClosedLine, kOfferProjectGoneLine, kOfferBlockedLine]) {
+        await _pump(tester, _page(q, lockLine: lock));
+        expect(find.text('بانتظار ردك'), findsNothing, reason: 'locked ($lock): nobody to ask');
+        expect(find.byKey(const ValueKey<String>('talkState')), findsNothing);
+        expect(find.byKey(const ValueKey<String>('quoteDetailsLock')), findsOneWidget, reason: 'and the page says why');
+        expect(find.text(lock), findsOneWidget);
+      }
     });
   });
 
@@ -526,6 +537,48 @@ void main() {
       expect(tester.getRect(find.byKey(const ValueKey<String>('talkTag19'))).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('theAnswers'))).top));
       expect(_textOf(tester, 'talkState'), lastRound);
       expect(find.text(lastRound), findsNWidgets(2), reason: 'the header, and beside the buttons');
+    });
+
+    testWidgets('A-F2: the contractor at the 19th round under a closed project, a taken-down one or a block: no «هذه آخر جولة» above buttons that are not there', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(rounds: alternate(19, 'customer'));
+      for (final String lock in <String>[kOfferProjectClosedLine, kOfferProjectGoneLine, kOfferBlockedLine]) {
+        await _pump(tester, _page(q, lockLine: lock, project: _project()));
+        expect(find.text(lastRound), findsNothing, reason: 'locked ($lock): not in the header, and no answers to put it beside');
+        expect(find.text('بانتظار ردك'), findsNothing);
+        expect(find.byKey(const ValueKey<String>('talkState')), findsNothing);
+        expect(find.text(lock), findsOneWidget, reason: 'the lock line says why');
+      }
+      // CONTROL: the same offer with the doors open says it (the first test of this group).
+      await _pump(tester, _page(q, answers: answers));
+      expect(_textOf(tester, 'talkState'), lastRound);
+    });
+
+    testWidgets('A-F2: the customer at the 19th round of a blocked contractor or a closed project: the header does not say «اقبل السعر أو ارفضه» over a decision that cannot be accepted', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(rounds: alternate(19, 'contractor'));
+      for (final (String what, bool blocked, bool closed, String decision) in <(String, bool, bool, String)>[
+        ('a blocked contractor', true, false, kCustomerBlockedDecisionLine),
+        ('a closed project', false, true, kCustomerClosedDecisionLine),
+      ]) {
+        await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, pairBlocked: blocked, projectClosed: closed, viewerImageUrl: _customerOwn, now: _now));
+        expect(find.text(lastRound), findsNothing, reason: '$what: the header must not say «accept» where the step under it says it cannot be');
+        expect(find.byKey(const ValueKey<String>('talkState')), findsNothing, reason: '$what: nothing waits on her that she can answer');
+        expect(find.text(decision), findsOneWidget, reason: '$what: the decision step says what is left');
+      }
+      // The same at an early round: «بانتظار ردك» is not said over a block either, and is said with the doors open.
+      final ServiceApplication early = _offer(rounds: alternate(3, 'contractor'));
+      await _pump(tester, NegotiationThread(application: early, viewerIsCustomer: true, pairBlocked: true, viewerImageUrl: _customerOwn, now: _now));
+      expect(find.text('بانتظار ردك'), findsNothing);
+      await _pump(tester, NegotiationThread(application: early, viewerIsCustomer: true, viewerImageUrl: _customerOwn, now: _now));
+      expect(_textOf(tester, 'talkState'), 'بانتظار ردك');
+      // CONTROL: open doors, the same offer and her answers: the line, in the header and beside the buttons.
+      await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, answers: answers, viewerImageUrl: _customerOwn, now: _now));
+      expect(find.text(lastRound), findsNWidgets(2));
+    });
+
+    testWidgets('the end of the talk and an agreement are still said where the doors are shut: they ask nothing', (WidgetTester tester) async {
+      final ServiceApplication ended = _offer(rounds: alternate(19, 'customer', lastKind: 'declined'));
+      await _pump(tester, _page(ended, lockLine: kOfferProjectClosedLine));
+      expect(_textOf(tester, 'talkState'), over, reason: 'the talk is over whoever can or cannot answer: that asks nothing of anyone');
     });
 
     testWidgets('at the 18th round nothing says «آخر جولة»; the contractor\'s own 19th counter waiting on the customer says it to nobody', (WidgetTester tester) async {
