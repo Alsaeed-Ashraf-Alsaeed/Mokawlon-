@@ -103,6 +103,26 @@ class _StepFoldScope extends InheritedWidget {
   bool updateShouldNotify(_StepFoldScope old) => !identical(open, old.open);
 }
 
+/// How many lines [message] lays out to in [width], in [dir], as a [Text] with [style] would draw it under [context]: the same default
+/// style, text scale, locale and height behaviour, so the count is the phone's own at the reader's text size, not a guess.
+@visibleForTesting
+int messageLinesAt(BuildContext context, String message, TextStyle style, TextDirection dir, double width) {
+  final DefaultTextStyle defaults = DefaultTextStyle.of(context);
+  TextStyle effective = defaults.style.merge(style);
+  if (MediaQuery.boldTextOf(context)) effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
+  final TextPainter painter = TextPainter(
+    text: TextSpan(text: message, style: effective),
+    textDirection: dir,
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+    textWidthBasis: defaults.textWidthBasis,
+    textHeightBehavior: defaults.textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
+  )..layout(maxWidth: width);
+  final int lines = painter.computeLineMetrics().length;
+  painter.dispose();
+  return lines;
+}
+
 /// The message of a step as a comment under it (Design A): the writer's picture OUTSIDE the bubble on the start side, a grey bubble
 /// with the writer's name in bold and the message under it, and an [ElbowPainter] from the path's rail into the picture, as the
 /// replies of a social feed hang from their thread.
@@ -143,25 +163,6 @@ class StepComment extends StatelessWidget {
   static const double _elbowRise = 8;
   static const double _stroke = 2;
 
-  /// How many lines [message] lays out to in [width], in [dir], as a [Text] with [style] would draw it here (the same default style,
-  /// text scale, locale and height behaviour).
-  static int _linesAt(BuildContext context, String message, TextStyle style, TextDirection dir, double width) {
-    final DefaultTextStyle defaults = DefaultTextStyle.of(context);
-    TextStyle effective = defaults.style.merge(style);
-    if (MediaQuery.boldTextOf(context)) effective = effective.merge(const TextStyle(fontWeight: FontWeight.bold));
-    final TextPainter painter = TextPainter(
-      text: TextSpan(text: message, style: effective),
-      textDirection: dir,
-      textScaler: MediaQuery.textScalerOf(context),
-      locale: Localizations.maybeLocaleOf(context),
-      textWidthBasis: defaults.textWidthBasis,
-      textHeightBehavior: defaults.textHeightBehavior ?? DefaultTextHeightBehavior.maybeOf(context),
-    )..layout(maxWidth: width);
-    final int lines = painter.computeLineMetrics().length;
-    painter.dispose();
-    return lines;
-  }
-
   @override
   Widget build(BuildContext context) {
     final TextDirection page = Directionality.of(context);
@@ -198,7 +199,7 @@ class StepComment extends StatelessWidget {
                         child: !foldable
                             ? Text(message, key: messageKey, textDirection: dir, style: messageStyle)
                             : LayoutBuilder(builder: (BuildContext context, BoxConstraints box) {
-                                final bool folded = _linesAt(context, message, messageStyle, dir, box.maxWidth) > kFoldAboveLines;
+                                final bool folded = messageLinesAt(context, message, messageStyle, dir, box.maxWidth) > kFoldAboveLines;
                                 final Text text = Text(message,
                                     key: messageKey,
                                     textDirection: dir,

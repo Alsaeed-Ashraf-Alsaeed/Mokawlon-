@@ -210,6 +210,53 @@ void main() {
     }
   });
 
+  group('B-L-4: the measure that folds a message is the phone\'s own', () {
+    const TextStyle style = TextStyle(fontSize: 13, height: 1.5);
+    const String text = 'مرحبا بكم في تطبيق مقاولون، نبدأ العمل بعد الاتفاق مباشرة وأوفر المواد من مورد معتمد ومعروف';
+
+    /// What a Text really lays out to: its height over the height of one line of it, at the same scale.
+    Future<int> drawnLines(WidgetTester tester, double scale, double width) async {
+      Future<double> heightOf(String m) async {
+        await _host(tester, Align(alignment: Alignment.topCenter, child: SizedBox(width: width, child: Text(m, key: const ValueKey<String>('probe'), style: style))),
+            dir: TextDirection.rtl, width: width + 80, scale: scale);
+        return tester.getSize(find.byKey(const ValueKey<String>('probe'))).height;
+      }
+
+      final double one = await heightOf('مرحبا');
+      return ((await heightOf(text)) / one).round();
+    }
+
+    for (final double scale in <double>[1.0, 1.3]) {
+      testWidgets('at text ×$scale it counts the lines a Text draws, in the width it is given', (WidgetTester tester) async {
+        final int drawn = await drawnLines(tester, scale, 160);
+        late int counted;
+        await _host(tester, Builder(builder: (BuildContext context) {
+          counted = messageLinesAt(context, text, style, TextDirection.rtl, 160);
+          return const SizedBox.shrink();
+        }), scale: scale);
+        expect(counted, drawn, reason: 'the TextPainter and the Text agree at ×$scale');
+        expect(counted, greaterThan(2));
+      });
+    }
+
+    testWidgets('the larger the text, the more lines: the measure takes the phone\'s text scale, and a wider box fewer lines', (WidgetTester tester) async {
+      final Map<double, int> at = <double, int>{};
+      for (final double scale in <double>[1.0, 1.3]) {
+        await _host(tester, Builder(builder: (BuildContext context) {
+          at[scale] = messageLinesAt(context, text, style, TextDirection.rtl, 160);
+          return const SizedBox.shrink();
+        }), scale: scale);
+      }
+      expect(at[1.3]!, greaterThan(at[1.0]!), reason: 'a message that fits eight lines at the normal size does not at ×1.3');
+      late int wide;
+      await _host(tester, Builder(builder: (BuildContext context) {
+        wide = messageLinesAt(context, text, style, TextDirection.rtl, 320);
+        return const SizedBox.shrink();
+      }));
+      expect(wide, lessThan(at[1.0]!));
+    });
+  });
+
   group('the bubble\'s own tokens (plan §6.9: «bubble #F0F2F5, radius 18»; B-L-9)', () {
     testWidgets('the bubble is grey #F0F2F5 with a radius of 18 and the mock-up\'s padding, so it reads as a comment and not as bare text', (WidgetTester tester) async {
       await _host(tester, const StepComment(writer: _them, message: 'رسالة قصيرة', reach: 26));
