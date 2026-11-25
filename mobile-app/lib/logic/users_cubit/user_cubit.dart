@@ -17,6 +17,7 @@ import 'package:real_state/data/api/customer_quotes.dart';
 import 'package:real_state/data/api/offer_edits.dart';
 import 'package:real_state/data/api/quote_failure.dart';
 import 'package:real_state/data/api/quote_negotiation.dart';
+import 'package:real_state/data/api/schedule_moves.dart';
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quotes_api.dart';
 import 'package:real_state/data/api/contractor_reviews.dart';
@@ -38,6 +39,7 @@ import 'package:real_state/data/arabic_text.dart';
 import 'package:real_state/data/text_cut.dart';
 import 'package:real_state/data/models/my_offer.dart';
 import 'package:real_state/data/models/offer_change_model.dart';
+import 'package:real_state/data/models/schedule_round_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
 
@@ -177,6 +179,11 @@ class UsersCubit extends Cubit<UserStates> {
   OfferEdits? offerEdits;
   OfferEdits? _offerEditsChosen;
   OfferEdits get _offerEdits => _offerEditsChosen ??= offerEdits ?? _quotesApi;
+
+  /// The offer's schedule talk, «موعد جديد» (0514): the same one store as the quote seams.
+  ScheduleMoves? scheduleMoves;
+  ScheduleMoves? _scheduleMovesChosen;
+  ScheduleMoves get _scheduleMoves => _scheduleMovesChosen ??= scheduleMoves ?? _quotesApi;
 
   /// Why the last round was refused, as its sentence — set by [fileQuoteRound] when it answers
   /// null for a refusal the store named (the API's: a full negotiation, nothing to accept, a quote
@@ -2880,6 +2887,42 @@ class UsersCubit extends Cubit<UserStates> {
       ..addAll(changes);
     mirror();
     return changes;
+  }
+
+  /// One move in the offer's schedule talk, by either side (0514): «موعد جديد», or «قبول» / «رفض» to the other side's waiting proposal.
+  /// The cubit's own guards first (the viewer is one of the two sides, and the offer is pending), then the store; on the API's refusal the sentence is kept in [lastQuoteFailure] and the
+  /// status, code and reason in [lastQuoteFailureDetail], as every offer door does. Returns the offer's whole talk after the write, or null on a
+  /// refusal, and brings [application]'s rows to it (the dates an acceptance moved are the server's to say: the page reads again).
+  Future<List<ScheduleRound>?> fileScheduleMove({
+    required AskedService askedService,
+    required ServiceApplication application,
+    required ScheduleDraft draft,
+  }) async {
+    final UserModel? me = currentUserModel;
+    if (me == null) return null;
+    final bool amCustomer = me.phone == askedService.customerPhone;
+    if (!amCustomer && me.phone != application.contractorPhone) return null;
+    // Only a pending offer has a schedule to talk over; the turn, the cap and the other side's proposal are the sheets' to offer and the door's to
+    // refuse by name (a stale page meets a 409 and reads again), so no rule is copied here to drift from it.
+    if (!application.isPending) return null;
+    lastQuoteFailure = null;
+    lastQuoteFailureDetail = null;
+    final List<ScheduleRound> rows;
+    try {
+      rows = await _scheduleMoves.moveSchedule(askedService, application, draft);
+    } on ApiException catch (e, s) {
+      _logError('fileScheduleMove', e, s);
+      lastQuoteFailureDetail = QuoteFailure.of(e);
+      lastQuoteFailure = lastQuoteFailureDetail!.sentence;
+      return null;
+    } catch (e, s) {
+      _logError('fileScheduleMove', e, s);
+      return null;
+    }
+    application.schedule
+      ..clear()
+      ..addAll(rows);
+    return rows;
   }
 
   /// «حدد السعر» (0513): the contractor gives the offer the price, the period, the milestones or the parts it was sent without,

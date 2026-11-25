@@ -4,12 +4,14 @@
 import '../models/asked_service_model.dart';
 import '../models/my_offer.dart';
 import '../models/offer_change_model.dart';
+import '../models/schedule_round_model.dart';
 import '../models/service_application_model.dart';
 import 'api_client.dart';
 import 'contractor_quotes.dart';
 import 'customer_quotes.dart';
 import 'offer_edits.dart';
 import 'quote_negotiation.dart';
+import 'schedule_moves.dart';
 import 'page.dart';
 import 'places_api.dart';
 import 'secure_token_store.dart';
@@ -19,7 +21,7 @@ import 'secure_token_store.dart';
 /// caller's, and the API knows the caller from the bearer, never from a phone in a path. Every quote
 /// passes through [quoteJsonFromApi], every offer through [offerJsonFromApi] and every draft
 /// through [quoteDraftToApi]; the three tables there are the whole contract.
-class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, OfferEdits {
+class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, OfferEdits, ScheduleMoves {
   QuotesApi(this._client, this._places);
 
   factory QuotesApi.fromEnvironment() {
@@ -130,6 +132,15 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, O
   Future<List<OfferChange>> resplit(AskedService project, {List<StageAmount>? stageAmounts, List<num>? lineAmounts}) async =>
       _changesOf(await _client.postJson('${_path(project)}/amounts', amountsToApi(stageAmounts: stageAmounts, lineAmounts: lineAmounts),
           auth: true));
+
+  // ---- The schedule talk (ScheduleMoves): «موعد جديد», 0514 — ONE door, either side's, addressed by the project and the quote (the customer
+  // names the quote; the contractor's own is the same address).
+
+  @override
+  Future<List<ScheduleRound>> moveSchedule(AskedService project, ServiceApplication quote, ScheduleDraft draft) async {
+    final Map<String, dynamic> answer = await _client.postJson('${_quotePath(project, quote)}/schedule', scheduleDraftToApi(draft), auth: true);
+    return scheduleRoundsFrom(answer['schedule']);
+  }
 
   /// The offer's whole list of steps after a write: `{ id, changes }`.
   static List<OfferChange> _changesOf(Map<String, dynamic> answer) => offerChangesFrom(answer['changes']);
@@ -311,6 +322,19 @@ List<Map<String, dynamic>> stagesToApi(List<ProposedStage> stages, {bool notes =
           if (s.hasEnd) 'endsOn': s.endsOn,
         },
     ];
+
+/// «موعد جديد» as `POST …/schedule` takes it (0514, `additionalProperties: false`): the kind and `seenRounds` always (0..10); a proposal's two
+/// days; the milestone dates only when there are some to send (a contractor's proposal, a contractor's acceptance: the fit); the note, trimmed,
+/// only when there is one (a proposal's is required, an answer's optional). An answer never carries dates: an acceptance applies the proposal's.
+Map<String, dynamic> scheduleDraftToApi(ScheduleDraft d) => <String, dynamic>{
+      'kind': d.kind.name,
+      if (d.kind == ScheduleKind.proposed && d.startsOn != null) 'startsOn': d.startsOn,
+      if (d.kind == ScheduleKind.proposed && d.endsOn != null) 'endsOn': d.endsOn,
+      if (d.kind != ScheduleKind.refused && d.stageDates != null && d.stageDates!.isNotEmpty)
+        'stageDates': <Map<String, dynamic>>[for (final StageDate s in d.stageDates!) s.toJson()],
+      if (d.note.trim().isNotEmpty) 'note': d.note.trim(),
+      'seenRounds': d.seenRounds.clamp(0, kMaxScheduleRows),
+    };
 
 /// A visit as D17 takes it: the move, and the moment only when it is a proposal — as UTC. The page
 /// hands the instant its Riyadh picks name (`pickSiteVisit`), already UTC; a moment with no zone is
