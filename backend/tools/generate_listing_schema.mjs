@@ -166,11 +166,11 @@ const types = [];
         : namedLists[a.fields] ??
             (() => { throw new Error(`unknown field list ${a.fields}`); })();
 
-    // A type that names no offers is offered the nine the enum had before `rent` joined it (`_offersToday`), not every member:
-    // the form must not gain a chip, and the seed no pair, that nobody decided.
+    // A type that names no offers is offered the four a rentable type has (`_rentableOffers`, goods plan §2.2), not every member of
+    // the enum: the old keys are never offered, and the seed holds no pair that nobody decided.
     const offerTypes = a.offerTypes === undefined
-        ? (namedOfferLists._offersToday ??
-            (() => { throw new Error('_offersToday not found'); })())
+        ? (namedOfferLists._rentableOffers ??
+            (() => { throw new Error('_rentableOffers not found'); })())
         : (a.offerTypes.startsWith('<ListingOfferType>[')
             ? splitArgs(a.offerTypes.slice('<ListingOfferType>['.length, -1))
                 .filter(Boolean)
@@ -182,9 +182,13 @@ const types = [];
 
     // `units` narrows what the form offers — cement in أكياس, rebar in أطنان.
     // Absent means the type has not been narrowed and takes the full list.
+    // A named list (`_otherMaterialUnits`) is resolved the way a question's options are.
     const units = a.units === undefined
         ? defaultUnits
-        : strList(a.units.replace(/^<String>/, ''));
+        : (a.units.startsWith('<String>')
+            ? strList(a.units.replace(/^<String>/, ''))
+            : namedStringLists[a.units] ??
+                (() => { throw new Error(`unknown unit list ${a.units}`); })());
 
     types.push({
       key: m[1],

@@ -57,12 +57,13 @@ void main() {
       }
     });
 
-    test('EVERY UNIT ANY TYPE OFFERS has a row, but the two time words an old row still carries as a sale unit (kept on old rows, never offered)', () {
+    test('EVERY UNIT ANY TYPE OFFERS has a row; the two time words an old row still carries as a sale unit are in the catalogue\'s list and in NO type\'s (kept on old rows, never offered)', () {
       final Set<String> offered = <String>{for (final ListingTypeSpec t in kListingTypes.values) ...t.units};
-      expect(offered.difference(kListingUnitWords.keys.toSet()), <String>{'ساعة', 'يوم'}, reason: 'a unit the catalogue offers with no words');
-      // And the catalogue's own list: the 19 minus the two time words, plus the two the database learned in 0517 (their pairs are a later batch).
-      expect(kListingUnitWords.keys.toSet().difference(kListingUnits.toSet()), <String>{'ملليلتر', 'برميل'});
+      expect(offered.difference(kListingUnitWords.keys.toSet()), isEmpty, reason: 'a unit the catalogue offers with no words');
+      // And the catalogue's own list: the 21, which are the table's 19 and the two time words an old row carries (the two the database learned in 0517 are in both).
+      expect(kListingUnitWords.keys.toSet().difference(kListingUnits.toSet()), isEmpty);
       expect(kListingUnits.toSet().difference(kListingUnitWords.keys.toSet()), <String>{'ساعة', 'يوم'});
+      expect(offered, kListingUnitWords.keys.toSet(), reason: 'every one of the 19 is sold in by some type (goods plan §5.1)');
     });
 
     test('A UNIT THE TABLE DOES NOT KNOW reads as its own key, never as nothing: «ساعة» on an old row, «رول» in a seller\'s own words', () {

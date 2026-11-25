@@ -301,9 +301,8 @@ extension ListingOfferGroupLabel on ListingOfferGroup {
 ///
 /// `rent` is «للإيجار», the offer of its own that replaces the four rents (goods plan §2.1; the database has had it since 0517). It is
 /// APPENDED LAST, so the order of the nine before it, which the database's ordinals and the catalogue generator both count, does not
-/// move: it is the tenth. No type offers it yet ([_offersToday] is the nine, and a type that names its offers names none of it): the
-/// form that does is a later batch, and this one only teaches the readers to draw it. (No comment inside the enum body: the
-/// generator splits it on commas.)
+/// move: it is the tenth. The four old rents, `clearance` and `exchange` stay in the enum for the rows that carry them and no type offers
+/// them any more (the form draws the modes a type has, goods plan B4). (No comment inside the enum body: the generator splits it on commas.)
 enum ListingOfferType {
   sale,
   clearance,
@@ -421,7 +420,9 @@ ListingOfferGroup listingOfferGroupFrom(Object? value) {
 /// price: «٩٠٠ ريال» against «٩٠٠ ريال / طن» are different offers. Each type
 /// declares the units that make sense for it — cement in أكياس, rebar in أطنان,
 /// tiles in أمتار مربعة — so the form offers three options rather than
-/// nineteen.
+/// twenty-one. «ساعة» and «يوم» are here for the old rows that carry them as a
+/// sale unit; no type lists them (goods plan §5.1). «ملليلتر» and «برميل» are
+/// appended, so the order the database counts (its ordinals 20 and 21) holds.
 const List<String> kListingUnits = <String>[
   'قطعة',
   'كيس',
@@ -442,7 +443,35 @@ const List<String> kListingUnits = <String>[
   'ساعة',
   'يوم',
   'وحدة',
+  'ملليلتر',
+  'برميل',
 ];
+
+// What an «أخرى» type is sold in (goods plan §5.1): the family's own, never a time word. A generic good takes every unit but the two times.
+const List<String> _otherMaterialUnits = <String>[
+  'قطعة',
+  'كيس',
+  'طن',
+  'كيلوجرام',
+  'متر مكعب',
+  'متر مربع',
+  'متر طولي',
+  'لوح',
+  'لفة',
+  'لتر',
+  'جالون',
+  'علبة',
+  'كرتون',
+  'طقم',
+  'طبلية',
+  'وجبة نقل',
+  'وحدة',
+  'ملليلتر',
+  'برميل',
+];
+const List<String> _otherEquipmentUnits = <String>['وحدة', 'قطعة'];
+const List<String> _otherToolUnits = <String>['قطعة', 'طقم', 'كرتون', 'وحدة'];
+const List<String> _otherPartUnits = <String>['قطعة', 'طقم', 'كرتون', 'وحدة', 'لتر'];
 
 // -------------------------------------------------------- shared questions
 
@@ -832,7 +861,7 @@ class ListingTypeSpec {
     required this.group,
     required this.fields,
     this.units = kListingUnits,
-    this.offerTypes = _offersToday,
+    this.offerTypes = _rentableOffers,
   });
 
   /// The stored `category`. Latin, stable, never renamed.
@@ -842,27 +871,23 @@ class ListingTypeSpec {
   final List<SpecField> fields;
 
   /// The units this type is actually sold in, so the form offers three rather
-  /// than nineteen. Defaults to all of them for types that have not been
-  /// narrowed yet.
+  /// than twenty-one (goods plan §5.1). Defaults to all of them for a type that
+  /// has not been narrowed. The two time units, «ساعة» and «يوم», are in [kListingUnits] for the old rows that carry
+  /// them and are in no type's list: a good is priced by time only when it is HIRED, and that is a period, not a unit.
   final List<String> units;
 
-  /// Narrowed where the real world narrows it: a bag of cement is not hired,
-  /// and a tower crane is not usually sold by the person renting it out. A type that names none is offered [_offersToday], NOT every
-  /// member of the enum: `rent` joined the enum as its tenth (goods plan B2), and the «أخرى» types that name no offers must not gain a
-  /// chip the form has no way to price yet.
+  /// The modes this type is offered in (goods plan §2.2): [_sellOffers] (sale and wanted to buy) where a bag of cement is not hired,
+  /// [_rentableOffers] (and rent, and wanted to rent) where it is. A type that names none is offered [_rentableOffers]: the «أخرى» types.
+  /// Never an old key (`clearance`, `exchange`, `dailyRent`, …): those are read, not offered.
   final List<ListingOfferType> offerTypes;
 }
 
-/// The nine offers a type that names none is offered: the enum as it stood before `rent`, in its order. The catalogue generator reads
-/// this list by name for the same types (`backend/tools/generate_listing_schema.mjs`), so the seed's pairs and the form agree.
-const List<ListingOfferType> _offersToday = <ListingOfferType>[
+/// The offers a type that names none is offered: it is rentable, so all four (goods plan §2.2). The catalogue generator reads this list by
+/// name for the same types (`backend/tools/generate_listing_schema.mjs`), so the seed's pairs and the form agree. Only the «أخرى» types name
+/// none: each of the 27 had the four old rents, and each is hired by the same six periods as any other.
+const List<ListingOfferType> _rentableOffers = <ListingOfferType>[
   ListingOfferType.sale,
-  ListingOfferType.clearance,
-  ListingOfferType.exchange,
-  ListingOfferType.dailyRent,
-  ListingOfferType.weeklyRent,
-  ListingOfferType.monthlyRent,
-  ListingOfferType.withOperator,
+  ListingOfferType.rent,
   ListingOfferType.wantedBuy,
   ListingOfferType.wantedRent,
 ];
@@ -873,56 +898,15 @@ const List<ListingOfferType> _offersToday = <ListingOfferType>[
 // is an option on an existing type's `*Kind` field — which is why there is one
 // `concreteBlock` with a nine-way kind rather than nine block types.
 
-/// Consumed on site: cement, sand, block, paint, adhesive. Never hired, and
-/// never auctioned — a bag of cement is not an asset anyone bids on.
-const List<ListingOfferType> _consumableOffers = <ListingOfferType>[
-  ListingOfferType.sale,
-  ListingOfferType.clearance,
-  ListingOfferType.wantedBuy,
-];
+// A good is offered in the modes it HAS (goods plan §2.1, §2.2, owner 25 Nov 2026): «للبيع» and «مطلوب للشراء» for every type, and «للإيجار»
+// and «مطلوب للإيجار» for every type that was hired under any of the four old rents (74 of the 146, the 27 «أخرى» included). Which period a
+// rent is priced by is no longer a choice of OFFER but of PRICE: every rentable type offers the same six, so no type lists them. The old keys
+// (`clearance`, `exchange`, `dailyRent`, `weeklyRent`, `monthlyRent`, `withOperator`) stay in the enum for the rows that carry them and are
+// offered by no type: step 1 draws chips by mode, and an old key is folded onto its mode when it is read.
 
-/// Resold second-hand: steel, doors, marble, air conditioners, scrap.
-const List<ListingOfferType> _durableOffers = <ListingOfferType>[
+/// Consumed, installed or resold, and never hired: cement, sand, block, paint, steel, tiles, doors, a bag of anything. Sold, and wanted to buy.
+const List<ListingOfferType> _sellOffers = <ListingOfferType>[
   ListingOfferType.sale,
-  ListingOfferType.clearance,
-  ListingOfferType.exchange,
-  ListingOfferType.wantedBuy,
-];
-
-/// Most machines: sold and hired by every period.
-const List<ListingOfferType> _plantOffers = <ListingOfferType>[
-  ListingOfferType.dailyRent,
-  ListingOfferType.weeklyRent,
-  ListingOfferType.monthlyRent,
-  ListingOfferType.withOperator,
-  ListingOfferType.sale,
-  ListingOfferType.wantedRent,
-  ListingOfferType.wantedBuy,
-];
-
-/// Machines that take days to erect — a tower crane is not hired for a Tuesday.
-const List<ListingOfferType> _heavyPlantOffers = <ListingOfferType>[
-  ListingOfferType.monthlyRent,
-  ListingOfferType.weeklyRent,
-  ListingOfferType.withOperator,
-  ListingOfferType.sale,
-  ListingOfferType.wantedRent,
-];
-
-/// Scaffolding and formwork: hired by the month, sold used, never by the hour.
-const List<ListingOfferType> _kitOffers = <ListingOfferType>[
-  ListingOfferType.monthlyRent,
-  ListingOfferType.weeklyRent,
-  ListingOfferType.sale,
-  ListingOfferType.wantedRent,
-  ListingOfferType.wantedBuy,
-];
-
-/// Tools: sold, and hired for short spells. Nobody rents a hammer.
-const List<ListingOfferType> _toolOffers = <ListingOfferType>[
-  ListingOfferType.sale,
-  ListingOfferType.dailyRent,
-  ListingOfferType.weeklyRent,
   ListingOfferType.wantedBuy,
 ];
 
@@ -1107,8 +1091,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['كيس', 'سائب (بلك)', 'جامبو باج', 'أخرى'], required: true),
       ..._bagGoodsFields,
     ],
-    units: <String>['كيس', 'طبلية', 'طن', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _sellOffers,
   ),
   'readyMixConcrete': ListingTypeSpec(
     key: 'readyMixConcrete', label: 'خرسانة جاهزة', group: ListingGroup.binders,
@@ -1131,38 +1115,38 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.boolean),
       _sasoCertified,
     ],
-    units: <String>['متر مكعب', 'وحدة'],
-    offerTypes: <ListingOfferType>[ListingOfferType.sale, ListingOfferType.wantedBuy],
+    units: <String>['متر مكعب'],
+    offerTypes: _sellOffers,
   ),
   'mortarPlaster': ListingTypeSpec(
     key: 'mortarPlaster', label: 'مونة ولياسة جاهزة', group: ListingGroup.binders,
     fields: <SpecField>[..._bagGoodsFields, _colour],
-    units: <String>['كيس', 'طبلية', 'طن', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _sellOffers,
   ),
   'gypsumPowder': ListingTypeSpec(
     key: 'gypsumPowder', label: 'جبس ومساحيق', group: ListingGroup.binders,
     fields: <SpecField>[..._bagGoodsFields],
-    units: <String>['كيس', 'طبلية', 'طن', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _sellOffers,
   ),
   'sand': ListingTypeSpec(
     key: 'sand', label: 'رمل', group: ListingGroup.aggregates,
     fields: <SpecField>[..._aggregateFields],
-    units: <String>['متر مكعب', 'طن', 'وجبة نقل', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مكعب', 'طن', 'وجبة نقل'],
+    offerTypes: _sellOffers,
   ),
   'gravel': ListingTypeSpec(
     key: 'gravel', label: 'بحص وركام', group: ListingGroup.aggregates,
     fields: <SpecField>[..._aggregateFields],
-    units: <String>['متر مكعب', 'طن', 'وجبة نقل', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مكعب', 'طن', 'وجبة نقل'],
+    offerTypes: _sellOffers,
   ),
   'fillSoil': ListingTypeSpec(
     key: 'fillSoil', label: 'دفان وردم', group: ListingGroup.aggregates,
     fields: <SpecField>[..._aggregateFields],
-    units: <String>['متر مكعب', 'طن', 'وجبة نقل', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مكعب', 'طن', 'وجبة نقل'],
+    offerTypes: _sellOffers,
   ),
   'concreteBlock': ListingTypeSpec(
     key: 'concreteBlock', label: 'بلوك خرساني', group: ListingGroup.masonry,
@@ -1176,14 +1160,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             '40 سم', 'مقاس خاص', 'أخرى'], required: true),
       ..._masonryFields,
     ],
-    units: <String>['قطعة', 'طبلية', 'متر مربع', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _sellOffers,
   ),
   'redBrick': ListingTypeSpec(
     key: 'redBrick', label: 'طوب أحمر', group: ListingGroup.masonry,
     fields: <SpecField>[..._masonryFields],
-    units: <String>['قطعة', 'طبلية', 'متر مربع', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _sellOffers,
   ),
   'precastConcrete': ListingTypeSpec(
     key: 'precastConcrete', label: 'منتجات خرسانية سابقة الصب', group: ListingGroup.masonry,
@@ -1193,14 +1177,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'أعمدة وكمرات', 'جدران سابقة الصب', 'هوردي وبلوك أسقف',
             'مواسير خرسانية', 'مصدات ومنشآت طرق', 'خزانات وبيارات',
             'أخرى']),..._masonryFields],
-    units: <String>['قطعة', 'طبلية', 'متر مربع', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طبلية', 'متر مربع'],
+    offerTypes: _sellOffers,
   ),
   'interlockPavers': ListingTypeSpec(
     key: 'interlockPavers', label: 'انترلوك وبلاط رصف', group: ListingGroup.masonry,
     fields: <SpecField>[..._masonryFields, _thicknessMm],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مربع', 'قطعة', 'طبلية'],
+    offerTypes: _sellOffers,
   ),
   'rebar': ListingTypeSpec(
     key: 'rebar', label: 'حديد تسليح', group: ListingGroup.metals,
@@ -1220,20 +1204,20 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.boolean),
       ..._steelFields,
     ],
-    units: <String>['طن', 'قطعة', 'كيلوجرام', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['طن', 'كيلوجرام', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'wireMesh': ListingTypeSpec(
     key: 'wireMesh', label: 'شبك حديد (حصيرة)', group: ListingGroup.metals,
     fields: <SpecField>[..._steelFields, _dimensions],
-    units: <String>['قطعة', 'طبلية', 'متر مربع', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'متر مربع', 'طبلية'],
+    offerTypes: _sellOffers,
   ),
   'steelSections': ListingTypeSpec(
     key: 'steelSections', label: 'مقاطع ومسطحات حديد', group: ListingGroup.metals,
     fields: <SpecField>[..._steelFields],
-    units: <String>['طن', 'قطعة', 'كيلوجرام', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['طن', 'كيلوجرام', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'sandwichPanel': ListingTypeSpec(
     key: 'sandwichPanel', label: 'ساندوتش بانل', group: ListingGroup.metals,
@@ -1242,14 +1226,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['بولي يوريثين', 'بوليسترين', 'صوف صخري', 'أخرى']),
       _thicknessMm, _colour, _sasoCertified,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'لوح'],
+    offerTypes: _sellOffers,
   ),
   'aluminiumProfile': ListingTypeSpec(
     key: 'aluminiumProfile', label: 'ألمنيوم ومقاطع', group: ListingGroup.metals,
     fields: <SpecField>[..._steelFields],
-    units: <String>['متر طولي', 'قطعة', 'لفة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر طولي', 'قطعة', 'لفة'],
+    offerTypes: _sellOffers,
   ),
   'scrapMetal': ListingTypeSpec(
     key: 'scrapMetal', label: 'سكراب وخردة معادن', group: ListingGroup.metals,
@@ -1258,8 +1242,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['حديد خردة', 'ألمنيوم', 'نحاس', 'ستانلس',
             'رصاص', 'بطاريات', 'كابلات', 'مخلفات معدنية مختلطة',
             'أخرى']),_gradeText],
-    units: <String>['طن', 'قطعة', 'كيلوجرام', 'وحدة'],
-    offerTypes: <ListingOfferType>[ListingOfferType.sale, ListingOfferType.wantedBuy],
+    units: <String>['طن', 'كيلوجرام', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'waterproofing': ListingTypeSpec(
     key: 'waterproofing', label: 'عزل مائي', group: ListingGroup.insulation,
@@ -1276,8 +1260,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.boolean),
       ..._liquidFields, _thicknessMm,
     ],
-    units: <String>['لتر', 'علبة', 'جالون', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لتر', 'ملليلتر', 'جالون', 'برميل', 'علبة', 'لفة', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'thermalInsulation': ListingTypeSpec(
     key: 'thermalInsulation', label: 'عزل حراري', group: ListingGroup.insulation,
@@ -1292,14 +1276,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           unit: 'كجم/م³', min: 0, max: 5000),
       _sasoCertified,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مربع', 'لوح', 'لفة', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'tileAdhesiveGrout': ListingTypeSpec(
     key: 'tileAdhesiveGrout', label: 'غراء بلاط وترويبة', group: ListingGroup.insulation,
     fields: <SpecField>[..._bagGoodsFields, _colour],
-    units: <String>['كيس', 'طبلية', 'طن', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['كيس', 'طبلية', 'طن'],
+    offerTypes: _sellOffers,
   ),
   'ceramicPorcelain': ListingTypeSpec(
     key: 'ceramicPorcelain', label: 'سيراميك وبورسلان', group: ListingGroup.tiles,
@@ -1313,20 +1297,20 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
               'أخرى']),
       ..._surfaceFields,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'marbleGranite': ListingTypeSpec(
     key: 'marbleGranite', label: 'رخام وجرانيت', group: ListingGroup.tiles,
     fields: <SpecField>[..._surfaceFields],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'cladding': ListingTypeSpec(
     key: 'cladding', label: 'كلادينج وواجهات', group: ListingGroup.tiles,
     fields: <SpecField>[..._surfaceFields],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'timber': ListingTypeSpec(
     key: 'timber', label: 'أخشاب', group: ListingGroup.wood,
@@ -1336,8 +1320,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'MDF', 'HDF', 'كونتر', 'أخرى'], required: true),
       _dimensions, _thicknessMm,
     ],
-    units: <String>['قطعة', 'طبلية', 'متر مربع', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'لوح', 'متر مكعب', 'طبلية'],
+    offerTypes: _sellOffers,
   ),
   'gypsumBoard': ListingTypeSpec(
     key: 'gypsumBoard', label: 'جبس بورد وألواح', group: ListingGroup.wood,
@@ -1347,8 +1331,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.boolean),
       _fireRating,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لوح', 'متر مربع', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'paint': ListingTypeSpec(
     key: 'paint', label: 'دهانات', group: ListingGroup.finishes,
@@ -1358,8 +1342,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'معجون', 'دهان حديد', 'دهان خشب', 'إيبوكسي أرضيات',
             'عازل حراري عاكس', 'دهان ديكوري', 'ورنيش ولاكيه',
             'دهان خطوط ومواقف', 'أخرى']),..._liquidFields],
-    units: <String>['لتر', 'علبة', 'جالون', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لتر', 'ملليلتر', 'جالون', 'برميل', 'علبة'],
+    offerTypes: _sellOffers,
   ),
   'kitchenCabinet': ListingTypeSpec(
     key: 'kitchenCabinet', label: 'مطابخ وخزائن', group: ListingGroup.finishes,
@@ -1368,8 +1352,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['مطبخ خشب', 'مطبخ ألمنيوم', 'مطبخ بولي لاك',
             'مطبخ أكريليك', 'مطبخ ستانلس', 'خزائن ملابس', 'أسطح كوريان',
             'أسطح جرانيت', 'وحدات حمام', 'أخرى']),_dimensions, _colour],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم'],
+    offerTypes: _sellOffers,
   ),
   'floorCovering': ListingTypeSpec(
     key: 'floorCovering', label: 'باركيه وفينيل وموكيت', group: ListingGroup.finishes,
@@ -1378,8 +1362,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['باركيه HDF', 'باركيه خشب طبيعي', 'فينيل SPC',
             'فينيل LVT', 'موكيت', 'عشب صناعي', 'أرضيات رياضية',
             'أرضيات مطاطية', 'أخرى']),..._surfaceFields],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مربع', 'كرتون', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'sanitaryWare': ListingTypeSpec(
     key: 'sanitaryWare', label: 'أدوات صحية', group: ListingGroup.sanitary,
@@ -1388,8 +1372,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['كرسي إفرنجي', 'كرسي عربي', 'مغسلة', 'بانيو',
             'قاعدة دش', 'بيديه', 'مبولة', 'خزان طرد', 'مقعد ومستلزمات',
             'طقم كامل', 'أخرى']),_colour, _dimensions, _sasoCertified],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'mixersTaps': ListingTypeSpec(
     key: 'mixersTaps', label: 'خلاطات وإكسسوارات', group: ListingGroup.sanitary,
@@ -1398,8 +1382,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['خلاط مغسلة', 'خلاط مطبخ', 'خلاط بانيو',
             'خلاط دش', 'دش مطري', 'شطاف', 'محبس زاوية', 'صفايات وسيفون',
             'إكسسوارات حمام', 'أخرى']),_colour, _sasoCertified],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'waterTank': ListingTypeSpec(
     key: 'waterTank', label: 'خزانات مياه', group: ListingGroup.sanitary,
@@ -1411,14 +1395,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'ستانلس', 'خرساني', 'أخرى']),
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'waterPump': ListingTypeSpec(
     key: 'waterPump', label: 'مضخات وغطاسات', group: ListingGroup.sanitary,
     fields: <SpecField>[_powerSource, _enginePowerHp],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'pipesFittings': ListingTypeSpec(
     key: 'pipesFittings', label: 'مواسير ووصلات', group: ListingGroup.pipes,
@@ -1438,8 +1422,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'شبكات حريق', 'تمديدات كهرباء', 'غاز', 'أخرى']),
       _sasoCertified, _saberCert,
     ],
-    units: <String>['متر طولي', 'قطعة', 'لفة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر طولي', 'قطعة', 'لفة', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'valves': ListingTypeSpec(
     key: 'valves', label: 'محابس وصمامات', group: ListingGroup.pipes,
@@ -1449,8 +1433,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'محبس فراشة', 'محبس عدم رجوع', 'محبس تخفيض ضغط',
             'محبس عوامة', 'محبس أمان', 'محبس هواء', 'عداد مياه',
             'أخرى']),_diameterMm, _sasoCertified],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'cablesWires': ListingTypeSpec(
     key: 'cablesWires', label: 'كابلات وأسلاك', group: ListingGroup.electrical,
@@ -1467,8 +1451,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
               'أخرى']),
       _sasoCertified, _saberCert,
     ],
-    units: <String>['متر طولي', 'قطعة', 'لفة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر طولي', 'لفة'],
+    offerTypes: _sellOffers,
   ),
   'distributionBoard': ListingTypeSpec(
     key: 'distributionBoard', label: 'لوحات توزيع وقواطع', group: ListingGroup.electrical,
@@ -1478,8 +1462,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'قاطع مصغّر (MCB)', 'قاطع تسريب (RCD)', 'قاطع مقولب (MCCB)',
             'قاطع هوائي (ACB)', 'كونتاكتور', 'محول كهربائي',
             'مثبت جهد', 'أخرى']),_sasoCertified],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'lighting': ListingTypeSpec(
     key: 'lighting', label: 'إنارة وكشافات', group: ListingGroup.electrical,
@@ -1492,8 +1476,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _powerWatt, _ipRating,
       _colour, _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'airConditioner': ListingTypeSpec(
     key: 'airConditioner', label: 'مكيفات', group: ListingGroup.electrical,
@@ -1504,8 +1488,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'capacityBtu', label: 'قدرة التبريد',
           kind: SpecKind.integer, unit: 'وحدة', min: 0, max: 500000), _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'solarSystem': ListingTypeSpec(
     key: 'solarSystem', label: 'أنظمة طاقة شمسية', group: ListingGroup.electrical,
@@ -1515,8 +1499,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'منظم شحن', 'هياكل تثبيت', 'نظام متكامل (أوف جريد)',
             'نظام متصل بالشبكة (أون جريد)', 'سخان شمسي', 'إنارة شمسية',
             'أخرى']),_powerSource],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'generatorSet': ListingTypeSpec(
     key: 'generatorSet', label: 'مولدات كهرباء', group: ListingGroup.electrical,
@@ -1525,8 +1509,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           unit: 'ك.ف.أ', min: 0, max: 20000, required: true), _powerSource,
       SpecField(key: 'soundProof', label: 'صامت (كاتم)', kind: SpecKind.boolean),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'doorWood': ListingTypeSpec(
     key: 'doorWood', label: 'أبواب خشبية', group: ListingGroup.openings,
@@ -1535,14 +1519,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'installationIncluded', label: 'السعر شامل التركيب',
           kind: SpecKind.boolean),
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم'],
+    offerTypes: _sellOffers,
   ),
   'doorSteel': ListingTypeSpec(
     key: 'doorSteel', label: 'أبواب حديد وأمان', group: ListingGroup.openings,
     fields: <SpecField>[_dimensions, _colour, _thicknessMm],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم'],
+    offerTypes: _sellOffers,
   ),
   'window': ListingTypeSpec(
     key: 'window', label: 'نوافذ وشبابيك', group: ListingGroup.openings,
@@ -1552,8 +1536,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _glazing,
       _dimensions, _colour,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'glass': ListingTypeSpec(
     key: 'glass', label: 'زجاج وألواح', group: ListingGroup.openings,
@@ -1562,8 +1546,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['زجاج عادي', 'سيكوريت (مقسّى)', 'دبل جلاس',
             'لامينيت', 'عاكس', 'مزخرف', 'مرايا', 'زجاج مقاوم للحريق',
             'بلوك زجاجي', 'أخرى']),_thicknessMm, _colour, _dimensions],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'excavator': ListingTypeSpec(
     key: 'excavator', label: 'حفار / بوكلين', group: ListingGroup.heavyEquipment,
@@ -1580,64 +1564,64 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'hammerLine', label: 'خط هيدروليك للمطرقة',
           kind: SpecKind.boolean),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'wheelLoader': ListingTypeSpec(
     key: 'wheelLoader', label: 'شيول / لودر', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'backhoeLoader': ListingTypeSpec(
     key: 'backhoeLoader', label: 'حفار خلفي (جيسبي)', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'skidSteer': ListingTypeSpec(
     key: 'skidSteer', label: 'بوبكات', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'bulldozer': ListingTypeSpec(
     key: 'bulldozer', label: 'بلدوزر', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'grader': ListingTypeSpec(
     key: 'grader', label: 'جريدر', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'roller': ListingTypeSpec(
     key: 'roller', label: 'دكاك / رولر', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'crusherScreen': ListingTypeSpec(
     key: 'crusherScreen', label: 'كسارات وغرابيل',
     group: ListingGroup.plantEquipment,
     fields: <SpecField>[..._earthmovingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _heavyPlantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'batchPlant': ListingTypeSpec(
     key: 'batchPlant', label: 'محطة خلط خرسانة',
     group: ListingGroup.plantEquipment,
     fields: <SpecField>[_enginePowerHp],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _heavyPlantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'mobileCrane': ListingTypeSpec(
     key: 'mobileCrane', label: 'كرين متنقل', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[..._liftingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'towerCrane': ListingTypeSpec(
     key: 'towerCrane', label: 'تاور كرين', group: ListingGroup.liftingEquipment,
@@ -1654,50 +1638,50 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.boolean),
       ..._liftingFields,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _heavyPlantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'forklift': ListingTypeSpec(
     key: 'forklift', label: 'رافعة شوكية', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[..._liftingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'manLift': ListingTypeSpec(
     key: 'manLift', label: 'مان لفت (بوم لفت)', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[..._liftingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'scissorLift': ListingTypeSpec(
     key: 'scissorLift', label: 'سيزر لفت', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[..._liftingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'telehandler': ListingTypeSpec(
     key: 'telehandler', label: 'تليهندر', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[..._liftingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'hoistWinch': ListingTypeSpec(
     key: 'hoistWinch', label: 'ونش رفع ومصاعد بناء', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[..._liftingFields],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'dumpTruck': ListingTypeSpec(
     key: 'dumpTruck', label: 'شاحنة قلاب', group: ListingGroup.transport,
     fields: <SpecField>[_capacityTons, _enginePowerHp],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'mixerTruck': ListingTypeSpec(
     key: 'mixerTruck', label: 'خلاطة خرسانة (ميكسر)', group: ListingGroup.transport,
     fields: <SpecField>[_capacityTons],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'concretePumpTruck': ListingTypeSpec(
     key: 'concretePumpTruck', label: 'مضخة خرسانة', group: ListingGroup.transport,
@@ -1710,32 +1694,32 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'outputM3PerHour', label: 'معدل الضخ',
           kind: SpecKind.decimal, unit: 'م³/ساعة', min: 0, max: 300),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'waterTanker': ListingTypeSpec(
     key: 'waterTanker', label: 'وايت ماء / صهريج', group: ListingGroup.transport,
     fields: <SpecField>[_capacityTons],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'lowbedTrailer': ListingTypeSpec(
     key: 'lowbedTrailer', label: 'لوبد وتريلا', group: ListingGroup.transport,
     fields: <SpecField>[_capacityTons],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'flatbedTruck': ListingTypeSpec(
     key: 'flatbedTruck', label: 'سطحة ونش', group: ListingGroup.transport,
     fields: <SpecField>[_capacityTons],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'airCompressor': ListingTypeSpec(
     key: 'airCompressor', label: 'كمبروسر هواء', group: ListingGroup.siteEquipment,
     fields: <SpecField>[_enginePowerHp],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'concreteMixer': ListingTypeSpec(
     key: 'concreteMixer', label: 'خلاطة خرسانة (موقع)', group: ListingGroup.siteEquipment,
@@ -1744,8 +1728,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['خلاطة كفة', 'خلاطة طبلة', 'خلاطة مونة ولياسة',
             'مضخة لياسة', 'مضخة خرسانة أرضية', 'أخرى']),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'weldingMachine': ListingTypeSpec(
     key: 'weldingMachine', label: 'ماكينة لحام', group: ListingGroup.siteEquipment,
@@ -1756,20 +1740,20 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'لحام نقطي', 'لحام أنابيب', 'قطع بلازما', 'قطع أكسي أسيتيلين',
             'ماكينة لحام بمولد', 'أخرى']),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'lightingTower': ListingTypeSpec(
     key: 'lightingTower', label: 'برج إنارة', group: ListingGroup.siteEquipment,
     fields: <SpecField>[],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'dewateringPump': ListingTypeSpec(
     key: 'dewateringPump', label: 'طرمبة نزح مياه', group: ListingGroup.siteEquipment,
     fields: <SpecField>[],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'portableCabin': ListingTypeSpec(
     key: 'portableCabin', label: 'كرفانات ومكاتب موقع', group: ListingGroup.siteEquipment,
@@ -1778,8 +1762,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['مكتب موقع', 'سكن عمال', 'دورات مياه متنقلة',
             'مستودع متنقل', 'حاوية مجهزة', 'عيادة أو مطبخ ميداني',
             'برج حراسة', 'أخرى']),_dimensions],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'surveyEquipment': ListingTypeSpec(
     key: 'surveyEquipment', label: 'أجهزة مساحة', group: ListingGroup.siteEquipment,
@@ -1789,8 +1773,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'ليزر خطوط', 'ليزر دوّار', 'جهاز GPS مساحي', 'أجهزة فحص خرسانة',
             'كاميرا حرارية', 'أخرى']),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'scaffoldFrame': ListingTypeSpec(
     key: 'scaffoldFrame', label: 'سقالات معدنية', group: ListingGroup.shoring,
@@ -1804,8 +1788,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
           kind: SpecKind.boolean),
     ],
-    units: <String>['قطعة', 'متر مربع', 'طقم', 'وحدة'],
-    offerTypes: _kitOffers,
+    units: <String>['قطعة', 'متر مربع', 'طقم'],
+    offerTypes: _rentableOffers,
   ),
   'steelFormwork': ListingTypeSpec(
     key: 'steelFormwork', label: 'شدة معدنية', group: ListingGroup.shoring,
@@ -1817,14 +1801,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.boolean),
       _dimensions,
     ],
-    units: <String>['قطعة', 'متر مربع', 'طقم', 'وحدة'],
-    offerTypes: _kitOffers,
+    units: <String>['قطعة', 'متر مربع', 'طقم'],
+    offerTypes: _rentableOffers,
   ),
   'propJack': ListingTypeSpec(
     key: 'propJack', label: 'جاكات ودعامات', group: ListingGroup.shoring,
     fields: <SpecField>[_lengthMeters],
-    units: <String>['قطعة', 'طقم', 'وحدة'],
-    offerTypes: _kitOffers,
+    units: <String>['قطعة', 'طقم'],
+    offerTypes: _rentableOffers,
   ),
   'powerTool': ListingTypeSpec(
     key: 'powerTool', label: 'أدوات كهربائية', group: ListingGroup.tools,
@@ -1833,8 +1817,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['شنيور / دريل', 'مفك كهربائي', 'صاروخ قص وتجليخ',
             'منشار دائري', 'منشار أركت', 'راوتر', 'مسدس مسامير',
             'خلاط دهان ومونة', 'مكنسة ورشة', 'هزاز خرسانة', 'أخرى']),_powerSource],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _toolOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _rentableOffers,
   ),
   'demolitionHammer': ListingTypeSpec(
     key: 'demolitionHammer', label: 'هلتي ومطارق هدم', group: ListingGroup.tools,
@@ -1843,8 +1827,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)',
             'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'], required: true), _powerSource,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _toolOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _rentableOffers,
   ),
   'handTool': ListingTypeSpec(
     key: 'handTool', label: 'عدد يدوية', group: ListingGroup.tools,
@@ -1855,14 +1839,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'عدد كهرباء', 'عدد نجارة', 'عدد دهان', 'صناديق وحقائب عدة',
             'سلالم ومناشير يدوية', 'أخرى']),
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'ladder': ListingTypeSpec(
     key: 'ladder', label: 'سلالم', group: ListingGroup.tools,
     fields: <SpecField>[_lengthMeters],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'ppe': ListingTypeSpec(
     key: 'ppe', label: 'مهمات وقاية شخصية', group: ListingGroup.safety,
@@ -1872,26 +1856,26 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'سترة عاكسة', 'كمامة', 'واقي سمع', 'أخرى']),
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'trafficSafety': ListingTypeSpec(
     key: 'trafficSafety', label: 'حواجز وأقماع وتنظيم مرور', group: ListingGroup.safety,
     fields: <SpecField>[_dimensions, _colour],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _toolOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _rentableOffers,
   ),
   'fireExtinguisher': ListingTypeSpec(
     key: 'fireExtinguisher', label: 'طفايات ومعدات إطفاء', group: ListingGroup.safety,
     fields: <SpecField>[_sasoCertified],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'equipmentAttachment': ListingTypeSpec(
     key: 'equipmentAttachment', label: 'ملحقات ومرفقات المعدات', group: ListingGroup.spareParts,
     fields: <SpecField>[..._partFields],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _rentableOffers,
   ),
   'tyresWheels': ListingTypeSpec(
     key: 'tyresWheels', label: 'إطارات وجنوط', group: ListingGroup.spareParts,
@@ -1905,32 +1889,32 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.decimal, unit: '٪', min: 0, max: 100),
       ..._partFields,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'filtersOils': ListingTypeSpec(
     key: 'filtersOils', label: 'فلاتر وزيوت وشحوم', group: ListingGroup.spareParts,
     fields: <SpecField>[..._partFields],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'لتر', 'جالون', 'برميل', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'engineParts': ListingTypeSpec(
     key: 'engineParts', label: 'محركات وقطع محرك', group: ListingGroup.spareParts,
     fields: <SpecField>[..._partFields],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'hydraulicParts': ListingTypeSpec(
     key: 'hydraulicParts', label: 'قطع هيدروليك', group: ListingGroup.spareParts,
     fields: <SpecField>[..._partFields],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'undercarriage': ListingTypeSpec(
     key: 'undercarriage', label: 'جنازير ومجموعة سفلية', group: ListingGroup.spareParts,
     fields: <SpecField>[..._partFields],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
 
   // ------------------------------------------- the second pass at coverage
@@ -1955,8 +1939,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       ..._liquidFields,
       _sasoCertified,
     ],
-    units: <String>['لتر', 'علبة', 'جالون', 'كيس', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لتر', 'ملليلتر', 'جالون', 'برميل', 'علبة', 'كيس', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'shadesCanopies': ListingTypeSpec(
     key: 'shadesCanopies', label: 'مظلات وسواتر',
@@ -1974,8 +1958,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _colour,
       _installIncluded,
     ],
-    units: <String>['متر مربع', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'steelStructure': ListingTypeSpec(
     key: 'steelStructure', label: 'هناجر ومنشآت معدنية',
@@ -1993,8 +1977,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _gradeText,
       _installIncluded,
     ],
-    units: <String>['متر مربع', 'طن', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'طن', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'asphaltMix': ListingTypeSpec(
     key: 'asphaltMix', label: 'أسفلت وخلطات إسفلتية',
@@ -2015,8 +1999,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.decimal, unit: 'طن', min: 0, max: 5000),
       _sasoCertified,
     ],
-    units: <String>['طن', 'متر مكعب', 'وجبة نقل', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['طن', 'متر مكعب', 'وجبة نقل'],
+    offerTypes: _sellOffers,
   ),
   'acousticInsulation': ListingTypeSpec(
     key: 'acousticInsulation', label: 'عزل صوتي',
@@ -2034,8 +2018,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           unit: 'كجم/م³', min: 0, max: 5000),
       _sasoCertified,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'لفة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مربع', 'لوح', 'لفة', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'fireproofing': ListingTypeSpec(
     key: 'fireproofing', label: 'مواد مقاومة الحريق',
@@ -2050,8 +2034,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _thicknessMm,
       _saberCert,
     ],
-    units: <String>['لتر', 'كيس', 'متر مربع', 'علبة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لتر', 'جالون', 'علبة', 'كيس', 'متر مربع'],
+    offerTypes: _sellOffers,
   ),
   'waterHeater': ListingTypeSpec(
     key: 'waterHeater', label: 'سخانات مياه',
@@ -2065,8 +2049,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _powerWatt,
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'electricalConduit': ListingTypeSpec(
     key: 'electricalConduit', label: 'مواسير وعلب كهرباء',
@@ -2081,8 +2065,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _colour,
       _sasoCertified,
     ],
-    units: <String>['متر طولي', 'قطعة', 'لفة', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر طولي', 'قطعة', 'لفة', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'curtainWall': ListingTypeSpec(
     key: 'curtainWall', label: 'واجهات زجاجية (كيرتن وول)',
@@ -2098,8 +2082,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _areaM2,
       _installIncluded,
     ],
-    units: <String>['متر مربع', 'قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'automaticDoor': ListingTypeSpec(
     key: 'automaticDoor', label: 'أبواب وبوابات أوتوماتيكية',
@@ -2116,8 +2100,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _colour,
       _installIncluded,
     ],
-    units: <String>['قطعة', 'طقم', 'متر مربع', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['متر مربع', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'suspendedCeiling': ListingTypeSpec(
     key: 'suspendedCeiling', label: 'أسقف مستعارة',
@@ -2135,8 +2119,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _colour,
       _fireRating,
     ],
-    units: <String>['متر مربع', 'كرتون', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لوح', 'متر مربع', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'wallCovering': ListingTypeSpec(
     key: 'wallCovering', label: 'ورق جدران وديكورات',
@@ -2154,8 +2138,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _colour,
       _thicknessMm,
     ],
-    units: <String>['لفة', 'متر مربع', 'كرتون', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['لفة', 'متر مربع'],
+    offerTypes: _sellOffers,
   ),
   'elevator': ListingTypeSpec(
     key: 'elevator', label: 'مصاعد وسلالم كهربائية',
@@ -2180,8 +2164,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _installIncluded,
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['وحدة'],
+    offerTypes: _sellOffers,
   ),
   'hvacDuct': ListingTypeSpec(
     key: 'hvacDuct', label: 'دكت ومجاري هواء',
@@ -2198,8 +2182,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _dimensions,
       _sasoCertified,
     ],
-    units: <String>['متر مربع', 'متر طولي', 'قطعة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['متر مربع', 'متر طولي', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'securitySystem': ListingTypeSpec(
     key: 'securitySystem', label: 'أنظمة مراقبة وأمن',
@@ -2217,8 +2201,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _ipRating,
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'fireSystem': ListingTypeSpec(
     key: 'fireSystem', label: 'أنظمة إنذار وإطفاء الحريق',
@@ -2235,8 +2219,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['الدفاع المدني', 'UL', 'FM', 'EN', 'أخرى']),
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'pilingRig': ListingTypeSpec(
     key: 'pilingRig', label: 'حفارة أوتاد (بايل رج)',
@@ -2256,8 +2240,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _driveType,
       _cabinAc,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _heavyPlantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'asphaltPlant': ListingTypeSpec(
     key: 'asphaltPlant', label: 'محطة خلط أسفلت',
@@ -2270,8 +2254,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['ثابتة', 'متنقلة', 'شبه متنقلة', 'أخرى']),
       _enginePowerHp,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _heavyPlantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'asphaltPaver': ListingTypeSpec(
     key: 'asphaltPaver', label: 'فرادة أسفلت وكاشطة',
@@ -2288,8 +2272,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _driveType,
       _cabinAc,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'gantryCrane': ListingTypeSpec(
     key: 'gantryCrane', label: 'رافعة جسرية وأوناش ثابتة',
@@ -2304,8 +2288,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _reachMeters,
       _installIncluded,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _kitOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'rebarMachine': ListingTypeSpec(
     key: 'rebarMachine', label: 'مكائن قص وثني حديد',
@@ -2319,8 +2303,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'maxBarDiameterMm', label: 'أقصى قطر سيخ',
           kind: SpecKind.decimal, unit: 'مم', min: 0, max: 100),
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'fuelTanker': ListingTypeSpec(
     key: 'fuelTanker', label: 'صهريج وقود',
@@ -2334,8 +2318,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _tankCapacityL,
       _capacityTons,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'vacuumTruck': ListingTypeSpec(
     key: 'vacuumTruck', label: 'وايت شفط ونظافة',
@@ -2349,8 +2333,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _tankCapacityL,
       _capacityTons,
     ],
-    units: <String>['قطعة', 'يوم', 'ساعة', 'وحدة'],
-    offerTypes: _plantOffers,
+    units: <String>['وحدة'],
+    offerTypes: _rentableOffers,
   ),
   'timberFormwork': ListingTypeSpec(
     key: 'timberFormwork', label: 'شدة خشبية وطبالي',
@@ -2366,8 +2350,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _dimensions,
       _thicknessMm,
     ],
-    units: <String>['قطعة', 'متر مربع', 'طبلية', 'وحدة'],
-    offerTypes: _kitOffers,
+    units: <String>['قطعة', 'متر مربع', 'طبلية'],
+    offerTypes: _rentableOffers,
   ),
   'trenchShoring': ListingTypeSpec(
     key: 'trenchShoring', label: 'تدعيم حفريات',
@@ -2382,8 +2366,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           unit: 'م', min: 0, max: 100),
       _dimensions,
     ],
-    units: <String>['قطعة', 'متر مربع', 'متر طولي', 'وحدة'],
-    offerTypes: _kitOffers,
+    units: <String>['قطعة', 'متر مربع', 'متر طولي'],
+    offerTypes: _rentableOffers,
   ),
   'weldingConsumables': ListingTypeSpec(
     key: 'weldingConsumables', label: 'مستهلكات لحام وغازات',
@@ -2400,8 +2384,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _diameterMm,
       _gradeText,
     ],
-    units: <String>['كيلوجرام', 'قطعة', 'كرتون', 'علبة', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['كيلوجرام', 'علبة', 'كرتون', 'قطعة'],
+    offerTypes: _sellOffers,
   ),
   'abrasivesBits': ListingTypeSpec(
     key: 'abrasivesBits', label: 'أقراص قص وتجليخ ولقم',
@@ -2417,8 +2401,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       _diameterMm,
       _thicknessMm,
     ],
-    units: <String>['قطعة', 'علبة', 'كرتون', 'طقم', 'وحدة'],
-    offerTypes: _consumableOffers,
+    units: <String>['قطعة', 'علبة', 'كرتون', 'طقم'],
+    offerTypes: _sellOffers,
   ),
   'fallProtection': ListingTypeSpec(
     key: 'fallProtection', label: 'معدات العمل على ارتفاع',
@@ -2436,8 +2420,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'أخرى']),
       _sasoCertified,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _toolOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _rentableOffers,
   ),
   'electricalParts': ListingTypeSpec(
     key: 'electricalParts', label: 'بطاريات وكهرباء المعدات',
@@ -2449,8 +2433,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           required: true),
       ..._partFields,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
   'transmissionParts': ListingTypeSpec(
     key: 'transmissionParts', label: 'قطع نقل الحركة والفرامل',
@@ -2462,8 +2446,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           required: true),
       ..._partFields,
     ],
-    units: <String>['قطعة', 'طقم', 'كرتون', 'وحدة'],
-    offerTypes: _durableOffers,
+    units: <String>['قطعة', 'طقم', 'كرتون'],
+    offerTypes: _sellOffers,
   ),
 
   // ------------------------------------------------------------- «أخرى»
@@ -2483,112 +2467,139 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
   'otherBinders': ListingTypeSpec(
     key: 'otherBinders', label: 'أخرى', group: ListingGroup.binders,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherMetals': ListingTypeSpec(
     key: 'otherMetals', label: 'أخرى', group: ListingGroup.metals,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherMasonry': ListingTypeSpec(
     key: 'otherMasonry', label: 'أخرى', group: ListingGroup.masonry,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherAggregates': ListingTypeSpec(
     key: 'otherAggregates', label: 'أخرى', group: ListingGroup.aggregates,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherInsulation': ListingTypeSpec(
     key: 'otherInsulation', label: 'أخرى', group: ListingGroup.insulation,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherTiles': ListingTypeSpec(
     key: 'otherTiles', label: 'أخرى', group: ListingGroup.tiles,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherSanitary': ListingTypeSpec(
     key: 'otherSanitary', label: 'أخرى', group: ListingGroup.sanitary,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherElectrical': ListingTypeSpec(
     key: 'otherElectrical', label: 'أخرى', group: ListingGroup.electrical,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherPipes': ListingTypeSpec(
     key: 'otherPipes', label: 'أخرى', group: ListingGroup.pipes,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherOpenings': ListingTypeSpec(
     key: 'otherOpenings', label: 'أخرى', group: ListingGroup.openings,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherFinishes': ListingTypeSpec(
     key: 'otherFinishes', label: 'أخرى', group: ListingGroup.finishes,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherWood': ListingTypeSpec(
     key: 'otherWood', label: 'أخرى', group: ListingGroup.wood,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherHeavyEquipment': ListingTypeSpec(
     key: 'otherHeavyEquipment', label: 'أخرى', group: ListingGroup.heavyEquipment,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherLiftingEquipment': ListingTypeSpec(
     key: 'otherLiftingEquipment', label: 'أخرى', group: ListingGroup.liftingEquipment,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherSiteEquipment': ListingTypeSpec(
     key: 'otherSiteEquipment', label: 'أخرى', group: ListingGroup.siteEquipment,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherTransport': ListingTypeSpec(
     key: 'otherTransport', label: 'أخرى', group: ListingGroup.transport,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherShoring': ListingTypeSpec(
     key: 'otherShoring', label: 'أخرى', group: ListingGroup.shoring,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherTools': ListingTypeSpec(
     key: 'otherTools', label: 'أخرى', group: ListingGroup.tools,
     fields: <SpecField>[_otherKind],
+    units: _otherToolUnits,
   ),
   'otherSafety': ListingTypeSpec(
     key: 'otherSafety', label: 'أخرى', group: ListingGroup.safety,
     fields: <SpecField>[_otherKind],
+    units: _otherToolUnits,
   ),
   'otherSpareParts': ListingTypeSpec(
     key: 'otherSpareParts', label: 'أخرى', group: ListingGroup.spareParts,
     fields: <SpecField>[_otherKind],
+    units: _otherPartUnits,
   ),
   'otherMiscMaterials': ListingTypeSpec(
     key: 'otherMiscMaterials', label: 'أخرى', group: ListingGroup.miscMaterials,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherMiscEquipment': ListingTypeSpec(
     key: 'otherMiscEquipment', label: 'أخرى', group: ListingGroup.miscEquipment,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherMiscTools': ListingTypeSpec(
     key: 'otherMiscTools', label: 'أخرى', group: ListingGroup.miscTools,
     fields: <SpecField>[_otherKind],
+    units: _otherToolUnits,
   ),
   'otherMiscSpareParts': ListingTypeSpec(
     key: 'otherMiscSpareParts', label: 'أخرى', group: ListingGroup.miscSpareParts,
     fields: <SpecField>[_otherKind],
+    units: _otherPartUnits,
   ),
   'otherBuildingSystems': ListingTypeSpec(
     key: 'otherBuildingSystems', label: 'أخرى',
     group: ListingGroup.buildingSystems,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
   'otherPlantEquipment': ListingTypeSpec(
     key: 'otherPlantEquipment', label: 'أخرى',
     group: ListingGroup.plantEquipment,
     fields: <SpecField>[_otherKind],
+    units: _otherEquipmentUnits,
   ),
   'otherMiscGeneral': ListingTypeSpec(
     key: 'otherMiscGeneral', label: 'أخرى', group: ListingGroup.miscGeneral,
     fields: <SpecField>[_otherKind],
+    units: _otherMaterialUnits,
   ),
 };
 
@@ -2646,15 +2657,19 @@ List<SpecField> fieldsFor(ListingTypeSpec spec, ListingOfferType offer) {
 /// backend/core) and drops a key it does not declare without a word — so
 /// this, and the reviewer reading the listing, are the whole of what a seller
 /// is told. The property catalogue makes the same split.
+///
+/// [asked] narrows the questions to the ones a step actually asked: the publish form asks some of them in step 3 now (goods plan §5.3, §3.3), and
+/// checks those there. Omitted, every question of the type and offer is checked, as it always was.
 String? validateListingSpecs(
   ListingTypeSpec spec,
   ListingOfferType offer,
-  Map<String, dynamic> specs,
-) {
+  Map<String, dynamic> specs, {
+  Iterable<SpecField>? asked,
+}) {
   if (specs.length > kMaxSpecEntries) {
     return 'عدد المواصفات أكبر من المسموح';
   }
-  for (final SpecField field in fieldsFor(spec, offer)) {
+  for (final SpecField field in asked ?? fieldsFor(spec, offer)) {
     final String? problem = validateSpecField(field, specs[field.key]);
     if (problem != null) return problem;
   }

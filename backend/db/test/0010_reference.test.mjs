@@ -26,6 +26,7 @@ import pg from 'pg';
 import { databaseUrl } from './database-url.mjs';
 import { loadPropertyCatalogue } from '../seeds/property-catalogue.mjs';
 import { loadListingCatalogue } from '../seeds/listing-catalogue.mjs';
+import { PAIRS_BEFORE_B4 } from '../seeds/listing-pairs-before-b4.mjs';
 import { loadProjectCatalogue, loadTrades } from '../seeds/project-catalogue.mjs';
 
 const PKG = join(dirname(fileURLToPath(import.meta.url)), '..');
@@ -156,8 +157,14 @@ describe('every row in the source reached the database', () => {
     assert.equal(await count('listing_offer_types'), src.list.LISTING_OFFERS.length);
     assert.equal(await count('listing_units'), src.list.LISTING_UNITS.length);
     assert.equal(await count('listing_types'), src.list.LISTING_TYPES.length);
+    // A type's pairs are the ones the app lists AND the ones it stopped offering (goods plan B4: `listing-pairs-before-b4.mjs`), so a phone built
+    // before that batch still publishes, and a row written under an old pair keeps its foreign key. The union, counted here from the two sources
+    // and not from the seed; `listing_pairs_kept.test.mjs` holds what each one is.
+    const union = (t, kind, offered) => new Set([...(PAIRS_BEFORE_B4[t.key]?.[kind] ?? []), ...(offered ?? [])]).size;
     assert.equal(await count('listing_type_units'),
-      src.list.LISTING_TYPES.reduce((n, t) => n + (t.units?.length ?? 0), 0));
+      src.list.LISTING_TYPES.reduce((n, t) => n + union(t, 'units', t.units), 0));
+    assert.equal(await count('listing_type_offers'),
+      src.list.LISTING_TYPES.reduce((n, t) => n + union(t, 'offers', t.offerTypes), 0));
   });
 
   test('project catalogue', async () => {
@@ -439,7 +446,10 @@ describe('the pairs that used to be validated in the rules file', () => {
   test('cement is priced by the units cement is sold in', async () => {
     const units = await one(`SELECT array_agg(unit_key ORDER BY ordinal) AS v
       FROM listing_type_units WHERE type_key = 'cement'`);
-    assert.deepEqual(units, src.list.LISTING_TYPES.find((t) => t.key === 'cement').units);
+    // What the app offers (a bag, a pallet, a ton), and «وحدة», which it stopped offering and the pair of which stays for the rows that carry it.
+    const cement = src.list.LISTING_TYPES.find((t) => t.key === 'cement');
+    assert.deepEqual(cement.units, ['كيس', 'طبلية', 'طن']);
+    assert.deepEqual(units, ['كيس', 'طبلية', 'طن', 'وحدة']);
   });
 
   test('a project type broadcasts to trades that exist', async () => {

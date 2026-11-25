@@ -382,15 +382,22 @@ void main() {
     expect(checked, containsAll(folded));
   });
 
-  test('every type can be sold in a unit that fits anything', () {
-    // The per-type unit lists are narrowed on purpose — cement in أكياس, rebar
-    // in أطنان — and a narrowing with no escape is a seller whose stock is
-    // counted in something else and who has to lie about it.
+  test('every type is sold in a unit, and «وحدة» only where nothing better exists', () {
+    // The per-type unit lists are narrowed on purpose — cement in أكياس, rebar in أطنان. The generic «وحدة» that every type once kept as an escape is
+    // gone (goods plan §5.1, owner 25 Nov 2026): it stays for the machines, the lifts and the generators, which are counted one by one, and for the
+    // «أخرى» types, whose seller knows best what the thing is counted in.
     expect(kListingUnits, contains('وحدة'));
+    int onlyUnit = 0;
     for (final ListingTypeSpec spec in kListingTypes.values) {
-      expect(spec.units, contains('وحدة'), reason: '${spec.key} narrows its '
-          'units with no generic one left');
+      expect(spec.units, isNotEmpty, reason: '${spec.key} is sold in nothing');
+      if (spec.key.startsWith('other')) {
+        expect(spec.units, contains('وحدة'), reason: '${spec.key} is an «أخرى» type');
+      } else if (spec.units.contains('وحدة')) {
+        expect(spec.units, <String>['وحدة'], reason: '${spec.key} is counted by the unit alone, or not at all');
+        onlyUnit++;
+      }
     }
+    expect(onlyUnit, 38, reason: 'the 36 machines, the generator and the lift');
   });
 
   test('no group has more leaves than a board filter can query', () {

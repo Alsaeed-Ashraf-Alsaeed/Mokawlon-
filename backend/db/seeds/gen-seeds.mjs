@@ -51,6 +51,8 @@ import { REGIONS, ALL_CITIES_SENTINEL } from '@/lib/cities';
 import { loadPropertyCatalogue } from './property-catalogue.mjs';
 // The goods catalogue from the app's Dart itself too: see listing-catalogue.mjs.
 import { loadListingCatalogue } from './listing-catalogue.mjs';
+// Every offer and unit pair a type had before the form learned the four modes: kept, and added to. See that file.
+import { PAIRS_BEFORE_B4 } from './listing-pairs-before-b4.mjs';
 // The project catalogue and the trades from the app's Dart itself, not from the site's mirrors: see project-catalogue.mjs.
 import { loadProjectCatalogue, loadTrades } from './project-catalogue.mjs';
 
@@ -215,14 +217,27 @@ table('listing_units', ['key', 'ordinal'],
 table('listing_types', ['key', 'group_key', 'label', 'ordinal'],
   list.LISTING_TYPES.map((t, i) => [lit(t.key), lit(t.group), lit(t.label), num(i + 1)]), ['key']);
 
+// A type's pairs: every one it had before goods plan B4 (the frozen record, each with the ordinal it had), then the ones the app's
+// catalogue lists now that it did not, each next after them in the catalogue's own order. The app stopped OFFERING `clearance`, `exchange`,
+// the four old rents and the two time words as a sale unit, but a phone built before that batch still publishes them and every row written
+// under them keeps its foreign key to the pair, so none leaves the seed until the contract step marks it `retired` (plan §7.8). Nothing a
+// database already holds changes: a migrated one gains rows, and `rent` takes the ordinal migration 0517 gave it (the next one).
+function pairsOf(type, kind, offered) {
+  const before = PAIRS_BEFORE_B4[type.key]?.[kind] ?? [];
+  const rows = before.map((key, i) => [key, i + 1]);
+  let next = before.length + 1;
+  for (const key of offered ?? []) if (!before.includes(key)) rows.push([key, next++]);
+  return rows;
+}
+
 table('listing_type_units', ['type_key', 'unit_key', 'ordinal'],
   list.LISTING_TYPES.flatMap((t) =>
-    (t.units ?? []).map((u, i) => [lit(t.key), lit(u), num(i + 1)])),
+    pairsOf(t, 'units', t.units).map(([u, ordinal]) => [lit(t.key), lit(u), num(ordinal)])),
   ['type_key', 'unit_key']);
 
 table('listing_type_offers', ['type_key', 'offer_key', 'ordinal'],
   list.LISTING_TYPES.flatMap((t) =>
-    (t.offerTypes ?? []).map((o, i) => [lit(t.key), lit(o), num(i + 1)])),
+    pairsOf(t, 'offers', t.offerTypes).map(([o, ordinal]) => [lit(t.key), lit(o), num(ordinal)])),
   ['type_key', 'offer_key']);
 
 // --- Project catalogue -----------------------------------------------------
