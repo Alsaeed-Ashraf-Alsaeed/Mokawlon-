@@ -9,7 +9,7 @@
 import '../../../data/api/offer_edits.dart';
 import '../../../data/models/offer_change_model.dart';
 import '../../../data/models/service_application_model.dart';
-import 'offer_path.dart' show kSetDatesButton, kSetPriceButton, offerHasLengthOnly;
+import 'offer_path.dart' show kSetDatesButton, kSetDatesNotifies, kSetPriceButton, offerHasLengthOnly;
 import 'quote_form.dart' show QuoteSheetValues, kFirstLineNames, stagesByEnd;
 import 'quote_terms.dart';
 
@@ -17,7 +17,7 @@ import 'quote_terms.dart';
 const String kSetPriceSend = 'تحديد السعر';
 const String kSetDatesSend = 'تحديد المواعيد';
 
-/// What the sheet says under its title (the pseudo-step's own line).
+/// What the sheet says under its title «حدد السعر» (the pseudo-step's own line); under «حدد مواعيد التنفيذ» it is [kSetDatesNotifies].
 const String kSetPriceNotifies = 'يُبلَّغ العميل عند تحديده';
 
 /// The ✓'s words once it went.

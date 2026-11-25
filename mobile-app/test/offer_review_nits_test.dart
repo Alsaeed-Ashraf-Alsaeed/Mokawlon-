@@ -11,11 +11,12 @@ import 'package:real_state/data/models/service_application_model.dart';
 import 'offer_edits_support.dart';
 
 /// A contractor's offer with no length and no dates, [price] as given, [rounds] as given.
-ServiceApplication _bare({num price = 0, List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[]}) =>
+ServiceApplication _bare({num price = 0, bool dated = false, List<Map<String, dynamic>> rounds = const <Map<String, dynamic>>[]}) =>
     ServiceApplication.fromJson(<String, dynamic>{
       'apiId': 'q-1', 'contractorPhone': offerTestMe, 'status': 'pending', 'price': price, 'filedPrice': price,
       'message': 'عرض تفصيلي للمشروع بكامل التفاصيل', 'warranty': '', 'date': '2026-10-25T10:00:00.000Z',
       'negotiation': rounds.isEmpty ? 'none' : 'countered', 'rounds': rounds, 'durationDays': 0, 'priceMode': 'total',
+      if (dated) ...<String, dynamic>{'startsOn': '2026-12-01', 'endsOn': '2026-12-31'},
     });
 
 const Map<String, dynamic> _customerCounter = <String, dynamic>{
@@ -49,13 +50,22 @@ void main() {
   });
 
   group('NIT 5: the pseudo-step\'s promise of a notice', () {
-    testWidgets('BESIDE THE BUTTON: «عند تحديده» for one owed thing, «عند تحديدهما» for both', (WidgetTester tester) async {
+    testWidgets('BESIDE THE BUTTON: «تحديده» for the price, «تحديدها» for the period, «تحديدهما» for both (B-R-3)', (WidgetTester tester) async {
+      const String forPrice = 'يُبلَّغ العميل عند تحديده', forPeriod = 'يُبلَّغ العميل عند تحديدها', forBoth = 'يُبلَّغ العميل عند تحديدهما';
       await pumpOfferPage(tester, OfferTestQuotes()..mine = _bare(price: 0), OfferTestEdits());
-      expect(find.text('يُبلَّغ العميل عند تحديدهما'), findsOneWidget, reason: 'price and period both owed');
-      expect(find.text('يُبلَّغ العميل عند تحديده'), findsNothing);
+      expect(find.text(forBoth), findsOneWidget, reason: 'price and period both owed');
+      expect(find.text(forPrice), findsNothing);
+      expect(find.text(forPeriod), findsNothing);
       await pumpOfferPage(tester, OfferTestQuotes()..mine = _bare(price: 40000), OfferTestEdits());
-      expect(find.text('يُبلَّغ العميل عند تحديده'), findsOneWidget, reason: 'only the period owed');
-      expect(find.text('يُبلَّغ العميل عند تحديدهما'), findsNothing);
+      expect(find.text('المدة بعد المعاينة'), findsWidgets, reason: 'CONTROL: only the period is owed');
+      expect(find.text(forPeriod), findsOneWidget, reason: '«المدة» takes «تحديدها», not «تحديده»');
+      expect(find.text(forPrice), findsNothing);
+      expect(find.text(forBoth), findsNothing);
+      await pumpOfferPage(tester, OfferTestQuotes()..mine = _bare(price: 0, dated: true), OfferTestEdits());
+      expect(find.text('السعر بعد المعاينة'), findsWidgets, reason: 'CONTROL: only the price is owed');
+      expect(find.text(forPrice), findsOneWidget, reason: '«السعر» keeps «تحديده»');
+      expect(find.text(forPeriod), findsNothing);
+      expect(find.text(forBoth), findsNothing);
     });
 
     testWidgets('UNDER A LOCK OR A HOLD the promise is not made: the line says why instead', (WidgetTester tester) async {

@@ -209,6 +209,9 @@ Future<void> _open(WidgetTester tester, {bool dates = false}) async {
   expect(find.byType(QuoteFormSheet), findsOneWidget, reason: 'the sheet rose');
 }
 
+/// [text] drawn by the sheet itself (the pseudo-step under it draws its own copy of some lines).
+Finder _inSheet(String text) => find.descendant(of: find.byType(QuoteFormSheet), matching: find.text(text));
+
 /// A day on the start / the end button: the picker opens on its month; [day] is its number, null = the day it opens on.
 Future<void> _pickDay(WidgetTester tester, String button, {int? day}) async {
   await _tap(tester, _keyed(button));
@@ -495,6 +498,8 @@ void main() {
       expect(find.text('السعر بعد المعاينة'), findsWidgets, reason: 'the pseudo-step says what is owed');
       await _open(tester);
       expect(_text(tester, _keyed('quote-sheet-title')), 'حدد السعر');
+      expect(_inSheet('يُبلَّغ العميل عند تحديده'), findsOneWidget, reason: 'B-R-3: under «حدد السعر» the price is «تحديده»');
+      expect(_inSheet('يُبلَّغ العميل عند تحديدها'), findsNothing);
       expect(_keyed('quote-total'), findsOneWidget, reason: 'the price is the sheet\'s');
       expect(_keyed('quote-starts-on'), findsNothing, reason: 'the days stand: no picker');
       expect(_keyed('quote-ends-on'), findsNothing);
@@ -545,6 +550,8 @@ void main() {
       expect(find.text('المدة بعد المعاينة'), findsWidgets);
       await _open(tester);
       expect(_text(tester, _keyed('quote-sheet-title')), 'حدد مواعيد التنفيذ', reason: 'B-L-1: only the dates are set, so it does not say it sets the price');
+      expect(_inSheet('يُبلَّغ العميل عند تحديدها'), findsOneWidget, reason: 'B-R-3: under «حدد مواعيد التنفيذ» the dates are «تحديدها»');
+      expect(_inSheet('يُبلَّغ العميل عند تحديده'), findsNothing);
       expect(find.descendant(of: _keyed('quote-send'), matching: find.text('تحديد المواعيد')), findsOneWidget, reason: 'the button says dates');
       expect(find.text('تحديد السعر'), findsNothing);
       expect(_keyed('quote-total'), findsNothing, reason: 'the price stands: not typed over');
@@ -655,6 +662,7 @@ void main() {
       expect(find.text('حدد السعر'), findsNothing, reason: 'no pseudo-step: a length is not blank');
       await _open(tester, dates: true);
       expect(_text(tester, _keyed('quote-sheet-title')), 'حدد مواعيد التنفيذ');
+      expect(_inSheet('يُبلَّغ العميل عند تحديدها'), findsOneWidget, reason: 'B-R-3, a length with no dates too');
       expect(find.descendant(of: _keyed('quote-send'), matching: find.text('تحديد المواعيد')), findsOneWidget);
       expect(_text(tester, _keyed('setPriceLength')), 'المدة: 21 يومًا');
       expect(_keyed('quote-total'), findsNothing);

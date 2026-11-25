@@ -121,6 +121,10 @@ String offerLengthLine(int days) => 'المدة: ${quoteDaysLabel(days)}';
 /// «حدد مواعيد التنفيذ»: the button of a length-only offer (CO38).
 const String kSetDatesButton = 'حدد مواعيد التنفيذ';
 
+/// What the period's step and the dates' sheet promise: the customer is told when it is set. «المدة» and «المواعيد» take «تحديدها»; the
+/// price takes «تحديده» and both together «تحديدهما» (B-R-3).
+const String kSetDatesNotifies = 'يُبلَّغ العميل عند تحديدها';
+
 // ---------------------------------------------------------------------------------------------------------------------------
 // The words of a step of the offer that is not a price round
 // ---------------------------------------------------------------------------------------------------------------------------
@@ -360,10 +364,10 @@ List<OfferPathItem> offerPathItems(
       sub: viewerIsCustomer
           ? (priceOwed && periodOwed ? 'بانتظار تحديد السعر والمدة' : priceOwed ? 'بانتظار تحديد السعر' : 'بانتظار تحديد المدة')
           // The promise of a notice only beside the button that keeps it: under a lock or a hold line it promised what the contractor
-          // cannot do now, and with both owed it says «تحديدهما» (B NIT 5).
+          // cannot do now, and with both owed it says «تحديدهما» (B NIT 5); the period alone is «المدة»: «تحديدها» (B-R-3).
           : onSetPrice == null
               ? ''
-              : (priceOwed && periodOwed ? 'يُبلَّغ العميل عند تحديدهما' : 'يُبلَّغ العميل عند تحديده'),
+              : (priceOwed && periodOwed ? 'يُبلَّغ العميل عند تحديدهما' : priceOwed ? 'يُبلَّغ العميل عند تحديده' : kSetDatesNotifies),
       icon: Icons.hourglass_top_outlined,
       colour: viewerIsCustomer ? Colors.grey.shade600 : _amber,
       now: !viewerIsCustomer,

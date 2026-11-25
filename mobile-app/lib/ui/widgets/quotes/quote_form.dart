@@ -32,7 +32,7 @@ import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 import '../request/budget_chip.dart' show BudgetVerdictPill, BudgetVerdictWords, budgetVerdictOf;
 import 'offer_door_run.dart';
 import 'quote_message_limit.dart';
-import 'offer_path.dart' show offerLengthLine;
+import 'offer_path.dart' show kSetDatesNotifies, offerLengthLine;
 import 'offer_standing.dart' show kCannotSplitLine, suggestSplit;
 import 'quote_terms.dart';
 import 'set_price.dart';
@@ -1344,7 +1344,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             Padding(
               padding: EdgeInsets.symmetric(horizontal: 16.w),
               child: Text(
-                _setting ? kSetPriceNotifies : 'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
+                _setting ? (_needs.datesOnly ? kSetDatesNotifies : kSetPriceNotifies) : 'العروض التي تحمل سعرًا ومدة تصل للعميل مرتبة وقابلة للمقارنة.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 11.r, color: Colors.black54, height: 1.4),
               ),
