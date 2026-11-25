@@ -93,10 +93,15 @@ String? talkStateLine(ServiceApplication q, {required bool viewerIsCustomer}) {
   final RoundBy? owed = q.awaitingRoundFrom;
   if (owed == null) return null;
   if ((owed == RoundBy.customer) == viewerIsCustomer) {
-    return q.canAnswer && q.rounds.length >= kMaxCounters ? kLastRoundLine : 'بانتظار ردك';
+    return q.canAnswer && q.rounds.length >= kMaxCounters ? kLastRoundLine : kWaitsOnYouLine;
   }
   return owed == RoundBy.contractor ? 'بانتظار رد المقاول' : 'بانتظار رد العميل';
 }
+
+/// «بانتظار ردك»: to the side whose answer the other side's price waits on. ONE constant for every place that says it or tests for it
+/// (the state line, the header that leaves it to the step below, the step's tag), so a change of the words cannot bring back the
+/// double line in one file and not in another (review A, F8).
+const String kWaitsOnYouLine = 'بانتظار ردك';
 
 /// The line to the side that must answer the nineteenth round's counter: it can no longer be countered, only accepted or refused.
 const String kLastRoundLine = 'هذه آخر جولة: اقبل السعر أو ارفضه';

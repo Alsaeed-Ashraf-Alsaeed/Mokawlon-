@@ -23,7 +23,7 @@ import '../../../styles/app_theme.dart';
 import '../project_card.dart' show offersCountLabel;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'negotiation_thread.dart'
-    show kLastRoundLine, kTalkOverLine, offerOutcomeStep, talkAgo, talkOfferSentence, talkRoundSentence;
+    show kLastRoundLine, kTalkOverLine, kWaitsOnYouLine, offerOutcomeStep, talkAgo, talkOfferSentence, talkRoundSentence;
 import 'path_step.dart';
 import 'quote_journey.dart' show quoteDateWord;
 import 'quote_terms.dart';
@@ -96,7 +96,9 @@ class OfferPathItem {
   /// refusal with no reason, the offer sent).
   final String message;
 
-  /// «بانتظار ردك», on the contractor's step that waits on their answer. '' for none.
+  /// Whose move it is, said beside the step's own buttons, in the step's colour: [kWaitsOnYouLine] on the contractor's step that waits on
+  /// his answer, [kLastRoundLine] on either side's at the nineteenth round, [kTalkOverLine] on the decision step once no move remains, and
+  /// the schedule talk's own words on its rows. '' for none.
   final String tag;
 
   final IconData icon;
@@ -363,7 +365,7 @@ List<OfferPathItem> offerPathItems(
             : q.rounds.length >= kMaxCounters
                 ? kLastRoundLine
                 : !viewerIsCustomer && r.by == RoundBy.customer
-                    ? 'بانتظار ردك'
+                    ? kWaitsOnYouLine
                     : '',
         icon: icon,
         colour: colour,

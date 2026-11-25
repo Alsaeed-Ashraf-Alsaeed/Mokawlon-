@@ -8,11 +8,10 @@ import '../../../data/models/offer_change_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
-import 'negotiation_thread.dart' show kLastRoundLine, talkStateLine;
+import 'negotiation_thread.dart' show kLastRoundLine, kWaitsOnYouLine, talkStateLine;
 
 const Color _amber = Color(0xFFB26A00);
 const Color _green = Color(0xFF2E7D32);
-const String _waitsOnYou = 'بانتظار ردك';
 
 /// The head of the offer's path on BOTH sides (offrw B6, plan §6.7): «السعر الحالي: X», the offer's first price struck under it once
 /// it moved, and where the talk stands ([talkStateLine]: «بانتظار ردك», «تم الاتفاق على X», «هذه آخر جولة: اقبل السعر أو ارفضه»,
@@ -44,10 +43,10 @@ class TalkHeader extends StatelessWidget {
     final ({num price, int days})? first = q.offeredTerms;
     final bool moved = first != null && first.price > 0 && q.hasPrice && first.price != q.price;
     final String? said = talkStateLine(q, viewerIsCustomer: viewerIsCustomer);
-    final String? state = waitsSaidBelow && said == _waitsOnYou ? null : said;
+    final String? state = waitsSaidBelow && said == kWaitsOnYouLine ? null : said;
     final Color stateTone = q.isAgreed
         ? _green
-        : state == _waitsOnYou || state == kLastRoundLine
+        : state == kWaitsOnYouLine || state == kLastRoundLine
             ? _amber
             : AppTheme.textSecondary;
     return Column(
