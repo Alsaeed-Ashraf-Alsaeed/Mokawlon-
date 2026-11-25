@@ -579,8 +579,9 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
             border: OutlineInputBorder(borderRadius: BorderRadius.circular(10.r), borderSide: BorderSide.none),
           ),
         ),
-        // The length is said once, by the field above (the number and «يوم»): the «المدة: N يومًا» line that stood here said it twice.
-        SizedBox(height: 10.h),
+        // The length is said once, by the field above (the number and «يوم»): the «المدة: N يومًا» line that stood here said it twice. Its
+        // gap was also the room the message field's floating label (the same half-height rise) needed once a message is typed.
+        SizedBox(height: 10.h + 8 * MediaQuery.textScalerOf(context).scale(1)),
         OfferMessageField(key: const ValueKey<String>('scheduleMessageField'), controller: _note, hint: kScheduleMessageField, onChanged: () => setState(() {})),
         if (widget.asContractor && _stages.isNotEmpty) ...<Widget>[
           SizedBox(height: 10.h),

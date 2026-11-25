@@ -64,6 +64,19 @@ void main() {
         expect(gap, greaterThanOrEqualTo(6), reason: 'the label sits at least 6 logical px under the date row, not on its edge');
         expect(tester.takeException(), isNull);
       });
+
+      testWidgets('… and the message field\'s label, once a message is typed, has room under the length field (the removed line used to give it) at ${size.width.toInt()}x${size.height.toInt()}, text x$scale', (WidgetTester tester) async {
+        await _open(tester, contractor: false, size: size, scale: scale);
+        await typeInto(tester, 'priceSheetMessage', 'أقترح هذا الموعد');
+        await schedFrames(tester, 6); // the floating label rises over 167 ms
+        final Rect length = tester.getRect(_k('scheduleLength'));
+        final Rect label = tester.getRect(find.text(kScheduleMessageField));
+        final double gap = label.top - length.bottom;
+        // ignore: avoid_print
+        print('GAP message label ${size.width.toInt()}x${size.height.toInt()} x$scale: label top - length field bottom = ${gap.toStringAsFixed(2)}');
+        expect(gap, greaterThanOrEqualTo(6), reason: 'the message label is not on the length field\'s lower edge');
+        expect(tester.takeException(), isNull);
+      });
     }
   }
 }
