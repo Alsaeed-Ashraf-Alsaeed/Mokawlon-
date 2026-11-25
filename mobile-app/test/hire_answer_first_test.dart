@@ -341,4 +341,71 @@ void main() {
       expect(store.approved, <String>['api:q2']);
     });
   });
+
+  // NIT-3 of the B3 review (offrw B6b): a second tap on «قبول» while a hire is on its way did nothing to stop a second POST. The card behind the confirm
+  // is tappable the moment the confirm closes, and the hire's check is on the wire from then: a second tap asked the questions again and could confirm
+  // again. The server refuses the second hire (`not_open`), so the customer read a refusal right after a hire that had worked. Held: ONE hire per tap
+  // that is not turned back, and the button works again after every outcome.
+  group('NIT-3 / B6b: the hire runs once', () {
+    testWidgets('A SECOND TAP on «قبول» while the check is on the wire does nothing: no second question, no second check, ONE hire', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget);
+      final Completer<void> gate = Completer<void>();
+      store.holdsOne.add(gate);
+      await _confirmHire(tester);
+      expect(store.oneReads, 1, reason: 'the check is out, and nothing is hired while it is');
+      expect(store.approveAttempts, 0);
+      // The card behind the closed confirm is tappable: the second tap.
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsNothing, reason: 'no second question while the first hire is on its way');
+      expect(store.oneReads, 1, reason: 'and no second check');
+      gate.complete();
+      await schedFrames(tester, 10);
+      expect(store.approveAttempts, 1, reason: 'ONE hire was sent');
+      expect(store.approved, <String>['api:q1']);
+      expect(find.text('قبول المقاول'), findsNothing);
+    });
+
+    testWidgets('AFTER A REFUSAL the button works again: the first hire is refused (`not_open`), the next tap asks, confirms and hires', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'not_open'}), during: null));
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 1);
+      expect(find.text(kApiConflictMessages['not_open']!), findsOneWidget, reason: 'CONTROL: the refusal was said');
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget, reason: 'the button asks again: the flag was cleared by the refusal');
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 2);
+      expect(store.approved, <String>['api:q1']);
+    });
+
+    testWidgets('AFTER A CHECK THAT COULD NOT BE MADE the button works again', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      store.failOneRead = true;
+      await _confirmHire(tester);
+      expect(find.text(kHireUncheckedLine), findsOneWidget, reason: 'CONTROL: nothing was checked, nothing was hired');
+      expect(store.approveAttempts, 0);
+      store.failOneRead = false;
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget, reason: 'the flag was cleared by the outcome that sent nothing');
+      await _confirmHire(tester);
+      expect(store.approved, <String>['api:q1']);
+    });
+
+    testWidgets('AFTER THE CUSTOMER TURNED BACK at the confirm («إلغاء») the button works again, and so after the offer moved and the confirm came round', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      await schedTap(tester, find.text('إلغاء'));
+      expect(store.oneReads, 0, reason: 'nothing was read: she turned back');
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget, reason: 'asked again after a turn back');
+      _contractorCounters(store.offer, 60000);
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 0, reason: 'the offer moved (his 60,000): not hired, and the sheet is open over it');
+      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
+    });
+  });
 }

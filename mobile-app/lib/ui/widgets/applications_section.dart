@@ -1425,6 +1425,24 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return goOn == true;
   }
 
+  /// A hire is in flight, from the tap on «قبول» until it has ended one way or the other (landed, refused, not checked, or turned back by the
+  /// customer): a second tap while it runs does nothing (NIT-3 of the B3 review). Without this the card behind the confirm was tappable while the
+  /// hire's checked read was on the wire, and a second tap asked the questions again and could confirm a second POST; the server refuses that one
+  /// (`not_open`), so the customer read a refusal right after a hire that had worked.
+  bool _hiring = false;
+
+  /// «قبول» on a card: [_approve], once at a time. One flag for the whole section, not one per offer: a hire closes the project to every other offer.
+  Future<void> _hire(ServiceApplication application) async {
+    if (_hiring) return;
+    _hiring = true;
+    try {
+      await _approve(application);
+    } finally {
+      // Cleared on EVERY outcome, a thrown error included: a flag left set would leave the project with no way to hire.
+      _hiring = false;
+    }
+  }
+
   /// [moved] is set when the hire comes round again over an offer that moved after the customer's confirm (F1): it is said at the top of the
   /// hire sheet, or, where nothing waits and no sheet opens, first in the confirm. [justRead] says [tapped] is the copy the page read a moment
   /// ago (the hire's own checked read), so the sheet it may open does not read it again at once (B-L-5 of the B3 review).
@@ -3090,7 +3108,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   priceEnd: canAccept
                       ? ElevatedButton.icon(
                           key: ValueKey<String>('offerAccept-$key'),
-                          onPressed: () => _approve(application),
+                          onPressed: () => _hire(application),
                           style: ElevatedButton.styleFrom(
                             backgroundColor: MyStyles.c2,
                             foregroundColor: Colors.white,
