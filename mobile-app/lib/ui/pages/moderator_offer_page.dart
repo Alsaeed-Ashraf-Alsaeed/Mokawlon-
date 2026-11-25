@@ -264,7 +264,8 @@ ModeratorEvent _scheduleEvent(ScheduleRound r) {
         if (days.isNotEmpty) days,
         if (was.isNotEmpty) 'كان $was',
         if (r.shiftDays > 0) 'نُقلت المواعيد بمقدار ${scheduleShiftLabel(r.shiftDays)} لأن بداية الموعد المقترح كانت قد مضت',
-        if (r.stageDates.isNotEmpty) 'ونُقلت مواعيد المراحل',
+        // Its own sentence, not a «و» that follows nothing (B review, NIT 5): the acceptance carried new dates for the milestones.
+        if (r.stageDates.isNotEmpty) 'اعتُمدت مواعيد جديدة للمراحل',
         if (r.note.isNotEmpty) 'الرسالة: ${r.note}',
       ]);
     case ScheduleKind.refused:

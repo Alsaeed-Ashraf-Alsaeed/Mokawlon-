@@ -1419,6 +1419,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         notice: moved,
         scheduleAnswers: (ServiceApplication offer, VoidCallback done) => ScheduleAnswers(
           busy: _roundBusyFor == offer.quoteKey,
+          // «قبول الموعد»: beside «قبول السعر X ريال» and the sheet's own «قبول العرض», a bare «قبول» does not say what it accepts (B NIT 3).
+          acceptLabel: kScheduleAcceptTitle,
           onAccept: offer.canAcceptSchedule(RoundBy.customer)
               ? () async {
                   await _answerSchedule(offer, accepting: true);

@@ -57,9 +57,19 @@ void main() {
     expect(events[2].lines, <String>['الرسالة: بعد الإجازة']);
     expect(events[3].lines, <String>['السبب: بعيد']);
     expect(events[5].lines, <String>[
-      'من 25 نوفمبر إلى 15 ديسمبر', 'كان من 1 ديسمبر إلى 31 ديسمبر', 'نُقلت المواعيد بمقدار 5 أيام لأن بداية الموعد المقترح كانت قد مضت', 'ونُقلت مواعيد المراحل',
+      'من 25 نوفمبر إلى 15 ديسمبر', 'كان من 1 ديسمبر إلى 31 ديسمبر', 'نُقلت المواعيد بمقدار 5 أيام لأن بداية الموعد المقترح كانت قد مضت', 'اعتُمدت مواعيد جديدة للمراحل',
     ]);
     expect(events[2].key, 'moderatorEvent-schedule-1');
+    expect(events[5].lines.any((String l) => l.startsWith('و')), isFalse, reason: 'NIT 5: no line begins with a «و» that follows nothing');
+  });
+
+  test('NIT 1: one day is «يوم واحد» after «بمقدار», and two are «يومين»', () {
+    List<String> lines(int days) => moderatorEvents(ModeratorOffer.fromJson(_answer(schedule: <Map<String, dynamic>>[
+          _row(1, 'accepted', 'customer', '2026-11-15T08:00:00.000Z', start: '2026-11-25', end: '2026-12-15', more: <String, dynamic>{'shiftDays': days}),
+        ]))).last.lines;
+    expect(lines(1), contains('نُقلت المواعيد بمقدار يوم واحد لأن بداية الموعد المقترح كانت قد مضت'));
+    expect(lines(2), contains('نُقلت المواعيد بمقدار يومين لأن بداية الموعد المقترح كانت قد مضت'));
+    expect(lines(11), contains('نُقلت المواعيد بمقدار 11 يومًا لأن بداية الموعد المقترح كانت قد مضت'));
   });
 
   test('a server before 0514, a null, a string or a row nobody can draw: the timeline is as it was and nothing throws', () {

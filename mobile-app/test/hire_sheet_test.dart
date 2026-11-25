@@ -120,6 +120,14 @@ void main() {
       expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNotNull);
     });
 
+    testWidgets('NIT 3: the schedule\'s accept button in the hire sheet says «قبول الموعد» (beside «قبول السعر …» and «قبول العرض»); on the card it stays «قبول»', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[_theirSchedule()]));
+      expect(find.descendant(of: key('scheduleAccept'), matching: find.text('قبول')), findsOneWidget, reason: 'CONTROL: the card\'s own answer');
+      await schedTap(tester, _hire());
+      expect(find.descendant(of: key('hireItemSchedule'), matching: find.text('قبول الموعد')), findsOneWidget);
+      expect(find.descendant(of: key('hireItemSchedule'), matching: find.text('قبول')), findsNothing);
+    });
+
     testWidgets('BOTH waiting: answering the price alone leaves the schedule, and the hire still waits', (tester) async {
       await card(tester, schedOffer(rounds: <Map<String, dynamic>>[_theirPrice], talk: <Map<String, dynamic>>[_theirSchedule()]));
       await schedTap(tester, _hire());
