@@ -592,8 +592,11 @@ class _OfferCard extends StatelessWidget {
     // What the customer did — a new price, a visit — and whose move it is (the owner, 18 Nov 2026). A move owed by the
     // contractor draws the card's border amber, over the won one: it is the thing to do next.
     // «حدد السعر بعد المعاينة» (or «حدد مواعيد التنفيذ بعد المعاينة», where only the period is owed) first, on a waiting offer of an open project.
-    final OfferUpdate? due = offerOwedUpdate(application, projectOpen: offer.standing == OfferFilter.open);
-    final List<OfferUpdate> updates = <OfferUpdate>[if (due != null) due, ...offerUpdatesFor(application)];
+    // «نشط» is a pending offer on a project still open: any other chip over a pending offer is a project whose doors are shut, where no
+    // answer can be given, so the lines that ask for one (the price, the schedule) do not say «بانتظار ردك».
+    final bool projectOpen = offer.standing == OfferFilter.open;
+    final OfferUpdate? due = offerOwedUpdate(application, projectOpen: projectOpen);
+    final List<OfferUpdate> updates = <OfferUpdate>[if (due != null) due, ...offerUpdatesFor(application, locked: !projectOpen)];
     final bool owed = updates.any((OfferUpdate u) => u.tone == OfferUpdateTone.owed);
 
     return InkWell(

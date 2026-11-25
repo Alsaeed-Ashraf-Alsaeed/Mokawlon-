@@ -64,10 +64,16 @@ const String kOfferOwedDatesLine = 'حدد مواعيد التنفيذ بعد ا
 /// What the card says happened on [a], the contractor's own offer: the latest move in the price talks while the offer
 /// is still undecided (a decided one says so in its pill, and its price is already the agreed one), and the site visit
 /// in the state it is in. Whose move it is comes first. Nothing when nothing happened.
-List<OfferUpdate> offerUpdatesFor(ServiceApplication a) {
+///
+/// [locked]: the card's doors are shut: the offer is pending but its project is no longer open (closed, completed, cancelled, taken down:
+/// the chip is not «نشط», the rule [offerOwedUpdate] asks as `projectOpen`). Nobody can answer a price or a schedule proposal there, so the
+/// price line and the schedule line drop «بانتظار ردك» and the amber and keep the rest of what they say: «بانتظار ردك» above doors that are
+/// shut asks for an answer nobody can give (offrw B6b; B2c's review B, L-2, which fixed the offer's own page and left this card). An offer
+/// that is not pending draws neither line at all. (A block between the two cannot be seen from here: «عروضي» reads no project.)
+List<OfferUpdate> offerUpdatesFor(ServiceApplication a, {bool locked = false}) {
   final List<OfferUpdate> out = <OfferUpdate>[
-    if (_negotiation(a) case final OfferUpdate n) n,
-    if (_schedule(a) case final OfferUpdate d) d,
+    if (_negotiation(a, locked: locked) case final OfferUpdate n) n,
+    if (_schedule(a, locked: locked) case final OfferUpdate d) d,
     if (_visit(a) case final OfferUpdate v) v,
   ];
   out.sort((OfferUpdate x, OfferUpdate y) => (x.tone == OfferUpdateTone.owed ? 0 : 1) - (y.tone == OfferUpdateTone.owed ? 0 : 1));
@@ -75,7 +81,7 @@ List<OfferUpdate> offerUpdatesFor(ServiceApplication a) {
 }
 
 /// The latest round, from the contractor's side.
-OfferUpdate? _negotiation(ServiceApplication a) {
+OfferUpdate? _negotiation(ServiceApplication a, {required bool locked}) {
   final QuoteRound? last = a.latestRound;
   if (last == null || !a.isPending) return null;
   final bool customer = last.by == RoundBy.customer;
@@ -97,14 +103,16 @@ OfferUpdate? _negotiation(ServiceApplication a) {
         // In the words the offer card says its own days in («مدة التنفيذ 20 يومًا»).
         if (last.durationDays > 0) 'مدة التنفيذ ${quoteDaysLabel(last.durationDays)}',
       ];
+      // His answer is owed only where he can give it: not over a project whose doors are shut.
       final RoundBy? owed = a.awaitingRoundFrom;
+      final bool mine = owed == RoundBy.contractor && !locked;
       return OfferUpdate(
         what: 'negotiation',
         icon: Icons.price_change_outlined,
         title: title,
         detail: parts.join(' · '),
-        tag: owed == RoundBy.contractor ? 'بانتظار ردك' : owed == RoundBy.customer ? 'بانتظار رد العميل' : '',
-        tone: owed == RoundBy.contractor ? OfferUpdateTone.owed : OfferUpdateTone.plain,
+        tag: mine ? 'بانتظار ردك' : owed == RoundBy.customer ? 'بانتظار رد العميل' : '',
+        tone: mine ? OfferUpdateTone.owed : OfferUpdateTone.plain,
       );
     case RoundKind.accepted:
       final num agreed = last.hasPrice ? last.price : a.price;
@@ -130,19 +138,20 @@ OfferUpdate? _negotiation(ServiceApplication a) {
 /// price counter is, so it carries «بانتظار ردك» and draws the card amber; his own waits on the customer and leaves the card plain. Only while the
 /// offer is pending and a proposal stands waiting (an answered or agreed talk is on the offer's own path, as the price talk's answers are said
 /// by [_negotiation]; a closed offer owes nobody an answer).
-OfferUpdate? _schedule(ServiceApplication a) {
+OfferUpdate? _schedule(ServiceApplication a, {required bool locked}) {
   if (!a.isPending) return null;
   final ScheduleRound? last = a.latestSchedule;
   final RoundBy? owed = a.scheduleAwaiting;
   if (last == null || last.kind != ScheduleKind.proposed || owed == null) return null;
   final bool customer = last.by == RoundBy.customer;
-  final bool mine = owed == RoundBy.contractor;
+  final bool mine = owed == RoundBy.contractor && !locked;
   return OfferUpdate(
     what: 'schedule',
     icon: Icons.date_range_outlined,
     title: customer ? 'العميل اقترح موعدًا جديدًا' : 'اقترحت موعدًا جديدًا',
     detail: last.hasDates ? quotePeriodLabel(last.startsOn, last.endsOn, today: riyadhToday()) : '',
-    tag: mine ? kScheduleWaitsOnYouLine : 'بانتظار رد العميل',
+    // Where the doors are shut a proposal that waits on him asks nothing of him: no tag, and the card stays plain.
+    tag: mine ? kScheduleWaitsOnYouLine : owed == RoundBy.contractor ? '' : 'بانتظار رد العميل',
     tone: mine ? OfferUpdateTone.owed : OfferUpdateTone.plain,
   );
 }
