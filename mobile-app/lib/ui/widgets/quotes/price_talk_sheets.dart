@@ -922,6 +922,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           if (crossing != null) ...<Widget>[SizedBox(height: 6.h), crossing],
           SizedBox(height: 10.h),
         ],
+        // The acceptance's message field comes straight under the title: room for its floating label, as the compact sheet gives it (B-R-4).
+        if (accepting) SizedBox(height: 8.h),
         if (!resplitting)
           _MessageField(
             controller: _note,

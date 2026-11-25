@@ -508,6 +508,35 @@ void main() {
   });
 
   group('every acceptance is a sheet with an optional message (APP-ACC)', () {
+    // B-R-4: removing the line under the title (B NIT 6) left the acceptance-with-re-split's message field right under it, so its floating
+    // label touched the title. The compact acceptance had the room already (8 dp); the re-split sheet gives the same.
+    testWidgets('THE ACCEPTANCE WITH A RE-SPLIT leaves the same room between its title and its message field as the compact acceptance',
+        (WidgetTester tester) async {
+      Future<double> gap() async {
+        final double titleBottom = tester.getBottomLeft(find.byKey(_k('priceSheetTitle'))).dy;
+        final double fieldTop = tester.getTopLeft(find.byKey(_k('priceSheetMessage'))).dy;
+        return fieldTop - titleBottom;
+      }
+
+      userPhone = _customer;
+      await _pump(tester, _ownApiRow(), _Cubit(_Store(rows: <ServiceApplication>[
+        _quote(asCustomer: true, price: 39000, rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000)]),
+      ]), _customer));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      expect(find.byKey(_k('priceSheetStagesSum')), findsNothing, reason: 'CONTROL: the compact sheet');
+      final double compact = await gap();
+      await tester.tapAt(const Offset(200, 20));
+      await _frames(tester);
+
+      userPhone = _contractor;
+      await _pump(tester, _publicApiRow(), _Cubit(_Store(mine: _quote(stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)])), _contractor));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      expect(find.byKey(_k('priceSheetStagesSum')), findsOneWidget, reason: 'CONTROL: the sheet that re-splits');
+      final double resplit = await gap();
+      expect(compact, greaterThanOrEqualTo(8), reason: 'CONTROL: the compact sheet leaves its room');
+      expect(resplit, closeTo(compact, 0.01), reason: 'the re-split sheet leaves the same room under its title');
+    });
+
     testWidgets('THE CUSTOMER\'S: «قبول السعر X ريال», the message optional and sent as the round\'s note; «إلغاء» by the barrier files '
         'nothing', (WidgetTester tester) async {
       userPhone = _customer;
