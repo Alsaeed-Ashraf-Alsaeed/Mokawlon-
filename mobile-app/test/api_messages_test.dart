@@ -5,6 +5,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/quote_failure.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/verification.dart';
@@ -120,7 +121,8 @@ void main() {
       'note_required': 'اكتب رسالة مع السعر',
       'price_required': 'اكتب السعر الذي تقترحه',
       'note_too_long': 'الرسالة أطول من 280 حرفًا',
-      'same_price': 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا',
+      // 0515 (offrw B3): the price compared is the latest PROPOSED one, so it is «آخر سعر مقترح», never «السعر الحالي» (the offer's own price).
+      'same_price': 'هذا هو آخر سعر مقترح، اكتب سعرًا مختلفًا',
       'already_agreed': 'تم الاتفاق على السعر، ولا يمكن تغييره',
       'stages_mismatch': 'مبالغ المراحل لا تساوي السعر، عدّلها أولًا',
     });
@@ -153,6 +155,33 @@ void main() {
       'warranty_too_long': 'الضمان أطول من 120 حرفًا',
       'round_open': 'بانتظار الرد على السعر المقترح: لا يمكن تغيير السعر أو المبالغ الآن',
     });
+  });
+
+  // 0515 (offrw B3), written out — not read from the table under test. Three new 409 reasons (the offer is sent once; no counter on an offer with
+  // no price; no hire while what the contractor proposed waits), each its own sentence in the table apiMessage reads for a 409, none in the main
+  // table; and the two sentences the lead reworded (same_price names the latest PROPOSED price; already_priced promises no «سعر جديد»).
+  test('0515: quote_sent_once, price_not_set and answer_first read as their own sentences; same_price and already_priced are reworded', () {
+    String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+    final Map<String, String> said = <String, String>{
+      'quote_sent_once': 'أرسلت عرضك على هذا المشروع من قبل. تابع التفاوض وحدّث تفاصيله من مسار عرضك',
+      'price_not_set': 'لم يُحدَّد سعر هذا العرض بعد. يحدده المقاول من «حدد السعر»',
+      'answer_first': 'أجب عن اقتراح المقاول أولًا: اقبله أو ارفضه، ثم اقبل العرض',
+      'same_price': 'هذا هو آخر سعر مقترح، اكتب سعرًا مختلفًا',
+      'already_priced': 'تم تحديد السعر والمدة من قبل',
+    };
+    for (final MapEntry<String, String> e in said.entries) {
+      expect(conflict(e.key), e.value, reason: e.key);
+      expect(kApiConflictMessages[e.key], e.value, reason: '${e.key} is a conflict reason: apiMessage reads kApiConflictMessages for a 409');
+      expect(kApiMessages.containsKey(e.key), isFalse, reason: '${e.key} is a 409 reason only: no code of that name in the main table');
+    }
+    expect(said.values.toSet().length, said.length, reason: 'two refusals read the same');
+    expect(conflict('same_price'), isNot(contains('السعر الحالي')), reason: 'the price compared is the latest PROPOSED one, never «السعر الحالي»');
+    expect(conflict('already_priced'), isNot(contains('سعر جديد')), reason: 'no promise of a «سعر جديد» that may not exist');
+    // Every one of the three is a 409 the page reads again on, in the offer's own words (the stuck memory keeps it: a fact of the offer).
+    for (final String reason in <String>['quote_sent_once', 'price_not_set', 'answer_first']) {
+      final QuoteFailure f = QuoteFailure.of(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+      expect(<Object?>[f.readsAgain, f.isMeter, f.explainedByTheOffer, f.sentence], <Object?>[true, false, true, said[reason]], reason: reason);
+    }
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {
@@ -284,7 +313,8 @@ void main() {
   test('0513: «حدد السعر», «تحديث التفاصيل» and the re-split say what they mean, each its own sentence, in the table apiMessage reads for its status', () {
     String conflict(String reason) => apiMessage(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
     final Map<String, String> reasons = <String, String>{
-      'already_priced': 'تم تحديد السعر والمدة من قبل. أي سعر جديد يكون من «سعر جديد»',
+      // 0515: it no longer promises a «سعر جديد» that an agreed or finished talk does not have.
+      'already_priced': 'تم تحديد السعر والمدة من قبل',
       'nothing_changed': 'لم تغيّر شيئًا في تفاصيل العرض',
       'details_full': 'بلغ عرضك الحد الأقصى من تحديثات التفاصيل',
       'already_resplit': 'أعدتَ توزيع المبالغ على السعر المتفق عليه من قبل',

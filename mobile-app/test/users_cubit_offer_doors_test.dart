@@ -282,7 +282,7 @@ void main() {
           doors: _Doors(refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'already_priced'})));
       final ServiceApplication q = _quote()..changes.add(_priced);
       expect(await cubit.setOfferPrice(askedService: _project(), application: q, draft: const OfferPriceDraft(price: 45000)), isNull);
-      expect(cubit.lastQuoteFailure, 'تم تحديد السعر والمدة من قبل. أي سعر جديد يكون من «سعر جديد»');
+      expect(cubit.lastQuoteFailure, 'تم تحديد السعر والمدة من قبل');
       expect(<Object?>[cubit.lastQuoteFailureDetail!.status, cubit.lastQuoteFailureDetail!.reason, cubit.lastQuoteFailureDetail!.readsAgain],
           <Object?>[409, 'already_priced', true]);
       expect(<Object?>[q.price, q.changes.length], <Object?>[42000, 1]);

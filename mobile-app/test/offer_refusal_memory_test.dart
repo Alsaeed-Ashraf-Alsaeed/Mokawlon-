@@ -49,6 +49,8 @@ void main() {
       'rounds_full', 'nothing_to_accept', 'nothing_to_decline', 'not_your_turn', 'same_price', 'already_agreed', 'round_open', 'talk_moved',
       'already_approved', 'not_picked', 'quote_refused', 'quote_withdrawn', 'not_pending', 'stages_mismatch', 'stages_changed',
       'already_priced', 'details_full', 'already_resplit', 'a_reason_nobody_knows',
+      // 0515 (offrw B3): each a fact of the offer (an offer exists, its price is zero, something waits on the customer).
+      'quote_sent_once', 'price_not_set', 'answer_first',
     ]) {
       final OfferRefusalMemory m = OfferRefusalMemory();
       m.remember('counter', 'api:q1', body: 'a', state: 's', failure: _conflict(reason));

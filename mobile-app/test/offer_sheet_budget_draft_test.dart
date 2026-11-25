@@ -43,16 +43,29 @@ const String _restored = 'استعدنا مسودة عرضك غير المرسل
 class _Quotes implements ContractorQuotes {
   ServiceApplication? mine;
   int filed = 0;
+
+  /// What the page read of the contractor's own offer (`fetchMyQuote`): the count a refusal that moves the offer is compared by.
+  int reads = 0;
   Completer<bool>? gate;
+
+  /// What the server does as it refuses a send: the offer that is on it already, read by the page afterwards.
+  void Function()? onRefused;
 
   /// What the server refuses the send with, when it does.
   ApiException? failWith;
   @override
-  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async => mine;
+  Future<ServiceApplication?> fetchMyQuote(AskedService project, {required String contractorPhone}) async {
+    reads++;
+    return mine;
+  }
+
   @override
   Future<bool> fileQuote(AskedService project, ServiceApplication application) async {
     filed++;
-    if (failWith != null) throw failWith!;
+    if (failWith != null) {
+      onRefused?.call();
+      throw failWith!;
+    }
     if (gate == null) return true;
     return gate!.future;
   }
@@ -577,12 +590,34 @@ void main() {
       await _typeIn(tester, _keyed('quote-total'), '150000');
       await _frames(tester);
       expect(await _kept(_me, _p1), isNotNull, reason: 'CONTROL: kept while typed');
+      final int readsBefore = quotes.reads;
       await tester.tap(find.text('إرسال العرض'));
       await _frames(tester, 8);
       expect(quotes.filed, 1);
       expect(find.byType(QuoteFormSheet), findsNothing, reason: 'a 409 closes the sheet: the offer is not what the page showed');
-      expect(find.text(kApiGenericMessage), findsOneWidget, reason: 'the refusal is said (B3 adds this reason its own sentence)');
+      expect(find.text(kApiConflictMessages['quote_sent_once']!), findsOneWidget, reason: 'the refusal is said in its own sentence (0515)');
+      expect(find.text(kApiGenericMessage), findsNothing, reason: 'and not as the generic line it was before the server had this reason');
       expect(await _draftKeys(), isEmpty, reason: 'the offer exists: no draft of it, and the closing sheet hands over none to keep');
+      expect(quotes.reads, readsBefore + 1, reason: 'the page reads ONCE after the refusal (the server holds an offer it did not know)');
+    });
+
+    testWidgets('«أرسلت عرضك من قبل» reads the page, and the page then shows the offer: the first-send door is gone, and no draft came back',
+        (WidgetTester tester) async {
+      final _Quotes quotes = _Quotes()
+        ..failWith = const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'quote_sent_once'});
+      await _pump(tester, _row(), quotes);
+      await _openSheet(tester);
+      await _typeIn(tester, _hinted(_messageHint), _message);
+      await _typeIn(tester, _keyed('quote-total'), '150000');
+      await _frames(tester);
+      // THE SERVER already holds the contractor's offer (sent from another phone) as it refuses this one.
+      quotes.onRefused = () => quotes.mine = _filed();
+      await tester.tap(find.text('إرسال العرض'));
+      await _frames(tester, 8);
+      expect(quotes.filed, 1);
+      expect(find.text('تقديم عرض سعر'), findsNothing, reason: 'the page read the offer: there is no first send to offer over it');
+      expect(find.text(kApiConflictMessages['quote_sent_once']!), findsOneWidget);
+      expect(await _draftKeys(), isEmpty, reason: 'no draft of an offer that exists');
     });
 
     testWidgets('ANOTHER REFUSAL KEEPS THE DRAFT, as it did: only a refusal that says the offer exists forgets it, and the sheet a '

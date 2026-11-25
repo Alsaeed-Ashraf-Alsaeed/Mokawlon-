@@ -241,7 +241,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'nothing_to_decline': 'لا يوجد سعر مقابل للرد عليه',
   // 0489 (the owner, 18 Nov 2026): a new price is not the one on the table; an agreement ends the talk, and D13 keeps an
   // agreed price as it is; a staged offer's milestones add up to the price the contractor proposes or anyone agrees.
-  'same_price': 'هذا هو السعر الحالي، اكتب سعرًا مختلفًا',
+  // 0515 (offrw B3, a draft for the owner): the price a new one is compared with is the latest PROPOSED price (either side's, a refused one
+  // included: proposing it again is no news), not the offer's current price, so the sentence says that.
+  'same_price': 'هذا هو آخر سعر مقترح، اكتب سعرًا مختلفًا',
   'already_agreed': 'تم الاتفاق على السعر، ولا يمكن تغييره',
   'stages_mismatch': 'مبالغ المراحل لا تساوي السعر، عدّلها أولًا',
   // 0501: while a price round waits for its answer, the price and every amount are the talk's (D13's 409 round_open).
@@ -255,9 +257,17 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // 0512 (Q14a, the owner: «you pick is good»): the contractor's account is suspended, so the customer's counter and acceptance wait
   // until it ends. The card's own line says the same (a later batch).
   'contractor_away': 'المقاول غير متاح حاليًا',
+  // 0515 (offrw B3, drafts for the owner): the offer is SENT ONCE (a first send on a project that has the caller's pending offer is refused; its
+  // edits are in its path); a counter on an offer with no price (the contractor sets it with «حدد السعر», the customer waits); and a hire while
+  // what the contractor proposed (a price below the twentieth round, a schedule that can still be answered) waits on the customer.
+  'quote_sent_once': 'أرسلت عرضك على هذا المشروع من قبل. تابع التفاوض وحدّث تفاصيله من مسار عرضك',
+  'price_not_set': 'لم يُحدَّد سعر هذا العرض بعد. يحدده المقاول من «حدد السعر»',
+  'answer_first': 'أجب عن اقتراح المقاول أولًا: اقبله أو ارفضه، ثم اقبل العرض',
   // 0513 (offrw B4a): the offer card's three doors, for a page that read an older offer than the server holds (the page reads again at once).
   // «حدد السعر» is once: the price and the period are set, and a new price is the talk's «سعر جديد» (§6.10's sentence).
-  'already_priced': 'تم تحديد السعر والمدة من قبل. أي سعر جديد يكون من «سعر جديد»',
+  // 0515 (offrw B3, a draft for the owner): said only where the price stands (a `priced` step with a price at zero may be priced again, LOW-2), and
+  // it no longer promises «سعر جديد»: there is none on an offer whose talk is agreed or over.
+  'already_priced': 'تم تحديد السعر والمدة من قبل',
   // «تحديث التفاصيل»: a save with nothing new, and the twenty it takes.
   'nothing_changed': 'لم تغيّر شيئًا في تفاصيل العرض',
   'details_full': 'بلغ عرضك الحد الأقصى من تحديثات التفاصيل',

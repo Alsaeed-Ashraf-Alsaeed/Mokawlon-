@@ -356,6 +356,51 @@ void main() {
       }
     });
 
+    // 0515 (offrw B3; the owner's Q13 a: no price from the customer first): a counter on an offer whose price is zero is refused `price_not_set`, for either
+    // side. It goes through the same 409 rule as every other refusal (the sentence, the sheet gone, ONE read), and the card the read draws has no «سعر مقابل» and no
+    // «سعر آخر» (their getters need a price), while the answers to a counter that already waited (a legacy one) stay.
+    testWidgets('`price_not_set` on the customer\'s «سعر مقابل»: the sentence, the sheet gone, one read, and the card then draws no «سعر مقابل»',
+        (WidgetTester tester) async {
+      final _Door door = _doors[3];
+      final ({_Store store, _Cubit cubit}) w = await _open(tester, door);
+      w.store
+        ..refusal = _conflict('price_not_set')
+        ..onRefusal = () {
+          w.store.server['price'] = 0;
+          w.store.server['filedPrice'] = 0;
+        };
+      expect(find.byKey(_k('offerCounter-api:q1')), findsOneWidget, reason: 'CONTROL: the page showed «سعر مقابل» over the price it read');
+      await door.open(tester);
+      final int before = w.store.reads;
+      await door.send(tester);
+      expect(w.store.attempts, 1);
+      expect(find.text(kApiConflictMessages['price_not_set']!), findsOneWidget, reason: 'its sentence is on screen');
+      expect(_sheetTitle, findsNothing);
+      expect(w.store.reads - before, 1, reason: 'one read');
+      expect(find.byKey(_k('offerCounter-api:q1')), findsNothing, reason: 'the read shows a priceless offer: no «سعر مقابل» is drawn over it');
+    });
+
+    testWidgets('`price_not_set` on the contractor\'s «سعر آخر»: the same, and the answers to the customer\'s waiting counter stay (a legacy one is still answerable)',
+        (WidgetTester tester) async {
+      final _Door door = _doors[0];
+      final ({_Store store, _Cubit cubit}) w = await _open(tester, door);
+      w.store
+        ..refusal = _conflict('price_not_set')
+        ..onRefusal = () {
+          w.store.server['price'] = 0;
+          w.store.server['filedPrice'] = 0;
+        };
+      expect(find.text('سعر آخر'), findsOneWidget, reason: 'CONTROL: «سعر آخر» before the refusal');
+      await door.open(tester);
+      final int before = w.store.reads;
+      await door.send(tester);
+      expect(find.text(kApiConflictMessages['price_not_set']!), findsOneWidget);
+      expect(_sheetTitle, findsNothing);
+      expect(w.store.reads - before, 1);
+      expect(find.text('سعر آخر'), findsNothing, reason: 'no price, no counter');
+      expect(find.text('رفض السعر'), findsOneWidget, reason: 'the customer\'s waiting counter can still be refused');
+    });
+
     testWidgets('THE SENTENCE DOES NOT WAIT FOR THE READ: with the read still on its way the person already sees why, and the sheet is gone',
         (WidgetTester tester) async {
       for (final _Door door in <_Door>[_doors[0], _doors[4]]) {

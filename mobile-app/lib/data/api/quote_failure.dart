@@ -69,6 +69,14 @@ class QuoteFailure {
 /// `nothing_to_decline`, `not_your_turn`, `same_price`, `already_agreed`, `round_open`, `talk_moved`), its amounts and lists
 /// (`stages_mismatch`, `stages_changed`, `lines_changed`, `lines_mismatch`, and the sheets' own terms), its steps (`already_priced`,
 /// `nothing_changed`, `details_full`, `already_resplit`, `not_agreed`, `nothing_to_resplit`) — and stays remembered.
+///
+/// 0515 (offrw B3) added three, each decided here and none put in the set below, because each is a fact of the OFFER:
+///  * `quote_sent_once` — an offer of the caller's exists on the project: remembered (the first send's sheet is no longer offered over an
+///    offer that exists, so the memory is only a floor behind that).
+///  * `price_not_set` — the offer's price is zero: remembered, and the state fingerprint carries the price and the steps, so «حدد السعر»
+///    (which changes both) makes the very same counter a new send.
+///  * `answer_first` — what the contractor proposed waits on the customer: a fact of the talk. The hire door keeps no stuck memory (it is
+///    not a sheet that can offer the same send again): it reads the offer and opens the hire sheet over it, which is the way forward.
 const Set<String> kRefusalsFromOutsideTheOffer = <String>{
   'not_open',
   'blocked',
