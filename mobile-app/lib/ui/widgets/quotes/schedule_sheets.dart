@@ -476,6 +476,7 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
     setState(() => _sending = true);
     final String body = _body();
     final String state = scheduleStateFingerprint(_offer);
+    final String sentStart = _startsOn, sentEnd = _endsOn;
     final OfferDoorResult r = await runOfferDoor(
       door: () async =>
           await widget.usersCubit.fileScheduleMove(
@@ -493,7 +494,10 @@ class _ProposalState extends State<ScheduleProposalSheet> with OfferMeterWait<Sc
           null,
       failure: () => widget.usersCubit.lastQuoteFailureDetail,
       readFresh: widget.readAgain ?? () async => null,
-      sentEvidence: (ServiceApplication fresh) => fresh.scheduleRead > _opened,
+      // A row of MINE, a proposal, on the days I sent, beyond the rows the sheet opened on: the other side's own proposal landing in the
+      // same moment is no proof that mine did (F2).
+      sentEvidence: (ServiceApplication fresh) =>
+          scheduleSentEvidence(fresh, opened: _opened, by: _side, kind: ScheduleKind.proposed, startsOn: sentStart, endsOn: sentEnd),
       otherwise: kScheduleSendFailed,
     );
     if (!mounted) return;
@@ -713,7 +717,8 @@ class _AnswerState extends State<ScheduleAnswerSheet> with OfferMeterWait<Schedu
           null,
       failure: () => widget.usersCubit.lastQuoteFailureDetail,
       readFresh: widget.readAgain ?? () async => null,
-      sentEvidence: (ServiceApplication fresh) => fresh.scheduleRead > _opened,
+      sentEvidence: (ServiceApplication fresh) =>
+          scheduleSentEvidence(fresh, opened: _opened, by: widget.asContractor ? RoundBy.contractor : RoundBy.customer, kind: kind),
       otherwise: kScheduleAnswerFailed,
     );
     if (!mounted) return;

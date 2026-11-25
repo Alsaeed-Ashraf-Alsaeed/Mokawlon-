@@ -289,6 +289,25 @@ String? scheduleProposalProblem({
   return null;
 }
 
+/// Whether a move of [kind] by [by] now stands beyond the [opened] rows the sheet opened on (and, for a proposal, on the days [startsOn] and
+/// [endsOn] it sent): the fresh offer shows the write. The evidence of a send that got NO ANSWER, as the price talk's `roundSentEvidence`: ANY new
+/// row is not enough, because where both sides may propose (no rows yet, or after a refusal) the OTHER side's proposal can be the new row
+/// while this one did not land (review A, F2).
+bool scheduleSentEvidence(
+  ServiceApplication fresh, {
+  required int opened,
+  required RoundBy by,
+  required ScheduleKind kind,
+  String? startsOn,
+  String? endsOn,
+}) =>
+    fresh.schedule.any((ScheduleRound r) =>
+        r.ordinal > opened &&
+        r.by == by &&
+        r.kind == kind &&
+        (startsOn == null || r.startsOn == startsOn) &&
+        (endsOn == null || r.endsOn == endsOn));
+
 /// The problem an ACCEPTANCE would meet at the milestones the contractor fitted (the door's date rules, never the sums): every milestone
 /// dated, inside the proposed period (the shift is the door's), on a day of its own.
 String? scheduleFitProblem({required ScheduleRound proposal, required List<StageDate> stageDates}) {

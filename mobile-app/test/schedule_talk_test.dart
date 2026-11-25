@@ -323,6 +323,32 @@ void main() {
     });
   });
 
+  group('the evidence that a send with no answer landed (review A, F2)', () {
+    final ServiceApplication offer = _offer(<Map<String, dynamic>>[
+      _row(1, 'refused', 'contractor'),
+      _row(2, 'proposed', 'customer', start: '2026-12-02', end: '2026-12-20'),
+    ]);
+    bool evidence({int opened = 1, RoundBy by = RoundBy.customer, ScheduleKind kind = ScheduleKind.proposed, String? start = '2026-12-02', String? end = '2026-12-20'}) =>
+        scheduleSentEvidence(offer, opened: opened, by: by, kind: kind, startsOn: start, endsOn: end);
+
+    test('a row of MY side, of the kind sent, on the days sent, beyond the rows the sheet opened on', () {
+      expect(evidence(), isTrue);
+    });
+    test('not a row the sheet opened on (the first is not new), not the other side\'s, not another kind, not other days', () {
+      expect(evidence(opened: 2), isFalse, reason: 'the row was there when the sheet opened');
+      expect(evidence(by: RoundBy.contractor), isFalse, reason: 'the other side\'s proposal is no proof of mine');
+      expect(evidence(kind: ScheduleKind.refused), isFalse);
+      expect(evidence(start: '2026-12-03'), isFalse);
+      expect(evidence(end: '2026-12-21'), isFalse);
+    });
+    test('an answer carries no days to compare: side and kind are the evidence', () {
+      final ServiceApplication answered = _offer(<Map<String, dynamic>>[_row(1, 'proposed', 'contractor', start: '2026-12-02', end: '2026-12-20'), _row(2, 'refused', 'customer')]);
+      expect(scheduleSentEvidence(answered, opened: 1, by: RoundBy.customer, kind: ScheduleKind.refused), isTrue);
+      expect(scheduleSentEvidence(answered, opened: 1, by: RoundBy.customer, kind: ScheduleKind.accepted), isFalse);
+      expect(scheduleSentEvidence(answered, opened: 2, by: RoundBy.customer, kind: ScheduleKind.refused), isFalse);
+    });
+  });
+
   group('the words of the path\'s steps', () {
     test('a proposal names who and the days; an acceptance says what it replaced and what it moved; a refusal keeps its reason', () {
       final ScheduleRound prop = ScheduleRound.tryParse(_row(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25'))!;

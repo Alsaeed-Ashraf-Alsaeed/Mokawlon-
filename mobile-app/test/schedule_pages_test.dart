@@ -11,7 +11,7 @@ import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/schedule_moves.dart';
 import 'package:real_state/data/models/schedule_round_model.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
-import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait;
+import 'package:real_state/ui/widgets/quotes/offer_door_run.dart' show kMeterWait, kSentLine;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
 
 import 'schedule_support.dart';
@@ -116,6 +116,75 @@ void main() {
       await schedTap(tester, key('scheduleAnswerSend'));
       final ScheduleDraft d = store.sent.single;
       expect((d.kind, d.note, d.stageDates), (ScheduleKind.refused, 'بعيد جدًا', null));
+    });
+
+    // F2 (review A): the evidence that a send which got no answer landed is a row of MINE, of the kind sent, on the days sent: where both sides may
+    // propose, the other side's proposal landing in the same moment is no proof that mine did.
+    Future<void> fillAndSend(WidgetTester tester) async {
+      await schedTap(tester, key('scheduleNew'));
+      await tester.enterText(key('scheduleLength'), '10');
+      await tester.pump();
+      await tester.enterText(key('priceSheetMessage'), 'عشرة أيام تكفي');
+      await tester.pump();
+      await schedTap(tester, key('scheduleSend'));
+    }
+
+    testWidgets('F2: the customer\'s proposal gets NO answer and did not land, the CONTRACTOR\'s landed in that moment: the sheet does not say «تم الإرسال» and stays', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await fillAndSend(tester);
+      store.failWith = const ApiException(0, 'network');
+      store.offer['schedule'] = <Map<String, dynamic>>[schedRow(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25', note: 'أقترح هذا')];
+      await schedTap(tester, key('scheduleConfirmSend'));
+      await schedFrames(tester, 8);
+      expect(find.text(kSentLine), findsNothing, reason: 'the proposal on the server is the contractor\'s, not the customer\'s');
+      expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget, reason: 'the sheet stays: nothing of the customer\'s landed');
+      expect(find.text('تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت'), findsOneWidget, reason: 'the wire\'s own sentence for no answer, said by the sheet that stayed');
+      expect((store.offer['schedule'] as List<dynamic>).where((dynamic r) => (r as Map<String, dynamic>)['by'] == 'customer'), isEmpty);
+    });
+
+    testWidgets('F2: a proposal of the customer\'s on OTHER days (sent from another phone) is no evidence either; one on the days she sent is', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await fillAndSend(tester);
+      store.failWith = const ApiException(0, 'network');
+      store.offer['schedule'] = <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: '2026-12-02', end: '2026-12-20', note: 'من جهاز آخر')];
+      await schedTap(tester, key('scheduleConfirmSend'));
+      await schedFrames(tester, 8);
+      expect(find.text(kSentLine), findsNothing, reason: 'other days: not the proposal this sheet sent');
+      expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget);
+      // The same send, now landing on the days it sent (1-10 December), then losing its answer: the read finds it.
+      store.failWith = null;
+      store.offer['schedule'] = <Map<String, dynamic>>[];
+      store.landThenSilent = true;
+      store.onMove = (ScheduleDraft d, Map<String, dynamic> o) => o['schedule'] = <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: d.startsOn, end: d.endsOn, note: d.note)];
+      await schedTap(tester, key('scheduleSend'));
+      await schedTap(tester, key('scheduleConfirmSend'));
+      await schedFrames(tester, 8);
+      expect(find.text(kSentLine), findsOneWidget, reason: 'a row of hers on the days she sent: it landed');
+      expect(find.byKey(const ValueKey<String>('scheduleSend')), findsNothing, reason: 'the sheet closed');
+    });
+
+    testWidgets('F2, the answer sheet: a refusal that got no answer and did not land is not «تم الإرسال» because an ACCEPTANCE of hers landed from another phone; its own refusal landing is',
+        (tester) async {
+      final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_byContractor()]));
+      await schedTap(tester, key('scheduleRefuse'));
+      store.failWith = const ApiException(0, 'network');
+      store.offer['schedule'] = <Map<String, dynamic>>[
+        _byContractor(),
+        schedRow(2, 'accepted', 'customer', start: '2026-12-05', end: '2026-12-25'),
+      ];
+      await schedTap(tester, key('scheduleAnswerSend'));
+      await schedFrames(tester, 8);
+      expect(find.text(kSentLine), findsNothing, reason: 'the row beyond the ones it opened on is an acceptance: not the refusal it sent');
+      expect(find.byKey(const ValueKey<String>('scheduleAnswerSend')), findsOneWidget);
+      expect(find.text('تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت'), findsOneWidget);
+      store.failWith = null;
+      store.offer['schedule'] = <Map<String, dynamic>>[_byContractor()];
+      store.landThenSilent = true;
+      store.onMove = (ScheduleDraft d, Map<String, dynamic> o) => o['schedule'] = <Map<String, dynamic>>[_byContractor(), schedRow(2, 'refused', 'customer')];
+      await schedTap(tester, key('scheduleAnswerSend'));
+      await schedFrames(tester, 8);
+      expect(find.text(kSentLine), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('scheduleAnswerSend')), findsNothing);
     });
 
     testWidgets('F3: an answer whose note is 280 letters between blanks is sent (the door counts it trimmed); 281 letters are refused before the send', (tester) async {
