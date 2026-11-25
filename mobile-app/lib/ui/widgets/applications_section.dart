@@ -327,9 +327,20 @@ String? offerStandingWord(ServiceApplication application, AskedService project) 
   }
   if (application.notPicked) return OfferFilter.notPicked.label;
   if (application.isRejected) return OfferFilter.notAccepted.label;
-  if (application.isWithdrawn) return 'سحب المقاول عرضه';
+  if (application.isWithdrawn) return kContractorWithdrewLine;
   return null;
 }
+
+/// «سحب المقاول عرضه»: the word on a withdrawn offer's card (the customer's side), and what the hire says when the offer was withdrawn in the
+/// seconds before its read (offrw B6b).
+const String kContractorWithdrewLine = 'سحب المقاول عرضه';
+
+/// What the hire says after `answer_first` when the read of the offer finds NOTHING waiting on the customer any more. Pending, it is still hers to accept,
+/// and what changed is that she answered it elsewhere: [kHireOfferMovedLine]. Anything else closed it in the seconds before the read (the contractor
+/// withdrew it right after his counter; it was refused or accepted elsewhere): «…ثم اقبل مرة أخرى» would send her to a «قبول» the card no longer
+/// has, so the card's own word is said (offerStandingWord).
+String hireNothingWaitsLine(ServiceApplication now, AskedService project) =>
+    now.isPending ? kHireOfferMovedLine : (offerStandingWord(now, project) ?? kHireOfferMovedLine);
 
 /// A-a's state 4 (the owner, 19 Nov 2026; Q2's (a)): the contractor's account is not live any more, deleted or suspended — never
 /// said apart — so nothing can be asked of them, and «تم إنجاز المشروع» finishes the project alone after this warning.
@@ -1623,10 +1634,12 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           await _approve(now, moved: hired.sentence, justRead: true);
           return;
         }
-        // Nothing waits any more (she answered it on another phone, or he took it back): the server's sentence would send her to answer what
-        // is no longer there, so the line says what is true, that the offer moved and nothing was accepted (B-N-1). A read that failed or did not
-        // bring the offer cannot say that: the sentence stands.
-        sayOfferLine(context, now != null ? kHireOfferMovedLine : (hired.sentence ?? kOfferSendFailedLine));
+        // Nothing waits any more: the server's sentence would send her to answer what is no longer there, so the line says what is true (B-N-1).
+        // She answered it on another phone: the offer moved and nothing was accepted. Or the offer CLOSED in the seconds before this read (the
+        // contractor withdrew it right after his counter; it was refused or accepted elsewhere): then the card's own word, and the card, which holds
+        // the copy this read brought (_keepRead), draws no «قبول» (offrw B6b; the B3 re-check's N-R1). A read that failed or did not bring the offer
+        // cannot say either: the sentence stands.
+        sayOfferLine(context, now != null ? hireNothingWaitsLine(now, widget.askedService) : (hired.sentence ?? kOfferSendFailedLine));
         return;
       }
       // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and

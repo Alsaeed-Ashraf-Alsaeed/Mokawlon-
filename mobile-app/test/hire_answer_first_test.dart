@@ -161,6 +161,36 @@ void main() {
       expect(find.text('قبول المقاول'), findsNothing);
     });
 
+    // N-R1 of the B3 re-check (offrw B6b): after `answer_first` he WITHDREW the offer in the seconds before the read. «…ثم اقبل مرة أخرى» would send her to a «قبول»
+    // that is no longer on the card.
+    testWidgets('THE OFFER WAS WITHDRAWN in the seconds before the read: the card\'s own line is said, not «accept again», and the card draws no «قبول»', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'withdrawn'));
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 1, reason: 'no loop and no automatic second hire');
+      expect(store.approved, isEmpty);
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'the line the card uses for a withdrawn offer, written out');
+      expect(find.text(kHireOfferMovedLine), findsNothing, reason: 'nothing to review and nothing to accept again');
+      expect(find.textContaining('اقبل مرة أخرى'), findsNothing);
+      expect(find.text(_sentence), findsNothing);
+      expect(_hire(), findsNothing, reason: 'the card holds the copy the read brought: no hire button');
+      expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'and the card says so too');
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing);
+      expect(find.text('قبول المقاول'), findsNothing);
+    });
+
+    testWidgets('THE OFFER WAS REFUSED elsewhere in the seconds before the read: the card\'s own word, not «accept again»', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'rejected'));
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 1);
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('مرفوض')), findsOneWidget);
+      expect(find.text(kHireOfferMovedLine), findsNothing);
+      expect(_hire(), findsNothing);
+    });
+
     testWidgets('THE REOPENED SHEET\'S TOP LINE goes once she has answered everything (B-L-1): it shows the server\'s sentence while something waits, and not after «لا شيء ينتظر ردك»',
         (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
