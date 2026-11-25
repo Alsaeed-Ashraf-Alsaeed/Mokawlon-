@@ -983,8 +983,11 @@ void main() {
       expect(find.byKey(_k('priceCounter')), findsOneWidget);
       expect(reject, findsOneWidget, reason: 'CONTROL: «رفض»');
       expect(lockLine, findsNothing, reason: 'CONTROL: an open project says nothing');
+      expect(_text(tester, 'offerPathOutcomeSub'), 'اقبل العرض أو ارفضه', reason: 'CONTROL: her last step, over an open project');
 
       await _pump(tester, _closedApiRow(), _Cubit(_Store(rows: <ServiceApplication>[waiting()]), _customer));
+      expect(_text(tester, 'offerPathOutcomeSub'), 'أعد فتح المشروع لقبول العرض، أو ارفضه',
+          reason: 'B-R-1: under the lock line that says the offer cannot be accepted, her last step does not tell her to accept');
       expect(hire, findsNothing, reason: 'the hire is refused `project_open`');
       expect(counter, findsNothing);
       expect(answers, findsNothing, reason: 'the answers are rounds: refused `not_open`');
@@ -1004,6 +1007,7 @@ void main() {
       expect(hire, findsNothing);
       expect(reject, findsOneWidget);
       expect(lockText(tester), lock);
+      expect(_text(tester, 'offerPathOutcomeSub'), 'أعد فتح المشروع لقبول العرض، أو ارفضه', reason: 'B-R-1, with no talk either');
     });
 
     testWidgets('«رفض» WORKS on a closed project: the confirm, then the door is asked (the offer is refused)', (WidgetTester tester) async {

@@ -386,7 +386,7 @@ List<OfferPathItem> offerPathItems(
 
   // 4. The outcome, last: the decision while it waits, or what became of the offer.
   final ({String title, String sub, IconData icon, Color colour, bool now}) o =
-      offerOutcomeStep(q, viewerIsCustomer: viewerIsCustomer);
+      offerOutcomeStep(q, viewerIsCustomer: viewerIsCustomer, projectClosed: projectClosed);
   path.add(OfferPathItem(
     kind: OfferPathKind.outcome,
     title: o.title,

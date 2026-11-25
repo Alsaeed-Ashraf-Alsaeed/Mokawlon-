@@ -109,10 +109,16 @@ String talkAgo(String at, {DateTime? now}) {
 /// became of the offer — accepted, refused (and closed for good), turned out by the hire of another, or withdrawn by its
 /// contractor (and closed for good). The owner, 23 Nov 2026, first-hand: «when the user refuse you have to show in the stepper
 /// of each side card that the user refused the offer», and of a withdrawal: «the stepper in the user offers card should show it».
+///
+/// [projectClosed]: the project left the open state. The customer's decision then cannot be «اقبل العرض»: the card's lock line says the
+/// offer cannot be accepted (`project_open`) and only the refusal is left, so the step says to reopen first (B-R-1).
 ({String title, String sub, IconData icon, Color colour, bool now}) offerOutcomeStep(ServiceApplication q,
-    {required bool viewerIsCustomer}) {
+    {required bool viewerIsCustomer, bool projectClosed = false}) {
   switch (q.status) {
     case ServiceApplicationStatus.pending:
+      if (viewerIsCustomer && projectClosed) {
+        return (title: 'قرارك', sub: kCustomerClosedDecisionLine, icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false);
+      }
       return viewerIsCustomer
           ? (title: 'قرارك', sub: 'اقبل العرض أو ارفضه', icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false)
           : (title: 'قرار العميل', sub: 'يقبل العرض أو يختار غيره', icon: Icons.flag_outlined, colour: Colors.grey.shade600, now: false);
@@ -135,6 +141,11 @@ String talkAgo(String at, {DateTime? now}) {
           : (title: 'سحبت العرض', sub: kWithdrawnClosedLine, icon: Icons.undo, colour: Colors.blueGrey.shade600, now: true);
   }
 }
+
+/// The customer's decision step over a PENDING offer of a project that is closed: the accepting waits for the reopening, the refusing does
+/// not (0510 `application_decide` asks «open» only of a hire). Under the card's lock line (`kCustomerOfferClosedLine`); a draft of the
+/// owner's words.
+const String kCustomerClosedDecisionLine = 'أعد فتح المشروع لقبول العرض، أو ارفضه';
 
 /// The customer's words under the last step of an offer closed for good (0485, 0510).
 const String kCustomerRefusedLine = 'أُغلق العرض، فلا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك';

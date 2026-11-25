@@ -96,6 +96,27 @@ void main() {
       });
     }
 
+    // B-R-1: over a project that is closed the offer cannot be accepted (the card's lock line says so), so the decision step does not tell her to.
+    testWidgets('a PENDING offer over a CLOSED project: her last step says to reopen first, or refuse; the title stays «قرارك»',
+        (WidgetTester tester) async {
+      await _pump(tester, NegotiationThread(application: _offer('pending'), viewerIsCustomer: true, projectClosed: true, now: _now));
+      expect(_steps(tester), <String>['أرسل المقاول عرضه بـ 40,000 ريال · من 1 ديسمبر إلى 31 ديسمبر', 'قرارك']);
+      expect(_text('offerPathOutcomeSub'), 'أعد فتح المشروع لقبول العرض، أو ارفضه');
+      expect(find.text('اقبل العرض أو ارفضه'), findsNothing);
+    });
+
+    testWidgets('the same offer over an OPEN project keeps «اقبل العرض أو ارفضه»; the contractor\'s and a closed offer\'s steps do not follow the project',
+        (WidgetTester tester) async {
+      await _pump(tester, NegotiationThread(application: _offer('pending'), viewerIsCustomer: true, now: _now));
+      expect(_text('offerPathOutcomeSub'), 'اقبل العرض أو ارفضه');
+      // The contractor reads the customer's decision, whatever the project: he does not decide it.
+      await _pump(tester, NegotiationThread(application: _offer('pending'), viewerIsCustomer: false, projectClosed: true, now: _now));
+      expect(_text('offerPathOutcomeSub'), 'يقبل العرض أو يختار غيره');
+      // An offer that is no longer pending says what became of it, the project's state apart.
+      await _pump(tester, NegotiationThread(application: _offer('rejected'), viewerIsCustomer: true, projectClosed: true, now: _now));
+      expect(_text('offerPathOutcomeSub'), 'أُغلق العرض، فلا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك');
+    });
+
     testWidgets('a talked-over offer the customer then refused: the moves in order, the visit, then «رفضت هذا العرض» last',
         (WidgetTester tester) async {
       final ServiceApplication q = _offer('rejected', rounds: <Map<String, dynamic>>[
