@@ -250,9 +250,9 @@ void main() {
       await tester.enterText(key('scheduleLength'), '10');
       await tester.enterText(key('priceSheetMessage'), 'عشرة');
       await tester.pump();
+      final int reads = store.reads;
       await schedTap(tester, key('scheduleSend'));
       await schedTap(tester, key('scheduleConfirmSend'));
-      final int reads = store.reads;
       expect(find.text('اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل'), findsWidgets);
       expect(find.byKey(const ValueKey<String>('scheduleSend')), findsOneWidget, reason: 'the sheet stays');
       expect(tester.widget<ElevatedButton>(key('scheduleSend')).onPressed, isNull, reason: 'the send waits after a meter');
