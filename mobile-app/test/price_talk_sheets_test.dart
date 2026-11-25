@@ -973,7 +973,13 @@ void main() {
         expect(find.textContaining('رفضته'), findsNothing);
         await _tap(tester, find.byKey(_k('offerAccept-api:q1')));
         expect(find.byKey(_k('hireRefusedPrice')), findsNothing);
-        await _tap(tester, find.text('إلغاء'));
+        // The contractor's price waits on the customer in the second case: the hire sheet (B2c, H1), closed by a tap beside it; else the confirm.
+        if (find.byKey(_k('hireSheetButton')).evaluate().isNotEmpty) {
+          await tester.tapAt(const Offset(10, 10));
+          await _frames(tester);
+        } else {
+          await _tap(tester, find.text('إلغاء'));
+        }
       }
     });
 

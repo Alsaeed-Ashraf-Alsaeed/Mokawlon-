@@ -619,15 +619,17 @@ void main() {
       await _tap(tester, find.widgetWithText(TextButton, 'قبول'));
       expect(store.approved, <String>['api:q1']);
 
-      // CONTROL: the contractor's price waits instead — nothing of the customer's is unanswered.
+      // CONTROL: the contractor's price waits instead — nothing of the customer's is unanswered, but the CONTRACTOR's waits on the
+      // customer: «قبول» opens the hire sheet (offrw B2c, H1) with the price and its answers, not the old question and not the confirm.
       final _Store other = _Store(rows: <ServiceApplication>[
         _listed('q1', rounds: <Map<String, dynamic>>[_r('contractor', 'counter', price: 39000, note: 'بعد المعاينة')]),
       ]);
       await _pump(tester, _ownApiRow(), _Cubit(other, _customer));
       await _tap(tester, find.byKey(const ValueKey<String>('offerAccept-api:q1')));
       expect(find.byKey(const ValueKey<String>('hireOverOwnPrice')), findsNothing);
-      expect(find.text('قبول المقاول'), findsOneWidget);
-      await _tap(tester, find.text('إلغاء'));
+      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
+      expect(find.text('قبول المقاول'), findsNothing, reason: 'the hire waits for the answer');
+      expect(other.approved, isEmpty);
     });
   });
 

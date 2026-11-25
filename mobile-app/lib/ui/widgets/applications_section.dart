@@ -58,6 +58,7 @@ import 'quotes/offer_actions_lock.dart';
 import 'quotes/offer_details_sheet.dart';
 import 'quotes/offer_door_run.dart';
 import 'quotes/offer_path.dart' show OfferLockLine;
+import 'quotes/hire_sheet.dart';
 import 'quotes/price_talk_sheets.dart';
 import 'quotes/schedule_sheets.dart';
 import 'quotes/schedule_talk.dart';
@@ -825,6 +826,14 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return null;
   }
 
+  /// [application] as the page holds it now, WITHOUT a read (after an answer whose door read the page already), or null when it is gone.
+  ServiceApplication? _currentOffer(ServiceApplication application) {
+    for (final ServiceApplication a in _isOwner ? _applications : <ServiceApplication>[if (_mine != null) _mine!]) {
+      if (a.isSameQuoteAs(application)) return a;
+    }
+    return null;
+  }
+
   /// «قبول السعر» (0489; the owner, 18 Nov 2026: «1-accept 2-reject 3-or send another price … and so on till one agrees»), from
   /// either side: the other side's latest price accepted, with a message if the person writes one, the agreement ending the
   /// talk. The contractor whose milestones or parts do not add up to the price re-splits first, in the same sheet (the owner:
@@ -1369,7 +1378,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     return goOn == true;
   }
 
-  Future<void> _approve(ServiceApplication application) async {
+  Future<void> _approve(ServiceApplication tapped) async {
+    ServiceApplication application = tapped;
     // Belt and braces behind the button logic: one hire per project. A second
     // approval would mean two hire records, two review entitlements and two
     // contractors each holding a "تم قبول عرضك" push for the same job.
@@ -1382,11 +1392,54 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // A hire opens the project's chat with the contractor: Nafath first (0498), before any question about it.
     if (!await requireNafath(context) || !mounted) return;
 
+    // Something the CONTRACTOR proposed waits on the customer (his price counter, his schedule proposal): the hire sheet lists it with its
+    // answers, and the hire goes on only when none waits (H1; the server does not refuse it yet, so the app must). It names the customer's own
+    // waiting items too, so they are not asked again below. The offer it hands back is the one read last: the hire is at ITS price and schedule.
+    bool warned = false;
+    if (hireWaitsOnCustomer(application)) {
+      final ServiceApplication? ready = await showHireSheet(
+        context,
+        application: application,
+        read: () => _readOffer(application),
+        current: () => _currentOffer(application),
+        priceAnswers: (ServiceApplication offer, VoidCallback done) => CounterAnswers(
+          acceptLabel: acceptPriceLabel(offer.standingPrice),
+          busy: _roundBusyFor == offer.quoteKey,
+          onAccept: () async {
+            await _acceptPrice(offer);
+            done();
+          },
+          onDecline: () async {
+            await _declinePrice(offer);
+            done();
+          },
+        ),
+        scheduleAnswers: (ServiceApplication offer, VoidCallback done) => ScheduleAnswers(
+          busy: _roundBusyFor == offer.quoteKey,
+          onAccept: offer.canAcceptSchedule(RoundBy.customer)
+              ? () async {
+                  await _answerSchedule(offer, accepting: true);
+                  done();
+                }
+              : null,
+          onRefuse: () async {
+            await _answerSchedule(offer, accepting: false);
+            done();
+          },
+        ),
+      );
+      if (ready == null || !mounted) return;
+      application = ready;
+      warned = true;
+    }
     // The customer's own price still waits on the contractor: a hire now is at the contractor's price, not theirs (0489;
-    // the plan's C7). Asked first, in so many words.
+    // the plan's C7). Asked first, in so many words; so is their own schedule proposal (H2), at the current schedule.
     final QuoteRound? last = application.latestRound;
-    if (application.awaitingRoundFrom == RoundBy.contractor && last != null && last.hasPrice) {
+    if (!warned && application.awaitingRoundFrom == RoundBy.contractor && last != null && last.hasPrice) {
       if (!await _askBeforeHire('hireOverOwnPrice', hireOverOwnPriceLine(last.price, application.price)) || !mounted) return;
+    }
+    if (!warned && application.scheduleOwnWaitsOnContractor) {
+      if (!await _askBeforeHire('hireOverOwnSchedule', hireOverOwnScheduleLine(application, today: riyadhToday())) || !mounted) return;
     }
     // The price the customer refused still stands (LD-1): «قبول» is at it, and says so before it goes on.
     if (application.customerRefusedStandingPrice) {
@@ -3047,8 +3100,11 @@ String hireMovesDatesLine(ServiceApplication application, {required String today
         : '';
 
 /// Asked before a hire while the customer's own price waits on the contractor: the hire is at the contractor's price.
-String hireOverOwnPriceLine(num mine, num theirs) =>
-    'سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}. متابعة؟';
+String hireOverOwnPriceLine(num mine, num theirs) => '${hireOverOwnPriceNote(mine, theirs)} متابعة؟';
+
+/// Asked before a hire while the customer's own schedule proposal waits on the contractor (H2): the hire is at the offer's current schedule.
+String hireOverOwnScheduleLine(ServiceApplication application, {required String today}) =>
+    '${hireOverOwnScheduleNote(application.latestSchedule!, application, today: today)} متابعة؟';
 
 /// Asked before a hire at a price the customer refused (LD-1): the contractor's price stands after a refusal, and «قبول» is at it.
 String hireRefusedPriceLine(num price) =>

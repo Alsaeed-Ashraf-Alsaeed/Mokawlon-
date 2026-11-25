@@ -1,0 +1,187 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE HIRE SHEET (offrw B2c, push 4b; DECISIONS-v3 §H, PLAN-v2 §14.3 item 9, cases CU44, CU45, CU47, RR15, LY18): «قبول العرض» over an offer
+// on which something WAITS ON THE CUSTOMER opens this sheet instead of going straight to the hire's confirm. It lists every such item — the
+// contractor's price counter, the contractor's schedule proposal — each with its answer buttons («قبول» / «رفض»: the sheet offers answers, never
+// counters; those stay on the card), and the hire goes on only when none waits. The customer's OWN waiting price or schedule does not block (they
+// cannot answer their own, and nothing is taken back): the sheet names it and the hire is at the current price and schedule. After the customer
+// refused the contractor's price the hire button says «توظيف بـ X (السعر الذي رفضته)», and the confirm that follows names X (LD-1, CU47).
+//
+// The sheet reads the offer again when it opens and after each answer (RR15): the page's own read, so the page behind it is as fresh as the sheet.
+// The server does not refuse `answer_first` yet (B3), so this sheet must be right on its own before the server enforces anything.
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+
+import '../../../data/models/schedule_round_model.dart';
+import '../../../data/models/service_application_model.dart';
+import '../../../styles/my_style.dart';
+import '../project_plan/plan_widgets.dart' show formatRiyals;
+import 'price_talk_sheets.dart' show kOfferSheetAmber, offerSheetFrame, showOfferSheet;
+import 'quote_terms.dart';
+import 'schedule_sheets.dart' show ScheduleCompare;
+import 'schedule_talk.dart';
+
+const String kHireSheetTitle = 'قبول العرض';
+const String kHireSheetWaitsLine = 'يوجد ما ينتظر ردك من المقاول، أجب عنه ثم اقبل العرض';
+const String kHireSheetClearLine = 'لا شيء ينتظر ردك، يمكنك قبول العرض';
+const String kHireSheetPrice = 'اقترح المقاول سعرًا جديدًا';
+const String kHireSheetSchedule = 'اقترح المقاول موعدًا جديدًا';
+const String kHireButton = 'قبول العرض';
+
+/// Whether anything the customer CAN still answer waits on them (H1): the contractor's price counter (not a legacy twentieth-round one, which
+/// can never be answered: H5) or the contractor's schedule proposal (not one that reads closed).
+bool hireWaitsOnCustomer(ServiceApplication a) =>
+    a.isPending && ((a.canAnswer && a.awaitingRoundFrom == RoundBy.customer) || a.scheduleWaitsOnCustomer);
+
+/// The customer's own price waits on the contractor and the hire is at the contractor's price (the dialog's and the sheet's one sentence).
+String hireOverOwnPriceNote(num mine, num theirs) =>
+    'سعرك المقترح ${formatRiyals(mine)} لم يُرد عليه بعد، سيتم القبول بسعر المقاول ${formatRiyals(theirs)}.';
+
+/// The customer's own schedule proposal waits on the contractor and the hire is at the offer's current schedule.
+String hireOverOwnScheduleNote(ScheduleRound own, ServiceApplication offer, {required String today}) =>
+    'موعدك المقترح (${quotePeriodLabel(own.startsOn, own.endsOn, today: today)}) لم يُرد عليه بعد، '
+    'سيتم القبول بالموعد الحالي (${quotePeriodLabel(offer.startsOn, offer.endsOn, today: today)}).';
+
+/// The hire button's words: «قبول العرض», or, after the customer refused the contractor's price that still stands, the figure and the fact.
+String hireButtonLabel(ServiceApplication a) =>
+    a.customerRefusedStandingPrice ? 'توظيف بـ ${formatRiyals(a.price)} (السعر الذي رفضته)' : kHireButton;
+
+/// What the sheet hands back: the offer as it was read last (the hire is at ITS price and schedule).
+typedef HireSheetResult = ServiceApplication;
+
+/// Opens the hire sheet over [application]. [read] is the page's own read of the offer (called when the sheet opens); [current] finds the offer
+/// in what the page last read WITHOUT reading (called after an answer, whose own door already read the page). [priceAnswers] and
+/// [scheduleAnswers] draw the answer buttons of an item, each wired to the page's own sheets and calling `done` once its answer is over (the
+/// sheet then takes the offer the page read). Null: the customer closed the sheet, nobody is hired.
+Future<HireSheetResult?> showHireSheet(
+  BuildContext context, {
+  required ServiceApplication application,
+  required Future<ServiceApplication?> Function() read,
+  required ServiceApplication? Function() current,
+  required Widget Function(ServiceApplication offer, VoidCallback done) priceAnswers,
+  required Widget? Function(ServiceApplication offer, VoidCallback done) scheduleAnswers,
+}) =>
+    showOfferSheet<HireSheetResult>(
+      context,
+      (BuildContext _) => HireSheet(application: application, read: read, current: current, priceAnswers: priceAnswers, scheduleAnswers: scheduleAnswers),
+    );
+
+class HireSheet extends StatefulWidget {
+  const HireSheet({
+    super.key,
+    required this.application,
+    required this.read,
+    required this.current,
+    required this.priceAnswers,
+    required this.scheduleAnswers,
+  });
+
+  final ServiceApplication application;
+  final Future<ServiceApplication?> Function() read;
+  final ServiceApplication? Function() current;
+  final Widget Function(ServiceApplication offer, VoidCallback done) priceAnswers;
+  final Widget? Function(ServiceApplication offer, VoidCallback done) scheduleAnswers;
+
+  @override
+  State<HireSheet> createState() => _HireSheetState();
+}
+
+class _HireSheetState extends State<HireSheet> {
+  late ServiceApplication _offer = widget.application;
+  late final String _today = riyadhToday();
+
+  @override
+  void initState() {
+    super.initState();
+    // RR15: the offer is read again when the sheet opens, quietly: what it draws is what the server holds now.
+    WidgetsBinding.instance.addPostFrameCallback((_) => _reread());
+  }
+
+  Future<void> _reread() async {
+    final ServiceApplication? fresh = await widget.read();
+    if (!mounted || fresh == null) return;
+    setState(() => _offer = fresh);
+  }
+
+  /// After an answer, the page's own door has read the page: the sheet takes the offer from it.
+  void _afterAnswer() {
+    final ServiceApplication? fresh = widget.current();
+    if (mounted && fresh != null) setState(() => _offer = fresh);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ServiceApplication a = _offer;
+    final bool priceWaits = a.isPending && a.canAnswer && a.awaitingRoundFrom == RoundBy.customer;
+    final bool scheduleWaits = a.isPending && a.scheduleWaitsOnCustomer;
+    final bool waits = priceWaits || scheduleWaits;
+    final QuoteRound? ownRound = a.latestRound;
+    final bool ownPrice = a.isPending && a.canAnswer && a.awaitingRoundFrom == RoundBy.contractor && ownRound != null && ownRound.hasPrice;
+    final bool ownSchedule = a.scheduleOwnWaitsOnContractor;
+    final ScheduleRound? proposal = a.latestSchedule;
+    final Widget? scheduleButtons = scheduleWaits ? widget.scheduleAnswers(a, _afterAnswer) : null;
+    return offerSheetFrame(
+      context,
+      title: kHireSheetTitle,
+      line: waits ? kHireSheetWaitsLine : kHireSheetClearLine,
+      children: <Widget>[
+        if (priceWaits)
+          _item(
+            const ValueKey<String>('hireItemPrice'),
+            title: '$kHireSheetPrice: ${formatRiyals(a.standingPrice)}',
+            note: a.latestRound?.note ?? '',
+            body: widget.priceAnswers(a, _afterAnswer),
+          ),
+        if (scheduleWaits && proposal != null)
+          _item(
+            const ValueKey<String>('hireItemSchedule'),
+            title: '$kHireSheetSchedule: ${quotePeriodLabel(proposal.startsOn, proposal.endsOn, today: _today)}',
+            note: proposal.note,
+            compare: ScheduleCompare(offer: a, proposal: proposal, today: _today, stages: false),
+            body: scheduleButtons,
+          ),
+        if (ownPrice)
+          _warning(const ValueKey<String>('hireOwnPrice'), hireOverOwnPriceNote(ownRound.price, a.price)),
+        if (ownSchedule && proposal != null)
+          _warning(const ValueKey<String>('hireOwnSchedule'), hireOverOwnScheduleNote(proposal, a, today: _today)),
+      ],
+      button: SizedBox(
+        height: 42.h,
+        child: ElevatedButton(
+          key: const ValueKey<String>('hireSheetButton'),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: MyStyles.c2,
+            foregroundColor: Colors.white,
+            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10.r)),
+          ),
+          onPressed: waits ? null : () => Navigator.of(context).pop<HireSheetResult>(a),
+          child: Text(hireButtonLabel(a), textAlign: TextAlign.center, style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold)),
+        ),
+      ),
+    );
+  }
+
+  Widget _item(Key key, {required String title, String note = '', Widget? compare, Widget? body}) => Container(
+        key: key,
+        margin: EdgeInsets.only(bottom: 10.h),
+        padding: EdgeInsets.all(10.r),
+        decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(12.r), border: Border.all(color: kOfferSheetAmber.withValues(alpha: 0.5))),
+        child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: <Widget>[
+          Text(title, style: TextStyle(fontSize: 12.5.r, fontWeight: FontWeight.w800, color: Colors.black87)),
+          if (note.isNotEmpty) Padding(padding: EdgeInsets.only(top: 4.h), child: Text('«$note»', style: TextStyle(fontSize: 11.5.r, height: 1.5, color: Colors.black54))),
+          if (compare != null) Padding(padding: EdgeInsets.only(top: 6.h), child: compare),
+          if (body != null) Padding(padding: EdgeInsets.only(top: 8.h), child: body),
+        ]),
+      );
+
+  Widget _warning(Key key, String line) => Padding(
+        padding: EdgeInsets.only(bottom: 8.h),
+        child: Row(crossAxisAlignment: CrossAxisAlignment.start, children: <Widget>[
+          Padding(padding: EdgeInsets.only(top: 2.h), child: Icon(Icons.info_outline, size: 15.r, color: kOfferSheetAmber)),
+          SizedBox(width: 6.w),
+          Expanded(child: Text(line, key: key, style: TextStyle(fontSize: 11.5.r, height: 1.5, color: kOfferSheetAmber))),
+        ]),
+      );
+}
