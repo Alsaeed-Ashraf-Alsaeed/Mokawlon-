@@ -262,7 +262,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     if (about == null || _openingAdvert) return;
     _openingAdvert = true;
     final NavigatorState navigator = Navigator.of(context);
-    const String gone = 'لم يعد هذا العنصر متاحا';
+    const String gone = 'لم يعد هذا العنصر متاحًا';
     try {
       final Widget? page = await (widget.openAdvert ?? resolveNotificationTarget)(context, about.advertKind, about.advertId);
       if (!mounted) return;
@@ -287,7 +287,7 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
     if (about == null || _openingOffer) return;
     _openingOffer = true;
     final NavigatorState navigator = Navigator.of(context);
-    const String gone = 'لم يعد هذا العنصر متاحا';
+    const String gone = 'لم يعد هذا العنصر متاحًا';
     try {
       final Widget? page = await (widget.openOffer ?? resolveChatOffer)(context, about, widget.otherPhone);
       if (!mounted) return;
@@ -881,6 +881,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
               cubit: _deals,
               otherName: _otherName,
               hidden: _keyboardUp || _otherGone,
+              // The keyboard alone: an account that is gone is offered no deal, and its wait is not said (0435 voided it).
+              keyboardUp: _keyboardUp && !_otherGone,
               header: _about == null ? null : ChatAboutBand(
                       thread: _about!, onTap: _openAdvert, onOfferTap: _openOffer, onMilestonesTap: _openMilestones),
               aboutAdvertId: _about?.advertId,

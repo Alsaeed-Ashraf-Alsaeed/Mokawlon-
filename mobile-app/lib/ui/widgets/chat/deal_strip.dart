@@ -131,6 +131,7 @@ class DealStrip extends StatelessWidget {
     required this.cubit,
     required this.otherName,
     this.hidden = false,
+    this.keyboardUp = false,
     this.header,
     this.aboutAdvertId,
     this.closedLine,
@@ -144,6 +145,11 @@ class DealStrip extends StatelessWidget {
   /// The room says so, not this widget: a Scaffold hands its body a MediaQuery with the keyboard's inset taken out, so only
   /// the page above it can tell the keyboard is up.
   final bool hidden;
+
+  /// [hidden] is because the keyboard is up (and not because the other account is gone, which the room never says here): the
+  /// publisher's open proposal is still SAID, in one line, where its band is not drawn (pathwalk F33, the owner on 25 Nov 2026:
+  /// nothing said the person named had not answered).
+  final bool keyboardUp;
 
   /// The card's first row: what the conversation is about. Null for the pair's general conversation, which is about no advert.
   final Widget? header;
@@ -181,12 +187,19 @@ class DealStrip extends StatelessWidget {
         final List<DealBand> bands = hidden || !deals ? const <DealBand>[] : dealBandsOf(s.data);
         final bool saidByBand = agreed && bands.any((DealBand b) => b.kind == DealBandKind.confirmed);
         final String? line = hidden || saidByBand ? null : closedLine;
-        if (bands.isEmpty && header == null && line == null) return const SizedBox.shrink();
+        // THE WAIT IS NEVER LEFT UNSAID: while the keyboard hides the bands, the publisher's open proposal is one quiet line, so the
+        // person who is typing still reads that the person named has not answered (pathwalk F33). Only that: no button, nothing else.
+        final DealBand? waiting = hidden && keyboardUp && deals
+            ? dealBandsOf(s.data).where((DealBand b) => b.kind == DealBandKind.waiting).firstOrNull
+            : null;
+        if (bands.isEmpty && header == null && line == null && waiting == null) return const SizedBox.shrink();
         return _Card(
           header: header,
           note: line == null ? null : _ClosedLine(text: line, agreed: agreed),
           deal: bands.isEmpty
-              ? null
+              ? (waiting == null
+                  ? null
+                  : _WaitingLine(name: _name, thing: waiting.deal!.thing, title: _dealTitle(waiting.deal!)))
               : Column(
                   key: const ValueKey<String>('dealStrip'),
                   mainAxisSize: MainAxisSize.min,
@@ -213,6 +226,10 @@ class DealStrip extends StatelessWidget {
           title: ads.length == 1 ? _titleOf(ads.single.advertId, ads.single.title) : '',
           busy: busy,
           onPressed: () async {
+            // LET GO OF THE COMPOSER BEFORE THE DIALOG: closing a dialog hands the focus back to the field that held it, and its keyboard
+            // rises again, over the band that now says «بانتظار تأكيد …», which the room draws no part of while the keyboard is up
+            // (pathwalk F33: «the agreement banner disappears and nothing says …»). Unfocusing the field itself is what stops it.
+            FocusManager.instance.primaryFocus?.unfocus();
             final DealCandidate? pick = await showDealProposeDialog(context, name: _name, candidates: band.candidates);
             if (pick != null) await cubit.propose(pick);
           },
@@ -440,6 +457,33 @@ class _ProposeBand extends StatelessWidget {
           Padding(
             padding: EdgeInsetsDirectional.only(start: _indent, top: 2.h),
             child: Text(dealProposeSubtitle(dealThingOfAll(candidates)), style: _noteStyle),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// The publisher's wait in ONE line, for while the keyboard is up ([DealStrip.keyboardUp]): the band's words, no button.
+class _WaitingLine extends StatelessWidget {
+  const _WaitingLine({required this.name, required this.thing, required this.title});
+
+  final String name;
+  final DealThing thing;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey<String>('dealWaitingLine'),
+      padding: EdgeInsets.fromLTRB(12.w, 6.h, 12.w, 6.h),
+      child: Row(
+        children: <Widget>[
+          Icon(Icons.hourglass_top_rounded, size: 14.r, color: AppTheme.accent),
+          SizedBox(width: 6.w),
+          Expanded(
+            child: Text(dealWaitingText(name, title, thing: thing),
+                maxLines: 1, overflow: TextOverflow.ellipsis, style: _noteStyle),
           ),
         ],
       ),
