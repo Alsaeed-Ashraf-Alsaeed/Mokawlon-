@@ -143,6 +143,18 @@ void main() {
       expect(tester.widget<Text>(key('hireItemShiftHint')).data, tester.widget<Text>(key('scheduleShiftHint')).data, reason: 'one sentence in both places');
     });
 
+    testWidgets('«المقترح» in the hire sheet\'s compare is what the acceptance LEAVES, the shifted dates, as in the answer sheet (the shift is passed to the compare)', (tester) async {
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[lapsed]));
+      await schedTap(tester, _hire());
+      final Finder item = key('hireItemSchedule');
+      expect(find.descendant(of: item, matching: find.text('اقترح المقاول موعدًا جديدًا: من 20 نوفمبر إلى 10 ديسمبر')), findsOneWidget, reason: 'the item\'s title says the proposal as he filed it');
+      expect(find.descendant(of: key('scheduleCompareStart'), matching: find.text('25 نوفمبر')), findsOneWidget, reason: '20 November moved five days: the day it starts today');
+      expect(find.descendant(of: key('scheduleCompareEnd'), matching: find.text('15 ديسمبر')), findsOneWidget, reason: '10 December moved five days');
+      expect(find.text('20 نوفمبر'), findsNothing, reason: 'the compare no longer shows the start as filed');
+      await schedTap(tester, find.descendant(of: item, matching: key('scheduleAccept')));
+      expect(tester.widget<Text>(key('scheduleShiftResult')).data, 'سيصبح الموعد: من 25 نوفمبر إلى 15 ديسمبر', reason: 'the answer sheet says the same dates');
+    });
+
     testWidgets('R6 of the B6b review: a start passed by EXACTLY ONE DAY says the hint, in the singular («بمقدار يوم واحد»)', (tester) async {
       final Map<String, dynamic> oneDay = schedRow(1, 'proposed', 'contractor',
           start: '2026-11-24', end: '2026-12-10', note: 'نبدأ بعد الإجازة', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']]);

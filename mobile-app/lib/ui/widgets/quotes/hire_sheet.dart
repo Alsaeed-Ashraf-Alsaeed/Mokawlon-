@@ -197,10 +197,10 @@ class _HireSheetState extends State<HireSheet> {
             const ValueKey<String>('hireItemSchedule'),
             title: '$kHireSheetSchedule: ${quotePeriodLabel(proposal.startsOn, proposal.endsOn, today: _today)}',
             note: proposal.note,
-            compare: ScheduleCompare(offer: a, proposal: proposal, today: _today, stages: false),
-            // «المقترح» in the compare is the proposal as he filed it, while the answer sheet «قبول الموعد» opens says «المقترح» for what the acceptance will
-            // LEAVE: where the start has passed it says this hint (H4) and shows the shifted dates. Said here too, in the same words, so the word means one
-            // thing in both (the 4b review's NIT 2; offrw B6b).
+            compare: ScheduleCompare(offer: a, proposal: proposal, today: _today, stages: false, shift: shift),
+            // «المقترح» in the compare is what the acceptance will LEAVE, as it is in the answer sheet «قبول الموعد» opens (H4): the compare is given the shift,
+            // so the proposed start has passed it shows the shifted dates, and this hint says why, in the same words. The item's own title still says the
+            // proposal as he filed it. One meaning for the word in both (the 4b review's NIT 2; offrw B6b; the shift in the compare the lead's pick after it).
             hint: shift > 0
                 ? Text(scheduleShiftHint(shift),
                     key: const ValueKey<String>('hireItemShiftHint'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetAmber, height: 1.5))
