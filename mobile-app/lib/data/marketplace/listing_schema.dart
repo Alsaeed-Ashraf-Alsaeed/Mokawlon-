@@ -386,7 +386,8 @@ extension ListingOfferTypeInfo on ListingOfferType {
 ///
 /// A document written by a build that knew a type this one does not must not
 /// crash the board; it degrades to the closest thing in its own group, exactly
-/// as `propertyOfferTypeFrom` does.
+/// as `propertyOfferTypeFrom` does. The rent group degrades to `rent`, the offer that names no period of its own: the first
+/// type of the group in the enum is «إيجار يومي», and an offer this build does not know is not known to be by the day.
 ListingOfferType listingOfferTypeFrom(Object? value, {Object? group}) {
   final String raw = (value is String ? value : '').trim();
   for (final ListingOfferType t in ListingOfferType.values) {
@@ -395,6 +396,7 @@ ListingOfferType listingOfferTypeFrom(Object? value, {Object? group}) {
   final String rawGroup = (group is String ? group : '').trim();
   for (final ListingOfferGroup g in ListingOfferGroup.values) {
     if (g.name != rawGroup) continue;
+    if (g == ListingOfferGroup.rent) return ListingOfferType.rent;
     return ListingOfferType.values.firstWhere(
       (ListingOfferType t) => t.group == g,
       orElse: () => ListingOfferType.sale,

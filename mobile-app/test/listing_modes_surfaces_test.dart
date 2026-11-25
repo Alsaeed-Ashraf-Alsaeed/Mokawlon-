@@ -425,7 +425,7 @@ void main() {
           <bool>[true, true, true, false]);
     });
 
-    testWidgets('THE SHEET of a wish: «متاح» (its owner picks it), «قيد الاتفاق», «تمت تلبية الطلب»', (WidgetTester tester) async {
+    testWidgets('THE SHEET of a wish: «مفتوح» (its owner picks it), «قيد الاتفاق», «تمت تلبية الطلب»', (WidgetTester tester) async {
       final ApiClient client = _client((String path) => <String, dynamic>{
             'items': <Map<String, dynamic>>[_mineItem('01a0c1d2-0000-7000-8000-00000000cc22', 'wantedBuy', 'wanted', 900, priceUnit: 'perUnit', unitKey: 'طن')],
             'nextCursor': null,
@@ -436,8 +436,8 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.text('تحديث حالة الصفقة'));
       await tester.pumpAndSettle();
-      expect(<bool>[_drawn(find.text('متاح')), _drawn(find.text('قيد الاتفاق')), _drawn(find.text('تمت تلبية الطلب')), _drawn(find.text('محجوز'))],
-          <bool>[true, true, true, false]);
+      expect(<bool>[_drawn(find.text('مفتوح')), _drawn(find.text('قيد الاتفاق')), _drawn(find.text('تمت تلبية الطلب')), _drawn(find.text('محجوز')), _drawn(find.text('متاح'))],
+          <bool>[true, true, true, false, false]);
     });
   });
 
@@ -493,6 +493,8 @@ void main() {
       expect(await told(_l('rent'), dealStatus: ListingDealStatus.reserved), 'تم تحديث حالة الإعلان: محجوز');
       expect(await told(_l('rent'), dealStatus: ListingDealStatus.available), 'تم تحديث حالة الإعلان: متاح للتأجير');
       expect(await told(_l('wantedBuy'), dealStatus: ListingDealStatus.reserved), 'تم تحديث حالة الإعلان: قيد الاتفاق');
+      expect(await told(_l('wantedBuy'), dealStatus: ListingDealStatus.available), 'تم تحديث حالة الإعلان: مفتوح');
+      expect(await told(_l('wantedRent'), dealStatus: ListingDealStatus.available), 'تم تحديث حالة الإعلان: مفتوح');
     });
 
     test('A PAUSE, A RESUME and a sale marked sold keep their sentences; a rent or a wish marked closed says its own', () async {
@@ -505,8 +507,8 @@ void main() {
   });
 
   group("THE CHAT'S CARD", () {
-    ChatAboutListing about(ChatAboutStatus status, {String offerType = '', num? price, String priceUnit = '', String unit = ''}) =>
-        ChatAboutListing(status: status, title: 'حفار', mine: false, categoryKey: 'excavator', price: price, priceUnit: priceUnit, unit: unit, offerType: offerType);
+    ChatAboutListing about(ChatAboutStatus status, {String offerType = '', String offerGroup = '', num? price, String priceUnit = '', String unit = ''}) =>
+        ChatAboutListing(status: status, title: 'حفار', mine: false, categoryKey: 'excavator', price: price, priceUnit: priceUnit, unit: unit, offerType: offerType, offerGroup: offerGroup);
 
     test('THE STATUS CHIP uses the mode\'s words once the server names the offer; before that it reads as a sale, as it always did', () {
       String? chip(ChatAboutStatus s, String offer) => chatStatusChip(about(s, offerType: offer))?.label;
@@ -527,6 +529,40 @@ void main() {
       expect(chatPrice(about(ChatAboutStatus.live, offerType: 'rent', priceUnit: 'perDay')), 'إيجار يومي · السعر عند الطلب');
       expect(chatPrice(about(ChatAboutStatus.live, offerType: 'wantedBuy', price: 900, priceUnit: 'perUnit', unit: 'طن')), 'الميزانية 900 ريال / طن');
       expect(chatPrice(about(ChatAboutStatus.live, offerType: 'wantedRent')), 'الميزانية غير محددة');
+    });
+
+    test('TODAY\'S WIRE names no offer: a price per a period is a hire\'s and keeps its period, a price per a unit or a total is a sale\'s', () {
+      // `backend/core/src/chat.ts`'s `about` sends `price_unit` and no offer type or group (B3b adds them): the card used to read every good as a sale and
+      // drop a rental's period («450 ريال / يوم» read «450 ريال»). The about is built the way the wire builds it, with no offer key at all.
+      String price(num p, String unit, {String unitKey = ''}) {
+        final ChatAboutListing a = ChatAbout.fromWire(<String, dynamic>{
+          'kind': 'listing', 'status': 'live', 'title': 'حفار', 'mine': false, 'categoryKey': 'excavator', 'price': p, 'priceUnit': unit,
+          if (unitKey.isNotEmpty) 'unitKey': unitKey,
+        }, advertKind: 'listing') as ChatAboutListing;
+        expect(<String>[a.offerType, a.offerGroup], <String>['', ''], reason: 'CONTROL: no offer on the wire');
+        return chatPrice(a);
+      }
+
+      expect(price(450, 'perDay'), '450 ريال / يوم');
+      expect(price(9000, 'perMonth'), '9,000 ريال / شهر');
+      expect(<String>[price(50, 'perHour'), price(2000, 'perWeek'), price(40000, 'perSixMonths'), price(80000, 'perYear')],
+          <String>['50 ريال / ساعة', '2,000 ريال / أسبوع', '40,000 ريال / 6 أشهر', '80,000 ريال / سنة']);
+      expect(price(900, 'perUnit', unitKey: 'طن'), '900 ريال / طن', reason: 'a sale priced per a unit is still a sale');
+      expect(price(18000, 'total'), '18,000 ريال');
+      expect(price(900, ''), '900 ريال');
+      expect(price(900, 'unstated'), '900 ريال');
+      // Where the server names the offer (by its key, or only by its group), that is the answer, whatever the unit says: a sale priced by a time
+      // unit stays a sale (no «per»).
+      expect(chatPrice(about(ChatAboutStatus.live, offerType: 'sale', price: 450, priceUnit: 'perDay')), '450 ريال');
+      expect(chatPrice(about(ChatAboutStatus.live, offerGroup: 'sale', price: 450, priceUnit: 'perDay')), '450 ريال');
+      expect(chatPrice(about(ChatAboutStatus.live, offerGroup: 'wanted', price: 450, priceUnit: 'perDay')), 'الميزانية 450 ريال');
+      // The chip follows the same reading: a good priced per a period is «متاح للتأجير», any other good with no offer named is still «متاح».
+      expect(<String?>[
+        chatStatusChip(about(ChatAboutStatus.live, priceUnit: 'perDay'))?.label,
+        chatStatusChip(about(ChatAboutStatus.live, priceUnit: 'perUnit'))?.label,
+        chatStatusChip(about(ChatAboutStatus.live, priceUnit: 'total'))?.label,
+        chatStatusChip(about(ChatAboutStatus.live, offerGroup: 'sale', priceUnit: 'perDay'))?.label,
+      ], <String?>['متاح للتأجير', 'متاح', 'متاح', 'متاح']);
     });
 
     test('THE WIRE\'S offerType and offerGroup are read when the server sends them, and are empty when it does not (B3b adds them)', () {

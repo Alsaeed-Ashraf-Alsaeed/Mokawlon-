@@ -726,7 +726,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
-  /// What the seller is told after changing the state of an ad. A state they picked says which: «تم تحديث حالة الإعلان: محجوز» («… متاح»), in the
+  /// What the seller is told after changing the state of an ad. A state they picked says which: «تم تحديث حالة الإعلان: محجوز» («… متاح», «… مفتوح» on a wish), in the
   /// words of what is offered; before goods B2 marking an ad «محجوز» said «تم تفعيل العرض», which is not what happened (F22). Only a pause or a
   /// resume says the older sentences. A SALE marked sold keeps «تم تعليم العرض كمُباع».
   static String _availabilityMessage(Listing listing, {bool? isActive, ListingDealStatus? dealStatus}) {

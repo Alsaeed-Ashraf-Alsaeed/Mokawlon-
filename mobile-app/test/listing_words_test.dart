@@ -102,7 +102,7 @@ void main() {
       for (final ListingMode wanted in <ListingMode>[ListingMode.wantedBuy, ListingMode.wantedRent]) {
         expect(<String>[for (final ListingDealStatus x in <ListingDealStatus>[a, r, s]) listingStatusWord(wanted, x)], <String>['', 'قيد الاتفاق', 'تمت تلبية الطلب'],
             reason: '${wanted.name}: an open wish is marked by no public list');
-        expect(listingStatusWord(wanted, a, forChoice: true), 'متاح', reason: 'but its owner is offered «متاح» where they pick the state');
+        expect(listingStatusWord(wanted, a, forChoice: true), 'مفتوح', reason: 'but its owner is offered «مفتوح» (not «متاح») where they pick the state');
       }
       // A choice changes nothing where a word exists.
       for (final ListingMode m in ListingMode.values) {
@@ -135,7 +135,9 @@ void main() {
       expect(listingMediationNote(ListingMode.wantedBuy),
           'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين صاحب الطلب والمورّد. تحقق من المواصفات والكمية قبل الاتفاق، واطلب فاتورة عند الاستلام.');
       expect(listingMediationNote(ListingMode.wantedRent),
-          'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين صاحب الطلب والمؤجّر. تحقق من المواصفات والكمية قبل الاتفاق، واطلب فاتورة عند الاستلام.');
+          'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين صاحب الطلب والمؤجّر. تحقق من المواصفات والمدة قبل الاتفاق، واطلب فاتورة عند الاستلام.');
+      // A wish to rent has no quantity: it says «المدة», as a rent does; a wish to buy keeps «الكمية».
+      expect(listingMediationNote(ListingMode.wantedRent), isNot(contains('الكمية')));
     });
 
     test('THE TOAST after a state is picked names it («تم تحديث حالة الإعلان: محجوز»), not the activation of an ad', () {
@@ -143,7 +145,8 @@ void main() {
       expect(listingStatusChangedToast(ListingMode.sale, ListingDealStatus.available), 'تم تحديث حالة الإعلان: متاح');
       expect(listingStatusChangedToast(ListingMode.rent, ListingDealStatus.available), 'تم تحديث حالة الإعلان: متاح للتأجير');
       expect(listingStatusChangedToast(ListingMode.wantedBuy, ListingDealStatus.reserved), 'تم تحديث حالة الإعلان: قيد الاتفاق');
-      expect(listingStatusChangedToast(ListingMode.wantedRent, ListingDealStatus.available), 'تم تحديث حالة الإعلان: متاح');
+      expect(listingStatusChangedToast(ListingMode.wantedRent, ListingDealStatus.available), 'تم تحديث حالة الإعلان: مفتوح');
+      expect(listingStatusChangedToast(ListingMode.wantedBuy, ListingDealStatus.available), 'تم تحديث حالة الإعلان: مفتوح');
       expect(listingStatusChangedToast(ListingMode.rent, ListingDealStatus.sold), 'تم تحديث حالة الإعلان: تم التأجير');
     });
   });
@@ -169,6 +172,32 @@ void main() {
       expect(listingOfferTypeFrom('rent'), ListingOfferType.rent);
       // The reference seed's row for it is migration 0517's: no price word of its own, the period is the price unit.
       expect(ListingOfferType.rent.priceUnitLabel, '');
+    });
+
+    test('AN OFFER THIS BUILD DOES NOT KNOW degrades to the first of its group, except a rent: «للإيجار», which names no period (never «إيجار يومي»)', () {
+      expect(listingOfferTypeFrom('weeklyHire', group: 'rent'), ListingOfferType.rent, reason: 'an unknown rent is not known to be by the day');
+      expect(listingOfferTypeFrom(null, group: 'rent'), ListingOfferType.rent);
+      expect(listingOfferTypeFrom('', group: 'rent'), ListingOfferType.rent);
+      expect(listingOfferTypeFrom('weeklyHire', group: 'sale'), ListingOfferType.sale);
+      expect(listingOfferTypeFrom('somethingNew', group: 'wanted'), ListingOfferType.wantedBuy);
+      expect(listingOfferTypeFrom('somethingNew', group: 'nowhere'), ListingOfferType.sale);
+      expect(listingOfferTypeFrom('somethingNew'), ListingOfferType.sale);
+      // The keys it does know are still themselves, in a group that disagrees with them.
+      expect(listingOfferTypeFrom('dailyRent', group: 'rent'), ListingOfferType.dailyRent);
+      expect(listingOfferTypeFrom('wantedRent', group: 'rent'), ListingOfferType.wantedRent);
+    });
+
+    test('AN UNKNOWN RENT priced by a period says that period, and with none says none (it invented «/ يوم» before)', () {
+      Listing rent(String unit) => Listing.fromJson(<String, dynamic>{
+            'ownerPhone': '', 'ownerName': '', 'contactPhone': '', 'title': 'حفار', 'description': '', 'category': 'excavator',
+            'offerType': 'weeklyHire', 'offerGroup': 'rent', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 450,
+            'priceUnit': unit, 'date': '2026-09-24 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
+          }, id: 'x');
+      expect(rent('perMonth').priceLabel, '450 ريال / شهر');
+      expect(rent('perUnit').priceLabel, '450 ريال', reason: 'no period stored, none invented');
+      expect(rent('').priceLabel, '450 ريال');
+      expect(rent('perUnit').offerType, ListingOfferType.rent);
+      expect(rent('perUnit').offerLabel, 'للإيجار');
     });
 
     test('A QUANTITY prints its decimals when it has them and is whole otherwise; an amount groups its thousands and keeps its halalas', () {

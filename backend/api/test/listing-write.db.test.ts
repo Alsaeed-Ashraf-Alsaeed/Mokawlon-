@@ -1114,12 +1114,14 @@ describe('a price per hour, day, week, month, six months or year is a hire\'s (p
 });
 
 // THE MODE RULES OF THE DOOR (goods plan B1b, owner GO 25 Nov 2026). The rows `rent` needs are 0517's, and 0517 acts only on a LOADED catalogue: on the
-// shared server it has run over one; on the database this suite builds (migrations, THEN the reference seed) it ran over an empty one and added nothing,
-// until the app's catalogue carries `rent` (B4). So this describe runs the migration's own file once more over the seeded catalogue — every statement of it
-// is idempotent — and removes exactly what it added, so the reference suite's counts (the app's catalogue, 9 offers and 19 units) still hold afterwards.
+// shared server it has run over one; on the database this suite builds (migrations, THEN the reference seed) it ran over an empty one and added nothing.
+// The seed now brings the OFFER (`rent`, the tenth, since goods B2), but not the two units nor the pairs that offer it to each type: those are the
+// catalogue's own decision (B4). So this describe runs the migration's own file once more over the seeded catalogue — every statement of it is idempotent —
+// and removes exactly what it added, recorded BEFORE it runs, row by row (the offer if it was not there, the units that were not there, and the
+// `rent` pairs of the types that had none), so the reference suite's counts (the app's catalogue, 10 offers and 19 units, and its pairs) still hold afterwards.
 describe('a rent is an offer of its own, and the door holds the mode rules (goods plan B1b)', () => {
   const MIGRATION = readdirSync(new URL('../../db/migrations/', import.meta.url)).find((f) => f.startsWith('0517_'))!;
-  const added = { offer: false, units: [] as string[] };
+  const added = { offer: false, units: [] as string[], pairsBefore: [] as string[] };
   const gone = async () => {
     await owner!.query('DELETE FROM listings WHERE owner_id = $1', [me.id]);
   };
@@ -1129,6 +1131,8 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
     const had = async (table: string, key: string) =>
       (await owner!.query(`SELECT 1 FROM ${table} WHERE key = $1`, [key])).rowCount === 1;
     added.offer = !(await had('listing_offer_types', 'rent'));
+    // The types that already offered `rent` before the migration ran: its pairs are theirs, and stay. (The seed brings the offer and none of these.)
+    added.pairsBefore = (await owner.query("SELECT type_key FROM listing_type_offers WHERE offer_key = 'rent'")).rows.map((r: { type_key: string }) => r.type_key);
     for (const u of ['ملليلتر', 'برميل']) if (!(await had('listing_units', u))) added.units.push(u);
     const sql = readFileSync(new URL(`../../db/migrations/${MIGRATION}`, import.meta.url), 'utf8');
     await owner.query(sql);
@@ -1140,11 +1144,14 @@ describe('a rent is an offer of its own, and the door holds the mode rules (good
     if (!pool || !owner) return;
     try {
       await gone();
-      if (added.offer) {
-        await owner.query("DELETE FROM listing_type_offers WHERE offer_key = 'rent'");
-        await owner.query("DELETE FROM listing_offer_types WHERE key = 'rent'");
-      }
+      // The pairs go on what was recorded, NOT on whether the offer row was added: the seed brings the offer row, so `added.offer` is false and the
+      // migration still made a pair for every type that was rented (74 of them) — which an `if (added.offer)` left behind for every file after this one.
+      await owner.query("DELETE FROM listing_type_offers WHERE offer_key = 'rent' AND NOT (type_key = ANY($1))", [added.pairsBefore]);
+      if (added.offer) await owner.query("DELETE FROM listing_offer_types WHERE key = 'rent'");
       if (added.units.length) await owner.query('DELETE FROM listing_units WHERE key = ANY($1)', [added.units]);
+      // The teardown is held to what it says: the pairs left are the ones there before, so a leak is a red here and not a count that is off in a file after this.
+      const left = Number((await owner.query("SELECT count(*) FROM listing_type_offers WHERE offer_key = 'rent'")).rows[0].count);
+      assert.equal(left, added.pairsBefore.length, 'the rent pairs this describe made are removed, and only those');
     } catch (err) { console.error('could not remove the rent catalogue rows this describe added:', err); throw err; }
   });
 

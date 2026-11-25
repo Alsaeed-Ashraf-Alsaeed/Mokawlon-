@@ -221,7 +221,7 @@ void main() {
       expect(words('dailyRent'), words('rent'));
       expect(words('wantedBuy'), <String, String>{'available': '', 'reserved': 'قيد الاتفاق', 'sold': 'تمت تلبية الطلب'});
       expect(words('wantedRent'), words('wantedBuy'));
-      expect(_l('wantedBuy').dealWord(ListingDealStatus.available, forChoice: true), 'متاح');
+      expect(_l('wantedBuy').dealWord(ListingDealStatus.available, forChoice: true), 'مفتوح');
     });
 
     test('THE PARTIES follow the mode', () {

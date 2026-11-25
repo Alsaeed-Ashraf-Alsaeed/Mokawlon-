@@ -718,7 +718,7 @@ class Listing {
   }
 
   /// The word for [state] on THIS good (goods plan §4.3): a sale is «متاح / محجوز / تم البيع», a rent «متاح للتأجير / محجوز / تم التأجير», a wanted
-  /// post «— / قيد الاتفاق / تمت تلبية الطلب». [forChoice]: where the owner picks the state, a wanted post that is open is «متاح».
+  /// post «— / قيد الاتفاق / تمت تلبية الطلب». [forChoice]: where the owner picks the state, a wanted post that is open is «مفتوح».
   String dealWord(ListingDealStatus state, {bool forChoice = false}) => listingStatusWord(mode, state, forChoice: forChoice);
 
   /// Where this good stands, in its own mode's word: '' for an open wanted post, which no list marks.

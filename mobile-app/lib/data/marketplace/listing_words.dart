@@ -209,7 +209,7 @@ ListingPeriodWords? listingPeriodWords(ListingPriceUnit unit) => kListingPeriodW
 
 /// «متاح» / «محجوز» / «تم البيع» and what each is called on a rent and on a wanted post (§4.3). [forChoice] asks for the word where a person
 /// PICKS the state («عروضي»'s sheet, the toast): a wanted post that is open has no word on a public list (the board shows nothing for it), but it
-/// is still offered as «متاح» where its owner chooses.
+/// is offered as «مفتوح» where its owner chooses (a wish is open, not «available»: lead's decision on the review of 47417af6c).
 String listingStatusWord(ListingMode mode, ListingDealStatus status, {bool forChoice = false}) {
   switch (mode) {
     case ListingMode.sale:
@@ -234,7 +234,7 @@ String listingStatusWord(ListingMode mode, ListingDealStatus status, {bool forCh
     case ListingMode.wantedRent:
       switch (status) {
         case ListingDealStatus.available:
-          return forChoice ? 'متاح' : '';
+          return forChoice ? 'مفتوح' : '';
         case ListingDealStatus.reserved:
           return 'قيد الاتفاق';
         case ListingDealStatus.sold:
@@ -285,8 +285,9 @@ String listingMediationNote(ListingMode mode) {
     case ListingMode.rent:
       check = 'تحقق من المواصفات والمدة قبل الاستئجار';
     case ListingMode.wantedBuy:
-    case ListingMode.wantedRent:
       check = 'تحقق من المواصفات والكمية قبل الاتفاق';
+    case ListingMode.wantedRent:
+      check = 'تحقق من المواصفات والمدة قبل الاتفاق';
   }
   return 'المنصة وسيط عرض فقط ولا تكون طرفاً في التعاقد بين ${p.publisher} و${p.other}. $check، واطلب فاتورة عند الاستلام.';
 }

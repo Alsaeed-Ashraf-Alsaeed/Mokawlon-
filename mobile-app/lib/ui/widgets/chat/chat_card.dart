@@ -223,10 +223,19 @@ Listing _listing(ChatAboutListing a) => Listing.fromJson(
         'priceUnit': a.priceUnit,
         'unitKey': a.unit,
         'offerType': a.offerType,
-        'offerGroup': a.offerGroup,
+        'offerGroup': _offerGroupOfListing(a),
       }, _noPlaces),
       id: '',
     );
+
+/// The price units that are a PERIOD (the six a hire is priced by), as the wire names them.
+const Set<String> _periodUnits = <String>{'perHour', 'perDay', 'perWeek', 'perMonth', 'perSixMonths', 'perYear'};
+
+/// The offer group the card is drawn by. Where the server names the offer (`offerType` or `offerGroup`), that is the answer. Today's chat `about`
+/// (`backend/core/src/chat.ts`) sends `priceUnit` and no offer at all, and a good priced per a period is a hire's: read it as a rent, or
+/// «450 ريال / يوم» reads «450 ريال» (a sale priced by a time unit says no «per»). A sale's `perUnit` and `total` stay a sale's.
+String _offerGroupOfListing(ChatAboutListing a) =>
+    a.offerType.isEmpty && a.offerGroup.isEmpty && _periodUnits.contains(a.priceUnit) ? 'rent' : a.offerGroup;
 
 final PlaceNames _noPlaces = PlaceNames(regions: const <int, String>{}, cities: const <int, PlaceCity>{}, districts: const <int, PlaceDistrict>{});
 
