@@ -1171,6 +1171,10 @@ export interface ListingDeals {
   listingId: string;
   listingTitle: string;
   ownerId: string;
+  /**
+   * 0520: the id of the dealProposed notice this proposal wrote in the taker's inbox, named by listing_deal_propose before either row is written. When the deal leaves proposed, trg_listing_deals_move reads that one notice. NULL for a deal from before 0520 that the backfill could not tie to a single notice. No foreign key: nothing is kept consistent with a notice the taker deleted.
+   */
+  proposalNoticeId: string | null;
   proposedAt: Generated<Timestamp>;
   /**
    * 0447: when the good this confirmed deal sold was put back on sale (left deal_status sold). NULL while the deal is what keeps it sold, and then its two people are the pair who agreed (advert_closure). The twin of property_deals.reopened_at (0424).
@@ -1840,6 +1844,10 @@ export interface PropertyDeals {
   ownerId: string;
   propertyId: string;
   propertyTitle: string;
+  /**
+   * 0520: the id of the dealProposed notice this proposal wrote in the taker's inbox, named by property_deal_propose before either row is written. When the deal leaves proposed, trg_property_deals_move reads that one notice. NULL for a deal from before 0520 that the backfill could not tie to a single notice. No foreign key: nothing is kept consistent with a notice the taker deleted.
+   */
+  proposalNoticeId: string | null;
   proposedAt: Generated<Timestamp>;
   /**
    * 0424: when the ad this confirmed deal closed was reopened (left deal_status closed). NULL while the deal is what keeps its ad closed; «عقاراتي» names that deal's taker.

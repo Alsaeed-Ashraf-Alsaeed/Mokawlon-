@@ -3276,6 +3276,8 @@ describe('nothing is declared and then forgotten', () => {
       'advert_closure', 'advert_chats_sync', 'trg_advert_chats_follow',  // a chat closes with its listing: the rule, the sync, at COMMIT (0447)
       'trg_conversation_born_closed', 'trg_listings_reopen_deals',       // and a chat born about a closed one; the goods twin of 0424 (0447)
       'deal_conversation',                                // the chat a deal is shown in, where its notices open (0450)
+      'deal_chat_wake', 'trg_property_deals_move', 'trg_listing_deals_move',      // 0520: a deal that moves tells its chat and reads its question
+      'trg_property_reviews_wake', 'trg_listing_reviews_wake',                    // 0520: a rating moves the strip too, so its chat is told
       'notice_cut',                                       // what a notice quotes, cut at a word with «…» (0454)
       'notice_money', 'notice_quote',                     // 0512: a notice's money (two decimals only when not zero) and its quoted message (isolated)
       'notice_day',                                       // 0503: a day as a notice says it, «10 ديسمبر»
@@ -3955,6 +3957,9 @@ describe('a grant cannot be talked into anything', () => {
         // whose pass let the values through as they were said. Each is a record of the moment of the step.
         'engagement_chat', 'project_ask_tell', 'milestone_fields_refusal',
         'deal_conversation',
+        // 0520: tells a channel (pg_notify at COMMIT) that a deal's chat should read its strip again, and writes nothing a later rule
+        // could recompute: a wake is a moment, and a rule that changed what wakes a chat changes the wakes still to come, not the ones sent.
+        'deal_chat_wake',
         // 0454: what a notice quotes, cut at a word with «…», written into the notice's body when the notice is written. A notice
         // is a message about a moment, so a new rule must not re-cut the notices already written.
         'notice_cut',
