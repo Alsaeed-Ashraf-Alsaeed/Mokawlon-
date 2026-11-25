@@ -1,5 +1,5 @@
 // منصة مقاولون — 0515: «answer first» (the hire waits for the answers the customer owes), a counter needs a price on the table, a parts price's lines add up, the customer is
-// named to a contractor by his first name in the price talk, and «حدد السعر» prices again while the price reads zero (offrw B3, the owner, 23 Nov 2026).
+// named to a contractor by his first name in the price talk, and «حدد السعر» sets what an offer is missing, its price or its period, whatever steps it already has (offrw B3, the owner, 23 Nov 2026).
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
@@ -18,7 +18,7 @@
 //   PN                       a counter on a priceless offer is `price_not_set` from either side; an answer to a legacy waiting counter still passes; the loader is not asked.
 //   PL / TOTAL               a contractor's counter or accept on a parts price must add up to its price; a customer, a decline, a total and an old cost_* offer are not asked.
 //   FN                       the customer is named to the contractor by his FIRST name (incl. «أم خالد»), the contractor to the customer by his name; the actor and ETL are told nothing.
-//   PS-REPRICE               «حدد السعر» prices again while the price reads zero after a priced step (a second row), and is already_priced only where the price stands.
+//   PS-REPRICE               «حدد السعر» sets what an offer is missing after a priced step, the price or the period (another row, at most two), and is already_priced only where the price AND the period both stand.
 //   G                        grants; the five-argument call of the previous API still resolves.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -494,7 +494,7 @@ describe('0515 FN the customer is named to the contractor by his first name', ()
   });
 });
 
-describe('0515 PS-REPRICE «حدد السعر» prices again while the price reads zero', () => {
+describe('0515 PS-REPRICE «حدد السعر» sets what an offer is missing, whatever steps it has', () => {
   const PRICE = "SELECT quote_price_set($1, $2, NULL, NULL, $3::date, $4::date, NULL) AS id";
   const priceSet = (t, price, s, e) => asApp(t.contractor, PRICE, [t.req, price, s, e]);
   const changes = async (q) => (await db.query("SELECT ordinal, kind, changed, price::float AS price FROM offer_changes WHERE application_id = $1 ORDER BY ordinal", [q])).rows;
@@ -511,15 +511,35 @@ describe('0515 PS-REPRICE «حدد السعر» prices again while the price rea
     assert.equal((await status(t)).price, 120000);
     assert.equal((await inbox(t.customer)).length, told + 1, 'the customer is told once more');
     assert.deepEqual(await refusal(() => asApp(t.contractor, 'SELECT quote_price_set($1, $2, NULL, NULL, NULL, NULL, NULL)', [t.req, 90000])), named('23514', 'already_priced'),
-      'the price stands: a priced step ends the door again');
+      'the price and the period stand: the door is closed again');
   });
-  test('PS-REPRICE: a priced step and a price that STANDS is already_priced even when the dates are gone (the other side of the rule)', async () => {
+  test('PS-REPRICE: a priced step, a price that STANDS and the dates gone (the deployed re-file cleared them): «حدد السعر» sets the PERIOD, a second priced row, the customer told; then already_priced for good', async () => {
     const t = await talk({ price: 0, dates: false });
     await priceSet(t, 150000, await day(10), await day(40));
-    await inEtl('UPDATE applications SET starts_on = NULL, ends_on = NULL WHERE id = $1', [t.q]);
+    await inEtl('UPDATE applications SET starts_on = NULL, ends_on = NULL WHERE id = $1', [t.q]);   // what a re-file at no dates did
+    const told = (await inbox(t.customer)).length;
     const [d12, d42] = [await day(12), await day(42)];
-    assert.deepEqual(await refusal(() => priceSet(t, null, d12, d42)), named('23514', 'already_priced'));
+    assert.deepEqual(await refusal(() => priceSet(t, 90000, d12, d42)), named('23514', 'already_priced'), 'the price stands: a value that exists is never changed here');
+    assert.equal((await changes(t.q)).length, 1, 'the refusal wrote nothing');
+    await priceSet(t, null, d12, d42);
+    assert.deepEqual((await changes(t.q)).map((c) => [c.ordinal, c.kind, c.changed, c.price]), [[1, 'priced', ['price', 'period'], 150000], [2, 'priced', ['period'], null]]);
+    const row = (await db.query('SELECT price::float AS price, starts_on::text AS s, ends_on::text AS e FROM applications WHERE id = $1', [t.q])).rows[0];
+    assert.deepEqual(row, { price: 150000, s: d12, e: d42 }, 'the price is as it was and the period is the one sent');
+    assert.equal((await inbox(t.customer)).length, told + 1, 'the customer is told once more');
+    assert.deepEqual(await refusal(() => priceSet(t, null, d12, d42)), named('23514', 'already_priced'), 'the price AND the period stand: the door is closed');
+  });
+  test('PS-REPRICE: the price AND the period both set is already_priced, whatever the steps; one half sent while that half stands is already_priced too', async () => {
+    const t = await talk({ price: 0, dates: false });
+    await priceSet(t, 150000, await day(10), await day(40));
+    assert.deepEqual(await refusal(() => asApp(t.contractor, 'SELECT quote_price_set($1, NULL, NULL, NULL, NULL, NULL, NULL)', [t.req])), named('23514', 'already_priced'), 'nothing sent, nothing missing');
+    const [d12, d42] = [await day(12), await day(42)];
+    assert.deepEqual(await refusal(() => priceSet(t, null, d12, d42)), named('23514', 'already_priced'), 'the period stands');
     assert.equal((await changes(t.q)).length, 1);
+    // a price at zero with the dates standing: dates sent are refused, the price alone is taken (the first test's mirror)
+    const u = await talk({ price: 0 });
+    assert.deepEqual(await refusal(() => priceSet(u, 120000, d12, d42)), named('23514', 'already_priced'), 'the dates stand: a value that exists is never changed here');
+    await asApp(u.contractor, 'SELECT quote_price_set($1, $2, NULL, NULL, NULL, NULL, NULL)', [u.req, 120000]);
+    assert.equal((await status(u)).price, 120000);
   });
   test('PS-REPRICE: a waiting counter on the zero-priced offer still holds the price (round_open)', async () => {
     const t = await talk({ price: 0, dates: false });

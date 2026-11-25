@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0515: a hire waits for the answers the customer owes, a counter needs a price on the table and a parts price's lines add up, the customer is named to a contractor by his first name in the price talk, and «حدد السعر» prices again while the price reads zero.
+-- منصة مقاولون — 0515: a hire waits for the answers the customer owes, a counter needs a price on the table and a parts price's lines add up, the customer is named to a contractor by his first name in the price talk, and «حدد السعر» sets what an offer is missing, its price or its period, whatever steps it already has.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -28,11 +28,16 @@
 --      c. THE CUSTOMER'S NAME in the round's notices to the contractor is his FIRST name (`notice_first_name(requests.poster_first_name)`, «العميل» when there is none to publish; the
 --         owner's Q12). The contractor's name to the customer is unchanged.
 --
--- 3. quote_price_set — 0513's, restated for ONE change (LOW-2 of the review of 0513, the lead's decision): `already_priced` for a `priced` step that exists applies only while the
---    price stands above zero. The deployed D13 re-file could put a priced offer back to zero, leaving it stuck (a counter refused price_not_set, «حدد السعر» refused already_priced);
---    now «حدد السعر» prices it again and writes a second `priced` step. Everything else in it is 0513's.
+-- 3. quote_price_set — 0513's, restated for ONE change (LOW-2 of the review of 0513, the lead's decision; widened to the period by the review of this batch): 0513's «ONCE BY ITS
+--    ROW» rule is DROPPED, the one that refused «حدد السعر» for good once a `priced` step existed. `already_priced` now means the price AND the period are BOTH set, and the
+--    «a value that exists is never changed here» refusals stay: a price sent while the price stands, dates sent while the period stands. The deployed D13 re-file could put a priced
+--    offer back to price 0, or clear its period (`startsOn: null`), and such an offer was STUCK: a counter refused price_not_set, a schedule proposal refused schedule_needs_terms,
+--    and «حدد السعر» refused already_priced although one half was missing. Now «حدد السعر» sets what is missing, either half, and writes another `priced` step. Everything else in it
+--    is 0513's.
 --
--- 4. offer_changes' ordinal CHECK is 1..23 now (it was 1..22): twenty details rows, TWO priced steps (3) and one resplit.
+-- 4. offer_changes' ordinal CHECK is 1..23 now (it was 1..22): twenty details rows, TWO priced steps (3) and one resplit. Why two and no more: 0513's row rule allowed ONE `priced`
+--    step an offer; after this batch nothing blanks a price or a period again (the re-file is gone: D13 answers `quote_sent_once` and no longer UPDATEs; the round door keeps the price
+--    above zero; a schedule row never writes NULL dates), so an offer that had its step before can be given what it lacks once more and then both halves stand for good.
 --
 -- NOTICES: a refused hire, round or price tells nobody and writes nothing, as before. The round's notices carry the offer's id, as before. COST: the trigger reads two rows by their
 -- keys (the latest of each talk, `ORDER BY ordinal DESC LIMIT 1` on the primary key) and, for a waiting proposal, the offer's milestones (at most twelve); it runs only when a quote
@@ -355,14 +360,11 @@ BEGIN
   IF NOT price_blank AND NOT dates_blank THEN
     RAISE EXCEPTION 'the offer has its price and its period' USING ERRCODE = '23514', CONSTRAINT = 'already_priced';
   END IF;
-  -- ONCE BY ITS ROW as well (the review's MEDIUM-3), WHILE THE PRICE STANDS (0515, LOW-2 of the review of 0513, the lead's decision): a `priced` step that exists is the one
-  -- «حدد السعر» of an offer that has its price. The deployed D13 re-file could put a PRICED offer back to zero (and an offer at zero refuses a counter, price_not_set, and
-  -- would have refused this door too, already_priced): such an offer is STUCK, and «حدد السعر» is its only way out. So a priced step ends the door only where the price is
-  -- above zero; at zero the door prices again, and writes a second `priced` step (the ordinal cap holds: an agreed price, which a resplit needs, cannot be re-filed to zero,
-  -- so no offer has twenty details, a resplit and two priced steps; the CHECK would answer by name if a loaded one did).
-  IF NOT price_blank AND EXISTS (SELECT 1 FROM offer_changes WHERE application_id = a.id AND kind = 'priced') THEN
-    RAISE EXCEPTION 'the price was set once already' USING ERRCODE = '23514', CONSTRAINT = 'already_priced';
-  END IF;
+  -- NO «ONCE BY ITS ROW» RULE (0513 had one, the review's MEDIUM-3; 0515 drops it, the lead's decision on the review of this batch, LOW-2). The door's «once» is the OFFER's state: it
+  -- refuses only while the price AND the period are both set (above), and never changes a value that exists (below). The deployed D13 re-file could put a PRICED offer back to
+  -- price 0, or clear its period: such an offer is STUCK (a counter is refused price_not_set, a schedule proposal schedule_needs_terms), and «حدد السعر» is its only way out, so a
+  -- `priced` step that exists must not end the door. The `priced` rows stay at most TWO an offer: 0513 allowed one, and after this batch nothing blanks a price or a period again
+  -- (D13 no longer re-files; the round door keeps the price above zero; a schedule row never writes NULL dates). The ordinal CHECK is 1..23 for that: see (3) below.
   -- A value that exists is never changed here.
   IF NOT price_blank AND (p_price IS NOT NULL OR p_price_mode IS NOT NULL OR p_lines IS NOT NULL) THEN
     RAISE EXCEPTION 'the offer has its price' USING ERRCODE = '23514', CONSTRAINT = 'already_priced';
@@ -455,7 +457,7 @@ BEGIN
   -- milestones never added up to its price (a loaded one) is given its period all the same, and its sums are what they were.
   PERFORM quote_terms_check(a.id, dates_blank, price_blank, NOT price_blank);
 
-  -- THE STEP. `at` is read now, after the locks. The cap counts details rows only, so there is always room (ordinal 1..22).
+  -- THE STEP. `at` is read now, after the locks. The cap counts details rows only, so there is always room (ordinal 1..23).
   SELECT coalesce(max(ordinal), 0) + 1 INTO nth FROM offer_changes WHERE application_id = a.id;
   INSERT INTO offer_changes (application_id, ordinal, kind, changed, at, price, starts_on, ends_on)
   VALUES (a.id, nth, 'priced', changed_, clock_timestamp(),
@@ -480,13 +482,14 @@ BEGIN
   RETURN a.id;
 END $$;
 COMMENT ON FUNCTION quote_price_set(uuid, numeric, text, jsonb, date, date, jsonb) IS
-  '0513 («حدد السعر», the owner, 23 Nov 2026): the caller''s own PENDING quote on the project, sent with its price or its period blank, takes what is missing, ALL of it in one call (set_price_required, period_incomplete), once (already_priced: a value that exists is never changed here, and a `priced` step that exists ends it WHILE THE PRICE STANDS, 0515; the price talk''s «سعر جديد» changes a price). Where the price stands the milestones are the offer''s own and only their end dates are new (stages_changed, round_open). Locks the project, then the quote (offer_edit_lock), writes the price, the mode, filed_price (the price as sent), the period, the milestones (quote_stages_set) and the lines (quote_price_lines_set), checks the terms once inside (quote_terms_check: the start rules only of dates this call set, the lines'' sum only of a call that set the price), writes ONE `priced` change row, and tells the customer. Not a round: no negotiation row, negotiation unmoved. A waiting counter holds the price (round_open). 0515 (LOW-2 of the review of 0513): an offer whose price reads zero again after a priced step (the deployed D13 re-file could do it) is priced again, with a second `priced` row. Refused by name: quote_is_yours, quote_negotiable, project_open, offer_blocked, already_priced, set_price_required, period_incomplete, round_open, and the terms'' own names.';
+  '0513 («حدد السعر», the owner, 23 Nov 2026): the caller''s own PENDING quote on the project, sent with its price or its period blank, takes what is missing, ALL of it in one call (set_price_required, period_incomplete), once (already_priced: the price AND the period are both set, and a value that exists is never changed here; 0515 dropped 0513''s rule that a `priced` step that exists ends the door, so an offer missing its price or its period is given it whatever steps it has; the price talk''s «سعر جديد» changes a price). Where the price stands the milestones are the offer''s own and only their end dates are new (stages_changed, round_open). Locks the project, then the quote (offer_edit_lock), writes the price, the mode, filed_price (the price as sent), the period, the milestones (quote_stages_set) and the lines (quote_price_lines_set), checks the terms once inside (quote_terms_check: the start rules only of dates this call set, the lines'' sum only of a call that set the price), writes ONE `priced` change row, and tells the customer. Not a round: no negotiation row, negotiation unmoved. A waiting counter holds the price (round_open). 0515 (LOW-2 of the review of 0513, and of this batch): an offer whose price reads zero again, or whose period was cleared, after a priced step (the deployed D13 re-file could do both) is given what it lacks, with another `priced` row (at most two an offer). Refused by name: quote_is_yours, quote_negotiable, project_open, offer_blocked, already_priced, set_price_required, period_incomplete, round_open, and the terms'' own names.';
 REVOKE ALL ON FUNCTION quote_price_set(uuid, numeric, text, jsonb, date, date, jsonb) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION quote_price_set(uuid, numeric, text, jsonb, date, date, jsonb) TO mokawlon_app;
 
 
--- (3) ROOM FOR THE SECOND «حدد السعر» STEP. 0513's ordinal CHECK held twenty details rows, one priced and one resplit (1..22). A priced offer put back to zero and priced again (2) has two priced
--- steps, so the most a table holds is twenty details + two priced + one resplit: 23. The cap itself still counts details rows only (quote_details_set), so the doors' room is as it was.
+-- (3) ROOM FOR THE SECOND «حدد السعر» STEP. 0513's ordinal CHECK held twenty details rows, one priced and one resplit (1..22). A priced offer that lost its price or its period and was given it
+-- again (2) has two priced steps, so the most a table holds is twenty details + two priced + one resplit: 23. No third is possible: 0513 allowed one priced step, and after this batch nothing blanks
+-- a price or a period (the re-file is gone). The cap itself still counts details rows only (quote_details_set), so the doors' room is as it was.
 ALTER TABLE offer_changes DROP CONSTRAINT offer_changes_ordinal_check;
 ALTER TABLE offer_changes ADD CONSTRAINT offer_changes_ordinal_check CHECK (ordinal BETWEEN 1 AND 23);
 

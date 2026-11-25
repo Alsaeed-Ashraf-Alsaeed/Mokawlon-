@@ -971,7 +971,7 @@ describe('0513 PS-STANDING where the price stands the money split stands (the re
 });
 
 describe('0513 PS-ONCE the price is set once by its row, and the log\'s ordinal can never be the answer (the review\'s MEDIUM-3)', () => {
-  test('PS-ONCE: after the offer is re-filed at no price again, «حدد السعر» prices it AGAIN (0515, LOW-2: a priced step ends the door only while the price stands); two priced rows; the re-split is ordinal 23 with twenty details', async () => {
+  test('PS-ONCE: after the offer is re-filed at no price again, «حدد السعر» prices it AGAIN (0515, LOW-2: the door is closed by the state of the offer, the price AND the period set, not by a priced step); two priced rows; the re-split is ordinal 23 with twenty details', async () => {
     const d = await day(3), e = await day(20);
     const t = await talk(0);
     await putStages(t.q, [{ k: 'a', title: 'الأساسات', amount: 0, d: 5, note: '', ends: null }, { k: 'b', title: 'التشطيب', amount: 0, d: 5, note: '', ends: null }]);
@@ -983,7 +983,7 @@ describe('0513 PS-ONCE the price is set once by its row, and the log\'s ordinal 
     // 0515 (LOW-2): such an offer is stuck (a counter is price_not_set), and «حدد السعر» is its way out: it prices again, with a second step.
     await setPrice(t, { price: 60000 });
     assert.deepEqual((await changesOf(t.q)).filter((c) => c.kind === 'priced').map((c) => c.ordinal), [21, 22]);
-    assert.deepEqual(await priceRefused(t.contractor, t, { price: 70000 }), PRICED, 'the price stands again: a priced step ends the door');
+    assert.deepEqual(await priceRefused(t.contractor, t, { price: 70000 }), PRICED, 'the price and the period stand again: the door is closed');
     await inEtl(`INSERT INTO negotiation_rounds (application_id, ordinal, by_id, by_role, kind, price, duration_days, note)
                  VALUES ($1, 1, $2, 'customer', 'counter', 55000, 0, 'ميزانيتي'), ($1, 2, $3, 'contractor', 'accepted', 55000, 0, '')`, [t.q, t.customer, t.contractor]);
     await inEtl("UPDATE applications SET price = 55000, negotiation = 'agreed' WHERE id = $1", [t.q]);
