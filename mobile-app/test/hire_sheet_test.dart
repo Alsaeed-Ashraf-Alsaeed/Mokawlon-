@@ -4,8 +4,8 @@
 //
 // The hire sheet (offrw B2c, push 4b; DECISIONS-v3 §H1-H5, PLAN-v2 §14.3 item 9; cases CU44, CU45, CU47, RR15, LY18). «قبول» over an offer on
 // which the CONTRACTOR's price or schedule waits opens a sheet that lists it with its answers; the hire goes on only when none waits. The customer's
-// OWN waiting item does not block. The server does not refuse `answer_first` yet (B3), so every claim here is the APP's: the fake server hires
-// whatever it is asked to, and no test lets the server do the stopping.
+// OWN waiting item does not block. Every claim here is the APP's: the fake server hires whatever it is asked to, and no test here lets the server
+// do the stopping (the server's own `answer_first`, 0515, and what the app does with it, are hire_answer_first_test.dart's).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/schedule_moves.dart';
@@ -192,8 +192,9 @@ void main() {
     });
   });
 
-  // F1 (review A): the offer is read ONCE more right after the confirm and before the hire. The server does not refuse `answer_first` yet (B3), so
-  // a hire after the contractor filed something meanwhile would land at a price nobody confirmed. The fake server below hires whatever it is asked to.
+  // F1 (review A): the offer is read ONCE more right after the confirm and before the hire, so a hire after the contractor filed something meanwhile
+  // does not land at a price nobody confirmed. (The server refuses `answer_first` since 0515, but a price that merely moved is not that.) The fake
+  // server below hires whatever it is asked to.
   group('F1: the hire reads the offer once more after the confirm, and does not go on over an offer that moved', () {
     Future<void> confirmHire(WidgetTester tester) => schedTap(tester, find.widgetWithText(TextButton, 'قبول'));
 

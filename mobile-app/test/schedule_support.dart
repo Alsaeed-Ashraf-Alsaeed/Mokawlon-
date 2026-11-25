@@ -72,6 +72,15 @@ class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, 
   final List<ScheduleDraft> sent = <ScheduleDraft>[];
   final List<String> approved = <String>[];
   int reads = 0;
+
+  /// 0515 (B3): every hire the page SENT, and the refusals the server answers the next ones with, in order (each may move the server's offer as it
+  /// refuses: the contractor filed something a moment ago). With none queued a hire lands.
+  int approveAttempts = 0;
+  final List<({ApiException refusal, void Function()? during})> approveRefusals = <({ApiException refusal, void Function()? during})>[];
+
+  /// The next reads fail (no answer), or answer a list without the offer in it (it is gone from the page's list).
+  bool failReads = false;
+  bool readsBringNoOffer = false;
   ApiException? failWith;
   bool landThenSilent = false;
   void Function(ScheduleDraft draft, Map<String, dynamic> offer)? onMove;
@@ -91,7 +100,8 @@ class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, 
   @override
   Future<QuotesOnPage> fetchQuotesOn(AskedService project, {PageCursor? after}) async {
     reads++;
-    return QuotesOnPage(<ServiceApplication>[parsed]);
+    if (failReads) throw const ApiException(0, 'network');
+    return QuotesOnPage(readsBringNoOffer ? <ServiceApplication>[] : <ServiceApplication>[parsed]);
   }
 
   @override
@@ -114,6 +124,12 @@ class SchedStore implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, 
           {required SiteVisitStatus status, required String visitAt, required String proposedBy}) async {}
   @override
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
+    approveAttempts++;
+    if (approveRefusals.isNotEmpty) {
+      final ({ApiException refusal, void Function()? during}) next = approveRefusals.removeAt(0);
+      next.during?.call();
+      throw next.refusal;
+    }
     approved.add(quote.quoteKey);
     offer['status'] = 'approved';
   }

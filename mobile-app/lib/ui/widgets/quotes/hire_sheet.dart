@@ -10,7 +10,8 @@
 // refused the contractor's price the hire button says «توظيف بـ X (السعر الذي رفضته)», and the confirm that follows names X (LD-1, CU47).
 //
 // The sheet reads the offer again when it opens and after each answer (RR15): the page's own read, so the page behind it is as fresh as the sheet.
-// The server does not refuse `answer_first` yet (B3), so this sheet must be right on its own before the server enforces anything.
+// The server refuses `answer_first` since 0515 (B3), so the hire that reaches it is sent back here: the page reads the offer and opens this sheet
+// over it (`ApplicationsSection._approve`), and the sheet is still right on its own, as it was before the server enforced anything.
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
@@ -38,10 +39,14 @@ bool hireWaitsOnCustomer(ServiceApplication a) =>
 /// Said when the offer moved between what the hire's questions named and the read made right after the confirm (review A, F1): nothing was hired.
 const String kHireOfferMovedLine = 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى';
 
+/// Said when the read made right after the confirm failed, or did not bring the offer (the 4b review's R1, 0515): nothing was hired, because the
+/// hire at a price and a schedule nobody could check is the one thing this read is for. A plain UI string, a draft for the owner.
+const String kHireUncheckedLine = 'تعذر التحقق من العرض، حاول مرة أخرى';
+
 /// Whether the offer [now] read (once, right after the customer's confirm and before the hire) is no longer the one [named] the confirm named:
 /// something waits on the customer again (the contractor filed a price or a schedule meanwhile), or the price, the rounds, the schedule's rows or
-/// the dates changed. The hire is then NOT sent: the server does not refuse `answer_first` yet (B3), so this read is the app's only guard against
-/// a hire at a price nobody confirmed. A hire is one read more, not a listener.
+/// the dates changed. The hire is then NOT sent: this read is the app's guard against a hire at a price nobody confirmed (the server refuses
+/// `answer_first` since 0515, but a price that merely changed is not that). A hire is one read more, not a listener.
 bool hireOfferMoved(ServiceApplication named, ServiceApplication now) =>
     hireWaitsOnCustomer(now) ||
     now.price != named.price ||

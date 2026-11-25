@@ -603,10 +603,13 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
   }
 
-  Future<void> _load() async {
+  /// Reads the page again. True only when this read ran to its end and the page now holds what it brought: false for a guest, for a read
+  /// that failed (the page then says so and keeps the offers it had), for one a newer read overtook, and for a page that went away. A caller
+  /// that must not act on stale offers (the hire, 0515 R1) asks the answer; every other caller ignores it, as it ignored `void`.
+  Future<bool> _load() async {
     if (isGuestUser) {
       setState(() => _loading = false);
-      return;
+      return false;
     }
     try {
       if (_isOwner) {
@@ -637,7 +640,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         } finally {
           if (mounted) setState(() => _rereads--);
         }
-        if (!mounted || generation != _readGeneration) return;
+        if (!mounted || generation != _readGeneration) return false;
         setState(() {
           _applications = list;
           _next = next;
@@ -664,7 +667,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         if (hired != null) await _readHirePage();
       } else if (_isContractor) {
         final mine = await _usersCubit.loadMyApplication(widget.askedService);
-        if (!mounted) return;
+        if (!mounted) return false;
         // An offer is sent once, so a draft of this project's first send that the READ finds an offer over is an orphan (one
         // begun on another phone, or kept by a sheet that was closed as the send landed): forgotten here, where the page
         // reads, not where a sheet happens to open (offrw B2, L-10).
@@ -680,13 +683,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       } else {
         setState(() => _loading = false);
       }
+      return true;
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted) return false;
       // Surfaced, never silent — a failed load must not look like "no one applied".
       setState(() {
         _loading = false;
         _error = 'تعذر تحميل الطلبات، حاول مرة أخرى';
       });
+      return false;
     }
   }
 
@@ -824,6 +829,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       if (a.isSameQuoteAs(application)) return a;
     }
     return null;
+  }
+
+  /// [application] as the server holds it NOW, or null unless that was actually read (0515, R1 of the 4b review): the same read as
+  /// [_readOffer], but a read that failed, was overtaken, or did not bring the offer answers null, where [_readOffer] hands back the copy
+  /// the page held BEFORE the read. The hire asks this one: it must never go on over an offer it could not check.
+  Future<ServiceApplication?> _readOfferChecked(ServiceApplication application) async {
+    final bool read = await _load();
+    if (!read || !mounted) return null;
+    return _currentOffer(application);
   }
 
   /// [application] as the page holds it now, WITHOUT a read (after an answer whose door read the page already), or null when it is gone.
@@ -1515,10 +1529,17 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // F1: the offer is read ONCE more, right after the confirm and before the hire. The questions above named the offer as it was read last;
     // if the contractor filed a price or a schedule since (so something waits on the customer again), or the price, the rounds, the schedule's
     // rows or the dates changed, nothing is hired: the hire comes round again over the fresh offer, with the reason. A pending offer only: a
-    // withdrawn or hired one is the door's to refuse by name, and a read that did not bring the offer changes nothing.
-    final ServiceApplication? fresh = await _readOffer(application);
+    // withdrawn or hired one is the door's to refuse by name.
+    // R1 (the 4b review, 0515): THIS READ FAILS CLOSED. A read that failed, or that did not bring the offer, is no check: nothing is hired and
+    // one line says so (it used to hand back the copy the page held before, which changed nothing, and the hire went on over an offer nobody
+    // had checked). The server refuses `answer_first` now, but the figure the confirm named is the customer's to see change, not the server's.
+    final ServiceApplication? fresh = await _readOfferChecked(application);
     if (!mounted) return;
-    if (fresh != null && fresh.isPending && hireOfferMoved(application, fresh)) {
+    if (fresh == null) {
+      sayOfferLine(context, kHireUncheckedLine);
+      return;
+    }
+    if (fresh.isPending && hireOfferMoved(application, fresh)) {
       await _approve(fresh, moved: kHireOfferMovedLine);
       return;
     }
@@ -1537,6 +1558,21 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     );
     if (!mounted) return;
     if (hired.outcome != OfferDoorOutcome.sent) {
+      // 0515 (B3): `answer_first` — the contractor filed a price or a schedule after the read above, and the server holds the hire until
+      // the customer answers it. The offer is read, and where something waits on her now the hire sheet opens over THAT offer (the same
+      // sheet as before the confirm, saying the server's sentence at its top); where nothing waits any more the sentence is said and the
+      // page, read already, stands. One hire is never sent twice by itself: the hire runs again only from a new confirm, over an offer
+      // she has answered.
+      if (hired.outcome == OfferDoorOutcome.refusedReadAgain && hired.failure?.reason == 'answer_first') {
+        final ServiceApplication? now = await _readOfferChecked(application);
+        if (!mounted) return;
+        if (now != null && hireWaitsOnCustomer(now)) {
+          await _approve(now, moved: hired.sentence);
+          return;
+        }
+        sayOfferLine(context, hired.sentence ?? kOfferSendFailedLine);
+        return;
+      }
       // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and
       // the list read again ONLY when what it refused has changed (a 409, a 404): a meter or a refusal of the body left it as it was.
       sayOfferLine(context, hired.sentence ?? kOfferSendFailedLine);
