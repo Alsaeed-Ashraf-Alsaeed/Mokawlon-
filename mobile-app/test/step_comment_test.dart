@@ -3,7 +3,8 @@
 // المؤلف: السيد بدير
 //
 // The widgets Design A draws a step's message with (offrw B6; the owner, 23 Nov 2026: «I pick design A»; plan §6.9). Held here:
-//   * APP-DA-BIDI: a bubble takes the direction of its OWN text, as the server isolates a quoted message: the first strong letter;
+//   * APP-DA-BIDI: a MESSAGE takes the direction of its OWN text, as the server isolates a quoted message: the first strong letter; the
+//     writer's NAME keeps the page's direction, isolated by U+2068…U+2069, and stays beside the picture (review A F3, review B L-2);
 //   * APP-DA-RTL: the picture sits on the START side outside the bubble, and the elbow leaves the rail on the start side and runs
 //     into the picture, in right-to-left AND in left-to-right (the painter is checked on its pixels);
 //   * APP-ID, the picture: a stock picture by role where a person has none, the person's own where they have one, 28 across.
@@ -12,6 +13,7 @@ import 'dart:typed_data' show ByteData;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -85,8 +87,9 @@ void main() {
       );
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('enText'))).textDirection, TextDirection.ltr);
       expect(tester.widget<Text>(find.byKey(const ValueKey<String>('arText'))).textDirection, TextDirection.rtl);
-      // The name flows with its bubble, so an English bubble reads from its left edge, name and message alike.
-      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('enName'))).textDirection, TextDirection.ltr);
+      // The NAME does not follow the message: it keeps the page's direction (A-F3, B-L-2), so it stays beside the picture.
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('enName'))).textDirection, TextDirection.rtl);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('arName'))).textDirection, TextDirection.rtl);
       final double enBubbleLeft = tester.getTopLeft(find.ancestor(of: find.byKey(const ValueKey<String>('enText')), matching: find.byType(Container)).first).dx;
       expect(tester.getTopLeft(find.byKey(const ValueKey<String>('enText'))).dx, closeTo(enBubbleLeft + 12.w, 1.5),
           reason: 'the English message starts at the left padding of its bubble');
@@ -94,6 +97,60 @@ void main() {
       expect(tester.getTopRight(find.byKey(const ValueKey<String>('arText'))).dx, closeTo(arBubbleRight - 12.w, 1.5),
           reason: 'the Arabic message starts at the right padding of its bubble');
       expect(tester.takeException(), isNull);
+    });
+
+    /// The left x of the [from]..[to] slice of a Text's paragraph, in global coordinates.
+    double xOf(WidgetTester tester, String key, int from, int to) {
+      final RenderParagraph p = tester.renderObject<RenderParagraph>(find.descendant(of: find.byKey(ValueKey<String>(key)), matching: find.byType(RichText)));
+      final List<TextBox> boxes = p.getBoxesForSelection(TextSelection(baseOffset: from, extentOffset: to));
+      return p.localToGlobal(Offset(boxes.first.left, 0)).dx;
+    }
+
+    testWidgets('A-F3: the writer\'s name is an isolate in the PAGE\'s direction, so a mixed name reads in the same order under an Arabic and under an English message', (WidgetTester tester) async {
+      const String name = 'مؤسسة ABC للمقاولات';
+      const PathWriter mixed = PathWriter(name: name, imageUrl: '', contractor: true);
+      await _host(
+        tester,
+        const Column(children: <Widget>[
+          StepComment(writer: mixed, message: 'هذا آخر سعر', reach: 26, nameKey: ValueKey<String>('arName'), messageKey: ValueKey<String>('arText')),
+          StepComment(writer: mixed, message: 'OK, 150000 final', reach: 26, nameKey: ValueKey<String>('enName'), messageKey: ValueKey<String>('enText')),
+        ]),
+      );
+      for (final String k in <String>['arName', 'enName']) {
+        final Text t = tester.widget<Text>(find.byKey(ValueKey<String>(k)));
+        expect(t.data, '\u2068$name\u2069', reason: '$k: the name is wrapped in a first-strong isolate');
+        expect(t.textDirection, TextDirection.rtl, reason: '$k: the page\'s direction, whatever the message is');
+        // The marks take the first offset: «مؤسسة» is 1..6, «ABC» 7..10, «للمقاولات» 11..end.
+        final double first = xOf(tester, k, 1, 6), latin = xOf(tester, k, 7, 10), last = xOf(tester, k, 11, name.length + 1);
+        expect(first, greaterThan(latin), reason: '$k: read right to left, «مؤسسة» is the rightmost word');
+        expect(latin, greaterThan(last), reason: '$k: «ABC» is between the two Arabic words');
+      }
+      expect(tester.getTopRight(find.byKey(const ValueKey<String>('enName'))).dx,
+          closeTo(tester.getTopRight(find.ancestor(of: find.byKey(const ValueKey<String>('enText')), matching: find.byType(Container)).first).dx - 12.w, 1.5),
+          reason: 'the name of an English bubble starts at the picture\'s side, not at the far end of the bubble');
+      expect(tester.takeException(), isNull);
+    });
+
+    testWidgets('A-F3: a Latin name that ends in a full stop keeps it at its end in an Arabic page', (WidgetTester tester) async {
+      const String name = 'Al Waha Contracting Est.';
+      await _host(
+        tester,
+        const StepComment(writer: PathWriter(name: name, imageUrl: '', contractor: true), message: 'هذا آخر سعر', reach: 26, nameKey: ValueKey<String>('n')),
+      );
+      final double est = xOf(tester, 'n', name.indexOf('Est') + 1, name.length), stop = xOf(tester, 'n', name.length, name.length + 1);
+      expect(stop, greaterThan(est), reason: 'the full stop is to the RIGHT of «Est»: it ends the name, it does not open it («.Est»)');
+    });
+
+    testWidgets('A-F3: in an English page an Arabic message is right to left and its name is left to right, on the picture\'s side', (WidgetTester tester) async {
+      await _host(
+        tester,
+        const StepComment(writer: _them, message: 'أقدر أنفذه بسعر أقل', reach: 26, nameKey: ValueKey<String>('n'), messageKey: ValueKey<String>('m')),
+        dir: TextDirection.ltr,
+      );
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('n'))).textDirection, TextDirection.ltr);
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('m'))).textDirection, TextDirection.rtl);
+      final Rect avatar = tester.getRect(find.byType(PersonAvatar));
+      expect(tester.getTopLeft(find.byKey(const ValueKey<String>('n'))).dx, greaterThan(avatar.right), reason: 'the name is on the side of the picture');
     });
 
     testWidgets('digits alone keep the page: right to left in an Arabic page, left to right in an English one', (WidgetTester tester) async {

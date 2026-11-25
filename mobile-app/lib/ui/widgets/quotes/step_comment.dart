@@ -46,6 +46,10 @@ TextDirection stepMessageDirection(String text, {required TextDirection fallback
   return fallback;
 }
 
+/// [text] as an isolate: U+2068 (first-strong isolate) … U+2069 (pop), so the letters inside read in their own order whatever surrounds
+/// them, and a full stop at its end stays at its end.
+String isolated(String text) => '\u2068$text\u2069';
+
 final RegExp _letter = RegExp(r'\p{L}', unicode: true);
 
 bool _isLetter(int rune) => _letter.hasMatch(String.fromCharCode(rune));
@@ -59,9 +63,11 @@ bool _isRtlLetter(int rune) =>
 /// with the writer's name in bold and the message under it, and an [ElbowPainter] from the path's rail into the picture, as the
 /// replies of a social feed hang from their thread.
 ///
-/// The bubble takes the DIRECTION of its own message ([stepMessageDirection]), the name with it; the picture and the elbow stay on
-/// the page's start side. A message wraps anywhere (a run of letters with no space breaks at the edge, a letter is never cut from
-/// its marks) and is shown whole: nothing here folds it.
+/// The MESSAGE takes the direction of its own text ([stepMessageDirection]); the NAME keeps the page's, isolated by U+2068…U+2069 (the
+/// same marks the server's notices put round a quoted text), so a Latin or a mixed name reads whole whatever the message is («مؤسسة ABC
+/// للمقاولات» stays in order, and «… Est.» does not turn into «.Est») and the name stays beside the picture it belongs to. The picture
+/// and the elbow stay on the page's start side. A message wraps anywhere (a run of letters with no space breaks at the edge, a letter is
+/// never cut from its marks) and is shown whole: nothing here folds it.
 class StepComment extends StatelessWidget {
   const StepComment({
     super.key,
@@ -104,25 +110,22 @@ class StepComment extends StatelessWidget {
                 child: Container(
                   padding: EdgeInsetsDirectional.fromSTEB(12.w, 7.h, 12.w, 8.h),
                   decoration: BoxDecoration(color: const Color(0xFFF0F2F5), borderRadius: BorderRadius.circular(18.r)),
-                  child: Directionality(
-                    textDirection: dir,
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(writer.name,
-                            key: nameKey,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(isolated(writer.name),
+                          key: nameKey,
+                          textDirection: page,
+                          style: TextStyle(fontSize: 12.5.r, height: 1.4, fontWeight: FontWeight.w700, color: const Color(0xFF050505))),
+                      Padding(
+                        padding: EdgeInsets.only(top: 1.h),
+                        child: Text(message,
+                            key: messageKey,
                             textDirection: dir,
-                            style: TextStyle(fontSize: 12.5.r, height: 1.4, fontWeight: FontWeight.w700, color: const Color(0xFF050505))),
-                        Padding(
-                          padding: EdgeInsets.only(top: 1.h),
-                          child: Text(message,
-                              key: messageKey,
-                              textDirection: dir,
-                              style: TextStyle(fontSize: 13.r, height: 1.5, color: const Color(0xFF1C1E21))),
-                        ),
-                      ],
-                    ),
+                            style: TextStyle(fontSize: 13.r, height: 1.5, color: const Color(0xFF1C1E21))),
+                      ),
+                    ],
                   ),
                 ),
               ),

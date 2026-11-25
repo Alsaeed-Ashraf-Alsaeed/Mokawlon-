@@ -738,7 +738,7 @@ void main() {
         ],
       );
       await _pump(tester, NegotiationThread(application: q, viewerIsCustomer: true, now: _now));
-      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkWriter1'))).data, 'سعيد الغامدي');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('talkWriter1'))).data, '\u2068سعيد الغامدي\u2069', reason: 'the contractor\'s name, isolated');
       expect(tester.widgetList<RemoteAvatar>(find.byType(RemoteAvatar)).map((RemoteAvatar a) => a.url).toList(),
           <String>['https://img.invalid/contractor.jpg'], reason: 'one bubble: one picture, the contractor\'s own');
       for (final PathStep s in tester.widgetList<PathStep>(find.byType(PathStep))) {

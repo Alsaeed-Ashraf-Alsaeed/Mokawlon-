@@ -150,6 +150,14 @@ Finder _in(String key, Finder what) => find.descendant(of: find.byKey(ValueKey<S
 
 String _textOf(WidgetTester tester, String key) => tester.widget<Text>(find.byKey(ValueKey<String>(key))).data!;
 
+/// A writer's name as the bubble draws it: an isolate (U+2068…U+2069) in the PAGE's direction; the name itself is what is returned.
+String _writerOf(WidgetTester tester, String key) {
+  final Text t = tester.widget<Text>(find.byKey(ValueKey<String>(key)));
+  expect(t.data, startsWith('\u2068'), reason: '$key: a name opens an isolate');
+  expect(t.data, endsWith('\u2069'), reason: '$key: and closes it');
+  return t.data!.substring(1, t.data!.length - 1);
+}
+
 void main() {
   group('APP-DA: a message is a comment under its step; the date is at the end of the title\'s row', () {
     testWidgets('the customer\'s card: bubbles for the three messages, none for the offer sent or the acceptance with no word', (WidgetTester tester) async {
@@ -244,10 +252,10 @@ void main() {
     testWidgets('a step of the offer\'s details with a message is the contractor\'s own bubble on his page and the contractor\'s on the customer\'s card', (WidgetTester tester) async {
       final ServiceApplication q = _offer(changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(3), message: 'أضفت ضمانًا')]);
       await _pump(tester, _card(q));
-      expect(_textOf(tester, 'talkWriter1'), 'سعيد الغامدي');
+      expect(_writerOf(tester, 'talkWriter1'), 'سعيد الغامدي');
       expect(_textOf(tester, 'talkMessage1'), 'أضفت ضمانًا');
       await _pump(tester, _page(q));
-      expect(_textOf(tester, 'quoteWriter1'), 'أنت');
+      expect(_writerOf(tester, 'quoteWriter1'), 'أنت');
       expect(_textOf(tester, 'quoteMessage1'), 'أضفت ضمانًا');
     });
   });
@@ -280,17 +288,17 @@ void main() {
   group('APP-ID: who is who', () {
     testWidgets('the customer reading: the contractor\'s bubble is the contractor\'s NAME and photograph; her own is «أنت» and her own photograph', (WidgetTester tester) async {
       await _pump(tester, _card(_offer(rounds: _whole())));
-      expect(<String>[for (final int i in <int>[1, 2, 3]) _textOf(tester, 'talkWriter$i')], <String>['أنت', 'سعيد الغامدي', 'سعيد الغامدي']);
+      expect(<String>[for (final int i in <int>[1, 2, 3]) _writerOf(tester, 'talkWriter$i')], <String>['أنت', 'سعيد الغامدي', 'سعيد الغامدي']);
       expect(<String>[for (final int i in <int>[1, 2, 3]) tester.widget<RemoteAvatar>(_in('talkNote$i', find.byType(RemoteAvatar))).url],
           <String>[_customerOwn, _contractorPhoto, _contractorPhoto]);
       // A contractor with no name on the row is «المقاول».
       await _pump(tester, _card(_offer(rounds: _whole(), contractorName: '  ')));
-      expect(_textOf(tester, 'talkWriter2'), 'المقاول');
+      expect(_writerOf(tester, 'talkWriter2'), 'المقاول');
     });
 
     testWidgets('the contractor reading: the customer\'s bubble is her FIRST name and the stock picture; his own is «أنت» and his own photograph', (WidgetTester tester) async {
       await _pump(tester, _page(_offer(rounds: _whole())));
-      expect(<String>[for (final int i in <int>[1, 2, 3]) _textOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت', 'أنت']);
+      expect(<String>[for (final int i in <int>[1, 2, 3]) _writerOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت', 'أنت']);
       expect(find.textContaining('القحطاني'), findsNothing, reason: 'the customer\'s surname is not on the contractor\'s page');
       expect(<String>[for (final int i in <int>[1, 2, 3]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url],
           <String>['', _contractorPhoto, _contractorPhoto]);
@@ -301,7 +309,7 @@ void main() {
 
     testWidgets('A-F1, the schedule talk\'s bubbles on the customer\'s card: her proposal is «أنت» with her photograph, the contractor\'s answer is his name with his photograph, each with its own date', (WidgetTester tester) async {
       await _pump(tester, _card(_offer(schedule: _schedule())));
-      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'talkWriter$i')], <String>['أنت', 'سعيد الغامدي']);
+      expect(<String>[for (final int i in <int>[1, 2]) _writerOf(tester, 'talkWriter$i')], <String>['أنت', 'سعيد الغامدي']);
       expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'talkMessage$i')], <String>['أفضّل أن نبدأ بعد الإجازة', 'لا يتوفر فريقي في هذه المدة']);
       expect(<String>[for (final int i in <int>[1, 2]) tester.widget<RemoteAvatar>(_in('talkNote$i', find.byType(RemoteAvatar))).url], <String>[_customerOwn, _contractorPhoto]);
       expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'talkTime$i')], <String>['منذ 9 ساعات', 'منذ 8 ساعات']);
@@ -310,7 +318,7 @@ void main() {
 
     testWidgets('A-F1, the schedule talk\'s bubbles on the contractor\'s page: the customer\'s proposal is her FIRST name with the stock picture, his answer is «أنت» with his own photograph, each with its own date', (WidgetTester tester) async {
       await _pump(tester, _page(_offer(schedule: _schedule())));
-      expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت']);
+      expect(<String>[for (final int i in <int>[1, 2]) _writerOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت']);
       expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteMessage$i')], <String>['أفضّل أن نبدأ بعد الإجازة', 'لا يتوفر فريقي في هذه المدة']);
       expect(<String>[for (final int i in <int>[1, 2]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url], <String>['', _contractorPhoto]);
       expect((tester.widget<Image>(_in('quoteNote1', find.byType(Image))).image as AssetImage).assetName, kCustomerPictureAsset,
@@ -322,7 +330,7 @@ void main() {
 
     testWidgets('a customer with no first name on the row is «العميل»', (WidgetTester tester) async {
       await _pump(tester, _page(_offer(rounds: _whole()), project: _project(firstName: '  ')));
-      expect(_textOf(tester, 'quoteWriter1'), 'العميل');
+      expect(_writerOf(tester, 'quoteWriter1'), 'العميل');
     });
 
     testWidgets('DISCLOSURE PIN (plan §6.13): nothing in the contractor\'s page asks for the customer\'s picture, at any step, whatever the project carries', (WidgetTester tester) async {
