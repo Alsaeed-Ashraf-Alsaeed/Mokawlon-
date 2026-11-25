@@ -268,7 +268,9 @@ InputDecoration offerSheetField(String hint, {String? suffix}) => InputDecoratio
 const Color kOfferSheetRed = Color(0xFFB3261E);
 const Color kOfferSheetAmber = Color(0xFF9A6700);
 
-/// A sheet's frame: its title, a line under it, its fields, a refusal, and its button.
+/// A sheet's frame: its title, a line under it and its fields scroll; a refusal, the stuck line and the button are PINNED under them,
+/// so the send stays above the keyboard however long the fields are (house rule LY9; the reviewer drew the old frame, whose button
+/// sat at the end of the scroll, 530 px under a 300 px keyboard on a 740 px phone). `QuoteFormSheet` pins its footer the same way.
 Widget offerSheetFrame(
   BuildContext context, {
   required String title,
@@ -287,31 +289,50 @@ Widget offerSheetFrame(
           color: MyStyles.c1,
           borderRadius: BorderRadius.vertical(top: Radius.circular(20.r)),
         ),
-        child: SingleChildScrollView(
-          padding: EdgeInsets.all(16.r),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              Text(title, key: const ValueKey<String>('priceSheetTitle'), style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
-              if (line != null) ...<Widget>[
-                SizedBox(height: 4.h),
-                Text(line, key: const ValueKey<String>('priceSheetLine'), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
-              ],
-              SizedBox(height: 12.h),
-              ...children,
-              if (error != null) ...<Widget>[
-                SizedBox(height: 6.h),
-                Text(error, key: const ValueKey<String>('priceSheetError'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
-              ],
-              if (stuck) ...<Widget>[
-                SizedBox(height: 6.h),
-                Text(kStuckLine, key: const ValueKey<String>('offerStuckLine'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
-              ],
-              SizedBox(height: 10.h),
-              button,
-            ],
-          ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Flexible(
+              child: SingleChildScrollView(
+                key: const ValueKey<String>('offerSheetScroll'),
+                padding: EdgeInsets.fromLTRB(16.r, 16.r, 16.r, 4.r),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: <Widget>[
+                    Text(title, key: const ValueKey<String>('priceSheetTitle'), style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold)),
+                    if (line != null) ...<Widget>[
+                      SizedBox(height: 4.h),
+                      Text(line, key: const ValueKey<String>('priceSheetLine'), style: TextStyle(fontSize: 11.5.r, color: Colors.black54)),
+                    ],
+                    SizedBox(height: 12.h),
+                    ...children,
+                  ],
+                ),
+              ),
+            ),
+            Padding(
+              key: const ValueKey<String>('offerSheetFooter'),
+              padding: EdgeInsets.fromLTRB(16.r, 6.h, 16.r, 16.r),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  if (error != null) ...<Widget>[
+                    Text(error, key: const ValueKey<String>('priceSheetError'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
+                    SizedBox(height: 6.h),
+                  ],
+                  if (stuck) ...<Widget>[
+                    Text(kStuckLine, key: const ValueKey<String>('offerStuckLine'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
+                    SizedBox(height: 6.h),
+                  ],
+                  SizedBox(height: 4.h),
+                  button,
+                ],
+              ),
+            ),
+          ],
         ),
       ),
     ),
