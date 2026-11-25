@@ -16,10 +16,9 @@ const Color kPathRail = Color(0xFFC8CDD0);
 
 /// Who wrote the message a step carries, as its bubble draws them (plan §6.9, «who is who»):
 ///   * the CUSTOMER reading: the contractor's bubble is the contractor's [name] and [imageUrl]; their own is «أنت» and their own photo;
-///   * the CONTRACTOR reading: the customer's bubble is the customer's FIRST name (else «العميل») and the stock picture ([imageUrl] is
-///     '', by the plan's choice: PLAN-v2 §6.9, the owner's «5a» of 23 Nov 2026: «the customer's always the default to the
-///     contractor»; the project page does show her photograph, and the path's builder is simply never given it); their own is «أنت»
-///     and their own photo.
+///   * the CONTRACTOR reading: the customer's bubble is the customer's FIRST name (else «العميل») and the photograph the project page
+///     shows every reader for her ([imageUrl] is the project's `customerImageUrl`: the owner's decision of 25 Nov 2026, «b real photo»),
+///     or the stock picture of a customer where she has none; their own is «أنت» and their own photo.
 class PathWriter {
   const PathWriter({required this.name, required this.imageUrl, required this.contractor, this.mine = false});
 

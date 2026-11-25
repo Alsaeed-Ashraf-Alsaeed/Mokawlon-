@@ -14,12 +14,11 @@ import '../home/remote_image.dart' show RemoteAvatar, personPictureAsset;
 /// worker with the plans for a contractor, the man in the thobe for a customer, the pictures every other avatar of the app falls back
 /// to, so the same person is the same picture on every page). No role icons of its own: no new asset, no new bytes.
 ///
-/// THE CUSTOMER'S BUBBLE IS THE STOCK PICTURE BY THE PLAN'S CHOICE, not because the photograph is secret (PLAN-v2 §6.9; the owner's
-/// answer «5a» of 23 Nov 2026: «the customer's always the default to the contractor»). The project page draws the poster's photograph
-/// to every reader, contractors included (the owner, 16 Nov 2026), and the contractor's [QuoteJourney] is handed that url through its
-/// `project`. The path's builder simply never gives a customer's bubble a url (`offerPathWriter`), so this avatar is built with none
-/// and draws what it is given: the customer's stock picture. design_a_path_test.dart's «DISCLOSURE PIN» holds the choice, so a change
-/// of it (the owner's call) is a change of that test.
+/// THE CUSTOMER'S BUBBLE ON THE CONTRACTOR'S SIDE draws the photograph the project page already shows every reader for the poster,
+/// contractors included (S-C3a's `posterImageUrl`, the project's `customerImageUrl`; the owner, 16 Nov 2026), by the owner's decision of
+/// 25 Nov 2026 («b real photo», over his «5a» of 23 Nov, which had the stock picture: PLAN-v2 §6.9). The stock picture of a customer
+/// stands in where the project carries no url, an empty one, or the image fails to load. Nothing else of the customer reaches the
+/// contractor: her FIRST name only (0318), no full name, no other url. design_a_path_test.dart's «DISCLOSURE PIN» holds exactly that.
 class PersonAvatar extends StatelessWidget {
   const PersonAvatar({super.key, required this.url, required this.contractor});
 

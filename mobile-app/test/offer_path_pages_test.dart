@@ -41,12 +41,12 @@ const String _project = '01a0c1d2-0000-7000-8000-00000000ef81';
 
 const String _own = 'https://img.invalid/own.jpg';
 const String _theirs = 'https://img.invalid/contractor-photo.jpg';
-const String _posterSecret = 'https://img.invalid/poster-secret.jpg';
+const String _posterPhoto = 'https://img.invalid/poster-photo.jpg';
 
 AskedService _row({required bool own}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _project, 'customerPhone': own ? _customer : '', 'date': '2026-11-10T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ كامل',
       'status': 'open', 'isOpen': true, 'services': <String>['سباكة'], 'applicationsCount': 3, 'posterFirstName': 'خالد',
-      'customerImageUrl': _posterSecret,
+      'customerImageUrl': _posterPhoto,
     });
 
 /// An offer with a message of each side: the contractor's counter, then the customer's, ten and five minutes before the page opens.
@@ -212,15 +212,14 @@ void main() {
       final Map<String, String> urls = _bubbleUrls(tester);
       // The offer sent (0), the contractor's counter (1), the customer's counter (2).
       expect(urls, <String, String>{'talkNote1': _theirs, 'talkNote2': _own});
-      expect(urls.values, isNot(contains(_posterSecret)), reason: 'the project\'s poster photograph is nobody\'s bubble');
+      expect(urls.values, isNot(contains(_posterPhoto)), reason: 'the project\'s poster photograph is nobody\'s bubble on her own card: hers are «أنت»');
     });
 
-    testWidgets('the contractor\'s page: his bubble draws his own photograph, the customer\'s draws the stock picture (no url at all)', (WidgetTester tester) async {
+    testWidgets('the contractor\'s page: his bubble draws his own photograph, the customer\'s the project page\'s poster photograph', (WidgetTester tester) async {
       userPhone = _contractor;
       await _pump(tester, _Users(_contractor, _Quotes(1)), MyQuotePage(askedService: _row(own: false)));
       final Map<String, String> urls = _bubbleUrls(tester);
-      expect(urls, <String, String>{'quoteNote1': _own, 'quoteNote2': ''});
-      expect(urls.values, isNot(contains(_posterSecret)), reason: 'the project carries it; the contractor\'s side is never given it');
+      expect(urls, <String, String>{'quoteNote1': _own, 'quoteNote2': _posterPhoto});
     });
   });
 

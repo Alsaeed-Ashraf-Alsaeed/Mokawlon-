@@ -9,8 +9,9 @@
 //     visit and the outcome carry no date; the rail is #C8CDD0 and the title w700;
 //   * APP-DA-RTL: the date sits at the LEFT of the title in Arabic;
 //   * APP-ID: who is who (the contractor's name and photograph to the customer; «أنت» and own photograph for one's own; the
-//     customer's FIRST name and the stock picture to the contractor) and THE DISCLOSURE PIN: the widget tree of the contractor's side
-//     holds no url of the customer's picture, whatever the project carries;
+//     customer's FIRST name and the project page's own poster photograph to the contractor: the owner's decision of 25 Nov 2026, «b real
+//     photo»; the stock picture where there is none) and THE DISCLOSURE PIN: of the customer the contractor's side holds the first name and
+//     that one url, and nothing beyond (no other url, no full name, nothing of another account);
 //   * APP-HEADER: the same «السعر الحالي» header on both sides;
 //   * APP-DA-WHEN: the dates read the clock again each minute while the page is shown, and the timer goes with the page;
 //   * APP-DA-LONG / APP-DA-BIDI / APP-SCALE / APP-DIGITS: a message at the limit (500 code points, the database's CHECK), with marks and
@@ -50,14 +51,21 @@ final DateTime _now = DateTime.utc(2026, 11, 24, 12);
 String _ago(Duration d) => _now.subtract(d).toIso8601String();
 Duration _h(int n) => Duration(hours: n);
 
-const String _customerSecret = 'https://img.invalid/customer-secret.jpg';
+/// The photograph the project page shows every reader for the poster (S-C3a's `posterImageUrl`, the project's `customerImageUrl`).
+const String _posterPhoto = 'https://img.invalid/poster-photo.jpg';
+
+/// A url the project carries that the offer's path has no business with.
+const String _projectGallery = 'https://img.invalid/project-gallery.jpg';
 const String _contractorPhoto = 'https://img.invalid/contractor-own.jpg';
 const String _customerOwn = 'https://img.invalid/customer-own.jpg';
 
-AskedService _project({String firstName = 'محمد'}) => AskedService.fromJson(<String, dynamic>{
+/// A project the contractor reads: the poster's first name and photograph as the project page has them, and what the path must not draw
+/// (the poster's full name as a stray row might carry it, the project's own gallery). [photo] null: the project carries none.
+AskedService _project({String firstName = 'محمد', String? photo = _posterPhoto}) => AskedService.fromJson(<String, dynamic>{
       'apiId': 'p1', 'customerPhone': '', 'date': _ago(const Duration(days: 3)), 'isOpen': true, 'status': 'open',
       'services': <String>['سباك'], 'applicationsCount': 3, 'customerName': 'محمد القحطاني', 'posterFirstName': firstName,
-      'customerImageUrl': _customerSecret,
+      'images': <String>[_projectGallery],
+      if (photo != null) 'customerImageUrl': photo,
     });
 
 ServiceApplication _offer({
@@ -322,15 +330,14 @@ void main() {
       expect(_writerOf(tester, 'talkWriter2'), 'المقاول');
     });
 
-    testWidgets('the contractor reading: the customer\'s bubble is her FIRST name and the stock picture; his own is «أنت» and his own photograph', (WidgetTester tester) async {
+    testWidgets('the contractor reading: the customer\'s bubble is her FIRST name and the project page\'s own poster photograph; his own is «أنت» and his own photograph', (WidgetTester tester) async {
       await _pump(tester, _page(_offer(rounds: _whole())));
       expect(<String>[for (final int i in <int>[1, 2, 3]) _writerOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت', 'أنت']);
       expect(find.textContaining('القحطاني'), findsNothing, reason: 'the customer\'s surname is not on the contractor\'s page');
       expect(<String>[for (final int i in <int>[1, 2, 3]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url],
-          <String>['', _contractorPhoto, _contractorPhoto]);
-      // The customer's bubble draws the stock picture of a customer, as an asset.
-      final Image stock = tester.widget<Image>(_in('quoteNote1', find.byType(Image)));
-      expect((stock.image as AssetImage).assetName, kCustomerPictureAsset);
+          <String>[_posterPhoto, _contractorPhoto, _contractorPhoto]);
+      // Where that photograph does not load, her bubble falls back to the stock picture of a customer.
+      expect(tester.widget<RemoteAvatar>(_in('quoteNote1', find.byType(RemoteAvatar))).fallbackAsset, kCustomerPictureAsset);
     });
 
     testWidgets('A-F1, the schedule talk\'s bubbles on the customer\'s card: her proposal is «أنت» with her photograph, the contractor\'s answer is his name with his photograph, each with its own date', (WidgetTester tester) async {
@@ -342,13 +349,13 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
-    testWidgets('A-F1, the schedule talk\'s bubbles on the contractor\'s page: the customer\'s proposal is her FIRST name with the stock picture, his answer is «أنت» with his own photograph, each with its own date', (WidgetTester tester) async {
+    testWidgets('A-F1, the schedule talk\'s bubbles on the contractor\'s page: the customer\'s proposal is her FIRST name with the poster\'s photograph, his answer is «أنت» with his own photograph, each with its own date', (WidgetTester tester) async {
       await _pump(tester, _page(_offer(schedule: _schedule())));
       expect(<String>[for (final int i in <int>[1, 2]) _writerOf(tester, 'quoteWriter$i')], <String>['محمد', 'أنت']);
       expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteMessage$i')], <String>['أفضّل أن نبدأ بعد الإجازة', 'لا يتوفر فريقي في هذه المدة']);
-      expect(<String>[for (final int i in <int>[1, 2]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url], <String>['', _contractorPhoto]);
-      expect((tester.widget<Image>(_in('quoteNote1', find.byType(Image))).image as AssetImage).assetName, kCustomerPictureAsset,
-          reason: 'her bubble draws the stock picture of a customer');
+      expect(<String>[for (final int i in <int>[1, 2]) tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url], <String>[_posterPhoto, _contractorPhoto]);
+      expect(tester.widget<RemoteAvatar>(_in('quoteNote1', find.byType(RemoteAvatar))).fallbackAsset, kCustomerPictureAsset,
+          reason: 'her bubble falls back to the stock picture of a customer');
       expect(<String>[for (final int i in <int>[1, 2]) _textOf(tester, 'quoteWhen$i')], <String>['منذ 9 ساعات', 'منذ 8 ساعات']);
       expect(find.textContaining('القحطاني'), findsNothing);
       expect(tester.takeException(), isNull);
@@ -359,25 +366,62 @@ void main() {
       expect(_writerOf(tester, 'quoteWriter1'), 'العميل');
     });
 
-    testWidgets('DISCLOSURE PIN (plan §6.13): nothing in the contractor\'s page asks for the customer\'s picture, at any step, whatever the project carries', (WidgetTester tester) async {
+    testWidgets('DISCLOSURE PIN (plan §6.13; the owner, 25 Nov 2026: «b real photo»): of the customer the contractor\'s page holds her FIRST name and the project page\'s own poster photograph url, at every step, and nothing beyond', (WidgetTester tester) async {
       final ServiceApplication q = _offer(
           rounds: _whole(), changes: <Map<String, dynamic>>[_change(1, 'details', <String>['message'], _h(2), message: 'تحديث')], schedule: _schedule());
       await _pump(tester, _page(q));
       // Three rounds with a message, the details step, and the schedule talk's two: every kind of step that carries one.
       expect(find.byType(StepComment), findsNWidgets(6));
       expect(find.byKey(const ValueKey<String>('quoteNote1')), findsOneWidget, reason: 'the customer\'s schedule proposal is a bubble too');
+      // 1. The urls the page asks for are the poster photograph and the contractor\'s own, and no other: not the project\'s gallery (which
+      //    the project carries), not the customer\'s own photograph a customer\'s card is given, not an empty-string stand-in for anyone.
       final List<String> urls = _pictureUrls(tester);
       expect(urls, isNotEmpty);
-      expect(urls.where((String u) => u.contains('customer-secret')), isEmpty, reason: 'the project carries it: $_customerSecret');
-      expect(urls, everyElement(anyOf('', _contractorPhoto)), reason: 'only the contractor\'s own photograph, or none at all');
-      // Whatever the answers beside the steps are, the customer's bubble is the same.
-      final Iterable<AssetImage> stock = tester.widgetList<Image>(find.byType(Image)).map((Image i) => i.image).whereType<AssetImage>();
-      expect(stock.where((AssetImage a) => a.assetName == kCustomerPictureAsset), isNotEmpty);
+      expect(urls.toSet(), <String>{_posterPhoto, _contractorPhoto}, reason: 'exactly the two photographs a bubble is drawn with');
+      expect(urls, isNot(contains(_projectGallery)));
+      expect(urls, isNot(contains(_customerOwn)));
+      // 2. Every bubble the customer wrote carries the poster photograph, every bubble the contractor wrote carries his own.
+      final Map<int, (String, String)> bubbles = <int, (String, String)>{
+        for (int i = 0; i < 12; i++)
+          if (find.byKey(ValueKey<String>('quoteNote$i')).evaluate().isNotEmpty)
+            i: (_writerOf(tester, 'quoteWriter$i'), tester.widget<RemoteAvatar>(_in('quoteNote$i', find.byType(RemoteAvatar))).url),
+      };
+      expect(bubbles, hasLength(6));
+      for (final MapEntry<int, (String, String)> b in bubbles.entries) {
+        expect(b.value.$2, b.value.$1 == 'أنت' ? _contractorPhoto : _posterPhoto, reason: 'step ${b.key}, written by «${b.value.$1}»');
+      }
+      expect(bubbles.values.where(((String, String) b) => b.$1 == 'محمد'), hasLength(2), reason: 'her counter and her schedule proposal');
+      // 3. Her FIRST name, and nothing else of her: no surname, and none of the row\'s other fields.
+      expect(find.textContaining('محمد'), findsWidgets);
+      expect(find.textContaining('القحطاني'), findsNothing);
+      expect(find.textContaining('محمد القحطاني'), findsNothing);
+    });
+
+    testWidgets('D1 FALLBACK: no photograph url, an empty one or blanks draw the stock picture of a customer in her bubble, on every step', (WidgetTester tester) async {
+      final ServiceApplication q = _offer(rounds: _whole(), schedule: _schedule());
+      for (final String? photo in <String?>[null, '', '   ']) {
+        await _pump(tester, _page(q, project: _project(photo: photo)));
+        for (final String key in <String>['quoteNote1', 'quoteNote3']) {
+          expect(tester.widget<RemoteAvatar>(_in(key, find.byType(RemoteAvatar))).url, '', reason: '«${photo ?? 'null'}»: no url is asked for');
+          expect((tester.widget<Image>(_in(key, find.byType(Image))).image as AssetImage).assetName, kCustomerPictureAsset,
+              reason: '«${photo ?? 'null'}»: the stock picture of a customer is drawn');
+        }
+        expect(_pictureUrls(tester).where((String u) => u.isNotEmpty).toSet(), <String>{_contractorPhoto}, reason: 'only his own');
+        expect(tester.takeException(), isNull);
+      }
+    });
+
+    testWidgets('D1 FALLBACK: her photograph is drawn by the app\'s one avatar with the stock picture of a customer under it, which is what a url that does not load leaves', (WidgetTester tester) async {
+      await _pump(tester, _page(_offer(rounds: _whole())));
+      final RemoteAvatar avatar = tester.widget<RemoteAvatar>(_in('quoteNote1', find.byType(RemoteAvatar)));
+      expect(avatar.url, _posterPhoto);
+      expect(avatar.fallbackAsset, kCustomerPictureAsset, reason: 'RemoteImage\'s error builder draws it where the image fails to load (remote_image.dart `_fallback`)');
+      expect(tester.takeException(), isNull);
     });
 
     testWidgets('the customer\'s card names the project\'s poster nowhere: «أنت» is her own words, and the viewer\'s photograph is her own', (WidgetTester tester) async {
       await _pump(tester, _card(_offer(rounds: _whole())));
-      expect(_pictureUrls(tester).where((String u) => u == _customerSecret), isEmpty, reason: 'the card is given her own photograph, not the project\'s');
+      expect(_pictureUrls(tester).where((String u) => u == _posterPhoto), isEmpty, reason: 'the card is given her own photograph, not the project\'s: her bubbles are «أنت»');
     });
   });
 
