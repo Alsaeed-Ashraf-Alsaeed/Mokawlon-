@@ -33,7 +33,6 @@ import '../../../data/models/offer_change_model.dart';
 import '../../../data/arabic_amount_words.dart';
 import '../../../data/models/asked_service_model.dart';
 import '../../../data/models/service_application_model.dart';
-import '../../../data/text_cut.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../styles/my_style.dart';
 import '../home/profile_section.dart';
@@ -43,6 +42,7 @@ import 'offer_door_run.dart';
 import 'offer_standing.dart';
 import 'quote_form.dart'
     show breakdownDisagrees, breakdownMismatchText, kBreakdownEdit, kBreakdownMismatchTitle, kBreakdownSendAnyway, quoteAmountOf, quoteAmountText;
+import 'quote_message_limit.dart' show quoteMessageLength;
 import 'quote_terms.dart' show riyadhToday, stageEndLabel;
 
 const String kNewPriceTitle = 'سعر جديد';
@@ -377,7 +377,9 @@ Widget offerSheetFrame(
 }
 
 /// A message's field with its count in CODE POINTS — what the server counts (0489's `round_note_long`, Ajv's maxLength),
-/// not what a field's own `maxLength` counts (a letter with its marks as one): «280 / 280» is the most the door takes.
+/// not what a field's own `maxLength` counts (a letter with its marks as one): «280 / 280» is the most the door takes. The count is of
+/// the TRIMMED text ([quoteMessageLength]), because the round is filed trimmed (`clampRoundNote`): leading and trailing spaces are not
+/// the person's words, and are no part of what the door counts (offrw B6b, b2cfix «Left» 2).
 class OfferMessageField extends StatelessWidget {
   const OfferMessageField({super.key, required this.controller, required this.hint, required this.onChanged});
 
@@ -387,7 +389,7 @@ class OfferMessageField extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final int n = codePointCount(controller.text);
+    final int n = quoteMessageLength(controller.text);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -772,7 +774,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
         return;
       }
     }
-    if (codePointCount(_note.text) > QuoteRound.maxNoteLength) {
+    if (quoteMessageLength(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
@@ -1038,7 +1040,7 @@ class _AcceptSheetState extends State<_AcceptSheet> with OfferMeterWait<_AcceptS
   }
 
   Future<void> _send() async {
-    if (codePointCount(_note.text) > QuoteRound.maxNoteLength) {
+    if (quoteMessageLength(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
@@ -1152,7 +1154,7 @@ class _DeclineSheetState extends State<_DeclineSheet> with OfferMeterWait<_Decli
   }
 
   Future<void> _send() async {
-    if (codePointCount(_note.text) > QuoteRound.maxNoteLength) {
+    if (quoteMessageLength(_note.text) > QuoteRound.maxNoteLength) {
       setState(() => _error = kMessageTooLongLine);
       return;
     }
