@@ -153,6 +153,17 @@ void main() {
     }
   });
 
+  group('the bubble\'s own tokens (plan §6.9: «bubble #F0F2F5, radius 18»; B-L-9)', () {
+    testWidgets('the bubble is grey #F0F2F5 with a radius of 18 and the mock-up\'s padding, so it reads as a comment and not as bare text', (WidgetTester tester) async {
+      await _host(tester, const StepComment(writer: _them, message: 'رسالة قصيرة', reach: 26));
+      final Container bubble = tester.widget<Container>(find.ancestor(of: find.text('رسالة قصيرة'), matching: find.byType(Container)).first);
+      final BoxDecoration decoration = bubble.decoration! as BoxDecoration;
+      expect(decoration.color, const Color(0xFFF0F2F5), reason: 'white would vanish on the white card');
+      expect(decoration.borderRadius, BorderRadius.circular(18.r), reason: 'a small radius reads as a square card, not a comment');
+      expect(bubble.padding, EdgeInsetsDirectional.fromSTEB(12.w, 7.h, 12.w, 8.h));
+    });
+  });
+
   group('APP-ID, the picture: a stock picture by role, the person\'s own where they have one', () {
     Iterable<String> assets(WidgetTester tester) => tester
         .widgetList<Image>(find.byType(Image))

@@ -200,6 +200,33 @@ void main() {
       expect(tester.takeException(), isNull);
     });
 
+    for (final TextDirection dir in TextDirection.values) {
+      testWidgets('B-L-7: the elbow leaves ON the rail, not beside it (${dir.name}), on both sides', (WidgetTester tester) async {
+        final ServiceApplication q = _offer(rounds: _whole());
+        for (final bool customer in <bool>[true, false]) {
+          await _pump(tester, customer ? _card(q) : _page(q), dir: dir);
+          int checked = 0;
+          for (final int i in <int>[1, 2, 3]) {
+            final Finder step = find.byKey(ValueKey<String>(customer ? 'talkMove$i' : 'quoteStep$i'));
+            // The rail is the start border of the step's own box: the one DecoratedBox of the step that carries a BorderDirectional.
+            final Finder rail = find.descendant(
+                of: step,
+                matching: find.byWidgetPredicate((Widget w) => w is DecoratedBox && w.decoration is BoxDecoration && (w.decoration as BoxDecoration).border is BorderDirectional));
+            expect(rail, findsOneWidget, reason: 'step $i is not the last: it has a rail');
+            final Rect railBox = tester.getRect(rail);
+            final Rect elbow = tester.getRect(find.descendant(of: step, matching: find.byKey(const ValueKey<String>('stepElbow'))));
+            if (dir == TextDirection.rtl) {
+              expect(elbow.right, closeTo(railBox.right, 0.5), reason: 'step $i: the elbow\'s vertical stroke is on the rail\'s outer edge');
+            } else {
+              expect(elbow.left, closeTo(railBox.left, 0.5), reason: 'step $i: the elbow\'s vertical stroke is on the rail\'s outer edge');
+            }
+            checked++;
+          }
+          expect(checked, 3);
+        }
+      });
+    }
+
     testWidgets('the rail is #C8CDD0', (WidgetTester tester) async {
       await _pump(tester, _card(_offer(rounds: _whole())));
       final Iterable<BoxDecoration> rails = tester
