@@ -215,12 +215,14 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           // Not on your own advert: nobody saves their own listing to a shortlist (the owner, 23 Nov 2026, pathwalk item 19).
           // Nor on a closed one: nobody shortlists an advert that is no longer offered.
           if (!ownHeld && !_own && !_closed) SavePropertyButton(property: property),
-          IconButton(
-            tooltip: 'مشاركة',
-            icon: Icon(Icons.share_outlined,
-                size: 20.r, color: AppTheme.textPrimary),
-            onPressed: _share,
-          ),
+          // Not on a closed advert: the link it shares answers everybody else the 404 of an advert that never existed (pwJ review N4).
+          if (!_closed)
+            IconButton(
+              tooltip: 'مشاركة',
+              icon: Icon(Icons.share_outlined,
+                  size: 20.r, color: AppTheme.textPrimary),
+              onPressed: _share,
+            ),
           // G3: a listed moderator takes a live property down from here (the review door's rejection). Never on his OWN
           // advert, where the red «إخفاء المحتوى» hid his own ad from himself (the owner, 23 Nov 2026, item 19; the walk's
           // owner was also a listed moderator). The owner's own switch for pausing an ad is «عقاراتي»'s.
@@ -482,7 +484,8 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
               style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
             ),
           ),
-        if (property.priceNegotiable)
+        // Nor «قابل للتفاوض» on a closed advert: nothing is negotiated on what is sold (pwJ review N4).
+        if (property.priceNegotiable && !_closed)
           Container(
             margin: EdgeInsetsDirectional.only(start: 2.w),
             padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),

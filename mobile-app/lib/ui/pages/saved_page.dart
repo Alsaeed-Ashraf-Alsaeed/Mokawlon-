@@ -95,6 +95,9 @@ class SavedPage extends StatelessWidget {
                   store: SavedProperties.instance,
                   read: context.read<PropertiesCubit>().loadById,
                   idOf: (Property p) => p.id,
+                  // A saved advert that CLOSED since (its taker is answered it since 25 Nov 2026) is not drawn as one for sale: its page has no
+                  // heart to take it off with, and the site leaves it out too. Its heart is kept, as for every advert left out.
+                  leaveOut: (Property p) => p.dealStatus == PropertyDealStatus.closed,
                   emptyTitle: kNoSavedProperties,
                   emptyHint: kNoSavedPropertiesHint,
                   row: (BuildContext ctx, Property p) =>
@@ -145,7 +148,12 @@ class SavedAdvertsTab<T> extends StatefulWidget {
     required this.row,
     required this.emptyTitle,
     required this.emptyHint,
+    this.leaveOut,
   });
+
+  /// An advert that is read and is not drawn: the reader answers it (a closed advert is answered to the person who took it) and the
+  /// list still leaves it out, with its heart kept, as for an advert the read cannot place.
+  final bool Function(T item)? leaveOut;
 
   /// Where this tab stands in [SavedPage]'s tabs ([ReadsAgainAsATab.tabIndex]).
   final int? tabIndex;
@@ -222,7 +230,7 @@ class _SavedAdvertsTabState<T> extends State<SavedAdvertsTab<T>>
       final List<T> items = <T>[];
       for (int i = 0; i < ids.length; i++) {
         final T? item = read[i] ?? drawn[ids[i]];
-        if (item != null && widget.store.contains(widget.idOf(item))) items.add(item);
+        if (item != null && !(widget.leaveOut?.call(item) ?? false) && widget.store.contains(widget.idOf(item))) items.add(item);
       }
       setState(() {
         _items = items;

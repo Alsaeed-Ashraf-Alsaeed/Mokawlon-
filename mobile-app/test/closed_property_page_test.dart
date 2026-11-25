@@ -48,7 +48,7 @@ Property _closed({bool takenByYou = false, PropertyOfferType offer = PropertyOff
     Property(
       id: _ad, title: 'شقة للبيع في حي النرجس', ownerPhone: '', ownerName: 'السعيد', date: _future, propertyType: 'apartment',
       dealStatus: deal, status: PropertyStatus.approved, offerType: offer, expiresAt: _future, adLicenseNumber: '7200012345',
-      adLicenseExpiry: '2999-01-01', adLicenceChecked: true, takenByYou: takenByYou, servedLive: false,
+      adLicenseExpiry: '2999-01-01', adLicenceChecked: true, takenByYou: takenByYou, servedLive: false, priceNegotiable: true,
       // What the detail serves with no ratings read: zeros, which the page must not draw as «لا تقييمات» on a closed advert.
       ownerRatings: RatingsSummary.empty,
     );
@@ -187,7 +187,8 @@ void main() {
       expect(find.descendant(of: _pill, matching: find.text('تم البيع')), findsOneWidget);
       expect(find.byType(SavePropertyButton), findsNothing, reason: 'nobody shortlists an advert that is no longer offered');
       expect(find.byType(ModerationMenu), findsNothing, reason: 'nobody reports an advert that is no longer offered');
-      expect(find.byTooltip('مشاركة'), findsOneWidget, reason: 'CONTROL: the other actions of the bar are still there');
+      expect(find.byTooltip('مشاركة'), findsNothing, reason: 'its link answers everybody else 404');
+      expect(find.text('قابل للتفاوض'), findsNothing, reason: 'nothing is negotiated on what is sold');
       expect(_message, findsOneWidget, reason: 'the buyer\'s way back to the publisher');
     });
 
@@ -275,9 +276,11 @@ void main() {
           Property(
             id: _ad, title: 'شقة حية', ownerPhone: '', ownerName: 'السعيد', date: _future, propertyType: 'apartment',
             dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, expiresAt: _future, adLicenseNumber: '7200012345',
-            adLicenseExpiry: '2999-01-01', servedLive: true,
+            adLicenseExpiry: '2999-01-01', servedLive: true, priceNegotiable: true,
           ));
       expect(_pill, findsNothing);
+      expect(find.byTooltip('مشاركة'), findsOneWidget, reason: 'CONTROL: a live advert is shared');
+      expect(find.text('قابل للتفاوض'), findsOneWidget, reason: 'CONTROL: and negotiable');
       expect(find.byType(SavePropertyButton), findsOneWidget);
       expect(find.byType(ModerationMenu), findsOneWidget, reason: 'CONTROL: the report menu is there on a live advert');
       expect(_message, findsOneWidget);

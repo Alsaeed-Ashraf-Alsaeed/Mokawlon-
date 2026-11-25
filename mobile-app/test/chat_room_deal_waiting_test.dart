@@ -220,6 +220,30 @@ void main() {
     expect(_waitingLine, findsNothing, reason: 'and no wait is said there either');
   });
 
+  testWidgets('AN ACCOUNT THAT IS GONE has its deal drawn nowhere: no band, and no wait said in one line while the keyboard is up (0435 voided it)',
+      (WidgetTester tester) async {
+    server.thread = ThreadDeal(deal: server._made(DealPhase.proposed));
+    await pump(
+        tester,
+        thread: ChatThreadModel(
+          id: _chat,
+          participants: const <String>[_me, _other],
+          participantNames: const <String, String>{_other: 'سلطان'},
+          lastMessageText: 'مرحبا',
+          lastMessageAt: DateTime.utc(2026, 11, 25, 9),
+          lastMessageSender: _other,
+          unread: const <String, int>{_me: 0},
+          projectSummary: _title,
+          advertKind: 'property',
+          advertId: 'a-1',
+          otherGone: true,
+        ));
+    expect(_waitingBand, findsNothing, reason: 'no deal is offered or answered with an account that left');
+    await keyboard(tester, up: true);
+    expect(_waitingBand, findsNothing);
+    expect(_waitingLine, findsNothing, reason: 'and the line is not drawn over a person who is not there');
+  });
+
   testWidgets('THE ANSWER ARRIVES (a push, or the app coming back): the room reads the deal again and the wait goes, band and line alike',
       (WidgetTester tester) async {
     await pump(tester);
