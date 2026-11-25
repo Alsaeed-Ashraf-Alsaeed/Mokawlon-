@@ -248,6 +248,98 @@ void main() {
       expect(store.lines, <List<num>?>[null], reason: 'no parts on this offer: none sent');
     });
 
+    // B-L-8: the sum line is red when it does not add up — and before a price is typed nothing can add up to nothing.
+    testWidgets('NO SUM LINE BEFORE A PRICE IS TYPED: «المجموع 40,000 من 0 ريال» is not the first thing the sheet says', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(
+          mine: _quote(stages: _stages(20000, 20000), lines: _parts(25000, 15000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      expect(find.byKey(_k('priceSheetStage-k1')), findsOneWidget, reason: 'CONTROL: the milestones are drawn');
+      expect(find.byKey(_k('priceSheetStagesSum')), findsNothing, reason: 'no price typed: nothing to add up to');
+      expect(find.byKey(_k('priceSheetPartsSum')), findsNothing);
+      expect(find.textContaining('من 0 ريال'), findsNothing);
+      await tester.enterText(_priceField, '38000');
+      await tester.pump();
+      expect(_text(tester, 'priceSheetStagesSum'), 'المجموع 40,000 من 38,000 ريال · الزيادة 2,000 ريال', reason: 'a price is typed: the line is there');
+      expect(find.byKey(_k('priceSheetPartsSum')), findsOneWidget);
+      await tester.enterText(_priceField, '');
+      await tester.pump();
+      expect(find.byKey(_k('priceSheetStagesSum')), findsNothing, reason: 'cleared again');
+    });
+
+    // A-F5: the door's `stage_unpriced` (0512): a milestone at zero is refused. The sum alone was checked, so [38,000, 0] reached it.
+    testWidgets('A MILESTONE AT ZERO NEVER GOES, even where the milestones add up to the price: the send is off and the line says why',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.text('سعر آخر'));
+      await tester.enterText(_priceField, '38000');
+      await tester.enterText(_messageField, 'بعد المعاينة');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k1')), '38,000');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k2')), '');
+      await tester.pump();
+      expect(_text(tester, 'priceSheetStagesSum'), 'المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال', reason: 'CONTROL: they add up');
+      expect(_text(tester, 'priceSheetStagesAmount'), 'اكتب مبلغًا لكل مرحلة');
+      expect(_sendEnabled(tester), isFalse, reason: 'a milestone left at zero: stage_unpriced');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k1')), '19,000');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k2')), '19,000');
+      await tester.pump();
+      expect(find.byKey(_k('priceSheetStagesAmount')), findsNothing);
+      expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: every milestone above zero');
+    });
+
+    testWidgets('THE ACCEPTANCE WITH A RE-SPLIT too: a milestone at zero keeps «حفظ وقبول السعر» off', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 38000)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      await tester.enterText(find.byKey(_k('priceSheetStage-k1')), '38,000');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k2')), '');
+      await tester.pump();
+      expect(_text(tester, 'priceSheetStagesSum'), 'المجموع 38,000 من 38,000 ريال · المتبقي 0 ريال', reason: 'CONTROL: they add up');
+      expect(_sendEnabled(tester), isFalse);
+      await tester.enterText(find.byKey(_k('priceSheetStage-k1')), '30,000');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k2')), '8,000');
+      await tester.pump();
+      expect(_sendEnabled(tester), isTrue, reason: 'CONTROL: both above zero');
+    });
+
+    // B-L-4: a price with halalas (a raw API caller can file one; both clients' fields are whole riyals). The milestones cannot add up
+    // to it by whole riyals: the sheet says so, in the pinned footer, and the auto-fill (which would write a rounded fraction) is off.
+    testWidgets('A PRICE WITH HALALAS: «قبول السعر» over milestones says why it cannot match, the auto-fill is off, the send stays off',
+        (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(price: 1000, stages: <Map<String, dynamic>>[
+        <String, dynamic>{'id': 'k1', 'title': 'الحفر', 'amount': 500},
+        <String, dynamic>{'id': 'k2', 'title': 'التشطيب', 'amount': 500},
+      ], rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 1000.5)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      expect(_text(tester, 'priceSheetError'),
+          'السعر 1,000.50 ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل. ارفض السعر أو اقترح سعرًا بالريال الكامل.');
+      expect(tester.widget<TextButton>(find.byKey(_k('priceSheetAutoStages'))).onPressed, isNull, reason: 'it would write a rounded fraction');
+      expect(_sendEnabled(tester), isFalse);
+      await tester.enterText(find.byKey(_k('priceSheetStage-k1')), '500');
+      await tester.enterText(find.byKey(_k('priceSheetStage-k2')), '501');
+      await tester.pump();
+      expect(_sendEnabled(tester), isFalse, reason: 'no whole-riyal list adds up to 1,000.50');
+      expect(store.rounds, isEmpty);
+    });
+
+    testWidgets('A WHOLE-RIYAL PRICE says nothing of halalas and keeps its auto-fill (CONTROL)', (WidgetTester tester) async {
+      userPhone = _contractor;
+      final _Store store = _Store(mine: _quote(price: 1000, stages: <Map<String, dynamic>>[
+        <String, dynamic>{'id': 'k1', 'title': 'الحفر', 'amount': 500},
+        <String, dynamic>{'id': 'k2', 'title': 'التشطيب', 'amount': 500},
+      ], rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 1001)]));
+      await _pump(tester, _publicApiRow(), _Cubit(store, _contractor));
+      await _tap(tester, find.byKey(_k('priceAccept')));
+      expect(find.byKey(_k('priceSheetError')), findsNothing);
+      expect(tester.widget<TextButton>(find.byKey(_k('priceSheetAutoStages'))).onPressed, isNotNull);
+    });
+
     testWidgets('A PRICE UNDER ONE RIYAL A MILESTONE says so and moves nothing', (WidgetTester tester) async {
       userPhone = _contractor;
       final _Store store = _Store(mine: _quote(stages: _stages(20000, 20000), rounds: <Map<String, dynamic>>[_r('customer', 'counter', price: 36000)]));

@@ -58,6 +58,7 @@ const String kStagesMustMatchAcceptedLine = 'عدّل مبالغ المراحل 
 const String kPartsMustMatchLine = 'عدّل مبالغ البنود لتساوي السعر';
 const String kPartsLine = 'مبالغ البنود';
 const String kPartsAmountLine = 'اكتب مبلغًا لكل بند';
+const String kStageAmountLine = 'اكتب مبلغًا لكل مرحلة';
 const String kAutoSplit = 'وزّع تلقائيًا';
 const String kDeclinePriceLabel = 'رفض السعر';
 const String kDeclineReasonField = 'سبب الرفض (اختياري)';
@@ -81,6 +82,19 @@ const String kResplitFailed = 'تعذر توزيع المبالغ، حاول م�
 /// What a «سعر جديد» typed equal to the latest counter says (the server's `same_price` compares with the latest counter, a refused one
 /// included, else with the offer's own price): it names that counter. «السعر الحالي» is the offer's price alone (the card's words).
 String samePriceLine(num latest) => 'هذا هو آخر سعر مقترح ${formatRiyals(latest)}، اكتب سعرًا مختلفًا';
+
+/// A price with halalas (1,000.50) cannot be laid out over amount fields that take whole riyals. The sheet says so where the milestones
+/// or the parts must add up to it, and what the contractor can do instead. (The app's and the site's price fields are whole riyals, so
+/// only a raw API caller files such a price; the door itself accepts halalas.)
+String halalaPriceLine(num price) {
+  // `formatRiyals` rounds to whole riyals: the line must show the halalas it is about.
+  final int halalas = (price * 100).round();
+  final String shown = '${formatAmount(halalas ~/ 100)}.${(halalas % 100).toString().padLeft(2, '0')}';
+  return 'السعر $shown ريال فيه هللات، ولا تُكتب المبالغ هنا إلا بالريال الكامل. ارفض السعر أو اقترح سعرًا بالريال الكامل.';
+}
+
+/// Whether [price] carries halalas.
+bool priceHasHalalas(num price) => (price * 100).round() % 100 != 0;
 
 /// The acceptance's button, naming the price it accepts: «قبول السعر 38,000 ريال».
 String acceptPriceLabel(num price) => 'قبول السعر ${formatRiyals(price)}';
@@ -433,7 +447,7 @@ class _AmountList {
   /// its amount across the sheet's width, as the offer's sheet lays a milestone's price under its name. Beside the name, two
   /// fifths of a 360-wide phone cut «1,250,000» short, and at text ×1.3 ran every amount into «ريال» (drawn in the phone's own
   /// face, 21 Nov 2026). The sum line, «وزّع تلقائيًا» and the sentence where it cannot split come after the rows.
-  List<Widget> rows({required num price, required VoidCallback onChanged, required VoidCallback onAuto}) => <Widget>[
+  List<Widget> rows({required num price, required VoidCallback onChanged, required VoidCallback onAuto, bool canAuto = true}) => <Widget>[
         for (int i = 0; i < controllers.length; i++)
           Padding(
             padding: EdgeInsets.only(bottom: 10.h),
@@ -461,16 +475,19 @@ class _AmountList {
               ],
             ),
           ),
-        Text(
-          stagesSumLine(sum, price),
-          key: ValueKey<String>('priceSheet${name == 'stages' ? 'Stages' : 'Parts'}Sum'),
-          style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: sum == price ? MyStyles.c2 : kOfferSheetRed),
-        ),
+        // No sum line until there is a price to add up to: «المجموع 1,250,000 من 0 ريال · الزيادة 1,250,000 ريال» in red was the first thing
+        // a contractor read when the sheet opened, before a digit was typed (B-L-8).
+        if (price > 0)
+          Text(
+            stagesSumLine(sum, price),
+            key: ValueKey<String>('priceSheet${name == 'stages' ? 'Stages' : 'Parts'}Sum'),
+            style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.w700, color: sum == price ? MyStyles.c2 : kOfferSheetRed),
+          ),
         Align(
           alignment: AlignmentDirectional.centerStart,
           child: TextButton.icon(
             key: ValueKey<String>('priceSheetAuto${name == 'stages' ? 'Stages' : 'Parts'}'),
-            onPressed: price > 0 ? onAuto : null,
+            onPressed: price > 0 && canAuto ? onAuto : null,
             icon: Icon(Icons.auto_fix_high, size: 16.r),
             label: Text(kAutoSplit, style: TextStyle(fontSize: 12.r)),
           ),
@@ -593,7 +610,14 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
 
   bool get _partsMode => widget.application.priceMode == QuotePriceMode.parts;
 
-  bool get _stagesOk => _stages == null || _stages.sum == _atPrice;
+  /// The milestones add up to the price AND each is above zero (the door's `stage_unpriced`, 0512: a milestone at zero is refused).
+  bool get _stagesOk => _stages == null || (_stages.sum == _atPrice && _stages.allPositive);
+
+  /// Accepting (or re-splitting) at a price with halalas, over milestones, or parts that must add up: whole-riyal fields cannot match it.
+  bool get _halalaMismatch =>
+      (widget.accepting || widget.resplitting) &&
+      priceHasHalalas(_standing) &&
+      (_stages != null || (_parts != null && _partsMode));
 
   /// In «سعر بالبنود» the parts ARE the price; in «سعر إجمالي» they may differ (a warning, asked once).
   bool get _partsOk {
@@ -851,7 +875,8 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
           : accepting
               ? (stages != null ? kStagesMustMatchAcceptedLine : kPartsMustMatchLine)
               : (_offerPrice > 0 ? 'السعر الحالي ${formatRiyals(_offerPrice)}' : null),
-      error: _error,
+      // In the pinned footer, where it stays in view: the send is off and this is why.
+      error: _error ?? (_halalaMismatch ? halalaPriceLine(standing) : null),
       stuck: _stuck,
       children: <Widget>[
         if (!accepting && !resplitting) ...<Widget>[
@@ -888,7 +913,10 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             price: atPrice,
             onChanged: () => setState(() {}),
             onAuto: () => setState(() => stages.autoSplit(atPrice)),
+            canAuto: !_halalaMismatch,
           ),
+          if (!stages.allPositive)
+            Text(kStageAmountLine, key: const ValueKey<String>('priceSheetStagesAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
         ],
         if (parts != null) ...<Widget>[
           SizedBox(height: 10.h),
@@ -899,6 +927,7 @@ class _AmountsSheetState extends State<_AmountsSheet> with OfferMeterWait<_Amoun
             price: atPrice,
             onChanged: () => setState(() {}),
             onAuto: () => setState(() => parts.autoSplit(atPrice)),
+            canAuto: !_halalaMismatch,
           ),
           if (!parts.allPositive)
             Text(kPartsAmountLine, key: const ValueKey<String>('priceSheetPartsAmount'), style: TextStyle(fontSize: 11.5.r, color: kOfferSheetRed)),
