@@ -483,6 +483,38 @@ void main() {
       expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget);
     });
 
+    testWidgets('R7 of the B6b review: an offer HIRED ELSEWHERE in the seconds after `answer_first` says that nothing was accepted and its card\'s word, not «accept again»', (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'approved'));
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 1);
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: مقبول')), findsOneWidget, reason: 'the card\'s word for a hired offer on an open project, after the prefix');
+      expect(find.text(kHireOfferMovedLine), findsNothing, reason: '«accept again» to a hire that was made');
+      expect(_hire(), findsNothing);
+    });
+
+    testWidgets('R8 of the B6b review: the check puts its copy in the offer\'s OWN place in the list: with two offers, the second withdrawn changes the second card and leaves the first',
+        (tester) async {
+      userPhone = schedCustomer;
+      final Map<String, dynamic> first = schedOffer(stages: false);
+      final Map<String, dynamic> second = schedOffer(id: 'q2', price: 52000, stages: false);
+      final SchedStore store = SchedStore(second);
+      store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[first, second]];
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 2400));
+      expect(_hire('q1'), findsOneWidget, reason: 'CONTROL: both are drawn, pending');
+      expect(_hire('q2'), findsOneWidget);
+      await schedTap(tester, _hire('q2'));
+      store.approveRefusals.add((refusal: _answerFirst, during: () => second['status'] = 'withdrawn'));
+      await _confirmHire(tester);
+      await schedFrames(tester, 6);
+      expect(store.asked, <String>['q2', 'q2'], reason: 'the check and the read after the refusal asked for the second offer');
+      expect(_hire('q2'), findsNothing, reason: 'the second card holds the copy the check read: withdrawn');
+      expect(find.descendant(of: key('offerStanding-api:q2'), matching: find.text('سحب المقاول عرضه')), findsOneWidget);
+      expect(_hire('q1'), findsOneWidget, reason: 'and the FIRST card is the first offer, still pending with its «قبول»');
+      expect(find.byKey(const ValueKey<String>('offerStanding-api:q1')), findsNothing);
+    });
+
     testWidgets('L-2: HIRED ELSEWHERE after `answer_first`: the check read one offer, so the list is read ONCE more, and the rival the hire turned out says «لم يُختر»', (tester) async {
       userPhone = schedCustomer;
       final Map<String, dynamic> offer = schedOffer(stages: false);

@@ -143,6 +143,15 @@ void main() {
       expect(tester.widget<Text>(key('hireItemShiftHint')).data, tester.widget<Text>(key('scheduleShiftHint')).data, reason: 'one sentence in both places');
     });
 
+    testWidgets('R6 of the B6b review: a start passed by EXACTLY ONE DAY says the hint, in the singular («بمقدار يوم واحد»)', (tester) async {
+      final Map<String, dynamic> oneDay = schedRow(1, 'proposed', 'contractor',
+          start: '2026-11-24', end: '2026-12-10', note: 'نبدأ بعد الإجازة', stages: <List<String>>[<String>['k1', '2026-11-30'], <String>['k2', '2026-12-10']]);
+      await card(tester, schedOffer(talk: <Map<String, dynamic>>[oneDay]));
+      await schedTap(tester, _hire());
+      expect(find.descendant(of: key('hireItemSchedule'), matching: key('hireItemShiftHint')), findsOneWidget);
+      expect(find.text('مضى موعد البدء المقترح، فسيبدأ الموعد اليوم وتتحرك كل التواريخ بمقدار يوم واحد'), findsOneWidget, reason: 'written out: 24 to 25 November is one day');
+    });
+
     testWidgets('NO HINT where nothing would move: a proposal that starts later, and one whose start is the offer\'s own (the hire\'s shift is for that one, not this)', (tester) async {
       await card(tester, schedOffer(talk: <Map<String, dynamic>>[_theirSchedule()]));
       await schedTap(tester, _hire());
@@ -331,6 +340,21 @@ void main() {
       await confirmHire(tester);
       expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
     });
+
+    // R5 of the B6b review: the dates line is for an offer whose start OR end is not the one the confirm named, each alone, not only both.
+    for (final ({String what, Map<String, String> move, String line}) c in <({String what, Map<String, String> move, String line})>[
+      (what: 'the END alone', move: <String, String>{'endsOn': '2026-12-29'}, line: 'الموعد الحالي: من 1 ديسمبر إلى 29 ديسمبر.'),
+      (what: 'the START alone', move: <String, String>{'startsOn': '2026-12-03'}, line: 'الموعد الحالي: من 3 ديسمبر إلى 31 ديسمبر.'),
+    ]) {
+      testWidgets('the dialog names the new dates where ${c.what} moved (the other stands as the confirm named it)', (tester) async {
+        final SchedStore store = await card(tester, schedOffer(stages: false));
+        await schedTap(tester, _hire());
+        c.move.forEach((String k, String v) => store.offer[k] = v);
+        await confirmHire(tester);
+        expect(store.approved, isEmpty);
+        expect(find.textContaining(c.line), findsOneWidget, reason: '${c.what}: the dates as they stand now, written out');
+      });
+    }
 
     testWidgets('the dates moved AND a question comes first (her own proposal waits): the dates are named in that question, once', (tester) async {
       final SchedStore store = await card(
