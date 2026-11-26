@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
 import 'package:real_state/data/api/saved_remote.dart' show isApiId;
-import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor;
+import 'package:real_state/data/api/public_profile_api.dart' show ProfileDoor, PublicProfile, PublicProfileApi, PublicProfileStore;
 import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -23,6 +23,7 @@ import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/own_content_banner.dart';
 import '../../styles/my_style.dart';
+import '../widgets/badges/official_badge.dart';
 import '../widgets/home/remote_image.dart';
 import '../widgets/marketplace/listing_card.dart';
 import '../widgets/marketplace/save_listing_button.dart';
@@ -92,9 +93,12 @@ String listingShareMessage(Listing listing) {
 /// number is shown with its unit, which is the difference between «180» and
 /// «180 م²».
 class ListingPage extends StatefulWidget {
-  const ListingPage({super.key, required this.listing, this.reviewBar});
+  const ListingPage({super.key, required this.listing, this.reviewBar, this.profiles});
 
   final Listing listing;
+
+  /// Where the seller's public profile is read; the API unless a test hands its own.
+  final PublicProfileStore? profiles;
 
   /// A moderator's approve and reject, when the page is opened from a review queue
   /// ([ReviewDecisionBar]); it stands where the contact bar would.
@@ -125,6 +129,14 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   Listing get listing => _whole ?? widget.listing;
   Listing? _whole;
 
+  late final PublicProfileStore _profiles = widget.profiles ?? PublicProfileApi.fromEnvironment();
+
+  /// The seller as their public profile shows them, read once through this listing (the door `by-listing`), after the page is up and never on the way
+  /// to its first frame, as the property page reads its publisher's. It carries the seller's official marks, which the listing's own read does not: the
+  /// «نفاذ» beside «المعلن» (the owner, 25 Nov 2026, pathwalk 33: «1-yes»; his rule of 21 Nov, every viewer sees every badge). Null while it is read
+  /// and when it cannot be, so the line stays as it was.
+  PublicProfile? _sellerProfile;
+
   int _photo = 0;
   bool _openingChat = false;
 
@@ -135,6 +147,14 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
   void initState() {
     super.initState();
     final ListingsCubit cubit = context.read<ListingsCubit>();
+    // Not for a listing that is no longer live (sold, or still waiting for review): the door answers a live one only (`listings_live`), so the read could
+    // only be refused, and the line then names the seller with no mark.
+    if (widget.listing.id.isNotEmpty && widget.listing.status == ListingStatus.approved && widget.listing.dealStatus != ListingDealStatus.sold) {
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final PublicProfile? who = await _profiles.load(ProfileDoor.listing, widget.listing.id).catchError((Object _) => null);
+        if (mounted && who != null) setState(() => _sellerProfile = who);
+      });
+    }
     // One opening, counted by H8 (VIEW-COUNTS, the owner, 6 Nov 2026) — see the cubit.
     cubit.registerListingView(listing);
     // A board's card is not the listing: one read, the listing whole (H2),
@@ -613,7 +633,10 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     final String picture = listing.ownerImageUrl.trim();
     return InkWell(
       key: const ValueKey<String>('listingPublisherProfile'),
-      onTap: listing.id.isEmpty ? null : () => Navigator.of(context).push(MaterialPageRoute<void>(builder: (_) => PublicProfilePage(door: ProfileDoor.listing, thing: listing.id))),
+      onTap: listing.id.isEmpty
+          ? null
+          : () => Navigator.of(context).push(MaterialPageRoute<void>(
+              builder: (_) => PublicProfilePage(door: ProfileDoor.listing, thing: listing.id, initial: _sellerProfile, store: _profiles))),
       child: Row(
         children: <Widget>[
           if (picture.isEmpty)
@@ -631,11 +654,24 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
               crossAxisAlignment: CrossAxisAlignment.start,
               mainAxisSize: MainAxisSize.min,
               children: <Widget>[
-                Text(
-                  'المعلن: ${listing.ownerName}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+                // The seller's official mark beside the name, as the property page's «المعلن» row draws its publisher's: «نفاذ» from the profile.
+                // Never a number. (A goods seller has no «فال»: that is a broker's.)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        'المعلن: ${listing.ownerName}',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
+                      ),
+                    ),
+                    if (_sellerProfile?.nafathVerified ?? false) ...<Widget>[
+                      SizedBox(width: 6.w),
+                      OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('listingPublisherNafath'), size: 16.r),
+                    ],
+                  ],
                 ),
                 // The seller's stars (owner, 14 Nov 2026): the detail's copy of their profile's card; a board's card carries none.
                 if (listing.ownerRatings case final RatingsSummary stars)
