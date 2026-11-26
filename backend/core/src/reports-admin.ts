@@ -51,8 +51,10 @@ export interface QueuedReport {
    *  would refuse them `report_party`. The card says THAT, and not «another moderator decides» (which may be false: there may be nobody else who may).
    *  Always together with `routed` (the door refuses), which an older client reads as today's refusal. false for a caller who is not an elevated moderator. */
   party: boolean;
-  /** A moderator tied to a party decided this report because no other moderator was free (0519's `decided_in_conflict_at`): the record, a fact
-   *  about that moment that is never cleared (a reopened report keeps it). Names nobody: neither the moderator nor the party. */
+  /** The decision that STANDS on this report was made by a moderator tied to a party, because no other moderator was free (0519's `decided_in_conflict_at`
+   *  is the moment of that decision, `resolved_at` the moment of the standing one: equal only when the tied one's decision is the one in force). The column
+   *  itself is never cleared (a reopened report keeps it), but a free moderator's later decision, or a reopen, takes the line off the card: it describes
+   *  the decision shown, not the history. Names nobody: neither the moderator nor the party. */
   decidedInConflict: boolean;
 }
 
@@ -111,7 +113,7 @@ const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details
         q.status, q.resolved_by, q.resolved_at, q.resolution_note, q.took_down, q.took_down_at,
         q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
         EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available,
-        EXISTS (SELECT 1 FROM reports d WHERE d.id = q.id AND d.decided_in_conflict_at IS NOT NULL) AS decided_in_conflict`;
+        EXISTS (SELECT 1 FROM reports d WHERE d.id = q.id AND d.decided_in_conflict_at = d.resolved_at) AS decided_in_conflict`;
 const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>, despite: ReadonlySet<string>, party: ReadonlySet<string>): QueuedReport => ({
   id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
   details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),

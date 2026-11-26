@@ -81,7 +81,8 @@ class QueuedReport {
       // 0519: the signed-in moderator is himself the reported party or the reporter: a party never decides, deadlock or not, and the card says
       // THAT. Only a literal true; the server sends it together with `routed` (the door refuses), and the card draws the party's sentence.
       party: j['party'] == true,
-      // 0519: a moderator tied to a party decided this report because no other moderator was free (the record, never cleared).
+      // 0519: the decision that stands on this report was made by a moderator tied to a party, because no other moderator was free (the server's word:
+      // a free moderator's later decision, or a reopen, clears it from the card; the column behind it is never cleared).
       decidedInConflict: j['decidedInConflict'] == true,
     );
   }
@@ -139,7 +140,8 @@ class QueuedReport {
   /// to). The verdicts are not offered.
   final bool party;
 
-  /// A moderator tied to a party decided this report because no other moderator was free (0519): the record, which names nobody.
+  /// The decision that stands on this report was made by a moderator tied to a party, because no other moderator was free (0519): the record,
+  /// which names nobody. A free moderator's later decision clears it from the card, so a closed row says it only of the decision it shows.
   final bool decidedInConflict;
 
   /// This row once another open report against the same account is decided:

@@ -298,6 +298,46 @@ describe('a moderator tied to a party decides ONLY when no other moderator is fr
     }
   });
 
+  test('the «decided while tied» line belongs to the decision that STANDS: a free moderator who decides the report again takes it off the card (the column keeps the fact), and a tied decision at deadlock puts it back (P-3)', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    const others = (await owner!.query('UPDATE moderators SET revoked_at = now() WHERE revoked_at IS NULL AND account_id <> $1 RETURNING account_id', [moderator.id]))
+      .rows.map((r) => r.account_id as string);
+    try {
+      // (the deadlock test above may have made this stranger already: the same account serves)
+      const stranger = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) ON CONFLICT (phone) DO UPDATE SET name = excluded.name RETURNING id', [STRANGER_C, 'غريب'])).rows[0].id as string;
+      const insert = async (by: string, about: string): Promise<string> =>
+        (await owner!.query("INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'تدقيق') RETURNING id", [by, about])).rows[0].id as string;
+      await insert(moderator.id, stranger);                            // the moderator reported the stranger: a report about the stranger is a tie
+      const R = await insert(reporter.id, stranger);
+      const card = async (): Promise<{ status: string; decidedInConflict: boolean; resolvedBy: string | null }> => (await one(app, moderator, R)).json();
+      const column = async (): Promise<boolean> => (await owner!.query('SELECT decided_in_conflict_at IS NOT NULL AS v FROM reports WHERE id = $1', [R])).rows[0].v;
+      // 1. The tied moderator, alone, decides at deadlock: the card says it.
+      assert.equal((await resolve(app, moderator, R, { status: 'resolved', note: 'تم' })).statusCode, 200);
+      assert.deepEqual([(await card()).status, (await card()).decidedInConflict, await column()], ['resolved', true, true]);
+      // 2. A free moderator (listed again, on a live elevation) decides the same report again: his decision stands, and it was not made while tied.
+      const free = (await owner!.query('SELECT id FROM accounts WHERE phone = $1', [FREE_MODERATOR])).rows[0].id as string;
+      const freeSession = (await owner!.query(
+        `INSERT INTO sessions (account_id, family_id, refresh_hash, expires_at) VALUES ($1, gen_random_uuid(), sha256(gen_random_bytes(8)), now() + interval '1 day') RETURNING id`, [free])).rows[0].id as string;
+      await owner!.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')", [free, freeSession]);
+      await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = $1', [free]);
+      await withActor(pool!, { role: 'moderator', accountId: free, sessionId: freeSession },
+        (tx) => tx.query("SELECT report_resolve($1, 'dismissed'::report_status, 'مشرف حر')", [R]));
+      const after = await card();
+      assert.deepEqual([after.status, after.resolvedBy === free, after.decidedInConflict], ['dismissed', true, false], 'the line stayed under a free moderator\'s decision');
+      assert.equal(await column(), true, 'the column keeps the fact that a tied decision was once made');
+      // 3. Deadlock again (the free moderator is taken off) and the tied moderator decides it again: the standing decision is the tied one's.
+      await owner!.query('UPDATE moderators SET revoked_at = now() WHERE account_id = $1', [free]);
+      assert.equal((await resolve(app, moderator, R, { status: 'dismissed', note: 'مرة أخرى' })).statusCode, 200);
+      assert.deepEqual([(await card()).resolvedBy === moderator.id, (await card()).decidedInConflict], [true, true]);
+      // 4. And a reopen puts the report back in the queue: nothing is said of a decision that no longer stands.
+      assert.equal((await resolve(app, moderator, R, { status: 'pending' })).statusCode, 200);
+      assert.deepEqual([(await card()).status, (await card()).decidedInConflict, await column()], ['pending', false, true]);
+    } finally {
+      await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1::uuid[])', [others]);
+      await app.close();
+    }
+  });
+
   test('core: every row carries all three flags, true or false, for an elevated moderator', async (t) => {
     if (needDb(t)) return;
     const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
