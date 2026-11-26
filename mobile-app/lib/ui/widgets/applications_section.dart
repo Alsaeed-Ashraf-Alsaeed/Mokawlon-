@@ -332,27 +332,6 @@ String? offerStandingWord(ServiceApplication application, AskedService project) 
   return null;
 }
 
-/// What the hire says after `answer_first` when the read of the offer finds NOTHING waiting on the customer any more. Pending, it is still hers to accept,
-/// and what changed is that she answered it elsewhere: [kHireOfferMovedLine]. Anything else closed it in the seconds before the read, and «…ثم اقبل مرة أخرى»
-/// would send her to a «قبول» the card no longer has, so each state says its own line, in the words of the offer path's titles to the customer (the B6b
-/// re-check's L-4: the card's bare status word after her «قبول» read as «your acceptance was refused», and «لم يتم القبول: مقبول» contradicted itself):
-/// withdrawn [kHireWithdrawnLine]; refused by her [kHireRefusedByYouLine]; turned out by a hire of another offer, [kHireLostToAnotherLine]; and hired
-/// (whatever the project's state: in progress, completed, cancelled after the hire) [kHireAlreadyHiredLine], which has no prefix, since the offer IS
-/// accepted. «سحب المقاول عرضه» stays a literal in offerStandingWord, as the site's test (projectOffers.test.ts) pins that line of this file.
-String hireNothingWaitsLine(ServiceApplication now) {
-  if (now.isPending) return kHireOfferMovedLine;
-  if (now.isWithdrawn) return kHireWithdrawnLine;
-  if (now.notPicked) return kHireLostToAnotherLine; // before isRejected: a not-picked offer is a rejected one a hire turned out
-  if (now.isRejected) return kHireRefusedByYouLine;
-  return kHireAlreadyHiredLine;
-}
-
-/// The four lines of [hireNothingWaitsLine], one constant each, so a change of words is one line (drafts for the owner; the lead's picks after the re-check).
-const String kHireWithdrawnLine = 'لم يتم القبول: سحب المقاول عرضه';
-const String kHireRefusedByYouLine = 'لم يتم القبول: رفضت هذا العرض';
-const String kHireLostToAnotherLine = 'لم يتم القبول: اخترت عرضًا آخر';
-const String kHireAlreadyHiredLine = 'سبق أن قبلت هذا العرض';
-
 /// A-a's state 4 (the owner, 19 Nov 2026; Q2's (a)): the contractor's account is not live any more, deleted or suspended — never
 /// said apart — so nothing can be asked of them, and «تم إنجاز المشروع» finishes the project alone after this warning.
 const String kFinishAloneWarning = 'لم يعد حساب المقاول متاحًا، فلا يمكنه الرد على طلب الإغلاق. هل انتهى العمل؟ '
@@ -1661,18 +1640,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           await _approve(now, moved: hired.sentence, justRead: true);
           return;
         }
-        // Nothing waits any more: the server's sentence would send her to answer what is no longer there, so the line says what is true (B-N-1).
-        // She answered it on another phone: the offer moved and nothing was accepted. Or the offer CLOSED in the seconds before this read (the
-        // contractor withdrew it right after his counter; it was refused or accepted elsewhere): then the card's own word, and the card, which holds
-        // the copy this read brought (_keepRead), draws no «قبول» (offrw B6b; the B3 re-check's N-R1). A read that failed or did not bring the offer
-        // cannot say either: the sentence stands.
-        sayOfferLine(context, now != null ? hireNothingWaitsLine(now) : (hired.sentence ?? kOfferSendFailedLine));
-        // HIRED elsewhere in those seconds (her other phone): that hire turned every rival out, and the check read ONE offer, so only this card is
-        // up to date. ONE read of the list, only in this branch, brings the rivals' «لم يُختر» and the project's state (the B6b review's L-2; the whole-list
-        // read this check replaced did it for every refusal, a refused or withdrawn offer has no rival to turn out and reads nothing more). The same where
-        // THIS offer lost to a hire (`notPicked`): the offer she hired on the other phone is another card, and it would stay drawn pending with a live «قبول»
-        // (the re-check's R-2, the mirror of L-2).
-        if (now != null && (now.isApproved || now.notPicked)) await _load();
+        // The read could not say: the server's sentence stands (nothing was checked, nothing is hired).
+        if (now == null) {
+          sayOfferLine(context, hired.sentence ?? kOfferSendFailedLine);
+          return;
+        }
+        // Nothing waits any more, so the server's sentence would send her to answer what is no longer there. The offer is not what the page showed: she
+        // answered it on another phone, or it was withdrawn, refused, hired or turned out by another hire in those seconds (the owner, 26 Nov 2026,
+        // first-hand: «if the page did not refresh and the user pressed on accept offer on an offer that changed but not refreshed on the page the user
+        // currently in tell the user a generic error please try again»). The generic sentence, and ONE read of the page, so every card shows its true state:
+        // the rivals of an offer hired elsewhere say «لم يُختر», the offer she hired there says so and has no «قبول» (the B6b review's L-2 and the re-check's
+        // R-2, now for every state: the check read ONE offer, and the whole-list read it replaced refreshed every card). Nothing is hired, nothing reopens.
+        sayOfferLine(context, kApiGenericMessage);
+        await _load();
         return;
       }
       // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and

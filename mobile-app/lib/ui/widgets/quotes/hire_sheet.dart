@@ -36,23 +36,6 @@ const String kHireButton = 'قبول العرض';
 bool hireWaitsOnCustomer(ServiceApplication a) =>
     a.isPending && ((a.canAnswer && a.awaitingRoundFrom == RoundBy.customer) || a.scheduleWaitsOnCustomer);
 
-/// Said when the offer moved between what the hire's questions named and the read made right after the confirm (review A, F1): nothing was hired.
-/// It ends with a full stop (offrw B6b; the 4b review's NIT 1): in the dialog the next sentence follows it, and without the stop the two ran together.
-const String kHireOfferMovedLine = 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.';
-
-/// «الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.»: the offer's dates as they stand now, in the words the hire's other dialogs use for them
-/// («الموعد الحالي» of [hireOverOwnScheduleNote], «من … إلى …» of [quotePeriodLabel]). A draft for the owner.
-String hireDatesNowLine(ServiceApplication now, {required String today}) =>
-    'الموعد الحالي: ${quotePeriodLabel(now.startsOn, now.endsOn, today: today)}.';
-
-/// What the dialog says when the hire comes round again over an offer that moved after the confirm: [kHireOfferMovedLine], and where the offer's DATES
-/// are not the ones the confirm named, [hireDatesNowLine] after it, so «راجع التغيير» points at something the dialog shows (the 4b review's NIT 1: a
-/// price that moved is named by the confirm's own «بمبلغ X», and a date that moved was named nowhere). Said whether or not the price moved too.
-String hireMovedLine(ServiceApplication named, ServiceApplication now, {required String today}) {
-  final bool datesMoved = now.hasPeriod && (now.startsOn != named.startsOn || now.endsOn != named.endsOn);
-  return datesMoved ? '$kHireOfferMovedLine ${hireDatesNowLine(now, today: today)}' : kHireOfferMovedLine;
-}
-
 /// Said when the read made right after the confirm failed, or did not bring the offer (the 4b review's R1, 0515): nothing was hired, because the
 /// hire at a price and a schedule nobody could check is the one thing this read is for. A plain UI string, a draft for the owner.
 const String kHireUncheckedLine = 'تعذر التحقق من العرض، حاول مرة أخرى';
@@ -62,7 +45,7 @@ const String kHireUncheckedLine = 'تعذر التحقق من العرض، حا�
 /// the dates changed. The hire is then NOT sent: this read is the app's guard against a hire at a price nobody confirmed (the server refuses
 /// `answer_first` since 0515, but a price that merely changed is not that). A hire is one read more, not a listener. What the customer is told is the
 /// generic sentence, with one read of the page, and nothing is reopened (the owner, 26 Nov 2026); it used to bring the sheet or the confirm back over the
-/// fresh offer with [kHireOfferMovedLine].
+/// fresh offer, saying the offer had changed.
 bool hireOfferMoved(ServiceApplication named, ServiceApplication now) =>
     hireWaitsOnCustomer(now) ||
     now.price != named.price ||
@@ -126,7 +109,7 @@ class HireSheet extends StatefulWidget {
     this.readOnOpen = true,
   });
 
-  /// One line at the top of the sheet saying why it was opened again (the server's `answer_first` sentence, or [kHireOfferMovedLine]); null when the
+  /// One line at the top of the sheet saying why it was opened again (the server's `answer_first` sentence); null when the
   /// customer opened it. It stays only while something waits on her: once she has answered everything it is no longer true (B-L-1 of the B3 review).
   final String? notice;
 

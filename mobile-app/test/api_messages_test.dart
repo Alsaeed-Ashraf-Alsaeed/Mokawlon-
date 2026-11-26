@@ -8,10 +8,8 @@ import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/data/api/quote_failure.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/models/company_model.dart';
-import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
-import 'package:real_state/ui/widgets/applications_section.dart' show hireNothingWaitsLine, kHireAlreadyHiredLine, kHireLostToAnotherLine, kHireRefusedByYouLine, kHireWithdrawnLine;
-import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show hireDatesNowLine, hireMovedLine, kHireOfferMovedLine, kHireUncheckedLine;
+import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireUncheckedLine;
 
 /// The codes the API's routes answer today (auth-routes, me-routes, the listing
 /// door, the shared handler). A new one on the wire joins this list AND the table.
@@ -223,33 +221,14 @@ void main() {
     }
   });
 
-  // The two lines the hire says itself, not the API (hire_sheet.dart), written out for the same reason: a test that names the constant passes for any words.
+  // The lines the hire says itself, not the API, written out for the same reason: a test that names the constant passes for any words.
   // «تعذر التحقق من العرض» is said when the read before the hire failed, so nothing was hired; a line that said «تم قبول العرض» would be the opposite of the truth.
-  test('0515: the hire\'s own «could not check» and «the offer moved» lines are written out (B-L-6)', () {
+  // And, since the owner's decision of 26 Nov 2026, a hire over an offer that is not open or that moved says the app's generic sentence (the moved line, the dates
+  // line and the per-state lines are gone), which is pinned here too, so a reworded generic sentence is a decision and not a drift.
+  test('0515, 26 Nov: the hire\'s own «could not check» line and the generic sentence it says over an offer that changed are written out (B-L-6)', () {
     expect(kHireUncheckedLine, 'تعذر التحقق من العرض، حاول مرة أخرى');
-    expect(kHireOfferMovedLine, 'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.');
     expect(kHireUncheckedLine, isNot(contains('تم قبول')), reason: 'nothing was accepted');
-    expect(kHireOfferMovedLine.endsWith('.'), isTrue, reason: 'the dialog\'s next sentence follows it (the 4b review\'s NIT 1)');
-  });
-
-  // offrw B6b: the sentence that names the dates when they moved, written out (the withdrawn line is the card's own word: hire_answer_first_test).
-  test('B6b: the F1 dialog names the new dates in the app\'s own date words', () {
-    final ServiceApplication named = ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q1', 'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'price': 40000});
-    final ServiceApplication moved = ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q1', 'startsOn': '2026-12-03', 'endsOn': '2026-12-29', 'price': 40000});
-    expect(hireDatesNowLine(moved, today: '2026-11-25'), 'الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.');
-    expect(hireMovedLine(named, moved, today: '2026-11-25'),
-        'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى. الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.');
-    expect(hireMovedLine(named, named, today: '2026-11-25'), kHireOfferMovedLine, reason: 'nothing about the dates when they stand');
-    // L-4, per state (the re-check's wording; drafts for the owner): each line written out, and the state that says it.
-    expect(<String>[kHireWithdrawnLine, kHireRefusedByYouLine, kHireLostToAnotherLine, kHireAlreadyHiredLine],
-        <String>['لم يتم القبول: سحب المقاول عرضه', 'لم يتم القبول: رفضت هذا العرض', 'لم يتم القبول: اخترت عرضًا آخر', 'سبق أن قبلت هذا العرض']);
-    ServiceApplication offer(String status, {bool lost = false}) =>
-        ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q1', 'status': status, 'lostToHire': lost});
-    expect(hireNothingWaitsLine(offer('pending')), kHireOfferMovedLine, reason: 'still hers to accept: she answered it elsewhere');
-    expect(hireNothingWaitsLine(offer('withdrawn')), kHireWithdrawnLine);
-    expect(hireNothingWaitsLine(offer('rejected')), kHireRefusedByYouLine, reason: 'refused by her');
-    expect(hireNothingWaitsLine(offer('rejected', lost: true)), kHireLostToAnotherLine, reason: 'turned out by a hire of another offer, not «refused»');
-    expect(hireNothingWaitsLine(offer('approved')), kHireAlreadyHiredLine, reason: 'hired: no prefix, since it IS accepted');
+    expect(kApiGenericMessage, 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى');
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {

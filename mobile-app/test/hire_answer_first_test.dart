@@ -23,13 +23,18 @@ import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/widgets/list_footer.dart' show ListEndFooter;
-import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireOfferMovedLine, kHireSheetClearLine, kHireSheetWaitsLine, kHireUncheckedLine;
+import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireSheetClearLine, kHireSheetWaitsLine, kHireUncheckedLine;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
 
 import 'schedule_support.dart';
 
 const ApiException _answerFirst = ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'answer_first'});
 final String _sentence = kApiConflictMessages['answer_first']!;
+
+/// The generic sentence the hire says (the owner, 26 Nov 2026) over an offer that is no longer open or that moved: written out, not read from the constant.
+const String _generic = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
+Finder _genericSaid() => find.descendant(of: find.byType(SnackBar), matching: find.text(_generic));
+const String _movedLineOld = 'تغيّر العرض قبل القبول';
 
 Map<String, dynamic> _round(String by, String kind, {num price = 0, String note = ''}) =>
     <String, dynamic>{'by': by, 'kind': kind, 'price': price, 'note': note, 'at': schedAgo(2)};
@@ -144,7 +149,7 @@ void main() {
       expect(store.approved, <String>['api:q1']);
     });
 
-    testWidgets('NOTHING WAITS ANY MORE when the page reads (he took it back, or she answered it on another phone): «the offer moved» is said, not the server\'s sentence, no sheet, and the hire is NOT sent again (B-N-1)',
+    testWidgets('NOTHING WAITS ANY MORE when the page reads (she answered it on another phone): the generic sentence, ONE read of the page, no sheet, and the hire is NOT sent again',
         (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
@@ -154,44 +159,43 @@ void main() {
       expect(store.approveAttempts, 1, reason: 'no loop and no automatic second hire');
       expect(store.approved, isEmpty);
       expect(store.oneReads, one + 2, reason: 'the read before the hire and ONE read after the refusal, both of the one offer (D18)');
-      expect(store.reads, reads, reason: 'no page of the list');
+      expect(store.reads, reads + 1, reason: 'and ONE read of the page after the generic sentence (the owner, 26 Nov 2026): it was none, and the moved line was said');
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing to answer: no sheet');
-      expect(find.text(kHireOfferMovedLine), findsOneWidget, reason: 'what is true: the offer moved and nothing was accepted');
-      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.'), findsOneWidget, reason: 'written out, not read from the constant');
+      expect(_genericSaid(), findsOneWidget, reason: 'the app\'s generic sentence, written out');
+      expect(find.textContaining(_movedLineOld), findsNothing, reason: 'the moved line is gone');
       expect(find.text(_sentence), findsNothing, reason: 'the server\'s sentence would send her to answer what is not there');
       expect(find.text('قبول المقاول'), findsNothing);
     });
 
-    // N-R1 of the B3 re-check (offrw B6b): after `answer_first` he WITHDREW the offer in the seconds before the read. «…ثم اقبل مرة أخرى» would send her to a «قبول»
-    // that is no longer on the card.
-    testWidgets('THE OFFER WAS WITHDRAWN in the seconds before the read: the card\'s own line is said, not «accept again», and the card draws no «قبول»', (tester) async {
-      final SchedStore store = await card(tester, schedOffer(stages: false));
-      await schedTap(tester, _hire());
-      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'withdrawn'));
-      await _confirmHire(tester);
-      expect(store.approveAttempts, 1, reason: 'no loop and no automatic second hire');
-      expect(store.approved, isEmpty);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: سحب المقاول عرضه')), findsOneWidget,
-          reason: 'nothing was accepted, and the card\'s word for a withdrawn offer, written out');
-      expect(find.text(kHireOfferMovedLine), findsNothing, reason: 'nothing to review and nothing to accept again');
-      expect(find.textContaining('اقبل مرة أخرى'), findsNothing);
-      expect(find.text(_sentence), findsNothing);
-      expect(_hire(), findsNothing, reason: 'the card holds the copy the read brought: no hire button');
-      expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget, reason: 'and the card says so too');
-      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing);
-      expect(find.text('قبول المقاول'), findsNothing);
-    });
-
-    testWidgets('THE OFFER WAS REFUSED elsewhere in the seconds before the read: the card\'s own word, not «accept again»', (tester) async {
-      final SchedStore store = await card(tester, schedOffer(stages: false));
-      await schedTap(tester, _hire());
-      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'rejected'));
-      await _confirmHire(tester);
-      expect(store.approveAttempts, 1);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: رفضت هذا العرض')), findsOneWidget, reason: 'she refused it elsewhere: not a bare «مرفوض» right after her «قبول»');
-      expect(find.text(kHireOfferMovedLine), findsNothing);
-      expect(_hire(), findsNothing);
-    });
+    // N-R1 of the B3 re-check (offrw B6b), and the owner's decision of 26 Nov 2026: after `answer_first` the offer is no longer open (withdrawn, refused, hired,
+    // turned out by another hire): the generic sentence, ONE read of the page, and the card says its true state with no «قبول».
+    for (final ({String what, void Function(Map<String, dynamic> offer) move, String standing}) c in <({String what, void Function(Map<String, dynamic> offer) move, String standing})>[
+      (what: 'WITHDRAWN', move: (Map<String, dynamic> o) => o['status'] = 'withdrawn', standing: 'سحب المقاول عرضه'),
+      (what: 'REFUSED elsewhere', move: (Map<String, dynamic> o) => o['status'] = 'rejected', standing: 'مرفوض'),
+      (what: 'turned out by a HIRE of another offer', move: (Map<String, dynamic> o) => o..['status'] = 'rejected'..['lostToHire'] = true, standing: 'لم يُختر'),
+      (what: 'HIRED elsewhere (R7 of the B6b review)', move: (Map<String, dynamic> o) => o['status'] = 'approved', standing: 'مقبول'),
+    ]) {
+      testWidgets('THE OFFER WAS ${c.what} in the seconds before the read: the generic sentence, one read of the page, nothing hired, and its card says «${c.standing}» with no «قبول»', (tester) async {
+        final SchedStore store = await card(tester, schedOffer(stages: false));
+        await schedTap(tester, _hire());
+        store.approveRefusals.add((refusal: _answerFirst, during: () => c.move(store.offer)));
+        final int reads = store.reads, one = store.oneReads;
+        await _confirmHire(tester);
+        expect(store.approveAttempts, 1, reason: 'no loop and no automatic second hire');
+        expect(store.approved, isEmpty);
+        expect(_genericSaid(), findsOneWidget, reason: '${c.what}: the generic sentence, written out');
+        expect(find.textContaining(_movedLineOld), findsNothing);
+        expect(find.textContaining('اقبل مرة أخرى'), findsNothing);
+        expect(find.textContaining('لم يتم القبول'), findsNothing, reason: 'the per-state lines are gone');
+        expect(find.text(_sentence), findsNothing);
+        expect(store.oneReads - one, 2, reason: 'the check and the read after the refusal');
+        expect(store.reads - reads, 1, reason: 'ONE read of the page: before the owner\'s decision, none for a withdrawn or refused offer');
+        expect(_hire(), findsNothing, reason: 'the card, read again, has no hire button');
+        expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text(c.standing)), findsOneWidget, reason: 'and says its true state');
+        expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing);
+        expect(find.text('قبول المقاول'), findsNothing);
+      });
+    }
 
     testWidgets('THE REOPENED SHEET\'S TOP LINE goes once she has answered everything (B-L-1): it shows the server\'s sentence while something waits, and not after «لا شيء ينتظر ردك»',
         (tester) async {
@@ -240,7 +244,7 @@ void main() {
       expect(store.approveAttempts, 0, reason: 'no hire over an offer nobody could check');
       expect(store.approved, isEmpty);
       expect(find.text(kHireUncheckedLine), findsOneWidget);
-      expect(find.text(kHireOfferMovedLine), findsNothing, reason: 'not the «changed» line: nothing was seen to change');
+      expect(find.textContaining(_movedLineOld), findsNothing, reason: 'not the «changed» line: nothing was seen to change');
       expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing);
     });
 
@@ -264,7 +268,7 @@ void main() {
       expect(store.approveAttempts, 1);
       expect(store.approved, <String>['api:q1']);
       expect(find.text(kHireUncheckedLine), findsNothing);
-      expect(find.text(kHireOfferMovedLine), findsNothing);
+      expect(find.textContaining(_movedLineOld), findsNothing);
     });
 
     testWidgets('THE REFUSAL\'S OWN RE-READ fails closed too: `answer_first`, and the read after it throws: the sentence is said, no sheet over an offer nobody read, no second hire',
@@ -313,7 +317,7 @@ void main() {
       expect(store.approveAttempts, 1);
       expect(store.approved, <String>['api:q1']);
       expect(find.text(kHireUncheckedLine), findsNothing, reason: 'an overtaken read is not a failed one, and this one was not overtaken at all');
-      expect(find.text(kHireOfferMovedLine), findsNothing);
+      expect(find.textContaining(_movedLineOld), findsNothing);
       expect(store.oneReads, one + 1, reason: 'ONE check: nothing waited for a newer read and nothing asked again');
       expect(store.reads, reads + 1, reason: 'the push\'s list read, and no other');
     });
@@ -521,30 +525,28 @@ void main() {
       expect(_hire(), findsNothing, reason: 'no «قبول» on a hired offer');
     });
 
-    testWidgets('L-1: A LIST READ OLDER THAN THE CHECK lands after it: the page keeps what the check read, and the card does not draw «قبول» again on a withdrawn offer', (tester) async {
+    testWidgets('L-1: A LIST READ OLDER THAN THE CHECK lands after the hire: the page keeps what the check read and the hire left, and the card does not go back to pending with a «قبول»', (tester) async {
       userPhone = schedCustomer;
       final SchedStore store = SchedStore(schedOffer(stages: false));
       final ValueNotifier<int> push = ValueNotifier<int>(0);
       await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 1400), readsAgain: push);
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
-      // A push heard while the confirm is up starts a list read; the server answers it with the offer as it was THEN (pending: `pages` is its copy),
-      // and the answer is slow on the wire.
+      // A push heard while the confirm is up starts a list read; the server answers it with the offer as it was THEN (pending: `pages` is its copy), and the
+      // answer is slow on the wire.
       store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[Map<String, dynamic>.of(store.offer)]];
       final Completer<void> slow = Completer<void>();
       store.holds.add(slow);
       push.value++;
       await schedFrames(tester, 2);
-      // The contractor withdraws during the hire's POST, which the server refuses `answer_first`.
-      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'withdrawn'));
       await _confirmHire(tester);
       await schedFrames(tester, 6);
-      expect(_hire(), findsNothing, reason: 'CONTROL: after the check the card has no «قبول»');
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: سحب المقاول عرضه')), findsOneWidget, reason: 'CONTROL: and the check said so');
+      expect(store.approved, <String>['api:q1'], reason: 'CONTROL: the hire landed (the check kept its copy, which bumped the generation)');
+      expect(find.text('مقبول - جارٍ'), findsWidgets, reason: 'CONTROL: the card says it is hired');
       slow.complete();
       await schedFrames(tester, 10);
-      expect(_hire(), findsNothing, reason: 'the older list read, which saw the offer pending, was dropped: it does not undo what the check read');
-      expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget);
+      expect(_hire(), findsNothing, reason: 'the older list read, which saw the offer pending, was dropped: it does not put the hired offer back to pending');
+      expect(find.text('مقبول - جارٍ'), findsWidgets, reason: 'and the card still says it is hired');
     });
 
     // R-1 of the B6b re-check: _keepRead bumps the read generation, and _loadOlder dropped a page asked before the bump with a bare return, leaving the footer
@@ -620,18 +622,7 @@ void main() {
       expect(_hire('q2'), findsNothing, reason: 'the offer she hired on the other phone draws no «قبول»');
       expect(find.descendant(of: key('offerStanding-api:q2'), matching: find.text('مقبول')), findsOneWidget, reason: 'and says it is hired');
       expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('لم يُختر')), findsOneWidget, reason: 'while this one says it was turned out');
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: اخترت عرضًا آخر')), findsOneWidget, reason: 'and the line says she chose another offer');
-    });
-
-    testWidgets('R7 of the B6b review: an offer HIRED ELSEWHERE in the seconds after `answer_first` says that nothing was accepted and its card\'s word, not «accept again»', (tester) async {
-      final SchedStore store = await card(tester, schedOffer(stages: false));
-      await schedTap(tester, _hire());
-      store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'approved'));
-      await _confirmHire(tester);
-      expect(store.approveAttempts, 1);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('سبق أن قبلت هذا العرض')), findsOneWidget, reason: 'it IS hired: no «لم يتم القبول» in front of it');
-      expect(find.text(kHireOfferMovedLine), findsNothing, reason: '«accept again» to a hire that was made');
-      expect(_hire(), findsNothing);
+      expect(_genericSaid(), findsOneWidget, reason: 'the generic sentence (the owner, 26 Nov 2026), and no per-state line');
     });
 
     testWidgets('R8 of the B6b review: the check puts its copy in the offer\'s OWN place in the list: with two offers, the second withdrawn changes the second card and leaves the first',

@@ -28,7 +28,6 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
-import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireOfferMovedLine;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -253,14 +252,14 @@ void main() {
           await door.press(tester);
           expect(w.store.attempts, 1, reason: '$reason: the door was asked once');
           // The hire's `answer_first` is the one reason whose sentence is not said here: the page reads the offer, finds nothing waiting on her (this fake
-          // holds none) and says what is true, that the offer moved and nothing was accepted (B-N-1). With something waiting it opens the sheet instead
+          // holds none) and says the app's generic sentence (the owner, 26 Nov 2026), and reads the page once. With something waiting it opens the sheet instead
           // (hire_answer_first_test).
-          final String said = door.name == 'the customer\'s hire' && reason == 'answer_first' ? kHireOfferMovedLine : kApiConflictMessages[reason]!;
+          final String said = door.name == 'the customer\'s hire' && reason == 'answer_first' ? kApiGenericMessage : kApiConflictMessages[reason]!;
           expect(find.text(said), findsWidgets, reason: '$reason: its sentence is on screen');
-          // ONE read after the refusal, as before: the offer's own (D18) where the hire's `answer_first` sends the page to look for what waits on her,
-          // the page's list for every other reason. Never both, and never the list for that one (offrw B6b).
+          // The page's list is read ONCE after the refusal, for every reason (APP-RE). The hire's `answer_first` reads the offer by itself (D18) first, to see what
+          // waits on her, and then, nothing waiting, reads the page once (the owner, 26 Nov 2026; before it, that one read was the offer's alone: 0 / 1).
           final bool oneOffer = door.name == 'the customer\'s hire' && reason == 'answer_first';
-          expect(w.store.reads - before, oneOffer ? 0 : 1, reason: '$reason: ONE read of the list, or none where the offer was read by itself');
+          expect(w.store.reads - before, 1, reason: '$reason: ONE read of the list');
           expect(w.store.oneReads - oneBefore, oneOffer ? 1 : 0, reason: '$reason: ONE read of the offer where `answer_first` looks for what waits, else none');
           await tester.pumpWidget(const SizedBox.shrink());
           await tester.pump(const Duration(seconds: 5));
