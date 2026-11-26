@@ -274,11 +274,35 @@ describe('a moderator tied to a party decides ONLY when no other moderator is fr
     }
   });
 
-  test('core: every row carries both flags, true or false, for an elevated moderator', async (t) => {
+  test('a moderator who is himself the reported party never decides: the card says party (and routed), the press is a 409 «party», alone or beside a free moderator, and nothing is written', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    const others = (await owner!.query('UPDATE moderators SET revoked_at = now() WHERE revoked_at IS NULL AND account_id <> $1 RETURNING account_id', [moderator.id]))
+      .rows.map((r) => r.account_id as string);
+    try {
+      const about = (await owner!.query("INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'تدقيق') RETURNING id", [reporter.id, moderator.id])).rows[0].id as string;
+      type Card = { id: string; routed: boolean; inConflict: boolean; party: boolean; status: string };
+      for (const state of ['alone', 'beside a free moderator']) {
+        if (state !== 'alone') await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1::uuid[])', [others]);
+        const items = (await queue(app, moderator, '?status=pending&limit=50')).json().items as Card[];
+        const row = items.find((x) => x.id === about);
+        assert.deepEqual([row?.party, row?.routed, row?.inConflict], [true, true, false], `${state}: the queue`);
+        const single = (await one(app, moderator, about)).json() as Card;
+        assert.deepEqual([single.party, single.routed, single.inConflict], [true, true, false], `${state}: the one row`);
+        assert.deepEqual(refusal(await resolve(app, moderator, about, { status: 'dismissed' })), { status: 409, code: 'conflict', reason: 'party' }, state);
+        assert.equal((await one(app, moderator, about)).json().status, 'pending', `${state}: a refused press changed the report`);
+        assert.equal((await owner!.query('SELECT decided_in_conflict_at IS NOT NULL AS v FROM reports WHERE id = $1', [about])).rows[0].v, false);
+      }
+    } finally {
+      await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1::uuid[])', [others]);
+      await app.close();
+    }
+  });
+
+  test('core: every row carries all three flags, true or false, for an elevated moderator', async (t) => {
     if (needDb(t)) return;
     const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
     const page = await withActor(pool!, { role: 'moderator', accountId: moderator.id, sessionId: session }, (tx) => reportQueue(tx, { limit: 50 }));
-    assert.ok(page.items.length > 0 && page.items.every((x) => typeof x.inConflict === 'boolean' && typeof x.decidedInConflict === 'boolean'), 'a row came back without a flag');
+    assert.ok(page.items.length > 0 && page.items.every((x) => typeof x.inConflict === 'boolean' && typeof x.decidedInConflict === 'boolean' && typeof x.party === 'boolean'), 'a row came back without a flag');
   });
 });
 

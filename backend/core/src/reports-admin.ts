@@ -5,7 +5,8 @@
 // both parties' phones and names, the words of the report, and what else is open against the
 // reported party. A verdict is `report_resolve` (a takedown in the same statement when asked)
 // and a restore is `report_restore`; both refuse by name (0288). A moderator tied to a party is refused (Decision W, `report_routed`) unless no other live
-// moderator is free, when `report_resolve` lets them decide and records it (0519): each card says which, BEFORE the press (`routed`, `inConflict`).
+// moderator is free, when `report_resolve` lets them decide and records it (0519): each card says which, BEFORE the press (`routed`, `inConflict`). A moderator who
+// is himself a party (the reported or the reporter) never decides it, deadlock or not (0519, `party`).
 import type { Queryer } from './properties.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
@@ -46,6 +47,10 @@ export interface QueuedReport {
    *  decision will be recorded, with that note, and the owner told. Never true together with `routed`. false for a caller who is not an
    *  elevated moderator. */
   inConflict: boolean;
+  /** The CALLER is himself the reported party or the reporter (0519's `reports_party_to`): a party never decides, deadlock or not, so `report_resolve`
+   *  would refuse them `report_party`. The card says THAT, and not «another moderator decides» (which may be false: there may be nobody else who may).
+   *  Always together with `routed` (the door refuses), which an older client reads as today's refusal. false for a caller who is not an elevated moderator. */
+  party: boolean;
   /** A moderator tied to a party decided this report because no other moderator was free (0519's `decided_in_conflict_at`): the record, a fact
    *  about that moment that is never cleared (a reopened report keeps it). Names nobody: neither the moderator nor the party. */
   decidedInConflict: boolean;
@@ -89,6 +94,13 @@ async function despiteTieOf(tx: Queryer, ids: readonly string[]): Promise<Set<st
   return new Set(rows.map((r) => String(r.id)));
 }
 
+/** Which of the reports `ids` the CALLER is himself a party of (0519): one query for the page, ids only, at most 100; inside `routedAwayOf`'s. */
+async function partyToOf(tx: Queryer, ids: readonly string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const { rows } = await tx.query('SELECT reports_party_to($1::uuid[]) AS id', [ids]);
+  return new Set(rows.map((r) => String(r.id)));
+}
+
 export interface Page<T> { items: T[]; nextCursor: string | null }
 
 const iso = (v: unknown): string => new Date(v as string).toISOString();
@@ -100,7 +112,7 @@ const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details
         q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
         EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available,
         EXISTS (SELECT 1 FROM reports d WHERE d.id = q.id AND d.decided_in_conflict_at IS NOT NULL) AS decided_in_conflict`;
-const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>, despite: ReadonlySet<string>): QueuedReport => ({
+const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>, despite: ReadonlySet<string>, party: ReadonlySet<string>): QueuedReport => ({
   id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
   details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),
   filedAt: iso(r.filed_at), status: String(r.status), resolvedBy: strOrNull(r.resolved_by), resolvedAt: isoOrNull(r.resolved_at), resolutionNote: String(r.resolution_note ?? ''),
@@ -110,6 +122,7 @@ const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, ro
   heldPhotos: held.get(String(r.id)) ?? [],
   routed: routed.has(String(r.id)),
   inConflict: despite.has(String(r.id)),
+  party: party.has(String(r.id)),
   decidedInConflict: r.decided_in_conflict === true,
 });
 
@@ -134,7 +147,8 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
   const held = await heldPhotosOf(tx, ids);
   const routed = await routedAwayOf(tx, ids);
   const despite = await despiteTieOf(tx, ids);
-  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held, routed, despite));
+  const party = await partyToOf(tx, ids);
+  const items = ids.map((id) => byId.get(id)).filter((r): r is Record<string, unknown> => r !== undefined).map((r) => row(r, held, routed, despite, party));
   const last = page[limit - 1];
   return { items, nextCursor: page.length > limit && last ? cursorFor(last, null) : null };
 }
@@ -142,13 +156,13 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
 /** O2's one row. */
 export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | null> {
   const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = $1`, [id]);
-  return r ? row(r, await heldPhotosOf(tx, [id]), await routedAwayOf(tx, [id]), await despiteTieOf(tx, [id])) : null;
+  return r ? row(r, await heldPhotosOf(tx, [id]), await routedAwayOf(tx, [id]), await despiteTieOf(tx, [id]), await partyToOf(tx, [id])) : null;
 }
 
 export type ResolveOutcome =
   | { outcome: 'resolved'; report: QueuedReport }
   | { outcome: 'unknown' }
-  | { outcome: 'refused'; code: 'report_routed' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'restore_replaced' | 'moderator_elevated' };
+  | { outcome: 'refused'; code: 'report_routed' | 'report_party' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'restore_replaced' | 'moderator_elevated' };
 
 async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]): Promise<ResolveOutcome> {
   await tx.query('SAVEPOINT report_verdict');
@@ -159,7 +173,7 @@ async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]):
     await tx.query('ROLLBACK TO SAVEPOINT report_verdict');
     const c = (err as { constraint?: string } | null)?.constraint;
     if (c === 'report_missing') return { outcome: 'unknown' };
-    if (c === 'report_routed' || c === 'takedown_unavailable' || c === 'takedown_target_required' || c === 'takedown_not_theirs' || c === 'restore_nothing' || c === 'restore_replaced' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    if (c === 'report_routed' || c === 'report_party' || c === 'takedown_unavailable' || c === 'takedown_target_required' || c === 'takedown_not_theirs' || c === 'restore_nothing' || c === 'restore_replaced' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
     throw err;
   }
   const report = await reportOf(tx, id);

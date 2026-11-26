@@ -34,6 +34,9 @@
 //                                (`is_platform`), never to the moderator who acted (the owner,
 //                                12 Nov: «Notify me in the app»; 0431). Until then the three
 //                                events were written and nothing read them.
+//   * reports_undecided_alert  — a pending report of which nobody may decide, because every live moderator is a
+//                                party of it himself (a party never decides, 0519), is raised once a day per
+//                                report, and owner_alerts_sweep tells the owner's accounts the same way.
 //   * the uploads sweep (19a)  — a signature nobody finished, AND (19c) a picture somebody
 //                                replaced: the OBJECTS first — both addresses of a public
 //                                image, since 0233 — and then the row (0231, 0235). Not in
@@ -93,6 +96,8 @@ export const SWEEPS: readonly Sweep[] = [
   // Last, because it reads every open complaint and must not hold up the sweeps above; and the owner's
   // alerts right after it, so a case it raises reaches the owner in the same round (0431).
   { name: 'complaints_undecided_alert', sql: 'SELECT complaints_undecided_alert() AS n' },
+  // A pending report every live moderator is a party of: nobody may decide it (0519), raised once a day like the complaint above.
+  { name: 'reports_undecided_alert', sql: 'SELECT reports_undecided_alert() AS n' },
   { name: 'owner_alerts_sweep', sql: 'SELECT owner_alerts_sweep(200) AS n' },
 ];
 

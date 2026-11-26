@@ -35,9 +35,11 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       // 0519: the CALLER is tied to a party and may decide it anyway, because no other moderator is free (the deadlock permit, read ahead): the
       // card warns before the press. And whether such a decision was made on it (a record; names nobody).
       inConflict: { type: 'boolean' }, decidedInConflict: { type: 'boolean' },
+      // 0519: the CALLER is himself the reported party or the reporter: a party never decides (the card says that, not «another moderator decides»).
+      party: { type: 'boolean' },
     },
     required: ['id', 'kind', 'kindLabel', 'reason', 'reasonLabel', 'details', 'contentId', 'contentKey', 'contentSummary', 'filedAt', 'status', 'resolvedBy', 'resolvedAt',
-      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed', 'inConflict', 'decidedInConflict'],
+      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed', 'inConflict', 'decidedInConflict', 'party'],
   } as const;
 
   // O1 — file. A guest may (0120); a signed-in caller is the reporter. The address has a share.
@@ -123,6 +125,8 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'refused':
         if (out.code === 'report_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });
+        // 0519: the caller is a party of the report himself: a party never decides, and nobody else's deciding is promised.
+        if (out.code === 'report_party') return fail(reply, 409, 'conflict', { reason: 'party' });
         if (out.code === 'moderator_elevated') return fail(reply, 403, 'forbidden', { reason: 'not_elevated' });
         return fail(reply, 409, 'conflict', { reason: out.code });
     }

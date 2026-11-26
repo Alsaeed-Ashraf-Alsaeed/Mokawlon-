@@ -65,7 +65,7 @@ describe('the worker loop', () => {
       property_licence_sweep: [200, 3, 0], fal_expiry_sweep: [2, 0], property_licence_remind_sweep: [0],
       retire_expired_ads: [0], retire_expired_listings: [5, 0],
       ended_runs_tell_owners: [4, 0], rating_reminders_sweep: [6, 0], suspension_end_sweep: [0], session_expire_due: [0], nafath_mfa_expire_sweep: [1, 0], uploads_let_go: [2, 0],
-      view_digest_sweep: [200, 7, 0], complaints_undecided_alert: [1, 0], owner_alerts_sweep: [3, 0],
+      view_digest_sweep: [200, 7, 0], complaints_undecided_alert: [1, 0], reports_undecided_alert: [2, 0], owner_alerts_sweep: [3, 0],
       conversation_opened_sweep: [200, 9, 0],
     };
     const calls: string[] = [];
@@ -83,7 +83,7 @@ describe('the worker loop', () => {
       property_licence_sweep: 203, fal_expiry_sweep: 2, property_licence_remind_sweep: 0,
       retire_expired_ads: { error: '57014' }, retire_expired_listings: 5,
       ended_runs_tell_owners: 4, rating_reminders_sweep: 6, suspension_end_sweep: 0, session_expire_due: 0, nafath_mfa_expire_sweep: 1, uploads_let_go: 2,
-      view_digest_sweep: 207, complaints_undecided_alert: 1, owner_alerts_sweep: 3,
+      view_digest_sweep: 207, complaints_undecided_alert: 1, reports_undecided_alert: 2, owner_alerts_sweep: 3,
       conversation_opened_sweep: 209,
     });
     assert.equal(calls.filter((c) => c === 'property_licence_sweep').length, 3);
@@ -95,7 +95,7 @@ describe('the worker loop', () => {
   });
 
   test('the owner\'s alerts run last, right after the sweep that raises one of them, so a stuck case is told in the same round (0431)', () => {
-    assert.deepEqual(SWEEPS.slice(-2).map((s) => s.name), ['complaints_undecided_alert', 'owner_alerts_sweep']);
+    assert.deepEqual(SWEEPS.slice(-3).map((s) => s.name), ['complaints_undecided_alert', 'reports_undecided_alert', 'owner_alerts_sweep']);
   });
 
   test('a failure is named by its kind, never its values: a code, a dropped connection, or a class', () => {
