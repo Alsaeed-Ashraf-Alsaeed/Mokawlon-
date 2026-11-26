@@ -1669,8 +1669,10 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         sayOfferLine(context, now != null ? hireNothingWaitsLine(now, widget.askedService) : (hired.sentence ?? kOfferSendFailedLine));
         // HIRED elsewhere in those seconds (her other phone): that hire turned every rival out, and the check read ONE offer, so only this card is
         // up to date. ONE read of the list, only in this branch, brings the rivals' «لم يُختر» and the project's state (the B6b review's L-2; the whole-list
-        // read this check replaced did it for every refusal, a refused or withdrawn offer has no rival to turn out and reads nothing more).
-        if (now != null && now.isApproved) await _load();
+        // read this check replaced did it for every refusal, a refused or withdrawn offer has no rival to turn out and reads nothing more). The same where
+        // THIS offer lost to a hire (`notPicked`): the offer she hired on the other phone is another card, and it would stay drawn pending with a live «قبول»
+        // (the re-check's R-2, the mirror of L-2).
+        if (now != null && (now.isApproved || now.notPicked)) await _load();
         return;
       }
       // The API's refusal by name (H5-1b-3) — a hire already made, the quote withdrawn, the project closed — said as it is, and

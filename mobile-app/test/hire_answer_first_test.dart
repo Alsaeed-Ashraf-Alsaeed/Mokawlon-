@@ -596,6 +596,31 @@ void main() {
       expect(find.text('تعذر تحميل المزيد من العروض'), findsNothing);
     });
 
+    testWidgets('R-2: THIS offer LOST TO A HIRE made elsewhere after `answer_first`: the list is read ONCE, and the offer she hired there says so and draws no «قبول»', (tester) async {
+      userPhone = schedCustomer;
+      final Map<String, dynamic> offer = schedOffer(stages: false);
+      final Map<String, dynamic> hiredThere = schedOffer(id: 'q2', price: 52000, stages: false);
+      final SchedStore store = SchedStore(offer);
+      store.pages = <List<Map<String, dynamic>>>[<Map<String, dynamic>>[offer, hiredThere]];
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 2400));
+      expect(_hire('q2'), findsOneWidget, reason: 'CONTROL: the other offer is drawn, pending, with its «قبول»');
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((refusal: _answerFirst, during: () {
+        offer['status'] = 'rejected';
+        offer['lostToHire'] = true;
+        hiredThere['status'] = 'approved';
+      }));
+      final int reads = store.reads, one = store.oneReads;
+      await _confirmHire(tester);
+      await schedFrames(tester, 10);
+      expect(store.approveAttempts, 1, reason: 'the hire was sent once, and refused');
+      expect(store.oneReads - one, 2, reason: 'the check, and the read after the refusal');
+      expect(store.reads - reads, 1, reason: 'ONE read of the list, only here: before this fix none (the base made two)');
+      expect(_hire('q2'), findsNothing, reason: 'the offer she hired on the other phone draws no «قبول»');
+      expect(find.descendant(of: key('offerStanding-api:q2'), matching: find.text('مقبول')), findsOneWidget, reason: 'and says it is hired');
+      expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('لم يُختر')), findsOneWidget, reason: 'while this one says it was turned out');
+    });
+
     testWidgets('R7 of the B6b review: an offer HIRED ELSEWHERE in the seconds after `answer_first` says that nothing was accepted and its card\'s word, not «accept again»', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
