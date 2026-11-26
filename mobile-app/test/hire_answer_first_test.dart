@@ -188,7 +188,7 @@ void main() {
       store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'rejected'));
       await _confirmHire(tester);
       expect(store.approveAttempts, 1);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: مرفوض')), findsOneWidget, reason: 'not a bare «مرفوض» right after her «قبول»');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: رفضت هذا العرض')), findsOneWidget, reason: 'she refused it elsewhere: not a bare «مرفوض» right after her «قبول»');
       expect(find.text(kHireOfferMovedLine), findsNothing);
       expect(_hire(), findsNothing);
     });
@@ -619,6 +619,7 @@ void main() {
       expect(_hire('q2'), findsNothing, reason: 'the offer she hired on the other phone draws no «قبول»');
       expect(find.descendant(of: key('offerStanding-api:q2'), matching: find.text('مقبول')), findsOneWidget, reason: 'and says it is hired');
       expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('لم يُختر')), findsOneWidget, reason: 'while this one says it was turned out');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: اخترت عرضًا آخر')), findsOneWidget, reason: 'and the line says she chose another offer');
     });
 
     testWidgets('R7 of the B6b review: an offer HIRED ELSEWHERE in the seconds after `answer_first` says that nothing was accepted and its card\'s word, not «accept again»', (tester) async {
@@ -627,7 +628,7 @@ void main() {
       store.approveRefusals.add((refusal: _answerFirst, during: () => store.offer['status'] = 'approved'));
       await _confirmHire(tester);
       expect(store.approveAttempts, 1);
-      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('لم يتم القبول: مقبول')), findsOneWidget, reason: 'the card\'s word for a hired offer on an open project, after the prefix');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('سبق أن قبلت هذا العرض')), findsOneWidget, reason: 'it IS hired: no «لم يتم القبول» in front of it');
       expect(find.text(kHireOfferMovedLine), findsNothing, reason: '«accept again» to a hire that was made');
       expect(_hire(), findsNothing);
     });

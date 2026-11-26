@@ -10,7 +10,7 @@ import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/models/verification.dart';
-import 'package:real_state/ui/widgets/applications_section.dart' show kHireNotAcceptedPrefix;
+import 'package:real_state/ui/widgets/applications_section.dart' show hireNothingWaitsLine, kHireAlreadyHiredLine, kHireLostToAnotherLine, kHireRefusedByYouLine, kHireWithdrawnLine;
 import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show hireDatesNowLine, hireMovedLine, kHireOfferMovedLine, kHireUncheckedLine;
 
 /// The codes the API's routes answer today (auth-routes, me-routes, the listing
@@ -240,7 +240,16 @@ void main() {
     expect(hireMovedLine(named, moved, today: '2026-11-25'),
         'تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى. الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر.');
     expect(hireMovedLine(named, named, today: '2026-11-25'), kHireOfferMovedLine, reason: 'nothing about the dates when they stand');
-    expect(kHireNotAcceptedPrefix, 'لم يتم القبول: ', reason: 'the prefix before the card\'s word after answer_first (L-4), written out, with its colon and space');
+    // L-4, per state (the re-check's wording; drafts for the owner): each line written out, and the state that says it.
+    expect(<String>[kHireWithdrawnLine, kHireRefusedByYouLine, kHireLostToAnotherLine, kHireAlreadyHiredLine],
+        <String>['لم يتم القبول: سحب المقاول عرضه', 'لم يتم القبول: رفضت هذا العرض', 'لم يتم القبول: اخترت عرضًا آخر', 'سبق أن قبلت هذا العرض']);
+    ServiceApplication offer(String status, {bool lost = false}) =>
+        ServiceApplication.fromJson(<String, dynamic>{'apiId': 'q1', 'status': status, 'lostToHire': lost});
+    expect(hireNothingWaitsLine(offer('pending')), kHireOfferMovedLine, reason: 'still hers to accept: she answered it elsewhere');
+    expect(hireNothingWaitsLine(offer('withdrawn')), kHireWithdrawnLine);
+    expect(hireNothingWaitsLine(offer('rejected')), kHireRefusedByYouLine, reason: 'refused by her');
+    expect(hireNothingWaitsLine(offer('rejected', lost: true)), kHireLostToAnotherLine, reason: 'turned out by a hire of another offer, not «refused»');
+    expect(hireNothingWaitsLine(offer('approved')), kHireAlreadyHiredLine, reason: 'hired: no prefix, since it IS accepted');
   });
 
   test('D14\'s refusals read as their own sentences — a quote already decided on, and one withdrawn too often inside the hour', () {
