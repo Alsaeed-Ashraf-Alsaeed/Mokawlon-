@@ -229,7 +229,7 @@ String listingCount(num n, String? unitKey, String? unitRaw, {ArCase grammatical
     final String text = own.isNotEmpty ? own : key;
     return text.isEmpty ? digits : '$digits $text';
   }
-  if (dot >= 0 || n < 0) return '$digits ${words.single}';
+  if (dot >= 0) return '$digits ${words.single}';
   final int count = int.parse(whole);
   final String said = arabicCount(
     count,
