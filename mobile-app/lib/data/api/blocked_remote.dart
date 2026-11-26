@@ -30,6 +30,21 @@ class BlockedAccount {
   final String name;
 }
 
+/// The server will not lift this block now: four lifts an hour of one pair, twelve a day (M3's 429, `unblock_limit`, 0521; the owner: «make sure to handle all the cases around it and the
+/// loops»; every block and every lift tells the other person, so the cycle is bounded at its lift, and a BLOCK is never refused). The block STANDS on the server, so [BlockedUsers] puts
+/// it back and the page says [sentence]; nothing is kept to send again and nothing is read again (a 429 never reads).
+class UnblockLimited implements Exception {
+  const UnblockLimited(this.blockedId, this.sentence);
+
+  final String blockedId;
+
+  /// What the person is told (the wire's sentence, `unblock_limit`).
+  final String sentence;
+
+  @override
+  String toString() => 'UnblockLimited($blockedId)';
+}
+
 /// The server will never take this block: the account is not there (M2's 404) or is the owner's
 /// own (its 409). Sending it again would be refused the same way.
 class BlockRefused implements Exception {

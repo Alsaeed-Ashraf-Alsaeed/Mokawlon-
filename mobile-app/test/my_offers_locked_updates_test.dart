@@ -196,7 +196,7 @@ void main() {
     });
   });
 
-  testWidgets('both talks over a closed project, with a visit the customer asked for: the price and the schedule lose «بانتظار ردك»; the visit line is not part of this and keeps its own',
+  testWidgets('all three lines over a closed project, with a visit the customer asked for: the price, the schedule and (since offrw B7, 0521: the server refuses a confirmation there) the visit lose «بانتظار ردك»',
       (WidgetTester tester) async {
     await _open(tester, <PageRow>[
       _offer('01', negotiation: 'countered', thread: customerCounter['thread']!, schedule: customerProposes, chip: 'closed',
@@ -204,7 +204,7 @@ void main() {
     ]);
     expect(_tag('01', 'negotiation'), findsNothing);
     expect(_tag('01', 'schedule'), findsNothing);
-    expect(_words(tester, _tag('01', 'visit')), <String>['بانتظار ردك'], reason: 'asked of this batch: the price line and the schedule line only');
+    expect(_tag('01', 'visit'), findsNothing, reason: 'the visit line asks nothing of him either: a confirmation is refused over a closed project (project_open)');
   });
 
   group('the rule itself (offerUpdatesFor)', () {

@@ -8,7 +8,7 @@ import '../../../data/models/schedule_round_model.dart';
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../project_plan/plan_widgets.dart' show formatRiyals;
-import 'offer_path.dart' show offerPeriodOwed, offerPriceOwed;
+import 'offer_path.dart' show kVisitEndedTitle, offerPeriodOwed, offerPriceOwed;
 import 'quote_terms.dart' show quoteDaysLabel, quotePeriodLabel, riyadhToday;
 import 'schedule_talk.dart';
 import 'site_visit_card.dart' show formatVisitMoment;
@@ -74,7 +74,7 @@ List<OfferUpdate> offerUpdatesFor(ServiceApplication a, {bool locked = false}) {
   final List<OfferUpdate> out = <OfferUpdate>[
     if (_negotiation(a, locked: locked) case final OfferUpdate n) n,
     if (_schedule(a, locked: locked) case final OfferUpdate d) d,
-    if (_visit(a) case final OfferUpdate v) v,
+    if (_visit(a, locked: locked) case final OfferUpdate v) v,
   ];
   out.sort((OfferUpdate x, OfferUpdate y) => (x.tone == OfferUpdateTone.owed ? 0 : 1) - (y.tone == OfferUpdateTone.owed ? 0 : 1));
   return out;
@@ -157,8 +157,14 @@ OfferUpdate? _schedule(ServiceApplication a, {required bool locked}) {
 }
 
 /// The site visit, from the contractor's side: who asked for it, and whose answer it waits on.
-OfferUpdate? _visit(ServiceApplication a) {
+OfferUpdate? _visit(ServiceApplication a, {required bool locked}) {
   final DateTime? at = a.visitDateTime;
+  // 0521 (offrw B7, case 5.3): a closing (a refusal, a withdrawal, a project closed or taken down, a block) ENDS a booked visit and keeps its moment: the card says it was cancelled,
+  // where it would have said it was proposed or confirmed.
+  if (a.visitStatus == SiteVisitStatus.none && at != null && (!(a.isPending || a.isApproved) || locked)) {
+    return OfferUpdate(
+        what: 'visit', icon: Icons.event_busy_outlined, title: kVisitEndedTitle, detail: formatVisitMoment(at), tone: OfferUpdateTone.plain);
+  }
   if (!a.hasVisit || at == null) return null;
   // The server says who proposed it relative to the reader: true, the contractor; false, the customer; null, not said.
   final bool? mine = a.visitProposedByMe;
@@ -169,13 +175,14 @@ OfferUpdate? _visit(ServiceApplication a) {
     case SiteVisitStatus.none:
       return null;
     case SiteVisitStatus.proposed:
-      final bool owed = live && mine == false;
+      // 0521 (case 9.1): his answer is owed only where he can give it, as the price line's and the schedule line's are: not over a closed project (the server: `project_open`).
+      final bool owed = live && mine == false && !locked;
       return OfferUpdate(
         what: 'visit',
         icon: Icons.event_outlined,
         title: mine == false ? 'العميل طلب معاينة للموقع' : mine == true ? 'اقترحت موعد معاينة' : 'موعد معاينة مقترح',
         detail: moment,
-        tag: !live ? '' : owed ? 'بانتظار ردك' : mine == true ? 'بانتظار تأكيد العميل' : 'بانتظار التأكيد',
+        tag: !live ? '' : owed ? 'بانتظار ردك' : mine == true ? 'بانتظار تأكيد العميل' : locked ? '' : 'بانتظار التأكيد',
         tone: owed ? OfferUpdateTone.owed : OfferUpdateTone.plain,
       );
     case SiteVisitStatus.confirmed:

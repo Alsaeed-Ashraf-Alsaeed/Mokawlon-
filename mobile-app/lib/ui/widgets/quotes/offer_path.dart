@@ -487,7 +487,7 @@ List<OfferPathItem> offerPathItems(
     ));
   }
   final OfferPathItem? visitItem = _visitItem(q,
-      viewerIsCustomer: viewerIsCustomer, now: now, myPhone: myPhone, card: visit, projectClosed: projectClosed);
+      viewerIsCustomer: viewerIsCustomer, now: now, myPhone: myPhone, card: visit, projectClosed: projectClosed, pairBlocked: pairBlocked);
   if (visitItem != null) {
     events.add(_Event(
       q.visitDateTime?.toUtc() ?? DateTime.utc(9999),
@@ -591,6 +591,7 @@ OfferPathItem? _visitItem(
   required String myPhone,
   required Widget? card,
   required bool projectClosed,
+  required bool pairBlocked,
 }) {
   // The visit's day on Riyadh's clock, as its card says it: an instant between 21:00 and midnight UTC is the next day there.
   final DateTime? instant = q.visitDateTime;
@@ -601,7 +602,11 @@ OfferPathItem? _visitItem(
   final bool expired = proposed && instant != null && !instant.isAfter(now);
   // A closing (a refusal, a withdrawal, the project closed, a block) ends a booked visit and keeps its moment (5.3). Its card is
   // not drawn then: nothing is proposed or answered after it.
-  final bool ended = q.visitStatus == SiteVisitStatus.none && at != null && (!q.isPending || projectClosed);
+  // 0521: a block ends one too (the pair's visits, by the blocked person's notice), as far as this page can see a block (the device's own list, the contractor's reading of the project).
+  final bool ended = q.visitStatus == SiteVisitStatus.none && at != null && (!q.isPending || projectClosed || pairBlocked);
+  // 0521 (offrw B7, case 9.1): «بانتظار تأكيدك» is said only where the confirmation can be given: not over a closed project or a blocked pair (the server: `project_open`,
+  // `blocked`), where the card keeps its decline and says why. The same rule as «عروضي»'s line and the header.
+  final bool shut = projectClosed || pairBlocked;
   if (ended) {
     return OfferPathItem(
       kind: OfferPathKind.visit,
@@ -616,7 +621,7 @@ OfferPathItem? _visitItem(
     return OfferPathItem(
       kind: OfferPathKind.visit,
       title: kVisitExpiredTitle,
-      sub: '${quoteDateWord(at)} — $kVisitProposeAnother',
+      sub: shut ? quoteDateWord(at) : '${quoteDateWord(at)} — $kVisitProposeAnother',
       icon: Icons.event_busy_outlined,
       colour: Colors.grey.shade600,
       child: card,
@@ -630,14 +635,14 @@ OfferPathItem? _visitItem(
       _ => 'زيارة الموقع',
     },
     sub: switch (q.visitStatus) {
-      SiteVisitStatus.proposed when at != null => '${quoteDateWord(at)} — ${mine ? 'بانتظار رد $other' : 'بانتظار تأكيدك'}',
+      SiteVisitStatus.proposed when at != null => mine ? '${quoteDateWord(at)} — بانتظار رد $other' : shut ? quoteDateWord(at) : '${quoteDateWord(at)} — بانتظار تأكيدك',
       SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
       // The contractor's own path invites a visit; the customer's card says nothing more.
       _ => viewerIsCustomer ? '' : 'اقترح موعدًا لترى الموقع قبل التنفيذ',
     },
     icon: Icons.event,
     colour: _blue,
-    now: proposed && !mine,
+    now: proposed && !mine && !shut,
     child: card,
   );
 }

@@ -1,0 +1,387 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The visit's loop, the block's lift and the hire's count, in the app (offrw B7; migration 0521; the owner: «make sure to handle all the cases around it and the loops»).
+// Every word expected is written out here, never read from the page's code.
+//
+//   APP-VISIT-CARD     a proposer whose proposal waits sees NO door (the server answers `visit_waiting`); an expired proposal offers another; where the project takes no visit (closed, a block) the
+//                      card says why and draws neither «يناسبني» nor a proposal, and KEEPS «لا يناسبني» (a decline always passes).
+//   APP-VISIT-LOCK     which offers and projects take a visit: a pending offer of an open project, the hired offer of a project under way, no block, no takedown.
+//   APP-VISIT-LINE     «بانتظار تأكيدك» / «بانتظار ردك» only where the answer can be given: not over a closed project or a blocked pair (the path's step, «عروضي»'s line, the header's rule).
+//   APP-VISIT-ENDED    a booked visit a closing ended reads «أُلغيت المعاينة» on «عروضي» too, and a block ends one.
+//   APP-VISIT-DOOR     the visit door's refusals through runOfferDoor: a 409 says its sentence and the page reads ONCE; a 429 says its sentence, reads NOTHING, and the send waits.
+//   APP-HIRE-SEEN      the hire sends the number of steps the page read (`seenChanges`); a 409 offer_moved says its sentence and reads once.
+//   APP-BLOCK-LIFT     the lift of a block refused (429 unblock_limit): the block is put back, the sentence is said, nothing is read again, nothing is kept to send again.
+//   APP-MSG-B7         the five new sentences, in the table that says each.
+import 'dart:convert';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart';
+import 'package:real_state/data/api/api_client.dart';
+import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/blocked_api.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
+import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/quote_failure.dart';
+import 'package:real_state/data/api/quotes_api.dart';
+import 'package:real_state/data/api/tokens.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
+import 'package:real_state/ui/widgets/quotes/offer_actions_lock.dart';
+import 'package:real_state/ui/widgets/quotes/offer_door_run.dart';
+import 'package:real_state/ui/widgets/quotes/offer_path.dart';
+import 'package:real_state/ui/widgets/quotes/offer_updates.dart';
+import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+/// UTC, so the clock is the same on a phone in any zone.
+final DateTime _now = DateTime.utc(2026, 11, 24, 12);
+
+AskedService _project({String status = 'open', bool takenDown = false, bool blockedByMe = false}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': 'p1', 'customerPhone': '', 'date': _now.subtract(const Duration(days: 3)).toIso8601String(), 'isOpen': status == 'open',
+      'status': status, 'services': <String>['سباك'], 'applicationsCount': 3, 'takenDown': takenDown, 'customerBlockedByCaller': blockedByMe,
+    });
+
+ServiceApplication _offer({String status = 'pending', String visit = 'none', bool byMe = true, Duration? at, List<Map<String, dynamic>> changes = const <Map<String, dynamic>>[]}) =>
+    ServiceApplication.fromJson(<String, dynamic>{
+      'apiId': 'q1', 'contractorPhone': '', 'contractorId': 'c1', 'contractorName': 'سعيد الغامدي', 'status': status, 'price': 42000, 'durationDays': 0,
+      'message': 'رسالتي للعميل', 'date': _now.subtract(const Duration(days: 2)).toIso8601String(), 'warranty': '',
+      'startsOn': '2026-12-01', 'endsOn': '2026-12-31', 'rounds': const <dynamic>[], 'changes': changes,
+      if (at != null) 'visitAt': _now.add(at).toIso8601String(),
+      'visitStatus': visit, 'visitProposedByMe': byMe,
+    });
+
+Future<void> _pump(WidgetTester tester, Widget child) async {
+  tester.view.devicePixelRatio = 3;
+  tester.view.physicalSize = const Size(360 * 3, 3000 * 3);
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: SingleChildScrollView(child: SizedBox(width: 360, child: child)))),
+    ),
+  ));
+  await tester.pump();
+}
+
+class _Moves {
+  final List<DateTime> proposed = <DateTime>[];
+  final List<bool> answered = <bool>[];
+}
+
+Widget _card(ServiceApplication a, _Moves m, {String? shutLine}) => SiteVisitCard(
+      application: a,
+      myPhone: '',
+      now: _now,
+      shutLine: shutLine,
+      onPropose: m.proposed.add,
+      onRespond: m.answered.add,
+    );
+
+void main() {
+  setUpAll(() => WidgetController.hitTestWarningShouldBeFatal = true);
+  tearDownAll(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  group('APP-VISIT-CARD: the card draws only the doors the server will open', () {
+    testWidgets('MY proposal waits: no «اقترح موعدًا آخر», no answers, the line says whose answer it waits on', (WidgetTester tester) async {
+      final _Moves m = _Moves();
+      await _pump(tester, _card(_offer(visit: 'proposed', byMe: true, at: const Duration(days: 2)), m));
+      expect(find.text('بانتظار رد الطرف الآخر على الموعد المقترح.'), findsOneWidget);
+      expect(find.text('اقترح موعدًا آخر'), findsNothing, reason: 'the server answers visit_waiting: no door is drawn');
+      expect(find.text('يناسبني'), findsNothing);
+      expect(find.text('لا يناسبني'), findsNothing);
+      expect(find.byType(OutlinedButton), findsNothing);
+    });
+
+    testWidgets('the OTHER side\'s proposal: «يناسبني» and «لا يناسبني», each reaching its callback', (WidgetTester tester) async {
+      final _Moves m = _Moves();
+      await _pump(tester, _card(_offer(visit: 'proposed', byMe: false, at: const Duration(days: 2)), m));
+      await tester.tap(find.text('يناسبني'));
+      await tester.tap(find.text('لا يناسبني'));
+      expect(m.answered, <bool>[true, false]);
+    });
+
+    testWidgets('an EXPIRED proposal of mine reads as expired and offers another (the server lets it: the proposal has expired)', (WidgetTester tester) async {
+      final _Moves m = _Moves();
+      await _pump(tester, _card(_offer(visit: 'proposed', byMe: true, at: const Duration(days: -1)), m));
+      expect(find.text('انتهى الموعد المقترح. اقترح موعدًا آخر.'), findsOneWidget);
+      expect(find.text('اقترح موعدًا آخر'), findsOneWidget);
+    });
+
+    testWidgets('SHUT (project closed or a block): the line says why; the other side\'s proposal keeps ONLY «لا يناسبني», and it reaches its callback; no confirmation, no proposal', (WidgetTester tester) async {
+      for (final String line in <String>[kVisitClosedLine, kVisitBlockedLine, kVisitGoneLine]) {
+        final _Moves m = _Moves();
+        await _pump(tester, _card(_offer(visit: 'proposed', byMe: false, at: const Duration(days: 2)), m, shutLine: line));
+        expect(find.byKey(const ValueKey<String>('visitShutLine')), findsOneWidget);
+        expect(find.text(line), findsOneWidget);
+        expect(find.text('يناسبني'), findsNothing, reason: 'a confirmation is refused over a shut project: not drawn');
+        expect(find.text('اقترح موعدًا آخر'), findsNothing);
+        expect(find.text('لا يناسبني'), findsOneWidget, reason: 'a decline always passes');
+        await tester.tap(find.text('لا يناسبني'));
+        expect(m.answered, <bool>[false]);
+      }
+    });
+
+    testWidgets('SHUT: a visit of mine that waits, a confirmed one and a declined one draw the line and no door at all', (WidgetTester tester) async {
+      for (final String state in <String>['proposed', 'confirmed', 'declined']) {
+        final _Moves m = _Moves();
+        await _pump(tester, _card(_offer(visit: state, byMe: true, at: const Duration(days: 2)), m, shutLine: kVisitClosedLine));
+        expect(find.text(kVisitClosedLine), findsOneWidget, reason: state);
+        expect(find.byType(OutlinedButton), findsNothing, reason: state);
+        expect(find.byType(ElevatedButton), findsNothing, reason: state);
+      }
+    });
+
+    testWidgets('NOT shut: a confirmed visit offers «تغيير الموعد» and a declined one «اقترح موعدًا جديدًا» as before (the loop did not take the doors that stay)', (WidgetTester tester) async {
+      final _Moves m = _Moves();
+      await _pump(tester, _card(_offer(visit: 'confirmed', byMe: true, at: const Duration(days: 2)), m));
+      expect(find.text('تغيير الموعد'), findsOneWidget);
+      await _pump(tester, _card(_offer(visit: 'declined', byMe: true, at: const Duration(days: 2)), m));
+      expect(find.text('اقترح موعدًا آخر'), findsOneWidget);
+    });
+  });
+
+  group('APP-VISIT-LOCK: a visit is arranged where the server arranges one', () {
+    test('a pending offer of an OPEN project, and the hired offer of a project UNDER WAY; nothing else', () {
+      expect(visitArrangeLock(_offer(), _project()), isNull);
+      expect(visitArrangeLock(_offer(status: 'approved'), _project(status: 'inProgress')), isNull);
+      expect(visitArrangeLock(_offer(), _project(status: 'closed')), kVisitClosedLine);
+      expect(visitArrangeLock(_offer(), _project(status: 'inProgress')), kVisitClosedLine, reason: 'a pending offer on a project under way is a hire\'s rival: closed');
+      expect(visitArrangeLock(_offer(status: 'approved'), _project(status: 'completed')), kVisitClosedLine);
+      expect(visitArrangeLock(_offer(status: 'approved'), _project(status: 'closed')), kVisitClosedLine, reason: 'a cancelled project');
+      expect(visitArrangeLock(_offer(), _project(takenDown: true)), 'لا يمكن ترتيب معاينة الآن لأن المشروع غير متاح');
+      expect(visitArrangeLock(_offer(), _project(), pairBlocked: true), 'لا يمكن ترتيب معاينة الآن بسبب الحظر');
+      expect(visitArrangeLock(_offer(), _project(blockedByMe: true)), 'لا يمكن ترتيب معاينة الآن بسبب الحظر', reason: 'the contractor\'s own block of the customer');
+    });
+  });
+
+  group('APP-VISIT-LINE: «بانتظار تأكيدك» is said only where it can be answered', () {
+    OfferPathItem step(ServiceApplication q, {required bool customer, bool closed = false, bool blocked = false, Widget? card}) => offerPathItems(q,
+            viewerIsCustomer: customer, now: _now, projectClosed: closed, pairBlocked: blocked, visit: card ?? const SizedBox())
+        .singleWhere((OfferPathItem i) => i.kind == OfferPathKind.visit);
+
+    test('the other side\'s proposal, over an OPEN project: «بانتظار تأكيدك» and the step is the one that waits on the viewer', () {
+      final OfferPathItem i = step(_offer(visit: 'proposed', byMe: false, at: const Duration(days: 2)), customer: true);
+      expect(i.sub, '26 نوفمبر — بانتظار تأكيدك');
+      expect(i.now, isTrue);
+    });
+
+    test('the same proposal over a CLOSED project, or a BLOCKED pair: the date alone, the step waits on nobody, the card (with its decline) stays', () {
+      for (final bool closed in <bool>[true, false]) {
+        final OfferPathItem i = step(_offer(visit: 'proposed', byMe: false, at: const Duration(days: 2)), customer: false, closed: closed, blocked: !closed);
+        expect(i.sub, '26 نوفمبر', reason: 'closed: $closed');
+        expect(i.now, isFalse, reason: 'closed: $closed');
+        expect(i.child, isNotNull, reason: 'the card stays, for its decline');
+      }
+    });
+
+    test('MY proposal that waits keeps «بانتظار رد X» (it asks nothing of the viewer); an expired one over a shut project does not offer another', () {
+      expect(step(_offer(visit: 'proposed', byMe: true, at: const Duration(days: 2)), customer: false, closed: true).sub, '26 نوفمبر — بانتظار رد العميل');
+      expect(step(_offer(visit: 'proposed', byMe: true, at: const Duration(days: -1)), customer: false).sub, '23 نوفمبر — اقترح موعدًا آخر');
+      expect(step(_offer(visit: 'proposed', byMe: true, at: const Duration(days: -1)), customer: false, closed: true).sub, '23 نوفمبر',
+          reason: 'no «اقترح موعدًا آخر» where the server will not take one');
+    });
+
+    test('«عروضي»: his answer is owed only where he can give it; over a closed project the line says the visit and asks nothing, and the card is not amber', () {
+      final ServiceApplication q = _offer(visit: 'proposed', byMe: false, at: const Duration(days: 2));
+      final OfferUpdate open = offerUpdatesFor(q).singleWhere((OfferUpdate u) => u.what == 'visit');
+      expect(<Object>[open.title, open.tag, open.tone], <Object>['العميل طلب معاينة للموقع', 'بانتظار ردك', OfferUpdateTone.owed]);
+      final OfferUpdate shut = offerUpdatesFor(q, locked: true).singleWhere((OfferUpdate u) => u.what == 'visit');
+      expect(<Object>[shut.title, shut.tag, shut.tone], <Object>['العميل طلب معاينة للموقع', '', OfferUpdateTone.plain]);
+      // and the customer's proposal that waits on him: unchanged either way
+      final OfferUpdate mine = offerUpdatesFor(_offer(visit: 'proposed', byMe: true, at: const Duration(days: 2)), locked: true).singleWhere((OfferUpdate u) => u.what == 'visit');
+      expect(mine.tag, 'بانتظار تأكيد العميل');
+    });
+  });
+
+  group('APP-VISIT-ENDED: a booked visit a closing ended, said on the card as well', () {
+    test('«عروضي»: status none with its moment kept, on a refused or withdrawn offer, or over a closed project: «أُلغيت المعاينة» with the moment', () {
+      for (final String offer in <String>['rejected', 'withdrawn']) {
+        final List<OfferUpdate> u = offerUpdatesFor(_offer(status: offer, visit: 'none', at: const Duration(days: 2)));
+        expect(u.map((OfferUpdate x) => '${x.what}|${x.title}|${x.detail}|${x.tag}'), <String>['visit|أُلغيت المعاينة|الخميس 26 نوفمبر، 3:00 م|'], reason: offer);
+      }
+      final OfferUpdate closed = offerUpdatesFor(_offer(visit: 'none', at: const Duration(days: 2)), locked: true).singleWhere((OfferUpdate x) => x.what == 'visit');
+      expect(closed.title, 'أُلغيت المعاينة');
+      // A visit that never was says nothing, and a pending offer of an open project whose visit was declined says what it said.
+      expect(offerUpdatesFor(_offer(visit: 'none')), isEmpty);
+      expect(offerUpdatesFor(_offer(visit: 'none', at: const Duration(days: 2))), isEmpty, reason: 'a moment with no closing is a declined-and-cleared leftover, not a cancellation');
+    });
+
+    test('the path: a block ends one too, on both sides, with no card', () {
+      final ServiceApplication q = _offer(visit: 'none', at: const Duration(days: 2));
+      for (final bool customer in <bool>[true, false]) {
+        final OfferPathItem ended = offerPathItems(q, viewerIsCustomer: customer, now: _now, pairBlocked: true).singleWhere((OfferPathItem i) => i.kind == OfferPathKind.visit);
+        expect(<Object?>[ended.title, ended.sub, ended.child], <Object?>['أُلغيت المعاينة', '26 نوفمبر', null], reason: 'customer: $customer');
+      }
+    });
+  });
+
+  group('APP-VISIT-DOOR: the new refusals through runOfferDoor', () {
+    const String waiting = 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد';
+    Future<(OfferDoorResult, int)> run(ApiException e) async {
+      int reads = 0;
+      final OfferDoorResult r = await runOfferDoor(
+        door: () async => false,
+        failure: () => QuoteFailure.of(e),
+        readFresh: () async {
+          reads++;
+          return null;
+        },
+        sentEvidence: (ServiceApplication _) => false,
+      );
+      return (r, reads);
+    }
+
+    test('409 visit_waiting and visit_in_past: the sentence, the sheet closes, the page reads ONCE (its own read; none here)', () async {
+      for (final (String reason, String sentence) in <(String, String)>[
+        ('visit_waiting', waiting),
+        ('visit_in_past', 'انتهى الموعد المقترح. اقترح موعدًا آخر'),
+        ('offer_moved', 'تغيّر هذا العرض قبل أن تقبله. راجع آخر ما وصل ثم حاول مرة أخرى'),
+        ('contractor_away', 'المقاول غير متاح حاليًا'),
+        ('not_open', 'لم يعد هذا الطلب يستقبل عروضًا'),
+        ('blocked', 'لا يمكن التواصل مع هذا الحساب'),
+        ('quote_refused', 'رفض العميل هذا العرض، فأُغلق ولا يمكن تعديله أو إرسال عرض آخر على هذا المشروع'),
+        ('quote_withdrawn', 'سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى'),
+        ('not_picked', 'اختار العميل عرضًا آخر، ولا يمكن تعديل هذا العرض'),
+      ]) {
+        final (OfferDoorResult r, int reads) = await run(ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason}));
+        expect(<Object?>[r.outcome, r.sentence, r.closes, reads], <Object?>[OfferDoorOutcome.refusedReadAgain, sentence, true, 0], reason: reason);
+      }
+    });
+
+    test('429 visit_limit: its sentence, the door stays, NO read, and the send waits', () async {
+      final (OfferDoorResult r, int reads) = await run(const ApiException(429, 'visit_limit'));
+      expect(<Object?>[r.outcome, r.sentence, r.wait, r.closes, reads], <Object?>[OfferDoorOutcome.refusedStay, 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل', true, false, 0]);
+      expect(kRefusalsFromOutsideTheOffer, containsAll(<String>['visit_limit', 'unblock_limit']), reason: 'a meter: time clears it, the stuck memory never holds it');
+    });
+  });
+
+  group('APP-HIRE-SEEN: the hire sends the steps the page read', () {
+    QuotesApi api(List<http.Request> sent) {
+      final ApiClient client = ApiClient(
+        baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+        tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099))),
+        client: MockClient((http.Request r) async {
+          sent.add(r);
+          return http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: const <String, String>{'content-type': 'application/json; charset=utf-8'});
+        }),
+      );
+      return QuotesApi(client, PlacesApi(client));
+    }
+    Map<String, dynamic> change(int ordinal) => <String, dynamic>{
+          'ordinal': ordinal, 'kind': 'priced', 'changed': <String>['price'], 'price': 90000, 'startsOn': null, 'endsOn': null, 'message': null, 'warranty': null,
+          'at': _now.toIso8601String(),
+        };
+
+    test('the number of rows the copy holds (none, one, two) is in the body beside the decision; a refusal sends none', () async {
+      for (final int n in <int>[0, 1, 2]) {
+        final List<http.Request> sent = <http.Request>[];
+        await api(sent).approve(_project(), _offer(changes: <Map<String, dynamic>>[for (int i = 1; i <= n; i++) change(i)]), losers: const <ServiceApplication>[]);
+        expect(sent.single.url.path, '/api/v1/requests/p1/applications/q1/decision');
+        expect(jsonDecode(sent.single.body), <String, dynamic>{'decision': 'approved', 'seenChanges': n}, reason: '$n steps');
+      }
+      final List<http.Request> rejected = <http.Request>[];
+      await api(rejected).reject(_project(), _offer(changes: <Map<String, dynamic>>[change(1)]));
+      expect(jsonDecode(rejected.single.body), <String, dynamic>{'decision': 'rejected'});
+    });
+  });
+
+  group('APP-BLOCK-LIFT: a lift the server refuses puts the block back and says why', () {
+    const String a = '01a0c1d2-0000-7000-8000-0000000000a1';
+    const String me = '+966552160053';
+    setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+    test('BlockedApi: 429 unblock_limit is an UnblockLimited with the sentence; any other 429, and the network, stay the store\'s to send again', () async {
+      BlockedApi api(http.Response Function(http.Request) answer) => BlockedApi(ApiClient(
+            baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
+            tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2099), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2099))),
+            client: MockClient((http.Request r) async => answer(r)),
+          ));
+      http.Response refusal(int status, String code) => http.Response(jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code}}), status,
+          headers: const <String, String>{'content-type': 'application/json; charset=utf-8'});
+      await expectLater(
+          api((_) => refusal(429, 'unblock_limit')).unblock(ownerPhone: me, blockedId: a),
+          throwsA(isA<UnblockLimited>().having((UnblockLimited e) => e.sentence, 'sentence', 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل')));
+      await expectLater(api((_) => refusal(429, 'rate_limited')).unblock(ownerPhone: me, blockedId: a), throwsA(isA<ApiException>()));
+      await expectLater(api((_) => refusal(500, 'internal')).unblock(ownerPhone: me, blockedId: a), throwsA(isA<ApiException>()));
+    });
+
+    test('the store: a refused lift is put back WITH its name, answers the sentence, keeps nothing to send again, and reads nothing; a lift that lands answers null', () async {
+      final _Remote remote = _Remote(refuseLift: true);
+      final BlockedUsers store = BlockedUsers.instance..remoteForTesting = remote;
+      addTearDown(() => store.remoteForTesting = null);
+      await store.load(owner: me);
+      await store.block(a, ownerPhone: me, name: 'مقاول الاختبار');
+      expect(store.all, <String>[a]);
+      remote.calls.clear();
+      final String? refused = await store.unblock(a, ownerPhone: me);
+      expect(refused, 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل');
+      expect(store.all, <String>[a], reason: 'the block stands on the server, and here');
+      expect(store.nameOf(a), 'مقاول الاختبار');
+      expect(remote.calls, <String>['DELETE $a'], reason: 'one send, no list read (a 429 reads nothing), nothing queued to send again');
+      // a sync sends nothing still to send: the lift was not kept
+      await store.syncFromServer(me, force: true);
+      expect(remote.calls, <String>['DELETE $a', 'GET'], reason: 'only the sync\'s own read; the refused lift is not sent again');
+      // the limit over, the same lift lands and answers null
+      remote.refuseLift = false;
+      expect(await store.unblock(a, ownerPhone: me), isNull);
+      expect(store.all, isEmpty);
+    });
+  });
+
+  group('APP-MSG-B7: the five sentences, each in its own table', () {
+    test('conflicts: visit_waiting, visit_in_past, offer_moved; 429s: visit_limit, unblock_limit (drafts for the owner, word for word)', () {
+      expect(kApiConflictMessages['visit_waiting'], 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد');
+      expect(kApiConflictMessages['visit_in_past'], 'انتهى الموعد المقترح. اقترح موعدًا آخر');
+      expect(kApiConflictMessages['offer_moved'], 'تغيّر هذا العرض قبل أن تقبله. راجع آخر ما وصل ثم حاول مرة أخرى');
+      expect(kApiMessages['visit_limit'], 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل');
+      expect(kApiMessages['unblock_limit'], 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل');
+      expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'visit_waiting'})), kApiConflictMessages['visit_waiting']);
+      expect(apiMessage(const ApiException(429, 'unblock_limit')), kApiMessages['unblock_limit']);
+      // a conflict's reason is not a code and a code is not a reason: each lives in ITS table only
+      for (final String r in <String>['visit_waiting', 'visit_in_past', 'offer_moved']) {
+        expect(kApiMessages.containsKey(r), isFalse, reason: r);
+      }
+      for (final String c in <String>['visit_limit', 'unblock_limit']) {
+        expect(kApiConflictMessages.containsKey(c), isFalse, reason: c);
+      }
+    });
+  });
+}
+
+/// M1–M3 as the store sees them, recording every call; [refuseLift] answers the lift as the 429 `unblock_limit`.
+class _Remote implements BlockedRemote {
+  _Remote({this.refuseLift = false});
+
+  bool refuseLift;
+  final List<String> calls = <String>[];
+  final List<String> list = <String>[];
+
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError();
+
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async {
+    calls.add('GET');
+    return <BlockedAccount>[for (final String id in list) BlockedAccount(id)];
+  }
+
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async {
+    calls.add('PUT $blockedId');
+    if (!list.contains(blockedId)) list.add(blockedId);
+  }
+
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {
+    calls.add('DELETE $blockedId');
+    if (refuseLift) throw UnblockLimited(blockedId, apiMessage(const ApiException(429, 'unblock_limit')));
+    list.remove(blockedId);
+  }
+}

@@ -377,13 +377,14 @@ void main() {
   ServiceApplication quote(String apiId, {String phone = ''}) =>
       ServiceApplication.fromJson(<String, dynamic>{'apiId': apiId, 'contractorPhone': phone, 'status': 'pending'});
 
-  test('D16, SIGNED, by the project\'s and the quote\'s addresses: the body is exactly {decision: approved} — the rivals are the server\'s to decide, never sent', () async {
+  test('D16, SIGNED, by the project\'s and the quote\'s addresses: the body is exactly {decision: approved, seenChanges: <the steps the copy read>} — the rivals are the server\'s to decide, never sent', () async {
     final _Server s = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'status': 'approved'}), 200, headers: _json));
     await s.api().approve(_project(), quote(q1), losers: <ServiceApplication>[quote(q2)]);
     final http.Request req = s.requests.single;
     expect(<Object?>[req.method, req.url.path, req.headers['authorization']],
         <Object?>['POST', '/api/v1/requests/$_p1/applications/$q1/decision', 'Bearer acc']);
-    expect(jsonDecode(req.body), <String, dynamic>{'decision': 'approved'});
+    // 0521 (LOW-3): the copy of the offer this hire is made from read no steps (`changes` is empty), and the body says so: zero.
+    expect(jsonDecode(req.body), <String, dynamic>{'decision': 'approved', 'seenChanges': 0});
   });
 
   test('«رفض»: D16, SIGNED, by the same addresses, the body exactly {decision: rejected}; no address, nothing sent', () async {

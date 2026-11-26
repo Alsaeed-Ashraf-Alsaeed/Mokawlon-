@@ -96,6 +96,7 @@ class SiteVisitCard extends StatelessWidget {
     required this.onRespond,
     this.busy = false,
     this.now,
+    this.shutLine,
   });
 
   final ServiceApplication application;
@@ -113,6 +114,11 @@ class SiteVisitCard extends StatelessWidget {
 
   /// The clock a proposal's day is judged on; tests pass one.
   final DateTime? now;
+
+  /// Why a visit cannot be proposed or confirmed now (the project is closed, the pair blocked: [visitArrangeLock], the server's `project_open` and `blocked`, 0521), or null.
+  /// Where it is set the card draws the line and NO door that arranges one: neither «يناسبني» nor a proposal. A DECLINE stays wherever the other side's proposal stands,
+  /// because the server never refuses one (a visit can always be turned down).
+  final String? shutLine;
 
   /// The model's one answer (H5-1d): the API's `proposedByMe` where the quote came from it, else
   /// the proposer's phone against [myPhone], as a Firestore document stored it.
@@ -138,6 +144,10 @@ class SiteVisitCard extends StatelessWidget {
     // another.
     final bool expired = proposed && !at.isAfter(now ?? DateTime.now());
     final bool owesAnswer = proposed && !expired && !_iProposed;
+    final bool shut = shutLine != null;
+    // 0521 (offrw B7, case 9.1): a proposer proposes again only after an answer or once the proposal has expired: while MY proposal waits, the card draws no door at all
+    // (the server answers `visit_waiting`), and says whose answer it waits on.
+    final bool waitingOnTheOther = proposed && !expired && _iProposed;
 
     final Color accent = confirmed ? AppTheme.accent : AppTheme.textSecondary;
 
@@ -190,7 +200,16 @@ class SiteVisitCard extends StatelessWidget {
               color: AppTheme.textSecondary,
             ),
           ),
-          SizedBox(height: 9.h),
+          if (shut) ...<Widget>[
+            SizedBox(height: 4.h),
+            Text(
+              shutLine!,
+              key: const ValueKey<String>('visitShutLine'),
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 11.r, height: 1.6, color: AppTheme.textSecondary, fontWeight: FontWeight.w600),
+            ),
+          ],
+          if (busy || owesAnswer || !(shut || waitingOnTheOther)) SizedBox(height: 9.h),
           if (busy)
             Center(
               child: SizedBox(
@@ -205,14 +224,17 @@ class SiteVisitCard extends StatelessWidget {
           else if (owesAnswer)
             Row(
               children: <Widget>[
-                Expanded(
-                  child: _filledButton(
-                    label: 'يناسبني',
-                    icon: Icons.check,
-                    onPressed: () => onRespond(true),
+                // Not drawn where visits are shut: the server refuses a confirmation there; the decline below it never is refused.
+                if (!shut) ...<Widget>[
+                  Expanded(
+                    child: _filledButton(
+                      label: 'يناسبني',
+                      icon: Icons.check,
+                      onPressed: () => onRespond(true),
+                    ),
                   ),
-                ),
-                SizedBox(width: 8.w),
+                  SizedBox(width: 8.w),
+                ],
                 Expanded(
                   child: _outlinedButton(
                     label: 'لا يناسبني',
@@ -221,6 +243,8 @@ class SiteVisitCard extends StatelessWidget {
                 ),
               ],
             )
+          else if (shut || waitingOnTheOther)
+            const SizedBox.shrink()
           else
             _outlinedButton(
               label: at == null

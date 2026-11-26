@@ -200,9 +200,13 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, O
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
     // Only a quote the API answered has an address to decide by; the rivals are the server's.
     if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
+    // 0521 (LOW-3 of the review of 0515; the owner's Q11: the customer approves the money): THE HIRE NAMES THE OFFER'S STEPS THE PAGE READ, the number of rows in the copy it
+    // hires from (`changes`, the readers' own: no void step), as D15's `seenRounds` names the talk. A «حدد السعر», «تحديث التفاصيل» or re-split that landed after is a 409
+    // `offer_moved` and nothing is hired: the page reads the offer again and the customer decides on what it shows. (When the hire's checked read of the offer reaches this
+    // branch, B6b-hire's, [quote] is that fresh copy and this line needs no change.)
     await _client.postJson(
         '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}/decision',
-        const <String, dynamic>{'decision': 'approved'}, auth: true);
+        <String, dynamic>{'decision': 'approved', 'seenChanges': quote.changes.length}, auth: true);
   }
 
   @override

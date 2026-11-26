@@ -314,17 +314,28 @@ class BlockedUsers extends ChangeNotifier {
     return id;
   }
 
-  Future<void> unblock(String id, {required String ownerPhone}) async {
-    if (!_blocked.remove(id)) return;
-    _names.remove(id);
+  /// Lifts the block on [id]; answers the sentence the server refused it with (a 429, `unblock_limit`: four lifts an hour of one pair, 0521), or null. A refused lift is put back here
+  /// (the block stands on the server) and keeps nothing to send again; nothing is read again.
+  Future<String?> unblock(String id, {required String ownerPhone}) async {
+    if (!_blocked.remove(id)) return null;
+    _lifted[id] = _names.remove(id) ?? '';
     _mark(id, blocking: false);
 
     await _persist();
     notifyListeners();
 
-    if (ownerPhone.isEmpty) return;
-    return _enqueue(id, ownerPhone);
+    if (ownerPhone.isEmpty) {
+      _lifted.remove(id);
+      return null;
+    }
+    await _enqueue(id, ownerPhone);
+    _lifted.remove(id);
+    return _refused.remove(id);
   }
+
+  /// The name a lifted block had, to put it back if the server refuses the lift; and the sentence of the refusal, for [unblock] to answer.
+  final Map<String, String> _lifted = <String, String>{};
+  final Map<String, String> _refused = <String, String>{};
 
   void _mark(String id, {required bool blocking}) {
     _pending[id] = blocking;
@@ -364,6 +375,20 @@ class BlockedUsers extends ChangeNotifier {
       if (generation == _generation) _taken = true;
     } on BlockRefused {
       // Never to be taken. The next read of the server's list leaves it out.
+    } on UnblockLimited catch (e) {
+      // 0521: the lift is refused for now, and the block STANDS on the server: put it back here, with nothing to send again, and let the page say why. Not when the list
+      // changed hands or the id was changed again meanwhile (that change is the one still to send).
+      if (generation == _generation && _editedAt[id] == edit) {
+        _blocked.add(id);
+        final String name = _lifted[id] ?? '';
+        if (name.isNotEmpty) _names[id] = name;
+        _pending.remove(id);
+        _editedAt[id] = ++_edits;
+        _refused[id] = e.sentence;
+        await _persist();
+        notifyListeners();
+      }
+      return;
     } catch (e, s) {
       debugPrint('BlockedUsers mirror failed: $e');
       debugPrintStack(stackTrace: s);

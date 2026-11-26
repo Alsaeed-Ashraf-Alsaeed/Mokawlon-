@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'api_client.dart';
+import 'api_messages.dart' show apiMessage;
 import 'blocked_remote.dart';
 import 'content_ref.dart';
 import 'saved_remote.dart' show isApiId;
@@ -63,10 +64,16 @@ class BlockedApi implements BlockedRemote {
     }
   }
 
-  /// M3, which answers 204 whether or not the account was blocked.
+  /// M3, which answers 204 whether or not the account was blocked. The fifth lift of one pair in an hour is a 429 `unblock_limit` (0521): [UnblockLimited], for the store to put the
+  /// block back and the page to say. Any other failure (another 429, the network) is the store's to keep and send again.
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {
     if (!isApiId(blockedId)) return;
-    await _client.delete('/me/blocked/$blockedId', auth: true);
+    try {
+      await _client.delete('/me/blocked/$blockedId', auth: true);
+    } on ApiException catch (e) {
+      if (e.status == 429 && e.code == 'unblock_limit') throw UnblockLimited(blockedId, apiMessage(e));
+      rethrow;
+    }
   }
 }

@@ -568,7 +568,7 @@ describe('reading and taking back your own quote (D12, D14)', () => {
       [customer.id, id])).rows;
     await quote(app, contractor, id);
     assert.equal((await withdraw(app, contractor, id)).statusCode, 204);
-    assert.deepEqual((await taken()).map((r) => r.body), ['سحب مقاول عرضه على طلبك']);
+    assert.deepEqual((await taken()).map((r) => r.body), ['تم سحب عرض مقاول على طلبك']);
     assert.deepEqual(refusal(await quote(app, contractor, id)), { status: 409, code: 'conflict', reason: 'quote_withdrawn' });
     assert.deepEqual(refusal(await withdraw(app, contractor, id)), { status: 409, code: 'conflict', reason: 'not_undecided' });
     assert.equal((await taken()).length, 1, 'a refused withdrawal told the customer');

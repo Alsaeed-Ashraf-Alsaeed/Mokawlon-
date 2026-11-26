@@ -125,6 +125,10 @@ const Map<String, String> kApiMessages = <String, String>{
   'end_in_past': 'تاريخ الانتهاء مضى، اختر تاريخًا جديدًا',
   'schedule_note_required': 'اكتب رسالة مع الموعد الجديد',
   'schedule_limit': 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل',
+  // 0521 (offrw B7, drafts for the owner): the site visit's meter (four proposals an hour per side and quote, D17's 429) and the lift of a block's meter
+  // (four lifts an hour per pair, M3's 429; a BLOCK is never refused). Both are 429s: the state did not move, so nothing is read again.
+  'visit_limit': 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل',
+  'unblock_limit': 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل',
   // The flip budget (0301, H4j): four closes-or-reopens an hour and twelve a day per project.
   'toggle_limit': 'فتحت هذا المشروع وأغلقته مرات كثيرة خلال وقت قصير — حاول لاحقاً',
   // The withdrawal budget (0307, H5-1b): four withdrawals an hour and twelve a day per quote — every
@@ -303,6 +307,16 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   'quote_not_live': 'لم يعد هذا العرض قائمًا لترتيب معاينة',
   'nothing_proposed': 'لا يوجد موعد معاينة مقترح للرد عليه',
   'own_proposal': 'لا يمكنك الرد على موعد اقترحته بنفسك',
+  // 0521 (offrw B7, drafts for the owner): the visit's loop. The caller's own proposal still waits for an answer (a proposer proposes again only after
+  // one, or once the proposal has expired), and a confirmation of a moment that has passed. The project that takes no visit (`not_open`), a block
+  // (`blocked`) and the four ways an offer is closed (`quote_refused`, `quote_withdrawn`, `not_picked`, `already_approved`, said to the contractor
+  // as D15 says them) are the sentences above; `quote_not_live` stays the customer's.
+  'visit_waiting': 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد',
+  'visit_in_past': 'انتهى الموعد المقترح. اقترح موعدًا آخر',
+  // 0521 (offrw B7, a draft for the owner): the hire names the steps the page read (`seenChanges`), and the offer changed after: «حدد السعر» or «تحديث
+  // التفاصيل» or a re-split landed between the page's read and the hire. The page reads the offer again at once (a 409), and the customer decides on what
+  // it shows.
+  'offer_moved': 'تغيّر هذا العرض قبل أن تقبله. راجع آخر ما وصل ثم حاول مرة أخرى',
   'self': 'لا يمكنك التعامل مع حسابك',
   'unknown_category': 'الفئة غير معروفة، اختر فئة من القائمة',
   'unknown_offer': 'نوع العرض غير معروف',

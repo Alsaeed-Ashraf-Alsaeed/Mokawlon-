@@ -2701,6 +2701,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                     ? SiteVisitCard(
                         application: _mine!,
                         myPhone: userPhone ?? '',
+                        shutLine: visitArrangeLock(_mine!, widget.askedService),
                         busy: _visitBusyFor == _mine!.quoteKey,
                         onPropose: (DateTime at) => _proposeVisit(_mine!, at),
                         onRespond: (bool accepted) => _respondToVisit(_mine!, accepted),
@@ -2983,6 +2984,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // waiting for another time — is said on the card with its own answers; with none yet, «معاينة» proposes the first.
     final bool visits = actionable && !_visitsOver(application);
     final bool visitInPlay = visits && application.visitStatus != SiteVisitStatus.none;
+    // 0521 (offrw B7, case 9.1): a visit is proposed or confirmed only where the server takes one (an open project's pending offer, the hired offer of a project under way, no block).
+    // «معاينة» is not drawn where it is shut; a visit in play there keeps its card, with the line and its decline.
+    final String? visitShut = visits ? visitArrangeLock(application, widget.askedService, pairBlocked: pairBlocked) : null;
     final bool visitBusy = _visitBusyFor == application.quoteKey;
     final bool rejecting = _rejectingFor != null && _rejectingFor!.isSameQuoteAs(application);
     final String key = application.quoteKey;
@@ -3012,7 +3016,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           label: 'سعر مقابل',
           onTap: _roundBusyFor == key ? null : () => _openCounterSheet(application),
         ),
-      if (visits && !visitInPlay)
+      if (visits && !visitInPlay && visitShut == null)
         OfferFooterCell(
           key: ValueKey<String>('offerVisit-$key'),
           icon: Icons.calendar_month_outlined,
@@ -3204,6 +3208,7 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                       ? SiteVisitCard(
                           application: application,
                           myPhone: userPhone ?? '',
+                          shutLine: visitShut,
                           busy: visitBusy,
                           onPropose: (DateTime at) => _proposeVisit(application, at),
                           onRespond: (bool accepted) => _respondToVisit(application, accepted),

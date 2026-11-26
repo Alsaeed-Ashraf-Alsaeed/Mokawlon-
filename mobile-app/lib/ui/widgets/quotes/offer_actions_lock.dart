@@ -41,6 +41,25 @@ String? offerActionsLock(ServiceApplication offer, AskedService project) {
   return null;
 }
 
+/// The project takes no visit now (the server: `project_open`, 0521): a visit is arranged on a pending offer of an OPEN project, or on the hired offer of a project under
+/// way, and on nothing else. A draft for the owner.
+const String kVisitClosedLine = 'لا يمكن ترتيب معاينة الآن لأن المشروع مغلق';
+
+/// … a block stands between the two (the server: `blocked`), and … the project was hidden by a moderator. The visit card's OWN lines (the offer's lock line, [kOfferBlockedLine], says the same of the
+/// offer's other doors on the same page, and the two must not read as one sentence said twice). Drafts for the owner.
+const String kVisitBlockedLine = 'لا يمكن ترتيب معاينة الآن بسبب الحظر';
+const String kVisitGoneLine = 'لا يمكن ترتيب معاينة الآن لأن المشروع غير متاح';
+
+/// The line that says why a visit cannot be PROPOSED or CONFIRMED on [offer] over [project] now, or null where it can (offrw B7, case 9.1; the server's `project_open` and
+/// `blocked`, 0521). A DECLINE is never shut: the card keeps its «لا يناسبني» wherever a proposal of the other side stands. [pairBlocked] is a block between the two that the page
+/// knows of (the customer's own list, `_contractorBlockedByMe`); the contractor's reading of the project carries his own ([AskedService.customerBlockedByCaller]).
+String? visitArrangeLock(ServiceApplication offer, AskedService project, {bool pairBlocked = false}) {
+  if (pairBlocked || project.customerBlockedByCaller) return kVisitBlockedLine;
+  if (project.takenDown) return kVisitGoneLine;
+  final bool live = offer.isApproved ? project.isInProgress : offer.isPending && project.isOpen;
+  return live ? null : kVisitClosedLine;
+}
+
 /// Whether the contractor may be offered «حدد السعر» / «تحديث التفاصيل» on [offer] over [project]: it is pending and nothing locks it.
 bool offerMayChange(ServiceApplication offer, AskedService project) => offer.isPending && offerActionsLock(offer, project) == null;
 

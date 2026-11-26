@@ -66,7 +66,25 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> with ReadsAga
     final String label = _labelOf(id);
     final String name = BlockedUsers.instance.nameOf(id);
 
-    await BlockedUsers.instance.unblock(id, ownerPhone: owner);
+    final String? refused = await BlockedUsers.instance.unblock(id, ownerPhone: owner);
+
+    // 0521: the lift was refused (four an hour of one pair, a 429): the block stands, the row is back, and the sentence is said; no «تراجع» for a lift that did not happen.
+    if (refused != null) {
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(SnackBar(
+          key: const ValueKey<String>('unblockRefused'),
+          behavior: SnackBarBehavior.floating,
+          backgroundColor: AppTheme.textPrimary,
+          duration: const Duration(seconds: 5),
+          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+          content: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Text(refused, maxLines: 3, overflow: TextOverflow.ellipsis, style: TextStyle(fontSize: 13.r, color: Colors.white)),
+          ),
+        ));
+      return;
+    }
 
     messenger
       ..hideCurrentSnackBar()

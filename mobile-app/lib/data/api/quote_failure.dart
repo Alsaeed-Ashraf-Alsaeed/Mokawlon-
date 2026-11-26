@@ -61,7 +61,7 @@ class QuoteFailure {
 ///  * `contractor_away` — the contractor's ACCOUNT is suspended (Q14a); it ends by itself.
 ///  * `own_project` — the account's relation to the PROJECT, not the offer's (the first send's).
 ///  * `nafath_required`, `not_a_contractor`, `not_a_customer` — the PERSON's verification or role, done or changed on another screen.
-///  * `withdraw_limit`, `details_limit`, `schedule_limit`, `replace_limit`, `toggle_limit`, `rate_limited_generic` — the METERS: time
+///  * `withdraw_limit`, `details_limit`, `schedule_limit`, `visit_limit`, `unblock_limit`, `replace_limit`, `toggle_limit`, `rate_limited_generic` — the METERS: time
 ///    clears them (and a 429 is never remembered whatever it says: [QuoteFailure.isMeter]).
 ///
 /// Every other reason the offer's doors answer is a fact of the offer itself — its life (`already_approved`, `not_picked`,
@@ -88,6 +88,8 @@ const Set<String> kRefusalsFromOutsideTheOffer = <String>{
   'withdraw_limit',
   'details_limit',
   'schedule_limit',
+  'visit_limit',
+  'unblock_limit',
   'replace_limit',
   'toggle_limit',
   'rate_limited_generic',
