@@ -13,7 +13,7 @@ const PH = {
   customer: '+966552180030', moderator: '+966552180031', blocked: '+966552180032', unavailable: '+966552180033',
   otherCity: '+966552180034', regionCity: '+966552180035', dead: '+966552180036',
 };
-const NAMES = { customer: 'سالم العتيبي', moderator: 'مشرف', blocked: 'محجوب', unavailable: 'غير متاح', otherCity: 'من جدة', regionCity: 'من المنطقة', dead: 'محذوف' };
+const NAMES = { customer: 'سالم العتيبي', customerFirst: 'سالم', moderator: 'مشرف', blocked: 'محجوب', unavailable: 'غير متاح', otherCity: 'من جدة', regionCity: 'من المنطقة', dead: 'محذوف' };
 // Thirty-one contractors, DECLARED one by one so the ledger lists what ships (c8, batch 36): a
 // generator would assemble phone-shaped values nobody had looked at.
 const CONTRACTOR_PHONES = [
@@ -331,12 +331,12 @@ describe('0264 D5: the customer closes and reopens, and the applicants with a st
     assert.equal((await row(id)).status, 'closed');
     let t = await told(id, 'requestUpdate');
     assert.deepEqual(t.map((x) => [x.account_id, x.title, x.body, x.actor_id, x.by_system]),
-      [[con[0], 'تم إغلاق الطلب', `أغلق ${NAMES.customer} الطلب الذي قدّمت عليه`, ids.customer, false]]);
+      [[con[0], 'تم إغلاق الطلب', `تم إغلاق الطلب الذي قدّمت عليه من قبل ${NAMES.customerFirst}`, ids.customer, false]]);
     assert.equal((await asApp(ids.customer, 'SELECT request_set_open($1, false) AS s', [id])).rows[0].s, 'closed');
     assert.equal((await told(id, 'requestUpdate')).length, 1, 'closing a closed project told somebody');
     assert.equal((await asApp(ids.customer, 'SELECT request_set_open($1, true) AS s', [id])).rows[0].s, 'open');
     t = await told(id, 'requestUpdate');
-    assert.deepEqual([t[1].title, t[1].body], ['تم إعادة فتح الطلب', `أعاد ${NAMES.customer} فتح الطلب الذي قدّمت عليه`]);
+    assert.deepEqual([t[1].title, t[1].body], ['تم إعادة فتح الطلب', `تمت إعادة فتح الطلب الذي قدّمت عليه من قبل ${NAMES.customerFirst}`]);
     assert.equal((await told(id)).length, 0, 'a reopen announced «مشروع جديد»');
   });
   test('not yours and not there are ONE answer; only open/closed toggle; NULL is named', async () => {

@@ -73,7 +73,7 @@ describe('0390 the customer cancels a hired project', () => {
     assert.deepEqual(await project(req), { status: 'closed', cancelled: true, deleted: false });
     assert.deepEqual(await hire(req), { done: false, cancelled: true, cancelled_by: ids.customer, cancel_reason: 'the customer cancelled the project' });
     assert.deepEqual(await notices(ids.contractor), [{
-      title: 'تم إلغاء المشروع', body: `ألغى ${NAMES.customer} المشروع الذي تعمل عليه، ويمكنك الآن تقييمه`,
+      title: 'تم إلغاء المشروع', body: `تم إلغاء المشروع الذي تعمل عليه من قبل ${NAMES.customer.split(' ')[0]}، ويمكنك الآن تقييمه`,   // 0521: his FIRST name, no verb for it
       target_type: 'request', target_id: req, actor_id: ids.customer,
     }]);
     assert.deepEqual(await notices(ids.customer), [], 'the customer told themselves');

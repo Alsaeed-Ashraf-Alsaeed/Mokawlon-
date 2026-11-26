@@ -35,7 +35,7 @@ const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 const TAG = `q506-${process.pid}-`;
 const NAME = 'سالم العتيبي';
 // The refusal's notice in the owner's sense of 23 Nov 2026, written out here apart from the migration.
-const REFUSED_BODY = `اعتذر ${NAME} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`;
+const REFUSED_BODY = `اعتذار من ${NAME.split(' ')[0]} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`;
 let db, app, n = 0;
 
 const inEtl = async (sql, params = []) => {

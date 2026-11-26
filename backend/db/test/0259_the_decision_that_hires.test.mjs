@@ -9,7 +9,7 @@ const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PH = { customer: '+966552180011', winner: '+966552180012', rival: '+966552180013',
              withdrawn: '+966552180020', rejectedBefore: '+966552180021' };
-const NAME = 'سالم العتيبي';
+const NAME = 'سالم العتيبي', FIRST = 'سالم';    // 0521: the customer is named to a contractor by his FIRST name
 
 let db, app, app2, ids = {};
 before(async () => {
@@ -155,9 +155,9 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
       'SELECT id FROM conversations WHERE party_low = least($1::uuid,$2::uuid) AND party_high = greatest($1::uuid,$2::uuid) AND request_id = $3',
       [ids.customer, ids.winner, req])).rows[0]?.id;
     assert.deepEqual([w[0].title, w[0].body, w[0].target_type, w[0].target_id, w[0].actor_id],
-      ['تم قبول عرضك', `${NAME} قبل عرضك على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن`, 'chat', thread, ids.customer]);
+      ['تم قبول عرضك', `تم قبول عرضك من قبل ${FIRST} على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن`, 'chat', thread, ids.customer]);
     const r0 = await notices(ids.rival);
-    assert.equal(r0[0].body, `اختار ${NAME} عرضًا آخر لمشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، شكرًا لك على عرضك`);
+    assert.equal(r0[0].body, `تم اختيار عرض آخر لمشروع "بناء ملحق خارجي من غرفتين ودورة مياه" من قبل ${FIRST}، شكرًا لك على عرضك`);
     // NOBODY ELSE is told anything.
     for (const who of ['withdrawn', 'rejectedBefore', 'customer']) {
       assert.equal((await notices(ids[who])).length, 0, `${who} was told something`);
@@ -213,12 +213,12 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
     }
   });
 
-  test('the customer with no name is «أحد المستخدمين», as in Firebase', async () => {
+  test('the customer with no name is «العميل» (0521: notice_first_name; Firebase\'s «أحد المستخدمين» was the full name\'s fallback)', async () => {
     await db.query("UPDATE accounts SET name = '' WHERE id = $1", [ids.customer]);
     try {
       const { q } = await fixture();
       await decide(ids.customer, q.winner, 'approved');
-      assert.equal((await notices(ids.winner))[0].body, 'أحد المستخدمين قبل عرضك على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن');
+      assert.equal((await notices(ids.winner))[0].body, 'تم قبول عرضك من قبل العميل على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن');
     } finally { await db.query('UPDATE accounts SET name = $2 WHERE id = $1', [ids.customer, NAME]); }
   });
 

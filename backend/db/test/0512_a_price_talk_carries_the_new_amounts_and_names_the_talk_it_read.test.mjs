@@ -217,12 +217,12 @@ describe('0512 ACC the acceptance\'s message reaches the notice', () => {
     assert.equal(await round(t.customer, t.q, 'counter', 180000, 'ميزانيتي ١٨٠'), 'countered');
     assert.equal(await round(t.contractor, t.q, 'accepted', 0, 'تم، نبدأ الأسبوع القادم'), 'agreed');
     const got = await inbox(t.customer);
-    assert.deepEqual(got.at(-1).body, `${NAMES.contractor} وافق على سعرك 180,000 ريال: ${q_('تم، نبدأ الأسبوع القادم')}`);
+    assert.deepEqual(got.at(-1).body, `موافقة من ${NAMES.contractor} على سعرك: 180,000 ريال: ${q_('تم، نبدأ الأسبوع القادم')}`);
     assert.equal((await db.query('SELECT note FROM negotiation_rounds WHERE application_id = $1 AND kind = \'accepted\'', [t.q])).rows[0].note, 'تم، نبدأ الأسبوع القادم');
     const u = await talk(200000);
     assert.equal(await round(u.customer, u.q, 'counter', 180000, 'ميزانيتي ١٨٠'), 'countered');
     assert.equal(await round(u.contractor, u.q, 'accepted'), 'agreed');
-    assert.equal((await inbox(u.customer)).at(-1).body, `${NAMES.contractor} وافق على سعرك 180,000 ريال`);
+    assert.equal((await inbox(u.customer)).at(-1).body, `موافقة من ${NAMES.contractor} على سعرك: 180,000 ريال`);
   });
 });
 
@@ -533,22 +533,22 @@ describe('0512 NT the notices', () => {
     assert.equal(await round(t.contractor, t.q, 'counter', 1000.5, 'WhatsApp 0555 سعر نهائي'), 'countered');
     let got = await inbox(t.customer);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id, x.target_id, x.application_id]),
-      [['عرض مقابل جديد', `${NAMES.contractor} يقترح 1,000.50 ريال: ${q_('WhatsApp 0555 سعر نهائي')}`, t.contractor, t.req, t.q]]);
+      [['عرض مقابل جديد', `سعر جديد من ${NAMES.contractor}: 1,000.50 ريال: ${q_('WhatsApp 0555 سعر نهائي')}`, t.contractor, t.req, t.q]]);
     assert.deepEqual(await inbox(t.contractor), [], 'the actor was told of their own counter');
     // Whole riyals read without decimals; a halala reads with two.
     assert.equal(await round(t.customer, t.q, 'counter', 900, 'ميزانيتي'), 'countered');
-    assert.equal((await inbox(t.contractor)).at(-1).body, `${NAMES.customerFirst} يقترح 900 ريال: ${q_('ميزانيتي')}`);
+    assert.equal((await inbox(t.contractor)).at(-1).body, `سعر جديد من ${NAMES.customerFirst}: 900 ريال: ${q_('ميزانيتي')}`);
     assert.equal(await round(t.contractor, t.q, 'counter', 950.05, 'قريب'), 'countered');
-    assert.equal((await inbox(t.customer)).at(-1).body, `${NAMES.contractor} يقترح 950.05 ريال: ${q_('قريب')}`);
+    assert.equal((await inbox(t.customer)).at(-1).body, `سعر جديد من ${NAMES.contractor}: 950.05 ريال: ${q_('قريب')}`);
     // The acceptance and the decline carry the id and say the price the same way.
     assert.equal(await round(t.customer, t.q, 'accepted', 0, 'موافق'), 'agreed');
     const acc = (await inbox(t.contractor)).at(-1);
-    assert.deepEqual([acc.title, acc.body, acc.application_id], ['تم قبول العرض المقابل', `${NAMES.customerFirst} وافق على سعرك 950.05 ريال: ${q_('موافق')}`, t.q]);
+    assert.deepEqual([acc.title, acc.body, acc.application_id], ['تم قبول العرض المقابل', `موافقة من ${NAMES.customerFirst} على سعرك: 950.05 ريال: ${q_('موافق')}`, t.q]);
     const d = await talk(200000);
     assert.equal(await round(d.contractor, d.q, 'counter', 210000.5, 'ارتفعت الأسعار'), 'countered');
     assert.equal(await round(d.customer, d.q, 'declined', 0, 'لا'), 'declined');
     const dec = (await inbox(d.contractor)).at(-1);
-    assert.deepEqual([dec.title, dec.body, dec.application_id], ['تم رفض العرض المقابل', `${NAMES.customerFirst} لم يوافق على السعر المقترح 210,000.50 ريال: ${q_('لا')}`, d.q]);
+    assert.deepEqual([dec.title, dec.body, dec.application_id], ['تم رفض العرض المقابل', `رفض من ${NAMES.customerFirst} للسعر المقترح: 210,000.50 ريال: ${q_('لا')}`, d.q]);
     // Every other notice of the person is about no offer: the column is NULL there (a reader of the inbox sees null).
     const other = await mk('شخص آخر', false);
     await inEtl("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'مرحبًا', 'أهلًا')", [other]);

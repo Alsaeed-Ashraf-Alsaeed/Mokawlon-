@@ -214,7 +214,7 @@ describe('0514 SC the door', () => {
     assert.deepEqual(await told(t), [0, 1], 'only the contractor is told of the customer\'s proposal');
     let [m] = await inbox(t.contractor);
     assert.equal(m.title, 'اقتراح موعد جديد');
-    assert.equal(m.body, `يقترح سالم موعدًا جديدًا للتنفيذ: من ${label(s)} إلى ${label(e)}: "${FSI}أريد البدء بعد أسبوعين${PDI}"`);
+    assert.equal(m.body, `موعد جديد للتنفيذ مقترح من سالم: من ${label(s)} إلى ${label(e)}: "${FSI}أريد البدء بعد أسبوعين${PDI}"`);
     assert.equal(m.application_id, t.q); assert.equal(m.target_id, t.req); assert.equal(m.target_type, 'request'); assert.equal(m.actor_id, t.customer); assert.equal(m.by_system, false);
     assert.deepEqual([await offerOf(t.q), await stagesOf(t.q)], before, 'a proposal moves nothing');
     assert.equal((await rowsOf(t.q))[0].by_role, 'customer');
@@ -225,7 +225,7 @@ describe('0514 SC the door', () => {
     assert.deepEqual(await told(t), [1, 1], 'the customer is told of the counter; the contractor of nothing more');
     [m] = await inbox(t.customer);
     assert.equal(m.title, 'موعد جديد مقابل');
-    assert.equal(m.body, `يقترح مؤسسة البناء الحديث موعدًا جديدًا للتنفيذ: من ${label(s2)} إلى ${label(e2)}: "${FSI}هذا الأنسب للمواد${PDI}"`);
+    assert.equal(m.body, `موعد جديد للتنفيذ مقترح من مؤسسة البناء الحديث: من ${label(s2)} إلى ${label(e2)}: "${FSI}هذا الأنسب للمواد${PDI}"`);
     assert.equal(m.application_id, t.q);
     assert.equal((await rowsOf(t.q))[1].stage_dates.length, 3);
     assert.deepEqual([await offerOf(t.q), await stagesOf(t.q)], before);
@@ -249,7 +249,7 @@ describe('0514 SC the door', () => {
     assert.equal(await sched(t.contractor, t, 'refused').then(() => 'x', (e2) => e2.constraint), 'schedule_agreed', 'an agreement is final: nothing is answered after it');
     const [m] = await inbox(t.contractor);
     assert.equal(m.title, 'تم قبول الموعد الجديد');
-    assert.equal(m.body, `وافق سالم على الموعد الجديد: من ${label(s)} إلى ${label(e)}: "${FSI}موافق${PDI}"`);
+    assert.equal(m.body, `موافقة من سالم على الموعد الجديد: من ${label(s)} إلى ${label(e)}: "${FSI}موافق${PDI}"`);
     // A refusal: nothing moves, the proposer is told with the reason.
     const u = await talk({ stages: true });
     const before = [await offerOf(u.q), await stagesOf(u.q)];
@@ -260,7 +260,7 @@ describe('0514 SC the door', () => {
     assert.deepEqual([rr.kind, rr.s, rr.e, rr.ws, rr.shift_days, rr.stage_dates], ['refused', null, null, null, null, null]);
     const [rm] = await inbox(u.customer);
     assert.equal(rm.title, 'تم رفض الموعد الجديد');
-    assert.equal(rm.body, `لم يوافق مؤسسة البناء الحديث على الموعد الجديد: "${FSI}المواد لا تصل قبل ذلك${PDI}"`);
+    assert.equal(rm.body, `رفض من مؤسسة البناء الحديث للموعد الجديد: "${FSI}المواد لا تصل قبل ذلك${PDI}"`);
     // After a refusal either side may propose again.
     assert.equal(await propose(u.contractor, u, await day(13), await day(43), { stages: await stageDates(23, 33, 43) }), 3);
   });
@@ -279,7 +279,7 @@ describe('0514 SC the door', () => {
     assert.deepEqual([o.s, o.e], [s, e]);
     assert.deepEqual((await stagesOf(t.q)).map((x) => [x.ends, x.d]), [[await day(22), 11], [await day(32), 10], [await day(42), 10]]);
     const [m] = await inbox(t.customer);
-    assert.match(m.body, /^وافق مؤسسة البناء الحديث على الموعد الجديد/);
+    assert.match(m.body, /^موافقة من مؤسسة البناء الحديث على الموعد الجديد/);
     // A customer's accept of a CONTRACTOR's own proposal, and a contractor's accept of his own, are not answers.
     const u = await talk();
     await propose(u.customer, u, await day(12), await day(42));
@@ -360,7 +360,7 @@ describe('0514 SC the door', () => {
     assert.deepEqual([r.s, r.e, r.ws, r.we, r.shift_days], [today, await day(30), await day(10), await day(40), 3]);
     assert.deepEqual(r.stage_dates.map((x) => x.endsOn), [await day(10), await day(20), await day(30)], 'the row keeps what was ADOPTED');
     let [m] = await inbox(t.customer);
-    assert.equal(m.body, `وافق مؤسسة البناء الحديث على الموعد الجديد: من ${label(today)} إلى ${label(await day(30))}، ونُقلت المواعيد لأن الموعد قُبل في ${label(today)}`);
+    assert.equal(m.body, `موافقة من مؤسسة البناء الحديث على الموعد الجديد: من ${label(today)} إلى ${label(await day(30))}، ونُقلت المواعيد لأن الموعد قُبل في ${label(today)}`);
     // The customer accepts a contractor's proposal whose start has passed: the milestones as proposed, moved by the same delay.
     const u = await talk({ stages: true });
     await putRow(u.q, { by: 'contractor', s: await day(-3), e: await day(27), stages: await stageDates(7, 17, 27) });
@@ -681,16 +681,16 @@ describe('0514 SC-NT the notices by value', () => {
     const t = await talk({ customerName: 'أم خالد الحربي' });
     await propose(t.customer, t, await day(12), await day(42), { note: 'ملاحظة' });
     const [m] = await inbox(t.contractor);
-    assert.match(m.body, /^يقترح أم خالد موعدًا جديدًا/);
+    assert.match(m.body, /^موعد جديد للتنفيذ مقترح من أم خالد/);
     assert.ok(!m.body.includes('الحربي'), 'the family name is not published');
     // A name that begins with a number: nothing of it is published.
     const u = await talk({ customerName: '0501234567 سعد' });
     await propose(u.customer, u, await day(12), await day(42));
-    assert.match((await inbox(u.contractor))[0].body, /^يقترح العميل موعدًا جديدًا/);
+    assert.match((await inbox(u.contractor))[0].body, /^موعد جديد للتنفيذ مقترح من العميل/);
     assert.deepEqual(await told(u), [0, 1], 'the actor is told nothing');
     // The customer's own notices name the contractor by his full name.
     await sched(u.contractor, u, 'refused');
-    assert.match((await inbox(u.customer))[0].body, /^لم يوافق مؤسسة البناء الحديث/);
+    assert.match((await inbox(u.customer))[0].body, /^رفض من مؤسسة البناء الحديث للموعد الجديد/);
     // ETL mode writes the row and tells nobody (the cases above were read after a NON-ETL write, so this «nobody» is not green by absence).
     const v = await talk();
     await db.query('BEGIN');

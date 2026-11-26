@@ -122,6 +122,24 @@ const whileContractorSuspended = async (body) => {
   await owner.query('UPDATE accounts SET suspended_at = now() WHERE id = $1', [fixture.contractor]);
   try { return await body(); } finally { await owner.query('UPDATE accounts SET suspended_at = NULL WHERE id = $1', [fixture.contractor]); }
 };
+/** 0521: a SUSPENDED contractor is refused the hire (`contractor_away`, the customer's move), and the customer's door finishes alone only for a suspended one (0491). So the two tests that do
+ *  both hire first, with the contractor in good standing, and suspend them AFTER, in the same transaction: which only the owner's connection can do (the app role cannot write `accounts`, and
+ *  a second connection waits on the hire's row locks). Everything the customer does in them is the customer's own session, as ever (`app.role` is user, `app.account_id` the customer's); only
+ *  the connection is the owner's, for the one UPDATE. */
+const asCustomerOnOwnerConnection = async (accountId, body) => {
+  await owner.query('BEGIN');
+  await owner.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true)", [accountId]);
+  const q = async (sql, params) => {
+    await owner.query('SAVEPOINT s');
+    try {
+      const out = await owner.query(sql, params);
+      await owner.query('RELEASE SAVEPOINT s');
+      return out;
+    } catch (e) { await owner.query('ROLLBACK TO SAVEPOINT s'); throw e; }
+  };
+  try { return await body(q); } finally { await owner.query('ROLLBACK'); }
+};
+const suspendNow = (q) => q('UPDATE accounts SET suspended_at = now() WHERE id = $1', [fixture.contractor]);
 const one = async (sql, p = []) => (await owner.query(sql, p)).rows[0]?.v;
 
 // ---------------------------------------------------------------------------
@@ -1117,8 +1135,9 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     // is also what a missing grant looks like. This is the door working, as the
     // role that will call it: approve, finish, one credit. Since 0491 it finishes alone only once the contractor can no
     // longer answer (suspended here; while they can, the project closes when both agree).
-    await whileContractorSuspended(() => asApp(fixture.customer, 'user', async (q) => {
+    await asCustomerOnOwnerConnection(fixture.customer, async (q) => {
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await suspendNow(q);
       await q('SELECT request_complete($1)', [req]);
       assert.equal((await q(`SELECT status::text AS v FROM requests WHERE id=$1`, [req])).rows[0].v,
         'completed');
@@ -1126,7 +1145,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
         `SELECT count(*)::int AS v FROM contractor_jobs_done
           WHERE account_id=$1 AND legacy_job_id = 'request:' || $2::text`,
         [fixture.contractor, req])).rows[0].v, 1);
-    }));
+    });
   });
 
   test('a contractor withdraws their own undecided quote, and nobody else can', async () => {
@@ -1235,8 +1254,9 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     // constraint's name, which is what reached the customer (`mokawlon-e6`). The job is finished by
     // the customer's door, which since 0491 finishes alone only for a contractor who can no longer
     // answer (suspended here).
-    await whileContractorSuspended(() => asApp(fixture.customer, 'user', async (q) => {
+    await asCustomerOnOwnerConnection(fixture.customer, async (q) => {
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
+      await suspendNow(q);
       await q(`SELECT application_decide($1, 'pending')`, [rivalApp]);
       assert.equal((await q('SELECT decided_at AS v FROM applications WHERE id=$1', [rivalApp]))
         .rows[0].v, null, 'a reconsidered quote kept the moment of the rejection it undid');
@@ -1245,7 +1265,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       await q('SELECT request_complete($1)', [req]);
       await assert.rejects(() => q(`SELECT application_decide($1, 'pending')`, [mine]),
         (e) => e.code === '23514' && e.constraint === 'engagement_finished');
-    }));
+    });
   });
 
   test('a hired quote’s terms and milestones are frozen for the contractor', async () => {

@@ -130,7 +130,23 @@ describe('0301 the door itself', () => {
     };
     const original = between(readFileSync(join(MIGRATIONS, '0264_a_project_is_reviewed_and_announced.sql'), 'utf8'));
     const mine = between(readFileSync(join(MIGRATIONS, '0301_a_projects_flips_have_a_budget.sql'), 'utf8'));
-    const now = (await db.query("SELECT prosrc FROM pg_proc WHERE oid = 'request_set_open(uuid,boolean)'::regprocedure")).rows[0].prosrc;
+    const installedNow = (await db.query("SELECT prosrc FROM pg_proc WHERE oid = 'request_set_open(uuid,boolean)'::regprocedure")).rows[0].prosrc;
+    // 0521 (offrw B7) restates the door three ways: the customer is named by his first name through notice_first_name, a closing ends a live visit (one declaration, one statement, a clause in the
+    // notice), and the four notice bodies have no verb for a name. Each is put back here to the text 0469 left, so what remains is compared with 0301's, 0390's and 0469's as before.
+    const ONE_0521 = /  -- 0521 \(Q12, the owner: first name on every project and offer notice\)[\s\S]*?ELSE '' END END,\n/g;
+    assert.equal((installedNow.match(ONE_0521) ?? []).length, 1, 'the 0521 name and visit block is not in the installed door');
+    const now = installedNow
+      .replace("my_name text; ended_ uuid[] := '{}';", 'my_name text;')
+      .replace(ONE_0521, `  SELECT coalesce(nullif(btrim(name), ''), 'أحد العملاء') INTO my_name FROM accounts WHERE id = me;
+  INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
+  SELECT o.contractor_id, 'requestUpdate',
+         CASE WHEN p_open THEN 'تم إعادة فتح الطلب' ELSE 'تم إغلاق الطلب' END,
+         CASE WHEN p_open THEN 'أعاد ' || my_name || ' فتح الطلب الذي قدّمت عليه'
+                          ELSE 'أغلق ' || my_name || ' الطلب الذي قدّمت عليه' END,
+`)
+      .replace(`         CASE WHEN p_open THEN 'تمت إعادة فتح الطلب الذي دُعيت إليه من قبل ' || my_name
+                          ELSE 'تم إغلاق الطلب الذي دُعيت إليه من قبل ' || my_name END,`, `         CASE WHEN p_open THEN 'أعاد ' || my_name || ' فتح الطلب الذي دُعيت إليه'
+                          ELSE 'أغلق ' || my_name || ' الطلب الذي دُعيت إليه' END,`);
     // 0469 (the owner, 16 Nov 2026: «tell everyone about everything») inserts one block after the holders' notice: each contractor
     // invited to quote who never did is told of the flip too. Taken out, what is left is 0390's door, so 0469 changed nothing else.
     const at469 = now.indexOf('-- And every contractor invited to quote who never did (0469)');

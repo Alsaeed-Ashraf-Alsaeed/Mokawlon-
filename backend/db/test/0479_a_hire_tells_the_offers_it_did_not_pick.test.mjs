@@ -25,7 +25,7 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 const WORKER_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_worker');
 const TAG = `q479-${process.pid}-`;
-const NAME = 'سالم العتيبي';
+const NAME = 'سالم العتيبي', FIRST = 'سالم';   // 0521: the customer is named to a contractor by his FIRST name, in words with no verb for it
 // Under 40 characters, so notice_cut (0454's own suite) leaves it whole and the expected lines can say it literally.
 const DETAILS = 'بناء ملحق خارجي من غرفتين ودورة مياه';
 const P = 'مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"';
@@ -141,18 +141,18 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     assert.equal(chat.length, 1, 'the hire opened no chat about the project');
     assert.notEqual(chat[0].opened_told_at, null, 'the hire\'s chat is left for 0477 to announce a second time');
     assert.deepEqual(await inbox(who.winner),
-      [['applicationUpdate', 'تم قبول عرضك', `${NAME} قبل عرضك على ${P}، ابدأ المراسلة الآن`, 'chat', chat[0].id, customer, false]]);
+      [['applicationUpdate', 'تم قبول عرضك', `تم قبول عرضك من قبل ${FIRST} على ${P}، ابدأ المراسلة الآن`, 'chat', chat[0].id, customer, false]]);
     assert.deepEqual(await inbox(who.rival), [['applicationUpdate', 'لم يتم اختيار عرضك',
-      `اختار ${NAME} عرضًا آخر ل${P} وأُلغيت المعاينة، شكرًا لك على عرضك`, 'request', req, customer, false]],
+      `تم اختيار عرض آخر ل${P} من قبل ${FIRST} وأُلغيت المعاينة، شكرًا لك على عرضك`, 'request', req, customer, false]],
       'the rival who saved the project and held a visit: one notice, the visit said in it');
     assert.deepEqual(await inbox(who.rival2), [['applicationUpdate', 'لم يتم اختيار عرضك',
-      `اختار ${NAME} عرضًا آخر ل${P}، شكرًا لك على عرضك`, 'request', req, customer, false]],
+      `تم اختيار عرض آخر ل${P} من قبل ${FIRST}، شكرًا لك على عرضك`, 'request', req, customer, false]],
       'the invited rival with a declined visit: one notice, the rival\'s, and no visit in it');
     assert.deepEqual(await inbox(who.rival3), [['applicationUpdate', 'لم يتم اختيار عرضك',
-      `اختار ${NAME} عرضًا آخر ل${P} وأُلغيت المعاينة، شكرًا لك على عرضك`, 'request', req, customer, false]],
+      `تم اختيار عرض آخر ل${P} من قبل ${FIRST} وأُلغيت المعاينة، شكرًا لك على عرضك`, 'request', req, customer, false]],
       'a proposed visit ends and is said, as a confirmed one');
     const invited = ['requestUpdate', 'تم اختيار مقاول للمشروع',
-      `اختار ${NAME} مقاولًا ل${P} الذي دُعيت إليه، ولم يعد يستقبل عروضًا`, 'request', req, customer, false];
+      `تم اختيار مقاول ل${P} الذي دُعيت إليه من قبل ${FIRST}، ولم يعد يستقبل عروضًا`, 'request', req, customer, false];
     assert.deepEqual(await inbox(who.invitee), [invited]);
     assert.deepEqual(await inbox(who.inviteeSaver), [invited], 'the invitee who saved the project: one notice, the invitation\'s');
     const savedGone = ['requestUpdate', 'مشروع محفوظ لم يعد متاحًا', `المشروع "${DETAILS}" الذي حفظته لم يعد معروضًا.`, 'request', req, null, true];
@@ -181,7 +181,7 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     // Refused on its own: Firebase's words, and since 0510 (the owner, 23 Nov 2026) that the quote is closed with it; no mark.
     await decide(customer, qc, 'rejected');
     assert.deepEqual(await inbox(c), [['applicationUpdate', 'لم يتم قبول عرضك',
-      `اعتذر ${NAME} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`, 'request', req, customer, false]]);
+      `اعتذار من ${FIRST} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب`, 'request', req, customer, false]]);
     assert.deepEqual(await mark(qc), ['rejected', false]);
     // The hire turns b out; c, refused already, is left as it was.
     await decide(customer, qa, 'approved');
@@ -221,9 +221,9 @@ describe('0479 a hire tells every other offer it was not picked', () => {
       const qw = await quote(w, req); await quote(r, req); await invite(req, inv);
       await quiet([customer, w, r, inv]);
       await decide(customer, qw, 'approved');
-      assert.deepEqual((await inbox(w)).map((x) => x[2]), [`${NAME} قبل عرضك على ${place}، ابدأ المراسلة الآن`]);
-      assert.deepEqual((await inbox(r)).map((x) => x[2]), [`اختار ${NAME} عرضًا آخر ل${place}، شكرًا لك على عرضك`]);
-      assert.deepEqual((await inbox(inv)).map((x) => x[2]), [`اختار ${NAME} مقاولًا ل${place} الذي دُعيت إليه، ولم يعد يستقبل عروضًا`]);
+      assert.deepEqual((await inbox(w)).map((x) => x[2]), [`تم قبول عرضك من قبل ${FIRST} على ${place}، ابدأ المراسلة الآن`]);
+      assert.deepEqual((await inbox(r)).map((x) => x[2]), [`تم اختيار عرض آخر ل${place} من قبل ${FIRST}، شكرًا لك على عرضك`]);
+      assert.deepEqual((await inbox(inv)).map((x) => x[2]), [`تم اختيار مقاول ل${place} الذي دُعيت إليه من قبل ${FIRST}، ولم يعد يستقبل عروضًا`]);
     }
   });
 

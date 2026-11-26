@@ -128,11 +128,11 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal((await db.query('SELECT note FROM negotiation_rounds WHERE application_id = $1', [t.q])).rows[0].note, at280, 'the message was cut');
     // A decline with no reason is taken, and its notice ends at the price.
     assert.equal(await round(t.contractor, t.q, 'declined'), 'declined');
-    assert.equal((await bodies(t.customer)).at(-1), `${NAMES.contractor} لم يوافق على السعر المقترح 180,000 ريال`);
+    assert.equal((await bodies(t.customer)).at(-1), `رفض من ${NAMES.contractor} للسعر المقترح: 180,000 ريال`);
     // A decline with a reason carries it to the notice.
     assert.equal(await round(t.customer, t.q, 'counter', 185000, 'آخر سعر عندي'), 'countered');
     assert.equal(await round(t.contractor, t.q, 'declined', 0, 'المواد غالية هذه الأيام'), 'declined');
-    assert.equal((await bodies(t.customer)).at(-1), `${NAMES.contractor} لم يوافق على السعر المقترح 185,000 ريال: "${FSI}المواد غالية هذه الأيام${PDI}"`);
+    assert.equal((await bodies(t.customer)).at(-1), `رفض من ${NAMES.contractor} للسعر المقترح: 185,000 ريال: "${FSI}المواد غالية هذه الأيام${PDI}"`);
     // And a reason over 280 is refused there too.
     assert.equal(await round(t.customer, t.q, 'counter', 186000, 'عرض أخير'), 'countered');
     assert.deepEqual(await refused(t.contractor, t.q, 'declined', 0, at281), LONG);
@@ -258,27 +258,27 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal(await round(t.contractor, t.q, 'counter', 190000, '  سعر نهائي للمشروع  '), 'countered');
     let got = await inbox(t.customer);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id, x.target_id]),
-      [['عرض مقابل جديد', `${NAMES.contractor} يقترح 190,000 ريال: "${FSI}سعر نهائي للمشروع${PDI}"`, t.contractor, t.req]]);
+      [['عرض مقابل جديد', `سعر جديد من ${NAMES.contractor}: 190,000 ريال: "${FSI}سعر نهائي للمشروع${PDI}"`, t.contractor, t.req]]);
     assert.deepEqual(await inbox(t.contractor), [], 'the actor was told of their own counter');
     // A long message is cut at a word, with «…», at 60.
     const long = 'السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين بدلًا من ثلاثة أشهر كاملة';
     assert.equal(await round(t.customer, t.q, 'counter', 1750000.4, long), 'countered');
     got = await inbox(t.contractor);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id]),
-      [['عرض مقابل جديد', `${NAMES.customerFirst} يقترح 1,750,000.40 ريال: "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
+      [['عرض مقابل جديد', `سعر جديد من ${NAMES.customerFirst}: 1,750,000.40 ريال: "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
     // The acceptance names the price agreed; the actor is told nothing.
     assert.equal(await round(t.contractor, t.q, 'accepted'), 'agreed');
     got = await inbox(t.customer);
     assert.deepEqual(got.at(-1).title, 'تم قبول العرض المقابل');
     // 0512 (case 5.7): the halalas read as the card reads them (0489 rounded 1,750,000.40 to 1,750,000 in the push).
-    assert.deepEqual(got.at(-1).body, `${NAMES.contractor} وافق على سعرك 1,750,000.40 ريال`);
+    assert.deepEqual(got.at(-1).body, `موافقة من ${NAMES.contractor} على سعرك: 1,750,000.40 ريال`);
     assert.equal((await inbox(t.contractor)).length, 1, 'the accepter was told of their own acceptance');
     // A decline names the price it turned down: the latest counter's, not the offer's.
     const d = await talk(200000);
     assert.equal(await round(d.contractor, d.q, 'counter', 210000, 'ارتفعت الأسعار'), 'countered');
     assert.equal(await round(d.customer, d.q, 'declined'), 'declined');
     assert.deepEqual((await inbox(d.contractor)).map((x) => [x.title, x.body]),
-      [['تم رفض العرض المقابل', `${NAMES.customerFirst} لم يوافق على السعر المقترح 210,000 ريال`]]);
+      [['تم رفض العرض المقابل', `رفض من ${NAMES.customerFirst} للسعر المقترح: 210,000 ريال`]]);
     assert.equal((await inbox(d.customer)).length, 1, 'the decliner was told of their own decline');
   });
 

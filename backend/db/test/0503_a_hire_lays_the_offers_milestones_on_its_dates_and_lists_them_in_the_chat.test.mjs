@@ -112,7 +112,7 @@ const offerCards = async (chat) => (await db.query(
     WHERE conversation_id = $1 AND offer_hire_id IS NOT NULL ORDER BY sent_at, id`, [chat])).rows.map((r) => [r.who, r.hire, r.text]);
 const winnerTold = async (who) => (await db.query(
   `SELECT body FROM notifications WHERE account_id = $1 AND title = 'تم قبول عرضك' ORDER BY created_at, id`, [who])).rows.map((r) => r.body);
-const told = (rest) => `${CUSTOMER} قبل عرضك على مشروع "${LABEL}"${rest}، ابدأ المراسلة الآن`;
+const told = (rest) => `تم قبول عرضك من قبل ${CUSTOMER} على مشروع "${LABEL}"${rest}، ابدأ المراسلة الآن`;
 const ADDED = '، وأُضيفت مراحل عرضك إلى المحادثة';
 const moved = (d) => `، ونُقلت مواعيده لأن العرض قُبل في ${words(d)}`;
 

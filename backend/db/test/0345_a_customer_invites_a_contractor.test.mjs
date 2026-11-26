@@ -87,7 +87,7 @@ describe('0345 a customer invites a contractor', () => {
     const cut = 'بناء ملحق خارجي من غرفتين ودورة مياه في حي النرجس…';
     assert.ok(summary.startsWith(`${cut.slice(0, -1)} `) && [...cut].length === 50, 'the fixture is not cut where this says');
     assert.deepEqual(await rows(id.k), [{ type: 'serviceRequested', title: 'دعوة لتقديم عرض',
-      body: `دعاك سارة لتقديم عرض على مشروع في ${cityName}: ${cut}`,
+      body: `دعوة من سارة لتقديم عرض على مشروع في ${cityName}: ${cut}`,   // 0521: no verb for a name
       target_type: 'request', target_id: id.p, actor_id: id.c, by_system: false }]);
     assert.deepEqual(await pairs(), [{ request_id: id.p, contractor_id: id.k }]);
     // Another contractor is another pair.
@@ -96,9 +96,9 @@ describe('0345 a customer invites a contractor', () => {
     await clear();
   });
 
-  test('a blank name is «أحد المستخدمين»; no city, no «في»; short details whole', async () => {
+  test('a blank name is «العميل» (0521: the first name, notice_first_name); no city, no «في»; short details whole', async () => {
     assert.deepEqual(await invite(id.d, id.q, id.k), { v: true });
-    assert.equal((await rows(id.k))[0].body, 'دعاك أحد المستخدمين لتقديم عرض على مشروع: ترميم واجهة');
+    assert.equal((await rows(id.k))[0].body, 'دعوة من العميل لتقديم عرض على مشروع: ترميم واجهة');
     await clear();
   });
 

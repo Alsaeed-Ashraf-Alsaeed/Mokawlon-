@@ -356,7 +356,8 @@ describe('0511 the replacement', () => {
       const box = await inbox(c);
       assert.deepEqual(box.map((n) => [n.title, n.type, n.by_system, n.actor_id, n.opens, n.read]),
         [[DELETED, 'requestUpdate', false, id.customer, 'myOffers', false]], `${c} was not told once of the deletion`);
-      assert.equal(box[0].body, 'حذف طرف الطلب الذي قدّمت عليه');
+      // 0521: the deletion's notice is request_withdraw_tells_applicants', which runs BEFORE this function ends the offers' visits, ends the live one itself and says so in the same line.
+      assert.equal(box[0].body, c === 'contractor1' ? 'تم حذف الطلب الذي قدّمت عليه من قبل طرف وأُلغيت المعاينة' : 'تم حذف الطلب الذي قدّمت عليه من قبل طرف');
     }
     assert.equal((await inbox('customer')).length, 0, 'the customer who acted was told');
     assert.equal(await count('SELECT count(*) FROM applications WHERE request_id = $1', [r.new_id]), 0, 'the new project has offers');

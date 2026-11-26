@@ -317,7 +317,7 @@ const APP_DEFINERS = [
   // and these refuse with «no such quote» before the caller is ever asked. That
   // is a refusal for the wrong reason. It is here so the grant is reconciled,
   // not as evidence the caller check works.
-  { sig: 'application_decide(uuid,application_status)',
+  { sig: 'application_decide(uuid,application_status,integer)',
     call: "application_decide($1, 'approved'::application_status)", open: null },
   { sig: 'application_withdraw(uuid)', call: 'application_withdraw($1)', open: null },
   { sig: 'application_requote(uuid)', call: 'application_requote($1)', open: null },

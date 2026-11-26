@@ -174,14 +174,14 @@ describe('a withdrawal tells the customer, every time, within a budget (applicat
     const { a: b } = await file('second', p, 2500);
     await withdraw('first', a);
     assert.deepEqual(await titled('customer', p, TAKEN), [{
-      type: 'applicationUpdate', title: TAKEN, body: 'سحب مقاول أول عرضه على طلبك',
+      type: 'applicationUpdate', title: TAKEN, body: 'تم سحب عرض مقاول أول على طلبك',   // 0521: «عرض X», no verb for a name
       target_type: 'request', target_id: p, actor_id: id.first, by_system: false,
     }]);
     assert.deepEqual(await refusalOf(() => requote('first', a)), { code: '23514', constraint: 'quote_withdrawn' });
     await withdraw('second', b);
     assert.deepEqual((await titled('customer', p, TAKEN)).map((n) => [n.actor_id, n.body]), [
-      [id.first, 'سحب مقاول أول عرضه على طلبك'],
-      [id.second, 'سحب مقاول ثان عرضه على طلبك'],
+      [id.first, 'تم سحب عرض مقاول أول على طلبك'],
+      [id.second, 'تم سحب عرض مقاول ثان على طلبك'],
     ], 'the second withdrawal was coalesced away, or the refused re-file told the customer');
     for (const who of ['first', 'second', 'stranger']) assert.deepEqual(await titled(who, p, TAKEN), [], `${who} was told`);
   });
@@ -236,7 +236,13 @@ describe('the doors', () => {
     const start = file0257.indexOf('FUNCTION application_withdraw(p_application uuid)');
     assert.ok(start > 0, '0257 no longer defines the door');
     const body = file0257.slice(file0257.indexOf('$$', start) + 2, file0257.indexOf('$$;', start));
-    assert.equal(installed.replace(BUDGET, '').replace(NOTICE, ''), body);
+    // 0521 restates the door: it takes a live visit with it (one declaration, and the statement that withdraws also sets `visit_status`), which is put back here, and the notice block (stripped
+    // whole above) says it in other words. Nothing else of 0257's body moved.
+    const VISIT0521 = /  -- 0521 \(case 5\.3\): A WITHDRAWAL ENDS A LIVE VISIT[\s\S]*?   WHERE id = p_application;\n/g;
+    assert.equal((installed.match(VISIT0521) ?? []).length, 1, 'the 0521 visit block is not in the installed body');
+    const undone = installed.replace(VISIT0521, "  UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE id = p_application;\n")
+      .replace('DECLARE a applications%ROWTYPE; visit_live_ boolean;', 'DECLARE a applications%ROWTYPE;');
+    assert.equal(undone.replace(BUDGET, '').replace(NOTICE, ''), body);
   });
 
   test('every raise in the filing door is named — the set core switches on is closed', async () => {

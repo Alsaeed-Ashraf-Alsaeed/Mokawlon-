@@ -283,7 +283,7 @@ describe('0513 PS «حدد السعر»', () => {
     assert.deepEqual([ch[0].ordinal, ch[0].kind, ch[0].changed, ch[0].price, ch[0].starts, ch[0].ends, ch[0].message, ch[0].warranty, ch[0].before],
       [1, 'priced', ['price', 'period'], 150000, d, e, null, null, null]);
     assert.deepEqual((await inbox(t.customer)).map((x) => [x.title, x.body, x.actor_id, x.target_type, x.target_id, x.application_id, x.by_system]),
-      [['تم تحديد سعر العرض ومدته', `حدّد ${NAMES.contractor} سعر عرضه: 150,000 ريال، ومدة التنفيذ من ${label(d)} إلى ${label(e)}`, t.contractor, 'request', t.req, t.q, false]]);
+      [['تم تحديد سعر العرض ومدته', `تحديد سعر العرض من ${NAMES.contractor}: 150,000 ريال، ومدة التنفيذ من ${label(d)} إلى ${label(e)}`, t.contractor, 'request', t.req, t.q, false]]);
     assert.deepEqual(await inbox(t.contractor), [], 'the actor was told of their own act');
     // Once: the second call, from this or another device, is already_priced and changes nothing.
     assert.deepEqual(await priceRefused(t.contractor, t, { price: 200000, start: d, end: e }), PRICED);
@@ -300,13 +300,13 @@ describe('0513 PS «حدد السعر»', () => {
     assert.deepEqual([(await offerOf(a.q)).price, (await offerOf(a.q)).starts, (await offerOf(a.q)).days], [90000.5, d, 21], 'the period it was sent with stays');
     let ch = await changesOf(a.q);
     assert.deepEqual([ch[0].changed, ch[0].price, ch[0].starts, ch[0].ends], [['price'], 90000.5, null, null]);
-    assert.deepEqual((await inbox(a.customer)).map((x) => [x.title, x.body]), [['تم تحديد سعر العرض', `حدّد ${NAMES.contractor} سعر عرضه: 90,000.50 ريال`]]);
+    assert.deepEqual((await inbox(a.customer)).map((x) => [x.title, x.body]), [['تم تحديد سعر العرض', `تحديد سعر العرض من ${NAMES.contractor}: 90,000.50 ريال`]]);
     const b = await talk(70000);
     await setPrice(b, { start: d, end: e });
     assert.deepEqual([(await offerOf(b.q)).price, (await offerOf(b.q)).filed, (await offerOf(b.q)).starts], [70000, 70000, d], 'the price it was sent with stands, and filed_price is still the one it was sent at');
     ch = await changesOf(b.q);
     assert.deepEqual([ch[0].changed, ch[0].price, ch[0].starts, ch[0].ends], [['period'], null, d, e]);
-    assert.deepEqual((await inbox(b.customer)).map((x) => [x.title, x.body]), [['تم تحديد مدة العرض', `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}`]]);
+    assert.deepEqual((await inbox(b.customer)).map((x) => [x.title, x.body]), [['تم تحديد مدة العرض', `تحديد مدة تنفيذ العرض من ${NAMES.contractor}: من ${label(d)} إلى ${label(e)}`]]);
   });
 
   test('PS-REFUSE: a missing dimension is named, a value that exists is never changed, a stranger is one answer; a refusal writes nothing and tells nobody', async () => {
@@ -545,23 +545,23 @@ describe('0513 DT «تحديث التفاصيل»', () => {
     await putLines(t.q, [{ label: 'مواد', amount: 150000 }]);
     const body = async () => (await inbox(t.customer)).at(-1);
     await setDetails(t, { message: A_MESSAGE(1) });
-    assert.deepEqual([(await body()).title, (await body()).body], ['تم تحديث تفاصيل العرض', `عدّل ${NAMES.contractor} رسالة عرضه`]);
+    assert.deepEqual([(await body()).title, (await body()).body], ['تم تحديث تفاصيل العرض', `تحديث رسالة العرض من ${NAMES.contractor}`]);
     assert.deepEqual([(await body()).application_id, (await body()).actor_id, (await body()).target_id], [t.q, t.contractor, t.req]);
     await setDetails(t, { warranty: 'ضمان سنتين' });
-    assert.equal((await body()).body, `عدّل ${NAMES.contractor} ضمان عرضه`);
+    assert.equal((await body()).body, `تحديث ضمان العرض من ${NAMES.contractor}`);
     await setDetails(t, { warranty: '' });
-    assert.equal((await body()).body, `حذف ${NAMES.contractor} ضمان عرضه`, 'a warranty cleared');
+    assert.equal((await body()).body, `حذف ضمان العرض من ${NAMES.contractor}`, 'a warranty cleared');
     await setDetails(t, { titles: [{ stageKey: 'a', title: 'أعمال الأساسات' }] });
-    assert.equal((await body()).body, `عدّل ${NAMES.contractor} أسماء المراحل في عرضه`);
+    assert.equal((await body()).body, `تحديث أسماء المراحل في العرض من ${NAMES.contractor}`);
     await age(t.q);
     await setDetails(t, { labels: [{ ordinal: 1, label: 'مواد البناء' }] });
-    assert.equal((await body()).body, `عدّل ${NAMES.contractor} أسماء البنود في عرضه`);
+    assert.equal((await body()).body, `تحديث أسماء البنود في العرض من ${NAMES.contractor}`);
     await age(t.q);
     await setDetails(t, { message: A_MESSAGE(2), warranty: 'ضمان ثلاث سنوات' });
-    assert.equal((await body()).body, `عدّل ${NAMES.contractor} تفاصيل عرضه: الرسالة والضمان`);
+    assert.equal((await body()).body, `تحديث تفاصيل العرض من ${NAMES.contractor}: الرسالة والضمان`);
     await age(t.q);
     await setDetails(t, { message: A_MESSAGE(3), warranty: 'ضمان خمس سنوات', titles: [{ stageKey: 'a', title: 'الأساسات' }] });
-    assert.equal((await body()).body, `عدّل ${NAMES.contractor} تفاصيل عرضه: الرسالة والضمان وأسماء المراحل`);
+    assert.equal((await body()).body, `تحديث تفاصيل العرض من ${NAMES.contractor}: الرسالة والضمان وأسماء المراحل`);
     assert.equal((await inbox(t.customer)).length, 7, 'every save told the customer, once');
     assert.deepEqual(await inbox(t.contractor), []);
   });
@@ -820,7 +820,8 @@ describe('0513 OL the moderators\' record of what an offer said (the review\'s H
     assert.deepEqual(await procs('offer_message_log'), ['quote_details_set'], 'the record is written by one door and read by no function');
     assert.deepEqual(await views('offer_message_log'), [], 'no view carries the record');
     assert.deepEqual(await views('offer_changes'), [], 'no view carries the log of steps, so none can show a void row');
-    assert.deepEqual(await procs('offer_changes'), ['quote_amounts_resplit', 'quote_details_set', 'quote_price_set'], 'only the three doors name the table');
+    // 0521: and application_decide, which COUNTS the visible rows for the hire's `seenChanges` and reads nothing else of them.
+    assert.deepEqual(await procs('offer_changes'), ['application_decide', 'quote_amounts_resplit', 'quote_details_set', 'quote_price_set'], 'only the three doors and the hire\'s count name the table');
     // The record is a table of its own with one SELECT policy, a moderator\'s, a key, and nothing else indexed.
     assert.deepEqual((await db.query("SELECT indexname FROM pg_indexes WHERE schemaname = 'public' AND tablename = 'offer_message_log'")).rows.map((r) => r.indexname), ['offer_message_log_pkey']);
     const c = (await db.query("SELECT relrowsecurity AS rls FROM pg_class WHERE oid = 'offer_message_log'::regclass")).rows[0];
@@ -940,16 +941,16 @@ describe('0513 PS-STANDING where the price stands the money split stands (the re
     const ch = await changesOf(t.q);
     assert.deepEqual([ch.length, ch[0].kind, ch[0].changed, ch[0].price, ch[0].starts, ch[0].ends], [1, 'priced', ['period', 'stages'], null, d, e], 'the step says the milestones were dated too');
     assert.deepEqual((await inbox(t.customer)).map((x) => [x.title, x.body]),
-      [['تم تحديد مدة العرض', `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}، مع المراحل`]]);
+      [['تم تحديد مدة العرض', `تحديد مدة تنفيذ العرض من ${NAMES.contractor}: من ${label(d)} إلى ${label(e)}، مع المراحل`]]);
     // No list sent (the milestones already dated, inside the period): the period alone, no `stages` and no suffix. An empty list on an offer with NO milestones is the same.
     const u = await talk(200000);
     await putStages(u.q, [{ k: 'a', title: 'الأساسات', amount: 120000, d: 20, note: '', ends: m }, { k: 'b', title: 'التشطيب', amount: 80000, d: 30, note: '', ends: e }]);
     await setPrice(u, { start: d, end: e });
-    assert.deepEqual([(await changesOf(u.q))[0].changed, (await inbox(u.customer))[0].body], [['period'], `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}`]);
+    assert.deepEqual([(await changesOf(u.q))[0].changed, (await inbox(u.customer))[0].body], [['period'], `تحديد مدة تنفيذ العرض من ${NAMES.contractor}: من ${label(d)} إلى ${label(e)}`]);
     assert.deepEqual((await stagesOf(u.q)).map((s) => s.ends), [m, e], 'the milestones are as they were');
     const v = await talk(200000);
     await setPrice(v, { start: d, end: e, stages: [] });
-    assert.deepEqual([(await changesOf(v.q))[0].changed, (await inbox(v.customer))[0].body], [['period'], `حدّد ${NAMES.contractor} مدة تنفيذ عرضه: من ${label(d)} إلى ${label(e)}`]);
+    assert.deepEqual([(await changesOf(v.q))[0].changed, (await inbox(v.customer))[0].body], [['period'], `تحديد مدة تنفيذ العرض من ${NAMES.contractor}: من ${label(d)} إلى ${label(e)}`]);
   });
 
   test('PS-STANDING: where the price was blank the caller\'s list IS the split: an empty list written over stored milestones is `stages` in the step and in the notice', async () => {
@@ -959,7 +960,7 @@ describe('0513 PS-STANDING where the price stands the money split stands (the re
     await setPrice(t, { price: 100000, start: d, end: e, stages: [] });
     assert.deepEqual(await stagesOf(t.q), [], 'the list the caller wrote replaced the stored one');
     assert.deepEqual((await changesOf(t.q))[0].changed, ['price', 'period', 'stages'], 'an empty list is a list written');
-    assert.equal((await inbox(t.customer))[0].body, `حدّد ${NAMES.contractor} سعر عرضه: 100,000 ريال، ومدة التنفيذ من ${label(d)} إلى ${label(e)}، مع المراحل`);
+    assert.equal((await inbox(t.customer))[0].body, `تحديد سعر العرض من ${NAMES.contractor}: 100,000 ريال، ومدة التنفيذ من ${label(d)} إلى ${label(e)}، مع المراحل`);
     // No list sent at all: no `stages`. An empty list sent where nothing was stored is a list written all the same: `stages` is named.
     const u = await talk(0);
     await setPrice(u, { price: 100000, start: d, end: e });
@@ -1015,7 +1016,7 @@ describe('0513 DT-TRIM the stored values are compared trimmed, as the sent ones 
     // Beside a real change they are not named.
     await setDetails(t, { message: A_MESSAGE(1), warranty: 'ضمان سنة', titles: [{ stageKey: 'a', title: 'الأساسات' }], labels: [{ ordinal: 1, label: 'مواد' }] });
     assert.deepEqual((await changesOf(t.q)).map((c) => c.changed), [['message']]);
-    assert.equal((await inbox(t.customer))[0].body, `عدّل ${NAMES.contractor} رسالة عرضه`);
+    assert.equal((await inbox(t.customer))[0].body, `تحديث رسالة العرض من ${NAMES.contractor}`);
     // The message too: a legacy message stored with a space, changed, and sent back trimmed, is back (the step is void, not a second row).
     const m = await talk(100000, { message: 'عرض بسعر مناسب وتنفيذ متقن ' });
     await setDetails(m, { message: A_MESSAGE(1) });
@@ -1075,7 +1076,7 @@ describe('0513 RS the one re-split of an agreed offer', () => {
     const ch = await changesOf(t.q);
     assert.deepEqual([ch.length, ch[0].kind, ch[0].changed, ch[0].price], [1, 'resplit', ['stages'], 180000]);
     assert.deepEqual((await inbox(t.customer)).map((x) => [x.title, x.body, x.application_id, x.actor_id]),
-      [['تم تحديث مبالغ العرض', `أعاد ${NAMES.contractor} توزيع مبالغ عرضه على السعر المتفق عليه 180,000 ريال`, t.q, t.contractor]]);
+      [['تم تحديث مبالغ العرض', `إعادة توزيع مبالغ العرض من ${NAMES.contractor} على السعر المتفق عليه 180,000 ريال`, t.q, t.contractor]]);
     assert.deepEqual(await inbox(t.contractor), []);
     // Once.
     assert.deepEqual(await resplitRefused(t, { stages: FIX }), ONCE);

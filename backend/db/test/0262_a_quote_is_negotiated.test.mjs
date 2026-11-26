@@ -8,7 +8,7 @@ const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const PH = { customer: '+966552180011', contractor: '+966552180012', rival: '+966552180013' };
-// 0515 (the owner, Q12): a notice of the customer's move names him to the CONTRACTOR by his FIRST name; the visit's notice (0263) still names him in full (a later batch's).
+// 0515 (the owner, Q12): a notice of the customer's move names him to the CONTRACTOR by his FIRST name; the visit's notice (0263) names him so too since 0521, and every notice that names a person is verb-free for the name (0521).
 const NAMES = { customer: 'سالم العتيبي', customerFirst: 'سالم', contractor: 'مقاول الشرق', rival: 'غريب' };
 let db, app, ids = {};
 before(async () => {
@@ -100,7 +100,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number(s.price), 15000, 'a customer\'s counter rewrote the contractor\'s price'); assert.equal(s.negotiation, 'countered');
     let t = await told(ids.contractor);
     // 0512 (case 5.6): the quoted message is wrapped in the first-strong isolate (U+2068 … U+2069), written here as code points.
-    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `${NAMES.customerFirst} يقترح 25,000 ريال: "${FSI}ممكن؟${PDI}"`, ids.customer, req]);
+    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `سعر جديد من ${NAMES.customerFirst}: 25,000 ريال: "${FSI}ممكن؟${PDI}"`, ids.customer, req]);
     // 0489: the notice says the price, grouped, and the message in quotes (the owner, 18 Nov 2026).
     assert.equal((await told(ids.customer)).length, 0, 'the maker of a round was told about it');
 
@@ -112,7 +112,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number(s.price), 25000); assert.equal(Number(s.duration_days), 0, 'a counter with no duration moved the duration'); assert.equal(s.negotiation, 'agreed');
     t = await told(ids.customer);
     // 0489: the acceptance names the price agreed.
-    assert.deepEqual([t[0].title, t[0].body], ['تم قبول العرض المقابل', `${NAMES.contractor} وافق على سعرك 25,000 ريال`]);
+    assert.deepEqual([t[0].title, t[0].body], ['تم قبول العرض المقابل', `موافقة من ${NAMES.contractor} على سعرك: 25,000 ريال`]);
     const rows = (await db.query('SELECT ordinal, by_role::text AS r, kind::text AS k, note FROM negotiation_rounds WHERE application_id = $1 ORDER BY ordinal', [q])).rows;
     assert.deepEqual(rows.map((x) => [Number(x.ordinal), x.r, x.k]), [[1, 'customer', 'counter'], [2, 'contractor', 'accepted']]);
     assert.equal(rows[0].note, 'ممكن؟');
@@ -147,7 +147,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number((await quote(echo)).price), 30000);
     const acc = (await db.query("SELECT price, duration_days FROM negotiation_rounds WHERE application_id = $1 AND kind = 'accepted' ORDER BY ordinal DESC", [echo])).rows[0];
     assert.equal(Number(acc.price), 30000, 'the acceptance row records what was accepted'); assert.equal(Number(acc.duration_days), 0);
-    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} وافق على سعرك 30,000 ريال`);
+    assert.equal((await told(ids.customer))[0].body, `موافقة من ${NAMES.contractor} على سعرك: 30,000 ريال`);
     // And the engagement — what a plan, a commission and a dispute read — carries 30000: the hire on the quote whose
     // acceptance carried no number.
     await asApp(ids.customer, "SELECT application_decide($1, 'approved')", [q]);
@@ -202,11 +202,11 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal((await told(ids.customer)).length, 0);
     assert.equal(Number((await quote(q)).price), 15000, 'a contractor\'s round with no number moved the price');
     await round(ids.contractor, q, 'counter', 18000, 0, 'السعر ثابت');
-    assert.equal((await told(ids.customer))[0].body, `${NAMES.contractor} يقترح 18,000 ريال: "${FSI}السعر ثابت${PDI}"`);
+    assert.equal((await told(ids.customer))[0].body, `سعر جديد من ${NAMES.contractor}: 18,000 ريال: "${FSI}السعر ثابت${PDI}"`);
     await round(ids.customer, q, 'declined');
     const t = await told(ids.contractor);
     // 0489: the decline names the price it turned down; with no reason given, nothing follows it.
-    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `${NAMES.customerFirst} لم يوافق على السعر المقترح 18,000 ريال`]);
+    assert.deepEqual([t[0].title, t[0].body], ['تم رفض العرض المقابل', `رفض من ${NAMES.customerFirst} للسعر المقترح: 18,000 ريال`]);
     assert.equal((await quote(q)).negotiation, 'declined');
   });
   test('twenty rounds is the most, named — not the CHECK\'s real name', async () => {
@@ -258,21 +258,21 @@ describe('0262 visits: a proposal is owned, and answered by the other side', () 
     const label = (await db.query('SELECT visit_moment_label($1::timestamptz) AS l', [AT])).rows[0].l;
     assert.equal(label, 'الثلاثاء 1 ديسمبر، 9:30 ص');
     let t = await told(ids.customer);
-    assert.deepEqual([t[0].title, t[0].body, t[0].target_id], ['طلب معاينة للموقع', `${NAMES.contractor} يقترح معاينة الموقع ${label}`, req]);
+    assert.deepEqual([t[0].title, t[0].body, t[0].target_id], ['طلب معاينة للموقع', `موعد المعاينة المقترح من ${NAMES.contractor}: ${label}`, req]);
     // The proposer cannot answer their own proposal.
     assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_visit($1, 'confirmed', NULL)", [q]), { code: '23514', constraint: 'visit_answered_by_other' });
     assert.equal((await visit(ids.customer, q, 'confirmed')).rows[0].v, 'confirmed');
     s = await quote(q);
     assert.equal(s.visit_status, 'confirmed'); assert.equal(s.visit_proposed_by, ids.contractor, 'confirming swapped the owner');
     t = await told(ids.contractor);
-    assert.deepEqual([t[0].title, t[0].body], ['تم تأكيد موعد المعاينة', `أكد ${NAMES.customer} معاينة الموقع ${label}`]);
+    assert.deepEqual([t[0].title, t[0].body], ['تم تأكيد موعد المعاينة', `موعد المعاينة المؤكد من ${NAMES.customerFirst}: ${label}`]);
   });
   test('declined, in Firebase\'s words, and a new proposal may follow', async () => {
     const { q } = await situation();
     await visit(ids.customer, q, 'proposed', AT);
     assert.equal((await visit(ids.contractor, q, 'declined')).rows[0].v, 'declined');
     const t = await told(ids.customer);
-    assert.deepEqual([t[0].title, t[0].body], ['تعذر موعد المعاينة', `اعتذر ${NAMES.contractor} عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر`]);
+    assert.deepEqual([t[0].title, t[0].body], ['تعذر موعد المعاينة', `اعتذار من ${NAMES.contractor} عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر`]);
     assert.equal((await visit(ids.contractor, q, 'proposed', '2026-12-03T16:00:00+03:00')).rows[0].v, 'proposed');
     assert.equal((await quote(q)).visit_proposed_by, ids.contractor);
   });

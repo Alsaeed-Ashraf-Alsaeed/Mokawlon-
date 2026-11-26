@@ -103,6 +103,6 @@ describe('E, C, W and N', () => {
     const req = await project();
     const told = (await asApp(C, 'SELECT request_withdraw_tells_applicants($1) AS n', [req])).rows[0].n;
     assert.equal(Number(told), 2, 'K and J: the holders');
-    assert.deepEqual(await inbox(I), [{ title: 'تم حذف الطلب', body: 'حذف عميل الدعوة الطلب الذي دُعيت إليه', t: null, opens: null }]);
+    assert.deepEqual(await inbox(I), [{ title: 'تم حذف الطلب', body: 'تم حذف الطلب الذي دُعيت إليه من قبل عميل', t: null, opens: null }]);
   });
 });

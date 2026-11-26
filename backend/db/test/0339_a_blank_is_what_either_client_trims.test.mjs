@@ -110,13 +110,14 @@ describe('0339 the functions that still trim by the space alone', () => {
   // `trim(both from x)` in a new function passed unlisted. A call built as a string and EXECUTEd is a string here,
   // and is not read.
   // 0489: application_round left this list: its names and messages are read through app_trim.
+  // 0521: application_decide, request_complete_tells_contractor, request_set_open and request_withdraw_tells_applicants left this list: the customer is named through notice_first_name (app_trim).
   const STILL = [
-    'account_suspend', 'account_unsuspend', 'ad_review', 'application_decide', 'application_visit',
+    'account_suspend', 'account_unsuspend', 'ad_review', 'application_visit',
     'application_withdraw', 'complaint_appeal', 'complaint_attach', 'complaint_decide', 'complaint_open', 'complaint_register',
     'complaint_respond', 'complaint_withdraw', 'content_view', 'listing_review', 'message_post', 'message_preview',
     'parse_loose_price', 'plan_accept', 'property_review', 'push_message_job', 'quote_filed_tells_customer',
-    'request_complete', 'request_complete_tells_contractor', 'request_edit_tells_applicants', 'request_review',
-    'request_set_open', 'request_withdraw_tells_applicants', 'verification_decide', 'verification_submit',
+    'request_complete', 'request_edit_tells_applicants', 'request_review',
+    'verification_decide', 'verification_submit',
   ];
   // The definition with its comments gone and each string or quoted name emptied ('' and ""): a call written inside
   // either is not one, and a comma, a parenthesis or a FROM inside one does not move the count. E'' strings keep
