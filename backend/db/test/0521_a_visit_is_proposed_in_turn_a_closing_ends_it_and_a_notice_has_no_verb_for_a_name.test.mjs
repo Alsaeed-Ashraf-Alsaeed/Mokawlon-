@@ -343,6 +343,17 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.ok((await inbox(ru.contractor)).some((x) => x.body.includes(CLAUSE)), 'which says so');
   });
 
+  test('VE: reopening a project ends nothing: a live visit on its offer (planted on a closed project) is still live, and says nothing of one', async () => {
+    const t = await talk();
+    await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [t.req]);
+    await plant(t, 'confirmed', t.contractor);
+    const have = await inbox(t.contractor);
+    await asApp(t.customer, 'SELECT request_set_open($1, true)', [t.req]);
+    assert.equal((await visitOf(t.q)).s, 'confirmed', 'a reopen is not a closing');
+    const fresh = (await inbox(t.contractor)).slice(have.length);
+    assert.equal(fresh.length, 1); assert.ok(!fresh[0].body.includes(CLAUSE), fresh[0].body);
+  });
+
   test('VE-BLOCK: a block ends every live visit between the pair, either direction, in the blocked person\'s one notice; other pairs and closed offers are left alone; a lift tells as before', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
@@ -570,6 +581,12 @@ describe('0521 DC the hire: a suspended contractor, the steps the page read, and
     await asApp(x.contractor, "SELECT quote_details_set($1, 'رسالة ثالثة محدثة للعميل') AS v", [x.req]);
     assert.equal((await db.query('SELECT count(*)::int AS n FROM offer_changes WHERE application_id = $1', [x.q])).rows[0].n, 2, 'beyond the window: a new row');
     assert.deepEqual(await hireRefused(x, 1), named('23514', 'offer_moved'));
+    // a step a CHANGE BACK made void is carried by no reader, so the page never counted it: the count the page read is the visible one (zero here), and it hires
+    const y = await talk();
+    await asApp(y.contractor, "SELECT quote_details_set($1, 'رسالة أولى محدثة للعميل') AS v", [y.req]);
+    await asApp(y.contractor, "SELECT quote_details_set($1, 'عرض بسعر مناسب وتنفيذ متقن') AS v", [y.req]);        // the first message again: the merged row is void
+    assert.deepEqual((await db.query('SELECT count(*)::int AS n, count(*) FILTER (WHERE void)::int AS v FROM offer_changes WHERE application_id = $1', [y.q])).rows[0], { n: 1, v: 1 }, 'the fixture: one row, void');
+    assert.equal((await hireSeen(y, 0)).rows[0].v, 'approved', 'a void step is not one the page read');
     // the loader is not asked
     const e = await talk(); await asApp(e.contractor, "SELECT quote_details_set($1, 'رسالة محدثة للعميل عن العرض') AS v", [e.req]);
     assert.equal((await etlAs(e.customer, HIRE_SQL, [e.q, 7])).rows[0].v, 'approved');
