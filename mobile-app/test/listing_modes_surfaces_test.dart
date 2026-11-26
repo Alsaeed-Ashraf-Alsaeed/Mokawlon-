@@ -200,14 +200,14 @@ void main() {
     Future<void> card(WidgetTester tester, Listing l, {bool showAvailable = false}) => _pumpApp(
         tester, Center(child: SizedBox(width: 240, height: 260, child: ListingCard(listing: l, onTap: () {}, showAvailable: showAvailable))));
 
-    testWidgets('A SALE (the old «تصفية» too): «للبيع», «900 ريال / طن», «متوفر 200 طن · جديد», «كاتربيلر 320D · أقل طلب 5 طن»', (WidgetTester tester) async {
+    testWidgets('A SALE (the old «تصفية» too): «للبيع», «900 ريال / طن», «متوفر 200 طن · جديد», «كاتربيلر 320D · أقل طلب 5 أطنان»', (WidgetTester tester) async {
       for (final String offer in <String>['sale', 'clearance']) {
         await card(tester, _l(offer, price: 900, priceUnit: 'perUnit', unit: 'طن', quantity: 200, minOrder: 5, brand: 'كاتربيلر', model: '320D'));
         expect(<bool>[
           _drawn(find.text('للبيع')),
           _drawn(find.text('900 ريال / طن')),
           _drawn(find.text('متوفر 200 طن · جديد')),
-          _drawn(find.text('كاتربيلر 320D · أقل طلب 5 طن')),
+          _drawn(find.text('كاتربيلر 320D · أقل طلب 5 أطنان')),
         ], <bool>[true, true, true, true], reason: offer);
         expect(find.text('تصفية'), findsNothing, reason: 'the old key reads as the sale it is');
         expect(find.text('السعر عند الطلب'), findsNothing);
@@ -236,13 +236,13 @@ void main() {
       expect(find.text('إيجار لستة أشهر · السعر عند الطلب'), findsOneWidget);
     });
 
-    testWidgets('A WISH TO BUY: «مطلوب للشراء», «الميزانية 900 ريال / طن», «مطلوب 50 طن»; with no budget «الميزانية غير محددة», never «السعر عند الطلب»',
+    testWidgets('A WISH TO BUY: «مطلوب للشراء», «الميزانية 900 ريال / طن», «مطلوب 50 طنًا»; with no budget «الميزانية غير محددة», never «السعر عند الطلب»',
         (WidgetTester tester) async {
       await card(tester, _l('wantedBuy', price: 900, priceUnit: 'perUnit', unit: 'طن', quantity: 50, minOrder: 5, brand: 'سابك'));
       expect(<bool>[
         _drawn(find.text('مطلوب للشراء')),
         _drawn(find.text('الميزانية 900 ريال / طن')),
-        _drawn(find.text('مطلوب 50 طن · جديد')),
+        _drawn(find.text('مطلوب 50 طنًا · جديد')),
         _drawn(find.text('سابك')),
       ], <bool>[true, true, true, true], reason: 'a wish has no lowest order, so the foot line is the make alone');
       await card(tester, _l('wantedBuy', quantity: 50, unit: 'طن'));
@@ -300,7 +300,7 @@ void main() {
         _drawn(find.text('الكمية المتوفرة')),
         _drawn(find.text('200 طن')),
         _drawn(find.text('أقل كمية للطلب')),
-        _drawn(find.text('5 طن')),
+        _drawn(find.text('5 أطنان')),
         _drawn(find.textContaining('بين البائع والمشتري. تحقق من المواصفات والكمية قبل الشراء')),
       ], <bool>[true, true, true, true, true, true, true]);
       expect(find.text('الكمية'), findsNothing, reason: 'the quantity\'s label is «الكمية المتوفرة» now');
@@ -336,7 +336,7 @@ void main() {
         _drawn(find.text('مطلوب للشراء')),
         _drawn(find.text('الميزانية 900 ريال / طن')),
         _drawn(find.text('الكمية المطلوبة')),
-        _drawn(find.text('50 طن')),
+        _drawn(find.text('50 طنًا')),
         _drawn(find.text('الميزانية')),
         _drawn(find.text('900 ريال / طن')),
         _drawn(find.text('الحالة المقبولة')),

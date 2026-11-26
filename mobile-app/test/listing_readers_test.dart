@@ -165,17 +165,39 @@ void main() {
       expect(_l('sale', quantity: 2.5, unit: 'طن').quantityText, '2.5 طن');
       expect(_l('sale', quantity: 200, unit: 'طن').quantityText, '200 طن');
       expect(_l('sale', quantity: 200.0, unit: 'طن').quantityText, '200 طن');
-      expect(_l('sale', quantity: 3, unit: 'وجبة نقل').quantityText, '3 نقلة');
+      expect(_l('sale', quantity: 3, unit: 'وجبة نقل').quantityText, '3 نقلات');
       expect(_l('sale', quantity: 3).quantityText, '3');
       expect(_l('sale').quantityText, '');
       expect(_l('sale', minOrder: 0.5, unit: 'طن').minOrderText, '0.5 طن');
+    });
+
+    test('A QUANTITY AGREES WITH ITS UNIT (goods plan §4; the owner\'s «3-fix it», pathwalk 34): «8 أمتار طولية», «4 أيام», «15 طنًا», «طن واحد», «طنان»; a quantity is a subject, so NOMINATIVE', () {
+      expect(_l('sale', quantity: 8, unit: 'متر طولي').quantityText, '8 أمتار طولية');
+      expect(_l('sale', quantity: 4, unit: 'يوم').quantityText, '4 أيام', reason: 'an old sale\'s time word is a unit like any other');
+      expect(_l('sale', quantity: 15, unit: 'طن').quantityText, '15 طنًا');
+      expect(_l('sale', quantity: 1, unit: 'طن').quantityText, 'طن واحد');
+      expect(_l('sale', quantity: 2, unit: 'طن').quantityText, 'طنان', reason: 'nominative, never «طنين»');
+      expect(_l('sale', quantity: 1000, unit: 'كيس').quantityText, '1,000 كيس', reason: 'grouped in thousands, the bare singular after a thousand');
+      expect(_l('sale', quantity: 120, unit: 'متر مربع').quantityText, '120 مترًا مربعًا');
+      expect(_l('sale', quantity: 5, unit: 'رول').quantityText, '5 رول', reason: 'a unit in the seller\'s own words keeps its text');
+      expect(_l('sale', minOrder: 5, unit: 'طن').minOrderText, '5 أطنان');
+      expect(_l('sale', minOrder: 2, unit: 'طن').minOrderText, 'طنان');
+    });
+
+    test('THE SCAN LINE agrees too: «متوفر 8 أمتار طولية», «مطلوب 15 طنًا», «متوفر طنان», «متوفر طن واحد» (the card of the board, «عروضي», the queue and the home strip)', () {
+      expect(_l('sale', quantity: 8, unit: 'متر طولي').metaLine, 'متوفر 8 أمتار طولية');
+      expect(_l('wantedBuy', quantity: 15, unit: 'طن').metaLine, 'مطلوب 15 طنًا');
+      expect(_l('sale', quantity: 4, unit: 'يوم').metaLine, 'متوفر 4 أيام');
+      expect(_l('sale', quantity: 2, unit: 'طن').metaLine, 'متوفر طنان');
+      expect(_l('sale', quantity: 1, unit: 'طن').metaLine, 'متوفر طن واحد');
+      expect(_l('wantedBuy', quantity: 1, unit: 'كيس').metaLine, 'مطلوب كيس واحد');
     });
 
     test('A SALE: «متوفر 200 طن · جديد · توصيل داخل المنطقة»; a wish to buy: «مطلوب 50 طن · جديد»', () {
       expect(_l('sale', quantity: 200, unit: 'طن', condition: 'new', deliveryScope: 'region').metaLine, 'متوفر 200 طن · جديد · توصيل داخل المنطقة');
       expect(_l('clearance', quantity: 2.5, unit: 'طن', brand: 'سابك').metaLine, 'متوفر 2.5 طن · سابك');
       expect(_l('sale').metaLine, '', reason: 'a migrated row that says nothing: the card falls back to the seller\'s name');
-      expect(_l('wantedBuy', quantity: 50, unit: 'طن', condition: 'new').metaLine, 'مطلوب 50 طن · جديد');
+      expect(_l('wantedBuy', quantity: 50, unit: 'طن', condition: 'new').metaLine, 'مطلوب 50 طنًا · جديد');
       expect(_l('wantedBuy', quantity: 50).metaLine, 'مطلوب 50');
     });
 
@@ -202,9 +224,12 @@ void main() {
     });
 
     test('THE FOOT LINE: the make and model, and the lowest order on a SALE only', () {
-      expect(_l('sale', brand: 'كاتربيلر', model: '320D', minOrder: 5, unit: 'طن').footLine, 'كاتربيلر 320D · أقل طلب 5 طن');
+      expect(_l('sale', brand: 'كاتربيلر', model: '320D', minOrder: 5, unit: 'طن').footLine, 'كاتربيلر 320D · أقل طلب 5 أطنان');
       expect(_l('sale', brand: 'كاتربيلر', minOrder: 2.5, unit: 'طن').footLine, 'كاتربيلر · أقل طلب 2.5 طن');
       expect(_l('exchange', minOrder: 5).footLine, 'أقل طلب 5');
+      // «أقل طلب» governs what follows it, so a lowest order of two is genitive.
+      expect(_l('sale', minOrder: 2, unit: 'طن').footLine, 'أقل طلب طنين');
+      expect(_l('sale', minOrder: 1, unit: 'طن').footLine, 'أقل طلب طن واحد');
       expect(_l('sale').footLine, '');
       for (final String o in <String>['rent', 'dailyRent', 'wantedBuy', 'wantedRent']) {
         expect(_l(o, brand: 'كاتربيلر', model: '320D', minOrder: 5, unit: 'طن').footLine, 'كاتربيلر 320D', reason: '$o has no lowest order');
