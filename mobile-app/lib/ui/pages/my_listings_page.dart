@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -35,9 +37,10 @@ class MyListingsPage extends StatefulWidget {
 }
 
 class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShown<MyListingsPage> {
-  /// Shown again (a page above it popped, or its tab chosen again): the first page of the viewer's goods, read again.
+  /// Shown again (a page above it popped, or its tab chosen again), or a push heard while it is on screen (a deal answered, a decision): the viewer's
+  /// goods read again, quietly, the rows staying drawn until the server's land ([ListingsCubit.readMineAgain]).
   @override
-  Future<void> readAgain() => context.read<ListingsCubit>().loadMine(reset: true);
+  Future<void> readAgain() => context.read<ListingsCubit>().readMineAgain();
 
   /// The cubit's operations this screen starts itself (ListingsCubit.setAvailability and
   /// deleteListing), the only ones whose outcome it says.
@@ -53,7 +56,9 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
   void initState() {
     super.initState();
     final ListingsCubit cubit = context.read<ListingsCubit>();
-    cubit.loadMine();
+    // Opened: what the cubit holds is drawn at once and the server is asked, every time ([ListingsCubit.openMine]); `loadMine()` served the cubit's own
+    // copy for five minutes, so a deal closed meanwhile (pathwalk 36) left the offer «منشور» until a pull.
+    unawaited(cubit.openMine());
     _scroll.addListener(_onScroll);
   }
 

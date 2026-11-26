@@ -570,6 +570,58 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
   }
 
+  /// The most requests [readMineAgain] makes in one return: three pages of the owner's list (150 rows).
+  static const int mineAgainMaxPages = 3;
+
+  /// «عروضي» opened (the owner's pathwalk, 25 Nov 2026, «5-fix it»: after a deal closed the list opened showing the offer still «منشور», and only a pull
+  /// showed «تم البيع»). ROOT CAUSE: the page read through [loadMine], which serves what the cubit holds for [cacheTtl] (five minutes) without asking the
+  /// server, and nothing a deal does reaches this cubit: the deal is answered in a chat, the push that says so is heard by the page ON SCREEN (the
+  /// chat), never by a list that was closed, so a «عروضي» opened a minute after the one before drew the one before. Now what the cubit holds is drawn
+  /// at once and the server is asked every time, quietly ([readMineAgain]); with nothing held, the first read with its skeleton, as ever.
+  Future<void> openMine() async {
+    if (phone.isNotEmpty && mine.isNotEmpty) _push(MyListingsState(listings: mine, completed: mineCompleted));
+    await readMineAgain();
+  }
+
+  /// The viewer's goods read again, quietly, when «عروضي» is opened, shown again (a page above it popped) or a push is heard while it is on screen
+  /// (the owner, 12 Nov 2026: «every push FCM notification should refresh its relevant page»): the rows already walked are read again from the top, as
+  /// many as the list holds up to [mineAgainMaxPages] requests, and swapped in when they land. The list stays drawn meanwhile (no skeleton, which
+  /// [loadMine] with `reset` shows), and the cursor goes on from the new last row. A failure keeps what was shown and says nothing. With nothing
+  /// held it is the first read, [loadMine]'s. Never skipped for a read that is fresh: the point is that the server's state is not the cubit's.
+  Future<void> readMineAgain() async {
+    // Nobody signed in has nothing to read, and the page is told so ([loadMine]).
+    if (phone.isEmpty) return loadMine();
+    if (_loadingMine) return;
+    if (mine.isEmpty) return loadMine(reset: true);
+    final String reader = phone;
+    _loadingMine = true;
+    try {
+      final List<Listing> fresh = <Listing>[];
+      final Set<String> known = <String>{};
+      PageCursor? cursor;
+      bool exhausted = false;
+      int requests = 0;
+      do {
+        final ListingsPage page = await _owner.fetchMine(reader, startAfter: cursor);
+        requests++;
+        fresh.addAll(page.listings.where((Listing l) => known.add(l.id)));
+        cursor = page.cursor;
+        exhausted = page.exhausted;
+      } while (!exhausted && cursor != null && fresh.length < mine.length && requests < mineAgainMaxPages);
+      // Another account signed in while this was out: these rows are not its.
+      if (phone != reader) return;
+      mine = fresh;
+      _mineCursor = cursor;
+      mineCompleted = exhausted;
+      _mineLoadedAt = DateTime.now();
+      _push(MyListingsState(listings: mine, completed: mineCompleted));
+    } catch (e, s) {
+      _logError('readMineAgain', e, s);
+    } finally {
+      _loadingMine = false;
+    }
+  }
+
   // ----------------------------------------------------------------- writes
 
   /// Publishes a new listing. Returns its id, or `null` when the write failed.
