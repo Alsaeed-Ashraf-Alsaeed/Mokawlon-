@@ -57,14 +57,16 @@ ServiceApplication _offer({String status = 'pending', String visit = 'none', boo
       'visitStatus': visit, 'visitProposedByMe': byMe,
     });
 
-Future<void> _pump(WidgetTester tester, Widget child) async {
+Future<void> _pump(WidgetTester tester, Widget child, {double width = 360, double scale = 1.0}) async {
   tester.view.devicePixelRatio = 3;
-  tester.view.physicalSize = const Size(360 * 3, 3000 * 3);
+  tester.view.physicalSize = Size(width * 3, 3000 * 3);
   addTearDown(tester.view.reset);
+  tester.platformDispatcher.textScaleFactorTestValue = scale;
+  addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
     builder: (BuildContext context, Widget? _) => MaterialApp(
-      home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: SingleChildScrollView(child: SizedBox(width: 360, child: child)))),
+      home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: SingleChildScrollView(child: SizedBox(width: width, child: child)))),
     ),
   ));
   await tester.pump();
@@ -135,6 +137,16 @@ void main() {
         expect(find.text(kVisitClosedLine), findsOneWidget, reason: state);
         expect(find.byType(OutlinedButton), findsNothing, reason: state);
         expect(find.byType(ElevatedButton), findsNothing, reason: state);
+      }
+    });
+
+    testWidgets('APP-SCALE: the card with each of its new lines and its doors draws without an overflow at 320 wide and text ×1.3 (a Flutter overflow is an exception, and fails the test)', (WidgetTester tester) async {
+      for (final (String? line, String visit, bool byMe) in <(String?, String, bool)>[
+        (kVisitClosedLine, 'proposed', false), (kVisitBlockedLine, 'proposed', false), (kVisitGoneLine, 'proposed', false),
+        (kVisitClosedLine, 'confirmed', true), (null, 'proposed', true), (null, 'proposed', false),
+      ]) {
+        await _pump(tester, _card(_offer(visit: visit, byMe: byMe, at: const Duration(days: 2)), _Moves(), shutLine: line), width: 320, scale: 1.3);
+        expect(tester.takeException(), isNull, reason: '$line / $visit / mine: $byMe');
       }
     });
 
