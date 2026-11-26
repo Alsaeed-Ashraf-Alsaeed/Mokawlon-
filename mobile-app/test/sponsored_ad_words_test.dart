@@ -23,6 +23,16 @@ void main() {
       ('5,000', '5,000 ريال'),
       ('5.000.000', '5,000,000 ريال'),
       ('1.5', '1.5 ريال'),
+      ('2.5', '2.5 ريال'),
+      // A thousand written with a dot (one dot, then exactly three digits) is a thousands mark: its digits stay as typed, because the number
+      // `parseLoosePrice` reads from «1.500» is 1.5, a thousand times less than the author wrote.
+      ('1.500', '1.500 ريال'),
+      ('2.500', '2.500 ريال'),
+      ('10.000', '10.000 ريال'),
+      ('5.000', '5.000 ريال'),
+      ('٢٫٥٠٠', '٢٫٥٠٠ ريال'),
+      // Five digits before the dot cannot be one thousands group: that is a decimal, said from its number.
+      ('12345.678', '12,345.678 ريال'),
       // Arabic-Indic and Eastern Arabic digits, as a Saudi keyboard types them: said in the Latin digits the property price uses.
       ('٢٥', '25 ريال'),
       ('٥٠٠٠', '5,000 ريال'),
