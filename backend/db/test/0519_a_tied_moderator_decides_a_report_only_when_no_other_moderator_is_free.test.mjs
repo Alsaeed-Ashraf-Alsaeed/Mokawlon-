@@ -10,7 +10,11 @@
 //   D   deadlock permits, and the decision is recorded (the column), told (the outbox event) and reaches the owner's inbox
 //   F   a free moderator exists: the tied one is refused `report_routed`, and nothing at all is written (W is unchanged away from deadlock)
 //   Z   zero live moderators does NOT permit: the universal over the empty set (asked of the predicate itself, the only place that state is reachable)
-//   P   each party arm, alone: the reported party, the reporter, the moderator's identity on either side, a guest reporter, a party who has gone
+//   P   each tie arm, alone and beside a free moderator: the reported party, the reporter, a guest reporter, a party who has gone; and a PARTY (the
+//       moderator IS the reported party or the reporter), who is refused `report_party` whatever the bench
+//   X   a party never decides: refused alone and beside others, at deadlock the OTHER tied moderator decides, and every composition of a bench
+//       (party, tied, free) is asked of the door, of the three predicates and of the card's three reads
+//   Y   the net: every live moderator is a party, so nobody may decide; the worker raises it once a day and the owner's inbox reads it
 //   S   the swap: ONE-DIRECTIONAL fixtures (a party who reported the moderator is no tie), at every call site of the argument order
 //   R   the card reads what the door does: `reports_routed_away` and `reports_decidable_despite_tie` are disjoint and agree with the door on every case
 //   N   the owner's notice, read in the owner's inbox after a write made the way production makes it (a moderator on a live elevation), not an event row
@@ -96,6 +100,7 @@ async function asMod(mod, body, { commit = true, client = app } = {}) {
 }
 const refusalOf = async (run) => { try { await run(); return null; } catch (e) { return { code: e.code, constraint: e.constraint ?? null }; } };
 const ROUTED = { code: '42501', constraint: 'report_routed' };
+const PARTY = { code: '42501', constraint: 'report_party' };
 /** The door, pressed for real (committed). */
 const decide = (mod, id, status = 'resolved', note = 'تمت المعالجة') =>
   asMod(mod, (c) => c.query('SELECT report_resolve($1, $2::report_status, $3)', [id, status, note]));
@@ -104,6 +109,7 @@ const doorSays = (mod, id, status = 'dismissed') =>
   refusalOf(() => asMod(mod, (c) => c.query('SELECT report_resolve($1, $2::report_status)', [id, status]), { commit: false }));
 const listed = (fn, mod, ids) => asMod(mod, async (c) => (await c.query(`SELECT ${fn}($1::uuid[]) AS id`, [ids])).rows.map((r) => r.id).sort(), { commit: false });
 const routedFor = (mod, ids) => listed('reports_routed_away', mod, ids);
+const partyFor = (mod, ids) => listed('reports_party_to', mod, ids);
 const despiteFor = (mod, ids) => listed('reports_decidable_despite_tie', mod, ids);
 /** [despite-the-tie, routed-away] for one moderator, asked one after the other (the two share a connection). */
 const lists = async (mod, ids) => { const d = await despiteFor(mod, ids); const r = await routedFor(mod, ids); return [d, r]; };
@@ -256,14 +262,16 @@ describe('Z  zero live moderators does not permit', () => {
   });
 });
 
-describe('P  each party arm decides alone, at deadlock, and is refused beside a free moderator', () => {
+describe('P  each arm decides alone, at deadlock, and is refused beside a free moderator; a party is refused whatever the bench', () => {
   // EVERY case gets accounts of its own: a report the moderator files in one case ties its target for the others, and a fixture that shares a
   // stranger across cases quietly stops having strangers in it. `ghost` is a party who has gone (reported_id / reporter_id is NULL).
   const CASES = [
     ['the REPORTED party is one the moderator reported', true, async (M) => { const P = await account(); await tie(M, P); return report({ reporter_id: await account(), reported_id: P }); }],
     ['the REPORTER is one the moderator reported', true, async (M) => { const Q = await account(); await tie(M, Q); return report({ reporter_id: Q, reported_id: await account() }); }],
-    ['the moderator IS the reported party', true, async (M) => report({ reporter_id: await account(), reported_id: M })],
-    ['the moderator IS the reporter', true, async (M) => report({ reporter_id: M, reported_id: await account() })],
+    ['the moderator IS the reported party', 'party', async (M) => report({ reporter_id: await account(), reported_id: M })],
+    ['the moderator IS the reporter', 'party', async (M) => report({ reporter_id: M, reported_id: await account() })],
+    ['the moderator IS the reporter and has also reported the reported party before (a party AND tied: the party refusal comes first)', 'party', async (M) => {
+      const P = await account(); await tie(M, P); return report({ reporter_id: M, reported_id: P }); }],
     ['a guest reported someone the moderator reported', true, async (M) => { const P = await account(); await tie(M, P); return report({ reporter_id: null, reported_id: P }); }],
     ['the reported account is gone, and the reporter is one the moderator reported', true, async (M) => {
       const Q = await account(), ghost = await account(); await tie(M, Q);
@@ -276,23 +284,29 @@ describe('P  each party arm decides alone, at deadlock, and is refused beside a 
     ['a stranger reported an account that is gone', false, async () => {
       const ghost = await account(); const id = await report({ reporter_id: await account(), reported_id: ghost }); await remove(ghost); return id; }],
   ];
-  for (const [name, tied, make] of CASES) {
-    test(`${name}: ${tied ? 'tied' : 'not tied'}`, async () => {
-      // Alone: a tied moderator is the deadlock and decides, flagged; an untied one decides, unflagged.
+  // `kind`: 'tied' (decides at deadlock, flagged; refused `routed` beside a free moderator), 'party' (refused `party` alone and beside one), or
+  // 'free' (decides, unflagged, whatever the bench).
+  for (const [name, kind0, make] of CASES) {
+    const kind = kind0 === true ? 'tied' : kind0 === false ? 'free' : kind0;
+    test(`${name}: ${kind}`, async () => {
+      // Alone.
       await world();
       const M = await moderator();
       const R = await make(M);
-      assert.equal(await doorSays(M, R), null, 'alone, the moderator decides');
-      assert.deepEqual(await lists(M, [R]), tied ? [[R], []] : [[], []]);
-      await decide(M, R);
-      assert.deepEqual([(await row(R)).flagged, (await events(R)).length], tied ? [true, 1] : [false, 0]);
-      // Beside a free moderator: the tied one is refused, the untied one is not.
+      assert.deepEqual(await doorSays(M, R), kind === 'party' ? PARTY : null, 'alone');
+      assert.deepEqual(await lists(M, [R]), { tied: [[R], []], party: [[], [R]], free: [[], []] }[kind]);
+      assert.deepEqual(await partyFor(M, [R]), kind === 'party' ? [R] : []);
+      await refusalOf(() => decide(M, R));
+      assert.deepEqual([(await row(R)).flagged, (await events(R)).length, (await row(R)).status],
+        { tied: [true, 1, 'resolved'], party: [false, 0, 'pending'], free: [false, 0, 'resolved'] }[kind], 'what the press wrote');
+      // Beside a free moderator.
       await world();
       const M2 = await moderator();
       const R2 = await make(M2);
       await moderator();
-      assert.deepEqual(await doorSays(M2, R2), tied ? ROUTED : null);
-      assert.deepEqual(await lists(M2, [R2]), tied ? [[], [R2]] : [[], []]);
+      assert.deepEqual(await doorSays(M2, R2), { tied: ROUTED, party: PARTY, free: null }[kind], 'beside a free moderator');
+      assert.deepEqual(await lists(M2, [R2]), { tied: [[], [R2]], party: [[], [R2]], free: [[], []] }[kind]);
+      assert.deepEqual(await partyFor(M2, [R2]), kind === 'party' ? [R2] : []);
     });
   }
 });
@@ -363,6 +377,181 @@ describe('S  the swap: a party who reported the moderator is NOT a tie, at every
   });
 });
 
+/** A bench of live moderators, each by ROLE on ONE report: 'party-reported' (the moderator IS the reported party), 'party-reporter' (IS the reporter),
+ *  'tied' (reported the reported party: tied by their own act, not a party), 'free' (tied to nothing). Answers the moderators and the report. */
+async function bench(roles) {
+  await world();
+  const mods = [];
+  for (const role of roles) mods.push({ role, id: await moderator() });
+  const reporter = mods.find((m) => m.role === 'party-reporter')?.id ?? await account();
+  const reported = mods.find((m) => m.role === 'party-reported')?.id ?? await account();
+  for (const m of mods) if (m.role === 'tied') await tie(m.id, reported);
+  return { mods, R: await report({ reporter_id: reporter, reported_id: reported }) };
+}
+
+describe('X  a party never decides, whatever the bench; at deadlock the OTHER tied moderator does', () => {
+  test('a lone moderator who is the reported party: refused report_party for every status and with a takedown, nothing written, the card says party', async () => {
+    const { mods: [{ id: M }], R } = await bench(['party-reported']);
+    for (const status of ['resolved', 'dismissed', 'pending']) {
+      assert.deepEqual(await refusalOf(() => decide(M, R, status)), PARTY, status);
+    }
+    assert.deepEqual(await refusalOf(() => asMod(M, (c) => c.query(`SELECT report_resolve($1, 'resolved', NULL, true)`, [R]), { commit: false })), PARTY,
+      'the party refusal comes before the takedown is looked at');
+    assert.deepEqual(await row(R), { status: 'pending', resolved_by: null, resolution_note: '', flagged: false });
+    assert.deepEqual(await events(R), []);
+    assert.deepEqual([await routedFor(M, [R]), await partyFor(M, [R]), await despiteFor(M, [R])], [[R], [R], []]);
+  });
+
+  test('a moderator who is a party AND a moderator who is tied, nobody free: the tied one decides (flagged), the party is refused; `has a decider` does not count the party', async () => {
+    const { mods: [P, T], R } = await bench(['party-reporter', 'tied']);
+    assert.equal(await predicate('report_has_decider', R), false, 'a party is not a decider, and a tied moderator is not free');
+    assert.equal(await predicate('report_undecidable', R), true, 'so it is a deadlock');
+    assert.equal(await predicate('report_nobody_may_decide', R), false, 'and somebody may decide: the tied one');
+    assert.deepEqual(await refusalOf(() => decide(P.id, R)), PARTY);
+    assert.deepEqual(await row(R), { status: 'pending', resolved_by: null, resolution_note: '', flagged: false });
+    assert.deepEqual([await lists(T.id, [R]), await partyFor(T.id, [R])], [[[R], []], []]);
+    assert.deepEqual([await lists(P.id, [R]), await partyFor(P.id, [R])], [[[], [R]], [R]]);
+    await decide(T.id, R, 'resolved');
+    assert.deepEqual(await row(R), { status: 'resolved', resolved_by: T.id, resolution_note: 'تمت المعالجة', flagged: true });
+    assert.deepEqual((await events(R)).map((e) => e.payload.by), [T.id], 'the event names the tied moderator who decided, never the party');
+  });
+
+  test('a moderator who is a party AND a free moderator: the free one decides unflagged; the party is refused; it is no deadlock', async () => {
+    const { mods: [P, F], R } = await bench(['party-reported', 'free']);
+    assert.deepEqual([await predicate('report_has_decider', R), await predicate('report_undecidable', R)], [true, false]);
+    assert.deepEqual(await refusalOf(() => decide(P.id, R)), PARTY);
+    await decide(F.id, R);
+    assert.deepEqual(await row(R), { status: 'resolved', resolved_by: F.id, resolution_note: 'تمت المعالجة', flagged: false });
+    assert.deepEqual(await events(R), []);
+  });
+
+  test('the party is a party on EITHER side, and a NULL moderator is nobody\'s', async () => {
+    await world();
+    const M = await moderator(), X = await account();
+    const asReported = await report({ reporter_id: X, reported_id: M });
+    const asReporter = await report({ reporter_id: M, reported_id: X });
+    const neither = await report({ reporter_id: X, reported_id: await account() });
+    assert.deepEqual([await predicate('report_is_party', M, asReported), await predicate('report_is_party', M, asReporter), await predicate('report_is_party', M, neither)], [true, true, false]);
+    assert.deepEqual([await predicate('report_is_party', X, asReported), await predicate('report_is_party', X, neither)], [true, true], 'the identity is symmetric: it is one person');
+    assert.equal(await predicate('report_is_party', null, asReported), false);
+    const guest = await report({ reporter_id: null, reported_id: M });
+    assert.equal(await predicate('report_is_party', null, guest), false, 'a guest reporter (NULL) is nobody\'s party');
+    assert.equal(await predicate('report_is_party', M, randomUUID()), false);
+  });
+
+  // The whole matrix, each cell asked of the door, the predicates and the card's reads, against an answer written here from the rules and not from the SQL:
+  //   a PARTY is refused report_party; a TIED moderator decides iff nobody is free; a FREE one decides.
+  //   has a decider = somebody is free; undecidable = a live moderator and nobody free; nobody may decide = a live moderator and every one a party.
+  const BENCHES = [
+    ['party-reported'], ['party-reporter'], ['party-reported', 'party-reporter'], ['party-reported', 'tied'], ['party-reporter', 'tied'],
+    ['party-reported', 'free'], ['party-reporter', 'free'], ['party-reported', 'tied', 'free'], ['tied'], ['tied', 'tied'], ['tied', 'free'], ['free'],
+    ['party-reported', 'party-reporter', 'free'], ['party-reported', 'party-reporter', 'tied'],
+  ];
+  for (const roles of BENCHES) {
+    test(`the bench [${roles.join(', ')}], asked of every moderator and every predicate`, async () => {
+      const { mods, R } = await bench(roles);
+      const free = roles.includes('free');
+      const allParties = roles.every((r) => r.startsWith('party'));
+      assert.deepEqual([await predicate('report_has_decider', R), await predicate('report_undecidable', R), await predicate('report_nobody_may_decide', R)],
+        [free, !free, allParties]);
+      for (const m of mods) {
+        const party = m.role.startsWith('party');
+        assert.deepEqual(await doorSays(m.id, R), party ? PARTY : m.role === 'tied' && free ? ROUTED : null, `the door, ${m.role}`);
+        const [despite, routed] = await lists(m.id, [R]);
+        assert.deepEqual([despite, routed, await partyFor(m.id, [R])],
+          [m.role === 'tied' && !free ? [R] : [], party || (m.role === 'tied' && free) ? [R] : [], party ? [R] : []], `the card, ${m.role}`);
+      }
+    });
+  }
+});
+
+describe('Y  the net: every live moderator is a party, so nobody may decide it; the worker raises it once a day and the owner\'s inbox reads it', () => {
+  const raise = async () => Number((await worker.query('SELECT reports_undecided_alert() AS n')).rows[0].n);
+  const sweep = async (limit = 200) => Number((await worker.query('SELECT owner_alerts_sweep($1) AS n', [limit])).rows[0].n);
+  const noDecider = async (id) => (await db.query(
+    `SELECT status::text, payload FROM outbox WHERE event_type = 'report.no_decider' AND aggregate_id = $1 ORDER BY created_at, id`, [String(id)])).rows;
+  const drain = async () => { for (let i = 0; i < 100 && (await sweep()) > 0; i++) { /* what other files left waiting, while nobody is marked */ } };
+  const NET = { title: 'بلاغ لا يبتّ فيه أحد', body: 'لا يوجد مشرف ليس طرفًا في بلاغ بانتظار القرار ليبتّ فيه. يُرجى متابعته.' };
+  const inbox = async (acct) => (await db.query(
+    `SELECT type::text, title, body, opens::text, target_type::text, target_id, actor_id, by_system FROM notifications WHERE account_id = $1 AND title = $2`, [acct, NET.title])).rows;
+
+  test('the predicate: a live moderator and every one of them a party; not with a non-party among them, not with nobody, and a revoked one does not count either way', async () => {
+    let b = await bench(['party-reported', 'party-reporter']);
+    assert.equal(await predicate('report_nobody_may_decide', b.R), true);
+    await db.query('UPDATE moderators SET revoked_at = now() WHERE account_id = $1', [b.mods[1].id]);
+    assert.equal(await predicate('report_nobody_may_decide', b.R), true, 'one live moderator, a party: nobody may decide');
+    b = await bench(['party-reported']);
+    const stranger = await moderator();
+    assert.equal(await predicate('report_nobody_may_decide', b.R), false, 'a live moderator who is not a party may');
+    await db.query('UPDATE moderators SET revoked_at = now() WHERE account_id = $1', [stranger]);
+    assert.equal(await predicate('report_nobody_may_decide', b.R), true, 'REVOKED, the stranger does not count: it is the party alone again');
+    await db.query('UPDATE moderators SET revoked_at = now()');
+    assert.equal(await predicate('report_nobody_may_decide', b.R), false, 'nobody live at all: the net does not speak of an empty bench');
+  });
+
+  test('the worker raises a pending report whose every live moderator is a party, once; the owner reads ONE notice, naming nobody, opening the reports queue; the event is done', async () => {
+    await world(); await drain();
+    const owner = await account('المالك', { is_platform: true });
+    const M1 = await moderator(), M2 = await moderator();
+    const R = await report({ reporter_id: M2, reported_id: M1 });
+    assert.equal(await raise(), 1);
+    assert.deepEqual((await noDecider(R)).map((e) => [e.status, e.payload]), [['pending', { report: R }]], 'the event names the report and nobody else');
+    assert.equal(await raise(), 0, 'a rolling 24 hours: not again');
+    assert.equal(await sweep(), 1);
+    assert.deepEqual(await inbox(owner), [{ type: 'moderation', title: NET.title, body: NET.body, opens: 'reportQueue', target_type: null, target_id: null, actor_id: null, by_system: true }]);
+    for (const m of [M1, M2]) assert.deepEqual(await inbox(m), [], 'a moderator who is not marked was told');
+    assert.ok(![R, M1, M2].some((x) => (NET.body).includes(x)));
+    assert.deepEqual((await noDecider(R)).map((e) => e.status), ['done']);
+    assert.equal(await raise(), 0, 'done, the rolling day still holds (it reads the outbox by when it was written, whatever its status)');
+    assert.equal(await sweep(), 0);
+    // A day later it is raised again, and told again.
+    await db.query(`UPDATE outbox SET created_at = now() - interval '25 hours' WHERE event_type = 'report.no_decider' AND aggregate_id = $1`, [String(R)]);
+    assert.equal(await raise(), 1, 'past the rolling day it is raised again');
+    assert.equal(await sweep(), 1);
+    assert.equal((await inbox(owner)).length, 2);
+  });
+
+  test('a report that someone may decide is never raised: a non-party moderator, free or tied, a closed report, a bench of more than two, nobody live', async () => {
+    await world(); await drain();
+    // one live moderator, a party of ANOTHER report only: this one has a non-party decider in him
+    const M = await moderator();
+    await report({ reporter_id: await account(), reported_id: await account() });
+    assert.equal(await raise(), 0, 'a report that names no live moderator');
+    const own = await report({ reporter_id: M, reported_id: await account() });
+    assert.equal(await raise(), 1, 'CONTROL: the lone moderator is a party of this one');
+    await db.query(`UPDATE reports SET status = 'resolved', resolved_at = now() WHERE id = $1`, [own]);
+    await db.query(`DELETE FROM outbox WHERE event_type = 'report.no_decider'`);
+    assert.equal(await raise(), 0, 'a closed report is not waiting for anyone');
+    // two live moderators, one a party and one not
+    const F = await moderator();
+    await report({ reporter_id: M, reported_id: await account() });
+    assert.equal(await raise(), 0, 'beside a non-party moderator the party is not alone');
+    await moderator();
+    assert.equal(await raise(), 0, 'three live moderators cannot all be parties');
+    await db.query('UPDATE moderators SET revoked_at = now()');
+    assert.equal(await raise(), 0, 'nobody live: not the net\'s to speak of');
+    void F;
+  });
+
+  test('a guest reporter and a lone moderator who is the reported party is the net too; and a revoked moderator is not a bench', async () => {
+    await world(); await drain();
+    const M = await moderator(), gone = await moderator();
+    await db.query('UPDATE moderators SET revoked_at = now() WHERE account_id = $1', [gone]);
+    const R = await report({ reporter_id: null, reported_id: M });
+    assert.equal(await raise(), 1);
+    assert.equal((await noDecider(R)).length, 1);
+  });
+
+  test('the worker\'s alone: the app and the analytics login are refused by name, and the worker may run it', async () => {
+    for (const [name, client] of [['mokawlon_app', app], ['mokawlon_ro', ro]]) {
+      await client.query('BEGIN');
+      try { await assert.rejects(() => client.query('SELECT reports_undecided_alert()'), (e) => e.code === '42501', name); } finally { await client.query('ROLLBACK'); }
+    }
+    await world();
+    assert.equal(Number((await worker.query('SELECT reports_undecided_alert() AS n')).rows[0].n), 0);
+  });
+});
+
 describe('R  the card reads what the door does, case by case', () => {
   test('on every case and both states, the door refuses exactly where the card says routed, and permits-and-flags exactly where it says despite-the-tie', async () => {
     const disagree = [];
@@ -383,17 +572,21 @@ describe('R  the card reads what the door does, case by case', () => {
       };
       const ids = Object.values(cases);
       const [routed, despite] = [new Set(await routedFor(M, ids)), new Set(await despiteFor(M, ids))];
+      const party = new Set(await partyFor(M, ids));
       assert.ok([...routed].every((i) => !despite.has(i)), 'a report is in both lists');
+      assert.ok([...party].every((i) => routed.has(i)), 'a party is always routed away: the door refuses them');
       for (const [what, id] of Object.entries(cases)) {
-        const refused = (await doorSays(M, id)) !== null;
+        const said = await doorSays(M, id);
+        const refused = said !== null;
         if (refused !== routed.has(id)) disagree.push(`${state}, ${what}: door refuses ${refused}, card routed ${routed.has(id)}`);
+        if ((said?.constraint === 'report_party') !== party.has(id)) disagree.push(`${state}, ${what}: door says ${said?.constraint}, card party ${party.has(id)}`);
         const had = (await events(id)).length;
         await decide(M, id).catch(() => {});
         const permittedAndFlagged = (await row(id)).flagged;
         if (permittedAndFlagged !== despite.has(id)) disagree.push(`${state}, ${what}: door flags ${permittedAndFlagged}, card despite ${despite.has(id)}`);
         if ((await events(id)).length - had !== (despite.has(id) ? 1 : 0)) disagree.push(`${state}, ${what}: event count`);
       }
-      assert.ok(routed.size + despite.size >= 4, 'the fixture has to hold tied cases or the test passes vacuously');
+      assert.ok(routed.size + despite.size >= 4 && party.size === 2, 'the fixture has to hold tied cases and both party cases or the test passes vacuously');
     }
     assert.deepEqual(disagree, [], 'the card and the button disagree');
   });
@@ -415,14 +608,17 @@ describe('R  the card reads what the door does, case by case', () => {
     // them; an untied stranger is answered nothing whatever the gate says, and a test on strangers only would leave the gate untested.
     await report({ reporter_id: user, reported_id: P });
     await report({ reporter_id: listedOnly, reported_id: P });
+    // And parties of a report of their own (the user reported the listed moderator), for the party list's gate.
+    const theirs = await report({ reporter_id: user, reported_id: listedOnly });
     for (const who of [user, listedOnly, null]) {
-      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R])], [[], []], `deadlocked, ${who}`);
+      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R]), await partyFor(who, [theirs])], [[], [], []], `deadlocked, ${who}`);
     }
+    assert.deepEqual(await routedFor(user, [theirs]), [], 'the user is a party of it and is no moderator');
     // And beside a free moderator, where the other list is the one that would name it.
     await moderator();
     assert.deepEqual(await routedFor(M, [R]), [R], 'control: the tied moderator is routed away now');
     for (const who of [user, listedOnly, null]) {
-      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R])], [[], []], `with a free moderator, ${who}`);
+      assert.deepEqual([await despiteFor(who, [R]), await routedFor(who, [R]), await partyFor(who, [theirs])], [[], [], []], `with a free moderator, ${who}`);
     }
   });
 
@@ -437,6 +633,9 @@ describe('R  the card reads what the door does, case by case', () => {
     await moderator();                                               // a free moderator now: the same ids are routed, and the bound is the same
     assert.deepEqual(await routedFor(M, [...strangers(99), R]), [R]);
     assert.deepEqual(await routedFor(M, [...strangers(100), R]), []);
+    const own = await report({ reporter_id: M, reported_id: await account() });
+    assert.deepEqual(await partyFor(M, [...strangers(99), own]), [own]);
+    assert.deepEqual(await partyFor(M, [...strangers(100), own]), [], 'the party list is bounded the same');
   });
 
   test('they give back report ids and nothing else; no ids, a NULL among them and ids that are no report are nothing wrong', async () => {
@@ -444,7 +643,7 @@ describe('R  the card reads what the door does, case by case', () => {
     const M = await moderator(), P = await account();
     await tie(M, P);
     const R = await report({ reporter_id: await account(), reported_id: P });
-    for (const fn of ['reports_routed_away(uuid[])', 'reports_decidable_despite_tie(uuid[])']) {
+    for (const fn of ['reports_routed_away(uuid[])', 'reports_decidable_despite_tie(uuid[])', 'reports_party_to(uuid[])']) {
       const { rows: [f] } = await db.query(
         `SELECT prorettype::regtype::text AS ret, proretset, prosecdef, provolatile, proconfig::text AS conf, pronargs FROM pg_proc WHERE oid = $1::regprocedure`, [fn]);
       assert.deepEqual({ ret: f.ret, set: f.proretset, definer: f.prosecdef, volatility: f.provolatile, args: f.pronargs }, { ret: 'uuid', set: true, definer: true, volatility: 's', args: 1 }, fn);
@@ -467,6 +666,14 @@ describe('what stays as it was', () => {
     const R = await report({ reporter_id: await account(), reported_id: P });
     assert.equal(await doorSays(M, R), null, 'control: at this very deadlock the tied moderator MAY decide');
     assert.deepEqual(await refusalOf(() => asMod(M, (c) => c.query('SELECT report_restore($1)', [R]), { commit: false })), ROUTED);
+  });
+
+  test('report_restore still says report_routed to a PARTY too (its tie arm covers the identity), and the party refusal is report_resolve\'s own', async () => {
+    await world();
+    const M = await moderator();
+    const R = await report({ reporter_id: await account(), reported_id: M });
+    assert.deepEqual(await refusalOf(() => asMod(M, (c) => c.query('SELECT report_restore($1)', [R]), { commit: false })), ROUTED);
+    assert.deepEqual(await doorSays(M, R), PARTY);
   });
 
   test('a moderator who has not stepped up is still refused first, by name, tied or not', async () => {
@@ -543,11 +750,11 @@ describe('N  the owner is told, in the owner\'s inbox, after a write made as pro
     assert.deepEqual((await events(R)).map((e) => e.status), ['done']);
   });
 
-  test('the sweep is the worker\'s alone, and the index it reads holds the fourth kind while it waits', async () => {
+  test('the sweep is the worker\'s alone, and the index it reads holds the fourth and fifth kinds while they wait', async () => {
     await assert.rejects(() => app.query('SELECT owner_alerts_sweep(1)'), (e) => e.code === '42501');
     await assert.rejects(() => ro.query('SELECT owner_alerts_sweep(1)'), (e) => e.code === '42501');
     const def = (await db.query(`SELECT pg_get_indexdef('outbox_owner_alerts'::regclass) AS v`)).rows[0].v;
-    for (const k of ['account.moderated', 'complaint.decided_in_conflict', 'complaint.no_decider', 'report.decided_in_conflict']) {
+    for (const k of ['account.moderated', 'complaint.decided_in_conflict', 'complaint.no_decider', 'report.decided_in_conflict', 'report.no_decider']) {
       assert.ok(def.includes(`'${k}'::text`), `the index leaves out ${k}`);
     }
   });
@@ -560,27 +767,35 @@ describe('G  who may call what, the volatility the argument rests on, and the in
       WHERE p.oid = $1::regprocedure AND a.grantee <> p.proowner AND a.privilege_type = 'EXECUTE' ORDER BY 1`, [sig])).rows.map((r) => r.who);
 
   test('the predicate is nobody\'s but the owner\'s (it would hand any caller the conflict graph); the two reads and the door are the app\'s', async () => {
-    for (const sig of ['report_conflict(uuid,uuid)', 'report_has_decider(uuid)', 'report_undecidable(uuid)']) assert.deepEqual(await holders(sig), [], sig);
-    for (const sig of ['reports_routed_away(uuid[])', 'reports_decidable_despite_tie(uuid[])', 'report_resolve(uuid,report_status,text,boolean)']) assert.deepEqual(await holders(sig), ['mokawlon_app'], sig);
+    for (const sig of ['report_conflict(uuid,uuid)', 'report_is_party(uuid,uuid)', 'report_has_decider(uuid)', 'report_undecidable(uuid)', 'report_nobody_may_decide(uuid)']) {
+      assert.deepEqual(await holders(sig), [], sig);
+    }
+    for (const sig of ['reports_routed_away(uuid[])', 'reports_decidable_despite_tie(uuid[])', 'reports_party_to(uuid[])', 'report_resolve(uuid,report_status,text,boolean)']) {
+      assert.deepEqual(await holders(sig), ['mokawlon_app'], sig);
+    }
     assert.deepEqual(await holders('owner_alerts_sweep(integer)'), ['mokawlon_worker']);
+    assert.deepEqual(await holders('reports_undecided_alert()'), ['mokawlon_worker']);
     for (const [name, client] of [['mokawlon_app', app], ['mokawlon_worker', worker], ['mokawlon_ro', ro]]) {
-      for (const call of ['SELECT report_conflict($1, $1)', 'SELECT report_has_decider($1)', 'SELECT report_undecidable($1)']) {
+      for (const call of ['SELECT report_conflict($1, $1)', 'SELECT report_is_party($1, $1)', 'SELECT report_has_decider($1)', 'SELECT report_undecidable($1)', 'SELECT report_nobody_may_decide($1)']) {
         await client.query('BEGIN');
         try { await assert.rejects(() => client.query(call, [randomUUID()]), (e) => e.code === '42501', `${name}: ${call}`); } finally { await client.query('ROLLBACK'); }
       }
     }
     for (const [name, client] of [['mokawlon_worker', worker], ['mokawlon_ro', ro]]) {
-      await client.query('BEGIN');
-      try { await assert.rejects(() => client.query('SELECT reports_decidable_despite_tie(ARRAY[$1]::uuid[])', [randomUUID()]), (e) => e.code === '42501', name); } finally { await client.query('ROLLBACK'); }
+      for (const fn of ['reports_decidable_despite_tie', 'reports_party_to']) {
+        await client.query('BEGIN');
+        try { await assert.rejects(() => client.query(`SELECT ${fn}(ARRAY[$1]::uuid[])`, [randomUUID()]), (e) => e.code === '42501', `${name}: ${fn}`); } finally { await client.query('ROLLBACK'); }
+      }
     }
   });
 
-  test('the three predicates are STABLE definers with a pinned search path: the equivalence of the zero-moderator state rests on it', async () => {
+  test('the five predicates are STABLE definers with a pinned search path: the equivalence of the zero-moderator state rests on it', async () => {
     const rows = (await db.query(
       `SELECT proname, prosecdef, provolatile, proconfig::text AS conf, pronargs, pronargdefaults FROM pg_proc
-        WHERE proname IN ('report_conflict', 'report_has_decider', 'report_undecidable') ORDER BY proname`)).rows;
+        WHERE proname IN ('report_conflict', 'report_is_party', 'report_has_decider', 'report_undecidable', 'report_nobody_may_decide') ORDER BY proname`)).rows;
     assert.deepEqual(rows.map((r) => [r.proname, r.prosecdef, r.provolatile, r.pronargs, r.pronargdefaults]),
-      [['report_conflict', true, 's', 2, 0], ['report_has_decider', true, 's', 1, 0], ['report_undecidable', true, 's', 1, 0]],
+      [['report_conflict', true, 's', 2, 0], ['report_has_decider', true, 's', 1, 0], ['report_is_party', true, 's', 2, 0],
+        ['report_nobody_may_decide', true, 's', 1, 0], ['report_undecidable', true, 's', 1, 0]],
       'one overload each, no defaults (a default would drop an argument out of the null probe), STABLE (plpgsql defaults to VOLATILE)');
     for (const r of rows) assert.match(r.conf, /search_path=public/);
   });

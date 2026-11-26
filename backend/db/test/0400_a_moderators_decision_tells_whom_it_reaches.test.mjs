@@ -242,7 +242,11 @@ describe('D1 report_restore is Decision W\'s, as report_resolve is', () => {
         assert.deepEqual(await state(rep, req), before, 'a refused restore changed the report or the content');
         assert.equal(await noticeCount(), 0, 'a refused restore told somebody');
         // THE DOOR BESIDE IT: report_resolve refuses this moderator on this report with the same code and name.
-        assert.deepEqual(await refusalOf(() => asMod(tied, "SELECT report_resolve($1, 'dismissed')", [rep])), got);
+        // 0519: where the moderator IS a party himself, report_resolve says so by its own name (`report_party`: a party never decides, deadlock
+        // or not); report_restore is unchanged and keeps saying `report_routed` for him, as for every tie.
+        const isParty = name === 'the moderator IS the reported party' || name === 'the moderator IS the reporter';
+        assert.deepEqual(await refusalOf(() => asMod(tied, "SELECT report_resolve($1, 'dismissed')", [rep])),
+          isParty ? { code: '42501', constraint: 'report_party' } : got);
         // CONTROL: a moderator with no tie restores the same report, so the refusal above was the tie and nothing else.
         await asMod(free, 'SELECT report_restore($1)', [rep]);
         assert.deepEqual((await state(rep, req)).shown, true);

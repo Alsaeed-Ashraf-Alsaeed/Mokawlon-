@@ -10,6 +10,13 @@
 -- only there, a tied moderator may decide, and the decision is recorded and told to the owner. This file gives the reports door the same exception.
 -- Away from deadlock W is unchanged: a free moderator exists, the tied one is refused `report_routed`, nothing is written.
 --
+-- A SECOND CALL, THE SAME DAY (pathwalk, the owner having left the scope of item 40 to it): A MODERATOR WHO IS A PARTY HIMSELF NEVER DECIDES THE
+-- REPORT, deadlock or not. «Tied» covers a chat, a job, a report once made; to BE the reported party or the reporter is the worst form of the
+-- conflict W exists for, and the walk's own report is against a moderator. `report_resolve` refuses him `report_party` (42501) before it asks
+-- anything else, so at deadlock it is the OTHER tied moderator who decides. If every live moderator is a party himself nobody may decide the
+-- report, and that is made visible (4. below). The complaints door (`complaint_decide`, 0130/0352, through `complaint_conflict` and
+-- `accounts_related`'s identity arm, 0165) still lets a moderator who is the complained-of party himself decide at deadlock: not changed here.
+--
 -- 1. THE PREDICATE, in three functions of the reports' own (0165's `complaint_conflict`, `complaint_has_decider`, `complaint_undecidable`, one for one).
 --    `report_conflict(moderator, report)` is the door's own test, moved out of the door so that the door and the two reads the card asks share ONE
 --    body and cannot disagree: the moderator is tied to the reported party OR to the reporter, `accounts_related` with the MODERATOR'S id FIRST, so only
@@ -20,11 +27,17 @@
 --    reached on its own (the caller is a live moderator, `app_is_moderator()`), but the door's two statements each take their own snapshot in READ
 --    COMMITTED, and a revocation that commits between them is exactly that state; so the clause is kept, and pinned by calling the predicate itself.
 --    The three are STABLE and the test pins it (an equivalence argument rests on a premise, and a premise in a comment is not asserted).
---    Unlike the complaints', `report_has_decider` has no «the platform account does not count» argument: that argument serves a sweep that tells the
---    owner of a case nobody may decide, and reports have no clock and no such sweep, so there is one question and one body.
+--    Unlike the complaints', `report_has_decider` has no «the platform account does not count» argument: it serves the complaints' sweep, which asks a
+--    second question about the platform's own account; reports have no clock and no marker to ask, so there is one question and one body.
+--    `report_is_party(moderator, report)` is the identity alone: the moderator IS the reported party or the reporter. A party is tied (the identity arm
+--    of `accounts_related`) and so is NOT free, and `report_has_decider` therefore never counts one as a decider: asked of «a free moderator exists»
+--    a party-moderator is a no, so a deadlock whose only untied-by-others moderator is a party is a deadlock, decided by the tied moderators who are
+--    not parties, and by nobody when there are none (4.).
 --
--- 2. THE DOOR. `report_resolve` is 0387's body, change for change, with the bar made the permit: tied AND NOT undecidable is refused as before
---    (`report_routed`, 42501, before anything is read or written); tied at deadlock is let through, and then the decision is
+
+-- 2. THE DOOR. `report_resolve` is 0387's body, change for change, with the bar made the permit: a PARTY is refused `report_party` first, always;
+--    tied AND NOT undecidable is refused as before (`report_routed`, 42501, before anything is read or written); tied at deadlock is let
+--    through, and then the decision is
 --    (a) FLAGGED: `reports.decided_in_conflict_at`, set to the decision's moment and, like `took_down_at`, a fact that is never cleared (a reopened report
 --        keeps it, and a later free moderator's decision does not wipe the record that one was made while tied), and
 --    (b) TOLD: the outbox event `report.decided_in_conflict` (payload: the report, the moderator who decided, the status), which `owner_alerts_sweep` turns
@@ -37,17 +50,26 @@
 --    A permitted conflicted call is flagged and told whatever status it moves to: a reopen to pending is the moderator acting on a report they are tied to.
 --
 -- 3. THE CARD, BEFORE THE PRESS. `reports_routed_away` (0399) is the door's refusal read ahead, and its job is unchanged: it names the reports the door
---    WOULD refuse the caller on. So it now leaves out a deadlocked report, which the door lets them decide (0399's test runs the door beside it on every
---    case and demands the same answer). `reports_decidable_despite_tie(ids)` is the other half, new: the reports the caller is tied to and may decide
---    ANYWAY, because no other moderator is free. The two are disjoint and together are the caller's tied reports. Same bounds as 0399 (at most 100 ids,
---    ids only, the caller alone, nobody else). The app draws the warning from this one, so the server says it and the app guesses nothing.
+--    WOULD refuse the caller on, by either refusal. So it leaves out a deadlocked report the caller is only tied to, which the door lets them decide (0399's
+--    test runs the door beside it on every case and demands the same answer). `reports_decidable_despite_tie(ids)` is the second half, new: the reports
+--    the caller is tied to, is not a party of, and may decide ANYWAY because no other moderator is free. `reports_party_to(ids)` is the third, new: of the
+--    refused ones, those the caller is a PARTY of, so the card can say that and not «another moderator decides». The first and second are disjoint, the
+--    third is inside the first. Same bounds as 0399 (at most 100 ids, ids only, the caller alone, nobody else). The app draws from these, so the server
+--    says it and the app guesses nothing.
+--
+-- 4. THE NET: NOBODY MAY DECIDE. When every live moderator is a party of a report (and one exists), the door refuses all of them and the report stays
+--    where it is. A refusal rolls its outbox row back (0165), so the state is read the way the complaints' is: `report_nobody_may_decide(report)` and a
+--    worker sweep, `reports_undecided_alert()`, which raises `report.no_decider` once in a rolling 24 hours per report, and `owner_alerts_sweep`'s fifth arm
+--    turns it into one moderation notice to each marked owner account: «بلاغ لا يبتّ فيه أحد» / «لا يوجد مشرف ليس طرفًا في بلاغ بانتظار القرار ليبتّ فيه.
+--    يُرجى متابعته.», opening the reports queue; neutral, naming no party and no moderator. The sweep reads only the pending reports that name a live
+--    moderator (the live moderators are all parties, so there are at most two of them to look for, by the indexes `reports_against` and `reports_reporter`),
+--    not the whole queue. With NO live moderator the net is silent: nobody is stuck on a party, there is simply nobody, and that is the owner's to know.
+--    The 24 hours rest on outbox rows surviving a day, as 0165's do.
 --
 -- NOT HERE, ON PURPOSE.
 --   `report_restore` (0400, 0511) keeps W unchanged: a tied moderator is refused it, deadlock or not. The owner asked for a report to be DECIDED, the
 --    app calls only `report_resolve`, and putting a takedown back is a second decision nobody is stuck on (a free moderator who appears later does it).
 --   `verification_decide`, `review_delete` and `complaint_decide` are not changed (item 41 is not decided; complaints already had this exception).
---   No sweep like `complaints_undecided_alert`: that one exists for a regulated case with a due date. A report has none, and at deadlock it is no longer
---    stuck, since the permit lets it be decided and tells the owner when it is.
 --   «Live moderator» is 0165's: listed and not revoked. A listed moderator whose account is suspended or gone still counts as free, as it does for
 --    complaints; revoking them is the owner's act.
 --
@@ -55,8 +77,8 @@
 -- nobody can forge the moderators' audit mark by filing a report with it set. (The loader is exempt, as it always was.)
 --
 -- THE INDEX. `outbox_owner_alerts` (0431) holds the owner's alerts while they wait, so the sweep reads them without walking the push queue. Its
--- predicate names the kinds, so a fourth kind needs it named too, or the sweep's query no longer implies the index and walks the queue. Same name, same
--- columns, four kinds.
+-- predicate names the kinds, so a fourth and a fifth kind need it named too, or the sweep's query no longer implies the index and walks the queue. Same
+-- name, same columns, five kinds.
 
 -- Column: when a moderator tied to a party decided this report because nobody else was free.
 ALTER TABLE reports ADD COLUMN decided_in_conflict_at timestamptz;
@@ -89,6 +111,16 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
 $$;
 REVOKE ALL ON FUNCTION report_conflict(uuid, uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
+-- The identity alone: the moderator IS the reported party or the reporter. No direction to get wrong (it is one person on either side), and a party
+-- who has gone (NULL) is nobody's: a NULL moderator is never a party.
+CREATE FUNCTION report_is_party(p_moderator uuid, p_report uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM reports r
+                  WHERE r.id = p_report
+                    AND (r.reported_id = p_moderator OR r.reporter_id = p_moderator))
+$$;
+REVOKE ALL ON FUNCTION report_is_party(uuid, uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
+
 CREATE FUNCTION report_has_decider(p_report uuid) RETURNS boolean
 LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
   SELECT EXISTS (SELECT 1 FROM moderators m
@@ -103,6 +135,18 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
      AND NOT report_has_decider(p_report)
 $$;
 REVOKE ALL ON FUNCTION report_undecidable(uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
+
+-- THE NET (4.): nobody may decide this report, because every live moderator is a party of it (and one exists). Someone may decide iff a live moderator
+-- is not a party: a free one decides it, and when none is free the tied ones do. So «nobody» is «no live moderator who is not a party», and the
+-- existence clause keeps the state from being read on an empty bench.
+CREATE FUNCTION report_nobody_may_decide(p_report uuid) RETURNS boolean
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT EXISTS (SELECT 1 FROM moderators WHERE revoked_at IS NULL)
+     AND NOT EXISTS (SELECT 1 FROM moderators m
+                      WHERE m.revoked_at IS NULL
+                        AND NOT report_is_party(m.account_id, p_report))
+$$;
+REVOKE ALL ON FUNCTION report_nobody_may_decide(uuid) FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 
 -- 2. The door: 0387's body, the bar made the permit, the decision flagged and told.
 CREATE OR REPLACE FUNCTION public.report_resolve(p_report uuid, p_status report_status, p_note text DEFAULT NULL::text, p_takedown boolean DEFAULT NULL::boolean)
@@ -125,6 +169,10 @@ BEGIN
   -- two `accounts_related` calls that stood here, the MODERATOR'S id FIRST (0165: only the arms the moderator made can bar). The exception is the
   -- one the complaints door has had since 0165: when `report_undecidable` says every live moderator is tied (and some live moderator exists), the tied
   -- moderator is the only kind of decider there is, and the report is decided, flagged and told below instead of staying stuck for ever.
+  -- A PARTY NEVER DECIDES (0519): the moderator who is the reported party or the reporter is refused, deadlock or not, before anything else is asked.
+  IF report_is_party(app_account_id(), p_report) THEN
+    RAISE EXCEPTION 'a moderator who is a party to a report does not decide it' USING ERRCODE = '42501', CONSTRAINT = 'report_party';
+  END IF;
   conflicted := report_conflict(app_account_id(), p_report);
   IF conflicted AND NOT report_undecidable(p_report) THEN
     RAISE EXCEPTION 'this report is routed to a moderator without a connection to either party' USING ERRCODE = '42501', CONSTRAINT = 'report_routed';
@@ -196,11 +244,12 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     FROM reports r
    WHERE app_is_moderator()
      AND r.id = ANY (p_ids[1:100])
-     AND report_conflict(app_account_id(), r.id)
-     AND NOT report_undecidable(r.id)
+     AND (report_is_party(app_account_id(), r.id)
+          OR (report_conflict(app_account_id(), r.id)
+              AND NOT report_undecidable(r.id)))
 $$;
 COMMENT ON FUNCTION reports_routed_away(uuid[]) IS
-  'Which of these reports (at most 100) another moderator must decide, because the CALLER is tied to a party and a free moderator exists: the door''s refusal (report_resolve, 0519), as a read. Moderator-only, ids only, no party or moderator named.';
+  'Which of these reports (at most 100) the door refuses the CALLER: they are a party of it, or tied to a party while a free moderator exists (report_resolve, 0519), as a read. Moderator-only, ids only, no party or moderator named.';
 REVOKE ALL ON FUNCTION reports_routed_away(uuid[]) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION reports_routed_away(uuid[]) TO mokawlon_app;
 
@@ -210,21 +259,74 @@ LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
     FROM reports r
    WHERE app_is_moderator()
      AND r.id = ANY (p_ids[1:100])
+     AND NOT report_is_party(app_account_id(), r.id)
      AND report_conflict(app_account_id(), r.id)
      AND report_undecidable(r.id)
 $$;
 COMMENT ON FUNCTION reports_decidable_despite_tie(uuid[]) IS
-  'Which of these reports (at most 100) the CALLER is tied to a party of and may decide anyway, because no other live moderator is free (report_resolve, 0519): the card warns before the press. Moderator-only, ids only, no party or moderator named.';
+  'Which of these reports (at most 100) the CALLER is tied to a party of, is not a party of, and may decide anyway, because no other live moderator is free (report_resolve, 0519): the card warns before the press. Moderator-only, ids only, no party or moderator named.';
 REVOKE ALL ON FUNCTION reports_decidable_despite_tie(uuid[]) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION reports_decidable_despite_tie(uuid[]) TO mokawlon_app;
 
--- The owner's alert: 0454's owner_alerts_sweep with its fourth arm, and the index naming four kinds.
+CREATE FUNCTION reports_party_to(p_ids uuid[]) RETURNS SETOF uuid
+LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public AS $$
+  SELECT r.id
+    FROM reports r
+   WHERE app_is_moderator()
+     AND r.id = ANY (p_ids[1:100])
+     AND report_is_party(app_account_id(), r.id)
+$$;
+COMMENT ON FUNCTION reports_party_to(uuid[]) IS
+  'Which of these reports (at most 100) the CALLER is himself the reported party or the reporter of (report_resolve, 0519: a party never decides): the card says so, and not «another moderator decides». Moderator-only, ids only, the caller alone.';
+REVOKE ALL ON FUNCTION reports_party_to(uuid[]) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION reports_party_to(uuid[]) TO mokawlon_app;
+
+-- 4. The net's sweep: the worker's, as complaints_undecided_alert (0165). A pending report that names a live moderator on a side, of which nobody may
+-- decide (every live moderator is a party), is raised once in a rolling 24 hours. The candidates are read by the two indexes of the party columns, not by
+-- walking the queue.
+CREATE FUNCTION reports_undecided_alert() RETURNS int
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
+DECLARE raised int := 0; r record; live uuid[];
+BEGIN
+  IF NOT app_is_system() THEN
+    RAISE EXCEPTION 'the worker raises these' USING ERRCODE = '42501';
+  END IF;
+  SELECT coalesce(array_agg(m.account_id), '{}') INTO live FROM moderators m WHERE m.revoked_at IS NULL;
+  -- Every live moderator is a party, and a report has two sides: more than two live moderators cannot all be parties, and none is no bench at all.
+  IF cardinality(live) NOT BETWEEN 1 AND 2 THEN RETURN 0; END IF;
+  FOR r IN SELECT rp.id
+             FROM reports rp
+            WHERE rp.status = 'pending'
+              AND (rp.reported_id = ANY (live) OR rp.reporter_id = ANY (live))
+              AND report_nobody_may_decide(rp.id)
+  LOOP
+    -- A ROLLING 24 HOURS, as 0165's (two statements: the emit writes, and PostgreSQL does not promise to short-circuit AND).
+    IF EXISTS (SELECT 1 FROM outbox o
+                WHERE o.event_type = 'report.no_decider'
+                  AND o.aggregate_id = r.id::text
+                  AND o.created_at > now() - interval '24 hours') THEN
+      CONTINUE;
+    END IF;
+    IF outbox_emit('report.no_decider', 'report', r.id::text,
+                   'reportnodecider:' || r.id::text || ':'
+                     || to_char(clock_timestamp(), 'YYYY-MM-DD"T"HH24:MI:SS.US'),
+                   jsonb_build_object('report', r.id))
+       IS NOT NULL THEN
+      raised := raised + 1;
+    END IF;
+  END LOOP;
+  RETURN raised;
+END $$;
+REVOKE ALL ON FUNCTION reports_undecided_alert() FROM PUBLIC, mokawlon_app, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION reports_undecided_alert() TO mokawlon_worker;
+
+-- The owner's alerts: 0454's owner_alerts_sweep with its fourth and fifth arms, and the index naming five kinds.
 DROP INDEX outbox_owner_alerts;
 CREATE INDEX outbox_owner_alerts ON outbox (run_after, id)
   WHERE status IN ('pending', 'processing')
-    AND event_type IN ('account.moderated', 'complaint.decided_in_conflict', 'complaint.no_decider', 'report.decided_in_conflict');
+    AND event_type IN ('account.moderated', 'complaint.decided_in_conflict', 'complaint.no_decider', 'report.decided_in_conflict', 'report.no_decider');
 COMMENT ON INDEX outbox_owner_alerts IS
-  'owner_alerts_sweep (0431, 0519): the four owner alerts while they wait, oldest first, without walking the push queue.';
+  'owner_alerts_sweep (0431, 0519): the five owner alerts while they wait, oldest first, without walking the push queue.';
 
 CREATE OR REPLACE FUNCTION public.owner_alerts_sweep(p_limit integer DEFAULT 200)
  RETURNS integer
@@ -242,7 +344,7 @@ BEGIN
     SELECT o.id, o.event_type, o.payload
       FROM outbox o
      WHERE o.status IN ('pending', 'processing')
-       AND o.event_type IN ('account.moderated', 'complaint.decided_in_conflict', 'complaint.no_decider', 'report.decided_in_conflict')
+       AND o.event_type IN ('account.moderated', 'complaint.decided_in_conflict', 'complaint.no_decider', 'report.decided_in_conflict', 'report.no_decider')
        AND o.run_after <= now()
        AND (o.locked_until IS NULL OR o.locked_until <= now())
      ORDER BY o.run_after, o.id
@@ -275,6 +377,11 @@ BEGIN
     ELSIF r.event_type = 'report.decided_in_conflict' THEN
       title_ := 'قرار في بلاغ للمراجعة';
       body_ := 'بُتّ في بلاغ مع وجود صلة بين المشرف وأحد طرفيه، لعدم وجود مشرف آخر مؤهل. يُرجى مراجعة القرار.';
+      opens_ := 'reportQueue';
+    -- 0519: a pending report of which nobody may decide, because every live moderator is a party of it (the net, 4.). Neutral, naming nobody.
+    ELSIF r.event_type = 'report.no_decider' THEN
+      title_ := 'بلاغ لا يبتّ فيه أحد';
+      body_ := 'لا يوجد مشرف ليس طرفًا في بلاغ بانتظار القرار ليبتّ فيه. يُرجى متابعته.';
       opens_ := 'reportQueue';
     END IF;
     IF title_ IS NOT NULL THEN

@@ -89,10 +89,11 @@ async function asCaller(client, acct, body, role = 'moderator') {
 /** The ids `reports_routed_away` gives `acct` for `ids`, sorted. */
 const routedFor = (client, acct, ids, role) => asCaller(client, acct, async () =>
   (await client.query('SELECT reports_routed_away($1::uuid[]) AS id', [ids])).rows.map((r) => r.id).sort(), role);
-/** Whether THE DOOR refuses `acct` on `id` with `report_routed`. Any other failure is a failure of the probe. */
+/** Whether THE DOOR refuses `acct` on `id`: `report_routed` (tied to a party while a free moderator exists) or, since 0519, `report_party` (the
+ *  moderator IS a party: never decided, deadlock or not). Any other failure is a failure of the probe. */
 const doorRefuses = (client, acct, id) => asCaller(client, acct, async () => {
   try { await client.query(`SELECT report_resolve($1,'dismissed'::report_status)`, [id]); return false; }
-  catch (e) { if (e.code === '42501' && e.constraint === 'report_routed') return true; throw e; }
+  catch (e) { if (e.code === '42501' && (e.constraint === 'report_routed' || e.constraint === 'report_party')) return true; throw e; }
 });
 
 // ---------------------------------------------------------------------------
