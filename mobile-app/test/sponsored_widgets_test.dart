@@ -11,6 +11,7 @@ import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
+import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
@@ -283,14 +284,15 @@ void main() {
   });
 
   group('the publish form', () {
-    UserModel author() => UserModel.fromJson(<String, dynamic>{
+    UserModel author({String imageUrl = ''}) => UserModel.fromJson(<String, dynamic>{
           'name': 'السعيد',
+          'imageUrl': imageUrl,
           'phone': '+966500000001',
           'location': 'الرياض',
           'wasCustomer': false,
         });
 
-    Future<void> pumpForm(WidgetTester tester, {SponsoredAd? existing, SponsoredAdsWrites? writes}) async {
+    Future<void> pumpForm(WidgetTester tester, {SponsoredAd? existing, SponsoredAdsWrites? writes, String imageUrl = ''}) async {
       final SponsoredCubit sponsored = SponsoredCubit(adsWrites: writes);
       final UsersCubit users = UsersCubit();
       addTearDown(sponsored.close);
@@ -305,7 +307,7 @@ void main() {
             BlocProvider<UsersCubit>.value(value: users),
           ],
           child: SponsoredAdFormPage(
-            user: author(),
+            user: author(imageUrl: imageUrl),
             cubit: users,
             existing: existing,
           ),
@@ -440,6 +442,32 @@ void main() {
       expect(find.descendant(of: card, matching: find.text('25')), findsNothing);
     });
 
+    testWidgets("the preview draws no picture of the author, as the published card draws none (pathwalk item 37: the preview says what the card will)",
+        (WidgetTester tester) async {
+      const String photo = 'https://files.example.invalid/the-authors-own-photo.webp';
+      await pumpForm(tester, existing: _ad(price: '25'), imageUrl: photo);
+      final Finder card = await scrollTo(tester, find.byType(SponsoredAdCard));
+      expect(card, findsOneWidget);
+      final List<String> urls = <String>[
+        for (final Element e in find.descendant(of: card, matching: find.byType(RemoteImage)).evaluate()) (e.widget as RemoteImage).url,
+      ];
+      expect(urls, isNotEmpty, reason: 'the card draws its avatar, or the list below is empty for the wrong reason');
+      expect(urls, everyElement(isEmpty), reason: 'no image url: not the author\'s photo, which the home card never draws');
+    });
+
+    testWidgets("an edit sent from the form carries no picture of the author either (the API reads none)", (WidgetTester tester) async {
+      final String? session = userPhone;
+      userPhone = '+966500000001';
+      addTearDown(() => userPhone = session);
+      final _Answering writes = _Answering(SponsoredAdStatus.pending);
+      await pumpForm(tester, existing: _ad(), writes: writes, imageUrl: 'https://files.example.invalid/the-authors-own-photo.webp');
+      await tester.tap(await scrollTo(tester, find.text('إعادة الإرسال للمراجعة')));
+      await tester.pump();
+      expect(writes.sent, hasLength(1), reason: 'the edit reached the store, or nothing below proves anything');
+      expect(writes.sent.single.publisherImageUrl, isEmpty);
+      await tester.pump(const Duration(seconds: 5)); // the toast, gone
+    });
+
     // R22-P45-3: a save that fails says whose failure it was — the API's 503 as the API says it.
     for (final MapEntry<Object, String> arm in <Object, String>{
       const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',
@@ -490,10 +518,12 @@ class _Answering implements SponsoredAdsWrites {
 
   final SponsoredAdStatus answer;
   int asked = 0;
+  final List<SponsoredAd> sent = <SponsoredAd>[];
 
   @override
   Future<SponsoredAdStatus> updateContent(SponsoredAd ad) async {
     asked++;
+    sent.add(ad);
     return answer;
   }
 

@@ -273,7 +273,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       kind: _kind,
       publisherPhone: uid,
       publisherName: widget.user.name,
-      publisherImageUrl: widget.user.imageUrl,
+      // No picture is published with an advert (the API reads and writes none, pathwalk item 37): the card says the name and the person icon.
+      publisherImageUrl: '',
       contactPhone: _contact.text.trim(),
       location: _location.trim(),
       services: _trades,
@@ -519,7 +520,8 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
       kind: _kind,
       publisherPhone: widget.user.phone,
       publisherName: widget.user.name,
-      publisherImageUrl: widget.user.imageUrl,
+      // No picture is published with an advert (the API reads and writes none, pathwalk item 37): the card says the name and the person icon.
+      publisherImageUrl: '',
       contactPhone: _contact.text.trim(),
       location: _location.trim(),
       services: _trades,
