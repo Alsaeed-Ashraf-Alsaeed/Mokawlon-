@@ -70,8 +70,10 @@
 --   `report_restore` (0400, 0511) keeps W unchanged: a tied moderator is refused it, deadlock or not. The owner asked for a report to be DECIDED, the
 --    app calls only `report_resolve`, and putting a takedown back is a second decision nobody is stuck on (a free moderator who appears later does it).
 --   `verification_decide`, `review_delete` and `complaint_decide` are not changed (item 41 is not decided; complaints already had this exception).
---   «Live moderator» is 0165's: listed and not revoked. A listed moderator whose account is suspended or gone still counts as free, as it does for
---    complaints; revoking them is the owner's act.
+--   «Live moderator» is 0165's: listed and not revoked. A deleted account cannot be one (`account_delete` revokes the moderator row) and a live
+--    moderator cannot be suspended (`account_suspend` refuses: take them off the list first), so the list never holds a gone or suspended moderator,
+--    but for an account suspended BEFORE it was enrolled. What does count as free and cannot act is a listed moderator who never signs in or never
+--    steps up, as it does for complaints; taking them off the list is the owner's act.
 --
 -- THE COLUMN'S GUARD. `trg_reports_insert` (0120) refuses a report that arrives already closed; it now refuses one that arrives already flagged too, so
 -- nobody can forge the moderators' audit mark by filing a report with it set. (The loader is exempt, as it always was.)
