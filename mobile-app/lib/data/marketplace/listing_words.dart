@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../arabic_count.dart' show arabicCount;
 import '../models/listing_model.dart' show ListingDealStatus, ListingPriceUnit;
 import '../properties/board_filters.dart' show groupDigits;
 import 'listing_schema.dart' show ListingOfferType;
@@ -133,6 +134,114 @@ String listingUnitPlural(String key) => kListingUnitWords[key.trim()]?.plural ??
 
 /// How many decimals a quantity in [key] may carry (3, or 0 for a counted unit and for a unit this build does not know).
 int listingUnitDecimals(String key) => kListingUnitWords[key.trim()]?.decimals ?? 0;
+
+// ------------------------------------------------------------ count words
+
+/// The case a counted noun stands in (goods partial-take plan §4). Only a count of one and a count of two change with it: «طن واحد» / «طنًا واحدًا»,
+/// «طنان» / «طنين». Three and up take the plural or the accusative singular in every case. A subject, a predicate and a label («متوفر 8 أمتار طولية»,
+/// «الكمية: طنان») are [nom]; the object of a verb («أخذت طنًا واحدًا») is [acc]; after a preposition or a noun («بـ طنين», «أقل طلب طنين») is [gen].
+enum ArCase { nom, acc, gen }
+
+/// One unit's count words (plan §4), by its stored key: every form [listingCount] draws. All are the words as written, never derived from another.
+class ListingCountWords {
+  const ListingCountWords({
+    required this.single,
+    required this.one,
+    required this.oneAcc,
+    required this.twoObl,
+    required this.twoNom,
+    required this.plural,
+    required this.acc,
+  });
+
+  /// The bare singular, = the pill («نقلة» for «وجبة نقل»): after a fraction, a hundred and a thousand («2.5 طن», «200 متر مربع»).
+  final String single;
+
+  /// A count of one, nominative and genitive, with no digit: «طن واحد», «قطعة واحدة».
+  final String one;
+
+  /// A count of one, accusative: every word takes its tanween, then «واحدًا» («مترًا مربعًا واحدًا»); a word in ة keeps its spelling («قطعة واحدة»).
+  final String oneAcc;
+
+  /// A count of two, accusative and genitive: «طنين».
+  final String twoObl;
+
+  /// A count of two, nominative: «طنان».
+  final String twoNom;
+
+  /// Three to ten, and a hundred and three to ten: «أطنان».
+  final String plural;
+
+  /// Eleven to ninety-nine, and a hundred and eleven to ninety-nine: «طنًا».
+  final String acc;
+}
+
+/// The 19 units of [kListingUnitWords] and the two time words an old sale carries («ساعة», «يوم»), written out from the plan's §4 table. A test
+/// holds every row to it, and holds [ListingCountWords.single] to the unit's pill.
+const Map<String, ListingCountWords> kListingCountWords = <String, ListingCountWords>{
+  'قطعة': ListingCountWords(single: 'قطعة', one: 'قطعة واحدة', oneAcc: 'قطعة واحدة', twoObl: 'قطعتين', twoNom: 'قطعتان', plural: 'قطع', acc: 'قطعة'),
+  'كيس': ListingCountWords(single: 'كيس', one: 'كيس واحد', oneAcc: 'كيسًا واحدًا', twoObl: 'كيسين', twoNom: 'كيسان', plural: 'أكياس', acc: 'كيسًا'),
+  'طن': ListingCountWords(single: 'طن', one: 'طن واحد', oneAcc: 'طنًا واحدًا', twoObl: 'طنين', twoNom: 'طنان', plural: 'أطنان', acc: 'طنًا'),
+  'كيلوجرام': ListingCountWords(single: 'كيلوجرام', one: 'كيلوجرام واحد', oneAcc: 'كيلوجرامًا واحدًا', twoObl: 'كيلوجرامين', twoNom: 'كيلوجرامان', plural: 'كيلوجرامات', acc: 'كيلوجرامًا'),
+  'متر مكعب': ListingCountWords(single: 'متر مكعب', one: 'متر مكعب واحد', oneAcc: 'مترًا مكعبًا واحدًا', twoObl: 'مترين مكعبين', twoNom: 'متران مكعبان', plural: 'أمتار مكعبة', acc: 'مترًا مكعبًا'),
+  'متر مربع': ListingCountWords(single: 'متر مربع', one: 'متر مربع واحد', oneAcc: 'مترًا مربعًا واحدًا', twoObl: 'مترين مربعين', twoNom: 'متران مربعان', plural: 'أمتار مربعة', acc: 'مترًا مربعًا'),
+  'متر طولي': ListingCountWords(single: 'متر طولي', one: 'متر طولي واحد', oneAcc: 'مترًا طوليًا واحدًا', twoObl: 'مترين طوليين', twoNom: 'متران طوليان', plural: 'أمتار طولية', acc: 'مترًا طوليًا'),
+  'لوح': ListingCountWords(single: 'لوح', one: 'لوح واحد', oneAcc: 'لوحًا واحدًا', twoObl: 'لوحين', twoNom: 'لوحان', plural: 'ألواح', acc: 'لوحًا'),
+  'لفة': ListingCountWords(single: 'لفة', one: 'لفة واحدة', oneAcc: 'لفة واحدة', twoObl: 'لفتين', twoNom: 'لفتان', plural: 'لفات', acc: 'لفة'),
+  'لتر': ListingCountWords(single: 'لتر', one: 'لتر واحد', oneAcc: 'لترًا واحدًا', twoObl: 'لترين', twoNom: 'لتران', plural: 'لترات', acc: 'لترًا'),
+  'ملليلتر': ListingCountWords(single: 'ملليلتر', one: 'ملليلتر واحد', oneAcc: 'ملليلترًا واحدًا', twoObl: 'ملليلترين', twoNom: 'ملليلتران', plural: 'ملليلترات', acc: 'ملليلترًا'),
+  'جالون': ListingCountWords(single: 'جالون', one: 'جالون واحد', oneAcc: 'جالونًا واحدًا', twoObl: 'جالونين', twoNom: 'جالونان', plural: 'جالونات', acc: 'جالونًا'),
+  'برميل': ListingCountWords(single: 'برميل', one: 'برميل واحد', oneAcc: 'برميلًا واحدًا', twoObl: 'برميلين', twoNom: 'برميلان', plural: 'براميل', acc: 'برميلًا'),
+  'علبة': ListingCountWords(single: 'علبة', one: 'علبة واحدة', oneAcc: 'علبة واحدة', twoObl: 'علبتين', twoNom: 'علبتان', plural: 'علب', acc: 'علبة'),
+  'كرتون': ListingCountWords(single: 'كرتون', one: 'كرتون واحد', oneAcc: 'كرتونًا واحدًا', twoObl: 'كرتونين', twoNom: 'كرتونان', plural: 'كراتين', acc: 'كرتونًا'),
+  'طقم': ListingCountWords(single: 'طقم', one: 'طقم واحد', oneAcc: 'طقمًا واحدًا', twoObl: 'طقمين', twoNom: 'طقمان', plural: 'أطقم', acc: 'طقمًا'),
+  'طبلية': ListingCountWords(single: 'طبلية', one: 'طبلية واحدة', oneAcc: 'طبلية واحدة', twoObl: 'طبليتين', twoNom: 'طبليتان', plural: 'طبالي', acc: 'طبلية'),
+  'وجبة نقل': ListingCountWords(single: 'نقلة', one: 'نقلة واحدة', oneAcc: 'نقلة واحدة', twoObl: 'نقلتين', twoNom: 'نقلتان', plural: 'نقلات', acc: 'نقلة'),
+  'وحدة': ListingCountWords(single: 'وحدة', one: 'وحدة واحدة', oneAcc: 'وحدة واحدة', twoObl: 'وحدتين', twoNom: 'وحدتان', plural: 'وحدات', acc: 'وحدة'),
+  'ساعة': ListingCountWords(single: 'ساعة', one: 'ساعة واحدة', oneAcc: 'ساعة واحدة', twoObl: 'ساعتين', twoNom: 'ساعتان', plural: 'ساعات', acc: 'ساعة'),
+  'يوم': ListingCountWords(single: 'يوم', one: 'يوم واحد', oneAcc: 'يومًا واحدًا', twoObl: 'يومين', twoNom: 'يومان', plural: 'أيام', acc: 'يومًا'),
+};
+
+/// A quantity with its unit, in the agreement Arabic gives a number (plan §4):
+///
+///  * a fraction: the digits and the bare singular («2.5 طن»);
+///  * one: the unit and «واحد» / «واحدة», no digit («طن واحد»; accusative «طنًا واحدًا»);
+///  * two: the dual, no digit, by [grammaticalCase] («طنان» nominative, «طنين» otherwise);
+///  * three to ten, by the last two digits: the digits and the plural («3 أطنان», «104 أكياس»);
+///  * eleven to ninety-nine, by the last two digits: the digits and the accusative singular («15 طنًا», «120 مترًا مربعًا»);
+///  * anything else (zero, a hundred, 101, 200, 1000): the digits and the bare singular («200 متر مربع»).
+///
+/// The digits are western, grouped in thousands as the money is («1,000 طن»), with the decimals they have. THE UNIT IS [unitKey], a stored key of
+/// [kListingCountWords]. A key the table does not know, or none, reads from [unitRaw] when it holds the seller's own words, else as the key itself,
+/// after the digits as written and never agreed with the count; with neither, the digits alone. [unitRaw] never overrides a known key.
+///
+/// The thresholds are [arabicCount]'s (one engine for «5 مشاريع» and «5 أطنان»); the fraction and the grouping are what it cannot carry, since it
+/// counts whole numbers and writes them ungrouped.
+String listingCount(num n, String? unitKey, String? unitRaw, {ArCase grammaticalCase = ArCase.nom}) {
+  final String shown = listingNumber(n);
+  final int dot = shown.indexOf('.');
+  final String whole = dot < 0 ? shown : shown.substring(0, dot);
+  final String digits = '${groupDigits(int.parse(whole))}${dot < 0 ? '' : shown.substring(dot)}';
+  final String key = (unitKey ?? '').trim();
+  final ListingCountWords? words = kListingCountWords[key];
+  if (words == null) {
+    final String own = (unitRaw ?? '').trim();
+    final String text = own.isNotEmpty ? own : key;
+    return text.isEmpty ? digits : '$digits $text';
+  }
+  if (dot >= 0 || n < 0) return '$digits ${words.single}';
+  final int count = int.parse(whole);
+  final String said = arabicCount(
+    count,
+    one: grammaticalCase == ArCase.acc ? words.oneAcc : words.one,
+    two: grammaticalCase == ArCase.nom ? words.twoNom : words.twoObl,
+    few: words.plural,
+    many: words.acc,
+    single: words.single,
+  );
+  // arabicCount writes the digits bare; a thousand and up are grouped here, and «واحد» / the dual carry no digits to group.
+  return said.startsWith('$count ') ? '$digits${said.substring('$count'.length)}' : said;
+}
 
 // ---------------------------------------------------------------- numbers
 
