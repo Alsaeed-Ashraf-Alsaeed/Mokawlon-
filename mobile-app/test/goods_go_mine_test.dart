@@ -176,7 +176,7 @@ void main() {
       owner.hold = Completer<void>();
       ShownPageNudge.pushHeard();
       await tester.pump();
-      await tester.pump(const Duration(milliseconds: 100));
+      await _settle(tester);
       expect(owner.firstPages, 2, reason: 'the push made the page read again');
       expect(find.byType(CircularProgressIndicator), findsNothing);
       expect(_pill('منشور'), isTrue, reason: 'still the rows it had, while the read is out');
