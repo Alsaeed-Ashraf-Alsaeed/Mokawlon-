@@ -42,6 +42,18 @@ void main() {
       test("'$typed' → «$said»", () => expect(adPriceLabel(typed), said));
     }
 
+    // More than 15 digits cannot be redrawn from a double: the last digits would change («12345678901234567890» → «…567,000») or the number would
+    // come out in exponent form («1.2345678901234568e+24»). The digits stay as typed.
+    for (final (String typed, String said) in <(String, String)>[
+      ('123456789012345', '123,456,789,012,345 ريال'),
+      ('1234567890123456', '1234567890123456 ريال'),
+      ('12345678901234567890', '12345678901234567890 ريال'),
+      ('1234567890123456789012345', '1234567890123456789012345 ريال'),
+      ('٢٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠', '٢٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠٠ ريال'),
+    ]) {
+      test("more than 15 digits stay as typed: '$typed' → «$said»", () => expect(adPriceLabel(typed), said));
+    }
+
     for (final String words in <String>[
       'حسب الاتفاق',
       'قابل للتفاوض',
