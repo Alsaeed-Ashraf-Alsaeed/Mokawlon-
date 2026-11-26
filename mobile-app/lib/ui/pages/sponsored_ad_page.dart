@@ -258,7 +258,8 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
           if (!ownHeld && !_own)
             ModerationMenu(
               authorPhone: ad.publisherPhone,
-              authorName: ad.publisherLabel,
+              // The name as the account has it, not [SponsoredAd.publisherLabel]: the menu says «حظر هذا الحساب» for no name, and «حظر أحد المستخدمين» is not a title.
+              authorName: ad.publisherName.trim(),
               kind: ReportedContentKind.sponsoredAd,
               contentId: ad.id,
               contentSummary: ad.title,

@@ -7,10 +7,13 @@ import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'sponsored_chat_support.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/api_messages.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/page.dart';
 import 'package:real_state/data/api/sponsored_ads_owner.dart';
 import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -20,6 +23,7 @@ import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
 // The author's screens, which only exist once there is data, rendered with data.
 //
@@ -89,11 +93,11 @@ void main() {
 
   group('the ad detail page', () {
     Future<void> pumpAd(WidgetTester tester, SponsoredAd ad,
-        {required String viewer}) async {
+        {required String viewer, UsersCubit? signedIn}) async {
       userPhone = viewer;
       isGuestUser = false;
       final SponsoredCubit sponsored = SponsoredCubit();
-      final UsersCubit users = UsersCubit();
+      final UsersCubit users = signedIn ?? UsersCubit();
       sponsored.bind(viewer);
       addTearDown(sponsored.close);
       addTearDown(users.close);
@@ -250,6 +254,45 @@ void main() {
       expect(find.byIcon(Icons.more_vert), findsNothing,
           reason: 'OUTSTANDING 1.2: the menu hides itself with no account to name');
     });
+
+    // The menu hands the dialog and the toast the name the ad page gives it. «حظر أحد المستخدمين» is not a title: with no name the page gives
+    // the menu none, and the menu says «حظر هذا الحساب» / «تم حظر هذا الحساب» as it does on every page that names nobody (M review F4).
+    for (final (String name, String dialog, String toast) in <(String, String, String)>[
+      ('مؤسسة النور', 'حظر مؤسسة النور', 'تم حظر مؤسسة النور'),
+      ('  مؤسسة النور ', 'حظر مؤسسة النور', 'تم حظر مؤسسة النور'),
+      ('', 'حظر هذا الحساب', 'تم حظر هذا الحساب'),
+      ('   ', 'حظر هذا الحساب', 'تم حظر هذا الحساب'),
+    ]) {
+      testWidgets("blocking the advertiser named '$name': the dialog says «$dialog» and the toast «$toast»", (WidgetTester tester) async {
+        const String viewer = '+966500000009';
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        BlockedUsers.instance.remoteForTesting = _BlockRemote();
+        BlockedUsers.instance.clearInMemory();
+        addTearDown(() {
+          BlockedUsers.instance.remoteForTesting = null;
+          BlockedUsers.instance.clearInMemory();
+        });
+        await BlockedUsers.instance.load(owner: viewer);
+        final UsersCubit signedIn = UsersCubit()
+          ..currentUserModel = UserModel(
+            name: 'عميل', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+            comments: <dynamic>[], phone: viewer, stars: '0', wasCustomer: true, jobsDone: <dynamic>[],
+            assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+            apiId: '00000000-0000-4000-8000-0000000000aa',
+          );
+        await pumpAd(tester, _ad(id: '00000000-0000-4000-8000-0000000000bb', status: SponsoredAdStatus.approved, publisherName: name),
+            viewer: viewer, signedIn: signedIn);
+        await tester.tap(find.byIcon(Icons.more_vert));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('حظر هذا الحساب'));
+        await tester.pumpAndSettle();
+        expect(find.widgetWithText(AlertDialog, dialog), findsOneWidget);
+        await tester.tap(find.text('حظر'));
+        await tester.pumpAndSettle();
+        expect(find.text(toast), findsOneWidget);
+        await tester.pump(const Duration(seconds: 5)); // the toast, gone
+      });
+    }
 
     testWidgets('the author is offered delete, not report on themselves',
         (WidgetTester tester) async {
@@ -589,6 +632,18 @@ class _Mine implements SponsoredAdsOwnerReads {
     return SponsoredAdsPage(
         ads: <SponsoredAd>[...ads], cursor: null, exhausted: true);
   }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The block list's server, as far as blocking an advertiser by the advert asks it.
+class _BlockRemote implements BlockedRemote {
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => <BlockedAccount>[];
+
+  @override
+  Future<String> blockByContent(ContentRef content) async => '00000000-0000-4000-8000-0000000000cc';
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
