@@ -9,7 +9,8 @@
 // The cases, each asked of THE DOOR (`report_resolve`), never of a restatement of its rule:
 //   D   deadlock permits, and the decision is recorded (the column), told (the outbox event) and reaches the owner's inbox
 //   F   a free moderator exists: the tied one is refused `report_routed`, and nothing at all is written (W is unchanged away from deadlock)
-//   Z   zero live moderators does NOT permit: the universal over the empty set (asked of the predicate itself, the only place that state is reachable)
+//   Z   zero live moderators does NOT permit: the universal over the empty set, asked of the predicate itself AND of the door, where the state is reached
+//       across its own statements (a press that waits on the report row while its moderator is taken off the list)
 //   P   each tie arm, alone and beside a free moderator: the reported party, the reporter, a guest reporter, a party who has gone; and a PARTY (the
 //       moderator IS the reported party or the reporter), who is refused `report_party` whatever the bench
 //   X   a party never decides: refused alone and beside others, at deadlock the OTHER tied moderator decides, and every composition of a bench
@@ -259,6 +260,60 @@ describe('Z  zero live moderators does not permit', () => {
     assert.equal(await predicate('report_undecidable', randomUUID()), false, 'a free moderator exists for a report that does not exist');
     assert.equal(await predicate('report_undecidable', null), false);
     assert.equal(await predicate('report_conflict', randomUUID(), randomUUID()), false);
+  });
+
+  // THE SEAM, THROUGH THE DOOR (the review of this batch, P-1). Zero live moderators IS reachable across `report_resolve`'s own statements: the
+  // door asks `app_is_moderator()` in its first, then WAITS on the report row (`FOR UPDATE`) in its second, and asks the permit in a third, each
+  // on its own snapshot. A moderator who is taken off the list while he waits finds an empty bench at the permit; the existence clause is what
+  // refuses him, and a door that asked `report_has_decider` directly (a universal over nobody: true) would let a revoked moderator decide.
+  // The press is held on the report row by an owner connection; the test sees it WAIT (`pg_locks`, which every role reads whole) before it
+  // acts. The press goes in as a query OBJECT so the null probe does not wrap it (the waiter must be the door's own call).
+  describe('the door itself: a lone tied moderator who is taken off the list while his press waits', () => {
+    const pressWhileHeld = async (revokeWhileWaiting) => {
+      await world();
+      const A = await moderator(), U = await account(), X = await account();
+      await tie(A, X);
+      const R = await report({ reporter_id: U, reported_id: X });
+      assert.equal(await predicate('report_undecidable', R), true, 'CONTROL: before the press he is the deadlock decider');
+      const holder = new pg.Client({ connectionString: OWNER_URL }), press = new pg.Client({ connectionString: APP_URL });
+      await holder.connect(); await press.connect();
+      try {
+        await holder.query('BEGIN');
+        await holder.query('SELECT 1 FROM reports WHERE id = $1 FOR UPDATE', [R]);
+        await press.query('BEGIN');
+        await press.query(`SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)`,
+          [A, sessionOf.get(A)]);
+        const pid = Number((await press.query('SELECT pg_backend_pid() AS p')).rows[0].p);
+        const answer = press.query({ text: 'SELECT report_resolve($1, $2::report_status)', values: [R, 'resolved'] })
+          .then(() => null, (e) => ({ code: e.code, constraint: e.constraint ?? null }));
+        let waiting = 0;
+        for (let i = 0; i < 150 && waiting === 0; i++) {
+          waiting = Number((await db.query('SELECT count(*) FROM pg_locks WHERE pid = $1 AND NOT granted', [pid])).rows[0].count);
+          if (waiting === 0) await new Promise((r) => setTimeout(r, 20));
+        }
+        assert.equal(waiting, 1, 'the press never waited on the report row: the seam was not run');
+        if (revokeWhileWaiting) await db.query('UPDATE moderators SET revoked_at = now() WHERE account_id = $1', [A]);
+        await holder.query('COMMIT');
+        const out = await answer;
+        await press.query(out === null ? 'COMMIT' : 'ROLLBACK');
+        return { out, row: await row(R), events: (await events(R)).length };
+      } finally {
+        await holder.query('ROLLBACK').catch(() => {}); await press.query('ROLLBACK').catch(() => {});
+        await holder.end(); await press.end();
+      }
+    };
+
+    test('CONTROL: held on the report row and still listed, he decides it at deadlock, flagged and told', async () => {
+      const r = await pressWhileHeld(false);
+      assert.equal(r.out, null, 'the wait alone changed the answer');
+      assert.deepEqual([r.row.status, r.row.flagged, r.events], ['resolved', true, 1]);
+    });
+
+    test('held on the report row and taken off the list meanwhile, he is refused report_routed: the bench is empty and the existence clause does not permit it; nothing is written', async () => {
+      const r = await pressWhileHeld(true);
+      assert.deepEqual(r.out, ROUTED, 'a revoked moderator decided a report as a «deadlock»');
+      assert.deepEqual([r.row.status, r.row.resolved_by, r.row.flagged, r.events], ['pending', null, false, 0]);
+    });
   });
 });
 
