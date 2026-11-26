@@ -367,6 +367,8 @@ void main() {
       expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '2.5'), whole, reason: 'the old pin: 2.5 over 2 bags read as a comparison');
       // The quantity is read first.
       expect(_problem3(unit: 'كيس', quantity: '10.5', minOrder: '2.5'), whole);
+      // The lowest order's own fraction says the unit's own plural, not the bag's.
+      expect(_problem3(unit: 'قطعة', quantity: '10', minOrder: '2.5'), 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
       // A wish has no lowest order: its fraction is the quantity's.
       expect(_problem3(offer: _buy, unit: 'قطعة', quantity: '4.5', minOrder: '9'), 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3', reason: 'each counted unit says its own plural');
       // CONTROLS: a whole lowest order above the quantity IS the comparison; a measured unit keeps its fraction and its own sentences.

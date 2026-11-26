@@ -286,6 +286,22 @@ void main() {
       expect(cubit.mineCompleted, isFalse);
     });
 
+    test('A QUIET READ WHILE ANOTHER IS OUT asks for nothing more (rows held): two pushes in a row make one request, not two over each other', () async {
+      final _Owner owner = _Owner();
+      final ListingsCubit cubit = _mineCubit(owner);
+      addTearDown(cubit.close);
+      await cubit.loadMine();
+      owner.requests = 0;
+      owner.hold = Completer<void>();
+      final Future<void> first = cubit.readMineAgain();
+      await cubit.readMineAgain();
+      await cubit.openMine();
+      expect(owner.requests, 1, reason: 'a read is out: the others are not started on top of it');
+      owner.hold!.complete();
+      await first;
+      expect(cubit.mine, hasLength(1));
+    });
+
     test('WITH NOTHING HELD it is the first read (a skeleton, a cursor), and a second quiet read while one is out asks for nothing more', () async {
       final _Owner owner = _Owner();
       final ListingsCubit cubit = _mineCubit(owner);
