@@ -566,6 +566,27 @@ describe('Y  the net: every live moderator is a party, so nobody may decide it; 
     assert.equal((await inbox(owner)).length, 2);
   });
 
+  // THE ONCE-A-DAY RULE HAS THE GRAIN OF ITS KEY (the review's P-4): once per REPORT, not once for the sweep. This test holds it by itself: two stuck
+  // reports of ONE bench go out in one sweep, as two events and two notices, and the next sweep raises neither. The rule that forgets WHICH report
+  // (one no_decider row in 24 hours silences every report) raises one of the two here, whatever other tests left in the outbox: the ids are new.
+  test('two stuck reports, one sweep: two events and two notices in the owner\'s inbox, one each; the next sweep raises and tells nothing', async () => {
+    await world(); await drain();
+    const owner = await account('المالك', { is_platform: true });
+    const M1 = await moderator(), M2 = await moderator();
+    const R1 = await report({ reporter_id: M2, reported_id: M1 });
+    const R2 = await report({ reporter_id: M1, reported_id: M2 });
+    assert.equal(await raise(), 2, 'a rule that forgets WHICH report it raised raises one of the two');
+    assert.deepEqual([(await noDecider(R1)).length, (await noDecider(R2)).length], [1, 1], 'one event for each report');
+    assert.equal(await sweep(), 2, 'both events are taken');
+    const notices = await inbox(owner);
+    assert.equal(notices.length, 2, 'one notice for each stuck report');
+    assert.deepEqual(notices.map((n) => [n.title, n.body, n.opens]), [[NET.title, NET.body, 'reportQueue'], [NET.title, NET.body, 'reportQueue']]);
+    assert.equal(await raise(), 0, 'the next sweep, inside the rolling day: neither report is raised again');
+    assert.equal(await sweep(), 0, 'and nothing is told again');
+    assert.equal((await inbox(owner)).length, 2);
+    assert.deepEqual([(await noDecider(R1)).length, (await noDecider(R2)).length], [1, 1], 'no third event');
+  });
+
   test('a report that someone may decide is never raised: a non-party moderator, free or tied, a closed report, a bench of more than two, nobody live', async () => {
     await world(); await drain();
     // one live moderator, a party of ANOTHER report only: this one has a non-party decider in him
