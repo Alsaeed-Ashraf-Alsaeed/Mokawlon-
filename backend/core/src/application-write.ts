@@ -507,7 +507,10 @@ export type DecideOutcome =
   | { outcome: 'decided'; status: 'approved' | 'rejected' }
   | { outcome: 'unknown' | 'not_open' | 'already_hired' | 'bad_move' | 'blocked' }
   // 0515 (the owner, 23 Nov 2026): the contractor's price or schedule waits for the customer's answer; asked after the project's own questions.
-  | { outcome: 'answer_first' };
+  | { outcome: 'answer_first' }
+  // 0521 (offrw B7): the contractor's account is suspended (the owner's Q14a; asked after the project's own questions, before the move), and the offer changed after the page read it
+  // (`seenChanges`, LOW-3 of the review of 0515; asked after the move).
+  | { outcome: 'contractor_away' | 'offer_moved' };
 
 /**
  * D16. The customer decides a quote. `application_decide` does the whole of it in one
@@ -521,7 +524,7 @@ export type DecideOutcome =
  * answer as a quote that does not exist, so this cannot be used to learn which ids pair up.
  */
 export async function decideApplication(
-  tx: Queryer, requestId: string, applicationId: string, decision: 'approved' | 'rejected',
+  tx: Queryer, requestId: string, applicationId: string, decision: 'approved' | 'rejected', seenChanges?: number,
 ): Promise<DecideOutcome> {
   // 0498: a hire opens the pair's chat (application_decide), so it is a contact and asks for Nafath first; turning a quote
   // down never does.
@@ -531,7 +534,9 @@ export async function decideApplication(
   if (!pair) return { outcome: 'unknown' };
   await tx.query('SAVEPOINT quote_decide');
   try {
-    await tx.query('SELECT application_decide($1, $2::application_status)', [applicationId, decision]);
+    // 0521: `seenChanges` is how many rows of the offer's steps (offer_changes) the page that sends the hire had read; the door counts them under its locks and refuses
+    // `offer_moved` when there are others. NULL, what a caller that sends none gets, is not asked. A refusal (the other decision) is never asked.
+    await tx.query('SELECT application_decide($1, $2::application_status, $3::int)', [applicationId, decision, decision === 'approved' ? seenChanges ?? null : null]);
     await tx.query('RELEASE SAVEPOINT quote_decide');
     return { outcome: 'decided', status: decision };
   } catch (err) {
@@ -547,6 +552,9 @@ export async function decideApplication(
       case 'quote_move': return { outcome: 'bad_move' };
       // 0515: the trigger of the hire (applications_answer_first), raised AT the move, so the four questions above come first.
       case 'answer_first': return { outcome: 'answer_first' };
+      // 0521: a suspended contractor is not hired (asked after hire_blocked, before the move); the offer's steps moved after the page read them (asked after the move).
+      case 'contractor_away': return { outcome: 'contractor_away' };
+      case 'offer_moved': return { outcome: 'offer_moved' };
       default: throw err;
     }
   }
@@ -908,7 +916,12 @@ export async function scheduleRound(tx: Queryer, requestId: string, applicationI
 export type VisitMove = 'proposed' | 'confirmed' | 'declined';
 export type VisitOutcome =
   | { outcome: 'set'; status: VisitMove }
-  | { outcome: 'unknown' | 'quote_not_live' | 'not_in_future' | 'nothing_proposed' | 'own_proposal' };
+  | { outcome: 'unknown' | 'quote_not_live' | 'not_in_future' | 'nothing_proposed' | 'own_proposal' }
+  // 0521 (offrw B7; the owner: «make sure to handle all the cases around it and the loops»): the project takes no visit now; a block between the two; the caller's own proposal still waits for
+  // the other side's answer; a confirmation of a moment that has passed; the four proposals an hour per side.
+  | { outcome: 'not_open' | 'blocked' | 'visit_waiting' | 'visit_in_past' | 'visit_limit' }
+  // 0521 (case 7.5): the offer is closed, and which way, to ITS CONTRACTOR, as D15 says it (closedBy): refused, withdrawn, passed over, hired. The customer keeps `quote_not_live`.
+  | { outcome: 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'already_approved' };
 
 /** D17. Propose a visit (either side, `visitAt` required), or confirm/decline the other side's
  *  open proposal (`visitAt` ignored — the moment is the proposal's). */
@@ -931,10 +944,23 @@ export async function setVisit(
     const e = err as { constraint?: string } | null;
     switch (e?.constraint) {
       case 'quote_is_yours': return { outcome: 'unknown' };
-      case 'visit_quote_live': return { outcome: 'quote_not_live' };
+      case 'visit_quote_live': {
+        // 0521 (case 7.5): the contractor is told HOW the offer closed, in D15's own words (closedBy: hired, passed over, refused, withdrawn); the customer, and an offer that is
+        // none of those, keep `quote_not_live`. Read after the rollback, as the caller (a party reads the quote).
+        const closed = await closedBy(tx, applicationId);
+        switch (closed.outcome) {
+          case 'quote_refused': case 'quote_withdrawn': case 'not_picked': case 'already_approved': return { outcome: closed.outcome };
+          default: return { outcome: 'quote_not_live' };
+        }
+      }
       case 'visit_in_future': return { outcome: 'not_in_future' };
       case 'visit_proposed': return { outcome: 'nothing_proposed' };
       case 'visit_answered_by_other': return { outcome: 'own_proposal' };
+      case 'project_open': return { outcome: 'not_open' };
+      case 'visit_blocked': return { outcome: 'blocked' };
+      case 'visit_waiting': return { outcome: 'visit_waiting' };
+      case 'visit_in_past': return { outcome: 'visit_in_past' };
+      case 'visit_limit': return { outcome: 'visit_limit' };
       default: throw err;
     }
   }

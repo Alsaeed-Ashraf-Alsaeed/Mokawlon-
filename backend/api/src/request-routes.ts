@@ -693,7 +693,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
         type: 'object', additionalProperties: false, required: ['decision'],
         // Un-deciding (back to `pending`) is deliberately not on the wire: it is the un-hire,
         // whose consequences (a cancelled engagement, a plan reset) are a later batch's.
-        properties: { decision: { type: 'string', enum: ['approved', 'rejected'] } },
+        // 0521 (LOW-3 of the review of 0515): `seenChanges`, how many rows of the offer's steps (`changes`) the page that sends the hire had read, as D15's `seenRounds` is of the talk: a hire
+        // sent after another landed is `offer_moved`, nothing hired. Absent, what a build older than this sends, is not asked.
+        properties: { decision: { type: 'string', enum: ['approved', 'rejected'] }, seenChanges: { type: 'integer', minimum: 0, maximum: 1000 } },
       },
       response: {
         200: { type: 'object', properties: { status: { type: 'string' } }, required: ['status'] },
@@ -703,8 +705,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { id, appId } = req.params as { id: string; appId: string };
-    const { decision } = req.body as { decision: 'approved' | 'rejected' };
-    const out = await withActor(r.tx, r.actor, (tx) => decideApplication(tx, id, appId, decision));
+    const { decision, seenChanges } = req.body as { decision: 'approved' | 'rejected'; seenChanges?: number };
+    const out = await withActor(r.tx, r.actor, (tx) => decideApplication(tx, id, appId, decision, seenChanges));
     switch (out.outcome) {
       case 'decided': return reply.code(200).send({ status: out.status });
       // Not the caller's project, no such quote, or a quote that is not on THIS project: one
@@ -716,6 +718,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // 0515 (the owner, 23 Nov 2026: «if the offer card has any pending like money request or time change the user had to accept or refuse first to accept the offer»):
       // the contractor's price or schedule waits for the customer. Asked at the move, after the three above.
       case 'answer_first': return fail(reply, 409, 'conflict', { reason: 'answer_first' });
+      // 0521 (offrw B7): a suspended contractor is not hired (the owner's Q14a: the customer's moves wait; a refusal passes), and the offer's steps moved after the page read them.
+      case 'contractor_away': return fail(reply, 409, 'conflict', { reason: 'contractor_away' });
+      case 'offer_moved': return fail(reply, 409, 'conflict', { reason: 'offer_moved' });
       default: return fail(reply, 409, 'conflict', { reason: 'not_pending' });
     }
   });
@@ -839,6 +844,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'set': return reply.code(200).send({ status: out.status });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'not_in_future': return fail(reply, 400, 'validation_failed', { issues: ['visitAt must be in the future'] });
+      // 0521 (offrw B7): four proposals an hour per side and quote, a 429 by its own name like the schedule's; the other new refusals are conflicts by their reasons (the project takes no visit now
+      // `not_open`, a block `blocked`, the caller's own proposal still waits `visit_waiting`, a confirmation after the moment `visit_in_past`) and so are the four ways an offer is closed, said to
+      // its contractor as D15 says them (case 7.5), by the default below.
+      case 'visit_limit': return fail(reply, 429, 'visit_limit');
       default: return fail(reply, 409, 'conflict', { reason: out.outcome });
     }
   });

@@ -129,9 +129,33 @@ export async function blockByContent(tx: Queryer, ref: ContentRef): Promise<Bloc
   return out === 'blocked' ? { outcome: 'blocked', id: found.ownerId } : { outcome: out };
 }
 
-/** M3. Lift a block; none is the same state. */
-export async function unblock(tx: Queryer, id: string): Promise<void> {
-  await tx.query('DELETE FROM blocks WHERE blocker_id = app_account_id() AND blocked_id = $1', [id]);
+/**
+ * The lifts of one block per pair (the blocker and the blocked), per hour and per day (0521, the plan's B7; the owner: «make sure to handle all the cases around it and the loops»). A BLOCK IS
+ * NEVER REFUSED (safety: a person must always be able to stop contact); every block and every lift tells the other person (0467), so the CYCLE of block and lift is what is bounded, at its
+ * lift. Four an hour and twelve a day, as a withdrawal's and a flip's meters are.
+ */
+export const UNBLOCK = { perHour: 4, perDay: 12 } as const;
+export type UnblockOutcome = 'unblocked' | 'rate_limited';
+
+/**
+ * M3. Lift a block; none is the same state. METERED PER PAIR (0521): the count is taken only for a lift that happens (a lift of no block deletes nothing and charges nothing), after the delete and
+ * under one savepoint, so a refused lift puts the block back and writes nothing (the 0467 notice of the lift is the delete's trigger, which the rollback undoes with it). Keyed by the blocker and the
+ * blocked («blocker:blocked»), which is the whole pair: only a blocker lifts.
+ */
+export async function unblock(tx: Queryer, id: string): Promise<UnblockOutcome> {
+  await tx.query('SAVEPOINT unblock_one');
+  try {
+    const { rows } = await tx.query('DELETE FROM blocks WHERE blocker_id = app_account_id() AND blocked_id = $1 RETURNING 1 AS lifted', [id]);
+    if (rows.length === 0) { await tx.query('RELEASE SAVEPOINT unblock_one'); return 'unblocked'; }
+    const { rows: [m] } = await tx.query(
+      `SELECT rate_limit_take('unblock', app_account_id()::text || ':' || $1::text, $2, interval '1 hour', $3) AS ok`, [id, UNBLOCK.perHour, UNBLOCK.perDay]);
+    if (m?.ok !== true) { await tx.query('ROLLBACK TO SAVEPOINT unblock_one'); return 'rate_limited'; }
+    await tx.query('RELEASE SAVEPOINT unblock_one');
+    return 'unblocked';
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT unblock_one');
+    throw err;
+  }
 }
 
 /**

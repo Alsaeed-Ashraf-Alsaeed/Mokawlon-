@@ -131,7 +131,9 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { userId } = req.params as { userId: string };
-    await withActor(r.tx, r.actor, (tx) => unblock(tx, userId));
+    // 0521 (offrw B7): a lift is metered per pair (four an hour, twelve a day), because every block and every lift tells the other person; a BLOCK never is. A lift of no block is the same state, 204.
+    const out = await withActor(r.tx, r.actor, (tx) => unblock(tx, userId));
+    if (out === 'rate_limited') return fail(reply, 429, 'unblock_limit');
     return reply.code(204).send();
   });
 
