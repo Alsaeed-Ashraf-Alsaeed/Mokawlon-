@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import '../arabic_text.dart';
 import 'json_parsing.dart';
+import 'property_model.dart' show kNoPersonName;
 
 /// How many photos one announcement may carry.
 ///
@@ -30,10 +31,6 @@ const int kMaxAdImages = 4;
 /// approved-and-newest and the model dropped the stale ones, with no Cloud
 /// Function behind it.
 const int kSponsoredAdDurationDays = 30;
-
-/// What an advert says in place of an advertiser whose account set no name: the boards' words for an owner with none
-/// (`ChatApi.someone`, `kNoPersonName`).
-const String kAdvertiserWithoutName = 'أحد المستخدمين';
 
 /// Which side of the market an announcement comes from.
 ///
@@ -319,9 +316,9 @@ class SponsoredAd {
   /// and incremented with `FieldValue.increment`.
   int views;
 
-  /// The advertiser as a card or a page names them: the display name, trimmed, or [kAdvertiserWithoutName]. One answer for the strip card, the
+  /// The advertiser as a card or a page names them: the display name, trimmed, or [kNoPersonName] (the boards' words for an owner with none, `ChatApi.someone`). One answer for the strip card, the
   /// page, the chat the page opens and the report menu, so no surface says «أحد المستخدمين» where another says the name.
-  String get publisherLabel => publisherName.trim().isEmpty ? kAdvertiserWithoutName : publisherName.trim();
+  String get publisherLabel => publisherName.trim().isEmpty ? kNoPersonName : publisherName.trim();
 
   /// The number to dial: the one typed for the ad, and no other (the owner's answer BC).
   String get callablePhone => contactPhone.trim();

@@ -7,6 +7,7 @@
 //   37  the advertiser: the display name the API gives, «أحد المستخدمين» only for an account with none;
 //   39  the run: an advert with no run yet asks the moderator for one, one that holds a run does not.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/models/property_model.dart' show kNoPersonName;
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/ui/widgets/sponsored/ad_price.dart';
 
@@ -82,7 +83,7 @@ void main() {
     });
 
     test('«أحد المستخدمين» only for an account with no name', () {
-      expect(_ad().publisherLabel, kAdvertiserWithoutName);
+      expect(_ad().publisherLabel, kNoPersonName);
       expect(_ad(name: '   ').publisherLabel, 'أحد المستخدمين');
     });
   });
