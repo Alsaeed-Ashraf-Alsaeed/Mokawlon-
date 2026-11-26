@@ -271,7 +271,7 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       // «مدة النشر» (pathwalk item 39): an advert with no run yet asks the moderator for one before it is decided.
-      await tester.tap(find.text('30 يوماً'));
+      await tester.tap(find.text('30 يومًا'));
       await _settle(tester);
       expect(reads.decided, <String>['a1']);
       expect(find.text('إعلان أول'), findsNothing, reason: 'decided: the row leaves at once');

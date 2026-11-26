@@ -97,6 +97,9 @@ Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(sec
 
 const String _read = 'GET /admin/properties?status=pending&limit=50';
 
+/// The run chips as a moderator reads them, by value: the app's day counts («7 أيام» takes the plural, «60 يومًا» the tanween), not «7 يوماً».
+const Map<int, String> _runChips = <int, String>{7: '7 أيام', 14: '14 يومًا', 30: '30 يومًا', 60: '60 يومًا', 90: '90 يومًا', 180: '180 يومًا'};
+
 void main() {
   tearDown(ModeratorSession.instance.forget);
 
@@ -237,14 +240,17 @@ void main() {
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
       // The site's RUN_OPTIONS (webapp/src/lib/models/propertyQueueApi.ts).
-      expect(<String>[for (final int d in <int>[7, 14, 30, 60, 90, 120, 180]) if (find.text('$d يوماً').evaluate().isNotEmpty) '$d'],
+      expect(<String>[for (final int d in <int>[7, 14, 30, 60, 90, 120, 180]) if (find.text(_runChips[d] ?? '-').evaluate().isNotEmpty) '$d'],
           <String>['7', '14', '30', '60', '90', '180']);
+      // The grammar of the counts (pathwalk item 39, M review F3): three to ten take the plural, the rest the tanween, never «7 يوماً».
+      expect(<String>[for (final Element e in find.descendant(of: find.byType(BottomSheet), matching: find.byType(ChoiceChip)).evaluate()) ((e.widget as ChoiceChip).label as Text).data!],
+          <String>['7 أيام', '14 يومًا', '30 يومًا', '60 يومًا', '90 يومًا', '180 يومًا']);
       await tester.tapAt(const Offset(200, 100));
       await _settle(tester);
       expect(s.said, <String>[_read], reason: 'a dismissed sheet sent a verdict');
       await tester.tap(find.text('اعتماد ونشر').first);
       await _settle(tester);
-      await tester.tap(find.text('90 يوماً'));
+      await tester.tap(find.text(_runChips[90]!));
       await _settle(tester);
       expect(s.said.last, 'POST /admin/properties/$_p1/decision');
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'approved', 'runDays': 90});
@@ -288,7 +294,7 @@ void main() {
       await pump(tester, s);
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
-      await tester.tap(find.text('$kPropertyDurationDays يوماً'));
+      await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
       await _settle(tester);
       expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text('تعذر اعتماد الإعلان').evaluate().length], <int>[1, 1]);
       await _drainToasts(tester);
@@ -303,7 +309,7 @@ void main() {
       s.decision = () => _refusal(404, 'not_found');
       await tester.tap(find.text('اعتماد ونشر'));
       await _settle(tester);
-      await tester.tap(find.text('$kPropertyDurationDays يوماً'));
+      await tester.tap(find.text(_runChips[kPropertyDurationDays]!));
       await _settle(tester);
       expect(<int>[find.text('فيلا التجربة').evaluate().length, find.text(kPropertyQueueGone).evaluate().length], <int>[0, 1]);
       await _drainToasts(tester);
@@ -373,7 +379,7 @@ void main() {
         Future<void> decideFirst() async {
           await tester.tap(find.text('اعتماد ونشر').first);
           await _settle(tester);
-          await tester.tap(find.text('90 يوماً'));
+          await tester.tap(find.text(_runChips[90]!));
           await _settle(tester);
           await _drainToasts(tester);
         }

@@ -5,11 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../styles/app_theme.dart';
+import '../quotes/quote_terms.dart' show quoteDaysLabel;
 
 /// «مدة النشر» — «Approve for how long?», the sheet a moderator answers when he approves an item for a run: the chips of [days], the one
-/// the board's default is pre-marked, a tap decides. The property queue's and the goods queue's sheet in one place, for the sponsored
-/// advert's approval (the owner, 25 Nov 2026, first-hand, pathwalk item 39 «3-yes»: «approving an ad asks a duration, like properties and
-/// goods»), which asks it only when no run is held yet (`SponsoredAd.awaitsItsRun`).
+/// the board's default is pre-marked, a tap decides. The sponsored advert queue's sheet (the owner, 25 Nov 2026, first-hand, pathwalk item
+/// 39 «3-yes»: «approving an ad asks a duration, like properties and goods»), which asks it only when no run is held yet
+/// (`SponsoredAd.awaitsItsRun`). It is NOT the only copy: the property queue (`property_queue_api_page.dart`) and the goods queue
+/// (`listing_queue_api_page.dart`) each draw a sheet of their own. A chip says its days as the rest of the app does ([quoteDaysLabel]:
+/// «7 أيام», «30 يومًا»), the words the advert's own «متبقٍ 30 يومًا» uses after the approval.
 ///
 /// Answers the days chosen, or `null` when the sheet was dismissed: nothing was decided. The server bounds the number (1 to 365, I11) and the
 /// sheet offers only what a moderator would pick.
@@ -41,7 +44,7 @@ Future<int?> showRunDaysSheet(
                 for (final int d in days)
                   ChoiceChip(
                     key: ValueKey<String>('run-days-$d'),
-                    label: Text('$d يوماً'),
+                    label: Text(quoteDaysLabel(d)),
                     selected: d == initial,
                     selectedColor: AppTheme.accent.withValues(alpha: 0.12),
                     labelStyle: TextStyle(

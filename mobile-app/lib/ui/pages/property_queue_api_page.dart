@@ -22,6 +22,7 @@ import '../widgets/moderation/review_decision_bar.dart';
 import '../../data/api/queue_tabs.dart';
 import '../widgets/moderation/queue_history.dart';
 import '../widgets/moderation/queue_person_line.dart';
+import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
 
@@ -315,7 +316,7 @@ class _PropertyQueueApiPageState extends State<PropertyQueueApiPage> with ReadsA
                 children: <Widget>[
                   for (final int days in _runOptions)
                     ChoiceChip(
-                      label: Text('$days يوماً'),
+                      label: Text(quoteDaysLabel(days)),
                       selected: days == kPropertyDurationDays,
                       selectedColor: AppTheme.accent.withValues(alpha: 0.12),
                       labelStyle: TextStyle(
