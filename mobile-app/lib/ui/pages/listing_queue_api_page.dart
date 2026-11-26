@@ -413,6 +413,8 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
                     listing.priceLabel
                   else
                     'السعر: ${listing.priceLabel}',
+                  // What the seller checks say, drawn as the property queue draws its publisher's: ✓ checked, ✗ not.
+                  listingQueueChecks(listing),
                   if (listing.description.trim().length < 10) '⚠ الوصف قصير جداً أو فارغ',
                   if (listing.images.isEmpty && listing.offerGroup != ListingOfferGroup.wanted) '⚠ بدون صور',
                 ].join('\n'),
@@ -550,3 +552,7 @@ class _ReasonDialogState extends State<_ReasonDialog> {
     );
   }
 }
+
+/// The moderators' line of what the seller's checks say, as the property queue's propertyQueueChecks says the publisher's: ✓ checked, ✗ not.
+/// A mark only: the seller's «نفاذ», never an identity number (the owner, 21 Nov 2026: every viewer sees every badge).
+String listingQueueChecks(Listing l) => '${l.nafathVerified ? '✓' : '✗'} نفاذ';

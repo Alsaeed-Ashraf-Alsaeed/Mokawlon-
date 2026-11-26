@@ -660,6 +660,84 @@ describe('publishing a listing (H4, H9)', () => {
     await app.close();
   });
 
+  // THE SELLER'S «نفاذ» ON THE MODERATORS' QUEUE (the owner, 21 Nov 2026: every viewer sees every badge, the review queue too).
+  // The same account column the property queue reads for its publisher (`checks.nafathVerified`), on the account row the queue
+  // already joins. Two sellers who are NOT the moderator, one verified and one not, so a flag read off the wrong account (the
+  // moderator's own, here unverified) and a flag that is always one answer are each wrong for one of the two rows.
+  test('the queue says whether each seller verified with نفاذ, waiting or decided, as a flag and never a number; a session that is no moderator is refused', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    // Declared in backend/etl/fixtures/known-numbers.txt.
+    const VERIFIED = '+966552170085', PLAIN = '+966552170080';
+    const seller = async (phone: string, name: string, verified: boolean): Promise<string> => {
+      const who = (await owner!.query(
+        `INSERT INTO accounts (phone, name, is_canary, nafath_verified_at) VALUES ($1, $2, true, CASE WHEN $3::boolean THEN now() END)
+         RETURNING id`, [phone, name, verified])).rows[0].id as string;
+      // Row and photograph in one transaction: the photo floor is deferred to COMMIT.
+      await owner!.query('BEGIN');
+      const lid = (await owner!.query(
+        `INSERT INTO listings (owner_id, slug, title, category_key, offer_type, offer_group, price)
+         VALUES ($1, $2, $3, 'cement', 'sale', 'sale', 30) RETURNING id`,
+        [who, `go2-${process.pid}-${Math.random().toString(36).slice(2, 8)}`, `أسمنت ${name}`])).rows[0].id as string;
+      await owner!.query("INSERT INTO listing_images (listing_id, ordinal, url) VALUES ($1, 1, 'https://files.mokawlon.com/public/images/go2.webp')", [lid]);
+      await owner!.query('COMMIT');
+      return lid;
+    };
+    type Seen = { id: string; sellerName: string; sellerNafathVerified: boolean };
+    const seen = async (url: string, id: string): Promise<Seen> => {
+      const res = await app.inject({ method: 'GET', url, headers: me.headers });
+      assert.equal(res.statusCode, 200, `${url}: ${res.body}`);
+      const row = (res.json().items as Seen[]).find((i) => i.id === id);
+      assert.ok(row, `${url} did not carry the row`);
+      return row;
+    };
+    try {
+      await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[VERIFIED, PLAIN]]);
+      const yes = await seller(VERIFIED, 'بائع موثّق', true);
+      const no = await seller(PLAIN, 'بائع غير موثّق', false);
+
+      // A SIGNED-IN SESSION THAT IS NO MODERATOR reaches neither tab, so the flag is a moderator's to read.
+      for (const url of ['/api/v1/admin/listings', '/api/v1/admin/listings?status=all']) {
+        const refused = await app.inject({ method: 'GET', url, headers: me.headers });
+        assert.deepEqual([refused.statusCode, refused.json().error.reason], [403, 'not_elevated'], url);
+        assert.ok(!/nafath/i.test(refused.body), `a refusal carried the flag: ${refused.body}`);
+      }
+
+      await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [me.id]);
+      const session = (await owner!.query(
+        'SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [me.id])).rows[0].id;
+      await owner!.query(
+        `INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')`, [me.id, session]);
+      try {
+        // WAITING (H10): each seller's own answer, strictly a boolean.
+        const waiting = '/api/v1/admin/listings';
+        const a = await seen(waiting, yes), b = await seen(waiting, no);
+        assert.deepEqual([a.sellerName, a.sellerNafathVerified], ['بائع موثّق', true], 'the verified seller is not marked');
+        assert.deepEqual([b.sellerName, b.sellerNafathVerified], ['بائع غير موثّق', false], 'the unverified seller is marked');
+        // A MARK, NEVER A NUMBER OR A DATE: the only key naming نفاذ is the flag itself.
+        assert.deepEqual(Object.keys(a).filter((k) => /nafath/i.test(k)), ['sellerNafathVerified']);
+
+        // DECIDED (G5): the same row on «الكل» and on «المنشورة», so a moderator reads one card in every tab.
+        await owner!.query("UPDATE listings SET status = 'approved', reviewed_at = now() WHERE id = ANY($1::uuid[])", [[yes, no]]);
+        for (const tab of ['all', 'published']) {
+          const url = `/api/v1/admin/listings?status=${tab}&limit=50`;
+          assert.equal((await seen(url, yes)).sellerNafathVerified, true, `${tab}: the verified seller is not marked`);
+          assert.equal((await seen(url, no)).sellerNafathVerified, false, `${tab}: the unverified seller is marked`);
+        }
+
+        // THE FLAG FOLLOWS THE ACCOUNT, not a copy made when the listing was posted: verified later, the card says so at once.
+        await owner!.query('UPDATE accounts SET nafath_verified_at = now() WHERE phone = $1', [PLAIN]);
+        assert.equal((await seen('/api/v1/admin/listings?status=all&limit=50', no)).sellerNafathVerified, true, 'a seller verified after posting is still unmarked');
+      } finally {
+        await owner!.query('DELETE FROM moderator_elevations WHERE account_id = $1', [me.id]);
+        await owner!.query('DELETE FROM moderators WHERE account_id = $1', [me.id]);
+      }
+    } finally {
+      await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [[VERIFIED, PLAIN]]);
+      await app.close();
+    }
+  });
+
   test('signed out, none of it is reachable', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

@@ -17,6 +17,7 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/data/api/places_api.dart';
+import 'package:real_state/data/api/queue_tabs.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/models/listing_model.dart';
@@ -38,13 +39,16 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 
 /// H10's row, with no photograph unless asked.
 Map<String, dynamic> _row(String id,
-        {String title = 'أسمنت التجربة', String? sellerName = 'مؤسسة البائع', int? cityId = 7, List<String>? photos, String priceText = '٢٠ ريال'}) =>
+        {String title = 'أسمنت التجربة', String? sellerName = 'مؤسسة البائع', int? cityId = 7, List<String>? photos, String priceText = '٢٠ ريال',
+        bool? nafath}) =>
     <String, dynamic>{
       'id': id, 'slug': 'cement-$id', 'title': title, 'description': 'أسمنت بورتلاندي مقاوم للأملاح', 'categoryKey': 'cement',
       'offerType': 'sale', 'price': 20, 'priceText': priceText, 'priceUnit': 'perUnit', 'quantity': 40, 'unitKey': 'ton',
       'unitRaw': null, 'condition': 'isNew', 'status': 'pending', 'reviewNote': '', 'cityId': cityId,
       'photos': photos ?? <String>[], 'sellerId': '01a0c1d2-0000-7000-8000-00000000b001',
       if (sellerName != null) 'sellerName': sellerName, 'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-01T10:00:00.000Z',
+      // The seller's «نفاذ» (goods batch GO): absent from an older server, which the card reads as not checked.
+      if (nafath != null) 'sellerNafathVerified': nafath,
     };
 
 class _Server {
@@ -102,6 +106,20 @@ void main() {
             '٢٠ ريال', ListingOfferGroup.sale]);
       expect(<Object>[listings.last.ownerName, listings.last.city], <Object>['', ''],
           reason: 'a seller H10 names with none, and no city, are unstated, not errors');
+    });
+
+    test('THE SELLER\'S نفاذ: the flag the queue sends is read for each row, on the waiting list and on a history tab; a row with none (an older server) reads not checked; a mark, with no number kept', () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_l1, nafath: true),
+        _row(_l2, nafath: false),
+        _row('01a0c1d2-0000-7000-8000-0000000ab003'),
+      ]));
+      final List<Listing> listings = await s.api.pending();
+      expect(listings.map((Listing l) => l.nafathVerified).toList(), <bool>[true, false, false]);
+      expect(listings.map(listingQueueChecks).toList(), <String>['✓ نفاذ', '✗ نفاذ', '✗ نفاذ']);
+      final QueuePage<Listing> history = await s.api.byTab(QueueTab.all);
+      expect(history.items.map((Listing l) => l.nafathVerified).toList(), <bool>[true, false, false],
+          reason: 'the history tabs read the same row');
     });
 
     test('H11: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
@@ -168,6 +186,24 @@ void main() {
       // Five tabs: «المكتملة» is this queue's too (0425).
       expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 5]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing);
+    });
+
+    testWidgets('THE SELLER\'S نفاذ: each waiting card says ✓ for a seller who verified and ✗ for one who did not, the property queue\'s line, a mark and never a number', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_l1, nafath: true),
+        _row(_l2, title: 'عرض ثان', nafath: false),
+      ]));
+      await pump(tester, s);
+      // The first card is the first row: its footer carries the mark of ITS seller, the second card's the other.
+      final List<String> footers = <String>[
+        for (final Text t in tester.widgetList<Text>(find.textContaining('الصنف:'))) t.data!,
+      ];
+      expect(footers.length, 2);
+      expect(footers[0].split('\n').contains('✓ نفاذ'), isTrue, reason: 'a verified seller\'s card has no ✓ نفاذ line: ${footers[0]}');
+      expect(footers[0].contains('✗ نفاذ'), isFalse);
+      expect(footers[1].split('\n').contains('✗ نفاذ'), isTrue, reason: 'an unverified seller\'s card has no ✗ نفاذ line: ${footers[1]}');
+      expect(footers[1].contains('✓ نفاذ'), isFalse);
+      expect(find.textContaining('نفاذ'), findsNWidgets(2), reason: 'one mark a card, drawn once');
     });
 
     testWidgets('NOTHING WAITING: the Firebase page\'s words', (WidgetTester tester) async {

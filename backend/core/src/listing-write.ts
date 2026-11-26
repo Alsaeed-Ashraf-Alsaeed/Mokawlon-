@@ -702,6 +702,12 @@ export interface QueuedListing {
   sellerName: string;
   /** S-C3b (0432): the seller's picture, null when none; the queue's avatar opens their profile by sellerId (by-account). */
   sellerImageUrl: string | null;
+  /**
+   * The seller's «نفاذ» (accounts.nafath_verified_at set), the same column the property queue reads for its publisher
+   * (`checks.nafathVerified`, 0484), on the account row this query already joins. A mark only, never a number: every viewer
+   * sees every badge, a moderator in the queue too (the owner, 21 Nov 2026; the licence number of an AD is the only number shown).
+   */
+  sellerNafathVerified: boolean;
   postedAt: string;
   updatedAt: string;
 }
@@ -711,6 +717,7 @@ const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.cat
             l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
             l.condition::text AS condition, l.status::text AS status, l.deal_status::text AS deal_status, l.review_note, l.city_id,
             l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name, nullif(app_trim(a.image_url), '') AS seller_image,
+            a.nafath_verified_at IS NOT NULL AS seller_nafath_verified,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
        FROM listings l JOIN accounts a ON a.id = l.owner_id`;
@@ -738,6 +745,7 @@ const queuedListing = (r: Record<string, unknown>): QueuedListing => ({
     sellerId: String(r.seller_id),
     sellerName: String(r.seller_name ?? ''),
     sellerImageUrl: r.seller_image === null || r.seller_image === undefined ? null : String(r.seller_image),
+    sellerNafathVerified: r.seller_nafath_verified === true,
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   });

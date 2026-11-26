@@ -347,6 +347,7 @@ class Listing {
     required this.legacySlug,
     this.uploadIds = const <String?>[],
     this.takenDown = false,
+    this.nafathVerified = false,
   });
 
   final String id;
@@ -422,6 +423,10 @@ class Listing {
   /// TAKEDOWN READ-ONLY: hidden after a report's review and served only to its owner, on their own
   /// list (0384). Read-only there: its detail answers 404 and every write on it is refused.
   final bool takenDown;
+
+  /// The seller verified through نفاذ (the moderators' queue's `sellerNafathVerified`): read by that queue only, as
+  /// [Property.nafathVerified] is for the property queue. The goods page reads the same fact from the seller's profile.
+  final bool nafathVerified;
 
   /// `{sellerPhone}__{date}`, on migrated listings only — the key the old
   /// `/marketplace/{phone}__{date}` links resolve through.
@@ -734,6 +739,7 @@ class Listing {
       legacySlug: asString(e['legacySlug']),
       uploadIds: uploadIds,
       takenDown: e['takenDown'] == true,
+      nafathVerified: e['nafathVerified'] == true,
     );
   }
 }

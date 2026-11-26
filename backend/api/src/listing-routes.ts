@@ -115,9 +115,11 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       cityId: { type: ['integer', 'null'] },
       photos: { type: 'array', items: { type: 'string' } },
       sellerId: { type: 'string' }, sellerName: { type: 'string' }, sellerImageUrl: { type: ['string', 'null'] },
+      // The seller's «نفاذ», a mark and never a number: the property queue's `checks.nafathVerified`, for a good's seller.
+      sellerNafathVerified: { type: 'boolean' },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
-    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'postedAt', 'updatedAt'],
+    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'sellerNafathVerified', 'postedAt', 'updatedAt'],
   } as const;
 
   app.get('/api/v1/admin/listings', {

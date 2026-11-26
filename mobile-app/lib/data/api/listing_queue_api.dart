@@ -59,7 +59,9 @@ class ListingQueueApi {
       ..['status'] = a['status'] ?? 'pending'
       ..['isActive'] = true
       ..['reviewNote'] = a['reviewNote'] ?? ''
-      ..['ownerName'] = a['sellerName'] is String ? a['sellerName'] as String : '';
+      ..['ownerName'] = a['sellerName'] is String ? a['sellerName'] as String : ''
+      // The seller's «نفاذ», as the property queue reads its publisher's (`checks.nafathVerified`): a flag, never a number.
+      ..['nafathVerified'] = a['sellerNafathVerified'] == true;
     return withQueuePerson(Listing.fromJson(doc, id: '${a['id']}'), a, 'seller');
   }
 
