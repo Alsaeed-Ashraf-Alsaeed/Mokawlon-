@@ -342,8 +342,8 @@ void main() {
       expect(_problem3(quantity: ''), 'اكتب الكمية المتوفرة بالطن');
       expect(_problem3(quantity: '0'), 'اكتب الكمية المتوفرة بالطن');
       expect(_problem3(offer: _buy, quantity: ''), 'اكتب الكمية المطلوبة بالطن');
-      expect(_problem3(unit: 'كيس', quantity: '2.5'), 'اكتب العدد بلا كسور', reason: 'a counted unit takes whole numbers, and says so');
-      expect(_problem3(offer: _buy, unit: 'كيس', quantity: '2.5'), 'اكتب العدد بلا كسور');
+      expect(_problem3(unit: 'كيس', quantity: '2.5'), 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3', reason: 'a counted unit takes whole numbers, and says so');
+      expect(_problem3(offer: _buy, unit: 'كيس', quantity: '2.5'), 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
       expect(_problem3(quantity: '2.5'), isNull);
       expect(_problem3(quantity: '0.1255'), 'اكتب الكمية المتوفرة بالطن', reason: 'three decimals at most');
       expect(_problem3(quantity: '5', minOrder: '10'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
@@ -358,8 +358,8 @@ void main() {
       expect(_problem3(price: ''), isNull, reason: '«السعر عند الطلب»');
     });
 
-    test('L2: A FRACTION ON A COUNTED UNIT is «اكتب العدد بلا كسور», said BEFORE the lowest order is compared with the quantity (P5: 2.5 طن, then the unit became a bag)', () {
-      const String whole = 'اكتب العدد بلا كسور';
+    test('L2: A FRACTION ON A COUNTED UNIT says «تُحسب الأكياس بالعدد الصحيح…» (its own plural), said BEFORE the lowest order is compared with the quantity (P5: 2.5 طن, then the unit became a bag)', () {
+      const String whole = 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3';
       // P5, as the reviewer ran it: 10 and a lowest order of 2.5, the unit changed from a ton to a bag. 2.5 is not «أكبر من» 10, and the sentence says nothing of the kind.
       expect(_problem3(unit: 'كيس', quantity: '10', minOrder: '2.5'), whole);
       // Larger than the quantity AND a fraction: the fraction is what is wrong first.
@@ -368,7 +368,7 @@ void main() {
       // The quantity is read first.
       expect(_problem3(unit: 'كيس', quantity: '10.5', minOrder: '2.5'), whole);
       // A wish has no lowest order: its fraction is the quantity's.
-      expect(_problem3(offer: _buy, unit: 'قطعة', quantity: '4.5', minOrder: '9'), whole);
+      expect(_problem3(offer: _buy, unit: 'قطعة', quantity: '4.5', minOrder: '9'), 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3', reason: 'each counted unit says its own plural');
       // CONTROLS: a whole lowest order above the quantity IS the comparison; a measured unit keeps its fraction and its own sentences.
       expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '3'), 'أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)');
       expect(_problem3(unit: 'كيس', quantity: '10', minOrder: '2'), isNull);
@@ -445,7 +445,7 @@ void main() {
     test('S16: A SALE PRICED AS THE WHOLE LOT opens with its price EMPTY and the total it was; a lot of one is the same number, kept', () {
       final ListingOpening o = open('cement', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '100', price: '18000');
       expect([o.offer, o.price, o.emptiedTotal, o.unit, o.quantity], [_sale, '', 18000, 'طن', '100']);
-      expect(listingOldTotalNote(o.emptiedTotal!, o.unit), 'كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد');
+      expect(listingOldTotalNote(o.emptiedTotal!, o.unit), 'كان سعرك محفوظًا للكمية كلها (18,000 ريال)، والإعلان يعرض السعر الآن لكل طن. اكتب سعر الطن الواحد');
       expect(open('cement', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '1', price: '18000').price, '18000');
       expect(open('cement', _sale, unit: ListingPriceUnit.total, perUnit: 'طن', q: '1', price: '18000').emptiedTotal, isNull);
       // A time unit on a sale is nobody's «per»: the same.
@@ -457,12 +457,12 @@ void main() {
       // A wish to buy that was budgeted as a whole says so in its own words.
       final ListingOpening wish = open('cement', _buy, unit: ListingPriceUnit.total, perUnit: 'طن', q: '50', price: '40000');
       expect([wish.offer, wish.price, wish.emptiedTotal], [_buy, '', 40000]);
-      expect(listingOldTotalNote(40000, 'طن', wanted: true), 'كانت ميزانيتك محفوظة للكمية كاملة (40,000 ريال). اكتب الآن ميزانية الطن الواحد');
-      expect(listingOldTotalNote(18000, ''), 'كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الوحدة الواحدة');
+      expect(listingOldTotalNote(40000, 'طن', wanted: true), 'كانت ميزانيتك محفوظة للكمية كلها (40,000 ريال)، والإعلان يعرض الميزانية الآن لكل طن. اكتب ميزانيتك للطن الواحد');
+      expect(listingOldTotalNote(18000, ''), 'كان سعرك محفوظًا للكمية كلها (18,000 ريال)، والإعلان يعرض السعر الآن لكل وحدة. اكتب سعر الوحدة الواحدة');
     });
 
     test('M2: AN OLD TOTAL WITH NO QUANTITY (an old wish, a lot sold by its price) is a whole too: emptied, with the note — a quantity of exactly one is the only lot that keeps its price', () {
-      const String note = 'كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الوحدة الواحدة';
+      const String note = 'كانت ميزانيتك محفوظة للكمية كلها (50,000 ريال)، والإعلان يعرض الميزانية الآن لكل وحدة. اكتب ميزانيتك للوحدة الواحدة';
       // An old wish to buy: budgeted as a whole (the old default), no quantity, no unit.
       final ListingOpening wish = open('rebar', _buy, unit: ListingPriceUnit.total, price: '50000');
       expect([wish.offer, wish.price, wish.emptiedTotal, wish.quantity, wish.unit], [_buy, '', 50000, '', '']);
@@ -485,8 +485,8 @@ void main() {
       // The old default for a wish was «الإجمالي»: 30,000 ريال is nobody's «per month».
       final ListingOpening total = open('excavator', _wantRent, unit: ListingPriceUnit.total, price: '30000');
       expect([total.offer, total.period, total.price, total.emptiedTotal], [_wantRent, null, '', 30000]);
-      expect(listingOldBudgetPeriodNote(30000), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال). اختر المدة واكتب ميزانيتها');
-      expect(listingOldBudgetPeriodNote(1250000.5), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (1,250,000.5 ريال). اختر المدة واكتب ميزانيتها');
+      expect(listingOldBudgetPeriodNote(30000), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال)، والإعلان يعرض الميزانية الآن لكل مدة. اختر مدة الاستئجار، ثم اكتب ميزانيتك لها');
+      expect(listingOldBudgetPeriodNote(1250000.5), 'كانت ميزانيتك محفوظة كمبلغ إجمالي (1,250,000.5 ريال)، والإعلان يعرض الميزانية الآن لكل مدة. اختر مدة الاستئجار، ثم اكتب ميزانيتك لها');
       // No period stored at all (a draft with no «السعر لكل» picked, a row that never said): the same.
       final ListingOpening none = open('excavator', _wantRent, price: '30000');
       expect([none.period, none.price, none.emptiedTotal], [null, '', 30000]);

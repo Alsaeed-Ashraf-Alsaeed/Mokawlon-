@@ -436,7 +436,7 @@ const String kFormWantedKindHint = 'الشراء يُسعَّر بالوحدة،
 /// Under «نوع العرض». A type never rented offers two chips, so it does not describe the third, and says why there are two.
 String listingOfferHint({required bool rentable}) => rentable
     ? 'للبيع: تبيع ما تملك. للإيجار: تؤجّره بسعر لكل مدة. مطلوب: تبحث عمّن يبيعك أو يؤجّرك'
-    : 'للبيع: تبيع ما تملك. مطلوب: تبحث عمّن يبيعك. هذا الصنف لا يُعرض للإيجار';
+    : 'للبيع: تعرض ما تملكه للبيع. مطلوب: تبحث عمّن يبيعك ما تحتاجه. هذا الصنف لا يُعرض للإيجار.';
 
 /// The two chips after «مطلوب» (§3.1): the buying and the hiring.
 const String kFormWantedBuyChip = 'شراء';
@@ -493,21 +493,24 @@ String listingUnitFieldHint(ListingMode mode) => mode == ListingMode.wantedBuy
     ? 'الوحدة التي تُحسب بها الكمية التي تطلبها'
     : 'الوحدة التي تُحسب بها الكمية والسعر، مثل الطن أو الكيس أو المتر المربع';
 
-/// A type sold in one unit only has it picked, and says so: «يُباع بالوحدة»; a wish says «يُطلب بالوحدة».
-String listingFixedUnitLine(ListingMode mode, String unit) =>
-    '${mode == ListingMode.wantedBuy ? 'يُطلب' : 'يُباع'} ${listingUnitChip(unit)}';
+/// A type sold in one unit only has it picked, and says so, and what to write: «يُباع هذا الصنف بالوحدة، فاكتب عدد الوحدات المتوفرة»; a wish says
+/// «يُطلب هذا الصنف بالوحدة، فاكتب عدد الوحدات التي تحتاجها» (the owner's final words of 26 Nov 2026). The unit is said in its chip and its definite plural,
+/// so a type sold only by the cubic metre reads «يُباع هذا الصنف بالمتر المكعب، فاكتب عدد الأمتار المكعبة المتوفرة».
+String listingFixedUnitLine(ListingMode mode, String unit) => mode == ListingMode.wantedBuy
+    ? 'يُطلب هذا الصنف ${listingUnitChip(unit)}، فاكتب عدد ${listingUnitPlural(unit)} التي تحتاجها'
+    : 'يُباع هذا الصنف ${listingUnitChip(unit)}، فاكتب عدد ${listingUnitPlural(unit)} المتوفرة';
 
-/// What a number field says while it is greyed: nothing to count in, nothing to be per.
+/// What a number field says while it is greyed: nothing to count in, nothing to be per, and what to do next (the owner's final words of 26 Nov 2026).
 String listingPickFirst(ListingMode mode) {
   switch (mode) {
     case ListingMode.sale:
-      return 'اختر وحدة البيع أولًا';
+      return 'اختر وحدة البيع أولًا، ثم اكتب الكمية والسعر';
     case ListingMode.rent:
-      return 'اختر مدة الإيجار أولًا';
+      return 'اختر مدة الإيجار أولًا، ثم اكتب سعرها';
     case ListingMode.wantedBuy:
-      return 'اختر الوحدة أولًا';
+      return 'اختر الوحدة أولًا، ثم اكتب الكمية والميزانية';
     case ListingMode.wantedRent:
-      return 'اختر مدة الاستئجار أولًا';
+      return 'اختر مدة الاستئجار أولًا، ثم اكتب ميزانيتك لها';
   }
 }
 
@@ -570,17 +573,21 @@ String listingPricePreview(String priceLabel) => 'سيظهر في إعلانك: 
 String listingTotalHelper(num quantity, num pricePerUnit) =>
     'قيمة الكمية المتوفرة كلها بهذا السعر: ${listingMoney((quantity * pricePerUnit * 100).round() / 100)} ريال';
 
-/// An old sale priced as a total, opened to be edited (§2.3): its price is emptied, and this says what it was. A wish to buy that was budgeted as a whole
-/// says «ميزانيتك» and «الميزانية» for the «سعرك» and «السعر» (the plan words the sale's only).
+/// An old sale priced as a total, opened to be edited (§2.3): its price is emptied, and this says what it was, what the ad shows now, and what to write (the
+/// owner's final words of 26 Nov 2026). A wish to buy that was budgeted as a whole says «ميزانيتك» and «الميزانية» for the «سعرك» and «السعر». The unit is the
+/// words file's: its pill after «لكل», and «الطن الواحد» as it is («سعر الطن الواحد») or with its «ل» («للطن الواحد», «للوح الواحد», never «لللوح»).
 String listingOldTotalNote(num total, String unit, {bool wanted = false}) {
-  final String each = unit.trim().isEmpty ? 'الوحدة الواحدة' : listingUnitEach(unit);
+  final bool none = unit.trim().isEmpty;
+  final String each = none ? 'الوحدة الواحدة' : listingUnitEach(unit);
+  final String pill = none ? 'وحدة' : listingUnitPill(unit);
   return wanted
-      ? 'كانت ميزانيتك محفوظة للكمية كاملة (${listingMoney(total)} ريال). اكتب الآن ميزانية $each'
-      : 'كان سعرك محفوظًا للكمية كاملة (${listingMoney(total)} ريال). اكتب الآن سعر $each';
+      ? 'كانت ميزانيتك محفوظة للكمية كلها (${listingMoney(total)} ريال)، والإعلان يعرض الميزانية الآن لكل $pill. اكتب ميزانيتك ${_forEach(each)}'
+      : 'كان سعرك محفوظًا للكمية كلها (${listingMoney(total)} ريال)، والإعلان يعرض السعر الآن لكل $pill. اكتب سعر $each';
 }
 
 /// An old wish to rent budgeted as a whole, opened to be edited: its budget is emptied, and this says what it was. Its «per» is the period the seller picks next.
-String listingOldBudgetPeriodNote(num total) => 'كانت ميزانيتك محفوظة كمبلغ إجمالي (${listingMoney(total)} ريال). اختر المدة واكتب ميزانيتها';
+String listingOldBudgetPeriodNote(num total) =>
+    'كانت ميزانيتك محفوظة كمبلغ إجمالي (${listingMoney(total)} ريال)، والإعلان يعرض الميزانية الآن لكل مدة. اختر مدة الاستئجار، ثم اكتب ميزانيتك لها';
 
 const String kFormNegotiableLabel = 'السعر قابل للتفاوض';
 const String kFormNegotiableHint = 'يظهر للمشتري أنك تقبل التفاوض على السعر';
@@ -592,9 +599,10 @@ String listingErrorQuantity(ListingMode mode, String unit) => mode == ListingMod
     ? 'اكتب الكمية المطلوبة ${listingUnitChip(unit)}'
     : 'اكتب الكمية المتوفرة ${listingUnitChip(unit)}';
 
-/// A counted unit takes whole numbers: a quantity or a lowest order that carries a fraction (typed under a ton, kept after the unit became a bag) says so, and is
-/// not read as «أكبر من الكمية».
-const String kFormErrorWholeNumber = 'اكتب العدد بلا كسور';
+/// A counted unit takes whole numbers: a quantity or a lowest order that carries a fraction (typed under a ton, kept after the unit became a bag) says so, in the
+/// unit's own definite plural («تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3»), and is not read as «أكبر من الكمية» (the owner's final words of
+/// 26 Nov 2026).
+String listingErrorWholeNumber(String unit) => 'تُحسب ${listingUnitPlural(unit)} بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3';
 
 String listingErrorMinOrder(num minOrder, num quantity, String unit) =>
     'أقل كمية للطلب (${listingNumber(minOrder)} ${listingUnitPill(unit)}) أكبر من الكمية المتوفرة (${listingNumber(quantity)} ${listingUnitPill(unit)})';
@@ -604,7 +612,8 @@ String listingErrorPeriod(ListingMode mode) => mode == ListingMode.wantedRent ? 
 const String kFormErrorPrice = 'اكتب السعر بالأرقام بالريال، أو اتركه فارغًا ليظهر «السعر عند الطلب»';
 
 // The draft and the edit (§10).
-String listingDraftRestored(String date) => 'أكملنا إعلانك الذي لم يُرسل (حُفظ $date)';
+/// [date] is `25/11/2026`. The last clause names the button the banner carries beside it (the owner's final words of 26 Nov 2026).
+String listingDraftRestored(String date) => 'استعدنا إعلانك الذي لم يُرسل بعد (حُفظ في $date). أكمله من حيث توقفت، أو اختر «ابدأ من جديد»';
 const String kFormStartOver = 'ابدأ من جديد';
 const String kFormWantedDropsPhotos = 'إعلان «مطلوب» لا يحمل صورًا، وستُزال صور هذا الإعلان. متابعة؟';
 const String kFormContinue = 'متابعة';

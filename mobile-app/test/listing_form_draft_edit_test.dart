@@ -77,7 +77,7 @@ void main() {
       final DateTime saved = DateTime.now().subtract(const Duration(days: 2));
       await openGoodsForm(tester, draft: <String, dynamic>{..._draft('excavator', 'rent'), 'savedAt': saved.toString()});
       expect(find.byKey(const ValueKey<String>('draft-restored')), findsOneWidget);
-      expect(find.text('أكملنا إعلانك الذي لم يُرسل (حُفظ ${saved.day}/${saved.month}/${saved.year})'), findsOneWidget);
+      expect(find.text('استعدنا إعلانك الذي لم يُرسل بعد (حُفظ في ${saved.day}/${saved.month}/${saved.year}). أكمله من حيث توقفت، أو اختر «ابدأ من جديد»'), findsOneWidget);
       expect(find.text('ابدأ من جديد'), findsOneWidget);
     });
 
@@ -119,9 +119,9 @@ void main() {
       expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('offer-choice-sale'))).selected, isTrue);
       await nextStep(tester, 2);
       expect(textOf(tester, 'goods-price'), '');
-      expect(find.text('كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد'), findsOneWidget);
+      expect(find.text('كان سعرك محفوظًا للكمية كلها (18,000 ريال)، والإعلان يعرض السعر الآن لكل طن. اكتب سعر الطن الواحد'), findsOneWidget);
       await typeInto(tester, 'goods-price', '180');
-      expect(find.text('كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد'), findsNothing);
+      expect(find.text('كان سعرك محفوظًا للكمية كلها (18,000 ريال)، والإعلان يعرض السعر الآن لكل طن. اكتب سعر الطن الواحد'), findsNothing);
     });
 
     testWidgets('A UNIT THE TYPE NO LONGER SELLS IN, A PERIOD THAT IS NOT ONE OF THE SIX, AND AN OFFER THE TYPE DOES NOT HAVE ARE CLEARED, not restored into a form that cannot draw them', (WidgetTester tester) async {
@@ -244,7 +244,7 @@ void main() {
           existing: savedListing(type: 'rebar', offer: ListingOfferType.sale, priceUnit: ListingPriceUnit.total, unit: 'طن', quantity: 100, price: 18000));
       await nextStep(tester, 2);
       expect(textOf(tester, 'goods-price'), '');
-      expect(find.text('كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد'), findsOneWidget);
+      expect(find.text('كان سعرك محفوظًا للكمية كلها (18,000 ريال)، والإعلان يعرض السعر الآن لكل طن. اكتب سعر الطن الواحد'), findsOneWidget);
       expect(find.text('سيظهر في إعلانك: السعر عند الطلب'), findsOneWidget);
       await typeInto(tester, 'goods-price', '180');
       await nextStep(tester, 2);
@@ -273,7 +273,7 @@ void main() {
   });
 
   group('M2, L1: an old total is nobody\'s «per»', () {
-    const String wishNote = 'كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الوحدة الواحدة';
+    const String wishNote = 'كانت ميزانيتك محفوظة للكمية كلها (50,000 ريال)، والإعلان يعرض الميزانية الآن لكل وحدة. اكتب ميزانيتك للوحدة الواحدة';
 
     testWidgets('M2: AN OLD WISH TO BUY budgeted as a whole (no quantity, no unit) OPENS WITH AN EMPTY PRICE AND THE NOTE, and what is typed next is sent per unit', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester,
@@ -283,7 +283,7 @@ void main() {
       expect(find.text(wishNote), findsOneWidget);
       expect(find.text('سيظهر في إعلانك: الميزانية غير محددة'), findsNothing, reason: 'nothing to preview before a unit is picked');
       await tapKey(tester, 'unit-طن');
-      expect(find.text('كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الطن الواحد'), findsOneWidget, reason: 'the note names the unit once it is picked');
+      expect(find.text('كانت ميزانيتك محفوظة للكمية كلها (50,000 ريال)، والإعلان يعرض الميزانية الآن لكل طن. اكتب ميزانيتك للطن الواحد'), findsOneWidget, reason: 'the note names the unit once it is picked');
       expect(find.text('سيظهر في إعلانك: الميزانية غير محددة'), findsOneWidget);
       await typeInto(tester, 'goods-quantity', '50');
       await typeInto(tester, 'goods-price', '1000');
@@ -298,7 +298,7 @@ void main() {
       await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: ListingOfferType.sale, priceUnit: ListingPriceUnit.total, unit: 'طن', price: 18000));
       await nextStep(tester, 2);
       expect(textOf(tester, 'goods-price'), '');
-      expect(find.text('كان سعرك محفوظًا للكمية كاملة (18,000 ريال). اكتب الآن سعر الطن الواحد'), findsOneWidget);
+      expect(find.text('كان سعرك محفوظًا للكمية كلها (18,000 ريال)، والإعلان يعرض السعر الآن لكل طن. اكتب سعر الطن الواحد'), findsOneWidget);
       expect(find.text('سيظهر في إعلانك: السعر عند الطلب'), findsOneWidget);
     });
 
@@ -321,7 +321,7 @@ void main() {
       await nextStep(tester, 2);
       expect(textOf(tester, 'goods-price'), '');
       expect(textOf(tester, 'goods-quantity'), '50');
-      expect(find.text('كانت ميزانيتك محفوظة للكمية كاملة (50,000 ريال). اكتب الآن ميزانية الطن الواحد'), findsOneWidget);
+      expect(find.text('كانت ميزانيتك محفوظة للكمية كلها (50,000 ريال)، والإعلان يعرض الميزانية الآن لكل طن. اكتب ميزانيتك للطن الواحد'), findsOneWidget);
     });
 
     testWidgets('M2 CONTROLS FOR THE DRAFT: an old draft that picked «لكل وحدة», and a draft of today (it has a `period`), keep the price', (WidgetTester tester) async {
@@ -336,7 +336,7 @@ void main() {
       expect(find.textContaining('كانت ميزانيتك محفوظة'), findsNothing);
     });
 
-    const String rentNote = 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال). اختر المدة واكتب ميزانيتها';
+    const String rentNote = 'كانت ميزانيتك محفوظة كمبلغ إجمالي (30,000 ريال)، والإعلان يعرض الميزانية الآن لكل مدة. اختر مدة الاستئجار، ثم اكتب ميزانيتك لها';
 
     testWidgets('L1: AN OLD WISH TO RENT budgeted as a whole OPENS WITH AN EMPTY BUDGET AND THE NOTE; the period picked and a budget typed are sent per it', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester,
@@ -348,7 +348,7 @@ void main() {
       }
       expect(textOf(tester, 'goods-price'), '');
       expect(find.text(rentNote), findsOneWidget);
-      expect(find.text('اختر مدة الاستئجار أولًا'), findsOneWidget, reason: 'the budget waits for a period');
+      expect(find.text('اختر مدة الاستئجار أولًا، ثم اكتب ميزانيتك لها'), findsOneWidget, reason: 'the budget waits for a period');
       await tapChip(tester, 'بالشهر');
       expect(find.text(rentNote), findsOneWidget, reason: 'still said until a budget is typed');
       await typeInto(tester, 'goods-price', '30000');

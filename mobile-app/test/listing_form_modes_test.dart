@@ -65,7 +65,7 @@ void main() {
         expect(chip(old), findsNothing, reason: old);
       }
       expect(find.text('نوع العرض'), findsOneWidget);
-      expect(find.text('للبيع: تبيع ما تملك. مطلوب: تبحث عمّن يبيعك. هذا الصنف لا يُعرض للإيجار'), findsOneWidget);
+      expect(find.text('للبيع: تعرض ما تملكه للبيع. مطلوب: تبحث عمّن يبيعك ما تحتاجه. هذا الصنف لا يُعرض للإيجار.'), findsOneWidget);
     });
 
     testWidgets('AN EXCAVATOR is hired: three chips, and the offer line explains each', (WidgetTester tester) async {
@@ -253,7 +253,7 @@ void main() {
   });
 
   group('step 3 for a sale (§3.3, S1, S2, S5, S10, S24, S25)', () {
-    testWidgets('S1: PICKING «طن» draws «طن» at once in the quantity, the lowest order and the price, which were greyed with «اختر وحدة البيع أولًا» until then', (WidgetTester tester) async {
+    testWidgets('S1: PICKING «طن» draws «طن» at once in the quantity, the lowest order and the price, which were greyed with «اختر وحدة البيع أولًا، ثم اكتب الكمية والسعر» until then', (WidgetTester tester) async {
       await _toStepThree(tester, 'cement', 'للبيع');
       expect(_header('الكمية والسعر'), findsOneWidget);
       // Before a unit: greyed, and the sentence says what to do; nothing is drawn as a unit yet.
@@ -261,7 +261,7 @@ void main() {
         expect(fieldEnabled(tester, key), isFalse, reason: key);
         expect(pillIn(tester, key), isNull, reason: key);
       }
-      expect(find.text('اختر وحدة البيع أولًا'), findsNWidgets(3));
+      expect(find.text('اختر وحدة البيع أولًا، ثم اكتب الكمية والسعر'), findsNWidgets(3));
       expect(find.text('وحدة البيع'), findsOneWidget);
       expect(find.text('الوحدة التي تُحسب بها الكمية والسعر، مثل الطن أو الكيس أو المتر المربع'), findsOneWidget);
       expect(find.text('السعر'), findsOneWidget, reason: 'nothing to be per yet');
@@ -274,7 +274,7 @@ void main() {
       for (final String key in <String>['goods-quantity', 'goods-min-order', 'goods-price']) {
         expect(fieldEnabled(tester, key), isTrue, reason: key);
       }
-      expect(find.text('اختر وحدة البيع أولًا'), findsNothing);
+      expect(find.text('اختر وحدة البيع أولًا، ثم اكتب الكمية والسعر'), findsNothing);
       // The labels and the hints follow the unit.
       expect(find.text('الكمية المتوفرة'), findsOneWidget);
       expect(find.text('اكتب عدد الأطنان المتوفرة للبيع الآن'), findsOneWidget);
@@ -318,10 +318,10 @@ void main() {
       expect(find.byKey(const ValueKey<String>('price-total')), findsNothing);
     });
 
-    testWidgets('S5: A MACHINE for sale: «يُباع بالوحدة», no unit to choose, and the quantity starts at 1', (WidgetTester tester) async {
+    testWidgets('S5: A MACHINE for sale: «يُباع هذا الصنف بالوحدة، فاكتب عدد الوحدات المتوفرة», no unit to choose, and the quantity starts at 1', (WidgetTester tester) async {
       await _toStepThree(tester, 'excavator', 'للبيع');
       expect(find.byKey(const ValueKey<String>('fixed-unit')), findsOneWidget);
-      expect(find.text('يُباع بالوحدة'), findsOneWidget);
+      expect(find.text('يُباع هذا الصنف بالوحدة، فاكتب عدد الوحدات المتوفرة'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('unit-وحدة')), findsNothing);
       expect(textOf(tester, 'goods-quantity'), '1');
       expect(pillIn(tester, 'goods-quantity'), 'وحدة');
@@ -337,7 +337,7 @@ void main() {
       expect(find.text('أقل كمية للصبة'), findsNothing);
       await answerStepTwo(tester, 'readyMixConcrete', ListingOfferType.sale);
       await nextStep(tester);
-      expect(find.text('يُباع بالمتر المكعب'), findsOneWidget);
+      expect(find.text('يُباع هذا الصنف بالمتر المكعب، فاكتب عدد الأمتار المكعبة المتوفرة'), findsOneWidget);
       expect(textOf(tester, 'goods-quantity'), '1');
       expect(find.text('أقل كمية للطلب'), findsOneWidget, reason: 'step 3\'s is the one minimum');
     });
@@ -368,7 +368,7 @@ void main() {
       expect(textOf(tester, 'goods-quantity'), '2.5');
     });
 
-    testWidgets('L2 (P5): A LOWEST ORDER OF 2.5 طن, THEN THE UNIT BECOMES A BAG: «اكتب العدد بلا كسور», never «أكبر من الكمية المتوفرة»', (WidgetTester tester) async {
+    testWidgets('L2 (P5): A LOWEST ORDER OF 2.5 طن, THEN THE UNIT BECOMES A BAG: «تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3», never «أكبر من الكمية المتوفرة»', (WidgetTester tester) async {
       await _toStepThree(tester, 'cement', 'للبيع');
       await tapKey(tester, 'unit-طن');
       await typeInto(tester, 'goods-quantity', '10');
@@ -376,7 +376,7 @@ void main() {
       await tapKey(tester, 'unit-كيس');
       expect(textOf(tester, 'goods-min-order'), '2.5', reason: 'the number stays when the unit changes: the form must say what is wrong with it');
       await nextStep(tester);
-      expect(find.text('اكتب العدد بلا كسور'), findsOneWidget);
+      expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsOneWidget);
       expect(find.textContaining('أقل كمية للطلب ('), findsNothing);
       expect(_header('الكمية والسعر'), findsOneWidget, reason: 'it stays on step 3');
       // The quantity's own fraction, the same way.
@@ -385,14 +385,14 @@ void main() {
       await typeInto(tester, 'goods-quantity', '2.5');
       await tapKey(tester, 'unit-كيس');
       await nextStep(tester);
-      expect(find.text('اكتب العدد بلا كسور'), findsOneWidget);
+      expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsOneWidget);
       expect(find.text('اكتب الكمية المتوفرة بالكيس'), findsNothing);
       // CONTROL: whole numbers, with the lowest order over the quantity, is the comparison.
       await typeInto(tester, 'goods-quantity', '2');
       await typeInto(tester, 'goods-min-order', '3');
       await nextStep(tester);
       expect(find.text('أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)'), findsOneWidget);
-      expect(find.text('اكتب العدد بلا كسور'), findsNothing);
+      expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsNothing);
     });
 
     testWidgets('L3: «٫» AND «.» ARE THE POINT, «,» AND «٬» GROUP THOUSANDS: «1,500» is 1500 and never 1.5, typed or pasted', (WidgetTester tester) async {
@@ -463,7 +463,7 @@ void main() {
         expect(find.text('وحدة البيع'), findsNothing);
         expect(find.text('مدة التسعير'), findsOneWidget);
         expect(find.text('اختر المدة التي تحدد سعرها، ويظهر السعر في إعلانك لكل مدة منها'), findsOneWidget);
-        expect(find.text('اختر مدة الإيجار أولًا'), findsOneWidget, reason: 'the price is greyed until a period');
+        expect(find.text('اختر مدة الإيجار أولًا، ثم اكتب سعرها'), findsOneWidget, reason: 'the price is greyed until a period');
         expect(fieldEnabled(tester, 'goods-price'), isFalse);
         expect(pillIn(tester, 'goods-price'), isNull);
       });
@@ -596,7 +596,7 @@ void main() {
       expect(_header('الكمية والميزانية'), findsOneWidget);
       expect(find.text('الوحدة'), findsOneWidget);
       expect(find.text('الوحدة التي تُحسب بها الكمية التي تطلبها'), findsOneWidget);
-      expect(find.text('اختر الوحدة أولًا'), findsNWidgets(2));
+      expect(find.text('اختر الوحدة أولًا، ثم اكتب الكمية والميزانية'), findsNWidgets(2));
       expect(find.byKey(const ValueKey<String>('goods-min-order')), findsNothing);
       expect(find.text('السعر قابل للتفاوض'), findsNothing);
       await tapKey(tester, 'unit-طن');
@@ -622,7 +622,7 @@ void main() {
       expect(_header('مدة الاستئجار والميزانية'), findsOneWidget);
       expect(find.text('مدة الاستئجار'), findsOneWidget);
       expect(find.text('اختر المدة التي تريد الاستئجار بها'), findsOneWidget);
-      expect(find.text('اختر مدة الاستئجار أولًا'), findsOneWidget);
+      expect(find.text('اختر مدة الاستئجار أولًا، ثم اكتب ميزانيتك لها'), findsOneWidget);
       for (final String w in _periodChips.keys) {
         expect(chipDrawn(w), isTrue, reason: w);
       }

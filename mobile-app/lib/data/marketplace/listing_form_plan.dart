@@ -280,12 +280,12 @@ String? validateStepThree({
     final num? quantity = parseFormNumber(quantityText);
     final int places = listingUnitDecimals(unit);
     if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity) return listingErrorQuantity(mode, unit);
-    if (decimalPlacesOf(quantityText.trim()) > places) return places == 0 ? kFormErrorWholeNumber : listingErrorQuantity(mode, unit);
+    if (decimalPlacesOf(quantityText.trim()) > places) return places == 0 ? listingErrorWholeNumber(unit) : listingErrorQuantity(mode, unit);
     if (mode == ListingMode.sale && minOrderText.trim().isNotEmpty) {
       final num? least = parseFormNumber(minOrderText);
       if (least == null || least < 0) return listingErrorMinOrder(least ?? 0, quantity, unit);
       // A fraction on a counted unit is its own mistake, said before the two are compared: «2.5 طن» typed, then the unit changed to «كيس», is not «أكبر من الكمية».
-      if (decimalPlacesOf(minOrderText.trim()) > places) return places == 0 ? kFormErrorWholeNumber : listingErrorMinOrder(least, quantity, unit);
+      if (decimalPlacesOf(minOrderText.trim()) > places) return places == 0 ? listingErrorWholeNumber(unit) : listingErrorMinOrder(least, quantity, unit);
       if (least > quantity) return listingErrorMinOrder(least, quantity, unit);
     }
   }
