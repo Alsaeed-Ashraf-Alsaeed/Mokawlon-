@@ -22,6 +22,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/widgets/list_footer.dart' show ListEndFooter;
 import 'package:real_state/ui/widgets/quotes/hire_sheet.dart' show kHireOfferMovedLine, kHireSheetClearLine, kHireSheetWaitsLine, kHireUncheckedLine;
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' as terms;
 
@@ -543,6 +544,56 @@ void main() {
       await schedFrames(tester, 10);
       expect(_hire(), findsNothing, reason: 'the older list read, which saw the offer pending, was dropped: it does not undo what the check read');
       expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text('سحب المقاول عرضه')), findsOneWidget);
+    });
+
+    // R-1 of the B6b re-check: _keepRead bumps the read generation, and _loadOlder dropped a page asked before the bump with a bare return, leaving the footer
+    // spinning for good (nothing but a first-page read clears it). Two offers on page one, a third on the page «عروض أقدم» asks for.
+    Future<SchedStore> twoWithAPageLeft(WidgetTester tester) async {
+      userPhone = schedCustomer;
+      final Map<String, dynamic> first = schedOffer(stages: false);
+      final Map<String, dynamic> second = schedOffer(id: 'q2', price: 52000, stages: false);
+      final SchedStore store = SchedStore(first);
+      store.pages = <List<Map<String, dynamic>>>[
+        <Map<String, dynamic>>[first, second],
+        <Map<String, dynamic>>[schedOffer(id: 'q3', price: 61000, stages: false)],
+      ];
+      await schedPump(tester, schedOwnProject(), SchedCubit(store, schedCustomer), size: const Size(400, 2400));
+      return store;
+    }
+
+    bool footerLoading(WidgetTester tester) => tester.widget<ListEndFooter>(find.byType(ListEndFooter)).loading;
+
+    testWidgets('R-1: «عروض أقدم» is not left spinning when the hire\'s check keeps its copy while the older page is out and the older page then lands', (tester) async {
+      final SchedStore store = await twoWithAPageLeft(tester);
+      expect(find.text('عروض أقدم'), findsOneWidget, reason: 'CONTROL: a page is left');
+      final Completer<void> slow = Completer<void>();
+      store.holds.add(slow);
+      await schedTap(tester, find.text('عروض أقدم'));
+      expect(footerLoading(tester), isTrue, reason: 'CONTROL: the older page is out and the footer says so');
+      await schedTap(tester, _hire());
+      await _confirmHire(tester);
+      expect(store.approved, <String>['api:q1'], reason: 'CONTROL: the hire landed (the check kept its copy, which bumped the generation)');
+      slow.complete();
+      await schedFrames(tester, 10);
+      expect(footerLoading(tester), isFalse, reason: 'the older page was dropped, and the footer is not left spinning');
+      expect(find.text('عروض أقدم'), findsOneWidget, reason: 'it asks again, from the cursor the list holds');
+      expect(find.byKey(const ValueKey<String>('offerAccept-api:q3')), findsNothing, reason: 'the dropped page appended nothing');
+    });
+
+    testWidgets('R-1: the same when the older page FAILS after the generation moved: dropped, the footer not spinning and not showing a failure of a read nobody wants', (tester) async {
+      final SchedStore store = await twoWithAPageLeft(tester);
+      final Completer<void> slow = Completer<void>();
+      store.holds.add(slow);
+      await schedTap(tester, find.text('عروض أقدم'));
+      await schedTap(tester, _hire());
+      await _confirmHire(tester);
+      expect(store.approved, <String>['api:q1'], reason: 'CONTROL: the hire landed');
+      store.failReads = true;
+      slow.complete();
+      await schedFrames(tester, 10);
+      expect(footerLoading(tester), isFalse);
+      expect(find.text('عروض أقدم'), findsOneWidget, reason: 'the button, not a failed-page retry');
+      expect(find.text('تعذر تحميل المزيد من العروض'), findsNothing);
     });
 
     testWidgets('R7 of the B6b review: an offer HIRED ELSEWHERE in the seconds after `answer_first` says that nothing was accepted and its card\'s word, not «accept again»', (tester) async {

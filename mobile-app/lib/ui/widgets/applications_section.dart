@@ -728,7 +728,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     try {
       final QuotesOnPage page =
           await _usersCubit.loadAskedServiceApplications(widget.askedService, after: after);
-      if (!mounted || generation != _readGeneration) return;
+      if (!mounted) return;
+      if (generation != _readGeneration) return _droppedOlderPage();
       setState(() {
         final List<ServiceApplication> list = List<ServiceApplication>.of(_applications);
         _keepEachOnce(list, page.items);
@@ -738,13 +739,20 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
         _olderLoading = false;
       });
     } catch (_) {
-      if (!mounted || generation != _readGeneration) return;
+      if (!mounted) return;
+      if (generation != _readGeneration) return _droppedOlderPage();
       setState(() {
         _olderLoading = false;
         _olderFailed = true;
       });
     }
   }
+
+  /// An older page that was asked for before the generation moved is dropped (what it brought is as old as the list it would be appended to), and the footer
+  /// is NOT left spinning: nothing else clears [_olderLoading] when what moved the generation was not a read of the first page. A first-page read clears
+  /// it itself, when it lands, but [_keepRead] (the hire's check keeping its copy, B6b) does not, so «عروض أقدم» stayed a spinner for good until some other list
+  /// read landed (the B6b re-check's R-1). Cleared here, the footer asks again from the cursor the list holds.
+  void _droppedOlderPage() => setState(() => _olderLoading = false);
 
   // ---------------------------------------------------------------- contractor
 
