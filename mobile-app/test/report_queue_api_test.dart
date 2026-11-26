@@ -47,7 +47,7 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 Map<String, dynamic> _row(String id,
         {String status = 'pending', String details = 'يطلب تحويل المبلغ خارج المنصة', int open = 1, String? reportedId = _reported,
         String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z',
-        Object heldPhotos = const <String>[], bool routed = false, bool inConflict = false, bool decidedInConflict = false}) =>
+        Object heldPhotos = const <String>[], bool routed = false, bool inConflict = false, bool decidedInConflict = false, bool party = false}) =>
     <String, dynamic>{
       'id': id, 'kind': 'chatMessage', 'kindLabel': 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': details, 'contentId': null, 'contentKey': 'm-1', 'contentSummary': 'حوّل العربون على هذا الحساب',
@@ -56,7 +56,7 @@ Map<String, dynamic> _row(String id,
       'tookDownAt': null, 'reporterId': reporterPhone == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
       'reporterPhone': reporterPhone, 'reportedId': reportedId, 'reportedPhone': reportedId == null ? null : _reportedPhone,
       'reportedName': reportedId == null ? null : 'مقاول التجربة', 'openAgainstReported': open, 'takedownAvailable': false,
-      'heldPhotos': heldPhotos, 'routed': routed, 'inConflict': inConflict, 'decidedInConflict': decidedInConflict,
+      'heldPhotos': heldPhotos, 'routed': routed, 'inConflict': inConflict, 'decidedInConflict': decidedInConflict, 'party': party,
     };
 
 class _Server {
@@ -198,7 +198,7 @@ void main() {
       expect(core, contains('reports_routed_away(\$1::uuid[])'));
       expect(route, contains("routed: { type: 'boolean' }"));
       expect(RegExp(r"required: \[[^\]]*'routed'[^\]]*\]").hasMatch(route), isTrue, reason: 'a response schema strips what it does not require');
-      expect(File('lib/data/api/report_queue_api.dart').readAsStringSync(), contains("routed: j['routed'] == true,"));
+      expect(File('lib/data/api/report_queue_api.dart').readAsStringSync(), contains("routed: j['routed'] == true || j['party'] == true,"));
     });
 
     test('0519: inConflict and decidedInConflict are true only when true (a missing field is an older server: false); routed AND inConflict is read as routed; a press refused as routed clears the warning and nothing else', () {
@@ -224,17 +224,40 @@ void main() {
       expect(tied.inConflict, isTrue, reason: 'the original is not changed in place');
     });
 
+    test('0519: party is true only when true; it is always routed (the door refuses a party), never an in-conflict warning; a press refused as a party\'s turns a row into one, keeping the rest', () {
+      expect(QueuedReport.fromJson(_row(_r1)..remove('party')).party, isFalse, reason: 'an older server never says it');
+      for (final Object? v in <Object?>[null, 'true', 1, 0, false, <Object?>[]]) {
+        expect(QueuedReport.fromJson(<String, dynamic>{..._row(_r1), 'party': v}).party, isFalse, reason: '$v');
+      }
+      final QueuedReport party = QueuedReport.fromJson(_row(_r1, party: true, routed: true, open: 3));
+      expect(<bool>[party.party, party.routed, party.inConflict], <bool>[true, true, false]);
+      expect(party.oneFewerOpen().party, isTrue, reason: 'lowering the count dropped the flag');
+      // Never trust a server that says party without routed: the door refuses a party, so the card draws no verdicts.
+      expect(QueuedReport.fromJson(_row(_r1, party: true)).routed, isTrue);
+      // And a server that says in-conflict beside party is read as the party.
+      expect(QueuedReport.fromJson(_row(_r1, party: true, routed: true, inConflict: true)).inConflict, isFalse);
+      final QueuedReport plain = QueuedReport.fromJson(_row(_r1, open: 3, inConflict: true));
+      final QueuedReport marked = plain.asParty();
+      expect(<Object>[marked.party, marked.routed, marked.inConflict, marked.id, marked.othersOpen], <Object>[true, true, false, plain.id, plain.othersOpen]);
+      expect(plain.party, isFalse, reason: 'the original is not changed in place');
+    });
+
     test('0519: the keys the app reads are the ones the server writes — core\'s row(), its two reads, and the route\'s response schema, where a field must be REQUIRED or the route strips it', () {
       final String core = File('../backend/core/src/reports-admin.ts').readAsStringSync();
       final String route = File('../backend/api/src/report-routes.ts').readAsStringSync();
       final String app = File('lib/data/api/report_queue_api.dart').readAsStringSync();
       expect(core, contains('inConflict: boolean;'));
       expect(core, contains('decidedInConflict: boolean;'));
+      expect(core, contains('party: boolean;'));
+      expect(core, contains('party: party.has(String(r.id)),'));
+      expect(core, contains('reports_party_to(\$1::uuid[])'));
       expect(core, contains('inConflict: despite.has(String(r.id)),'));
       expect(core, contains('decidedInConflict: r.decided_in_conflict === true,'));
       expect(core, contains('reports_decidable_despite_tie(\$1::uuid[])'));
       expect(route, contains("inConflict: { type: 'boolean' }, decidedInConflict: { type: 'boolean' }"));
-      for (final String key in <String>['inConflict', 'decidedInConflict']) {
+      expect(route, contains("party: { type: 'boolean' },"));
+      expect(route, contains("if (out.code === 'report_party') return fail(reply, 409, 'conflict', { reason: 'party' });"));
+      for (final String key in <String>['inConflict', 'decidedInConflict', 'party']) {
         expect(RegExp("required: \\[[^\\]]*'$key'[^\\]]*\\]").hasMatch(route), isTrue, reason: 'a response schema strips what it does not require: $key');
       }
       expect(app, contains("j['inConflict'] == true && j['routed'] != true"));
@@ -626,6 +649,41 @@ void main() {
       await _settle(tester);
       expect(find.text(kReportQueueTiedDeadlock), findsNothing, reason: 'the warning that nobody else was free outlived the refusal that says somebody is');
       expect(find.text(kReportQueueRouted), findsNWidgets(2), reason: 'the toast, and the card that now says it');
+      expect(find.text('صرف النظر'), findsNothing);
+      await _drainToasts(tester);
+    });
+
+    testWidgets('A PARTY (0519): a waiting row the moderator is himself the reported party or the reporter of says THAT, in its own sentence, first, and offers no verdict; it is neither today\'s refusal nor the deadlock warning', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1, routed: true, party: true), _row(_r2, details: 'بلاغ آخر')]);
+      await pump(tester, s);
+      final Finder partyCard = find.byKey(const ValueKey<String>('report-card-$_r1'));
+      final Finder plainCard = find.byKey(const ValueKey<String>('report-card-$_r2'));
+      expect(<int>[partyCard.evaluate().length, plainCard.evaluate().length], <int>[1, 1], reason: 'both rows drawn: the controls');
+      expect(find.descendant(of: partyCard, matching: find.text(kReportQueueParty)), findsOneWidget);
+      expect(find.text(kReportQueueParty), findsOneWidget, reason: 'one sentence on the screen: the party row\'s');
+      expect(find.text(kReportQueueRouted), findsNothing, reason: 'it does not promise that another moderator decides: there may be none');
+      expect(find.text(kReportQueueTiedDeadlock), findsNothing);
+      expect(kReportQueueParty, isNot(contains('مشرف آخر')), reason: 'the sentence promises nobody else');
+      expect(<int>[
+        find.descendant(of: partyCard, matching: find.text('صرف النظر')).evaluate().length,
+        find.descendant(of: partyCard, matching: find.widgetWithText(ElevatedButton, 'تمت المعالجة')).evaluate().length,
+      ], <int>[0, 0], reason: 'a party was offered a verdict the server refuses for ever');
+      expect(find.descendant(of: plainCard, matching: find.text('صرف النظر')), findsOneWidget, reason: 'the row beside it keeps its verdicts');
+      expect(find.descendant(of: partyCard, matching: find.text('عرض الحساب')), findsOneWidget, reason: 'looking at the account decides nothing');
+      expect(tester.getTopLeft(find.descendant(of: partyCard, matching: find.text(kReportQueueParty))).dy,
+          lessThan(tester.getTopLeft(find.descendant(of: partyCard, matching: find.text('محاولة نصب أو احتيال'))).dy));
+    });
+
+    testWidgets('A PARTY (0519): a press the server refuses as a party\'s (a row that said nothing, or that warned of the deadlock) turns into the party\'s sentence, and the verdicts go', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_r1, inConflict: true)]);
+      s.decision = () => _refusal(409, 'conflict', 'party');
+      await pump(tester, s);
+      expect(find.text(kReportQueueTiedDeadlock), findsOneWidget, reason: 'CONTROL: the warning before the press');
+      await tester.tap(find.text('صرف النظر'));
+      await _settle(tester);
+      expect(find.text(kReportQueueTiedDeadlock), findsNothing);
+      expect(find.text(kReportQueueParty), findsNWidgets(2), reason: 'the toast, and the card that now says it');
+      expect(find.text(kReportQueueRouted), findsNothing);
       expect(find.text('صرف النظر'), findsNothing);
       await _drainToasts(tester);
     });

@@ -33,6 +33,7 @@ class QueuedReport {
     this.heldPhotos = const <String>[],
     this.routed = false,
     this.inConflict = false,
+    this.party = false,
     this.decidedInConflict = false,
   });
 
@@ -72,11 +73,14 @@ class QueuedReport {
           : const <String>[],
       // 0399: only a literal true. A server that does not send the field is an older one, which has never said a
       // report was routed away, so the buttons stay (and its 409 still flips the card, see [asRouted]).
-      routed: j['routed'] == true,
+      routed: j['routed'] == true || j['party'] == true,
       // 0519: the server's own word that the signed-in moderator is tied to a party and may decide anyway, because no other moderator is free
       // (Decision W's deadlock permit, read ahead). Only a literal true, and never together with `routed`: a server that says both is read as
       // routed, the safer card (no verdict offered). An older server never sends it, and its door lets the same decision through unwarned.
-      inConflict: j['inConflict'] == true && j['routed'] != true,
+      inConflict: j['inConflict'] == true && j['routed'] != true && j['party'] != true,
+      // 0519: the signed-in moderator is himself the reported party or the reporter: a party never decides, deadlock or not, and the card says
+      // THAT. Only a literal true; the server sends it together with `routed` (the door refuses), and the card draws the party's sentence.
+      party: j['party'] == true,
       // 0519: a moderator tied to a party decided this report because no other moderator was free (the record, never cleared).
       decidedInConflict: j['decidedInConflict'] == true,
     );
@@ -130,6 +134,11 @@ class QueuedReport {
   /// the decision is recorded with that note and told to the owner.
   final bool inConflict;
 
+  /// The signed-in moderator IS the reported party or the reporter (0519's `reports_party_to`): a party never decides this report, whoever else
+  /// is or is not free, so the card says so, in its own sentence and not «another moderator decides» (which may be false: nobody else may be able
+  /// to). The verdicts are not offered.
+  final bool party;
+
   /// A moderator tied to a party decided this report because no other moderator was free (0519): the record, which names nobody.
   final bool decidedInConflict;
 
@@ -141,8 +150,12 @@ class QueuedReport {
   /// the warning that none did is gone).
   QueuedReport asRouted() => _with(routed: true, inConflict: false);
 
+  /// This row once a press was refused as a party's: the same report, now known to be one the moderator may never decide (a tie made since the
+  /// read, or an older server that never said it).
+  QueuedReport asParty() => _with(routed: true, inConflict: false, party: true);
+
   /// One copy for both, so a field added to the row cannot be kept by one of them and dropped by the other.
-  QueuedReport _with({int? othersOpen, bool? routed, bool? inConflict}) => QueuedReport(
+  QueuedReport _with({int? othersOpen, bool? routed, bool? inConflict, bool? party}) => QueuedReport(
         id: id,
         kindLabel: kindLabel,
         kind: kind,
@@ -161,6 +174,7 @@ class QueuedReport {
         heldPhotos: heldPhotos,
         routed: routed ?? this.routed,
         inConflict: inConflict ?? this.inConflict,
+        party: party ?? this.party,
         decidedInConflict: decidedInConflict,
       );
 }
@@ -217,7 +231,8 @@ class ReportQueueApi {
   /// name: 404 `not_found` (no such report), 409 `conflict` with reason
   /// `routed` (this moderator is related to a party AND another moderator is
   /// free; with none free the server lets the decision through and records
-  /// it, 0519), 403 `forbidden` (no longer stepped up).
+  /// it, 0519) or `party` (this moderator IS a party of it: never decided,
+  /// 0519), 403 `forbidden` (no longer stepped up).
   Future<void> decide(String id, {required bool resolved, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/reports/${Uri.encodeComponent(id)}/resolve', <String, dynamic>{

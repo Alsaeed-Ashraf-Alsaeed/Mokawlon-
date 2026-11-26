@@ -47,6 +47,10 @@ class ReportQueueApiPage extends StatefulWidget {
 const String kReportQueueGone = 'لم يعد هذا البلاغ في الانتظار';
 const String kReportQueueRouted = 'لا يمكنك البت في هذا البلاغ لصلتك بأحد طرفيه — يبت فيه مشرف آخر';
 
+/// The sentence on a report the moderator is himself a PARTY of, the reported or the reporter (0519: a party never decides, deadlock or not).
+/// It does not promise that another moderator decides: there may be none who may.
+const String kReportQueueParty = 'لا يمكنك البت في هذا البلاغ لأنك أحد طرفيه';
+
 /// The warning on a report the moderator is tied to and may decide ANYWAY, because no other moderator is free (0519, Decision W's deadlock
 /// permit; the owner, 25 Nov 2026: «the moderator can still decide, with a warning on the card»). It says the three things before the press: the
 /// tie, that nobody else is free, and that the decision is recorded with that note.
@@ -206,6 +210,12 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
       if (e is ApiException && e.code == 'not_found') {
         _decided(report);
         showAlertToast(kReportQueueGone, context);
+      } else if (e is ApiException && e.code == 'conflict' && e.reason == 'party') {
+        // The moderator is a party of this report himself (0519): the row stays, and now says THAT, not «another moderator decides».
+        setState(() {
+          _reports = <QueuedReport>[for (final QueuedReport r in _reports) r.id == report.id ? r.asParty() : r];
+        });
+        showAlertToast(kReportQueueParty, context);
       } else if (e is ApiException && e.code == 'conflict' && e.reason == 'routed') {
         // The report still waits, for another moderator: the row stays — and now says so up front instead of offering
         // the same two buttons again (an older server that never sent the flag, or a tie made since the read).
@@ -472,7 +482,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
           // verdict buttons below are not drawn. Only a waiting row: a closed one never had them.
           if (status == ReportStatus.pending && report.routed) ...<Widget>[
             Container(
-              key: ValueKey<String>('report-routed-${report.id}'),
+              key: ValueKey<String>(report.party ? 'report-party-${report.id}' : 'report-routed-${report.id}'),
               padding: EdgeInsets.all(10.r),
               decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(10.r)),
               child: Row(
@@ -482,7 +492,7 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
                   SizedBox(width: 8.w),
                   Expanded(
                     child: Text(
-                      kReportQueueRouted,
+                      report.party ? kReportQueueParty : kReportQueueRouted,
                       textAlign: TextAlign.right,
                       style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
                     ),
