@@ -23,6 +23,7 @@ import '../widgets/moderation/queue_person_line.dart';
 import '../widgets/moderator_takedown.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/project_card.dart' show offersCountLabel;
+import '../widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 
 /// «مراجعة عروض السوق»: the listings waiting, oldest first (H10), each
 /// approved for a run or refused with a reason the seller reads (H11), whose
@@ -243,7 +244,7 @@ class _ListingQueueApiPageState extends State<ListingQueueApiPage> with ReadsAga
                 children: <Widget>[
                   for (final int days in _runOptions)
                     ChoiceChip(
-                      label: Text('$days يوماً'),
+                      label: Text(quoteDaysLabel(days)),
                       selected: days == kListingDurationDays,
                       selectedColor: AppTheme.accent.withValues(alpha: 0.12),
                       labelStyle: TextStyle(

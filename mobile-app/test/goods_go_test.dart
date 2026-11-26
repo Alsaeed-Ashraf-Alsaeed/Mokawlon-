@@ -37,6 +37,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/listing_queue_api_page.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -253,6 +254,20 @@ void main() {
       expect(find.textContaining('متوفر طنان'), findsOneWidget);
       await queue(tester, _queueItem('sale', quantity: 50, unitKey: 'طن', minOrder: 5));
       expect(find.text('أقل طلب 5 أطنان'), findsOneWidget);
+    });
+
+    testWidgets('THE APPROVAL SHEET\'S DAY CHIPS read as the property and the ad sheets do, through the one day label: «14 يومًا», «30 يومًا», «90 يومًا», «180 يومًا», never «يوماً»',
+        (WidgetTester tester) async {
+      await queue(tester, _queueItem('sale', quantity: 8, unitKey: 'متر طولي'));
+      await tester.tap(find.text('اعتماد ونشر').first);
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(<String>[for (final Element e in find.byType(ChoiceChip).evaluate()) ((e.widget as ChoiceChip).label as Text).data!].where((String t) => t.contains('يوم')).toList(),
+          <String>['14 يومًا', '30 يومًا', '90 يومًا', '180 يومًا'], reason: 'the four runs, in order, each in the words Arabic gives its count');
+      // The label every sheet shares, written out: three to ten the plural, eleven to ninety-nine and a hundred and eighty the accusative.
+      expect(<String>[for (final int d in <int>[1, 2, 7, 10, 11, 14, 30, 90, 100, 180]) quoteDaysLabel(d)],
+          <String>['يوم واحد', 'يومان', '7 أيام', '10 أيام', '11 يومًا', '14 يومًا', '30 يومًا', '90 يومًا', '100 يوم', '180 يومًا']);
     });
 
     testWidgets('THE GOODS PAGE\'S FACTS: «الكمية المتوفرة» and «أقل كمية للطلب» say their counts the same way, nominative',
