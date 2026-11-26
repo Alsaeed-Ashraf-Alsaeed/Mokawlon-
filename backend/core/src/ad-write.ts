@@ -405,8 +405,13 @@ const myAd = (r: Record<string, unknown>): MyAd => ({
   publisherName: String(r.publisher_name ?? '').trim(),
 });
 
-/** The caller's own display name, for the lists that answer only their own adverts (`accounts_read`'s own-row arm). */
-const OWN_NAME = `(SELECT p.name FROM accounts p WHERE p.id = a.publisher_id) AS publisher_name`;
+/**
+ * The caller's own display name, for the lists that answer only their own adverts (`accounts_read`'s own-row arm). Looked up on
+ * `app_account_id()`, not on the row's `publisher_id`: both doors already hold `a.publisher_id = app_account_id()`, so it is the same name,
+ * and an uncorrelated lookup is an InitPlan run once for the page, where a correlated one runs the row policy once per row
+ * (`ad-own-name-plan.db.test.ts`).
+ */
+const OWN_NAME = `(SELECT p.name FROM accounts p WHERE p.id = app_account_id()) AS publisher_name`;
 
 /**
  * I8. NOT the live strip — the whole point is the rows that are not live: pending, rejected
