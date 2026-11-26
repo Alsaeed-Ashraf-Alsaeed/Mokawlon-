@@ -60,7 +60,9 @@ const String kHireUncheckedLine = 'تعذر التحقق من العرض، حا�
 /// Whether the offer [now] read (once, right after the customer's confirm and before the hire) is no longer the one [named] the confirm named:
 /// something waits on the customer again (the contractor filed a price or a schedule meanwhile), or the price, the rounds, the schedule's rows or
 /// the dates changed. The hire is then NOT sent: this read is the app's guard against a hire at a price nobody confirmed (the server refuses
-/// `answer_first` since 0515, but a price that merely changed is not that). A hire is one read more, not a listener.
+/// `answer_first` since 0515, but a price that merely changed is not that). A hire is one read more, not a listener. What the customer is told is the
+/// generic sentence, with one read of the page, and nothing is reopened (the owner, 26 Nov 2026); it used to bring the sheet or the confirm back over the
+/// fresh offer with [kHireOfferMovedLine].
 bool hireOfferMoved(ServiceApplication named, ServiceApplication now) =>
     hireWaitsOnCustomer(now) ||
     now.price != named.price ||

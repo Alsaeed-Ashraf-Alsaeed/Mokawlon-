@@ -318,7 +318,7 @@ void main() {
       expect(store.reads, reads + 1, reason: 'the push\'s list read, and no other');
     });
 
-    testWidgets('A PUSH HEARD DURING THE CHECK, and it was HIS filing (60,000): the check answers with the offer as the server holds it, so NOT hired, and the sheet opens over that copy',
+    testWidgets('A PUSH HEARD DURING THE CHECK, and it was HIS filing (60,000): the check answers with the offer as the server holds it, so NOT hired: the generic sentence and one read of the page',
         (tester) async {
       final ValueNotifier<int> push = ValueNotifier<int>(0);
       final SchedStore store = await card(tester, schedOffer(stages: false), readsAgain: push);
@@ -329,11 +329,11 @@ void main() {
       expect(store.approveAttempts, 0, reason: 'a hire over the copy she confirmed would be at a price she did not see');
       expect(store.approved, isEmpty);
       expect(find.text(kHireUncheckedLine), findsNothing);
-      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
-      expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'over the checked copy');
-      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('hireMovedNotice'))).data, kHireOfferMovedLine);
-      expect(store.oneReads, one + 1, reason: 'the sheet over the fresh copy reads nothing on opening');
-      expect(store.reads, reads + 1, reason: 'the push\'s list read and no other');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى')), findsOneWidget, reason: 'the generic sentence (the owner, 26 Nov 2026)');
+      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsNothing, reason: 'no sheet comes back');
+      expect(find.text('قبول السعر 60,000 ريال'), findsOneWidget, reason: 'the card, read again, shows his 60,000 waiting on her');
+      expect(store.oneReads, one + 1, reason: 'the check read the one offer, once');
+      expect(store.reads, reads + 2, reason: 'the push\'s list read, and the ONE read of the page that follows the generic sentence');
     });
 
     testWidgets('THE CHECK FAILS while a push was heard: fail closed, no hire, the line (a read that really failed)', (tester) async {
@@ -498,8 +498,9 @@ void main() {
       expect(find.text('قبول المقاول'), findsOneWidget, reason: 'asked again after a turn back');
       _contractorCounters(store.offer, 60000);
       await _confirmHire(tester);
-      expect(store.approveAttempts, 0, reason: 'the offer moved (his 60,000): not hired, and the sheet is open over it');
-      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsOneWidget);
+      expect(store.approveAttempts, 0, reason: 'the offer moved (his 60,000): not hired');
+      expect(find.byKey(const ValueKey<String>('hireItemPrice')), findsNothing, reason: 'and no sheet comes back (the owner, 26 Nov 2026: the generic sentence and the page read)');
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى')), findsOneWidget);
     });
   });
 

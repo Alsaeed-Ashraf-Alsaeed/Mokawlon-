@@ -1503,14 +1503,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // answers, and the hire goes on only when none waits (H1; the server does not refuse it yet, so the app must). It names the customer's own
     // waiting items too, so they are not asked again below. The offer it hands back is the one read last: the hire is at ITS price and schedule.
     bool warned = false;
-    // [moved] is said ONCE, in the first thing she is asked: the sheet's notice when something waits on her, else the first dialog that opens.
-    String? movedSaid = moved;
-    String sayMoved(String line) {
-      final String? m = movedSaid;
-      movedSaid = null;
-      return m == null ? line : '$m\n$line';
-    }
-
     if (hireWaitsOnCustomer(application)) {
       final ServiceApplication? ready = await showHireSheet(
         context,
@@ -1550,20 +1542,19 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       if (ready == null || !mounted) return;
       application = ready;
       warned = true;
-      movedSaid = null;
     }
     // The customer's own price still waits on the contractor: a hire now is at the contractor's price, not theirs (0489;
     // the plan's C7). Asked first, in so many words; so is their own schedule proposal (H2), at the current schedule.
     final QuoteRound? last = application.latestRound;
     if (!warned && application.awaitingRoundFrom == RoundBy.contractor && last != null && last.hasPrice) {
-      if (!await _askBeforeHire('hireOverOwnPrice', sayMoved(hireOverOwnPriceLine(last.price, application.price))) || !mounted) return;
+      if (!await _askBeforeHire('hireOverOwnPrice', hireOverOwnPriceLine(last.price, application.price)) || !mounted) return;
     }
     if (!warned && application.scheduleOwnWaitsOnContractor) {
-      if (!await _askBeforeHire('hireOverOwnSchedule', sayMoved(hireOverOwnScheduleLine(application, today: riyadhToday()))) || !mounted) return;
+      if (!await _askBeforeHire('hireOverOwnSchedule', hireOverOwnScheduleLine(application, today: riyadhToday())) || !mounted) return;
     }
     // The price the customer refused still stands (LD-1): «قبول» is at it, and says so before it goes on.
     if (application.customerRefusedStandingPrice) {
-      if (!await _askBeforeHire('hireRefusedPrice', sayMoved(hireRefusedPriceLine(application.price))) || !mounted) return;
+      if (!await _askBeforeHire('hireRefusedPrice', hireRefusedPriceLine(application.price)) || !mounted) return;
     }
 
     // The quotes on pages not drawn may be pending too, and the server declines every one with the
@@ -1577,8 +1568,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     // An offer accepted after its start moves every date to start today (0503), said before the customer agrees.
     final String moves = hireMovesDatesLine(application, today: riyadhToday());
 
-    // Nothing above asked her anything: the reason leads the confirm.
-    final String? movedInConfirm = movedSaid;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (ctx) => Directionality(
@@ -1596,7 +1585,6 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
             // moment every other offer loses, which the customer should agree
             // to knowingly rather than discover afterwards.
             <String>[
-              if (movedInConfirm != null) movedInConfirm,
               hireConfirmLine(application, opensChat: opensChat),
               if (moves.isNotEmpty) moves,
               if (rivals)
@@ -1631,8 +1619,15 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
       sayOfferLine(context, kHireUncheckedLine);
       return;
     }
-    if (fresh.isPending && hireOfferMoved(application, fresh)) {
-      await _approve(fresh, moved: hireMovedLine(application, fresh, today: riyadhToday()), justRead: true);
+    // THE OFFER IS NOT WHAT THE CONFIRM NAMED (the owner, 26 Nov 2026, first-hand: «if the page did not refresh and the user pressed on accept offer on an
+    // offer that changed but not refreshed on the page the user currently in tell the user a generic error please try again»): it is no longer open
+    // (withdrawn, refused, hired, turned out by another hire) or it moved (the price, the rounds, the schedule's rows or the dates; or something waits on her
+    // again). Nothing is hired, nothing is reopened: the generic sentence, and ONE read of the page so every card shows its true state, which she acts on. The
+    // moved line, the dates line and the hire sheet over the fresh offer that this check used to bring back are gone (a reading of the offer the page did not
+    // refresh is the page's to show). `answer_first` is the server's own refusal and keeps its sheet.
+    if (!fresh.isPending || hireOfferMoved(application, fresh)) {
+      sayOfferLine(context, kApiGenericMessage);
+      await _load();
       return;
     }
     // The hire goes out on the copy the page holds: [_keepRead] put [fresh] in the list in place of the one the confirm named, and the cubit mirrors a

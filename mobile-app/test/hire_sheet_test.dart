@@ -245,13 +245,29 @@ void main() {
     });
   });
 
-  // F1 (review A): the offer is read ONCE more right after the confirm and before the hire, so a hire after the contractor filed something meanwhile
-  // does not land at a price nobody confirmed. (The server refuses `answer_first` since 0515, but a price that merely moved is not that.) The fake
-  // server below hires whatever it is asked to.
-  group('F1: the hire reads the offer once more after the confirm, and does not go on over an offer that moved', () {
+  // F1 (review A), as the owner decided it on 26 Nov 2026 (first-hand: «if the page did not refresh and the user pressed on accept offer on an offer that changed
+  // but not refreshed on the page the user currently in tell the user a generic error please try again»): the offer is read ONCE more right after the confirm and
+  // before the hire. If it is no longer open or it MOVED, nothing is hired and nothing is reopened: the generic sentence, ONE read of the page, and the cards show the
+  // true state. (It used to reopen the hire sheet or the confirm with «تغيّر العرض قبل القبول…» and the new dates; those lines are gone.) The fake server below hires
+  // whatever it is asked to.
+  group('F1: the hire reads the offer once more after the confirm; an offer that is not open or that moved says the generic sentence, reads the page once and hires nothing', () {
     Future<void> confirmHire(WidgetTester tester) => schedTap(tester, find.widgetWithText(TextButton, 'قبول'));
 
-    testWidgets('the reviewer\'s scenario: she refuses 40,000 on the sheet, the contractor files 60,000, she presses «توظيف» and confirms: NOT hired, the sheet is back on 60,000',
+    /// The five facts of the rule, for a check that found the offer changed: the generic sentence (written out), nothing sent, one read of the offer and ONE of the list
+    /// (the page), and nothing reopened: no sheet, no dialog, no moved line.
+    void expectGenericOnce(SchedStore store, {required int reads, required int one, required String why}) {
+      expect(find.descendant(of: find.byType(SnackBar), matching: find.text('حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى')), findsOneWidget, reason: '$why: the generic sentence, written out');
+      expect(store.approveAttempts, 0, reason: '$why: no hire was even sent');
+      expect(store.approved, isEmpty, reason: why);
+      expect(store.oneReads - one, 1, reason: '$why: the one read before the hire, of the one offer (D18)');
+      expect(store.reads - reads, 1, reason: '$why: ONE read of the list, the page (it was none, and a sheet or a dialog came back instead)');
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: '$why: no sheet reopens');
+      expect(find.byType(AlertDialog), findsNothing, reason: '$why: no dialog reopens');
+      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsNothing, reason: why);
+      expect(find.textContaining('تغيّر العرض قبل القبول'), findsNothing, reason: '$why: the old moved line is not said');
+    }
+
+    testWidgets('the reviewer\'s scenario: she refuses 40,000 on the sheet, the contractor files 60,000, she presses «توظيف» and confirms: NOT hired, the generic sentence, the card shows his 60,000 waiting',
         (tester) async {
       final SchedStore store = await card(tester, schedOffer(rounds: <Map<String, dynamic>>[_theirPrice], stages: false));
       await schedTap(tester, _hire());
@@ -266,16 +282,11 @@ void main() {
       expect(find.text('قبول المقاول'), findsOneWidget);
       final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.oneReads, one + 1, reason: 'the one read before the hire, of the one offer (D18, offrw B6b). The sheet that opens over that fresh copy does not read it again on opening (B-L-5 of the B3 review)');
-      expect(store.reads, reads, reason: 'and no page of the list');
-      expect(store.approved, isEmpty, reason: 'no hire at a price nobody confirmed');
-      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
-      expect(find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى.'), findsOneWidget);
-      expect(find.text('اقترح المقاول سعرًا جديدًا: 60,000 ريال'), findsOneWidget, reason: 'the sheet shows the fresh offer: 60,000 waiting');
-      expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNull, reason: 'the hire waits on her answer');
+      expectGenericOnce(store, reads: reads, one: one, why: 'his price moved after her last read');
+      expect(find.text('قبول السعر 60,000 ريال'), findsOneWidget, reason: 'the card, read again, shows his 60,000 waiting on her, with its answers');
     });
 
-    testWidgets('the same with a SCHEDULE proposal: she refuses his, he files a new one, she confirms: not hired, the sheet shows the new one', (tester) async {
+    testWidgets('the same with a SCHEDULE proposal: she refuses his, he files a new one, she confirms: the generic sentence, the card shows the new proposal with its answers', (tester) async {
       final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[_theirSchedule()]));
       await schedTap(tester, _hire());
       await schedTap(tester, find.descendant(of: key('hireItemSchedule'), matching: key('scheduleRefuse')));
@@ -287,14 +298,13 @@ void main() {
       ];
       await schedTap(tester, key('hireSheetButton'));
       expect(find.text('قبول المقاول'), findsOneWidget);
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.approved, isEmpty);
-      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
-      expect(find.descendant(of: key('hireItemSchedule'), matching: find.text('اقترح المقاول موعدًا جديدًا: من 8 ديسمبر إلى 28 ديسمبر')), findsOneWidget);
-      expect(tester.widget<ElevatedButton>(key('hireSheetButton')).onPressed, isNull);
+      expectGenericOnce(store, reads: reads, one: one, why: 'he filed a new schedule proposal');
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsOneWidget, reason: 'the card, read again, shows his proposal with its answer');
     });
 
-    testWidgets('the DIALOG path (only her own proposal waits, so no sheet): he answers it with his own meanwhile: not hired, the sheet opens with the reason', (tester) async {
+    testWidgets('the DIALOG path (only her own proposal waits, so no sheet): he answers it with his own meanwhile: the generic sentence, no sheet, the card shows his proposal', (tester) async {
       final SchedStore store = await card(
           tester,
           schedOffer(talk: <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25', note: 'أبكر')], stages: false));
@@ -306,13 +316,13 @@ void main() {
         ...(store.offer['schedule'] as List<dynamic>).cast<Map<String, dynamic>>(),
         schedRow(2, 'proposed', 'contractor', start: '2026-12-10', end: '2026-12-30', note: 'مقابل'),
       ];
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.approved, isEmpty);
-      expect(find.byKey(const ValueKey<String>('hireItemSchedule')), findsOneWidget, reason: 'his schedule waits on her now: the sheet opens');
-      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
+      expectGenericOnce(store, reads: reads, one: one, why: 'his schedule waits on her now');
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsOneWidget, reason: 'the card shows it');
     });
 
-    testWidgets('the dialog path, nothing waits but the PRICE moved (he accepted her counter): not hired; the confirm comes round with the reason and the new price, and a second confirm hires',
+    testWidgets('the dialog path, nothing waits but the PRICE moved (he accepted her counter): the generic sentence, the card shows 36,000, and «قبول» again over the refreshed page hires',
         (tester) async {
       final SchedStore store = await card(
           tester,
@@ -322,67 +332,33 @@ void main() {
       expect(find.textContaining('40,000'), findsWidgets, reason: 'the confirm names 40,000');
       store.offer['rounds'] = <Map<String, dynamic>>[...(store.offer['rounds'] as List<dynamic>).cast<Map<String, dynamic>>(), _round('contractor', 'accepted', price: 36000)];
       store.offer['price'] = 36000;
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.approved, isEmpty, reason: 'the price the confirm named is not the price now');
-      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet');
-      expect(find.textContaining('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى'), findsOneWidget, reason: 'the reason is first in the confirm');
-      expect(find.textContaining('36,000'), findsWidgets, reason: 'and the confirm names the new price');
-      // The moved line ENDS and the confirm's own sentence follows it (the 4b review's NIT 1: they ran together), and no dates are named: they did not move.
-      expect(find.textContaining('راجع التغيير ثم اقبل مرة أخرى. سيتم قبول عرض'), findsOneWidget, reason: 'two sentences, not one');
-      expect(find.textContaining('الموعد الحالي'), findsNothing, reason: 'the dates stand as the confirm named them');
+      expectGenericOnce(store, reads: reads, one: one, why: 'the price the confirm named is not the price now');
+      expect(find.textContaining('36,000'), findsWidgets, reason: 'the card shows the price as it is now');
+      expect(find.textContaining('40,000'), findsNothing);
+      // She presses «قبول» again over the refreshed page: the confirm names 36,000 and the hire lands.
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget, reason: 'nothing of hers waits any more: straight to the confirm');
+      expect(find.textContaining('36,000'), findsWidgets, reason: 'which names the price as it is');
       await confirmHire(tester);
-      expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
+      expect(store.approved, <String>['api:q1'], reason: 'over the page she can see, it is hired');
     });
 
-    testWidgets('the dialog path, nothing waits but the DATES moved (a step of his moved them: no round, no row, the price as it was): the confirm comes round with the reason AND the new dates, written out',
-        (tester) async {
+    testWidgets('the DATES moved (a step of his moved them: no round, no row, the price as it was): the generic sentence, and the card shows the dates as they are', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
       store.offer['startsOn'] = '2026-12-03';
       store.offer['endsOn'] = '2026-12-29';
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.approved, isEmpty, reason: 'the dates the confirm named are not the dates now');
-      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet');
-      expect(
-          find.text('تغيّر العرض قبل القبول فلم يتم قبوله. راجع التغيير ثم اقبل مرة أخرى. الموعد الحالي: من 3 ديسمبر إلى 29 ديسمبر. '
-              'سيتم قبول عرض مقاول q1 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟'),
-          findsOneWidget,
-          reason: 'the whole confirm, written out: the reason, the new dates, then the question');
-      await confirmHire(tester);
-      expect(store.approved, <String>['api:q1'], reason: 'confirmed again over the fresh offer: hired');
+      expectGenericOnce(store, reads: reads, one: one, why: 'the dates the confirm named are not the dates now');
+      expect(find.textContaining('من 3 ديسمبر إلى 29 ديسمبر'), findsWidgets, reason: 'the card shows the new dates');
+      expect(find.textContaining('الموعد الحالي'), findsNothing, reason: 'and the dialog\'s dates line is gone');
     });
 
-    // R5 of the B6b review: the dates line is for an offer whose start OR end is not the one the confirm named, each alone, not only both.
-    for (final ({String what, Map<String, String> move, String line}) c in <({String what, Map<String, String> move, String line})>[
-      (what: 'the END alone', move: <String, String>{'endsOn': '2026-12-29'}, line: 'الموعد الحالي: من 1 ديسمبر إلى 29 ديسمبر.'),
-      (what: 'the START alone', move: <String, String>{'startsOn': '2026-12-03'}, line: 'الموعد الحالي: من 3 ديسمبر إلى 31 ديسمبر.'),
-    ]) {
-      testWidgets('the dialog names the new dates where ${c.what} moved (the other stands as the confirm named it)', (tester) async {
-        final SchedStore store = await card(tester, schedOffer(stages: false));
-        await schedTap(tester, _hire());
-        c.move.forEach((String k, String v) => store.offer[k] = v);
-        await confirmHire(tester);
-        expect(store.approved, isEmpty);
-        expect(find.textContaining(c.line), findsOneWidget, reason: '${c.what}: the dates as they stand now, written out');
-      });
-    }
-
-    testWidgets('the dates moved AND a question comes first (her own proposal waits): the dates are named in that question, once', (tester) async {
-      final SchedStore store = await card(
-          tester,
-          schedOffer(talk: <Map<String, dynamic>>[schedRow(1, 'proposed', 'customer', start: '2026-12-05', end: '2026-12-25', note: 'أبكر')], stages: false));
-      await schedTap(tester, _hire());
-      await schedTap(tester, find.text('متابعة'));
-      store.offer['startsOn'] = '2026-12-02';
-      store.offer['endsOn'] = '2026-12-30';
-      await confirmHire(tester);
-      expect(store.approved, isEmpty);
-      expect(find.textContaining('الموعد الحالي: من 2 ديسمبر إلى 30 ديسمبر.'), findsOneWidget, reason: 'in the first thing she is asked over the fresh offer');
-      expect(find.textContaining('الموعد الحالي'), findsOneWidget, reason: 'said once');
-    });
-
-    // Each thing the check compares moves ALONE, with nothing waiting on her and the price unchanged: the hire still does not go on.
+    // Each thing the check compares moves ALONE, with nothing waiting on her and the price unchanged: the same answer.
     for (final ({String what, void Function(Map<String, dynamic> offer) move}) c in <({String what, void Function(Map<String, dynamic> offer) move})>[
       (
         what: 'a ROUND (he refuses her counter: the price stays 40,000)',
@@ -396,7 +372,7 @@ void main() {
       (what: 'the START date (a step of his moved it: no row)', move: (Map<String, dynamic> o) => o['startsOn'] = '2026-12-03'),
       (what: 'the END date (a step of his moved it: no row)', move: (Map<String, dynamic> o) => o['endsOn'] = '2026-12-29'),
     ]) {
-      testWidgets('the offer moved in ONE way only: ${c.what}: not hired, the confirm comes round with the reason', (tester) async {
+      testWidgets('the offer moved in ONE way only: ${c.what}: the generic sentence, one read of the page, nothing hired, nothing reopened', (tester) async {
         final SchedStore store = await card(
             tester,
             schedOffer(
@@ -408,15 +384,14 @@ void main() {
         await schedTap(tester, find.text('متابعة'));
         expect(find.text('قبول المقاول'), findsOneWidget);
         c.move(store.offer);
+        final int reads = store.reads, one = store.oneReads;
         await confirmHire(tester);
-        expect(store.approved, isEmpty, reason: c.what);
-        // Said ONCE, in the first thing she is asked over the fresh offer: here her own waiting items are named again, the reason leading them.
-        expect(find.textContaining('تغيّر العرض قبل القبول فلم يتم قبوله'), findsOneWidget, reason: c.what);
-        expect(find.text('قبول المقاول'), findsNothing, reason: '${c.what}: the questions come first, the confirm after them');
+        expectGenericOnce(store, reads: reads, one: one, why: c.what);
       });
     }
 
-    testWidgets('something waits on her AGAIN with no price, round, row or date moved (his closed proposal reads open again: his milestones were re-filed): not hired, the sheet opens', (tester) async {
+    testWidgets('something waits on her AGAIN with no price, round, row or date moved (his closed proposal reads open again: his milestones were re-filed): the generic sentence, and the card shows it',
+        (tester) async {
       // His proposal dates a milestone the offer does not have: it reads CLOSED, blocks nothing, and the hire goes straight to its confirm.
       final Map<String, dynamic> closed = schedRow(1, 'proposed', 'contractor', start: '2026-12-05', end: '2026-12-25', note: 'ن', stages: <List<String>>[<String>['gone', '2026-12-25']]);
       final SchedStore store = await card(tester, schedOffer(talk: <Map<String, dynamic>>[closed]));
@@ -425,13 +400,33 @@ void main() {
       expect(find.text('قبول المقاول'), findsOneWidget);
       // His milestones are the proposal's again: the same row, the same count, the same price and days: it waits on her.
       store.offer['schedule'] = <Map<String, dynamic>>[_theirSchedule()];
+      final int reads = store.reads, one = store.oneReads;
       await confirmHire(tester);
-      expect(store.approved, isEmpty);
-      expect(find.byKey(const ValueKey<String>('hireItemSchedule')), findsOneWidget);
-      expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsOneWidget);
+      expectGenericOnce(store, reads: reads, one: one, why: 'his proposal waits on her again');
+      expect(find.byKey(const ValueKey<String>('scheduleAccept')), findsOneWidget);
     });
 
-    testWidgets('an offer that did NOT move is hired at once after that one read (no second question, no notice)', (tester) async {
+    // The offer is no longer OPEN when the check runs: every state that is not pending says the same sentence, reads the page once, and the card then says its true state.
+    for (final ({String what, void Function(Map<String, dynamic> offer) move, String standing}) c in <({String what, void Function(Map<String, dynamic> offer) move, String standing})>[
+      (what: 'WITHDRAWN by the contractor', move: (Map<String, dynamic> o) => o['status'] = 'withdrawn', standing: 'سحب المقاول عرضه'),
+      (what: 'REFUSED (her other phone refused it)', move: (Map<String, dynamic> o) => o['status'] = 'rejected', standing: 'مرفوض'),
+      (what: 'turned out by a HIRE of another offer (notPicked)', move: (Map<String, dynamic> o) => o..['status'] = 'rejected'..['lostToHire'] = true, standing: 'لم يُختر'),
+      (what: 'HIRED (her other phone hired it)', move: (Map<String, dynamic> o) => o['status'] = 'approved', standing: 'مقبول'),
+    ]) {
+      testWidgets('the offer is ${c.what} when the check runs: the generic sentence, one read of the page, nothing hired, and its card says «${c.standing}»', (tester) async {
+        final SchedStore store = await card(tester, schedOffer(stages: false));
+        await schedTap(tester, _hire());
+        expect(find.text('قبول المقاول'), findsOneWidget);
+        c.move(store.offer);
+        final int reads = store.reads, one = store.oneReads;
+        await confirmHire(tester);
+        expectGenericOnce(store, reads: reads, one: one, why: c.what);
+        expect(find.descendant(of: key('offerStanding-api:q1'), matching: find.text(c.standing)), findsOneWidget, reason: 'the card, read again, says its true state');
+        expect(_hire(), findsNothing, reason: 'and has no «قبول»');
+      });
+    }
+
+    testWidgets('an offer that did NOT move is hired at once after that one read (no second question, no notice, no generic sentence, no read of the page)', (tester) async {
       final SchedStore store = await card(tester, schedOffer(stages: false));
       await schedTap(tester, _hire());
       expect(find.text('قبول المقاول'), findsOneWidget);
@@ -441,6 +436,7 @@ void main() {
       expect(store.reads, reads, reason: 'and no page of the list');
       expect(store.approved, <String>['api:q1']);
       expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsNothing);
+      expect(find.text('حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى'), findsNothing);
     });
   });
 
