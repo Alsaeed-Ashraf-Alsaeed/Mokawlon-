@@ -183,7 +183,8 @@ class ListingsCubit extends Cubit<ListingsStates> {
   /// (a deleted good back, a sold one «متاح» again). Such an answer is dropped and [_mineAgain] asks for the read again.
   int _mineWrites = 0;
 
-  /// «عروضي» is to be read again once the read out lands: a write was made while it was out ([_mineWrites]), or a reset was asked of [loadMine] while it was.
+  /// «عروضي» is to be read again once the read out lands: a write was made while it was out ([_mineWrites]), a reset was asked of [loadMine] while it was, or a push or a return
+  /// asked [readMineAgain] while it was (the read out may have been answered before what the push is about).
   bool _mineAgain = false;
 
   /// The server's block list moved while the strip was being read: the read out may have been
@@ -613,7 +614,11 @@ class ListingsCubit extends Cubit<ListingsStates> {
   Future<void> readMineAgain() async {
     // Nobody signed in has nothing to read, and the page is told so ([loadMine]).
     if (phone.isEmpty) return loadMine();
-    if (_loadingMine) return;
+    // A push or a return heard while a read is out is not lost: the read out may have been answered before what the push is about, so one more follows it ([_mineAgain]).
+    if (_loadingMine) {
+      _mineAgain = true;
+      return;
+    }
     if (mine.isEmpty) return loadMine(reset: true);
     final String reader = phone;
     final int writes = _mineWrites;
@@ -674,6 +679,8 @@ class ListingsCubit extends Cubit<ListingsStates> {
       // Shown immediately, at the top of «عروضي», rather than waiting for a
       // re-read: the seller has just pressed publish, and a list that does not
       // change reads as the write having been lost.
+      // BY ID: a quiet read asked after the server wrote this good may have landed before this answer did, and then holds it already.
+      mine.removeWhere((Listing l) => l.id == id);
       mine.insert(0, Listing.fromJson(listing.toJson(), id: id));
       _mineLoadedAt = null;
       _push(MyListingsState(listings: mine, completed: mineCompleted));
