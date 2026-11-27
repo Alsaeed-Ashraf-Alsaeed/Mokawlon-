@@ -23,6 +23,9 @@ const Size _short = Size(400, 300);
 /// A view tall enough for the first row under the family to be on it, and short enough for the rows after the groups to be below it.
 const Size _medium = Size(400, 560);
 
+/// A view whose foot is just below where the «القسم» row starts (it is 44 px above the foot of the step's list): a row that is in view, and cut by the edge.
+const Size _foot = Size(360, 500);
+
 /// Room for the banner that a marking draws over a form restored from a draft, and still not enough for the fifth question of step 2.
 const Size _withBanner = Size(400, 480);
 
@@ -364,6 +367,29 @@ void main() {
     });
   });
 
+  group('a mark on a question that is no longer asked is not shown, nor is the banner about it (review L2, M14)', () {
+    testWidgets('PICKING THE BAG removes the packaging question of a ton: its mark goes, and the banner moves on to the next mark', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(unit: 'طن', without: <String>['packaging']), 'quantity': ''});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expectMarked(tester, 'spec:packaging', 'اختر طريقة التعبئة', banner: false);
+      expect(bannerText(tester), 'اختر طريقة التعبئة', reason: 'CONTROL: the packaging is the first mark');
+      await tapKey(tester, 'unit-كيس');
+      expect(frameBuilt('spec:packaging'), isFalse, reason: 'a bag has no packaging question');
+      expect(markUnder(tester, 'spec:packaging'), isNull);
+      expect(bannerText(tester), 'اكتب الكمية المتوفرة بالكيس', reason: 'the banner says what is still marked, not a question that is gone');
+    });
+
+    testWidgets('PICKING THE BAG with the packaging the ONLY mark leaves no banner at all', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _wholeDraft(unit: 'طن', without: <String>['packaging']));
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expect(bannerText(tester), 'اختر طريقة التعبئة');
+      await tapKey(tester, 'unit-كيس');
+      expect(bannerText(tester), isNull);
+    });
+  });
+
   group('S12: a send that finds a problem in a step already passed', () {
     testWidgets('A REQUIRED QUESTION OF STEP 2 EMPTY: back to step 2, every empty question framed, «الخطوة 2: اختر …», and nothing is sent', (WidgetTester tester) async {
       _listenToHaptics(tester);
@@ -560,6 +586,39 @@ void main() {
       await tester.tap(find.byKey(const ValueKey<String>('period-perDay')));
       await frames(tester);
       expect(frameRectOf(tester, 'price').top - view.top, closeTo(view.height * 0.12, 2));
+    });
+
+    testWidgets('«مطلوب» opens «ماذا تطلب؟» below the screen: the list scrolls down to it (review L2, M11)', (WidgetTester tester) async {
+      await openGoodsForm(tester, screen: _short);
+      await tapVisible(tester, chip('معدات'));
+      await tapVisible(tester, chip('المعدات الثقيلة'));
+      await tapVisible(tester, chip('حفار / بوكلين'));
+      final Finder wanted = find.byKey(const ValueKey<String>('offer-choice-wanted'));
+      await bringIntoView(tester, wanted);
+      await frames(tester, 3);
+      // Put the chip's foot 2 px above the foot of the view, so what it opens starts below it.
+      final Rect view = stepView(tester);
+      final ScrollPosition position = tester.state<ScrollableState>(find.descendant(of: stepScroll, matching: find.byType(Scrollable)).first).position;
+      position.jumpTo(position.pixels + (tester.getRect(wanted).bottom - (view.bottom - 2)));
+      await tester.pump();
+      final double before = stepOffset(tester);
+      await tester.tap(wanted);
+      await tester.pump();
+      expect(frameRectOf(tester, 'wantedKind').top, greaterThanOrEqualTo(view.bottom - 48), reason: 'CONTROL: «ماذا تطلب؟» opens at the foot of the screen or below it');
+      await frames(tester);
+      expect(frameRectOf(tester, 'wantedKind').top - view.top, closeTo(view.height * 0.12, 2), reason: 'it is brought to 12% of the view from the top');
+      expect(stepOffset(tester), greaterThan(before));
+    });
+
+    testWidgets('A FAMILY opens «القسم» at the foot of a short screen (the view of a phone on its side): the list scrolls down to it, which a strict «below the view» missed (review L2, M12, NIT4)', (WidgetTester tester) async {
+      await openGoodsForm(tester, screen: _foot);
+      final Rect view = stepView(tester);
+      final double top = frameRectOf(tester, 'group').top;
+      expect(top, inInclusiveRange(view.bottom - 48, view.bottom), reason: 'CONTROL: the group row starts less than 48 px above the foot, and still inside the view');
+      await tester.tap(chip('معدات'));
+      await frames(tester);
+      expect(frameRectOf(tester, 'group').top - view.top, closeTo(view.height * 0.12, 2));
+      expect(stepOffset(tester), greaterThan(0));
     });
 
     testWidgets('A PICK WHOSE NEW QUESTION IS ALREADY ON THE SCREEN does not move the list: a family opens «القسم» just under it', (WidgetTester tester) async {
