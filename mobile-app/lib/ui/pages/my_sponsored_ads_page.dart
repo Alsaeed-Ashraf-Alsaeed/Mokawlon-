@@ -223,8 +223,8 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
                 children: <Widget>[
                   const SponsoredEmptyState(
                     message: 'لم تنشر أي إعلان بعد.\n'
-                        'الإعلان الممول يظهر أعلى الصفحة الرئيسية لكل '
-                        'المستخدمين.',
+                        'الإعلان الممول يظهر لكل المستخدمين '
+                        'بين العقارات والمشاريع والمنتجات.',
                   ),
                   Padding(
                     padding: EdgeInsets.symmetric(horizontal: 40.w),

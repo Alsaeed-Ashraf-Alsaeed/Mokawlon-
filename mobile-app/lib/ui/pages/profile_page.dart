@@ -492,7 +492,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       children: [
         ProfileTile(
           title: 'أضف إعلانًا ممولًا',
-          value: 'يظهر في الصفحة الرئيسية لكل الزوار',
+          value: 'يظهر بين العقارات والمشاريع والمنتجات',
           icon: Icons.campaign_outlined,
           onTap: _openPublishAd,
         ),

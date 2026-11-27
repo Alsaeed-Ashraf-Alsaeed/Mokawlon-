@@ -186,6 +186,13 @@ void main() {
       });
     }
 
+    testWidgets('the author\'s own page, with no end date, says it is shown between the listings (the owner, 27 Nov 2026), not on the home page',
+        (WidgetTester tester) async {
+      await pumpAd(tester, _ad(status: SponsoredAdStatus.approved, expiresAt: ''), viewer: _author);
+      expect(find.text('هذا إعلانك، وهو معروض الآن بين العقارات والمشاريع والمنتجات.'), findsOneWidget);
+      expect(find.textContaining('الصفحة الرئيسية'), findsNothing);
+    });
+
     testWidgets('the author gets a status line instead of calling themselves',
         (WidgetTester tester) async {
       await pumpAd(tester, _ad(), viewer: _author);
@@ -469,8 +476,10 @@ void main() {
       await pumpMine(tester, const <SponsoredAd>[]);
       expect(find.text('أنشئ إعلانك الأول'), findsOneWidget);
       // The pitch names the placement, not a price: "free" was removed from
-      // every sponsored surface at the owner's request.
-      expect(find.textContaining('أعلى الصفحة الرئيسية'), findsOneWidget);
+      // every sponsored surface at the owner's request. The placement is between the listings of the three boards, not
+      // the home page (the owner, 27 Nov 2026, «2-appproved»).
+      expect(find.textContaining('الإعلان الممول يظهر لكل المستخدمين بين العقارات والمشاريع والمنتجات.'), findsOneWidget);
+      expect(find.textContaining('الصفحة الرئيسية'), findsNothing);
       expect(find.textContaining('مجاني'), findsNothing);
     });
   });

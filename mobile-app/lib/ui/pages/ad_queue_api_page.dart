@@ -163,7 +163,7 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
       context,
       days: _runOptions,
       initial: kSponsoredAdDurationDays,
-      note: 'يظهر الإعلان أعلى الصفحة الرئيسية حتى نهاية المدة، ثم يتوقف تلقائياً.',
+      note: 'يظهر الإعلان بين العقارات والمشاريع والمنتجات حتى نهاية المدة، ثم يتوقف تلقائياً.',
     );
     // `null` is a dismissed sheet; nothing was decided.
     if (runDays == null || !mounted) return false;

@@ -586,7 +586,7 @@ class _SponsoredAdPageState extends State<SponsoredAdPage> with ReadsAgainWhenSh
         }
         final int? days = ad.daysRemaining;
         return days == null
-            ? 'هذا إعلانك، وهو معروض الآن في الصفحة الرئيسية.'
+            ? 'هذا إعلانك، وهو معروض الآن بين العقارات والمشاريع والمنتجات.'
             : 'هذا إعلانك، وهو معروض الآن. متبقٍ ${quoteDaysLabel(days)}.';
     }
   }

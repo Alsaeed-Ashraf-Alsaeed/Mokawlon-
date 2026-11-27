@@ -335,6 +335,21 @@ void main() {
       expect(find.textContaining('مجاني'), findsNothing);
     });
 
+    testWidgets('says where the ad shows: between the listings of the three boards, alternating with the others, never the home page '
+        '(the owner, 27 Nov 2026: the adverts leave the top of the home page; «2-appproved» for these words)',
+        (WidgetTester tester) async {
+      await pumpForm(tester);
+      // The form is a long lazy list: each sentence is scrolled to, not looked for where it may not be built yet.
+      for (final String said in <String>[
+        'إعلانك يظهر بين العقارات والمشاريع والمنتجات، بالتناوب مع الإعلانات الأخرى',
+        'تتم مراجعة كل إعلان قبل ظهوره.',
+        'هكذا سيظهر إعلانك بين العقارات والمشاريع والمنتجات',
+      ]) {
+        expect(await scrollTo(tester, find.text(said)), findsOneWidget, reason: said);
+      }
+      expect(find.textContaining('الصفحة الرئيسية', skipOffstage: false), findsNothing);
+    });
+
     testWidgets('offers both directions as visible options',
         (WidgetTester tester) async {
       await pumpForm(tester);

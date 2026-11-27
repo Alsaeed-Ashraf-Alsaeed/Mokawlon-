@@ -422,7 +422,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               SizedBox(height: 18.h),
               _label(
                 'معاينة الإعلان',
-                'هكذا سيظهر إعلانك في الصفحة الرئيسية',
+                'هكذا سيظهر إعلانك بين العقارات والمشاريع والمنتجات',
               ),
               SizedBox(height: 8.h),
               _preview(),
@@ -479,7 +479,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
                 Text(
-                  'إعلانك يظهر أعلى الصفحة الرئيسية',
+                  'إعلانك يظهر بين العقارات والمشاريع والمنتجات، بالتناوب مع الإعلانات الأخرى',
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontSize: 14.r,
@@ -489,7 +489,7 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
                 ),
                 SizedBox(height: 4.h),
                 Text(
-                  'تتم مراجعة كل إعلان قبل ظهوره في الصفحة الرئيسية.',
+                  'تتم مراجعة كل إعلان قبل ظهوره.',
                   textAlign: TextAlign.right,
                   style: TextStyle(
                     fontSize: 12.r,
