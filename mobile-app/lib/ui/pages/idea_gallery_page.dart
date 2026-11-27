@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
+import '../../data/models/company_model.dart' show UserModel;
 import '../../data/models/idea_model.dart';
 import '../../logic/ideas/ideabooks_store.dart';
 import '../../logic/users_cubit/user_cubit.dart';
@@ -22,6 +23,7 @@ import '../widgets/require_sign_in.dart' show ideabookOwner;
 import '../widgets/list_footer.dart';
 import '../widgets/reads_again_when_shown.dart';
 import 'idea_photo_page.dart';
+import 'profile_page.dart' show kMyWorkPath;
 import 'ideabooks_page.dart';
 
 /// معرض الأفكار — every photograph of finished work on the platform, in one
@@ -571,12 +573,16 @@ class _IdeaGalleryPageState extends State<IdeaGalleryPage> with ReadsAgainWhenSh
       );
     }
 
+    // Only a contractor can add work (the tile is `_isContractor`'s, profile_page.dart), so only a contractor is told where; a customer,
+    // a guest and an account whose profile has not arrived get the line that says what will be here.
+    final UserModel? me = _cubit.currentUserModel;
+    final bool contractor = !isGuestUser && me != null && !me.wasCustomer;
     return AppEmptyState(
       icon: Icons.photo_library_outlined,
       title: 'لا توجد أعمال منشورة بعد',
-      message: isGuestUser
-          ? 'سيظهر هنا معرض أعمال المقاولين فور نشرها.'
-          : 'أضف صور أعمالك السابقة من حسابي لتظهر هنا لكل العملاء.',
+      message: contractor
+          ? 'أضف صور أعمالك السابقة من: $kMyWorkPath، لتظهر هنا لكل العملاء.'
+          : 'سيظهر هنا معرض أعمال المقاولين فور نشرها.',
     );
   }
 }
