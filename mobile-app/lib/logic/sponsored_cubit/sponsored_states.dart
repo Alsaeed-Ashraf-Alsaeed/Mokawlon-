@@ -5,8 +5,8 @@ import 'package:real_state/data/models/sponsored_ad_model.dart';
 
 /// States emitted by `SponsoredCubit`.
 ///
-/// Three independent surfaces listen to this one cubit — the home strip, the
-/// author's own "إعلاناتي" list, and the admin panel — so each narrows with
+/// Three independent surfaces listen to this one cubit — the boards that show adverts between
+/// their listings, the author's own "إعلاناتي" list, and the admin panel — so each narrows with
 /// `buildWhen` to the state class it cares about, exactly as the
 /// `NotificationsCubit` consumers do:
 ///
@@ -27,15 +27,15 @@ abstract class SponsoredStates {}
 
 class SponsoredInitialState extends SponsoredStates {}
 
-/// The home strip.
+/// The group of live adverts the boards take turns from (named the strip, as the API names it).
 ///
 /// [ads] is already filtered down to what belongs on screen — approved, active,
-/// unexpired, and not published by somebody this user has blocked. The strip
-/// renders it as-is and makes no judgements of its own, so there is exactly one
+/// unexpired, and not published by somebody this user has blocked. A board
+/// draws from it as-is and makes no judgements of its own, so there is exactly one
 /// definition of "live" in the app and it is [SponsoredAd.isLive].
 ///
 /// An empty list is a normal, common state: a young marketplace has no ads, and
-/// the strip draws nothing at all rather than an empty-state card. It must not
+/// the boards draw no advert at all rather than an empty-state card. It must not
 /// be mistaken for an error — [error] is what says that.
 class SponsoredStripState extends SponsoredStates {
   SponsoredStripState({required this.ads, this.loading = false, this.error});
@@ -43,14 +43,14 @@ class SponsoredStripState extends SponsoredStates {
   final List<SponsoredAd> ads;
 
   /// The first fetch is in flight. Distinguished from "loaded and empty" so the
-  /// strip can hold its place instead of appearing after a beat.
+  /// boards need not guess whether to wait.
   final bool loading;
 
   /// The API's refusal by its reason or code where there is one
   /// (`SponsoredCubit._describeError`). Set means the fetch failed; the
-  /// strip stays hidden rather than showing a broken row, because it is
+  /// boards draw no advert rather than showing a broken row, because it is
   /// decoration on somebody else's screen and must never become the thing that
-  /// looks wrong on the home page.
+  /// looks wrong on a board.
   final String? error;
 
   bool get isEmpty => ads.isEmpty;

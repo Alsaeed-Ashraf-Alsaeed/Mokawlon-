@@ -32,6 +32,8 @@ import 'package:real_state/ui/pages/properties_page.dart' as ui;
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'no_adverts.dart';
+
 Property _property(String id, String title) => Property.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'معلن', 'title': title, 'description': 'أربع غرف ومجلس',
       'advertiserRole': 'owner', 'propertyType': 'villa', 'offerType': 'sale', 'city': 'الرياض', 'district': 'النرجس',
@@ -283,8 +285,8 @@ void main() {
       addTearDown(current.dispose);
       await tester.pumpWidget(ScreenUtilInit(
         designSize: const Size(400, 800),
-        builder: (BuildContext context, Widget? _) => BlocProvider<PropertiesCubit>.value(
-          value: cubit,
+        builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[BlocProvider<PropertiesCubit>.value(value: cubit), noAdvertsProvider()],
           child: MaterialApp(
             home: Scaffold(
               body: ValueListenableBuilder<int>(
@@ -372,8 +374,8 @@ void main() {
         final GlobalKey<NavigatorState> nav = GlobalKey<NavigatorState>();
         await tester.pumpWidget(ScreenUtilInit(
           designSize: const Size(400, 800),
-          builder: (BuildContext context, Widget? _) => BlocProvider<UsersCubit>.value(
-            value: cubit,
+          builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+            providers: <BlocProvider<dynamic>>[BlocProvider<UsersCubit>.value(value: cubit), noAdvertsProvider()],
             child: MaterialApp(
               navigatorKey: nav,
               home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: page)),

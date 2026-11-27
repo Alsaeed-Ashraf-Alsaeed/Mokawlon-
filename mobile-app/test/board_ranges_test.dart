@@ -26,6 +26,7 @@ import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/properties_page.dart' as board;
+import 'no_adverts.dart';
 
 const String _title = 'شقة صغيرة في حي النرجس';
 
@@ -155,6 +156,7 @@ void main() {
         providers: <BlocProvider<dynamic>>[
           BlocProvider<PropertiesCubit>.value(value: properties),
           BlocProvider<UsersCubit>.value(value: users),
+          noAdvertsProvider(),
         ],
         child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: board.PropertiesPage())),
       ),

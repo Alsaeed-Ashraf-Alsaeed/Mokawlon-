@@ -26,6 +26,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser;
 import 'package:real_state/ui/pages/asked_services_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'no_adverts.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 
@@ -66,7 +67,10 @@ Future<void> _pump(WidgetTester tester, Widget page, UsersCubit cubit) async {
     builder: (BuildContext context, Widget? _) => MaterialApp(
       home: Directionality(
         textDirection: TextDirection.rtl,
-        child: BlocProvider<UsersCubit>.value(value: cubit, child: Scaffold(body: page)),
+        child: MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[BlocProvider<UsersCubit>.value(value: cubit), noAdvertsProvider()],
+          child: Scaffold(body: page),
+        ),
       ),
     ),
   ));

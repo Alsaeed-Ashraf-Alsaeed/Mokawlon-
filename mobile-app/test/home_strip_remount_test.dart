@@ -4,13 +4,17 @@
 //
 // A home strip built again draws the strip its cubit holds, whatever that cubit read since.
 //
-// Each of the three home strips (الإعلانات الممولة, عقارات, سوق المواد والمعدات) shares its cubit
-// with a board, «إعلاناتي»/«عروضي» or a moderator's queue, and the cubit's state is whichever of
-// those it read last. The home feed is a plain ListView, so a strip scrolled away is disposed, and
-// one built again drew from that state: «عقارات» and the sponsored strip drew nothing, the market
-// its skeleton, until the next strip read. rev22 saw «عقارات» stay away after a block was lifted,
-// which reads the strip and the board again (O-1 on REPORT-BY-CONTENT-app, r51/r53); a cold start
-// brought it back.
+// Each of the two home strips (عقارات, سوق المواد والمعدات) shares its cubit with a board, «عروضي» or
+// a moderator's queue, and the cubit's state is whichever of those it read last. The home feed is a
+// plain ListView, so a strip scrolled away is disposed, and one built again drew from that state:
+// «عقارات» drew nothing, the market its skeleton, until the next strip read. rev22 saw «عقارات» stay
+// away after a block was lifted, which reads the strip and the board again (O-1 on
+// REPORT-BY-CONTENT-app, r51/r53); a cold start brought it back.
+//
+// The sponsored strip that was the third of them is gone from the home feed (the owner, 27 Nov 2026:
+// «add should not be on the top of the home page»); an advert is drawn between the listings of a
+// board now, and that is `board_ads_pages_test.dart`'s. What stays here of it is the card's own
+// widest values at every text size.
 import 'dart:io';
 import 'dart:typed_data' show ByteData;
 
@@ -52,7 +56,7 @@ import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
 import 'package:real_state/ui/widgets/request/budget_chip.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
-import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
+import 'package:real_state/ui/widgets/sponsored/board_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const String _villa = 'فيلا واسعة في حي النرجس';
@@ -235,22 +239,6 @@ void main() {
     expect(find.text(_steel), findsWidgets, reason: 'built again, the carousel draws the strip held');
   });
 
-  testWidgets(
-      'THE SPONSORED STRIP BUILT AGAIN after «إعلاناتي» was read draws the strip held, where it drew '
-      'nothing', (WidgetTester tester) async {
-    final SponsoredCubit cubit = SponsoredCubit();
-    addTearDown(cubit.close);
-    cubit.emit(SponsoredStripState(ads: <SponsoredAd>[_sponsored()]));
-    await _pump(tester, cubit, const SponsoredStrip(), shown: true);
-    expect(find.text(_ad), findsWidgets, reason: 'CONTROL: the strip is drawn');
-
-    await _pump(tester, cubit, const SponsoredStrip(), shown: false);
-    cubit.emit(SponsoredMineState(ads: const <SponsoredAd>[], completed: true));
-
-    await _pump(tester, cubit, const SponsoredStrip(), shown: true);
-    expect(find.text(_ad), findsWidgets, reason: 'built again, the strip draws the strip held');
-  });
-
   testWidgets('A STRIP NEVER READ is drawn as before: nothing, and the market\'s skeleton',
       (WidgetTester tester) async {
     final PropertiesCubit properties = PropertiesCubit(propertiesReads: _Properties())..bind('');
@@ -351,7 +339,7 @@ void main() {
   // (F-2); a price was cut to «…2,500,0» at the default size, which no overflow sees (F-3); and the
   // rated-contractor card overflowed 16px at 2.0, its name's second line clipped from 1.5 (O-1).
   testWidgets(
-      'THE WIDEST VALUES EACH FORM TAKES, every card in the strip that bounds it, at every text size from 1.0 to 2.0, '
+      'THE WIDEST VALUES EACH FORM TAKES, every card in the strip or the list that bounds it, at every text size from 1.0 to 2.0, '
       'at 360 and 411: nothing overflows, every price and budget is drawn whole, and the name\'s two lines fit',
       (WidgetTester tester) async {
     await _realFont();
@@ -425,12 +413,13 @@ void main() {
         expect(tester.takeException(), isNull, reason: 'the market strip $at');
         whole(steel.priceLabel, at);
 
-        await _pump(tester, sponsored, const SponsoredStrip(), shown: true);
-        expect(tester.takeException(), isNull, reason: 'the sponsored strip $at');
+        // The advert between the listings of a board: the card takes the height its text needs, and the price is drawn whole.
+        await _pump(tester, sponsored, BoardAdTile(ad: ad, padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h)), shown: true);
+        expect(tester.takeException(), isNull, reason: 'the advert between the listings $at');
         whole(ad.price, at);
         if (scale == 1.0) {
-          expect(tester.getSize(find.byType(PageView)).height, closeTo((kSponsoredCardHeight + 2) * 780 / 800, 0.5),
-              reason: 'the sponsored pager keeps its height $at');
+          expect(tester.getSize(find.byType(SponsoredAdCard)).height, closeTo(kSponsoredCardHeight * 780 / 800, 1.5),
+              reason: 'the advert\'s card keeps its height $at');
         }
 
         users.emit(CustomersAskedServices(<AskedService>[request], true));

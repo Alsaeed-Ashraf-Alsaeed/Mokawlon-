@@ -1,11 +1,16 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
@@ -19,6 +24,7 @@ import '../../styles/my_style.dart';
 import 'full_asked_service_page.dart';
 import '../widgets/applications_section.dart' show cancelProjectFromCard, kCancelProjectButton;
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/sponsored/board_ads.dart';
 import '../../data/posted_since.dart';
 
 /// The full list of published projects.
@@ -55,6 +61,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
   /// was walked, quietly ([UsersCubit.readAskedServicesAgain]).
   @override
   Future<void> readAgain() async {
+    // The adverts between the projects are read again beside the rows ([SponsoredCubit.loadStrip]).
+    unawaited(context.read<SponsoredCubit>().loadStrip(reset: true));
     if (wasPaginating) return;
     wasPaginating = true;
     if (mounted) setState(() {});
@@ -67,6 +75,9 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
   }
 
   List<AskedService> askedServies = [];
+
+  /// Where the adverts stand among the projects, and which one each slot was given.
+  final BoardAdSlots _ads = BoardAdSlots();
   ScrollController scrollController = ScrollController();
 
   /// True from the moment a page is requested until it resolves.
@@ -129,6 +140,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     });
     // Same reasoning as `_changeFilter`: a new window is a new query, so the
     // list and the cursor are dropped together.
+    _ads.reset();
     await _loadMore(reset: true);
     if (!mounted) return;
     if (scrollController.hasClients) {
@@ -189,6 +201,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     // The cubit clears the loaded list and the cursor together for a
     // new filter; keeping the old cursor would page straight past the newest
     // matching requests.
+    _ads.reset();
     await _loadMore(reset: true);
     if (!mounted) return;
     if (scrollController.hasClients) {
@@ -200,6 +213,8 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
   void initState() {
     usersCubit = BlocProvider.of<UsersCubit>(context);
     scrollController.addListener(_onScroll);
+    // The group of adverts the board takes turns from: one read, kept five minutes.
+    unawaited(context.read<SponsoredCubit>().loadStrip());
     // The page renders off a `CustomersAskedServices` state, and whatever the
     // cubit emitted last is usually some other screen's. Nothing here asked for
     // one, so arriving from anywhere but the feed left the page on its spinner
@@ -276,34 +291,54 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
                           _completed &&
                           !_hasError
                       ? _emptyState()
-                      : ListView.separated(
-                          physics: const AlwaysScrollableScrollPhysics(),
-                          controller: scrollController,
-                          padding: EdgeInsets.fromLTRB(14.w, 8.h, 14.w, 20.h),
-                          // One extra row for the end-of-list footer.
-                          itemCount: askedServies.length + 1,
-                          // Wider than the padding inside a card, so the space
-                          // between two projects reads as a gap between cards
-                          // and not as more of the same card.
-                          separatorBuilder: (ctx, idx) =>
-                              SizedBox(height: 16.h),
-                          itemBuilder: (ctx, idx) {
-                            if (idx == askedServies.length) {
-                              return ListEndFooter(
-                                loading: wasPaginating,
-                                completed: _completed,
-                                error: _hasError
-                                    ? 'تعذر تحميل المزيد من المشاريع'
-                                    : null,
-                                onRetry: () => _loadMore(),
-                                onLoadMore: () => _loadMore(),
-                                endLabel: 'لا توجد مشاريع أخرى',
-                              );
-                            }
-                            return EntranceAnimation(
-                              index: idx,
-                              horizontal: false,
-                              child: _row(askedServies[idx]),
+                      // The adverts: one after every fifth project, none when there are none to show.
+                      : BlocBuilder<SponsoredCubit, SponsoredStates>(
+                          buildWhen: (SponsoredStates previous, SponsoredStates current) =>
+                              current is SponsoredStripState,
+                          builder: (BuildContext context, SponsoredStates _) {
+                            final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+                            final List<SponsoredAd> group = sponsored.visibleStrip;
+                            final bool ads = group.isNotEmpty;
+                            _ads.follow(askedServies.isEmpty ? null : askedServies.first.apiId, askedServies.length);
+                            final int rowCount = BoardAdSlots.rows(askedServies.length, ads: ads);
+                            return ListView.separated(
+                              physics: const AlwaysScrollableScrollPhysics(),
+                              controller: scrollController,
+                              padding: EdgeInsets.fromLTRB(14.w, 8.h, 14.w, 20.h),
+                              // One extra row for the end-of-list footer.
+                              itemCount: rowCount + 1,
+                              // Wider than the padding inside a card, so the space
+                              // between two projects reads as a gap between cards
+                              // and not as more of the same card.
+                              separatorBuilder: (ctx, idx) =>
+                                  SizedBox(height: 16.h),
+                              itemBuilder: (ctx, idx) {
+                                if (idx == rowCount) {
+                                  return ListEndFooter(
+                                    loading: wasPaginating,
+                                    completed: _completed,
+                                    error: _hasError
+                                        ? 'تعذر تحميل المزيد من المشاريع'
+                                        : null,
+                                    onRetry: () => _loadMore(),
+                                    onLoadMore: () => _loadMore(),
+                                    endLabel: 'لا توجد مشاريع أخرى',
+                                  );
+                                }
+                                final int? at = BoardAdSlots.listingAt(idx, ads: ads);
+                                final int slot = BoardAdSlots.slotOf(idx);
+                                return EntranceAnimation(
+                                  index: idx,
+                                  horizontal: false,
+                                  child: at == null
+                                      ? BoardAdTile(
+                                          key: ValueKey<String>('board-ad-$slot'),
+                                          ad: _ads.adFor(slot, group, sponsored),
+                                          padding: EdgeInsets.zero,
+                                        )
+                                      : _row(askedServies[at]),
+                                );
+                              },
                             );
                           },
                         ),

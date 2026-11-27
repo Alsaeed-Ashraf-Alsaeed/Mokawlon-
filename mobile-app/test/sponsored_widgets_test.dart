@@ -7,13 +7,11 @@ import 'package:real_state/data/api/sponsored_ads_writes.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
-import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/sponsored_ad_form_page.dart';
 import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/sponsored/sponsored_card.dart';
-import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
 // What a reader actually sees of الإعلانات الممولة.
 //
@@ -25,8 +23,9 @@ import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 //  * that the publish form lays out at the app's design size without
 //    overflowing, which is the failure mode a form of nine fields actually
 //    has;
-//  * that the strip renders nothing at all when there is nothing to show,
-//    rather than reserving space at the top of every home screen forever.
+//  * that every card is the same height (the group of adverts a board draws
+//    from stands among the listings, and an empty one draws nothing: that is
+//    `board_ads_pages_test.dart`'s).
 //
 // The two on-device surfaces these stand in for were the ones a screenshot run
 // could not reach without swearing the commission pledge on somebody's account,
@@ -180,13 +179,10 @@ void main() {
   });
 
   group('the height', () {
-    // `_Strip` hands its `PageView` one fixed number, and that number is
-    // `kSponsoredCardHeight` plus two points of rounding slack. A card that
-    // grows past it overflows the pager — an ad with a yellow-and-black bar
-    // across the top of the home screen — and a card that shrinks under it
-    // floats above the dots. The whole layout is designed backwards from this
-    // figure, so it is worth pinning here rather than rediscovering it on the
-    // emulator.
+    // The card is composed backwards from `kSponsoredCardHeight`, so a stray
+    // line of text silently changes it, and an advert between two listings is
+    // then taller or shorter than the next one. It is worth pinning here
+    // rather than rediscovering it on the emulator.
     Future<double> heightOf(WidgetTester tester, SponsoredAd ad) async {
       // The design size itself, at DPR 1, so `.h` and `.r` resolve one to one
       // and the number this returns is the number in the source.
@@ -212,7 +208,7 @@ void main() {
         (WidgetTester tester) async {
       // The things that vary between one ad and the next: a photo, a price, a
       // city, a title of any length, a body of any length. None of them may
-      // move the card, which is what lets the pager use one number.
+      // move the card.
       expect(await heightOf(tester, _ad()), kSponsoredCardHeight);
       expect(
         await heightOf(tester, _ad(images: <String>['https://x/a.jpg'])),
@@ -229,57 +225,6 @@ void main() {
         ),
         kSponsoredCardHeight,
       );
-    });
-  });
-
-  group('the strip', () {
-    testWidgets('draws nothing at all when there is nothing to show',
-        (WidgetTester tester) async {
-      // It sits above every feed on the home screen. An empty-state card there
-      // would push the real content down on every install until somebody
-      // published, which is why this collapses instead.
-      final SponsoredCubit cubit = SponsoredCubit();
-      addTearDown(cubit.close);
-
-      await _pump(
-        tester,
-        BlocProvider<SponsoredCubit>.value(
-          value: cubit,
-          child: const Scaffold(body: SponsoredStrip()),
-        ),
-      );
-      await tester.pump();
-
-      expect(find.text('إعلانات ممولة'), findsNothing);
-      expect(
-        tester.getSize(find.byType(SponsoredStrip)),
-        Size.zero,
-        reason: 'an empty strip must occupy no height',
-      );
-    });
-
-    testWidgets('a failed fetch also draws nothing, not an error',
-        (WidgetTester tester) async {
-      // The strip is decoration on somebody else's screen; if the query fails
-      // it must not become the broken-looking thing at the top of the page.
-      final SponsoredCubit cubit = SponsoredCubit();
-      addTearDown(cubit.close);
-
-      await _pump(
-        tester,
-        BlocProvider<SponsoredCubit>.value(
-          value: cubit,
-          child: const Scaffold(body: SponsoredStrip()),
-        ),
-      );
-      cubit.emit(SponsoredStripState(
-        ads: const <SponsoredAd>[],
-        error: 'permission-denied',
-      ));
-      await tester.pump();
-
-      expect(find.textContaining('permission'), findsNothing);
-      expect(tester.getSize(find.byType(SponsoredStrip)), Size.zero);
     });
   });
 

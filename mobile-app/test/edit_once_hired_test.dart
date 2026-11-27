@@ -30,6 +30,7 @@ import 'package:real_state/ui/pages/asked_services_page.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'no_adverts.dart';
 
 // A number declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160053';
@@ -162,8 +163,8 @@ void main() {
     addTearDown(cubit.close);
     await tester.pumpWidget(ScreenUtilInit(
       designSize: const Size(400, 800),
-      builder: (BuildContext context, Widget? _) => BlocProvider<UsersCubit>.value(
-        value: cubit,
+      builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+        providers: <BlocProvider<dynamic>>[BlocProvider<UsersCubit>.value(value: cubit), noAdvertsProvider()],
         child: const MaterialApp(
           home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: AskedServicesPage())),
         ),
@@ -205,8 +206,8 @@ void main() {
     addTearDown(cubit.close);
     await tester.pumpWidget(ScreenUtilInit(
       designSize: const Size(400, 800),
-      builder: (BuildContext context, Widget? _) => BlocProvider<UsersCubit>.value(
-        value: cubit,
+      builder: (BuildContext context, Widget? _) => MultiBlocProvider(
+        providers: <BlocProvider<dynamic>>[BlocProvider<UsersCubit>.value(value: cubit), noAdvertsProvider()],
         child: const MaterialApp(
           home: Directionality(textDirection: TextDirection.rtl, child: Scaffold(body: AskedServicesPage())),
         ),

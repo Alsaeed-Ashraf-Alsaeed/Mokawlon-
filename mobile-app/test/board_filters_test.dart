@@ -23,6 +23,7 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/properties_page.dart' as board;
 import 'package:real_state/ui/widgets/properties/board_filters_sheet.dart';
+import 'no_adverts.dart';
 
 /// One G1 call, every argument the board sends.
 typedef _Ask = ({
@@ -99,6 +100,7 @@ Future<(_Reads, PropertiesCubit)> _pump(WidgetTester tester, {bool empty = false
       providers: <BlocProvider<dynamic>>[
         BlocProvider<PropertiesCubit>.value(value: properties),
         BlocProvider<UsersCubit>.value(value: users),
+        noAdvertsProvider(),
       ],
       child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: board.PropertiesPage())),
     ),

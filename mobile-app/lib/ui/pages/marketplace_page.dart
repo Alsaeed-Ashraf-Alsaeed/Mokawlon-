@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -8,8 +10,11 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/listings/market_filters.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/listing_model.dart';
+import '../../data/models/sponsored_ad_model.dart';
 import '../../logic/listings_cubit/listings_cubit.dart';
 import '../../logic/listings_cubit/listings_states.dart';
+import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
@@ -17,6 +22,7 @@ import '../widgets/list_footer.dart';
 import '../widgets/marketplace/listing_card.dart';
 import '../widgets/marketplace/market_filters_sheet.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/sponsored/board_ads.dart';
 import 'listing_form_page.dart';
 import 'listing_page.dart';
 
@@ -68,7 +74,14 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
   /// Shown again (a page above it closed: a listing, the form) or a push heard while it is on screen: the rows walked
   /// so far, read again quietly and swapped in ([ListingsCubit.readBoardAgain]).
   @override
-  Future<void> readAgain() => context.read<ListingsCubit>().readBoardAgain();
+  Future<void> readAgain() {
+    // The adverts between the listings are read again beside the rows ([SponsoredCubit.loadStrip]).
+    unawaited(context.read<SponsoredCubit>().loadStrip(reset: true));
+    return context.read<ListingsCubit>().readBoardAgain();
+  }
+
+  /// Where the adverts stand among the listings, and which one each slot was given.
+  final BoardAdSlots _ads = BoardAdSlots();
 
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
@@ -85,6 +98,8 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
     // again behind them, as a return reads them (the owner: «update any page you navigate to it»). A first opening,
     // or one past the five minutes, is reading already, and this reads nothing.
     cubit.readBoardAgain();
+    // The group of adverts the board takes turns from: one read, kept five minutes.
+    unawaited(context.read<SponsoredCubit>().loadStrip());
     _scroll.addListener(_onScroll);
   }
 
@@ -157,7 +172,12 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
         // rebuild, which after four pages is sixty image subscriptions alive
         // at once on a mid-range phone.
         return RefreshIndicator(
-          onRefresh: () => cubit.loadBoard(reset: true),
+          onRefresh: () {
+            // A new walk of the board takes a new group of adverts and places them again.
+            _ads.reset();
+            unawaited(context.read<SponsoredCubit>().loadStrip(reset: true));
+            return cubit.loadBoard(reset: true);
+          },
           child: CustomScrollView(
             controller: _scroll,
             physics: const AlwaysScrollableScrollPhysics(),
@@ -187,25 +207,45 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
               else if (rows.isEmpty)
                 SliverToBoxAdapter(child: _emptyState(cubit, board))
               else
-                SliverList.builder(
-                  itemCount: rows.length + 1,
-                  itemBuilder: (BuildContext ctx, int index) {
-                    if (index == rows.length) {
-                      return ListEndFooter(
-                        loading: board.loadingMore,
-                        completed: board.completed,
-                        error: board.error == null
-                            ? null
-                            : 'تعذر تحميل المزيد من العروض',
-                        endLabel: 'لا توجد عروض أخرى',
-                        onLoadMore: () => cubit.loadBoard(more: true),
-                        onRetry: () => cubit.loadBoard(more: true),
-                      );
-                    }
-                    final Listing listing = rows[index];
-                    return ListingListTile(
-                      listing: listing,
-                      onTap: () => openListingPage(context, listing),
+                // The adverts: one after every fifth listing, none when there are none to show.
+                BlocBuilder<SponsoredCubit, SponsoredStates>(
+                  buildWhen: (SponsoredStates previous, SponsoredStates current) =>
+                      current is SponsoredStripState,
+                  builder: (BuildContext context, SponsoredStates _) {
+                    final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+                    final List<SponsoredAd> group = sponsored.visibleStrip;
+                    final bool ads = group.isNotEmpty;
+                    _ads.follow(rows.first.id, rows.length);
+                    return SliverList.builder(
+                      itemCount: BoardAdSlots.rows(rows.length, ads: ads) + 1,
+                      itemBuilder: (BuildContext ctx, int index) {
+                        if (index == BoardAdSlots.rows(rows.length, ads: ads)) {
+                          return ListEndFooter(
+                            loading: board.loadingMore,
+                            completed: board.completed,
+                            error: board.error == null
+                                ? null
+                                : 'تعذر تحميل المزيد من العروض',
+                            endLabel: 'لا توجد عروض أخرى',
+                            onLoadMore: () => cubit.loadBoard(more: true),
+                            onRetry: () => cubit.loadBoard(more: true),
+                          );
+                        }
+                        final int? at = BoardAdSlots.listingAt(index, ads: ads);
+                        if (at == null) {
+                          final int slot = BoardAdSlots.slotOf(index);
+                          return BoardAdTile(
+                            key: ValueKey<String>('board-ad-$slot'),
+                            ad: _ads.adFor(slot, group, sponsored),
+                            padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
+                          );
+                        }
+                        final Listing listing = rows[at];
+                        return ListingListTile(
+                          listing: listing,
+                          onTap: () => openListingPage(context, listing),
+                        );
+                      },
                     );
                   },
                 ),

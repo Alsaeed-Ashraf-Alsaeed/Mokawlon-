@@ -2,12 +2,12 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// The sponsored strip and one advert over the API (P-27): I1 read as whoever is signed in (the
-// signing itself is store_choices'), each card the model the strip draws — the city by name, the
+// The group of sponsored adverts and one advert over the API (P-27): I1 read as whoever is signed in (the
+// signing itself is store_choices'), each card the model the boards draw — the city by name, the
 // trades by label, the price as text, the cover as its one photograph, live, no publisher, no
-// number; I2 the whole advert, 404 none. The cubit reads the strip and one advert through the seam,
-// and reads the strip again when the server's block list moves — held, loading, or still showing
-// cards after a failed read. The strip opens a card
+// number; I2 the whole advert, 404 none. The cubit reads the group and one advert through the seam,
+// and reads the group again when the server's block list moves — held, loading, or still showing
+// cards after a failed read. An advert between the listings of a board opens a card
 // that is not the whole advert by reading it first; the page draws no contact buttons without a
 // number and no publisher card where the publisher is withheld.
 import 'dart:async';
@@ -33,7 +33,7 @@ import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
-import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
+import 'package:real_state/ui/widgets/sponsored/board_ads.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
@@ -285,7 +285,8 @@ void main() {
     });
   });
 
-  group('THE STRIP AND THE PAGE, on the new backend', () {
+  group('THE ADVERT IN A BOARD AND THE PAGE, on the new backend', () {
+    /// The first advert of the group, drawn as a board draws it between its listings.
     Future<void> pumpStrip(WidgetTester tester, SponsoredCubit sponsored) async {
       final UsersCubit users = UsersCubit();
       addTearDown(users.close);
@@ -296,7 +297,7 @@ void main() {
             BlocProvider<SponsoredCubit>.value(value: sponsored),
             BlocProvider<UsersCubit>.value(value: users),
           ],
-          child: const Scaffold(body: SponsoredStrip()),
+          child: Scaffold(body: BoardAdTile(ad: sponsored.visibleStrip.first, padding: EdgeInsets.zero)),
         ),
       );
       await tester.pump();
@@ -351,7 +352,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(reads.asked, contains('ad $_id'));
       expect(find.byType(SponsoredAdPage), findsNothing);
-      // The toast's own four seconds, and the strip's dwell, run out before the test ends.
+      expect(sponsored.visibleStrip, isEmpty, reason: 'a gone advert leaves the group at once, so no board draws it again');
+      // The toast's own four seconds run out before the test ends.
       await tester.pumpWidget(const SizedBox());
       await tester.pump(const Duration(seconds: 5));
     });

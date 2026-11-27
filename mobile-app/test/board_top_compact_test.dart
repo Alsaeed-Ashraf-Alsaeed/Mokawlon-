@@ -18,6 +18,7 @@ import 'package:real_state/data/properties/property_schema.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/properties_page.dart' as board;
+import 'no_adverts.dart';
 
 Property _row(String id) => Property.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'معلن', 'title': 'عقار $id', 'description': 'وصف',
@@ -75,6 +76,7 @@ Future<_Reads> _pump(WidgetTester tester) async {
       providers: <BlocProvider<dynamic>>[
         BlocProvider<PropertiesCubit>.value(value: properties),
         BlocProvider<UsersCubit>.value(value: users),
+        noAdvertsProvider(),
       ],
       child: MaterialApp(
         home: Directionality(

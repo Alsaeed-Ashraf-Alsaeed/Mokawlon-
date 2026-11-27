@@ -21,6 +21,7 @@ import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/marketplace_page.dart';
+import 'no_adverts.dart';
 
 const String _title = 'خلاطة خرسانة بسعر عند الطلب';
 
@@ -107,6 +108,7 @@ void main() {
         providers: <BlocProvider<dynamic>>[
           BlocProvider<ListingsCubit>.value(value: listings),
           BlocProvider<UsersCubit>.value(value: users),
+          noAdvertsProvider(),
         ],
         child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: MarketplacePage())),
       ),

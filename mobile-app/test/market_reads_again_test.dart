@@ -31,6 +31,8 @@ import 'package:real_state/ui/pages/marketplace_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'no_adverts.dart';
+
 Listing _listing(String id, String title) => Listing.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'مورد', 'title': title, 'description': 'وصف كافٍ للاختبار',
       'category': kListingTypes.keys.first, 'offerType': ListingOfferType.sale.name, 'condition': 'used',
@@ -295,6 +297,7 @@ void main() {
           providers: <BlocProvider<dynamic>>[
             BlocProvider<ListingsCubit>.value(value: listings),
             BlocProvider<UsersCubit>.value(value: users),
+            noAdvertsProvider(),
           ],
           child: MaterialApp(
             navigatorKey: navigator,

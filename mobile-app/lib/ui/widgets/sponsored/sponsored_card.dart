@@ -122,24 +122,18 @@ class SponsoredKindChip extends StatelessWidget {
 /// What a [SponsoredAdCard] measures, in design units.
 ///
 /// At the 400x800 design size every card measures exactly this, whatever is in
-/// it — photo or none, price or none, a one-word title or forty — which is the
-/// property the home strip's pager is built on: it can hand its `PageView` one
-/// number instead of one per ad. `test/sponsored_widgets_test.dart` pins it,
+/// it — photo or none, price or none, a one-word title or forty — so a board's
+/// advert is the same height as the one after it. `test/sponsored_widgets_test.dart` pins it,
 /// because the card is composed backwards from this figure and one stray line
 /// of text silently breaks it.
 const double kSponsoredCardHeight = 127;
-
-/// How much the home strip's pager grows for each whole step of text size above the default, in
-/// design units: measured on the app's own font, at 360 and 411. The card itself takes the height
-/// its text needs; only the pager is a fixed box.
-const double kSponsoredCardGrowth = 36;
 
 /// One announcement, laid out as a post.
 ///
 /// ## Why a post rather than a tile
 ///
-/// This started as a narrow fixed-width tile in a horizontal carousel, matching
-/// the ideas and goods rows further down the home screen. It read badly, and
+/// This started as a narrow fixed-width tile in a horizontal carousel (the home screen's strip, since
+/// removed), matching the ideas and goods rows further down the home screen. It read badly, and
 /// the reason is worth writing down: those rows are *browsing* surfaces where
 /// the point is to see many things at once and the tile is a thumbnail. An
 /// advertisement is the opposite — there are only ever a handful, they are the
@@ -150,10 +144,10 @@ const double kSponsoredCardGrowth = 36;
 /// ## Height
 ///
 /// Deliberately compact — well short of what this layout came to naturally.
-/// It sits above every feed on the home screen, so every point it takes is a
+/// It stands among the listings of a board (one after every fifth), so every point it takes is a
 /// point of somebody else's content pushed off the fold, and the card is built
-/// to a fixed [kSponsoredCardHeight] for that reason — the strip it sits in is
-/// 129pt against the 230pt it stood at, 44% less.
+/// to a fixed [kSponsoredCardHeight] for that reason — 127pt against the 230pt it stood at,
+/// 44% less.
 ///
 /// The first cut, 230pt to 161pt, came almost entirely out of chrome rather
 /// than out of the picture: the cover went from 95pt to 93pt and the other
@@ -193,7 +187,7 @@ class SponsoredAdCard extends StatelessWidget {
   final SponsoredAd ad;
   final VoidCallback onTap;
 
-  /// Fixed width for the paged strip; `null` means fill whatever is available,
+  /// Fixed width; `null` means fill whatever is available,
   /// which is what the vertical lists want.
   final double? width;
 

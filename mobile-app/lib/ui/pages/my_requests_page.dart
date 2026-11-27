@@ -1,12 +1,17 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:real_state/data/api/api_messages.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/sponsored_ad_model.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
+import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 import 'package:real_state/main.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
@@ -27,6 +32,7 @@ import 'package:real_state/ui/widgets/my_project_card.dart';
 import 'package:real_state/ui/widgets/project_card.dart';
 import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
+import 'package:real_state/ui/widgets/sponsored/board_ads.dart';
 
 /// The requests tab.
 ///
@@ -56,7 +62,15 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
   /// Shown again (a page above it popped, its tab chosen again, or a push heard while it is on screen): the list read
   /// again under the filter chosen; the board as far as it was walked, the reader's own requests from their first page.
   @override
-  Future<void> readAgain() => _loadMore(reset: true, again: true);
+  Future<void> readAgain() {
+    // The adverts between the projects are read again beside the rows, on the contractors' board only
+    // ([SponsoredCubit.loadStrip]); «مشاريعي» holds the reader's own and has none.
+    if (!widget.onlyMine) unawaited(context.read<SponsoredCubit>().loadStrip(reset: true));
+    return _loadMore(reset: true, again: true);
+  }
+
+  /// Where the adverts stand among the projects of the board, and which one each slot was given.
+  final BoardAdSlots _ads = BoardAdSlots();
 
   final ScrollController _scrollController = ScrollController();
 
@@ -172,6 +186,8 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
         ? _usersCubit.myAskedServicesFilter
         : _usersCubit.askedServicesFilter;
     _scrollController.addListener(_onScroll);
+    // The group of adverts the board takes turns from: one read, kept five minutes.
+    if (!widget.onlyMine) unawaited(context.read<SponsoredCubit>().loadStrip());
     _loadMore(reset: true);
   }
 
@@ -189,6 +205,9 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
       _completed = false;
       _error = null;
       _loadedTrades = const <String>[];
+      _ads.reset();
+      // Became the board (the profile arrived): its adverts are read, as the first opening reads them.
+      if (!widget.onlyMine) unawaited(context.read<SponsoredCubit>().loadStrip());
       _loadMore(reset: true);
       return;
     }
@@ -265,6 +284,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
     // The cubit clears the loaded list and the cursor together for a
     // new filter; keeping the old cursor would page straight past the newest
     // matching requests.
+    _ads.reset();
     await _loadMore(reset: true);
     if (!mounted) return;
     if (_scrollController.hasClients) {
@@ -340,56 +360,89 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
                   Expanded(child: _emptyState())
                 else
                   Expanded(
-                    child: ListView.separated(
-                      controller: _scrollController,
-                      // Room under the last card for a page's floating button («مشاريعي»'s «أضف مشروع»), as «عقاراتي»
-                      // leaves for its own: the card's actions are never under the button.
-                      padding: EdgeInsets.fromLTRB(
-                        HomeStyle.pagePaddingH,
-                        0,
-                        HomeStyle.pagePaddingH,
-                        (Scaffold.maybeOf(context)?.hasFloatingActionButton ?? false) ? 90.h : 24.h,
-                      ),
-                      // One extra row for the footer.
-                      itemCount: requests.length + 1,
-                      separatorBuilder: (ctx, idx) => SizedBox(height: 12.h),
-                      itemBuilder: (ctx, idx) {
-                        if (idx == requests.length) {
-                          return ListEndFooter(
-                            loading: _paginating,
-                            completed: _completed,
-                            error: _error == null
-                                ? null
-                                : 'تعذر تحميل المزيد من الطلبات',
-                            onRetry: () => _loadMore(),
-                            onLoadMore: () {
-                              _autoFillRounds = 0;
-                              _loadMore();
-                            },
-                            endLabel: 'لا توجد طلبات أخرى',
-                          );
-                        }
-                        return EntranceAnimation(
-                          index: idx,
-                          horizontal: false,
-                          child: _RequestCard(
-                            askedService: requests[idx],
-                            usersCubit: _usersCubit,
-                            isMine: requests[idx].customerPhone == myPhone,
-                            onStale: readAgain,
-                            say: (String text) {
-                              if (mounted) showDoneToast(text, context);
+                    // «مشاريعي» holds the reader's own: no adverts. The contractors' board has one after
+                    // every fifth project, none when there are none to show.
+                    child: widget.onlyMine
+                        ? _list(requests, myPhone, const <SponsoredAd>[], null)
+                        : BlocBuilder<SponsoredCubit, SponsoredStates>(
+                            buildWhen: (SponsoredStates previous, SponsoredStates current) =>
+                                current is SponsoredStripState,
+                            builder: (BuildContext context, SponsoredStates _) {
+                              final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+                              return _list(requests, myPhone, sponsored.visibleStrip, sponsored);
                             },
                           ),
-                        );
-                      },
-                    ),
                   ),
               ],
             );
           },
         ),
       ),
+    );
+  }
+
+  /// The rows: [requests], and [group]'s adverts among them, one after every fifth ([BoardAdSlots]). Without a [sponsored] there are none.
+  Widget _list(List<AskedService> requests, String? myPhone, List<SponsoredAd> group, SponsoredCubit? sponsored) {
+    final bool ads = sponsored != null && group.isNotEmpty;
+    _ads.follow(requests.isEmpty ? null : requests.first.apiId, requests.length);
+    final int rowCount = BoardAdSlots.rows(requests.length, ads: ads);
+    return ListView.separated(
+      controller: _scrollController,
+      // Room under the last card for a page's floating button («مشاريعي»'s «أضف مشروع»), as «عقاراتي»
+      // leaves for its own: the card's actions are never under the button.
+      padding: EdgeInsets.fromLTRB(
+        HomeStyle.pagePaddingH,
+        0,
+        HomeStyle.pagePaddingH,
+        (Scaffold.maybeOf(context)?.hasFloatingActionButton ?? false) ? 90.h : 24.h,
+      ),
+      // One extra row for the footer.
+      itemCount: rowCount + 1,
+      separatorBuilder: (ctx, idx) => SizedBox(height: 12.h),
+      itemBuilder: (ctx, idx) {
+        if (idx == rowCount) {
+          return ListEndFooter(
+            loading: _paginating,
+            completed: _completed,
+            error: _error == null
+                ? null
+                : 'تعذر تحميل المزيد من الطلبات',
+            onRetry: () => _loadMore(),
+            onLoadMore: () {
+              _autoFillRounds = 0;
+              _loadMore();
+            },
+            endLabel: 'لا توجد طلبات أخرى',
+          );
+        }
+        final int? at = BoardAdSlots.listingAt(idx, ads: ads);
+        if (at == null) {
+          final int slot = BoardAdSlots.slotOf(idx);
+          return EntranceAnimation(
+            index: idx,
+            horizontal: false,
+            child: BoardAdTile(
+              key: ValueKey<String>('board-ad-$slot'),
+              ad: _ads.adFor(slot, group, sponsored!), // an advert row exists only with a cubit ([ads])
+              // The list's own horizontal padding is the margin: the tile adds none.
+              padding: EdgeInsets.zero,
+            ),
+          );
+        }
+        return EntranceAnimation(
+          index: idx,
+          horizontal: false,
+          child: _RequestCard(
+            askedService: requests[at],
+            usersCubit: _usersCubit,
+            isMine: requests[at].customerPhone == myPhone,
+            onStale: readAgain,
+            say: (String text) {
+              if (mounted) showDoneToast(text, context);
+            },
+          ),
+        );
+      },
     );
   }
 

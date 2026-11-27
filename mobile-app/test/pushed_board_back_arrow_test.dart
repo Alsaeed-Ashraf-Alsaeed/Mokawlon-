@@ -18,6 +18,7 @@ import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/marketplace_page.dart';
 import 'package:real_state/ui/pages/properties_page.dart';
+import 'no_adverts.dart';
 
 Widget _host(Widget Function(BuildContext) page, {required List<BlocProvider<dynamic>> providers}) =>
     ScreenUtilInit(
@@ -57,7 +58,7 @@ void main() {
     final ListingsCubit listings = ListingsCubit();
     addTearDown(listings.close);
     await tester.pumpWidget(_host((_) => const MarketplacePage(),
-        providers: <BlocProvider<dynamic>>[BlocProvider<ListingsCubit>.value(value: listings)]));
+        providers: <BlocProvider<dynamic>>[BlocProvider<ListingsCubit>.value(value: listings), noAdvertsProvider()]));
     await _openThenBack(tester, 'سوق المواد والمعدات');
   });
 
@@ -70,6 +71,7 @@ void main() {
     final List<BlocProvider<dynamic>> providers = <BlocProvider<dynamic>>[
       BlocProvider<PropertiesCubit>.value(value: properties),
       BlocProvider<UsersCubit>.value(value: users),
+      noAdvertsProvider(),
     ];
     final Finder back = find.byKey(const ValueKey<String>('boardBack'));
     await tester.pumpWidget(_host((_) => const PropertiesPage(pushed: true), providers: providers));
@@ -105,6 +107,7 @@ void main() {
     final List<BlocProvider<dynamic>> providers = <BlocProvider<dynamic>>[
       BlocProvider<PropertiesCubit>.value(value: properties),
       BlocProvider<UsersCubit>.value(value: users),
+      noAdvertsProvider(),
     ];
     final Finder back = find.byKey(const ValueKey<String>('boardBack'));
     await tester.pumpWidget(_host((_) => const PropertiesPage(pushed: true), providers: providers));

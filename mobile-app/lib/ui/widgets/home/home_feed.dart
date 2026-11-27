@@ -23,10 +23,8 @@ import 'package:real_state/ui/widgets/home/rated_workers_carousel.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
-import 'package:real_state/logic/sponsored_cubit/sponsored_cubit.dart';
 import 'package:real_state/ui/widgets/properties/property_strip.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
-import 'package:real_state/ui/widgets/sponsored/sponsored_strip.dart';
 
 /// The home tab: a summary and entry point, not a copy of every other tab.
 ///
@@ -136,10 +134,6 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
   Future<void> _refresh() async {
     final UsersCubit usersCubit = context.read<UsersCubit>();
     await Future.wait(<Future<dynamic>>[
-      // One query for six documents, and the only one on this list whose
-      // contents can change without any of these users doing anything — an
-      // admin approving an ad elsewhere is what puts it here.
-      context.read<SponsoredCubit>().loadStrip(reset: true),
       context.read<PropertiesCubit>().loadStrip(reset: true),
       // The goods row too (owner, 14 Nov 2026: «goods section in the home page does not show the items at all even
       // if there are a lot of goods»): read once at the launch and never again, a market empty then, or a first read
@@ -214,26 +208,21 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
           // provides its own), so without this inset the first card would run
           // under the clock.
           SizedBox(height: MediaQuery.paddingOf(context).top + 8.h),
-          // Above everything — that is what makes it a
-          // sponsored placement rather than another feed section. It draws
-          // nothing at all when there are no ads, so on an install that has
-          // never seen one this line costs a zero-height box. See
-          // [SponsoredStrip].
-          const SponsoredStrip(),
+          // No adverts here (the owner, 27 Nov 2026: «add should not be on the top of the home page»): they stand
+          // among the listings of the property, goods and project boards, one after every fifth ([BoardAdSlots]).
+          //
           // No «أضف عقارك» panel here, by the maintainer's decision.
           //
           // It has been two things in two days — `PropertyFlyover`, a
           // twenty-second painted film, then `PropertyPanel`, a plain card —
-          // and both sat in the same place: directly under the sponsored strip,
-          // above the first real content section. The feed opens on somebody
-          // else's advert and then, before a single listing, asks the reader to
-          // post one of their own.
+          // and both sat in the same place, above the first real content
+          // section. The feed opened on somebody else's advert and then,
+          // before a single listing, asked the reader to post one of their own.
           //
           // Both routes it offered are already permanent: «أضف عقارك» is in the
           // composer entry the header carries, and the board is one tap from
           // the nav. Nothing was lost by removing the card except the ask.
-          // قسم العقارات — directly below the sponsored ads, by design: the
-          // ads are placements, the listings are the first content section.
+          // قسم العقارات — the first content section: the feed opens on it.
           // Collapses with its header when there is nothing approved yet.
           const PropertiesHomeSection(),
           const SectionDivider(),

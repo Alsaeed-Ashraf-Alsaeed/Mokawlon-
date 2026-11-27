@@ -29,6 +29,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/properties_map_page.dart';
 import 'package:real_state/ui/pages/properties_page.dart' as board;
 import 'package:real_state/ui/widgets/properties/property_card.dart';
+import 'no_adverts.dart';
 
 Property _pin(String id, {num price = 1800000}) => Property.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'معلن', 'title': 'عقار $id', 'description': 'وصف',
@@ -109,6 +110,7 @@ Future<(_Reads, PropertiesCubit)> _pump(WidgetTester tester, {bool pushed = true
       providers: <BlocProvider<dynamic>>[
         BlocProvider<PropertiesCubit>.value(value: properties),
         BlocProvider<UsersCubit>.value(value: users),
+        noAdvertsProvider(),
       ],
       child: MaterialApp(
         home: Directionality(

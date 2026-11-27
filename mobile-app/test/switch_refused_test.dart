@@ -43,6 +43,7 @@ import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/sponsored_ad_page.dart';
 import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/sponsored_ads_reads.dart';
+import 'no_adverts.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _seller = '+966552170078';
@@ -337,7 +338,10 @@ Future<void> _requestsPage(WidgetTester tester, {required bool onlyMine, require
       locale: const Locale('ar'),
       home: Directionality(
         textDirection: TextDirection.rtl,
-        child: BlocProvider<UsersCubit>.value(value: users, child: Scaffold(body: MyRequestsPage(onlyMine: onlyMine))),
+        child: MultiBlocProvider(
+          providers: <BlocProvider<dynamic>>[BlocProvider<UsersCubit>.value(value: users), noAdvertsProvider()],
+          child: Scaffold(body: MyRequestsPage(onlyMine: onlyMine)),
+        ),
       ),
     ),
   ));

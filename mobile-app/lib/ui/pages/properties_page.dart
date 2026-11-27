@@ -1,16 +1,21 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/models/property_model.dart';
+import '../../data/models/sponsored_ad_model.dart';
 import '../../data/properties/board_filters.dart';
 import '../../data/properties/maps_config.dart';
 import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
+import '../../logic/sponsored_cubit/sponsored_cubit.dart';
+import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
@@ -18,6 +23,7 @@ import '../widgets/list_footer.dart';
 import '../widgets/properties/property_card.dart';
 import '../widgets/properties/property_strip.dart';
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/sponsored/board_ads.dart';
 import 'properties_map_page.dart';
 
 /// The public board: every live listing, offer-first like every Saudi
@@ -41,7 +47,14 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
   /// The tab chosen again, a page above it closed, or a push heard while it is on screen: the rows walked so far are
   /// read again, quietly, and swapped in ([PropertiesCubit.readBoardAgain]).
   @override
-  Future<void> readAgain() => context.read<PropertiesCubit>().readBoardAgain();
+  Future<void> readAgain() {
+    // The adverts between the listings are read again beside the rows ([SponsoredCubit.loadStrip]).
+    unawaited(context.read<SponsoredCubit>().loadStrip(reset: true));
+    return context.read<PropertiesCubit>().readBoardAgain();
+  }
+
+  /// Where the adverts stand among the listings, and which one each slot was given.
+  final BoardAdSlots _ads = BoardAdSlots();
 
   final ScrollController _scroll = ScrollController();
   final TextEditingController _search = TextEditingController();
@@ -53,6 +66,8 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
   void initState() {
     super.initState();
     context.read<PropertiesCubit>().loadBoard();
+    // The group of adverts the board takes turns from: one read, kept five minutes.
+    unawaited(context.read<SponsoredCubit>().loadStrip());
     _scroll.addListener(_onScroll);
   }
 
@@ -290,7 +305,12 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
           // every rebuild, which after four pages was sixty image
           // subscriptions alive at once on a mid-range phone.
           return RefreshIndicator(
-            onRefresh: () => cubit.loadBoard(reset: true),
+            onRefresh: () {
+              // A new walk of the board takes a new group of adverts and places them again.
+              _ads.reset();
+              unawaited(context.read<SponsoredCubit>().loadStrip(reset: true));
+              return cubit.loadBoard(reset: true);
+            },
             child: CustomScrollView(
               controller: _scroll,
               physics: const AlwaysScrollableScrollPhysics(),
@@ -322,25 +342,45 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
                     child: _emptyState(cubit, board),
                   )
                 else
-                  SliverList.builder(
-                    itemCount: rows.length + 1,
-                    itemBuilder: (BuildContext ctx, int index) {
-                      if (index == rows.length) {
-                        return ListEndFooter(
-                          loading: board.loadingMore,
-                          completed: board.completed,
-                          error: board.error == null
-                              ? null
-                              : 'تعذر تحميل المزيد من العقارات',
-                          endLabel: 'لا توجد عقارات أخرى',
-                          onLoadMore: () => cubit.loadBoard(more: true),
-                          onRetry: () => cubit.loadBoard(more: true),
-                        );
-                      }
-                      final Property property = rows[index];
-                      return PropertyListTile(
-                        property: property,
-                        onTap: () => openPropertyPage(context, property),
+                  // The adverts: one after every fifth listing, none when there are none to show.
+                  BlocBuilder<SponsoredCubit, SponsoredStates>(
+                    buildWhen: (SponsoredStates previous, SponsoredStates current) =>
+                        current is SponsoredStripState,
+                    builder: (BuildContext context, SponsoredStates _) {
+                      final SponsoredCubit sponsored = context.read<SponsoredCubit>();
+                      final List<SponsoredAd> group = sponsored.visibleStrip;
+                      final bool ads = group.isNotEmpty;
+                      _ads.follow(rows.first.id, rows.length);
+                      return SliverList.builder(
+                        itemCount: BoardAdSlots.rows(rows.length, ads: ads) + 1,
+                        itemBuilder: (BuildContext ctx, int index) {
+                          if (index == BoardAdSlots.rows(rows.length, ads: ads)) {
+                            return ListEndFooter(
+                              loading: board.loadingMore,
+                              completed: board.completed,
+                              error: board.error == null
+                                  ? null
+                                  : 'تعذر تحميل المزيد من العقارات',
+                              endLabel: 'لا توجد عقارات أخرى',
+                              onLoadMore: () => cubit.loadBoard(more: true),
+                              onRetry: () => cubit.loadBoard(more: true),
+                            );
+                          }
+                          final int? at = BoardAdSlots.listingAt(index, ads: ads);
+                          if (at == null) {
+                            final int slot = BoardAdSlots.slotOf(index);
+                            return BoardAdTile(
+                              key: ValueKey<String>('board-ad-$slot'),
+                              ad: _ads.adFor(slot, group, sponsored),
+                              padding: EdgeInsets.fromLTRB(16.w, 0, 16.w, 12.h),
+                            );
+                          }
+                          final Property property = rows[at];
+                          return PropertyListTile(
+                            property: property,
+                            onTap: () => openPropertyPage(context, property),
+                          );
+                        },
                       );
                     },
                   ),

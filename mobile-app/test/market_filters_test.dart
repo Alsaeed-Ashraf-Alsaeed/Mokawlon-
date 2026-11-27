@@ -24,6 +24,7 @@ import 'package:real_state/data/posted_since.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/marketplace_page.dart';
+import 'no_adverts.dart';
 
 /// One H1 call, every argument the board sends.
 typedef _Ask = ({
@@ -95,6 +96,7 @@ Future<(_Reads, ListingsCubit)> _pump(WidgetTester tester, {bool empty = false})
       providers: <BlocProvider<dynamic>>[
         BlocProvider<ListingsCubit>.value(value: listings),
         BlocProvider<UsersCubit>.value(value: users),
+        noAdvertsProvider(),
       ],
       child: const MaterialApp(home: Directionality(textDirection: TextDirection.rtl, child: MarketplacePage())),
     ),

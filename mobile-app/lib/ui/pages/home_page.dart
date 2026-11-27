@@ -109,12 +109,12 @@ class _HomePageState extends State<HomePage>
       // section rather than a small one. See [UsersCubit.homeIdeasMinPhotos].
       usersCubit.paginateIdeas(minPhotos: UsersCubit.homeIdeasMinPhotos);
     });
-    // Bound for everybody, guests included: a guest sees the sponsored strip
-    // and can open an ad, they simply cannot publish one. Passing `''` is the
-    // supported guest form — see [SponsoredCubit.phone].
+    // Bound for everybody, guests included: a guest sees the adverts between the listings of the boards and
+    // can open one, they simply cannot publish one. Passing `''` is the supported guest form — see
+    // [SponsoredCubit.phone]. Nothing is read here: the group of adverts is read by the first board opened
+    // (the owner, 27 Nov 2026: none at the top of the home page, so none at launch).
     final SponsoredCubit sponsored = context.read<SponsoredCubit>();
     sponsored.bind(isGuestUser ? '' : widget.phone);
-    sponsored.loadStrip();
     // Same contract for the property listings: guests browse, '' is the
     // supported guest binding, and the strip is one cached page.
     final PropertiesCubit properties = context.read<PropertiesCubit>();
