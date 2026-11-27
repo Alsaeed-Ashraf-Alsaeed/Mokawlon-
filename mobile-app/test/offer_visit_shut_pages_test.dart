@@ -145,6 +145,19 @@ void main() {
     });
   });
 
+  group('the customer\'s path over the HIRED offer of a project UNDER WAY: the card\'s own rule, not «the project is not open»', () {
+    testWidgets('a visit proposed to the customer by the hired contractor is answered («بانتظار تأكيدك», «يناسبني» drawn); the same proposal on a PENDING offer of a closed project is not', (WidgetTester tester) async {
+      await customerPage(tester, <String, dynamic>{..._withVisit('proposed', byMe: false), 'status': 'approved'}, project: 'inProgress');
+      expect(key('offerCard-api:q1'), findsOneWidget, reason: 'CONTROL: the hired offer is drawn');
+      expect(key('visitShutLine'), findsNothing, reason: 'a project under way takes a visit on its hired offer');
+      expect(find.textContaining('بانتظار تأكيدك'), findsWidgets, reason: 'the path asks for the answer the card can take');
+      expect(find.text('يناسبني'), findsOneWidget);
+      await customerPage(tester, _withVisit('proposed', byMe: false), project: 'closed');
+      expect(key('visitShutLine'), findsOneWidget, reason: 'CONTROL: a pending offer of a closed project is shut');
+      expect(find.textContaining('بانتظار تأكيدك'), findsNothing, reason: 'and its path asks for no answer');
+    });
+  });
+
   group('the contractor\'s own card', () {
     testWidgets('the customer\'s proposal waits: over an OPEN project «يناسبني» and «لا يناسبني» (CONTROL); over a closed one the line says why and «لا يناسبني» alone is left',
         (WidgetTester tester) async {

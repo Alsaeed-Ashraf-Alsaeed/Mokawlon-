@@ -295,6 +295,13 @@ void main() {
       expect(find.text('اقترح موعدًا لترى الموقع قبل التنفيذ'), findsNothing);
     });
 
+    testWidgets('no visit EVER (no moment at all) over a closed project, or over his own block of the customer: the step invites none (the default state of the path, shut)', (WidgetTester tester) async {
+      for (final (AskedService project, String why) in <(AskedService, String)>[(_project(status: 'closed'), 'a closed project'), (_project(blockedByMe: true), 'his own block')]) {
+        await journey(tester, _offer(visit: 'none'), project);
+        expect(find.text('اقترح موعدًا لترى الموقع قبل التنفيذ'), findsNothing, reason: why);
+      }
+    });
+
     testWidgets('CONTROL: no block, an open project, no visit yet: the step invites one, and nothing is cancelled', (WidgetTester tester) async {
       await journey(tester, _offer(visit: 'none'), _project());
       expect(find.text('اقترح موعدًا لترى الموقع قبل التنفيذ'), findsOneWidget);
