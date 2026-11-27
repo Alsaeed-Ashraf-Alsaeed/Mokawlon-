@@ -245,6 +245,16 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   bool _loadingMine = false;
   Completer<void>? _mineLoad;
 
+  /// Writes of the advertiser's own that changed what «عقاراتي» holds (a publish, an edit, a pause or a deal state, a delete), counted so that a read
+  /// of the list ([readMineAgain], or a first page) can tell its answer was asked for BEFORE one: the server answered with the list as it stood, and
+  /// swapping it in would undo the write (a deleted advert back, a closed deal «مفتوحة» again). Such an answer is dropped and [_mineAgain] asks for the
+  /// read again. The goods list's rule ([ListingsCubit], review of goods batch GO, M2), here too.
+  int _mineWrites = 0;
+
+  /// «عقاراتي» is to be read again once the read out lands: a write was made while it was out ([_mineWrites]), or a push or a return was heard while it was
+  /// ([readMineAgain]).
+  bool _mineAgain = false;
+
   bool _watchingBlocks = false;
 
   bool get _stripIsFresh {
@@ -619,6 +629,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     _loadingMine = true;
     final Completer<void> load = Completer<void>();
     _mineLoad = load;
+    final int writes = _mineWrites;
     if (!isClosed && mine.isNotEmpty) {
       emit(PropertiesMineState(
         properties: mine,
@@ -632,6 +643,14 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         startAfter: _mineCursor,
         deal: _mineDeal,
       );
+      // A write of the advertiser's own was made while this page was out: it answers with the list as it stood before it, so it is not applied; the list
+      // is read again, after the write ([_mineAgain]).
+      if (_mineWrites != writes) {
+        _mineAgain = true;
+        // The footer's spinner of a next page that did not land goes with it; the rows drawn are the ones held.
+        if (!isClosed && mine.isNotEmpty) emit(PropertiesMineState(properties: mine, completed: mineCompleted));
+        return;
+      }
       final Set<String> known = mine.map((Property p) => p.id).toSet();
       mine.addAll(page.properties.where((Property p) => known.add(p.id)));
       // The page's own: an owner list's cursor is the next page's, and null at the end.
@@ -654,6 +673,91 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
       _loadingMine = false;
       _mineLoad = null;
       load.complete();
+      _readMineAgainIfAsked();
+    }
+  }
+
+  /// The read [_mineAgain] asked for, started once the one that was out has ended. Each read it starts asks again only if a write was made while IT was
+  /// out, so the loop ends the moment the advertiser stops writing.
+  void _readMineAgainIfAsked() {
+    if (_mineAgain && !isClosed) {
+      _mineAgain = false;
+      unawaited(readMineAgain());
+    }
+  }
+
+  /// The most requests [readMineAgain] makes in one return: three pages of the advertiser's list (150 rows).
+  static const int mineAgainMaxPages = 3;
+
+  /// «عقاراتي» opened (pathwalk, 27 Nov 2026, the goods review's M4: after a property deal closed, reopening the list showed the old state). ROOT CAUSE: the
+  /// page read through [loadMine], which hands back what the cubit holds with NO time limit once it was read (`_mineFetched`), and the cubit lives for the
+  /// whole app; nothing a deal or a moderator does reaches it, since the deal is answered in a chat and the decision is taken elsewhere. Now what the
+  /// cubit holds is drawn at once and the server is asked every time, quietly ([readMineAgain]); with nothing read yet, the first read, as ever.
+  Future<void> openMine() async {
+    if (!isClosed && phone.isNotEmpty && _mineFetched) {
+      emit(PropertiesMineState(properties: mine, completed: mineCompleted));
+    }
+    await readMineAgain();
+  }
+
+  /// The advertiser's own adverts read again, quietly, when «عقاراتي» is opened, shown again (a page above it popped) or a push is heard while it is on
+  /// screen: the rows already walked are read again from the top, under the chip chosen ([mineDeal]), as many as the list holds up to
+  /// [mineAgainMaxPages] requests, and swapped in when they land. The list stays drawn meanwhile (no skeleton), and the cursor goes on from the new last
+  /// row. A failure keeps what was shown and says nothing. With nothing read yet it is the first read, [loadMine]'s. Never skipped for a read that is
+  /// fresh: the point is that the server's state is not the cubit's.
+  ///
+  /// An answer is NOT swapped in when it was asked before something that changed what it says: a write of the advertiser's own ([_mineWrites]), a chip
+  /// chosen meanwhile, or another account. The first is read again after the write; the second is read by the chip's own reset, which waits for this read.
+  Future<void> readMineAgain() async {
+    // Nobody signed in has nothing to read, and the page is told so ([loadMine]).
+    if (phone.isEmpty) return loadMine();
+    if (_loadingMine) {
+      // A push or a return heard while a read is out: that read may have been asked before what the signal is about, so it is read once more when this one
+      // lands ([_mineAgain]; however many signals come, one read), never started on top of it.
+      _mineAgain = true;
+      return;
+    }
+    if (!_mineFetched) return loadMine();
+    final String reader = phone;
+    final String? deal = _mineDeal;
+    final int writes = _mineWrites;
+    _loadingMine = true;
+    // Held as any other read is, so a reset asked meanwhile (a chip, a pull, a stale switch) waits for it rather than starting on top of it.
+    final Completer<void> load = Completer<void>();
+    _mineLoad = load;
+    try {
+      final List<Property> fresh = <Property>[];
+      final Set<String> known = <String>{};
+      PageCursor? cursor;
+      bool exhausted = false;
+      int requests = 0;
+      do {
+        final PropertiesPage page = await _owner.fetchByOwner(reader, startAfter: cursor, deal: deal);
+        requests++;
+        fresh.addAll(page.properties.where((Property p) => known.add(p.id)));
+        cursor = page.cursor;
+        exhausted = page.exhausted;
+      } while (!exhausted && cursor != null && fresh.length < mine.length && requests < mineAgainMaxPages);
+      if (isClosed) return;
+      // Another account signed in, or another chip was chosen, while this was out: these rows are not the list now asked for.
+      if (phone != reader || _mineDeal != deal) return;
+      // A write of the advertiser's own was made while this was out: the answer is the list as it stood before it, so it is not swapped in; the read is
+      // asked again, after the write ([_mineAgain]).
+      if (_mineWrites != writes) {
+        _mineAgain = true;
+        return;
+      }
+      mine = fresh;
+      _mineCursor = cursor;
+      mineCompleted = exhausted;
+      emit(PropertiesMineState(properties: mine, completed: mineCompleted));
+    } catch (e, s) {
+      _logError('readMineAgain', e, s);
+    } finally {
+      _loadingMine = false;
+      _mineLoad = null;
+      load.complete();
+      _readMineAgainIfAsked();
     }
   }
 
@@ -666,12 +770,17 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   Future<String?> publish(Property property) async {
     try {
       final String id = await _writes.publish(property);
+      _mineWrites++;
 
-      mine.insert(
-        0,
-        Property.fromJson(property.toJson(), id: id)
-          ..status = PropertyStatus.pending,
-      );
+      // Unless a read asked after the server's commit has already brought it (the answer of this write can come after that read landed): the server's row
+      // is the truer one, and the list holds each id once.
+      if (!mine.any((Property other) => other.id == id)) {
+        mine.insert(
+          0,
+          Property.fromJson(property.toJson(), id: id)
+            ..status = PropertyStatus.pending,
+        );
+      }
       if (!isClosed) {
         emit(PropertiesMineState(properties: mine, completed: mineCompleted));
       }
@@ -710,6 +819,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
     if (property.id.isEmpty) return false;
     try {
       final bool sentBack = await _writes.updateContent(property) == PropertyStatus.pending;
+      _mineWrites++;
 
       if (sentBack) {
         final int index =
@@ -754,8 +864,14 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
         isActive: isActive,
         dealStatus: dealStatus,
       );
-      if (isActive != null) property.isActive = isActive;
-      if (dealStatus != null) property.dealStatus = dealStatus;
+      _mineWrites++;
+      // The flags go onto the row «عقاراتي» holds under this id as well as onto the object the page passed, as the sponsored list's renewal does: a read of the
+      // list may have replaced every object of [mine] since the card (or the sheet over it) was built from one, and the answer of this write can come AFTER
+      // that read landed (the read asked first is answered first), so the object passed is no longer the row drawn.
+      for (final Property one in <Property>[property, ...mine.where((Property m) => m.id == property.id)]) {
+        if (isActive != null) one.isActive = isActive;
+        if (dealStatus != null) one.dealStatus = dealStatus;
+      }
       _stripLoadedAt = null;
       _boardLoadedAt = null;
       if (!isClosed) {
@@ -797,6 +913,7 @@ class PropertiesCubit extends Cubit<PropertiesStates> {
   Future<bool> deleteProperty(Property property) async {
     try {
       await _writes.delete(property.id);
+      _mineWrites++;
       mine.removeWhere((Property other) => other.id == property.id);
       _stripRaw.removeWhere((Property other) => other.id == property.id);
       board.removeWhere((Property other) => other.id == property.id);

@@ -1,6 +1,8 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -45,9 +47,10 @@ class MySponsoredAdsPage extends StatefulWidget {
 }
 
 class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgainWhenShown<MySponsoredAdsPage> {
-  /// Shown again (a page above it popped, or its tab chosen again): the first page of the viewer's adverts, read again.
+  /// Shown again (a page above it popped, or its tab chosen again), or a push heard while it is on screen (a moderator's decision): the viewer's adverts
+  /// read again, quietly, the rows staying drawn until the server's land ([SponsoredCubit.readMineAgain]).
   @override
-  Future<void> readAgain() => context.read<SponsoredCubit>().loadMine(reset: true);
+  Future<void> readAgain() => context.read<SponsoredCubit>().readMineAgain();
 
   final ScrollController _scroll = ScrollController();
   final Set<String> _busyIds = <String>{};
@@ -56,7 +59,9 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
   void initState() {
     super.initState();
     _scroll.addListener(_onScroll);
-    context.read<SponsoredCubit>().loadMine();
+    // Opened: what the cubit holds is drawn at once and the server is asked, every time ([SponsoredCubit.openMine]); `loadMine()` served the cubit's own
+    // copy with no time limit, so an ad a moderator decided meanwhile (the goods review's M4) kept its old state until a pull.
+    unawaited(context.read<SponsoredCubit>().openMine());
   }
 
   @override
@@ -217,6 +222,20 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
                 state is SponsoredMineState ? state : null;
             final List<SponsoredAd> ads = mine?.ads ?? const <SponsoredAd>[];
 
+            // The list has not been read yet (the cubit's last state is not «إعلاناتي»'s): a loading state, as «عقاراتي» shows, and not «لم تنشر أي إعلان بعد»
+            // over a publisher whose ads the first read is about to bring.
+            if (mine == null) {
+              return ListView(
+                physics: const AlwaysScrollableScrollPhysics(),
+                children: <Widget>[
+                  Padding(
+                    padding: EdgeInsets.symmetric(vertical: 80.h),
+                    child: const Center(child: CircularProgressIndicator()),
+                  ),
+                ],
+              );
+            }
+
             if (ads.isEmpty) {
               return ListView(
                 physics: const AlwaysScrollableScrollPhysics(),
@@ -267,9 +286,9 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
                 itemBuilder: (BuildContext ctx, int index) {
                   if (index == ads.length) {
                     return ListEndFooter(
-                      loading: mine?.loadingMore ?? false,
-                      completed: mine?.completed ?? false,
-                      error: mine?.error == null
+                      loading: mine.loadingMore,
+                      completed: mine.completed,
+                      error: mine.error == null
                           ? null
                           : 'تعذر تحميل المزيد من الإعلانات',
                       onRetry: () =>

@@ -52,9 +52,10 @@ class MyPropertiesPage extends StatefulWidget {
 }
 
 class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhenShown<MyPropertiesPage> {
-  /// Shown again (a page above it popped, or its tab chosen again): the first page of «عقاراتي», read again.
+  /// Shown again (a page above it popped, or its tab chosen again), or a push heard while it is on screen (a deal answered, a decision): the advertiser's
+  /// adverts read again, quietly, under the chip chosen, the rows staying drawn until the server's land ([PropertiesCubit.readMineAgain]).
   @override
-  Future<void> readAgain() => context.read<PropertiesCubit>().loadMine(reset: true);
+  Future<void> readAgain() => context.read<PropertiesCubit>().readMineAgain();
 
   final ScrollController _scroll = ScrollController();
   final Set<String> _busyIds = <String>{};
@@ -73,8 +74,10 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
     super.initState();
     final PropertiesCubit cubit = context.read<PropertiesCubit>();
     // Every visit opens on «الكل»: a chip left from the last visit would hide ads with nothing on screen saying why.
+    // Opened on «الكل»: what the cubit holds is drawn at once and the server is asked, every time ([PropertiesCubit.openMine]); `loadMine()` served the
+    // cubit's own copy with no time limit, so a deal closed meanwhile (the goods review's M4) left the advert «مفتوحة» until a pull.
     if (cubit.mineDeal == null) {
-      cubit.loadMine();
+      unawaited(cubit.openMine());
     } else {
       unawaited(cubit.filterMine(null));
     }

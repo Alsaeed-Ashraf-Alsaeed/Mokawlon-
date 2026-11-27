@@ -150,6 +150,16 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   bool _loadingMine = false;
   Completer<void>? _mineLoad;
 
+  /// Writes of the publisher's own that changed what «إعلاناتي» holds (a publish, an edit, a renewal, a pause, a delete), counted so that a read of the
+  /// list ([readMineAgain], or a first page) can tell its answer was asked for BEFORE one: the server answered with the list as it stood, and swapping it
+  /// in would undo the write (a deleted ad back, a renewed one «منتهي» again). Such an answer is dropped and [_mineAgain] asks for the read again. The
+  /// goods list's rule ([ListingsCubit], review of goods batch GO, M2), here too.
+  int _mineWrites = 0;
+
+  /// «إعلاناتي» is to be read again once the read out lands: a write was made while it was out ([_mineWrites]), or a push or a return was heard while it was
+  /// ([readMineAgain]).
+  bool _mineAgain = false;
+
   bool _watchingBlocks = false;
 
   bool get _stripIsFresh {
@@ -354,6 +364,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     _loadingMine = true;
     final Completer<void> load = Completer<void>();
     _mineLoad = load;
+    final int writes = _mineWrites;
     if (!isClosed && mine.isNotEmpty) {
       emit(SponsoredMineState(
         ads: mine,
@@ -366,6 +377,14 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
         phone,
         startAfter: _mineCursor,
       );
+      // A write of the publisher's own was made while this page was out: it answers with the list as it stood before it, so it is not applied; the list
+      // is read again, after the write ([_mineAgain]).
+      if (_mineWrites != writes) {
+        _mineAgain = true;
+        // The footer's spinner of a next page that did not land goes with it; the rows drawn are the ones held.
+        if (!isClosed && mine.isNotEmpty) emit(SponsoredMineState(ads: mine, completed: mineCompleted));
+        return;
+      }
       // Deduplicated by id: an ad [publish] prepended locally comes back on
       // the first fetched page, and blind addAll listed it twice.
       final Set<String> known =
@@ -392,6 +411,91 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       _loadingMine = false;
       _mineLoad = null;
       load.complete();
+      _readMineAgainIfAsked();
+    }
+  }
+
+  /// The read [_mineAgain] asked for, started once the one that was out has ended. Each read it starts asks again only if a write was made while IT was
+  /// out, so the loop ends the moment the publisher stops writing.
+  void _readMineAgainIfAsked() {
+    if (_mineAgain && !isClosed) {
+      _mineAgain = false;
+      unawaited(readMineAgain());
+    }
+  }
+
+  /// The most requests [readMineAgain] makes in one return: three pages of the publisher's list (150 rows).
+  static const int mineAgainMaxPages = 3;
+
+  /// «إعلاناتي» opened (pathwalk, 27 Nov 2026, the goods review's M4: after a moderator decided an ad, reopening the list showed the old state). ROOT CAUSE:
+  /// the page read through [loadMine], which hands back what the cubit holds with NO time limit once it was read (`_mineFetched`), and the cubit lives for
+  /// the whole app; the moderator's decision is taken elsewhere and reaches the page only by its push, heard by the page ON SCREEN, never by a list that was
+  /// closed. Now what the cubit holds is drawn at once and the server is asked every time, quietly ([readMineAgain]); with nothing read yet, the first
+  /// read, as ever.
+  Future<void> openMine() async {
+    if (!isClosed && phone.isNotEmpty && _mineFetched) {
+      emit(SponsoredMineState(ads: mine, completed: mineCompleted));
+    }
+    await readMineAgain();
+  }
+
+  /// The publisher's own ads read again, quietly, when «إعلاناتي» is opened, shown again (a page above it popped) or a push is heard while it is on
+  /// screen: the rows already walked are read again from the top, as many as the list holds up to [mineAgainMaxPages] requests, and swapped in when they
+  /// land. The list stays drawn meanwhile (no skeleton), and the cursor goes on from the new last row. A failure keeps what was shown and says nothing.
+  /// With nothing read yet it is the first read, [loadMine]'s. Never skipped for a read that is fresh: the point is that the server's state is not the
+  /// cubit's.
+  ///
+  /// An answer is NOT swapped in when it was asked before something that changed what it says: a write of the publisher's own ([_mineWrites]), or another
+  /// account. The write's is read again after it.
+  Future<void> readMineAgain() async {
+    // Nobody signed in has nothing to read, and the page is told so ([loadMine]).
+    if (phone.isEmpty) return loadMine();
+    if (_loadingMine) {
+      // A push or a return heard while a read is out: that read may have been asked before what the signal is about (a moderator's decision), so it is read
+      // once more when this one lands ([_mineAgain]; however many signals come, one read), never started on top of it.
+      _mineAgain = true;
+      return;
+    }
+    if (!_mineFetched) return loadMine();
+    final String reader = phone;
+    final int writes = _mineWrites;
+    _loadingMine = true;
+    // Held as any other read is, so a reset asked meanwhile (a pull, a stale switch) waits for it rather than starting on top of it.
+    final Completer<void> load = Completer<void>();
+    _mineLoad = load;
+    try {
+      final List<SponsoredAd> fresh = <SponsoredAd>[];
+      final Set<String> known = <String>{};
+      PageCursor? cursor;
+      bool exhausted = false;
+      int requests = 0;
+      do {
+        final SponsoredAdsPage page = await _owner.fetchByPublisher(reader, startAfter: cursor);
+        requests++;
+        fresh.addAll(page.ads.where((SponsoredAd ad) => known.add(ad.id)));
+        cursor = page.cursor;
+        exhausted = page.exhausted;
+      } while (!exhausted && cursor != null && fresh.length < mine.length && requests < mineAgainMaxPages);
+      if (isClosed) return;
+      // Another account signed in while this was out: these rows are not its.
+      if (phone != reader) return;
+      // A write of the publisher's own was made while this was out: the answer is the list as it stood before it, so it is not swapped in; the read is
+      // asked again, after the write ([_mineAgain]).
+      if (_mineWrites != writes) {
+        _mineAgain = true;
+        return;
+      }
+      mine = fresh;
+      _mineCursor = cursor;
+      mineCompleted = exhausted;
+      emit(SponsoredMineState(ads: mine, completed: mineCompleted));
+    } catch (e, s) {
+      _logError('readMineAgain', e, s);
+    } finally {
+      _loadingMine = false;
+      _mineLoad = null;
+      load.complete();
+      _readMineAgainIfAsked();
     }
   }
 
@@ -405,15 +509,20 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   Future<String?> publish(SponsoredAd ad) async {
     try {
       final String id = await _writes.publish(ad);
+      _mineWrites++;
 
       // Prepend locally rather than re-reading. The author's list has to show
       // the ad the moment the sheet closes, and paying for a page of reads to
       // learn what we just wrote is the kind of thing this codebase counts.
-      mine.insert(
-        0,
-        SponsoredAd.fromJson(ad.toJson(), id: id)
-          ..status = SponsoredAdStatus.pending,
-      );
+      // Unless a read asked after the server's commit has already brought it (the answer of this write can come after that read landed): the server's row
+      // is the truer one, and the list holds each id once.
+      if (!mine.any((SponsoredAd other) => other.id == id)) {
+        mine.insert(
+          0,
+          SponsoredAd.fromJson(ad.toJson(), id: id)
+            ..status = SponsoredAdStatus.pending,
+        );
+      }
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
       }
@@ -452,6 +561,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     if (ad.id.isEmpty) return false;
     try {
       final bool sentBack = await _writes.updateContent(ad) == SponsoredAdStatus.pending;
+      _mineWrites++;
 
       if (sentBack) {
         // Replace the copy in memory rather than mutating the caller's, so a
@@ -534,6 +644,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       _logError('renew', e, s);
       return renewFailed;
     }
+    _mineWrites++;
     // As I12 left the row: in review, switched on, no run, no note — the page's copy and the list's.
     for (final SponsoredAd one in <SponsoredAd>[ad, ...mine.where((SponsoredAd m) => m.id == ad.id)]) {
       one
@@ -554,7 +665,12 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   }) async {
     try {
       await _writes.setActive(id: ad.id, isActive: isActive);
-      ad.isActive = isActive;
+      _mineWrites++;
+      // Onto the row «إعلاناتي» holds under this id as well as onto the object the page passed, as the renewal below does: a read of the list may have replaced
+      // every object of [mine] since the card was built from one, and this write's answer can come after that read landed.
+      for (final SponsoredAd one in <SponsoredAd>[ad, ...mine.where((SponsoredAd m) => m.id == ad.id)]) {
+        one.isActive = isActive;
+      }
       _stripLoadedAt = null;
       if (!isClosed) {
         emit(SponsoredMineState(ads: mine, completed: mineCompleted));
@@ -585,6 +701,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   Future<bool> deleteAd(SponsoredAd ad) async {
     try {
       await _writes.delete(ad.id);
+      _mineWrites++;
       mine.removeWhere((SponsoredAd other) => other.id == ad.id);
       _stripRaw.removeWhere((SponsoredAd other) => other.id == ad.id);
       if (!isClosed) {
