@@ -138,18 +138,25 @@ String? _otherProblem(SpecField field, String answer) {
 
 /// What a required question says when nothing is answered: «اختر {label}» for a question answered by picking (a choice, several choices, a yes or a no) and
 /// «اكتب {label}» for one answered by typing (a number, a text). The goods plan's §3.2 (F14), after «أدخل {label}» said the same for both: nobody enters a choice.
+///
+/// A label that is already an order, «حدد الصنف», loses its «حدد» before the verb is put in front of it: «اكتب الصنف», never «اكتب حدد الصنف» (review M1).
 String missingAnswerSentence(SpecField field) {
+  final String label = field.label.length > _labelOrder.length && field.label.startsWith(_labelOrder) ? field.label.substring(_labelOrder.length) : field.label;
   switch (field.kind) {
     case SpecKind.choice:
     case SpecKind.multiChoice:
     case SpecKind.boolean:
-      return 'اختر ${field.label}';
+      return 'اختر $label';
     case SpecKind.integer:
     case SpecKind.decimal:
     case SpecKind.text:
-      return 'اكتب ${field.label}';
+      return 'اكتب $label';
   }
 }
+
+/// The word a label may open with that is already an order («حدد الصنف», the «أخرى» type of every goods group): a sentence that put its own verb before it
+/// would give two orders in a row.
+const String _labelOrder = 'حدد ';
 
 /// The one problem to report for `field`, or null when the answer is fine.
 ///
