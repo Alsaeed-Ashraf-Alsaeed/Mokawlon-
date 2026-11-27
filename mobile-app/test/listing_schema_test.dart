@@ -293,6 +293,12 @@ void main() {
       final SpecField field =
           kCommonFields.firstWhere((SpecField f) => f.key == 'condition');
       for (final String option in field.options) {
+        // «أي حالة» is the one answer that says nothing about the condition: a wanted post that accepts any is stored with none (goods plan §5.2), and
+        // only a wanted post is shown it (`askedFor`).
+        if (option == 'أي حالة') {
+          expect(conditionFromOption(option), ListingCondition.unstated);
+          continue;
+        }
         expect(conditionFromOption(option), isNot(ListingCondition.unstated),
             reason: '"$option" would be invisible to the condition filter');
       }

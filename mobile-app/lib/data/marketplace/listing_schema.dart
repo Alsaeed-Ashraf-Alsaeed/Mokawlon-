@@ -553,6 +553,14 @@ const SpecField _areaM2 = SpecField(
 const SpecField _spanM = SpecField(
     key: 'spanM', label: 'البحر (العرض)', kind: SpecKind.decimal,
     unit: 'م', min: 0, max: 200);
+/// «التركيب والفك»: who puts a hired scaffold or formwork up on the site and takes it down when the hire ends, and whether that costs extra. Asked of every type of the
+/// shoring group, and only when it is HIRED (`offers`: goods plan §5.2, S21). The catalogue declares it on the type, as every question; the form asks it under a rent
+/// alone (`askedFor`), so a sale or a wish never meets it.
+const SpecField _installDismantle = SpecField(
+    key: 'installDismantle', label: 'التركيب والفك', kind: SpecKind.choice,
+    options: <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى'],
+    hint: 'من يركّبها في موقعك ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم',
+    offers: <String>['rent']);
 const SpecField _installIncluded = SpecField(
     key: 'installationIncluded', label: 'السعر شامل التركيب',
     kind: SpecKind.boolean);
@@ -617,6 +625,7 @@ const List<SpecField> kCommonFields = <SpecField>[
         'مجدّد',
         'فائض مشروع',
         'سكراب',
+        'أي حالة',
       ],
       required: true),
   _origin,
@@ -786,11 +795,14 @@ const List<SpecField> kRentFields = <SpecField>[
         'يوم',
         'أسبوع',
         'شهر',
+        'ستة أشهر',
+        'سنة',
         '3 أشهر',
         'مدة المشروع',
         'أخرى',
       ],
-      required: true),
+      required: true,
+      retired: <String>['نصف يوم', '3 أشهر']),
   SpecField(
       key: 'shiftHours',
       label: 'ساعات الوردية',
@@ -837,10 +849,12 @@ const List<SpecField> kWantedFields = <SpecField>[
         'توريد فقط',
         'توريد وتركيب',
         'تأجير',
+        'تأجير بدون مشغل',
         'تأجير مع مشغل',
         'أخرى',
       ],
-      required: true),
+      required: true,
+      retired: <String>['تأجير']),
   SpecField(
       key: 'neededByDate', label: 'مطلوب قبل تاريخ', kind: SpecKind.text),
   SpecField(
@@ -1787,6 +1801,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'galvanized', label: 'مجلفنة', kind: SpecKind.boolean),
       SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
           kind: SpecKind.boolean),
+      _installDismantle,
     ],
     units: <String>['قطعة', 'متر مربع', 'طقم'],
     offerTypes: _rentableOffers,
@@ -1800,13 +1815,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
           kind: SpecKind.boolean),
       _dimensions,
+      _installDismantle,
     ],
     units: <String>['قطعة', 'متر مربع', 'طقم'],
     offerTypes: _rentableOffers,
   ),
   'propJack': ListingTypeSpec(
     key: 'propJack', label: 'جاكات ودعامات', group: ListingGroup.shoring,
-    fields: <SpecField>[_lengthMeters],
+    fields: <SpecField>[_lengthMeters, _installDismantle],
     units: <String>['قطعة', 'طقم'],
     offerTypes: _rentableOffers,
   ),
@@ -2349,6 +2365,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.integer, min: 0, max: 500),
       _dimensions,
       _thicknessMm,
+      _installDismantle,
     ],
     units: <String>['قطعة', 'متر مربع', 'طبلية'],
     offerTypes: _rentableOffers,
@@ -2365,6 +2382,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'maxDepthM', label: 'أقصى عمق', kind: SpecKind.decimal,
           unit: 'م', min: 0, max: 100),
       _dimensions,
+      _installDismantle,
     ],
     units: <String>['قطعة', 'متر مربع', 'متر طولي'],
     offerTypes: _rentableOffers,
@@ -2546,7 +2564,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
   ),
   'otherShoring': ListingTypeSpec(
     key: 'otherShoring', label: 'أخرى', group: ListingGroup.shoring,
-    fields: <SpecField>[_otherKind],
+    fields: <SpecField>[_otherKind, _installDismantle],
     units: _otherEquipmentUnits,
   ),
   'otherTools': ListingTypeSpec(
