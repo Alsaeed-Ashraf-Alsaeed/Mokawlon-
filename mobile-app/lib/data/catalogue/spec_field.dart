@@ -133,8 +133,13 @@ bool specAnswerMissing(Object? value) =>
 /// marks. The box takes them out as they are typed or pasted ([withoutOtherForbidden]), and [_otherProblem] refuses an answer that still holds one (an old draft).
 final RegExp kOtherForbidden = RegExp(r'[\p{Cc}\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]', unicode: true);
 
-/// [text] without the characters the server refuses in a written «أخرى» ([kOtherForbidden]).
-String withoutOtherForbidden(String text) => text.replaceAll(kOtherForbidden, '');
+/// The six characters a seller means as a SPACE or a line break between two words: TAB, LF, CR, VT, FF and the next-line control U+0085. Pasted between two words, taking them out joined the
+/// words into one («مع\tسائق» became «معسائق»), so [withoutOtherForbidden] turns each into one space before it takes the rest of [kOtherForbidden] out.
+final RegExp _otherWordBreaks = RegExp('[\t\n\r\u000B\u000C\u0085]');
+
+/// [text] as the box keeps it: each of the six [_otherWordBreaks] becomes ONE space (a CRLF, two), then the rest of what the server refuses in a written «أخرى» ([kOtherForbidden]) is removed.
+/// What it returns holds none of [kOtherForbidden], so the server keeps it whole.
+String withoutOtherForbidden(String text) => text.replaceAll(_otherWordBreaks, ' ').replaceAll(kOtherForbidden, '');
 
 /// The server's trim, which is JavaScript's: the white space and line terminators at both ends (`\s`). Dart's `trim` also takes the next-line character U+0085, which the server does not.
 final RegExp _serverTrim = RegExp(r'^\s+|\s+$');

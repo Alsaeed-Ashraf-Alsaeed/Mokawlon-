@@ -57,7 +57,16 @@ const List<(String, String)> _forbidden = <(String, String)>[
   ('a carriage return', '\r'),
   ('a NUL', '\u0000'),
   ('the next-line control', '\u0085'),
+  ('a vertical tab', '\u000B'),
+  ('a form feed', '\u000C'),
 ];
+
+/// The six of them a seller means as a SPACE between two words (TAB, LF, CR, VT, FF, U+0085): the box turns each into ONE space, so pasted between two words they stay two words (G4). Every
+/// other forbidden character is taken out, and the two words around it are one, as the server would have kept them.
+const Set<String> _asSpace = <String>{'\t', '\n', '\r', '\u000B', '\u000C', '\u0085'};
+
+/// What the box makes of `'x${c}y'`-shaped text around [c]: [joined] when it takes [c] out, [spaced] when it turns it into a space.
+String _around(String c, String left, String right) => _asSpace.contains(c) ? '$left $right' : '$left$right';
 
 /// The units the server counts of [s] (`String.length` in JavaScript, as in Dart).
 int _units(String s) => s.length;
@@ -136,7 +145,8 @@ void main() {
     test('every character written out above is one the regex refuses (the list is not a guess), and a ZWJ and a variation selector, which the server keeps, are not', () {
       for (final (String name, String c) in _forbidden) {
         expect(kOtherForbidden.hasMatch('x${c}y'), isTrue, reason: name);
-        expect(withoutOtherForbidden('x${c}y'), 'xy', reason: name);
+        expect(withoutOtherForbidden('x${c}y'), _around(c, 'x', 'y'), reason: name);
+        expect(kOtherForbidden.hasMatch(withoutOtherForbidden('x${c}y')), isFalse, reason: '$name: what the box keeps still holds a character the server drops');
       }
       expect(withoutOtherForbidden('👨\u200D👩\u200D👧'), '👨\u200D👩\u200D👧', reason: 'a ZWJ family emoji is kept by the server');
       expect(withoutOtherForbidden('❤\uFE0F'), '❤\uFE0F');
@@ -191,8 +201,8 @@ void main() {
         for (final (String name, String c) in _forbidden) {
           await tester.enterText(_box, 'مع$c' 'سائق');
           await tester.pump();
-          expect(_typed(tester), 'مع' 'سائق', reason: name);
-          expect(out.last, 'أخرى: مع' 'سائق', reason: name);
+          expect(_typed(tester), _around(c, 'مع', 'سائق'), reason: name);
+          expect(out.last, 'أخرى: ${_around(c, 'مع', 'سائق')}', reason: name);
         }
       });
     }
@@ -201,8 +211,9 @@ void main() {
       final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
       await tester.enterText(_box, 'سطر\u200F أول\nسطر ثانٍ\t');
       await tester.pump();
-      expect(_typed(tester), 'سطر أولسطر ثانٍ');
-      expect(out.last, 'أخرى: سطر أولسطر ثانٍ');
+      // The newline is a SPACE (G4), where taking it out had joined «أول» and «سطر» into one word; the trailing TAB is one too, which the answer's trim drops.
+      expect(_typed(tester), 'سطر أول سطر ثانٍ ');
+      expect(out.last, 'أخرى: سطر أول سطر ثانٍ');
       final TextSelection caret = tester.widget<TextField>(_box).controller!.selection;
       expect(caret.isValid && caret.end <= _typed(tester).length, isTrue, reason: 'the caret points inside what is left: ${caret.start}-${caret.end}');
     });
@@ -333,7 +344,7 @@ void main() {
       final String kept = tester.widget<TextField>(box).controller!.text;
       expect(kept.startsWith('مالك الموقع'), isTrue);
       expect(kept.contains('\u200F') || kept.contains('\n'), isFalse);
-      // 11 units of words, then emoji of two units each: the cut leaves the 45th emoji out whole, at 99.
+      // 11 units of words and the space the newline became, then emoji of two units each: the cut stops at the cap, whole emoji only.
       expect(_units(kept), inInclusiveRange(99, 100));
       expect(_loneSurrogate(kept), isFalse);
       await nextStep(tester, 3);
@@ -398,9 +409,10 @@ void main() {
       await tester.enterText(_box, 'مع\u200Fسائق\n${'😀' * 80}');
       await tester.pump();
       final String kept = _typed(tester);
-      expect(kept.startsWith('معسائق'), isTrue, reason: kept);
+      expect(kept.startsWith('معسائق '), isTrue, reason: '$kept: the mark is taken out, the newline is a space');
       expect(kept.contains('\u200F') || kept.contains('\n'), isFalse);
-      expect(_units(kept), 100);
+      // 7 units of words and the space, then emoji of two units each: the 47th would end at unit 101, so it is left out whole, at 99.
+      expect(_units(kept), inInclusiveRange(99, 100));
       expect(_loneSurrogate(kept), isFalse);
     });
 
@@ -438,9 +450,10 @@ void main() {
       await tester.enterText(_box, 'مع\u200Fسائق\n${'😀' * 80}');
       await tester.pump();
       final String kept = _typed(tester);
-      expect(kept.startsWith('معسائق'), isTrue, reason: kept);
+      expect(kept.startsWith('معسائق '), isTrue, reason: '$kept: the mark is taken out, the newline is a space');
       expect(kept.contains('\u200F') || kept.contains('\n'), isFalse);
-      expect(_units(kept), 100);
+      // 7 units of words and the space, then emoji of two units each: the 47th would end at unit 101, so it is left out whole, at 99.
+      expect(_units(kept), inInclusiveRange(99, 100));
       expect(_loneSurrogate(kept), isFalse);
     });
   });

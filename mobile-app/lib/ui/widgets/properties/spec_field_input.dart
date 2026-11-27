@@ -386,7 +386,13 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
       controller: _otherController,
       enabled: widget.enabled,
       inputFormatters: const <TextInputFormatter>[OtherTextFormatter()],
-      maxLines: 1,
+      // NOT `maxLines: 1`: a text field of one line gets Flutter's own `singleLineFormatter` AHEAD of ours, which deletes a pasted newline without a space and joins two words into one before
+      // [OtherTextFormatter] sees it (G4: «سطر أول\nسطر ثانٍ» became «سطر أولسطر ثانٍ»). Up to three lines is where 100 letters wrap on a phone; the keyboard stays a one-line text keyboard
+      // whose key says «تم» and never inserts a newline, so a newline can only arrive by a paste, which the formatter turns into a space.
+      minLines: 1,
+      maxLines: 3,
+      keyboardType: TextInputType.text,
+      textInputAction: TextInputAction.done,
       textDirection: TextDirection.rtl,
       textAlign: TextAlign.right,
       style: TextStyle(fontSize: 14.r),
