@@ -605,8 +605,9 @@ describe('0521 DC the hire: a suspended contractor, the steps the page read, and
 describe('0521 G the restated functions keep their grants', () => {
   const app_ = ['application_decide(uuid,application_status,integer)', 'application_visit(uuid,visit_status,timestamptz)', 'request_invite(uuid,uuid)', 'request_cancel(uuid)',
     'request_complete_tells_contractor(uuid)', 'request_withdraw_tells_applicants(uuid)', 'request_set_open(uuid,boolean)', 'application_withdraw(uuid)',
-    'application_round(uuid,round_kind,numeric,integer,text,jsonb,jsonb,integer)', 'application_schedule(uuid,text,date,date,jsonb,text,integer)', 'quote_price_set(uuid,numeric,text,jsonb,date,date,jsonb)'];
-  test('G: the eleven definers are the app\'s alone, and the trigger\'s function is nobody\'s', async () => {
+    'application_round(uuid,round_kind,numeric,integer,text,jsonb,jsonb,integer)', 'application_schedule(uuid,text,date,date,jsonb,text,integer)', 'quote_price_set(uuid,numeric,text,jsonb,date,date,jsonb)',
+    'request_replace(uuid,text,jsonb,smallint[],jsonb,jsonb)'];
+  test('G: the twelve definers are the app\'s alone, and the trigger\'s function is nobody\'s', async () => {
     for (const f of app_) {
       const g = (await db.query(`SELECT r AS role, has_function_privilege(r, $1, 'EXECUTE') AS can FROM unnest(ARRAY['mokawlon_app','mokawlon_worker','mokawlon_ro','public']) r ORDER BY r`, [f])).rows;
       assert.deepEqual(g.map((x) => `${x.role}:${x.can}`), ['mokawlon_app:true', 'mokawlon_ro:false', 'mokawlon_worker:false', 'public:false'], f);

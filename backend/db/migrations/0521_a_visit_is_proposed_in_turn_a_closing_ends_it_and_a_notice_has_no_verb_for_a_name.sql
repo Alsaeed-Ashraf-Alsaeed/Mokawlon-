@@ -53,6 +53,10 @@
 --    their words only; so do «تحديث التفاصيل»'s and the re-split's (0513's: the same defect in the same family of notices on the same card, restated here so the card's doors do not
 --    disagree). The words, old and new, are listed in the batch's notes and in the site half.
 --
+-- 6. `request_replace` (0511's text, B7 review A MEDIUM-1): a project a moderator TOOK DOWN and its customer replaced told the contractors of the old project in 0511's own words («حذف {full name}
+--    الطلب…») with no clause for a live visit, though every other deletion now names the customer by his first name and says «وأُلغيت المعاينة». Its takedown branch is restated: the same two
+--    notices as `request_withdraw_tells_applicants`, and the live visits of the old project's offers ended in a visit-only statement before them. The status move after the branch is 0511's.
+--
 -- NOTICES: a refusal tells nobody and writes nothing, as before. The notices carry what they carried (type, target, actor, the offer's id where they had it). A deleted account is written
 -- nothing (0464), and the loader writes none. COST: the visit door reads nothing new but the meter's row (one INSERT … ON CONFLICT on a key); the hire reads the offer's steps once, by the key
 -- of `offer_changes`, only when the page sent a count; the close, the delete and the cancel each add ONE UPDATE of the project's offers that have a live visit (the project's offers are read
@@ -622,6 +626,181 @@ BEGIN
 END $function$;
 REVOKE ALL ON FUNCTION request_withdraw_tells_applicants(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION request_withdraw_tells_applicants(uuid) TO mokawlon_app;
+
+-- 0521 (B7 review A, MEDIUM-1): `request_replace`, RESTATED FROM ITS LIVE TEXT (0511's), its takedown branch changed. A project a moderator took down and its customer replaced was told to its
+-- contractors in 0511's old words («حذف {full name} الطلب…»), which agree with no woman's name and name the customer in full where every other deletion names him by his first name, and a
+-- live visit on its offers was not ended by it. Both are as `request_withdraw_tells_applicants`'s now. Nothing else of the function moves; the status UPDATE after the branch is 0511's.
+CREATE OR REPLACE FUNCTION public.request_replace(p_old uuid, p_slug text, p_draft jsonb, p_trades smallint[], p_site jsonb, p_inspiration jsonb, OUT outcome text, OUT new_id uuid)
+ RETURNS record
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  me uuid := app_account_id();
+  o requests%ROWTYPE;
+  v_was uuid[];
+  v_trades smallint[];
+  v_photos text;
+  v_withdrawn text;
+  v_refused text;
+  v_constraint text;
+  v_name text;
+  ended_ uuid[] := '{}';
+BEGIN
+  IF me IS NULL THEN RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501'; END IF;
+  IF p_old IS NULL OR p_slug IS NULL OR p_draft IS NULL OR p_trades IS NULL OR p_site IS NULL OR p_inspiration IS NULL
+     OR jsonb_typeof(p_draft) <> 'object' OR jsonb_typeof(p_site) <> 'array' OR jsonb_typeof(p_inspiration) <> 'array' THEN
+    RAISE EXCEPTION 'a project, its address, its draft, its trades and both picture lists are required' USING ERRCODE = '22023';
+  END IF;
+
+  -- 0. THE CALLER'S ACCOUNT, FOR SHARE, BEFORE ANY PROJECT (6c): account_delete's order. A caller that has left is not there.
+  PERFORM 1 FROM accounts WHERE id = me AND deleted_at IS NULL FOR SHARE;
+  IF NOT FOUND THEN outcome := 'unknown'; RETURN; END IF;
+
+  -- a. The old project first and locked: one lock order everywhere (0223). Deleted rows are read too: a takedown is one.
+  SELECT * INTO o FROM requests WHERE id = p_old AND customer_id = me FOR UPDATE;
+  -- Not the caller's, or no such project: one answer, so this cannot be asked whose a project is.
+  IF NOT FOUND THEN outcome := 'unknown'; RETURN; END IF;
+  -- A replacement exists already: the double tap, or the retry after a timeout, meets the first one's row.
+  SELECT n.id INTO new_id FROM requests n WHERE n.replaces = p_old;
+  IF FOUND THEN outcome := 'already_replaced'; RETURN; END IF;
+  -- Deleted by its owner, and no takedown standing: not there.
+  IF o.deleted_at IS NOT NULL AND NOT my_content_taken_down('askedService', o.id, o.deleted_at) THEN
+    outcome := 'unknown'; RETURN;
+  END IF;
+  -- Hired (in progress, completed, or cancelled after a hire, 0390): its own sentence.
+  IF o.status IN ('inProgress', 'completed') OR o.cancelled_at IS NOT NULL THEN outcome := 'edit_hired'; RETURN; END IF;
+  -- Replaceable: refused by a moderator and live, or hidden by a report's takedown that still stands.
+  IF NOT (o.deleted_at IS NOT NULL OR o.status = 'rejected') THEN outcome := 'edit_locked'; RETURN; END IF;
+
+  BEGIN
+    -- b. The meter, after the checks and inside this block: a refusal below rolls its take back with the rest.
+    IF NOT rate_limit_take('request_replace', me::text, 4, interval '1 hour', 12) THEN
+      outcome := 'replace_limit'; RETURN;
+    END IF;
+
+    -- c. The new project. The duplicate check is createRequest's, without the project this one replaces.
+    v_trades := ARRAY(SELECT t FROM unnest(p_trades) t ORDER BY t);
+    IF EXISTS (SELECT 1 FROM requests r
+                WHERE r.customer_id = me AND r.deleted_at IS NULL AND r.id <> p_old
+                  AND r.posted_at > now() - interval '24 hours'
+                  AND similarity(r.details, p_draft->>'details') > 0.85
+                  AND coalesce((SELECT array_agg(t.trade_id ORDER BY t.trade_id)
+                                  FROM request_trades t WHERE t.request_id = r.id), '{}') = v_trades) THEN
+      RAISE EXCEPTION 'replace refused' USING ERRCODE = 'MK001', DETAIL = 'duplicate_request';
+    END IF;
+    INSERT INTO requests (customer_id, slug, details, city_id, region_id, district_id, location_raw, location, location_url,
+                          project_type_key, contract_scope, budget_min, budget_max, is_urgent, specs, replaces)
+    VALUES (me, p_slug, p_draft->>'details',
+            (p_draft->>'cityId')::smallint, (p_draft->>'regionId')::smallint, (p_draft->>'districtId')::int,
+            -- A loaded project's place that no city matched: kept when the draft names no city (requests_check: one or the other).
+            CASE WHEN p_draft->>'cityId' IS NULL THEN o.location_raw END,
+            CASE WHEN p_draft->>'lat' IS NULL OR p_draft->>'lng' IS NULL THEN NULL
+                 ELSE point((p_draft->>'lng')::float8, (p_draft->>'lat')::float8) END,
+            coalesce(p_draft->>'locationUrl', ''), p_draft->>'projectTypeKey', p_draft->>'contractScope',
+            coalesce((p_draft->>'budgetMin')::numeric, 0), coalesce((p_draft->>'budgetMax')::numeric, 0),
+            coalesce((p_draft->>'isUrgent')::boolean, false),
+            CASE WHEN jsonb_typeof(p_draft->'specs') = 'object' THEN p_draft->'specs' ELSE '{}'::jsonb END,
+            p_old)
+    RETURNING id INTO new_id;
+
+    -- d. Its trades, then its photographs.
+    INSERT INTO request_trades (request_id, trade_id, ordinal)
+    SELECT new_id, t.id, t.n::smallint FROM unnest(p_trades) WITH ORDINALITY AS t(id, n);
+    IF jsonb_array_length(p_site) + jsonb_array_length(p_inspiration) > 0 THEN
+      -- An UPLOADED photograph sent as an address is refused by its own name, as the door does (0304): copied across it would
+      -- re-enter as an address with no upload behind it, and the upload's lifecycle and its moderation would be bypassed.
+      IF EXISTS (SELECT 1 FROM request_photos o2
+                  WHERE o2.request_id = p_old AND o2.upload_id IS NOT NULL
+                    AND EXISTS (SELECT 1 FROM (VALUES ('site'::request_photo_kind, p_site),
+                                                      ('inspiration'::request_photo_kind, p_inspiration)) AS k(kind, list)
+                                       CROSS JOIN LATERAL jsonb_array_elements(k.list) AS e(v)
+                                 WHERE e.v ? 'keep' AND e.v->>'keep' = o2.url)) THEN
+        RAISE EXCEPTION 'replace refused' USING ERRCODE = 'MK001', DETAIL = 'photo_has_upload';
+      END IF;
+      -- A kept address is one THIS project holds with no upload behind it: the old project's migrated photographs the form kept
+      -- are copied across first, in their own gallery and at their own place (request_photos_put then lays the whole list).
+      INSERT INTO request_photos (request_id, kind, ordinal, url, upload_id)
+      SELECT new_id, o2.kind, o2.ordinal, o2.url, NULL
+        FROM request_photos o2
+       WHERE o2.request_id = p_old AND o2.upload_id IS NULL
+         AND EXISTS (SELECT 1 FROM (VALUES ('site'::request_photo_kind, p_site),
+                                           ('inspiration'::request_photo_kind, p_inspiration)) AS k(kind, list)
+                            CROSS JOIN LATERAL jsonb_array_elements(k.list) AS e(v)
+                      WHERE k.kind = o2.kind AND e.v ? 'keep' AND e.v->>'keep' = o2.url);
+      SELECT s.outcome INTO v_photos FROM request_photos_put(new_id, p_site, p_inspiration) s;
+      IF v_photos IS DISTINCT FROM 'set' THEN
+        -- Only a photograph's own refusals: the same names the door answers, and `unknown` (not reachable) as an unknown photo.
+        RAISE EXCEPTION 'replace refused'
+          USING ERRCODE = 'MK001', DETAIL = CASE WHEN v_photos = 'unknown' OR v_photos IS NULL THEN 'unknown_photo' ELSE v_photos END;
+      END IF;
+    END IF;
+
+    -- e. The old project's contractors are told once, then its live offers are ended. The telling reads the offers, so it comes first.
+    IF o.deleted_at IS NULL THEN
+      PERFORM request_withdraw_tells_applicants(p_old);
+    ELSE
+      -- Hidden by a takedown already: the door above refuses a deleted project, so the same two notices, in the same words as request_withdraw_tells_applicants
+      -- (0521, B7 review A, MEDIUM-1: the customer is named by his first name, with no verb for the name to agree with; the takedown said «حذف {full name} الطلب…» with no
+      -- clause for a visit it ended).
+      v_name := notice_first_name(o.poster_first_name);
+      -- 0521: THE REPLACEMENT ENDS EVERY LIVE VISIT on the old project's offers (`visit_status` to none, `visit_at` kept), as the taking down it stands in for does, and the
+      -- notice each contractor gets says so in the same line. A visit-only statement beside the status move below (which is the old text, unmoved): the old project is locked (a.).
+      WITH e AS (
+        UPDATE applications v SET visit_status = 'none'
+         WHERE v.request_id = p_old AND v.status IN ('pending', 'approved') AND v.visit_status IN ('proposed', 'confirmed')
+        RETURNING v.id)
+      SELECT coalesce(array_agg(e.id), '{}') INTO ended_ FROM e;
+      INSERT INTO notifications (account_id, type, title, body, opens, actor_id, by_system)
+      SELECT a.contractor_id, 'requestUpdate', 'تم حذف الطلب',
+             'تم حذف الطلب الذي قدّمت عليه من قبل ' || v_name || CASE WHEN a.id = ANY (ended_) THEN ' وأُلغيت المعاينة' ELSE '' END,
+             'myOffers'::notification_place, me, false
+        FROM applications a
+       WHERE a.request_id = p_old AND a.status IN ('pending', 'approved') AND a.contractor_id <> me;
+      INSERT INTO notifications (account_id, type, title, body, actor_id, by_system)
+      SELECT i.contractor_id, 'requestUpdate', 'تم حذف الطلب',
+             'تم حذف الطلب الذي دُعيت إليه من قبل ' || v_name, me, false
+        FROM request_invitations i
+       WHERE i.request_id = p_old AND i.contractor_id <> me
+         AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.request_id = p_old AND a.contractor_id = i.contractor_id);
+    END IF;
+    UPDATE applications
+       SET status = 'rejected', decided_at = now(),
+           visit_status = CASE WHEN visit_status IN ('proposed', 'confirmed') THEN 'none'::visit_status ELSE visit_status END
+     WHERE request_id = p_old AND status = 'pending';
+
+    -- f. The old project is deleted, once its photographs are held by the new rows.
+    IF o.deleted_at IS NULL THEN
+      SELECT request_withdraw(p_old) INTO v_withdrawn;
+      IF v_withdrawn IS DISTINCT FROM 'withdrawn' THEN
+        RAISE EXCEPTION 'request_withdraw answered %', coalesce(v_withdrawn, 'NULL');
+      END IF;
+    ELSE
+      -- Hidden by a takedown: request_withdraw refuses a deleted project, so its release is done here, the same way (6b): the old rows lose
+      -- their claim and each upload nothing else holds is let go; the ones the new rows claim are held and stay.
+      v_was := ARRAY(SELECT i.upload_id FROM request_photos i WHERE i.request_id = p_old AND i.upload_id IS NOT NULL);
+      UPDATE request_photos SET upload_id = NULL WHERE request_id = p_old;
+      PERFORM uploads_release(v_was);
+    END IF;
+    outcome := 'replaced';
+    RETURN;
+  EXCEPTION
+    WHEN SQLSTATE 'MK001' THEN
+      GET STACKED DIAGNOSTICS v_refused = PG_EXCEPTION_DETAIL;
+      outcome := v_refused; new_id := NULL;
+      RETURN;
+    WHEN unique_violation THEN
+      GET STACKED DIAGNOSTICS v_constraint = CONSTRAINT_NAME;
+      -- Only the link's own key is an answer (a second replacement of the same project); a slug taken is core's to retry.
+      IF v_constraint IS DISTINCT FROM 'requests_replaces_key' THEN RAISE; END IF;
+      SELECT n.id INTO new_id FROM requests n WHERE n.replaces = p_old;
+      outcome := 'already_replaced';
+      RETURN;
+  END;
+END $function$;
+REVOKE ALL ON FUNCTION request_replace(uuid, text, jsonb, smallint[], jsonb, jsonb) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
+GRANT EXECUTE ON FUNCTION request_replace(uuid, text, jsonb, smallint[], jsonb, jsonb) TO mokawlon_app;
 
 CREATE OR REPLACE FUNCTION public.request_set_open(p_id uuid, p_open boolean)
  RETURNS request_status

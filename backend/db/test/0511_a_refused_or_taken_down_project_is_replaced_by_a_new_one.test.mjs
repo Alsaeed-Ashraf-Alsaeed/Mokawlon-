@@ -625,8 +625,18 @@ describe('0511 a report\'s takedown', () => {
 
   test('DB-REPLACE-REPORT-TAKEDOWN: a project hidden after a report is replaced like a refused one; its contractors are told once; the old one can never be restored', async () => {
     await fresh();
+    // 0521 (B7 review A, MEDIUM-1): the customer's name is TWO words, and the notices name him by the FIRST («طرف»), as every other deletion does; a live visit on one offer, and an
+    // invited contractor who never quoted. The name is put back at the end: the other tests of this file name the customer «طرف».
+    await db.query("UPDATE accounts SET name = 'طرف الاختبار' WHERE id = $1", [id.customer]);
+    try {
     const old = await born(); await decide(old, 'open');
-    await quote(old, 'contractor1');
+    const q1 = await quote(old, 'contractor1');
+    await quote(old, 'contractor2');
+    await asOwner(null, async () => {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query("UPDATE applications SET visit_status = 'proposed', visit_at = now() + interval '2 days' WHERE id = $1", [q1]);
+      await db.query('INSERT INTO request_invitations (request_id, contractor_id) VALUES ($1, $2)', [old, id.other]);
+    });
     const rid = await report('customer', old);
     await takeDown(rid);
     assert.equal((await row(old)).deleted, true, 'the fixture: hidden by the takedown');
@@ -636,13 +646,20 @@ describe('0511 a report\'s takedown', () => {
     assert.equal(r.outcome, 'replaced');
     const nu = await row(r.new_id);
     assert.deepEqual([nu.status, nu.published_at, nu.replaces], ['pending', null, old]);
+    // The takedown's notices are the deletion's own words (0521): «من قبل» and the first name, and «وأُلغيت المعاينة» only on the offer whose visit the replacement ended.
     assert.deepEqual((await inbox('contractor1')).map((n) => [n.title, n.body, n.opens]),
-      [[DELETED, 'حذف طرف الطلب الذي قدّمت عليه', 'myOffers']], 'the hidden project\'s contractor was not told once');
-    assert.equal((await db.query("SELECT status::text AS s FROM applications WHERE request_id = $1", [old])).rows[0].s, 'rejected');
+      [[DELETED, 'تم حذف الطلب الذي قدّمت عليه من قبل طرف وأُلغيت المعاينة', 'myOffers']], 'the hidden project\'s contractor was not told once, with the visit he held');
+    assert.deepEqual((await inbox('contractor2')).map((n) => [n.title, n.body, n.opens]),
+      [[DELETED, 'تم حذف الطلب الذي قدّمت عليه من قبل طرف', 'myOffers']], 'a contractor with no visit was told of one');
+    assert.deepEqual((await inbox('other')).map((n) => [n.title, n.body, n.opens]),
+      [[DELETED, 'تم حذف الطلب الذي دُعيت إليه من قبل طرف', null]], 'the invited contractor who never quoted was not told once');
+    assert.deepEqual((await db.query("SELECT status::text AS s, visit_status::text AS v FROM applications WHERE request_id = $1 ORDER BY id", [old])).rows,
+      [{ s: 'rejected', v: 'none' }, { s: 'rejected', v: 'none' }], 'an offer of the replaced project was left live, or its visit kept');
     // MD12: restoring that takedown is refused by name, and the old project stays deleted.
     assert.deepEqual(await refusal(() => asApp('modB', 'SELECT report_restore($1)', [rid])), { code: '23514', constraint: 'restore_replaced' });
     assert.equal((await row(old)).deleted, true);
     assert.equal((await db.query('SELECT status::text AS s FROM reports WHERE id = $1', [rid])).rows[0].s, 'resolved', 'the refused restore dismissed the report');
+    } finally { await db.query("UPDATE accounts SET name = 'طرف' WHERE id = $1", [id.customer]); }
   });
 
   test('DB-REPLACE-EDGES: an account that became a contractor since its project was taken down is refused by 0369\'s trigger, by name, and nothing is left', async () => {
