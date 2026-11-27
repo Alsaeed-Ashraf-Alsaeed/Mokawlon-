@@ -529,4 +529,81 @@ void main() {
       expect([o.unit, o.quantity, o.minOrder], ['كيس', '500', '']);
     });
   });
+
+  // ------------------------------------------------------------------ every problem, at once (§8.1)
+
+  group('EVERY problem of a step at once (§8.1): one per field, in the order the fields are drawn, each under its field id', () {
+    List<ListingProblem> three({
+      String type = 'cement',
+      ListingOfferType offer = _sale,
+      String unit = 'طن',
+      ListingPriceUnit? period,
+      String quantity = '10',
+      String minOrder = '',
+      String price = '',
+      Map<String, dynamic> specs = const <String, dynamic>{'packaging': 'كيس'},
+    }) =>
+        listingStepThreeProblems(
+          spec: _t(type),
+          offer: offer,
+          unit: unit,
+          period: period,
+          quantityText: quantity,
+          minOrderText: minOrder,
+          priceText: price,
+          specs: specs,
+        );
+
+    test('STEP 2: cement for sale with nothing answered lists its five required questions in the order they are asked, each under `spec:` and its key', () {
+      final List<({String key, String message})> problems = listingSpecProblems(_t('cement'), _sale, const <String, dynamic>{}, asked: askedInStepTwo(_t('cement'), _sale));
+      expect(problems.map((({String key, String message}) p) => p.key).toList(), <String>['cementType', 'condition', 'sellerKind', 'availability', 'deliveryScope']);
+      expect(problems.map((({String key, String message}) p) => p.message).toList(),
+          <String>['اختر نوع الأسمنت', 'اختر الحالة', 'اختر صفة المعلن', 'اختر التوفر', 'اختر نطاق التوصيل']);
+      expect(validateListingSpecs(_t('cement'), _sale, const <String, dynamic>{}, asked: askedInStepTwo(_t('cement'), _sale)), 'اختر نوع الأسمنت', reason: 'the one-problem reader is the first of them');
+    });
+
+    test('STEP 2: an answered question is not a problem, and too many answers is one that belongs to no question', () {
+      final Map<String, dynamic> some = <String, dynamic>{
+        for (final SpecField f in askedInStepTwo(_t('cement'), _sale))
+          if (f.key == 'cementType' || f.key == 'condition') f.key: f.options.first,
+      };
+      final List<String> left = listingSpecProblems(_t('cement'), _sale, some, asked: askedInStepTwo(_t('cement'), _sale)).map((({String key, String message}) p) => p.key).toList();
+      expect(left, <String>['sellerKind', 'availability', 'deliveryScope']);
+      final Map<String, dynamic> many = <String, dynamic>{for (int i = 0; i < kMaxSpecEntries + 1; i++) 'k$i': 'x'};
+      expect(listingSpecProblems(_t('cement'), _sale, many), <({String key, String message})>[(key: '', message: 'عدد المواصفات أكبر من المسموح')]);
+    });
+
+    test('STEP 3: a ton of cement with no packaging and no quantity is two problems, the packaging (drawn under the unit) first', () {
+      final List<ListingProblem> p = three(quantity: '', specs: const <String, dynamic>{});
+      expect(p, <ListingProblem>[(field: 'spec:packaging', message: 'اختر طريقة التعبئة'), (field: 'quantity', message: 'اكتب الكمية المتوفرة بالطن')]);
+      expect(validateStepThree(spec: _t('cement'), offer: _sale, unit: 'طن', period: null, quantityText: '', minOrderText: '', priceText: '', specs: const <String, dynamic>{}), 'اختر طريقة التعبئة');
+    });
+
+    test('STEP 3: with no unit the unit is the only problem: the quantity and the lowest order are greyed, and have no unit to be said in', () {
+      expect(three(unit: '', quantity: '', minOrder: '3'), <ListingProblem>[(field: 'unit', message: 'اختر وحدة البيع')]);
+      expect(three(offer: _buy, unit: '', quantity: ''), <ListingProblem>[(field: 'unit', message: 'اختر الوحدة')]);
+    });
+
+    test('STEP 3: the quantity, the lowest order and the price are each their own field', () {
+      expect(three(quantity: '5', minOrder: '9').map((ListingProblem p) => p.field).toList(), <String>['minOrder']);
+      expect(three(quantity: '0').map((ListingProblem p) => p.field).toList(), <String>['quantity']);
+      expect(three(price: 'abc').map((ListingProblem p) => p.field).toList(), <String>['price']);
+      expect(three(quantity: '', price: '0').map((ListingProblem p) => p.field).toList(), <String>['quantity', 'price']);
+      expect(three(quantity: '5', minOrder: '9', price: '0').map((ListingProblem p) => p.field).toList(), <String>['minOrder', 'price']);
+    });
+
+    test('STEP 3: a quantity that cannot be read says nothing about the lowest order, which is compared with it', () {
+      expect(three(quantity: '', minOrder: '9').map((ListingProblem p) => p.field).toList(), <String>['quantity']);
+    });
+
+    test('STEP 3: a hire needs its period and nothing else; a wish to hire says «اختر مدة الاستئجار»', () {
+      expect(three(type: 'excavator', offer: _rent, unit: '', quantity: '', specs: const <String, dynamic>{}), <ListingProblem>[(field: 'period', message: 'اختر مدة التسعير')]);
+      expect(three(type: 'excavator', offer: _wantRent, unit: '', quantity: '', specs: const <String, dynamic>{}), <ListingProblem>[(field: 'period', message: 'اختر مدة الاستئجار')]);
+      expect(three(type: 'excavator', offer: _rent, unit: '', quantity: '', period: _day, specs: const <String, dynamic>{}), isEmpty);
+    });
+
+    test('STEP 3: a step that is fine has no problem', () {
+      expect(three(), isEmpty);
+    });
+  });
 }

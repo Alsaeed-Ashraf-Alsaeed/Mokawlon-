@@ -2665,24 +2665,35 @@ String? validateListingSpecs(
   ListingOfferType offer,
   Map<String, dynamic> specs, {
   Iterable<SpecField>? asked,
+}) =>
+    listingSpecProblems(spec, offer, specs, asked: asked).firstOrNull?.message;
+
+/// Every problem with these answers, in the order the questions are asked, one per question (goods plan §8.1: the form marks them all at once and takes the
+/// seller to the first). `key` is the question's own key, or `''` for a problem no single question owns (too many answers). [validateListingSpecs] is the first.
+List<({String key, String message})> listingSpecProblems(
+  ListingTypeSpec spec,
+  ListingOfferType offer,
+  Map<String, dynamic> specs, {
+  Iterable<SpecField>? asked,
 }) {
   if (specs.length > kMaxSpecEntries) {
-    return 'عدد المواصفات أكبر من المسموح';
+    return const <({String key, String message})>[(key: '', message: 'عدد المواصفات أكبر من المسموح')];
   }
+  final List<({String key, String message})> problems = <({String key, String message})>[];
   for (final SpecField field in asked ?? fieldsFor(spec, offer)) {
     final String? problem = validateSpecField(field, specs[field.key]);
-    if (problem != null) return problem;
+    if (problem != null) problems.add((key: field.key, message: problem));
   }
 
   // The one rule no single field can see: an order minimum above the stock is
-  // a listing nobody is allowed to buy. Checked after the loop so a field-level
-  // problem is still reported first — it is the one the seller is looking at.
+  // a listing nobody is allowed to buy. Last, so a field-level problem is still
+  // reported first — it is the one the seller is looking at.
   final num? have = _asNum(specs['quantity']);
   final num? least = _asNum(specs['minOrderQty']);
   if (have != null && least != null && least > have) {
-    return 'أقل كمية للطلب أكبر من الكمية المتوفرة';
+    problems.add((key: '', message: 'أقل كمية للطلب أكبر من الكمية المتوفرة'));
   }
-  return null;
+  return problems;
 }
 
 num? _asNum(Object? v) =>

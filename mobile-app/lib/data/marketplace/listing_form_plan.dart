@@ -261,8 +261,38 @@ ListingSentShape listingSentShape({
   );
 }
 
-/// The first thing wrong in step 3, in the plan's words (§3.3), or null. Banner only in this batch.
-String? validateStepThree({
+/// One thing wrong in a step of the publish form: the field it is about, by the id the form frames it under ([ListingFieldIds]), and the sentence to say
+/// (goods plan §8.1). A field no frame is drawn for (the cap on answers) says its sentence in the banner only.
+typedef ListingProblem = ({String field, String message});
+
+/// The ids a field of the publish form is marked under (goods plan §3's «Field id» columns, §8.1): the form frames each by its id, a refusal of the server
+/// is mapped onto one, and a mark clears when the field with that id changes.
+abstract final class ListingFieldIds {
+  static const String family = 'family';
+  static const String group = 'group';
+  static const String type = 'type';
+  static const String offer = 'offer';
+  static const String wantedKind = 'wantedKind';
+  static const String unit = 'unit';
+  static const String quantity = 'quantity';
+  static const String minOrder = 'minOrder';
+  static const String period = 'period';
+  static const String price = 'price';
+  static const String place = 'place';
+  static const String title = 'title';
+  static const String description = 'description';
+  static const String brand = 'brand';
+  static const String model = 'model';
+  static const String photos = 'photos';
+
+  /// A question of the catalogue (step 2, and the ones step 3 asks): `spec:` and its key.
+  static String spec(String key) => 'spec:$key';
+}
+
+/// Everything wrong in step 3, in the plan's words (§3.3), in the order the fields are drawn: the unit (or the period), the questions bound to the unit, the
+/// quantity, the lowest order, the price, the price terms. One problem per field. What cannot be said before something else is picked is not said: with no unit
+/// the quantity and the lowest order are greyed and have no unit to be counted in, so the unit is the problem, and they are not.
+List<ListingProblem> listingStepThreeProblems({
   required ListingTypeSpec spec,
   required ListingOfferType offer,
   required String unit,
@@ -273,33 +303,69 @@ String? validateStepThree({
   required Map<String, dynamic> specs,
 }) {
   final ListingMode mode = listingModeOf(offer);
+  final List<ListingProblem> problems = <ListingProblem>[];
+  void ask(SpecField f) {
+    final String? problem = validateSpecField(f, specs[f.key]);
+    if (problem != null) problems.add((field: ListingFieldIds.spec(f.key), message: problem));
+  }
+
   if (mode.isTimed) {
-    if (period == null || !kListingPeriods.contains(period)) return listingErrorPeriod(mode);
+    if (period == null || !kListingPeriods.contains(period)) problems.add((field: ListingFieldIds.period, message: listingErrorPeriod(mode)));
+  } else if (unit.trim().isEmpty) {
+    problems.add((field: ListingFieldIds.unit, message: listingErrorUnit(mode)));
   } else {
-    if (unit.trim().isEmpty) return listingErrorUnit(mode);
+    unitBoundFieldsFor(spec, offer, unit).forEach(ask);
     final num? quantity = parseFormNumber(quantityText);
     final int places = listingUnitDecimals(unit);
-    if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity) return listingErrorQuantity(mode, unit);
-    if (decimalPlacesOf(quantityText.trim()) > places) return places == 0 ? listingErrorWholeNumber(unit) : listingErrorQuantity(mode, unit);
-    if (mode == ListingMode.sale && minOrderText.trim().isNotEmpty) {
+    if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity) {
+      problems.add((field: ListingFieldIds.quantity, message: listingErrorQuantity(mode, unit)));
+    } else if (decimalPlacesOf(quantityText.trim()) > places) {
+      problems.add((field: ListingFieldIds.quantity, message: places == 0 ? listingErrorWholeNumber(unit) : listingErrorQuantity(mode, unit)));
+    } else if (mode == ListingMode.sale && minOrderText.trim().isNotEmpty) {
+      // Compared with the quantity, so said only once the quantity can be read.
       final num? least = parseFormNumber(minOrderText);
-      if (least == null || least < 0) return listingErrorMinOrder(least ?? 0, quantity, unit);
-      // A fraction on a counted unit is its own mistake, said before the two are compared: «2.5 طن» typed, then the unit changed to «كيس», is not «أكبر من الكمية».
-      if (decimalPlacesOf(minOrderText.trim()) > places) return places == 0 ? listingErrorWholeNumber(unit) : listingErrorMinOrder(least, quantity, unit);
-      if (least > quantity) return listingErrorMinOrder(least, quantity, unit);
+      if (least == null || least < 0) {
+        problems.add((field: ListingFieldIds.minOrder, message: listingErrorMinOrder(least ?? 0, quantity, unit)));
+      } else if (decimalPlacesOf(minOrderText.trim()) > places) {
+        // A fraction on a counted unit is its own mistake, said before the two are compared: «2.5 طن» typed, then the unit changed to «كيس», is not «أكبر من الكمية».
+        problems.add((field: ListingFieldIds.minOrder, message: places == 0 ? listingErrorWholeNumber(unit) : listingErrorMinOrder(least, quantity, unit)));
+      } else if (least > quantity) {
+        problems.add((field: ListingFieldIds.minOrder, message: listingErrorMinOrder(least, quantity, unit)));
+      }
     }
   }
   if (priceText.trim().isNotEmpty) {
     final num? price = parseFormNumber(priceText);
-    if (price == null || price <= 0 || price > kMaxListingPrice || decimalPlacesOf(priceText.trim()) > 2) return kFormErrorPrice;
+    if (price == null || price <= 0 || price > kMaxListingPrice || decimalPlacesOf(priceText.trim()) > 2) {
+      problems.add((field: ListingFieldIds.price, message: kFormErrorPrice));
+    }
   }
-  // The questions this step asks as well: the unit-bound ones that are shown, and the price terms.
-  for (final SpecField f in <SpecField>[...unitBoundFieldsFor(spec, offer, unit), ...priceTermFieldsFor(spec, offer, specs)]) {
-    final String? problem = validateSpecField(f, specs[f.key]);
-    if (problem != null) return problem;
-  }
-  return null;
+  // The price terms, which are drawn under the price.
+  priceTermFieldsFor(spec, offer, specs).forEach(ask);
+  return problems;
 }
+
+/// The first thing wrong in step 3, or null: [listingStepThreeProblems]'s first.
+String? validateStepThree({
+  required ListingTypeSpec spec,
+  required ListingOfferType offer,
+  required String unit,
+  required ListingPriceUnit? period,
+  required String quantityText,
+  required String minOrderText,
+  required String priceText,
+  required Map<String, dynamic> specs,
+}) =>
+    listingStepThreeProblems(
+      spec: spec,
+      offer: offer,
+      unit: unit,
+      period: period,
+      quantityText: quantityText,
+      minOrderText: minOrderText,
+      priceText: priceText,
+      specs: specs,
+    ).firstOrNull?.message;
 
 // ---------------------------------------------------------------- opening a listing
 
