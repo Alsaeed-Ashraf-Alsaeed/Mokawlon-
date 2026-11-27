@@ -11,7 +11,7 @@
 //   APP-VISIT-LINE     «بانتظار تأكيدك» / «بانتظار ردك» only where the answer can be given: not over a closed project or a blocked pair (the path's step, «عروضي»'s line, the header's rule).
 //   APP-VISIT-ENDED    a booked visit a closing ended reads «أُلغيت المعاينة» on «عروضي» too, and a block ends one.
 //   APP-VISIT-DOOR     the visit door's refusals through runOfferDoor: a 409 says its sentence and the page reads ONCE; a 429 says its sentence, reads NOTHING, and the send waits.
-//   APP-HIRE-SEEN      the hire sends the number of steps the page read (`seenChanges`); a 409 offer_moved says its sentence and reads once.
+//   APP-HIRE-SEEN      the hire sends the number of steps the page read (`seenChanges`); a 409 offer_moved says the GENERIC sentence (the owner, 26 Nov 2026) and reads once.
 //   APP-BLOCK-LIFT     the lift of a block refused (429 unblock_limit): the block is put back, the sentence is said, nothing is read again, nothing is kept to send again.
 //   APP-MSG-B7         the five new sentences, in the table that says each.
 import 'dart:convert';
@@ -254,7 +254,8 @@ void main() {
       for (final (String reason, String sentence) in <(String, String)>[
         ('visit_waiting', waiting),
         ('visit_in_past', 'انتهى الموعد المقترح. اقترح موعدًا آخر'),
-        ('offer_moved', 'تغيّر هذا العرض قبل أن تقبله. راجع آخر ما وصل ثم حاول مرة أخرى'),
+        // `offer_moved` has no sentence of its own: the owner's rule of 26 Nov 2026 (the hire over an offer that moved says the generic sentence), so it reads as an unknown 409 does.
+        ('offer_moved', 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى'),
         ('contractor_away', 'المقاول غير متاح حاليًا'),
         ('not_open', 'لم يعد هذا الطلب يستقبل عروضًا'),
         ('blocked', 'لا يمكن التواصل مع هذا الحساب'),
@@ -348,16 +349,18 @@ void main() {
   });
 
   group('APP-MSG-B7: the five sentences, each in its own table', () {
-    test('conflicts: visit_waiting, visit_in_past, offer_moved; 429s: visit_limit, unblock_limit (drafts for the owner, word for word)', () {
+    test('conflicts: visit_waiting, visit_in_past; 429s: visit_limit, unblock_limit (drafts for the owner, word for word); offer_moved has NONE (the owner, 26 Nov 2026: the generic sentence)', () {
       expect(kApiConflictMessages['visit_waiting'], 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد');
       expect(kApiConflictMessages['visit_in_past'], 'انتهى الموعد المقترح. اقترح موعدًا آخر');
-      expect(kApiConflictMessages['offer_moved'], 'تغيّر هذا العرض قبل أن تقبله. راجع آخر ما وصل ثم حاول مرة أخرى');
+      expect(kApiConflictMessages.containsKey('offer_moved'), isFalse, reason: 'a per-state line on «قبول العرض» is what the owner ruled out');
+      expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'offer_moved'})), 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى',
+          reason: 'the generic sentence, written out; and a 409 reads once (QuoteFailure.readsAgain)');
       expect(kApiMessages['visit_limit'], 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل');
       expect(kApiMessages['unblock_limit'], 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل');
       expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'visit_waiting'})), kApiConflictMessages['visit_waiting']);
       expect(apiMessage(const ApiException(429, 'unblock_limit')), kApiMessages['unblock_limit']);
       // a conflict's reason is not a code and a code is not a reason: each lives in ITS table only
-      for (final String r in <String>['visit_waiting', 'visit_in_past', 'offer_moved']) {
+      for (final String r in <String>['visit_waiting', 'visit_in_past']) {
         expect(kApiMessages.containsKey(r), isFalse, reason: r);
       }
       for (final String c in <String>['visit_limit', 'unblock_limit']) {

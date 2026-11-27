@@ -313,10 +313,9 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // as D15 says them) are the sentences above; `quote_not_live` stays the customer's.
   'visit_waiting': 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد',
   'visit_in_past': 'انتهى الموعد المقترح. اقترح موعدًا آخر',
-  // 0521 (offrw B7, a draft for the owner): the hire names the steps the page read (`seenChanges`), and the offer changed after: «حدد السعر» or «تحديث
-  // التفاصيل» or a re-split landed between the page's read and the hire. The page reads the offer again at once (a 409), and the customer decides on what
-  // it shows.
-  'offer_moved': 'تغيّر هذا العرض قبل أن تقبله. راجع آخر ما وصل ثم حاول مرة أخرى',
+  // 0521 (offrw B7): `offer_moved` (the hire names the steps the page read, `seenChanges`, and the offer's steps differ) has NO sentence of its own, on purpose: the owner's
+  // rule of 26 Nov 2026 is that «قبول العرض» over an offer that moved says the generic sentence (`kApiGenericMessage`) and reads the page once, with no per-state line. An
+  // unknown 409 reason already says it, and a 409 reads once, so the table holds nothing for it (the B7 review, HIGH-2).
   'self': 'لا يمكنك التعامل مع حسابك',
   'unknown_category': 'الفئة غير معروفة، اختر فئة من القائمة',
   'unknown_offer': 'نوع العرض غير معروف',
