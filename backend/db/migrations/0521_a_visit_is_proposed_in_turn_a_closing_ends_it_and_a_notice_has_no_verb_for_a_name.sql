@@ -381,7 +381,7 @@ BEGIN
   IF role_ = 'customer' THEN
     my_name := notice_first_name(r.poster_first_name);
   ELSE
-    SELECT coalesce(nullif(btrim(name), ''), 'أحد المستخدمين') INTO my_name FROM accounts WHERE id = me;
+    SELECT coalesce(nullif(app_trim(name), ''), 'أحد المستخدمين') INTO my_name FROM accounts WHERE id = me;
   END IF;
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
   VALUES (other, 'applicationUpdate',
@@ -935,7 +935,7 @@ BEGIN
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
   SELECT r.customer_id, 'applicationUpdate', 'تم سحب أحد العروض',
          -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «سحب X عرضه» is wrong for a woman's name and for a company's.
-         'تم سحب عرض ' || coalesce(nullif(btrim(c.name), ''), 'أحد المستخدمين') || ' على طلبك'
+         'تم سحب عرض ' || coalesce(nullif(app_trim(c.name), ''), 'أحد المستخدمين') || ' على طلبك'
            || CASE WHEN visit_live_ THEN ' وأُلغيت المعاينة' ELSE '' END,
          'request', a.request_id, a.contractor_id, false
     FROM requests r JOIN accounts c ON c.id = a.contractor_id
