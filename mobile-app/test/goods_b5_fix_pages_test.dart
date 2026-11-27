@@ -48,7 +48,7 @@ const Map<String, String> _json = <String, String>{'content-type': 'application/
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
   'cities': <Map<String, dynamic>>[<String, dynamic>{'id': 7, 'name': 'الرياض', 'regionId': 1, 'isRegion': false}],
-  'districts': <Map<String, dynamic>>[],
+  'districts': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'cityId': 7, 'name': 'الملقا'}],
 };
 
 GlobalKey<NavigatorState> _nav = GlobalKey<NavigatorState>();
@@ -144,14 +144,16 @@ Future<void> _coverAndUncover(WidgetTester tester) async {
 
 bool _drawn(Finder f) => f.evaluate().isNotEmpty;
 
-/// A pending good of the moderator's queue as the API serialises it, carrying [specs] when it is given (an older server sends none).
-Map<String, dynamic> _queueRow(Map<String, dynamic>? specs) => <String, dynamic>{
+/// A pending good of the moderator's queue as the API serialises it, carrying [specs] when it is given (an older server sends none), and [more]: the other
+/// words of the seller the row carries since G1 (`brand`, `model`, `districtId`, `districtRaw`, …).
+Map<String, dynamic> _queueRow(Map<String, dynamic>? specs, {Map<String, dynamic> more = const <String, dynamic>{}}) => <String, dynamic>{
       'id': _id, 'slug': 'x-$_id', 'title': 'حفار للمراجعة', 'description': 'حفار بحالة ممتازة للعمل', 'categoryKey': 'excavator', 'offerType': 'sale',
       'price': 100, 'priceText': '', 'priceUnit': 'total', 'quantity': 1, 'unitKey': 'وحدة', 'unitRaw': null, 'condition': 'isNew',
       'status': 'pending', 'reviewNote': '', 'dealStatus': 'available', 'cityId': 7, 'photos': <String>['https://files.test/a.webp'],
       'sellerId': '01a0c1d2-0000-7000-8000-00000000b001', 'sellerName': 'مؤسسة البائع', 'sellerNafathVerified': true,
       if (specs != null) 'specs': specs,
       'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-01T10:00:00.000Z',
+      ...more,
     };
 
 ListingQueueApi _queue(Map<String, dynamic> row) {
@@ -222,6 +224,48 @@ void main() {
       expect(find.text('اعتماد ونشر'), findsWidgets);
       expect(find.text('SN-REVIEW-1'), findsNothing);
       expect(find.text('الرقم التسلسلي (الشاصي)'), findsNothing);
+    });
+  });
+
+  group('G1: the review page opened from a queue row draws the brand, the model and the district the seller wrote', () {
+    // The seller's own words the public page publishes on approval. Neither is a phone-shaped fixture: a brand is the one place a number slipped in
+    // unread (the app's word filter catches only obscene words).
+    const Map<String, dynamic> words = <String, dynamic>{'brand': 'ماركة المراجعة', 'model': 'موديل-77'};
+
+    testWidgets('THE BRAND, THE MODEL AND THE WRITTEN DISTRICT (a legacy row\'s, not one of the catalogue) ARE ON SCREEN, after both doors answered «not found» and the page read again',
+        (WidgetTester tester) async {
+      final _NotFound doors = _NotFound();
+      await _pump(tester, ListingQueueApiPage(queue: _queue(_queueRow(null, more: <String, dynamic>{...words, 'districtRaw': 'حي الملقا القديم'}))), doors);
+      await tester.tap(find.text('حفار للمراجعة'));
+      await _frames(tester);
+      expect(find.text('اعتماد ونشر'), findsWidgets, reason: 'CONTROL: the review page is open, with the moderator\'s bar');
+      for (final String shown in <String>['الماركة', 'ماركة المراجعة', 'الموديل', 'موديل-77', 'حي الملقا القديم، الرياض']) {
+        expect(_drawn(find.text(shown)), isTrue, reason: '«$shown» is not on the review page: the moderator would approve it unread');
+      }
+      // Both doors answer «not found» to a moderator for a good that is not live: the page must keep the row it was opened with.
+      await _coverAndUncover(tester);
+      expect(doors.mineReads + doors.publicReads, greaterThan(0), reason: 'CONTROL: the page did read again, through the two doors that answer 404');
+      expect(_drawn(find.text('ماركة المراجعة')), isTrue, reason: 'the read that found nothing took the brand off the page');
+      expect(_drawn(find.text('حي الملقا القديم، الرياض')), isTrue);
+    });
+
+    testWidgets('A DISTRICT OF THE CATALOGUE is named by its id, as the page names it', (WidgetTester tester) async {
+      await _pump(tester, ListingQueueApiPage(queue: _queue(_queueRow(null, more: <String, dynamic>{...words, 'districtId': 3, 'regionId': 1}))), _NotFound());
+      await tester.tap(find.text('حفار للمراجعة'));
+      await _frames(tester);
+      expect(_drawn(find.text('الملقا، الرياض')), isTrue, reason: 'the district named by its id is not on the review page');
+      expect(_drawn(find.text('موديل-77')), isTrue);
+    });
+
+    testWidgets('A SERVER THAT SENDS NONE OF THEM (an older one) draws none: the words above came from the row', (WidgetTester tester) async {
+      await _pump(tester, ListingQueueApiPage(queue: _queue(_queueRow(null))), _NotFound());
+      await tester.tap(find.text('حفار للمراجعة'));
+      await _frames(tester);
+      expect(find.text('اعتماد ونشر'), findsWidgets);
+      for (final String absent in <String>['الماركة', 'ماركة المراجعة', 'الموديل', 'موديل-77', 'حي الملقا القديم، الرياض', 'الملقا، الرياض']) {
+        expect(find.text(absent), findsNothing, reason: '«$absent» is on a page whose row carried none of it');
+      }
+      expect(_drawn(find.text('الرياض')), isTrue, reason: 'CONTROL: the location fact is drawn, with the city alone');
     });
   });
 

@@ -682,13 +682,27 @@ export interface QueuedListing {
   description: string;
   categoryKey: string;
   offerType: string;
+  /**
+   * EVERYTHING THE SELLER WROTE THAT THE PUBLIC PAGE PUBLISHES (`ListingDetail`, listing-detail.ts) IS ON THIS ROW, so a moderator reads it before he
+   * approves it: the page publishes each of these the moment he does, and the two doors an elevated moderator could read a pending good through (the
+   * public page, the seller's own copy) both answer 404. A card that carried only part of it let the rest go public unread (a phone number written into
+   * the brand passed the app's word filter, which catches only obscene words). The columns the page has and this row leaves out, on purpose: `images`
+   * (this row's `photos`), `views` and `sellerRatings` (the page's counters, not the seller's words). A test holds the set, written out.
+   */
+  offerGroup: string | null;
+  brand: string;
+  model: string;
   price: number | null;
   priceText: string;
   /** What the price is per (0090's price_unit), null where the seller said none. */
   priceUnit: string | null;
+  priceNegotiable: boolean;
+  vatIncluded: boolean;
   /** How much, in what unit — the catalogue's key, or the seller's own word — and in what condition: what an approval
    *  vouches for beside the photographs (W-12d), null where the seller gave none. */
   quantity: number | null;
+  /** `min_order` is `NOT NULL DEFAULT 0`, so 0 is «not stated»: null here, as the page serves it. */
+  minOrder: number | null;
   unitKey: string | null;
   unitRaw: string | null;
   condition: string | null;
@@ -697,6 +711,15 @@ export interface QueuedListing {
   dealStatus: string;
   reviewNote: string;
   cityId: number | null;
+  regionId: number | null;
+  districtId: number | null;
+  /** The district as a legacy row wrote it, when it is not one of the catalogue's; the doors never write it. */
+  districtRaw: string | null;
+  /** The seller's own maps link, as the page serves it: '' when none. The coordinate itself is on no surface. */
+  locationUrl: string;
+  deliveryScope: string | null;
+  /** Derived from `delivery_scope` by the column (0090), never stored beside it. */
+  deliveryAvailable: boolean;
   photos: string[];
   sellerId: string;
   sellerName: string;
@@ -724,6 +747,8 @@ export interface QueuedListing {
 const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
             l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
             l.condition::text AS condition, l.status::text AS status, l.deal_status::text AS deal_status, l.review_note, l.city_id,
+            l.brand, l.model, l.min_order, l.price_negotiable, l.vat_included, l.region_id, l.district_id, l.district_raw,
+            l.location_url, l.delivery_scope::text AS delivery_scope, l.delivery_available,
             l.offer_group, l.specs, l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name, nullif(app_trim(a.image_url), '') AS seller_image,
             a.nafath_verified_at IS NOT NULL AS seller_nafath_verified,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
@@ -743,11 +768,17 @@ const queuedListing = (r: Record<string, unknown>, specs: Record<string, unknown
     description: String(r.description ?? ''),
     categoryKey: String(r.category_key),
     offerType: String(r.offer_type),
+    offerGroup: r.offer_group === null || r.offer_group === undefined ? null : String(r.offer_group),
+    brand: String(r.brand ?? ''),
+    model: String(r.model ?? ''),
     price: r.price === null || r.price === undefined ? null : Number(r.price),
     priceText: String(r.price_text ?? ''),
     priceUnit: r.price_unit === null || r.price_unit === undefined ? null : String(r.price_unit),
-    // 0090's quantity is NOT NULL DEFAULT 0, where 0 is "not stated".
+    priceNegotiable: r.price_negotiable === true,
+    vatIncluded: r.vat_included === true,
+    // 0090's quantity and min_order are NOT NULL DEFAULT 0, where 0 is "not stated".
     quantity: r.quantity === null || r.quantity === undefined || Number(r.quantity) === 0 ? null : Number(r.quantity),
+    minOrder: r.min_order === null || r.min_order === undefined || Number(r.min_order) === 0 ? null : Number(r.min_order),
     unitKey: r.unit_key === null || r.unit_key === undefined ? null : String(r.unit_key),
     unitRaw: r.unit_raw === null || r.unit_raw === undefined ? null : String(r.unit_raw),
     condition: r.condition === null || r.condition === undefined ? null : String(r.condition),
@@ -755,6 +786,12 @@ const queuedListing = (r: Record<string, unknown>, specs: Record<string, unknown
     dealStatus: String(r.deal_status),
     reviewNote: String(r.review_note ?? ''),
     cityId: r.city_id === null || r.city_id === undefined ? null : Number(r.city_id),
+    regionId: r.region_id === null || r.region_id === undefined ? null : Number(r.region_id),
+    districtId: r.district_id === null || r.district_id === undefined ? null : Number(r.district_id),
+    districtRaw: r.district_raw === null || r.district_raw === undefined ? null : String(r.district_raw),
+    locationUrl: String(r.location_url ?? ''),
+    deliveryScope: r.delivery_scope === null || r.delivery_scope === undefined ? null : String(r.delivery_scope),
+    deliveryAvailable: r.delivery_available === true,
     photos: (r.photos as string[] | null) ?? [],
     sellerId: String(r.seller_id),
     sellerName: String(r.seller_name ?? ''),

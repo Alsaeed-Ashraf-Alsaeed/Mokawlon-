@@ -223,6 +223,114 @@ describe('F1: a moderator reads a pending good\'s answers in the queue, before h
   });
 });
 
+// G1 (fix round 2, Q1). EVERYTHING THE SELLER WROTE THAT THE PUBLIC PAGE PUBLISHES IS ON THE QUEUE ROW, so a moderator reads it before he
+// approves it. Until this change the row lacked «الماركة» and «الموديل» (a phone number written into the brand passed the app's word filter,
+// which catches only obscene words, and went public unread), the maps link, the written district, the delivery, the lowest order and the
+// price's two flags. Held three ways: each value read back EQUALS what was sent (as the elevated moderator, on the pending list and on
+// «الكل»); the keys a row carries are a LITERAL set written out here, never read from the select under test; and the keys the page has
+// and the row does not are a literal set too, with the reason beside each.
+describe('G1: the queue row carries everything the page publishes', () => {
+  // The keys of one queue row, written out by hand and sorted. Never derived from `LISTING_QUEUE_SELECT`, `queuedListing` or `QUEUED`.
+  const ROW_KEYS = [
+    'brand', 'categoryKey', 'cityId', 'condition', 'deliveryAvailable', 'deliveryScope', 'dealStatus', 'description', 'districtId', 'districtRaw',
+    'id', 'locationUrl', 'minOrder', 'model', 'offerGroup', 'offerType', 'photos', 'postedAt', 'price', 'priceNegotiable', 'priceText', 'priceUnit',
+    'quantity', 'regionId', 'reviewNote', 'sellerId', 'sellerImageUrl', 'sellerName', 'sellerNafathVerified', 'slug', 'specs', 'status', 'title',
+    'unitKey', 'unitRaw', 'updatedAt', 'vatIncluded',
+  ].sort();
+  // The page's keys the row leaves out, and why: `images` is the row's `photos`; `views` and `sellerRatings` are the page's counters (the
+  // public view count, the seller's stars), not what the seller wrote.
+  const PAGE_ONLY = ['images', 'sellerRatings', 'views'];
+
+  test('A GOOD CREATED THROUGH POST WITH EVERY ONE SET: the pending list and «الكل», read as the elevated moderator, carry each value as sent', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      // A city that has a district of the catalogue; its region is read by the door from the city, never sent.
+      const place = (await owner!.query(
+        `SELECT d.id::int AS district, d.city_id::int AS city, c.region_id::int AS region
+           FROM districts d JOIN cities c ON c.id = d.city_id WHERE NOT c.is_region ORDER BY d.id LIMIT 1`)).rows[0] as { district: number; city: number; region: number };
+      const sent = {
+        title: 'بلاط سيراميك للمراجعة الكاملة', description: 'وصف البائع كاملًا للمراجعة', categoryKey: 'ceramicPorcelain', offerType: 'sale',
+        brand: 'ماركة-G1-اتصل بي', model: 'موديل-G1-0555', condition: 'used', quantity: 100, minOrder: 5, unitKey: 'متر مربع',
+        price: 250.5, priceUnit: 'perUnit', priceNegotiable: true, priceText: 'حسب الكمية والمقاس', vatIncluded: true,
+        cityId: place.city, districtId: place.district, locationUrl: 'https://maps.google.com/?q=24.7,46.6', deliveryScope: 'city',
+        specs: { tileBody: 'سيراميك' },
+      };
+      const made = await post(app, { ...sent, uploadIds: [await uploaded(app)] });
+      assert.equal(made.statusCode, 200, `the create was refused: ${made.body}`);
+      const id = made.json().id as string;
+      // The one column no door writes (a legacy row's), set beside the district the way an older writer left it.
+      await owner!.query("UPDATE listings SET district_raw = 'حي-G1-قديم' WHERE id = $1", [id]);
+      const stored = (await owner!.query(
+        `SELECT status::text AS status, delivery_available, region_id::int AS region FROM listings WHERE id = $1`, [id])).rows[0];
+      assert.deepEqual(stored, { status: 'pending', delivery_available: true, region: place.region }, 'the precondition: pending, delivery derived from the scope, region read from the city');
+
+      const expected = {
+        id, title: sent.title, description: sent.description, categoryKey: 'ceramicPorcelain', offerType: 'sale', offerGroup: 'sale',
+        brand: 'ماركة-G1-اتصل بي', model: 'موديل-G1-0555', condition: 'used', quantity: 100, minOrder: 5, unitKey: 'متر مربع', unitRaw: null,
+        price: 250.5, priceUnit: 'perUnit', priceNegotiable: true, priceText: 'حسب الكمية والمقاس', vatIncluded: true,
+        cityId: place.city, regionId: place.region, districtId: place.district, districtRaw: 'حي-G1-قديم',
+        locationUrl: 'https://maps.google.com/?q=24.7,46.6', deliveryScope: 'city', deliveryAvailable: true,
+        status: 'pending', dealStatus: 'available', specs: { tileBody: 'سيراميك' },
+      };
+      for (const [where, row] of [['the pending list', await queueRow(app, id)], ['«الكل»', await queueRow(app, id, 'all')]] as const) {
+        assert.ok(row, `${where} does not list the good`);
+        for (const [key, value] of Object.entries(expected)) assert.deepEqual(row[key], value, `${where}: «${key}» is not what the seller sent`);
+        assert.deepEqual(Object.keys(row).sort(), ROW_KEYS, `${where}: the keys of a queue row are not the set written out above`);
+      }
+    } finally { await app.close(); }
+  });
+
+  test('THE KEYS THE PAGE HAS THAT THE ROW DOES NOT are exactly images, views and sellerRatings: nothing the seller wrote is left for the page to publish unread', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const made = await post(app, { ...TILE, cityId: city, price: 90, brand: 'ماركة-G1-ب', model: 'موديل-G1-ب', uploadIds: [await uploaded(app)] });
+      assert.equal(made.statusCode, 200, made.body);
+      const id = made.json().id as string;
+      const row = await queueRow(app, id, 'all');
+      assert.ok(row, 'the «الكل» tab does not list the good');
+      const decided = await app.inject({ method: 'POST', url: `/api/v1/admin/listings/${id}/decision`, payload: { status: 'approved', runDays: 30 }, headers: mod.headers });
+      assert.equal(decided.statusCode, 200, decided.body);
+      const page = await app.inject({ method: 'GET', url: `/api/v1/listings/${id}`, headers: APP });
+      assert.equal(page.statusCode, 200, page.body);
+      const published = page.json() as Record<string, unknown>;
+      assert.equal(published.brand, row.brand, 'what the page publishes as the brand is not what the row showed');
+      assert.equal(published.model, row.model);
+      assert.deepEqual(Object.keys(published).filter((k) => !(k in row)).sort(), PAGE_ONLY, 'the page publishes a key the queue row does not carry: a moderator approves it unread');
+    } finally { await app.close(); }
+  });
+});
+
+// G2 (fix round 2, Q2). THE ROW'S SPECS ARE FILTERED BY THE GOOD'S OFFER, not only by its type: a hire's `withOperator` and `minRentalPeriod` and a
+// wish's `requestScope` and `neededDuration` are questions of the offer's group. A queue that filtered a hire as «no offer» dropped them
+// from the row while the page published them. Every neighbouring answer is checked against what is STORED (the create's own filter), the
+// written «أخرى: …» ones included.
+describe('G2: a hire and a wish to rent carry what is stored, in the queue', () => {
+  test('A HIRE and A WISH TO RENT: each row\'s specs equal the stored specs, with the written «أخرى: …» answers', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    try {
+      const hireSpecs = { withOperator: 'أخرى: مع سائق خاص', minRentalPeriod: 'يوم', maintenanceStatus: 'أخرى: صيانة كل 250 ساعة', serialNumber: 'SN-HIRE-1' };
+      const hire = await post(app, { ...EXCAVATOR, title: 'حفارة للإيجار للمراجعة', offerType: 'rent', priceUnit: 'perDay', price: 900, cityId: city, uploadIds: [await uploaded(app)], specs: hireSpecs });
+      assert.equal(hire.statusCode, 200, hire.body);
+      const wishSpecs = { neededDuration: 'أسبوع', requestScope: 'أخرى: مع مشغل يتكلم العربية', neededByDate: '2027-01-15', manufactureYear: 2015 };
+      const wish = await post(app, { ...EXCAVATOR, title: 'مطلوب حفارة للإيجار', offerType: 'wantedRent', priceUnit: 'perDay', cityId: city, uploadIds: [], specs: wishSpecs });
+      assert.equal(wish.statusCode, 200, wish.body);
+      const [hid, wid] = [hire.json().id as string, wish.json().id as string];
+      const storedSpecs = async (id: string) => (await owner!.query('SELECT offer_group::text AS g, specs FROM listings WHERE id = $1', [id])).rows[0];
+      // THE PRECONDITION: the two offers are of the groups that own the questions, and the create kept every answer written (so that the row's
+      // equality below is the offer's reaching the filter, and not both sides being empty).
+      assert.deepEqual(await storedSpecs(hid), { g: 'rent', specs: hireSpecs }, 'the create did not keep the hire\'s answers');
+      assert.deepEqual(await storedSpecs(wid), { g: 'wanted', specs: wishSpecs }, 'the create did not keep the wish\'s answers');
+      for (const status of [undefined, 'all']) {
+        assert.deepEqual((await queueRow(app, hid, status))?.specs, hireSpecs, `${status ?? 'the pending list'}: the hire row lost answers (the offer did not reach the filter)`);
+        assert.deepEqual((await queueRow(app, wid, status))?.specs, wishSpecs, `${status ?? 'the pending list'}: the wish row lost answers (the offer did not reach the filter)`);
+      }
+    } finally { await app.close(); }
+  });
+});
+
 describe('F4: «أخرى: …» is refused on «الحالة» and «نطاق التوصيل», in both directions', () => {
   const WRITTEN = { condition: 'أخرى: مستعمل نظيف', deliveryScope: 'أخرى: الرياض والخرج' };
   const DECLARED = { condition: 'جديد', deliveryScope: 'داخل المدينة' };

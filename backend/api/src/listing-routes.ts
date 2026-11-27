@@ -106,13 +106,21 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     properties: {
       id: { type: 'string' }, slug: { type: 'string' }, title: { type: 'string' },
       description: { type: 'string' }, categoryKey: { type: 'string' }, offerType: { type: 'string' },
+      // EVERYTHING THE SELLER WROTE THAT THE PUBLIC PAGE PUBLISHES, so a moderator reads it before he approves it (`QueuedListing`,
+      // listing-write.ts: the page's own keys, less `images` (= `photos`), `views` and `sellerRatings`).
+      offerGroup: { type: ['string', 'null'] }, brand: { type: 'string' }, model: { type: 'string' },
       price: { type: ['number', 'null'] }, priceText: { type: 'string' }, priceUnit: { type: ['string', 'null'] },
-      quantity: { type: ['number', 'null'] }, unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
+      priceNegotiable: { type: 'boolean' }, vatIncluded: { type: 'boolean' },
+      quantity: { type: ['number', 'null'] }, minOrder: { type: ['number', 'null'] },
+      unitKey: { type: ['string', 'null'] }, unitRaw: { type: ['string', 'null'] },
       condition: { type: ['string', 'null'] },
       status: { type: 'string' }, reviewNote: { type: 'string' },
       // 'sold': under «المكتملة» (0425); the card says so instead of «منشور».
       dealStatus: { type: 'string' },
-      cityId: { type: ['integer', 'null'] },
+      cityId: { type: ['integer', 'null'] }, regionId: { type: ['integer', 'null'] },
+      districtId: { type: ['integer', 'null'] }, districtRaw: { type: ['string', 'null'] },
+      locationUrl: { type: 'string' },
+      deliveryScope: { type: ['string', 'null'] }, deliveryAvailable: { type: 'boolean' },
       photos: { type: 'array', items: { type: 'string' } },
       sellerId: { type: 'string' }, sellerName: { type: 'string' }, sellerImageUrl: { type: ['string', 'null'] },
       // The seller's «نفاذ», a mark and never a number: the property queue's `checks.nafathVerified`, for a good's seller.
