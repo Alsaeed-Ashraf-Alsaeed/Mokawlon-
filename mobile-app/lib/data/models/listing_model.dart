@@ -560,10 +560,10 @@ class Listing {
   /// «200 طن», «2.5 طن», «8 أمتار طولية», «15 طنًا», «طن واحد», «طنان»: the quantity with its unit, agreed with the count as Arabic does ([listingCount]: goods
   /// plan §4, the owner's «3-fix it» of 25 Nov 2026 for «8 متر طولي» and «4 يوم»), grouped in thousands, with the decimals it has. NOMINATIVE, as a subject
   /// or a label is («متوفر 8 أمتار طولية», «الكمية المتوفرة: طنان»). '' when there is none.
-  String get quantityText => quantity <= 0 ? '' : listingCount(quantity, unit, null);
+  String get quantityText => quantity <= 0 ? '' : listingCount(quantity, unit, null, grammaticalCase: ArCase.nom);
 
   /// «10 أطنان»: the lowest order, as [quantityText]. '' when there is none.
-  String get minOrderText => minOrder <= 0 ? '' : listingCount(minOrder, unit, null);
+  String get minOrderText => minOrder <= 0 ? '' : listingCount(minOrder, unit, null, grammaticalCase: ArCase.nom);
 
   /// «مع مشغّل» for a hire the specs say comes with its operator (an old `withOperator` offer whose question was never answered counts), and
   /// for a wish to rent the specs say wants one; «بدون مشغّل» for a wish that says it wants none; '' otherwise and for a sale.

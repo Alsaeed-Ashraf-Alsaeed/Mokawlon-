@@ -8,6 +8,8 @@
 // EVERY EXPECTED STRING BELOW IS WRITTEN OUT, never computed from the code under test: the table is the plan's section 4 expanded by hand over its rule
 // table (n x unit x the three cases = 945 strings), so a wrong word, a wrong boundary or a wrong case in lib/ fails against text and not against itself.
 // Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart';
@@ -156,70 +158,94 @@ void main() {
       });
     }
 
-    test('THE DEFAULT CASE IS NOMINATIVE: the subject of «متوفر», «مطلوب» and a label', () {
-      expect(listingCount(2, 'طن', null), 'طنان');
-      expect(listingCount(1, 'كيس', null), 'كيس واحد');
+    test('NOMINATIVE is the subject of «متوفر», «مطلوب» and a label, accusative the object of a verb', () {
+      expect(listingCount(2, 'طن', null, grammaticalCase: ArCase.nom), 'طنان');
+      expect(listingCount(1, 'كيس', null, grammaticalCase: ArCase.nom), 'كيس واحد');
       expect(listingCount(2, 'طن', null, grammaticalCase: ArCase.acc), 'طنين');
       expect(listingCount(1, 'طن', null, grammaticalCase: ArCase.acc), 'طنًا واحدًا');
+    });
+  });
+
+  group('EVERY COUNT NAMES ITS CASE (plan §10; L5 of the GO review)', () {
+    test('listingCount has no default case: the parameter is required, and no call in lib leaves it out', () {
+      final String words = File('lib/data/marketplace/listing_words.dart').readAsStringSync();
+      expect(words, contains('String? unitRaw, {required ArCase grammaticalCase}) {'));
+      expect(words, isNot(contains('grammaticalCase = ArCase')), reason: 'a default is a case nobody chose');
+      int calls = 0;
+      for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
+        if (f is! File || !f.path.endsWith('.dart')) continue;
+        final String src = f.readAsStringSync();
+        for (final RegExpMatch m in RegExp(r'\blistingCount\(').allMatches(src)) {
+          if (src.substring(0, m.start).endsWith('String ')) continue;
+          int depth = 1, i = m.end;
+          while (depth > 0) {
+            depth += src[i] == '(' ? 1 : (src[i] == ')' ? -1 : 0);
+            i++;
+          }
+          calls++;
+          expect(src.substring(m.end, i), contains('grammaticalCase:'), reason: '${f.path}: ${src.substring(m.start, i)}');
+        }
+      }
+      expect(calls, greaterThanOrEqualTo(4), reason: 'quantityText, minOrderText, the foot line and the form error: the scan did find the calls');
     });
   });
 
   group('§4 the plan\'s own examples, word for word', () {
     test('the rule table\'s examples', () {
-      expect(listingCount(2.5, 'طن', null), '2.5 طن');
-      expect(listingCount(1, 'طن', null), 'طن واحد');
+      expect(listingCount(2.5, 'طن', null, grammaticalCase: ArCase.nom), '2.5 طن');
+      expect(listingCount(1, 'طن', null, grammaticalCase: ArCase.nom), 'طن واحد');
       expect(listingCount(1, 'طن', null, grammaticalCase: ArCase.gen), 'طن واحد');
       expect(listingCount(1, 'طن', null, grammaticalCase: ArCase.acc), 'طنًا واحدًا');
       expect(listingCount(1, 'قطعة', null, grammaticalCase: ArCase.acc), 'قطعة واحدة', reason: 'a word in ة is the same in all three');
       expect(listingCount(2, 'طن', null, grammaticalCase: ArCase.acc), 'طنين');
       expect(listingCount(2, 'طن', null, grammaticalCase: ArCase.gen), 'طنين');
-      expect(listingCount(2, 'طن', null), 'طنان');
-      expect(listingCount(3, 'طن', null), '3 أطنان');
-      expect(listingCount(104, 'كيس', null), '104 أكياس');
-      expect(listingCount(15, 'طن', null), '15 طنًا');
-      expect(listingCount(120, 'متر مربع', null), '120 مترًا مربعًا');
-      expect(listingCount(200, 'متر مربع', null), '200 متر مربع');
+      expect(listingCount(2, 'طن', null, grammaticalCase: ArCase.nom), 'طنان');
+      expect(listingCount(3, 'طن', null, grammaticalCase: ArCase.nom), '3 أطنان');
+      expect(listingCount(104, 'كيس', null, grammaticalCase: ArCase.nom), '104 أكياس');
+      expect(listingCount(15, 'طن', null, grammaticalCase: ArCase.nom), '15 طنًا');
+      expect(listingCount(120, 'متر مربع', null, grammaticalCase: ArCase.nom), '120 مترًا مربعًا');
+      expect(listingCount(200, 'متر مربع', null, grammaticalCase: ArCase.nom), '200 متر مربع');
     });
 
     test('the pathwalk\'s two (item 34, 25 Nov 2026): «8 أمتار طولية» and «4 أيام»', () {
-      expect(listingCount(8, 'متر طولي', null), '8 أمتار طولية');
-      expect(listingCount(4, 'يوم', null), '4 أيام');
-      expect(listingCount(15, 'طن', null), '15 طنًا', reason: 'the card says «مطلوب 15 طنًا»');
+      expect(listingCount(8, 'متر طولي', null, grammaticalCase: ArCase.nom), '8 أمتار طولية');
+      expect(listingCount(4, 'يوم', null, grammaticalCase: ArCase.nom), '4 أيام');
+      expect(listingCount(15, 'طن', null, grammaticalCase: ArCase.nom), '15 طنًا', reason: 'the card says «مطلوب 15 طنًا»');
     });
   });
 
   group('§4 the digits, and a unit the table does not hold', () {
     test('grouped in thousands, western digits, the decimals the number has and no more', () {
-      expect(listingCount(1000, 'طن', null), '1,000 طن');
-      expect(listingCount(1234.5, 'طن', null), '1,234.5 طن');
-      expect(listingCount(1234567, 'كيس', null), '1,234,567 كيسًا');
-      expect(listingCount(0.125, 'طن', null), '0.125 طن');
-      expect(listingCount(2.0, 'طن', null), 'طنان', reason: 'a whole number held as a double is a whole number, never «2.0»');
-      expect(listingCount(1.0, 'طن', null), 'طن واحد');
-      expect(listingCount(0, 'طن', null), '0 طن');
+      expect(listingCount(1000, 'طن', null, grammaticalCase: ArCase.nom), '1,000 طن');
+      expect(listingCount(1234.5, 'طن', null, grammaticalCase: ArCase.nom), '1,234.5 طن');
+      expect(listingCount(1234567, 'كيس', null, grammaticalCase: ArCase.nom), '1,234,567 كيسًا');
+      expect(listingCount(0.125, 'طن', null, grammaticalCase: ArCase.nom), '0.125 طن');
+      expect(listingCount(2.0, 'طن', null, grammaticalCase: ArCase.nom), 'طنان', reason: 'a whole number held as a double is a whole number, never «2.0»');
+      expect(listingCount(1.0, 'طن', null, grammaticalCase: ArCase.nom), 'طن واحد');
+      expect(listingCount(0, 'طن', null, grammaticalCase: ArCase.nom), '0 طن');
     });
 
     test('a free unit_raw keeps its text after the digits, never agreed with the count', () {
-      expect(listingCount(5, null, 'رول'), '5 رول');
-      expect(listingCount(1, null, 'رول'), '1 رول', reason: 'the seller\'s own words are not turned into «واحد»');
-      expect(listingCount(2, null, 'رول'), '2 رول');
-      expect(listingCount(1500, null, 'رول'), '1,500 رول');
-      expect(listingCount(2.5, '', 'رول'), '2.5 رول');
-      expect(listingCount(5, 'unit-from-a-newer-build', 'رول'), '5 رول', reason: 'a key this build does not know reads from the seller\'s own words when there are some');
-      expect(listingCount(3, 'طن', 'رول'), '3 أطنان', reason: 'a known key is never overridden by the free text');
+      expect(listingCount(5, null, 'رول', grammaticalCase: ArCase.nom), '5 رول');
+      expect(listingCount(1, null, 'رول', grammaticalCase: ArCase.nom), '1 رول', reason: 'the seller\'s own words are not turned into «واحد»');
+      expect(listingCount(2, null, 'رول', grammaticalCase: ArCase.nom), '2 رول');
+      expect(listingCount(1500, null, 'رول', grammaticalCase: ArCase.nom), '1,500 رول');
+      expect(listingCount(2.5, '', 'رول', grammaticalCase: ArCase.nom), '2.5 رول');
+      expect(listingCount(5, 'unit-from-a-newer-build', 'رول', grammaticalCase: ArCase.nom), '5 رول', reason: 'a key this build does not know reads from the seller\'s own words when there are some');
+      expect(listingCount(3, 'طن', 'رول', grammaticalCase: ArCase.nom), '3 أطنان', reason: 'a known key is never overridden by the free text');
     });
 
     test('a key the table does not know reads as itself, never as nothing; with no unit, the digits alone', () {
-      expect(listingCount(3, 'unit-from-a-newer-build', null), '3 unit-from-a-newer-build');
-      expect(listingCount(3, ' رول ', null), '3 رول');
-      expect(listingCount(3, null, null), '3');
-      expect(listingCount(3, '', ''), '3');
-      expect(listingCount(1500, null, null), '1,500');
-      expect(listingCount(1500, '  ', '  '), '1,500');
+      expect(listingCount(3, 'unit-from-a-newer-build', null, grammaticalCase: ArCase.nom), '3 unit-from-a-newer-build');
+      expect(listingCount(3, ' رول ', null, grammaticalCase: ArCase.nom), '3 رول');
+      expect(listingCount(3, null, null, grammaticalCase: ArCase.nom), '3');
+      expect(listingCount(3, '', '', grammaticalCase: ArCase.nom), '3');
+      expect(listingCount(1500, null, null, grammaticalCase: ArCase.nom), '1,500');
+      expect(listingCount(1500, '  ', '  ', grammaticalCase: ArCase.nom), '1,500');
     });
 
     test('a key is trimmed before it is looked up', () {
-      expect(listingCount(3, ' طن ', null), '3 أطنان');
+      expect(listingCount(3, ' طن ', null, grammaticalCase: ArCase.nom), '3 أطنان');
     });
   });
 }

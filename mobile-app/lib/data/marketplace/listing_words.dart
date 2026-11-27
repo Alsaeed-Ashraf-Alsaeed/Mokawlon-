@@ -217,7 +217,10 @@ const Map<String, ListingCountWords> kListingCountWords = <String, ListingCountW
 ///
 /// The thresholds are [arabicCount]'s (one engine for «5 مشاريع» and «5 أطنان»); the fraction and the grouping are what it cannot carry, since it
 /// counts whole numbers and writes them ungrouped.
-String listingCount(num n, String? unitKey, String? unitRaw, {ArCase grammaticalCase = ArCase.nom}) {
+///
+/// [grammaticalCase] has no default: every sentence names the case it needs (a subject, a predicate and a label are [ArCase.nom]; the object of a verb
+/// is [ArCase.acc]; after a preposition or a noun [ArCase.gen]), so a new caller decides it instead of inheriting one (plan §10).
+String listingCount(num n, String? unitKey, String? unitRaw, {required ArCase grammaticalCase}) {
   final String shown = listingNumber(n);
   final int dot = shown.indexOf('.');
   final String whole = dot < 0 ? shown : shown.substring(0, dot);
