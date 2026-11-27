@@ -297,6 +297,73 @@ void main() {
     });
   });
 
+  group('a mark that a later change makes untrue is worded again or dropped, and none is added (review L1)', () {
+    testWidgets('THE UNIT CHANGES under a marked quantity: «… بالطن» becomes «… بالكيس», the banner with it', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(unit: 'طن'), 'quantity': ''});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expectMarked(tester, 'quantity', 'اكتب الكمية المتوفرة بالطن');
+      await tapKey(tester, 'unit-كيس');
+      expectMarked(tester, 'quantity', 'اكتب الكمية المتوفرة بالكيس');
+    });
+
+    testWidgets('THE UNIT CHANGES under a mark that no longer holds: a fraction marked on a bag goes when the unit becomes the ton', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(), 'quantity': '2.5'});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expectMarked(tester, 'quantity', 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
+      await tapKey(tester, 'unit-طن');
+      expect(markUnder(tester, 'quantity'), isNull, reason: '2.5 tons is a quantity');
+      expect(bannerText(tester), isNull);
+    });
+
+    testWidgets('THE QUANTITY CHANGES above a marked lowest order: the mark goes (10 bags of 20 is fine)', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(), 'quantity': '5', 'minOrder': '10'});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expectMarked(tester, 'minOrder', 'أقل كمية للطلب (10\u00A0أكياس) أكبر من الكمية المتوفرة (5\u00A0أكياس)');
+      await typeInto(tester, 'goods-quantity', '20');
+      expect(markUnder(tester, 'minOrder'), isNull);
+      expect(bannerText(tester), isNull);
+    });
+
+    testWidgets('THE QUANTITY CHANGES but is still below the lowest order: the mark is worded with the new quantity', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(), 'quantity': '5', 'minOrder': '10'});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      await typeInto(tester, 'goods-quantity', '7');
+      expectMarked(tester, 'minOrder', 'أقل كمية للطلب (10\u00A0أكياس) أكبر من الكمية المتوفرة (7\u00A0أكياس)');
+    });
+
+    testWidgets('NONE IS ADDED: a lowest order that is wrong but was not marked stays unmarked when the quantity is fixed, until «التالي»', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(), 'quantity': '', 'minOrder': '10'});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expectMarked(tester, 'quantity', 'اكتب الكمية المتوفرة بالكيس');
+      expect(markUnder(tester, 'minOrder'), isNull, reason: 'said once the quantity can be read');
+      await typeInto(tester, 'goods-quantity', '5');
+      expect(markUnder(tester, 'quantity'), isNull);
+      expect(markUnder(tester, 'minOrder'), isNull, reason: '10 is more than 5, but the seller was not told it: a change adds no mark');
+      expect(bannerText(tester), isNull);
+      await nextStep(tester);
+      expectMarked(tester, 'minOrder', 'أقل كمية للطلب (10\u00A0أكياس) أكبر من الكمية المتوفرة (5\u00A0أكياس)');
+    });
+  });
+
+  group('a unit change that drops a mark adds none (review L1)', () {
+    testWidgets('A FRACTION marked on a bag goes when the unit becomes the ton, and the lowest order it hid (10 is more than 2.5) is NOT marked in its place', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: <String, dynamic>{..._wholeDraft(), 'quantity': '2.5', 'minOrder': '10'});
+      await nextStep(tester, 2);
+      await nextStep(tester);
+      expectMarked(tester, 'quantity', 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
+      expect(markUnder(tester, 'minOrder'), isNull, reason: 'CONTROL: the lowest order is compared with a quantity that can be read, and 2.5 bags cannot');
+      await tapKey(tester, 'unit-طن');
+      expect(markUnder(tester, 'quantity'), isNull);
+      expect(markUnder(tester, 'minOrder'), isNull, reason: '10 tons is more than 2.5 tons, but the seller was not told it: a change adds no mark');
+      expect(bannerText(tester), isNull);
+    });
+  });
+
   group('S12: a send that finds a problem in a step already passed', () {
     testWidgets('A REQUIRED QUESTION OF STEP 2 EMPTY: back to step 2, every empty question framed, «الخطوة 2: اختر …», and nothing is sent', (WidgetTester tester) async {
       _listenToHaptics(tester);

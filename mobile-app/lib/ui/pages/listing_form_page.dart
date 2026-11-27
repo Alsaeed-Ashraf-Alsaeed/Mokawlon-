@@ -741,6 +741,24 @@ class _ListingFormPageState extends State<ListingFormPage> {
     if (_marks.isEmpty) _marksPrefix = '';
   }
 
+  /// The unit or the quantity changed: a standing mark on the quantity or on the lowest order says what was true before (the unit it was counted in, the number it was
+  /// compared with). Each is checked again against what the form holds now, by the step's own check: one that still holds is worded again, one that no longer holds goes,
+  /// and none is added, so a field the seller was not told about stays unmarked until «التالي» (review L1). Call inside a `setState`, after the change.
+  void _rewordMarks() {
+    const List<String> counted = <String>[ListingFieldIds.quantity, ListingFieldIds.minOrder];
+    if (!counted.any(_marks.containsKey)) return;
+    final List<ListingProblem> now = _problemsOf(2);
+    for (final String id in counted) {
+      if (!_marks.containsKey(id)) continue;
+      final String? said = now.where((ListingProblem p) => p.field == id).map((ListingProblem p) => p.message).firstOrNull;
+      if (said == null) {
+        _unmark(id);
+      } else {
+        _marks[id] = said;
+      }
+    }
+  }
+
   /// A text field typed in: its mark goes (a rebuild only when it had one).
   void _edited(String id) {
     if (_marks.containsKey(id)) setState(() => _unmark(id));
@@ -1688,6 +1706,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                                   _unmark(ListingFieldIds.unit);
                                   _unit = unit;
                                   _priceTouched = true;
+                                  _rewordMarks();
                                 });
                                 // The unit opens the questions bound to it, and the quantity: the first of them is where the seller goes on.
                                 final List<SpecField> bound = unitBoundFieldsFor(spec, offer, unit);
@@ -1729,7 +1748,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
               pickFirst: listingPickFirst(mode),
               places: quantityPlaces,
               focusNode: _focus[ListingFieldIds.quantity]!,
-              onChanged: (_) => setState(() => _unmark(ListingFieldIds.quantity)),
+              onChanged: (_) => setState(() {
+                _unmark(ListingFieldIds.quantity);
+                _rewordMarks();
+              }),
             ),
           ),
         ));
