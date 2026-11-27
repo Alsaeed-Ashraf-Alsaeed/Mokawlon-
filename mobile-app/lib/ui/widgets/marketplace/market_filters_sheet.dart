@@ -13,6 +13,7 @@ import '../../../data/posted_since.dart';
 import '../../../data/properties/board_filters.dart' show asciiDigits, groupDigits;
 import '../../../data/properties/board_ranges.dart' show boardWholeNumber;
 import '../../../styles/app_theme.dart';
+import '../filters_count_badge.dart';
 import '../place_picker.dart';
 import '../properties/board_filters_sheet.dart' show GroupedDigitsFormatter;
 
@@ -139,7 +140,7 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
           children: <Widget>[
-            _header(canClear),
+            _header(canClear, result.activeCount),
             Divider(height: 1, color: AppTheme.divider),
             Expanded(
               child: ListView(
@@ -200,7 +201,7 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
     );
   }
 
-  Widget _header(bool canClear) {
+  Widget _header(bool canClear, int count) {
     return Padding(
       padding: EdgeInsets.fromLTRB(4.w, 6.h, 4.w, 2.h),
       child: Column(
@@ -219,10 +220,23 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
                 onPressed: () => Navigator.of(context).pop(),
               ),
               Expanded(
-                child: Text(
-                  'الفلاتر والترتيب',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        'الفلاتر والترتيب',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                    ),
+                    // The filters held, apart from «عرض النتائج»: inside the button the number read as a count of results
+                    // (owner, 27 Nov 2026, item 52, «a»).
+                    if (count > 0) ...<Widget>[
+                      SizedBox(width: 6.w),
+                      FiltersCountBadge(key: const ValueKey<String>('marketFiltersHeaderCount'), count: count),
+                    ],
+                  ],
                 ),
               ),
               TextButton(
@@ -245,7 +259,6 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
   }
 
   Widget _footer(MarketFilters result) {
-    final int count = result.activeCount;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -268,28 +281,7 @@ class _MarketFiltersSheetState extends State<MarketFiltersSheet> {
             elevation: 0,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text('عرض النتائج', style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold)),
-              if (count > 0) ...<Widget>[
-                SizedBox(width: 8.w),
-                Container(
-                  key: const ValueKey<String>('marketFiltersApplyCount'),
-                  padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 1.h),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
-                  child: Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: 11.r,
-                      fontWeight: FontWeight.bold,
-                      color: _valid ? AppTheme.accent : AppTheme.textFaint,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: Text('عرض النتائج', style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold)),
         ),
       ),
     );

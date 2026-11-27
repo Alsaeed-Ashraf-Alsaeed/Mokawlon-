@@ -139,6 +139,12 @@ double _top(WidgetTester tester, String text) => tester.getTopLeft(find.text(tex
 /// A type of [group], chosen from the catalogue: the fixture, not the expectation.
 String _typeOf(ListingGroup group) => typesInGroup(group).first.key;
 
+/// The words the apply button draws: «عرض النتائج» and nothing else.
+List<String?> _applyWords(WidgetTester tester) => tester
+    .widgetList<Text>(find.descendant(of: _key('marketFiltersApply'), matching: find.byType(Text)))
+    .map((Text t) => t.data)
+    .toList();
+
 void main() {
   group('MarketFilters', () {
     const MarketFilters base = MarketFilters(offerGroup: ListingOfferGroup.rent);
@@ -303,7 +309,8 @@ void main() {
       await tester.tap(find.text('التوصيل متوفر فقط'));
       await tester.pumpAndSettle();
       expect(reads.asked, hasLength(1), reason: 'nothing is read while the drawer is a draft');
-      expect(find.descendant(of: _key('marketFiltersApplyCount'), matching: find.text('8')), findsOneWidget);
+      expect(find.descendant(of: _key('marketFiltersHeaderCount'), matching: find.text('8')), findsOneWidget,
+          reason: 'the count sits in the header, apart from the button');
 
       await _apply(tester);
       expect(reads.asked, hasLength(2), reason: 'one read for the whole set');
@@ -357,8 +364,7 @@ void main() {
       await _tapIn(tester, 'family-materials');
       expect(_key('family-hint'), findsOneWidget);
       expect(find.text('اختر فئة لتضييق النتائج'), findsOneWidget);
-      expect(find.descendant(of: _key('marketFiltersApplyCount'), matching: find.byType(Text)), findsNothing,
-          reason: 'a family is not a filter');
+      expect(_key('marketFiltersHeaderCount'), findsNothing, reason: 'a family is not a filter');
       await _apply(tester);
       expect(reads.asked.last.categories, isEmpty, reason: 'a family sends nothing: its 74 types are over H1\'s ten');
 
@@ -521,6 +527,69 @@ void main() {
       await _tapIn(tester, 'offer-wanted');
       await _apply(tester);
       expect(tester.widget<ChoiceChip>(find.widgetWithText(ChoiceChip, 'مطلوب')).selected, isTrue);
+    });
+  });
+
+  // Pathwalk round 5, item 52 (owner, 27 Nov 2026, «a»): the goods drawer's button read «عرض النتائج 1» too, the number being
+  // the filters held, not the results. The button says «عرض النتائج»; the count sits apart in the header, in counted words.
+  group('the drawer: «عرض النتائج» is the button, the filter count sits apart in the header', () {
+    testWidgets('the button reads only «عرض النتائج» at 0, 1, 2, 3 and 4 filters; the header carries the count',
+        (WidgetTester tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await _pump(tester);
+      await _openDrawer(tester);
+      expect(_applyWords(tester), <String?>['عرض النتائج']);
+      expect(_key('marketFiltersHeaderCount'), findsNothing, reason: 'no filter, no count');
+
+      void count(String text, String words) {
+        expect(_applyWords(tester), <String?>['عرض النتائج'], reason: 'the button, at $text');
+        expect(find.descendant(of: _key('marketFiltersApply'), matching: _key('marketFiltersHeaderCount')), findsNothing,
+            reason: 'the count is not inside the button');
+        expect(find.descendant(of: _key('marketFiltersHeaderCount'), matching: find.text(text)), findsOneWidget, reason: text);
+        expect(find.bySemanticsLabel(words), findsOneWidget, reason: words);
+        expect(tester.getRect(_key('marketFiltersHeaderCount')).bottom, lessThan(tester.getTopLeft(_key('marketFiltersBody')).dy),
+            reason: 'the count is in the header, above the list');
+      }
+
+      // 1: the ORDER alone, which narrows nothing and counts.
+      await _tapIn(tester, 'sort-cheapest');
+      count('1', 'فلتر واحد مفعّل');
+      await _tapIn(tester, 'since-7', up: true);
+      count('2', 'فلتران مفعّلان');
+      await _tapIn(tester, 'condition-used', up: true);
+      count('3', '3 فلاتر مفعّلة');
+      await _reveal(tester, 'price-min');
+      await tester.enterText(_key('price-min'), '500');
+      await tester.pumpAndSettle();
+      count('4', '4 فلاتر مفعّلة');
+      semantics.dispose();
+    });
+
+    testWidgets('over applied filters the header\'s count and the page\'s pill are two widgets with two keys (review L2)',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'sort-cheapest');
+      await _apply(tester);
+      expect(find.descendant(of: _key('marketFiltersCount'), matching: find.text('1')), findsOneWidget,
+          reason: 'the page\'s pill: one filter applied');
+      await _openDrawer(tester);
+      await _tapIn(tester, 'since-7', up: true);
+      expect(find.descendant(of: _key('marketFiltersHeaderCount'), matching: find.text('2')), findsOneWidget,
+          reason: 'the header: the draft\'s two');
+      expect(_key('marketFiltersHeaderCount'), findsOneWidget);
+      expect(_key('marketFiltersCount'), findsOneWidget, reason: 'the page\'s pill is still its own, and still one');
+    });
+
+    testWidgets('«مسح الكل» takes the count to nothing, and the old pill inside the button is gone', (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'sort-oldest');
+      expect(find.descendant(of: _key('marketFiltersHeaderCount'), matching: find.text('1')), findsOneWidget);
+      await tester.tap(_key('marketFiltersClear'));
+      await tester.pumpAndSettle();
+      expect(_key('marketFiltersHeaderCount'), findsNothing);
+      expect(_applyWords(tester), <String?>['عرض النتائج']);
     });
   });
 }
