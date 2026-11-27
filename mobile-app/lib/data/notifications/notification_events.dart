@@ -674,8 +674,7 @@ class NotificationEvents {
     return NotificationEvent(
       type: NotificationType.sponsoredAdUpdate,
       title: 'تم نشر إعلانك',
-      body: 'إعلانك "${_excerpt(title, max: 40)}" ظاهر الآن في أعلى الصفحة '
-          'الرئيسية',
+      body: 'إعلانك "${_excerpt(title, max: 40)}" ظاهر الآن بين العقارات والمشاريع والمنتجات',
       targetId: adId,
       targetType: NotificationTarget.sponsoredAd,
     );

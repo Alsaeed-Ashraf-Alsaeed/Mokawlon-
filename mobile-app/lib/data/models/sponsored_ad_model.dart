@@ -108,7 +108,7 @@ enum SponsoredAdStatus {
   /// nobody else.
   pending,
 
-  /// Let through. This is the only status that reaches the home screen.
+  /// Let through. This is the only status that reaches the boards.
   approved,
 
   /// Refused. Carries a [SponsoredAd.reviewNote] the author can act on, for the
@@ -352,7 +352,7 @@ class SponsoredAd {
   /// sold (`ad_review`, 0253: `coalesce(expires_at, now() + run)`), so asking him for a number there would promise what the server will not do.
   bool get awaitsItsRun => expiresAt.trim().isEmpty;
 
-  /// Whether this ad belongs on the home screen right now.
+  /// Whether this ad belongs between the listings of the boards right now.
   ///
   /// All three conditions, every time. [status] is the admin's answer,
   /// [isActive] is the author's, and [isExpired] is the clock's, and an ad

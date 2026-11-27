@@ -26,7 +26,7 @@ class SponsoredAdListTile extends StatelessWidget {
 
   /// Status pills, review notes, admin buttons — whatever the hosting screen
   /// needs under the card. Kept out of [SponsoredAdCard] so the thing a
-  /// customer sees on the home screen stays exactly the thing that was
+  /// customer sees between the listings stays exactly the thing that was
   /// approved, with no extra controls grafted onto it.
   final Widget? trailing;
 

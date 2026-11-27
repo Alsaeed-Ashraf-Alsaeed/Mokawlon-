@@ -534,13 +534,13 @@ class _SponsoredAdFormPageState extends State<SponsoredAdFormPage> {
     );
   }
 
-  /// The home-page card, live, drawn from whatever is currently in the form.
+  /// The advert's card, live, drawn from whatever is currently in the form.
   ///
   /// This is the fix for badly-cropped covers: the banner crops every image to
   /// a wide strip, and until now the author discovered that *after* the review
   /// round-trip. Rendering the real [SponsoredAdCard] — not a lookalike —
   /// means the crop, the one-line truncation and the price chip are all shown
-  /// exactly as the home screen will show them, while there is still time to
+  /// exactly as the boards will show them, between the listings, while there is still time to
   /// swap the photo.
   Widget _preview() {
     return AbsorbPointer(

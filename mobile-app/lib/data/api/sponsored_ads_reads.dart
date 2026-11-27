@@ -140,7 +140,7 @@ Map<String, dynamic> adJsonFromPublic(
 ///
 /// The cursor is handed back to the caller rather than cached in a field on the
 /// service: two screens sharing one cursor trample each other and produce
-/// skipped or duplicated pages. The home strip and the admin panel are alive at the same
+/// skipped or duplicated pages. The boards' group and the admin panel are alive at the same
 /// time and walk this same collection at different speeds, so they must each
 /// hold their own position.
 class SponsoredAdsPage {

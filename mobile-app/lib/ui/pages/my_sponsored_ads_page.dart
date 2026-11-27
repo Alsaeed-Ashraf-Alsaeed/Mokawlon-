@@ -34,7 +34,7 @@ import '../widgets/nafath/nafath_guard.dart';
 /// Deliberately shows expired and rejected ads rather than tidying them away.
 /// An author whose ad stopped running wants to know *why* it stopped — the
 /// three reasons (an admin refused it, they paused it, its thirty days ran out)
-/// look identical from the home screen, and only this list can tell them apart.
+/// look identical on the boards (the advert is simply not there), and only this list can tell them apart.
 class MySponsoredAdsPage extends StatefulWidget {
   const MySponsoredAdsPage({super.key, required this.user});
 
