@@ -99,13 +99,21 @@ void main() {
     expect(listingErrorPeriod(ListingMode.wantedRent), 'اختر مدة الاستئجار');
     expect(listingErrorQuantity(ListingMode.sale, 'طن'), 'اكتب الكمية المتوفرة بالطن');
     expect(listingErrorQuantity(ListingMode.wantedBuy, 'طن'), 'اكتب الكمية المطلوبة بالطن');
-    expect(listingErrorMinOrder(10, 5, 'طن'), 'أقل كمية للطلب (10 أطنان) أكبر من الكمية المتوفرة (5 أطنان)');
+    expect(listingErrorMinOrder(10, 5, 'طن'), 'أقل كمية للطلب (10\u00A0أطنان) أكبر من الكمية المتوفرة (5\u00A0أطنان)');
     // The two counts are said as the page says them, in the nominative, with the plural of the unit: never «(2 طن)», never «(8 متر طولي)» (L2 of the GO review).
     expect(listingErrorMinOrder(2, 1, 'طن'), 'أقل كمية للطلب (طنان) أكبر من الكمية المتوفرة (طن واحد)');
-    expect(listingErrorMinOrder(8, 5, 'متر طولي'), 'أقل كمية للطلب (8 أمتار طولية) أكبر من الكمية المتوفرة (5 أمتار طولية)');
+    expect(listingErrorMinOrder(8, 5, 'متر طولي'), 'أقل كمية للطلب (8\u00A0أمتار طولية) أكبر من الكمية المتوفرة (5\u00A0أمتار طولية)');
     // A fraction on a counted unit is never this sentence (the form says «تُحسب الأكياس بالعدد الصحيح…» first): its witnesses are whole numbers, or a measured unit.
-    expect(listingErrorMinOrder(3, 2, 'كيس'), 'أقل كمية للطلب (3 أكياس) أكبر من الكمية المتوفرة (كيسان)');
-    expect(listingErrorMinOrder(2.5, 2, 'طن'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (طنان)');
+    expect(listingErrorMinOrder(3, 2, 'كيس'), 'أقل كمية للطلب (3\u00A0أكياس) أكبر من الكمية المتوفرة (كيسان)');
+    expect(listingErrorMinOrder(2.5, 2, 'طن'), 'أقل كمية للطلب (2.5\u00A0طن) أكبر من الكمية المتوفرة (طنان)');
+    // The number and its unit are held on one line by a no-break space (review NIT1), so «(5 أطنان)» is never broken inside its bracket at a narrow width: no ordinary
+    // space follows a digit in either bracket, a thousand keeps its comma, and a count that opens with no number («طنان») has nothing to hold.
+    for (final String sentence in <String>[listingErrorMinOrder(10, 5, 'طن'), listingErrorMinOrder(1500, 1200, 'طن'), listingErrorMinOrder(8, 5, 'متر طولي'), listingErrorMinOrder(2.5, 2, 'طن')]) {
+      expect(RegExp(r'\d ').hasMatch(sentence), isFalse, reason: sentence);
+      expect(RegExp('\\d\u00A0\\S').allMatches(sentence).length, anyOf(1, 2), reason: sentence);
+    }
+    expect(listingErrorMinOrder(1500, 1200, 'طن'), 'أقل كمية للطلب (1,500\u00A0طن) أكبر من الكمية المتوفرة (1,200\u00A0طن)');
+    expect(listingErrorMinOrder(2, 1, 'طن').contains('\u00A0'), isFalse, reason: 'no number, no no-break space');
     expect(listingErrorWholeNumber('كيس'), 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
     expect(listingErrorWholeNumber('قطعة'), 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
     expect(listingErrorWholeNumber('وحدة'), 'تُحسب الوحدات بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');

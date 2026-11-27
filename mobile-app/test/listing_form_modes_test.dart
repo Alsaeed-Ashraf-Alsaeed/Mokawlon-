@@ -391,7 +391,7 @@ void main() {
       await typeInto(tester, 'goods-quantity', '2');
       await typeInto(tester, 'goods-min-order', '3');
       await nextStep(tester);
-      expectMarked(tester, 'minOrder', 'أقل كمية للطلب (3 أكياس) أكبر من الكمية المتوفرة (كيسان)');
+      expectMarked(tester, 'minOrder', 'أقل كمية للطلب (3\u00A0أكياس) أكبر من الكمية المتوفرة (كيسان)');
       expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsNothing);
     });
 

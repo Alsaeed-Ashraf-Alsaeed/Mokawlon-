@@ -609,8 +609,14 @@ String listingErrorWholeNumber(String unit) => 'تُحسب ${listingUnitPlural(u
 
 /// Both counts are said as the page says them ([listingCount], NOMINATIVE: they stand as a subject and a predicate): «أقل كمية للطلب (طنان) أكبر من
 /// الكمية المتوفرة (طن واحد)», «(10 أطنان)», «(8 أمتار طولية)», never «(2 طن)».
+///
+/// A count that opens with a number keeps its number and its unit on one line, with a no-break space between them: «(5 أطنان)» is never broken inside its bracket at a narrow
+/// width into «(5» and «أطنان)» (review NIT1). The words themselves are the same.
 String listingErrorMinOrder(num minOrder, num quantity, String unit) =>
-    'أقل كمية للطلب (${listingCount(minOrder, unit, null, grammaticalCase: ArCase.nom)}) أكبر من الكمية المتوفرة (${listingCount(quantity, unit, null, grammaticalCase: ArCase.nom)})';
+    'أقل كمية للطلب (${_numberAndUnitTogether(listingCount(minOrder, unit, null, grammaticalCase: ArCase.nom))}) أكبر من الكمية المتوفرة (${_numberAndUnitTogether(listingCount(quantity, unit, null, grammaticalCase: ArCase.nom))})';
+
+/// [count] with the space after its leading number (and only that one) a no-break space; a count with no number («طنان», «طن واحد») is returned as it is.
+String _numberAndUnitTogether(String count) => count.replaceFirstMapped(RegExp(r'^(\d\S*) '), (Match m) => '${m[1]}\u00A0');
 
 String listingErrorPeriod(ListingMode mode) => mode == ListingMode.wantedRent ? 'اختر مدة الاستئجار' : 'اختر مدة التسعير';
 
