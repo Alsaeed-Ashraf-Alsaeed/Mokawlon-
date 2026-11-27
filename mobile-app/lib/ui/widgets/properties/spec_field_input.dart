@@ -26,6 +26,10 @@ class OtherTextFormatter extends TextInputFormatter {
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final String text = newValue.text;
+    // A BOX ALREADY AT THE CAP THAT IS TYPED INTO KEEPS WHAT IT HOLDS (Flutter's own `LengthLimitingTextInputFormatter` rule). Cutting the new text from its end instead dropped the
+    // LAST letter of a full box when a letter was typed in the middle, so what was sent no longer ended with what the seller wrote last. A paste that overflows a box that is NOT full
+    // still falls through to the cut below, which stops at the cap and never inside a letter or an emoji.
+    if (oldValue.text.length >= kOtherTextMax && withoutOtherForbidden(text).length > kOtherTextMax) return oldValue;
     final String clean = _clean(text);
     if (clean == text) return newValue;
     // The caret stays after the same letters: what lay before it, cleaned the same way.

@@ -239,13 +239,83 @@ void main() {
       await tester.pump();
       expect(_units(_typed(tester)), 100);
       expect(validateSpecField(_choice, out.last, allowOther: true), isNull);
+      // Each overflow below is a PASTE into an empty box, which is not full: a box that IS full keeps what it holds (the group below).
+      await tester.enterText(_box, '');
+      await tester.pump();
       await tester.enterText(_box, 'ا' * 101);
       await tester.pump();
       expect(_units(_typed(tester)), 100);
+      await tester.enterText(_box, '');
+      await tester.pump();
       await tester.enterText(_box, '${'ا' * 99}😀');
       await tester.pump();
       expect(_typed(tester), 'ا' * 99);
       expect(_loneSurrogate(_typed(tester)), isFalse);
+    });
+  });
+
+  // G3 (fix round 2, Q3). A BOX THAT IS FULL KEEPS WHAT IT HOLDS when it is typed into (Flutter's `LengthLimitingTextInputFormatter` rule). The cut used to run on the new text from its end, so a
+  // letter typed in the MIDDLE of a full box dropped the LAST letter: what was sent no longer ended with what the seller wrote last. Every letter below is its own, so the last one can be found.
+  group('G3: a full box typed into keeps its value; a paste into a box that is not full is still cut at the cap', () {
+    // 100 units, no two neighbours alike, the last «ز»: ten of «ابتثجحخدذز», in an order a dropped last letter shows in.
+    final String full = 'ابتثجحخدذز' * 10;
+    const OtherTextFormatter formatter = OtherTextFormatter();
+    TextEditingValue value(String text, {int? caret}) => TextEditingValue(text: text, selection: TextSelection.collapsed(offset: caret ?? text.length));
+
+    test('FULL BOX, A LETTER TYPED AFTER THE 10TH: the value is the old one, whole, with its last letter and its caret', () {
+      expect(_units(full), 100);
+      final TextEditingValue old = value(full, caret: 10);
+      final TextEditingValue out = formatter.formatEditUpdate(old, value('${full.substring(0, 10)}ب${full.substring(10)}', caret: 11));
+      expect(out.text, full);
+      expect(out.text.endsWith('ز'), isTrue, reason: 'the last letter was dropped to make room for the one typed in the middle');
+      expect(identical(out, old), isTrue, reason: 'Flutter\'s rule returns the old value itself, caret included');
+    });
+
+    test('FULL BOX, A LETTER TYPED AT THE END, or a paste anywhere in it: kept as it was', () {
+      final TextEditingValue old = value(full);
+      final String typedAtTheEnd = '$full\u0628';
+      expect(formatter.formatEditUpdate(old, value(typedAtTheEnd)).text, full);
+      expect(formatter.formatEditUpdate(old, value('ب' * 30 + full)).text, full);
+    });
+
+    test('A FULL BOX STILL TAKES A DELETION, and a letter put in place of another (the length does not grow)', () {
+      expect(formatter.formatEditUpdate(value(full), value(full.substring(1))).text, full.substring(1));
+      final String replaced = '${full.substring(0, 10)}ب${full.substring(11)}';
+      expect(_units(replaced), 100);
+      expect(formatter.formatEditUpdate(value(full), value(replaced)).text, replaced);
+    });
+
+    test('A MARK TYPED INTO A FULL BOX leaves it as it was: the mark is taken out and nothing is added', () {
+      expect(formatter.formatEditUpdate(value(full), value('${full.substring(0, 10)}\u200F${full.substring(10)}', caret: 11)).text, full);
+    });
+
+    test('A PASTE THAT OVERFLOWS A BOX THAT IS NOT FULL is cut at the cap, from its end: 100 units, whole letters, whole emoji', () {
+      final TextEditingValue old = value('ابت');
+      final TextEditingValue letters = formatter.formatEditUpdate(old, value('ابت${'ث' * 200}'));
+      expect(letters.text, 'ابت${'ث' * 97}');
+      expect(_units(letters.text), 100);
+      // 41 units, then 80 emoji (two units each): the 30th emoji would end at unit 101, so it is left out whole and the box holds 99.
+      final TextEditingValue emoji = formatter.formatEditUpdate(value('ا' * 41), value('${'ا' * 41}${'😀' * 80}'));
+      expect(emoji.text, '${'ا' * 41}${'😀' * 29}');
+      expect(_units(emoji.text), 99);
+      expect(_loneSurrogate(emoji.text), isFalse);
+      // 99 units: not at the cap, so a paste is cut, never refused whole.
+      final TextEditingValue ninetyNine = formatter.formatEditUpdate(value('ا' * 99), value('${'ا' * 99}بت'));
+      expect(ninetyNine.text, '${'ا' * 99}ب');
+    });
+
+    testWidgets('IN THE BOX ITSELF: the full box, a letter typed after the 10th, and what the form is told ends with the last letter', (WidgetTester tester) async {
+      final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
+      await tester.enterText(_box, full);
+      await tester.pump();
+      expect(_typed(tester), full);
+      expect(out.last, 'أخرى: $full');
+      await tester.enterText(_box, '${full.substring(0, 10)}ب${full.substring(10)}');
+      await tester.pump();
+      expect(_typed(tester), full, reason: 'a letter typed into the middle of a full box changed it');
+      expect(out.last, 'أخرى: $full');
+      expect(out.last.toString().endsWith('ز'), isTrue);
+      expect(validateSpecField(_choice, out.last, allowOther: true), isNull);
     });
   });
 
