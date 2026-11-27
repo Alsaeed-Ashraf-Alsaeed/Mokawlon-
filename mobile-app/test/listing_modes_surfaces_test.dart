@@ -40,6 +40,7 @@ import 'package:real_state/ui/pages/listing_queue_api_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/widgets/chat/chat_card.dart' show ChatCardChip, chatPrice, chatStatusChip;
 import 'package:real_state/ui/widgets/marketplace/listing_card.dart';
+import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteNow;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -361,6 +362,26 @@ void main() {
         _drawn(find.textContaining('بين صاحب الطلب والمؤجّر.')),
       ], <bool>[true, true, true, true, true]);
       expect(find.text('المدة المطلوبة'), findsOneWidget);
+    });
+
+    testWidgets('THE DAYS the form\'s picker stores are said as the app says a day everywhere («5 مارس 2024»), an old row\'s free text as it was written (goods B5, F40)', (WidgetTester tester) async {
+      quoteNow = () => DateTime.utc(2026, 11, 27, 9);
+      addTearDown(() => quoteNow = DateTime.now);
+      await _pumpWithCubits(
+          tester, ListingPage(listing: _l('sale', price: 900, priceUnit: 'perUnit', unit: 'كيس', quantity: 100, category: 'cement', specs: <String, dynamic>{'batchDate': '2024-03-05', 'strengthClass': '42.5'})));
+      expect(find.text('تاريخ الإنتاج أو التشغيلة'), findsOneWidget);
+      expect(_drawn(find.text('5 مارس 2024')), isTrue);
+      expect(find.text('2024-03-05'), findsNothing, reason: 'the stored shape is not what a person reads');
+      await _pumpWithCubits(
+          tester, ListingPage(listing: _l('sale', price: 900, priceUnit: 'perUnit', unit: 'كيس', quantity: 100, category: 'cement', specs: <String, dynamic>{'batchDate': 'دفعة يناير الماضي'})));
+      expect(_drawn(find.text('دفعة يناير الماضي')), isTrue, reason: 'an old row\'s free text is as it was written');
+      // The same for a machine\'s inspection and a wish\'s needed-by day: a day with this year says no year, any other says it.
+      await _pumpWithCubits(
+          tester, ListingPage(listing: _l('sale', price: 900, priceUnit: 'perUnit', unit: 'وحدة', quantity: 1, specs: <String, dynamic>{'inspectionValidTo': '2026-12-15'})));
+      expect(_drawn(find.text('15 ديسمبر')), isTrue);
+      await _pumpWithCubits(tester, ListingPage(listing: _l('wantedBuy', quantity: 1, unit: 'وحدة', specs: <String, dynamic>{'neededByDate': '2027-01-01'})));
+      expect(find.text('مطلوب قبل تاريخ'), findsOneWidget);
+      expect(_drawn(find.text('1 يناير 2027')), isTrue);
     });
 
     testWidgets('THE STATE under the title is the mode\'s word, and none for an open wish', (WidgetTester tester) async {

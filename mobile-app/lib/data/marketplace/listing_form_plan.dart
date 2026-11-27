@@ -350,6 +350,34 @@ Map<String, dynamic> specsToSend(ListingTypeSpec spec, ListingOfferType offer, S
   return sent;
 }
 
+// ---------------------------------------------------------------- days
+
+/// The three questions of the catalogue that are a DAY (goods plan §3.2, F40): asked with a date picker and stored as `YYYY-MM-DD` in western digits. They are text questions of
+/// the catalogue and the server keeps them so: an old row's free text is still a good answer, shown as written until the seller picks a day.
+const Set<String> kListingDateKeys = <String>{'batchDate', 'inspectionValidTo', 'neededByDate'};
+
+/// The days the picker of a date question offers, counted from [today] (a calendar day at midnight UTC, Riyadh's): the batch is as old as 15 years and not in the future, the
+/// periodic inspection ran out as long as 2 years ago or is valid up to 10 years ahead, and a wish is needed from today to 2 years ahead. Null for a key that is not a day.
+({DateTime first, DateTime last})? listingDateRange(String key, DateTime today) {
+  DateTime years(int n) => DateTime.utc(today.year + n, today.month, today.day);
+  switch (key) {
+    case 'batchDate':
+      return (first: years(-15), last: today);
+    case 'inspectionValidTo':
+      return (first: years(-2), last: years(10));
+    case 'neededByDate':
+      return (first: today, last: years(2));
+  }
+  return null;
+}
+
+/// Whether [text] is a day as the picker stores it: `YYYY-MM-DD`, western digits, a day that exists.
+bool isListingDay(String text) {
+  if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return false;
+  final DateTime? d = DateTime.tryParse('${text}T00:00:00Z');
+  return d != null && d.toIso8601String().startsWith(text);
+}
+
 // ---------------------------------------------------------------- numbers
 
 /// A number as the seller typed it: ASCII digits and one point, or null for nothing / anything else.

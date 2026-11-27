@@ -8,6 +8,7 @@ import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/marketplace/listing_form_plan.dart' show isListingDay, kListingDateKeys;
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/marketplace/listing_words.dart';
 import '../../data/models/content_report_model.dart';
@@ -35,6 +36,7 @@ import 'package:real_state/ui/widgets/moderator_takedown.dart';
 import 'package:real_state/data/api/listing_queue_api.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 import '../widgets/own_hold.dart';
+import '../widgets/quotes/quote_terms.dart' show quoteDayLabel, riyadhToday;
 import 'package:real_state/data/models/ratings_summary_model.dart';
 import 'package:real_state/ui/widgets/profile/profile_rating_card.dart';
 import '../widgets/nafath/nafath_guard.dart';
@@ -571,7 +573,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
       } else {
         final String text = '$value'.trim();
         if (text.isEmpty) continue;
-        label = text;
+        // A day the form's picker stored is said as the app says a day everywhere; an old row's free text is as it was written.
+        label = kListingDateKeys.contains(field.key) && isListingDay(text) ? quoteDayLabel(text, today: riyadhToday()) : text;
       }
       rows.add(MapEntry<SpecField, String>(field, label));
     }

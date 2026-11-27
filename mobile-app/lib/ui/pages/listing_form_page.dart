@@ -30,6 +30,8 @@ import '../widgets/marked_field.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/marketplace/form_number_formatter.dart';
+import '../widgets/marketplace/goods_date_field.dart';
+import '../widgets/quotes/quote_terms.dart' show quoteDate, riyadhToday;
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
@@ -1620,8 +1622,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
     unawaited(scrollToNewContext(() => _otherBoxContext(id)));
   }
 
-  /// One question of the catalogue, drawn by the shared input, which offers «أخرى» to write in on every choice but the two the board indexes ([listingAcceptsOther]). [optional]: a wish requires nothing.
+  /// One question of the catalogue, drawn as its kind asks (§3.2): a day is a date field, every other is the shared input, which offers «أخرى» to write in on every choice but
+  /// the two the board indexes ([listingAcceptsOther]). [optional]: a wish requires nothing.
   Widget _specInput(SpecField f, {required Key key, bool optional = false}) {
+    if (kListingDateKeys.contains(f.key)) {
+      final range = listingDateRange(f.key, quoteDate(riyadhToday()))!;
+      return GoodsDateField(key: key, field: f, value: _specs[f.key], first: range.first, last: range.last, enabled: !_busy, onChanged: _setSpec(f));
+    }
     return SpecFieldInput(
       key: key,
       field: f,
