@@ -7,6 +7,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/arabic_count.dart';
 import '../../data/listings/market_filters.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/models/listing_model.dart';
@@ -339,9 +340,13 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
         children: <Widget>[
           Expanded(child: _searchBox()),
           SizedBox(width: 8.w),
+          // Said once, as the property board's button (board_filter_bar.dart): the node's own label, its children excluded,
+          // and the tap kept on the node.
           Semantics(
             button: true,
-            label: active > 0 ? 'الفلاتر، $active مفعّلة' : null,
+            excludeSemantics: true,
+            label: active > 0 ? 'الفلاتر، ${activeFiltersCount(active)}' : 'الفلاتر',
+            onTap: () => _openFilters(cubit),
             child: InkWell(
               key: const ValueKey<String>('marketFiltersButton'),
               onTap: () => _openFilters(cubit),

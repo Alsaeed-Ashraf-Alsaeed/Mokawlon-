@@ -9,6 +9,7 @@
 // each filter applied, each lifted alone by its «×». Fixtures: backend/etl/fixtures/known-numbers.txt
 // (none phone-shaped here).
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -562,6 +563,40 @@ void main() {
       await tester.enterText(_key('price-min'), '500');
       await tester.pumpAndSettle();
       count('4', '4 فلاتر مفعّلة');
+      semantics.dispose();
+    });
+
+    testWidgets('the «الفلاتر» button on the goods board is said ONCE: «الفلاتر» alone, then «الفلاتر، » and the counted words',
+        (WidgetTester tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await _pump(tester);
+      // Exact matches: a button that merged its children read «الفلاتر، فلتر واحد مفعّل، الفلاتر، 1» (review L1).
+      expect(find.bySemanticsLabel('الفلاتر'), findsOneWidget, reason: 'nothing applied: the word alone');
+      await _openDrawer(tester);
+      await _tapIn(tester, 'sort-cheapest');
+      await _apply(tester);
+      expect(find.bySemanticsLabel('الفلاتر، فلتر واحد مفعّل'), findsOneWidget);
+      expect(find.bySemanticsLabel('الفلاتر'), findsNothing);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'since-7', up: true);
+      await _apply(tester);
+      expect(find.bySemanticsLabel('الفلاتر، فلتران مفعّلان'), findsOneWidget);
+      expect(find.bySemanticsLabel(RegExp('مفعّلة')), findsNothing, reason: 'the old «n مفعّلة» is gone');
+      // Said once: the node's label is complete and no node under it (the InkWell's, with the word and the pill) says it again.
+      int under(SemanticsNode n) {
+        int c = 0;
+        n.visitChildren((SemanticsNode k) {
+          c += 1 + under(k);
+          return true;
+        });
+        return c;
+      }
+      expect(under(tester.getSemantics(find.bySemanticsLabel('الفلاتر، فلتران مفعّلان'))), 0, reason: 'no second stop under the button');
+      // The tap stays on the node although its children's semantics are excluded: a screen reader's double tap opens the drawer.
+      final SemanticsNode node = tester.getSemantics(_key('marketFiltersButton'));
+      tester.binding.renderViews.first.owner!.semanticsOwner!.performAction(node.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(find.text('الفلاتر والترتيب'), findsOneWidget, reason: 'the drawer opened by the node\'s own tap action');
       semantics.dispose();
     });
 
