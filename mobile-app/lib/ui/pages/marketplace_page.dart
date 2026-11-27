@@ -19,6 +19,7 @@ import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/hides_while_scrolling_down.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/marketplace/listing_card.dart';
 import '../widgets/marketplace/market_filters_sheet.dart';
@@ -139,21 +140,50 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'سوق المواد والمعدات'),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'addListing',
-        backgroundColor: AppTheme.accent,
-        onPressed: _openComposer,
-        icon: Icon(Icons.add_box_outlined, size: 20.r, color: Colors.white),
-        label: Text(
-          'أضف عرضك',
-          style: TextStyle(
-            fontSize: 13.r,
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
-      ),
+      floatingActionButton: _addButton(),
       body: SafeArea(bottom: false, child: _listBody()),
+    );
+  }
+
+  /// The rows the list draws: the board's, narrowed by the search box.
+  List<Listing> _rowsOf(ListingsBoardState? board) =>
+      (board?.listings ?? const <Listing>[]).where((Listing l) => _matchesQuery(l, _query)).toList();
+
+  /// «أضف عرضك» out of the way while the list scrolls DOWN, back when it scrolls up or ends (pathwalk item 51, the owner on 27 Nov 2026:
+  /// «51-fix it»: it sat over a card's bottom row mid-scroll, as «عقاراتي»'s did before 25 Nov). The room under the last row is its own
+  /// ([floatingButtonRoom]). With no list under it (the spinner, an empty board) it shows; a filter or a search shows it again.
+  Widget _addButton() {
+    return BlocBuilder<ListingsCubit, ListingsStates>(
+      buildWhen: (ListingsStates previous, ListingsStates current) => current is ListingsBoardState,
+      builder: (BuildContext context, ListingsStates state) {
+        final ListingsCubit cubit = context.read<ListingsCubit>();
+        final ListingsBoardState? board = state is ListingsBoardState ? state : null;
+        final bool noList = board == null || board.loading || _rowsOf(board).isEmpty;
+        return HidesWhileScrollingDown(
+          key: const ValueKey<String>('marketAddButton'),
+          controller: _scroll,
+          // [forceShown] is the F39 parity of «عقاراتي» and not what shows the button here today: this board's spinner and empty state are
+          // slivers inside the SAME scroll view, so every emission of the board rebuilds this wrapper and its look at where the list stands
+          // finds the short page at an edge and shows the button, one frame later. It is the guard for an empty or loading state that is ever
+          // drawn OUTSIDE the scroll view, as «عروضي في السوق»'s and «عقاراتي»'s are (there it is what shows the button).
+          forceShown: noList,
+          resetToken: (_filters(cubit), _query),
+          child: FloatingActionButton.extended(
+            heroTag: 'addListing',
+            backgroundColor: AppTheme.accent,
+            onPressed: _openComposer,
+            icon: Icon(Icons.add_box_outlined, size: 20.r, color: Colors.white),
+            label: Text(
+              'أضف عرضك',
+              style: TextStyle(
+                fontSize: 13.r,
+                color: Colors.white,
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+        );
+      },
     );
   }
 
@@ -165,9 +195,7 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
         final ListingsCubit cubit = context.read<ListingsCubit>();
         final ListingsBoardState? board =
             state is ListingsBoardState ? state : null;
-        final List<Listing> rows = (board?.listings ?? const <Listing>[])
-            .where((Listing l) => _matchesQuery(l, _query))
-            .toList();
+        final List<Listing> rows = _rowsOf(board);
         // Slivers, so the rows are built lazily. `ListView(children:)`
         // constructs every loaded tile — each with a `RemoteImage` — on every
         // rebuild, which after four pages is sixty image subscriptions alive
@@ -250,7 +278,9 @@ class _MarketplacePageState extends State<MarketplacePage> with ReadsAgainWhenSh
                     );
                   },
                 ),
-              SliverPadding(padding: EdgeInsets.only(bottom: 90.h)),
+              // The last row can be scrolled clear of «أضف عرضك»: its own height, its margin and the gesture bar's inset, not a share of
+              // the screen's height ([floatingButtonRoom]).
+              SliverPadding(padding: EdgeInsets.only(bottom: floatingButtonRoom(context))),
             ],
           ),
         );
