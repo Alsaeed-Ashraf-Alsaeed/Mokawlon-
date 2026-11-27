@@ -1,8 +1,21 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/material.dart' show kFloatingActionButtonMargin;
 import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/widgets.dart';
+
+/// The room under a list's last row for a floating button over it (pathwalk F39, then the owner on 27 Nov 2026, «51-fix it»): the extended
+/// button's own height (56), its margin from the screen's foot ([kFloatingActionButtonMargin], 16) and a gap of one more (16), in logical
+/// pixels and not a share of the screen's height: the button does not shrink on a short phone, so neither may the room (a flat `90.h` was
+/// 72 at a height of 640, exactly the button's top, with no gap, and left a few pixels of the last card under the button on a phone with a
+/// gesture bar, whose inset the button stands above). The foot's own inset is [floatingButtonRoom]'s.
+const double kFloatingButtonRoom = 56 + kFloatingActionButtonMargin + 16;
+
+/// What a list's bottom padding must be so that its last row can be scrolled fully clear of the page's floating button: the button's
+/// footprint ([kFloatingButtonRoom]) and the gesture bar's inset, which the Scaffold lifts the button above. [context] is the list's own,
+/// below the Scaffold (a body drawn with `SafeArea(bottom: false)` keeps the inset the Scaffold also reads).
+double floatingButtonRoom(BuildContext context) => kFloatingButtonRoom + MediaQuery.paddingOf(context).bottom;
 
 /// Whether a floating button over a list shows after the list moved, as a pure rule so a test can read it without a screen.
 ///
@@ -44,6 +57,11 @@ bool floatingButtonShownAfterScroll({
 /// list under the button was replaced by another (a filter chosen): when it changes, the button shows again, because the list under
 /// it moved without a finger and nothing else would say so (the new list may answer before the frame, with no spinner in between).
 ///
+/// [listChanged] is the page's word that the list under the button changed with no scroll and where the page can see it and the button
+/// cannot: a list whose rows are narrowed by a search box above it, or swapped for an empty state, in a page that is not the button's
+/// own (the Scaffold's floating button of a route whose body is another page's list: «مشاريعي»). Each time it notifies, the button looks
+/// where the list stands, and with no list under it at all it shows, because nothing left to scroll could ever bring it back.
+///
 /// Hidden, the button is out of the touch and the accessibility trees, not only out of sight: the card under it takes the tap.
 ///
 /// A list can move under a hidden button with no scroll at all: shrunk by a delete or a read again, or grown by the first-deal tip being
@@ -58,12 +76,14 @@ class HidesWhileScrollingDown extends StatefulWidget {
     required this.child,
     this.forceShown = false,
     this.resetToken,
+    this.listChanged,
   });
 
   final ScrollController controller;
   final Widget child;
   final bool forceShown;
   final Object? resetToken;
+  final Listenable? listChanged;
 
   @override
   State<HidesWhileScrollingDown> createState() => _HidesWhileScrollingDownState();
@@ -76,6 +96,7 @@ class _HidesWhileScrollingDownState extends State<HidesWhileScrollingDown> {
   void initState() {
     super.initState();
     widget.controller.addListener(_onScroll);
+    widget.listChanged?.addListener(_onListChanged);
   }
 
   @override
@@ -85,15 +106,25 @@ class _HidesWhileScrollingDownState extends State<HidesWhileScrollingDown> {
       oldWidget.controller.removeListener(_onScroll);
       widget.controller.addListener(_onScroll);
     }
+    if (oldWidget.listChanged != widget.listChanged) {
+      oldWidget.listChanged?.removeListener(_onListChanged);
+      widget.listChanged?.addListener(_onListChanged);
+    }
     if (widget.forceShown || oldWidget.resetToken != widget.resetToken) _shown = true;
     if (!_shown) _lookWhereTheListStands();
   }
 
   /// After this frame's layout, which is where a list that shrank or grew has moved its own position: a hidden button shows if the list
   /// stands at an edge now ([floatingButtonShownAfterScroll] with no finger on it). A list in the middle keeps the button hidden.
-  void _lookWhereTheListStands() {
+  /// [noListShows]: with no list under the button at all (the page replaced it by an empty state or a spinner) it shows too.
+  void _lookWhereTheListStands({bool noListShows = false}) {
     WidgetsBinding.instance.addPostFrameCallback((Duration _) {
-      if (!mounted || _shown || widget.controller.positions.length != 1) return;
+      if (!mounted || _shown) return;
+      if (noListShows && widget.controller.positions.isEmpty) {
+        setState(() => _shown = true);
+        return;
+      }
+      if (widget.controller.positions.length != 1) return;
       final ScrollPosition position = widget.controller.position;
       if (!position.hasContentDimensions) return;
       final bool shown = floatingButtonShownAfterScroll(metrics: position, direction: ScrollDirection.idle, wasShown: false);
@@ -101,9 +132,18 @@ class _HidesWhileScrollingDownState extends State<HidesWhileScrollingDown> {
     });
   }
 
+  /// The page's [HidesWhileScrollingDown.listChanged] spoke: the list moved with no scroll.
+  void _onListChanged() {
+    if (_shown) return;
+    _lookWhereTheListStands(noListShows: true);
+    // Told between two frames: the look is made after the next, and nothing else may be asking for one.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   @override
   void dispose() {
     widget.controller.removeListener(_onScroll);
+    widget.listChanged?.removeListener(_onListChanged);
     super.dispose();
   }
 

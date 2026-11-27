@@ -32,12 +32,6 @@ import 'property_form_page.dart';
 import '../widgets/reads_again_when_shown.dart';
 import '../widgets/nafath/nafath_guard.dart';
 
-/// The room under «عقاراتي»'s last card for the floating «إضافة عقار» (pathwalk F39, the owner on 25 Nov 2026: «fix it»): the extended
-/// button's own height (56), its margin from the screen's foot (16) and a gap of one more (16), in logical pixels and not a share of the
-/// screen's height: the button does not shrink on a short phone, so neither may the room (a `.h` of 90 was 72 at a height of 640, exactly
-/// the button's top, with no gap). The foot's own inset (a gesture bar) is added where it is used.
-const double kMyPropertiesButtonRoom = 56 + 16 + 16;
-
 /// «عقاراتي»: the signed-in user's listings in every status — including the
 /// refused ones, because this is the only place the rejection reason is
 /// shown, and a refusal the author cannot find reads as the app having eaten
@@ -124,8 +118,8 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'عقاراتي'),
       // Out of the way while the list scrolls DOWN, back when it scrolls up or ends (pathwalk, walk item 27: it sat over a card's bottom
-      // row and hid its «تعديل» and «…»). The room under the last card stays ([kMyPropertiesButtonRoom]). With no list under it (the
-      // spinner, no ad) it shows; a filter chosen shows it again through [_filterChoices].
+      // row and hid its «تعديل» and «…»). The room under the last card stays ([floatingButtonRoom]: this page's own constant until 27 Nov,
+      // shared since). With no list under it (the spinner, no ad) it shows; a filter chosen shows it again through [_filterChoices].
       floatingActionButton: BlocBuilder<PropertiesCubit, PropertiesStates>(
         buildWhen: (PropertiesStates previous, PropertiesStates current) => current is PropertiesMineState,
         builder: (BuildContext context, PropertiesStates state) {
@@ -185,7 +179,7 @@ class _MyPropertiesPageState extends State<MyPropertiesPage> with ReadsAgainWhen
                     : ListView.builder(
                         controller: _scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.only(top: 12.h, bottom: kMyPropertiesButtonRoom + MediaQuery.paddingOf(context).bottom),
+                        padding: EdgeInsets.only(top: 12.h, bottom: floatingButtonRoom(context)),
                         itemCount: mine.properties.length + 1,
                         itemBuilder: (BuildContext ctx, int index) {
                           if (index == mine.properties.length) {
