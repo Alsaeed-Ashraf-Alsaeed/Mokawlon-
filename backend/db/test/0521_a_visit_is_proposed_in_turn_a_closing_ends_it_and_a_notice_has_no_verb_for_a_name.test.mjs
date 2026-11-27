@@ -396,6 +396,24 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     }
   });
 
+  test('VE-BLOCK (hired): a block ends the live visit on the HIRED offer of the pair too, either direction (a project under way holds an APPROVED offer, not a pending one)', async () => {
+    for (const blocker of ['customer', 'contractor']) {
+      const t = await talk();
+      await hire(t);
+      await plant(t, 'confirmed', t.contractor);
+      assert.equal((await db.query('SELECT status::text AS s FROM applications WHERE id = $1', [t.q])).rows[0].s, 'approved', 'CONTROL: the offer is hired');
+      assert.equal((await visitOf(t.q)).s, 'confirmed', 'CONTROL: the hired offer holds a live visit');
+      const blocked = blocker === 'customer' ? t.contractor : t.customer, who = t[blocker];
+      const have = await inbox(blocked);
+      await asApp(who, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [blocked]);
+      assert.equal((await visitOf(t.q)).s, 'none', `${blocker} blocks: the live visit on the hired offer ended`);
+      const fresh = (await inbox(blocked)).slice(have.length);
+      assert.equal(fresh.length, 1, 'one notice');
+      assert.equal(fresh[0].title, 'تم حظرك');
+      assert.ok(fresh[0].body.includes(CLAUSE), `the notice says the visit was cancelled: ${fresh[0].body}`);
+    }
+  });
+
   test('VE-BLOCK: the loader\'s blocks end nothing and tell nobody; a block never waits for or is refused by a visit', async () => {
     const t = await talk(); await plant(t, 'confirmed', t.contractor);
     const mark = await countOf(t.contractor);
