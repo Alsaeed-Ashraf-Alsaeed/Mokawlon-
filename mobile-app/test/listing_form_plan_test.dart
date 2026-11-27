@@ -346,7 +346,7 @@ void main() {
       expect(_problem3(offer: _buy, unit: 'كيس', quantity: '2.5'), 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
       expect(_problem3(quantity: '2.5'), isNull);
       expect(_problem3(quantity: '0.1255'), 'اكتب الكمية المتوفرة بالطن', reason: 'three decimals at most');
-      expect(_problem3(quantity: '5', minOrder: '10'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
+      expect(_problem3(quantity: '5', minOrder: '10'), 'أقل كمية للطلب (10 أطنان) أكبر من الكمية المتوفرة (5 أطنان)');
       expect(_problem3(quantity: '5', minOrder: '5'), isNull);
       expect(_problem3(type: 'excavator', offer: _rent, unit: '', quantity: '', period: null), 'اختر مدة التسعير');
       expect(_problem3(type: 'excavator', offer: _wantRent, unit: '', quantity: '', period: null), 'اختر مدة الاستئجار');
@@ -372,10 +372,10 @@ void main() {
       // A wish has no lowest order: its fraction is the quantity's.
       expect(_problem3(offer: _buy, unit: 'قطعة', quantity: '4.5', minOrder: '9'), 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3', reason: 'each counted unit says its own plural');
       // CONTROLS: a whole lowest order above the quantity IS the comparison; a measured unit keeps its fraction and its own sentences.
-      expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '3'), 'أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)');
+      expect(_problem3(unit: 'كيس', quantity: '2', minOrder: '3'), 'أقل كمية للطلب (3 أكياس) أكبر من الكمية المتوفرة (كيسان)');
       expect(_problem3(unit: 'كيس', quantity: '10', minOrder: '2'), isNull);
       expect(_problem3(unit: 'طن', quantity: '10', minOrder: '2.5'), isNull);
-      expect(_problem3(unit: 'طن', quantity: '2', minOrder: '2.5'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (2 طن)');
+      expect(_problem3(unit: 'طن', quantity: '2', minOrder: '2.5'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (طنان)');
       expect(_problem3(unit: 'طن', quantity: '0.1255'), 'اكتب الكمية المتوفرة بالطن', reason: 'a measured unit with a fourth decimal is the quantity\'s own sentence');
       // Nothing to do with a fraction: a missing, zero or huge quantity is still the quantity's sentence.
       expect(_problem3(unit: 'كيس', quantity: '0'), 'اكتب الكمية المتوفرة بالكيس');

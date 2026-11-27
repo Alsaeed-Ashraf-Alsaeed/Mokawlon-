@@ -604,8 +604,10 @@ String listingErrorQuantity(ListingMode mode, String unit) => mode == ListingMod
 /// 26 Nov 2026).
 String listingErrorWholeNumber(String unit) => 'تُحسب ${listingUnitPlural(unit)} بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3';
 
+/// Both counts are said as the page says them ([listingCount], NOMINATIVE: they stand as a subject and a predicate): «أقل كمية للطلب (طنان) أكبر من
+/// الكمية المتوفرة (طن واحد)», «(10 أطنان)», «(8 أمتار طولية)», never «(2 طن)».
 String listingErrorMinOrder(num minOrder, num quantity, String unit) =>
-    'أقل كمية للطلب (${listingNumber(minOrder)} ${listingUnitPill(unit)}) أكبر من الكمية المتوفرة (${listingNumber(quantity)} ${listingUnitPill(unit)})';
+    'أقل كمية للطلب (${listingCount(minOrder, unit, null, grammaticalCase: ArCase.nom)}) أكبر من الكمية المتوفرة (${listingCount(quantity, unit, null, grammaticalCase: ArCase.nom)})';
 
 String listingErrorPeriod(ListingMode mode) => mode == ListingMode.wantedRent ? 'اختر مدة الاستئجار' : 'اختر مدة التسعير';
 

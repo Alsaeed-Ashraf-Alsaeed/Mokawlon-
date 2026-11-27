@@ -99,10 +99,13 @@ void main() {
     expect(listingErrorPeriod(ListingMode.wantedRent), 'اختر مدة الاستئجار');
     expect(listingErrorQuantity(ListingMode.sale, 'طن'), 'اكتب الكمية المتوفرة بالطن');
     expect(listingErrorQuantity(ListingMode.wantedBuy, 'طن'), 'اكتب الكمية المطلوبة بالطن');
-    expect(listingErrorMinOrder(10, 5, 'طن'), 'أقل كمية للطلب (10 طن) أكبر من الكمية المتوفرة (5 طن)');
+    expect(listingErrorMinOrder(10, 5, 'طن'), 'أقل كمية للطلب (10 أطنان) أكبر من الكمية المتوفرة (5 أطنان)');
+    // The two counts are said as the page says them, in the nominative, with the plural of the unit: never «(2 طن)», never «(8 متر طولي)» (L2 of the GO review).
+    expect(listingErrorMinOrder(2, 1, 'طن'), 'أقل كمية للطلب (طنان) أكبر من الكمية المتوفرة (طن واحد)');
+    expect(listingErrorMinOrder(8, 5, 'متر طولي'), 'أقل كمية للطلب (8 أمتار طولية) أكبر من الكمية المتوفرة (5 أمتار طولية)');
     // A fraction on a counted unit is never this sentence (the form says «تُحسب الأكياس بالعدد الصحيح…» first): its witnesses are whole numbers, or a measured unit.
-    expect(listingErrorMinOrder(3, 2, 'كيس'), 'أقل كمية للطلب (3 كيس) أكبر من الكمية المتوفرة (2 كيس)');
-    expect(listingErrorMinOrder(2.5, 2, 'طن'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (2 طن)');
+    expect(listingErrorMinOrder(3, 2, 'كيس'), 'أقل كمية للطلب (3 أكياس) أكبر من الكمية المتوفرة (كيسان)');
+    expect(listingErrorMinOrder(2.5, 2, 'طن'), 'أقل كمية للطلب (2.5 طن) أكبر من الكمية المتوفرة (طنان)');
     expect(listingErrorWholeNumber('كيس'), 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
     expect(listingErrorWholeNumber('قطعة'), 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
     expect(listingErrorWholeNumber('وحدة'), 'تُحسب الوحدات بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
