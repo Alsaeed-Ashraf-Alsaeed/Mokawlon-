@@ -180,7 +180,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// Whether the good was sent: from then on the form is finished, and `dispose` must not save a draft of a good that is already published (§10.1).
   bool _sent = false;
 
-  /// The day a restored draft was saved, while the form says it was restored («أكملنا إعلانك الذي لم يُرسل») and offers «ابدأ من جديد».
+  /// The day a restored draft was saved, while the form says it was restored («استعدنا إعلانك الذي لم يُرسل بعد») and offers «ابدأ من جديد».
   String? _restoredFrom;
 
   /// Photos still uploading ([SitePhotoPicker.onUploadingChanged]): the send waits for them, as the project form's
