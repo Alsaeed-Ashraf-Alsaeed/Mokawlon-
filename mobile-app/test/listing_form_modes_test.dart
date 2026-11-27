@@ -171,7 +171,7 @@ void main() {
       expect(find.text('ماذا تطلب؟'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('wanted-buy-only')), findsNothing);
       await nextStep(tester);
-      expect(find.text('اختر ما تطلبه: شراء أو استئجار'), findsOneWidget);
+      expectMarked(tester, 'wantedKind', 'اختر ما تطلبه: شراء أو استئجار');
       expect(find.text('الخطوة 1 من 5 — الصنف ونوع العرض'), findsOneWidget);
       // A way picked on the first type survives a switch to another that is hired (the offer is still one it has).
       await tapKey(tester, 'wanted-kind-wantedRent');
@@ -182,20 +182,20 @@ void main() {
     testWidgets('«التالي» WITH NOTHING PICKED says what is missing, in order: the group, the type, the offer, the way of wanting', (WidgetTester tester) async {
       await openGoodsForm(tester);
       await nextStep(tester);
-      expect(find.text('اختر القسم'), findsOneWidget);
+      expectMarked(tester, 'group', 'اختر القسم');
       await tapChip(tester, 'الأسمنت والروابط');
       await nextStep(tester);
-      expect(find.text('اختر الصنف'), findsOneWidget);
+      expectMarked(tester, 'type', 'اختر الصنف');
       await tapChip(tester, 'أسمنت');
       await nextStep(tester);
-      expect(find.text('اختر نوع العرض: للبيع أو للإيجار أو مطلوب'), findsOneWidget);
+      expectMarked(tester, 'offer', 'اختر نوع العرض: للبيع أو للإيجار أو مطلوب');
       // A type that is hired, «مطلوب» picked and no way of wanting.
       await tapChip(tester, 'معدات');
       await tapChip(tester, 'المعدات الثقيلة');
       await tapChip(tester, 'حفار / بوكلين');
       await tapKey(tester, 'offer-choice-wanted');
       await nextStep(tester);
-      expect(find.text('اختر ما تطلبه: شراء أو استئجار'), findsOneWidget);
+      expectMarked(tester, 'wantedKind', 'اختر ما تطلبه: شراء أو استئجار');
       await tapKey(tester, 'wanted-kind-wantedRent');
       await nextStep(tester);
       expect(find.text('الخطوة 2 من 5 — المواصفات'), findsOneWidget);
@@ -248,7 +248,7 @@ void main() {
       await tapChip(tester, 'الحديد والمعادن');
       expect(find.byKey(const ValueKey<String>('offer-choice-sale')), findsNothing);
       await nextStep(tester);
-      expect(find.text('اختر الصنف'), findsOneWidget);
+      expectMarked(tester, 'type', 'اختر الصنف');
     });
   });
 
@@ -376,7 +376,7 @@ void main() {
       await tapKey(tester, 'unit-كيس');
       expect(textOf(tester, 'goods-min-order'), '2.5', reason: 'the number stays when the unit changes: the form must say what is wrong with it');
       await nextStep(tester);
-      expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsOneWidget);
+      expectMarked(tester, 'minOrder', 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
       expect(find.textContaining('أقل كمية للطلب ('), findsNothing);
       expect(_header('الكمية والسعر'), findsOneWidget, reason: 'it stays on step 3');
       // The quantity's own fraction, the same way.
@@ -385,13 +385,13 @@ void main() {
       await typeInto(tester, 'goods-quantity', '2.5');
       await tapKey(tester, 'unit-كيس');
       await nextStep(tester);
-      expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsOneWidget);
+      expectMarked(tester, 'quantity', 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
       expect(find.text('اكتب الكمية المتوفرة بالكيس'), findsNothing);
       // CONTROL: whole numbers, with the lowest order over the quantity, is the comparison.
       await typeInto(tester, 'goods-quantity', '2');
       await typeInto(tester, 'goods-min-order', '3');
       await nextStep(tester);
-      expect(find.text('أقل كمية للطلب (3 أكياس) أكبر من الكمية المتوفرة (كيسان)'), findsOneWidget);
+      expectMarked(tester, 'minOrder', 'أقل كمية للطلب (3 أكياس) أكبر من الكمية المتوفرة (كيسان)');
       expect(find.text('تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3'), findsNothing);
     });
 
@@ -681,10 +681,11 @@ void main() {
     testWidgets('A WISH TO BUY needs a unit and a quantity: «اختر الوحدة», then «اكتب الكمية المطلوبة بالطن»', (WidgetTester tester) async {
       await _toStepThree(tester, 'cement', 'مطلوب');
       await nextStep(tester);
-      expect(find.text('اختر الوحدة'), findsOneWidget);
+      expectMarked(tester, 'unit', 'اختر الوحدة');
       await tapKey(tester, 'unit-طن');
+      expect(bannerText(tester), isNull, reason: 'the unit was the only mark, and it changed');
       await nextStep(tester);
-      expect(find.text('اكتب الكمية المطلوبة بالطن'), findsOneWidget);
+      expectMarked(tester, 'quantity', 'اكتب الكمية المطلوبة بالطن');
     });
   });
 
@@ -717,7 +718,7 @@ void main() {
       await tapKey(tester, 'unit-طن');
       await typeInto(tester, 'goods-quantity', '20');
       await nextStep(tester);
-      expect(find.text('اختر طريقة التعبئة'), findsOneWidget);
+      expectMarked(tester, 'spec:packaging', 'اختر طريقة التعبئة');
       await tester.tap(find.descendant(of: find.byKey(const ValueKey<String>('cement|sale|3|packaging|طن')), matching: find.widgetWithText(ChoiceChip, 'سائب (بلك)')));
       await tester.pump();
       await nextStep(tester, 2);

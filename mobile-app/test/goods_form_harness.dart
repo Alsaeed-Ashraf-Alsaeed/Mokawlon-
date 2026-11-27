@@ -95,8 +95,12 @@ class GoodsFormSession {
 
 /// The form on its first step: empty, over a [draft] it restores, or over [existing] being edited. Tall, so every chip of a step is built and drawn; the
 /// design size is the view's own, so nothing is scaled.
-Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, Map<String, Object>? prefs}) async {
-  tester.view.physicalSize = const Size(1600, 5200);
+///
+/// [screen] is the view in logical pixels (800 x 2600 by default, tall, so nothing needs a scroll). A test of what the form scrolls to gives a SHORT one, which
+/// is also the design size, so nothing is scaled and a pixel is a pixel. [openOnStep] opens the form on a later step than the first (a send's problem in a step
+/// already passed cannot be made by tapping).
+Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, Map<String, Object>? prefs, Size screen = const Size(800, 2600), int openOnStep = 0}) async {
+  tester.view.physicalSize = screen * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
   userPhone = kSeller;
@@ -112,7 +116,7 @@ Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draf
   addTearDown(cubit.close);
   addTearDown(users.close);
   await tester.pumpWidget(ScreenUtilInit(
-    designSize: const Size(800, 2600),
+    designSize: screen,
     builder: (BuildContext context, Widget? _) => MaterialApp(
       locale: const Locale('ar'),
       home: Directionality(
@@ -122,13 +126,63 @@ Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draf
             BlocProvider<ListingsCubit>.value(value: cubit),
             BlocProvider<UsersCubit>.value(value: users),
           ],
-          child: ListingFormPage(user: testUser(), existing: existing),
+          child: ListingFormPage(user: testUser(), existing: existing, openOnStep: openOnStep),
         ),
       ),
     ),
   ));
-  await tester.pumpAndSettle();
+  if (openOnStep == 0) {
+    await tester.pumpAndSettle();
+  } else {
+    // A form opened on the last step holds a photograph, and a photograph never stops animating: frames, not settling.
+    for (int i = 0; i < 8; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+  }
   return api;
+}
+
+/// The sentence the banner on top of the form says, or null while there is no banner.
+String? bannerText(WidgetTester tester) {
+  final Finder banner = find.byKey(const ValueKey<String>('goods-error-banner'));
+  if (banner.evaluate().isEmpty) return null;
+  return tester.widget<Text>(find.descendant(of: banner, matching: find.byType(Text))).data;
+}
+
+/// The sentence drawn in red under the field marked [id] ([ListingFieldIds]), or null while it is not marked.
+String? markUnder(WidgetTester tester, String id) {
+  final Finder said = find.byKey(ValueKey<String>('goods-error-$id'));
+  if (said.evaluate().isEmpty) return null;
+  return tester.widget<Text>(said).data;
+}
+
+/// The frame around the field [id]: its border's colour, so a test can tell red from the frame that is always there.
+Color frameBorderOf(WidgetTester tester, String id) {
+  final Finder frame = find.byWidgetPredicate((Widget w) => w is Container && w.key is GlobalKey && (w.key! as GlobalKey).toString().contains('goods-$id'));
+  expect(frame, findsOneWidget, reason: 'the field «$id» is framed once');
+  return ((tester.widget<Container>(frame).decoration! as BoxDecoration).border! as Border).top.color;
+}
+
+/// Where the frame of the field [id] is on the screen.
+Rect frameRectOf(WidgetTester tester, String id) {
+  final Finder frame = find.byWidgetPredicate((Widget w) => w is Container && w.key is GlobalKey && (w.key! as GlobalKey).toString().contains('goods-$id'));
+  expect(frame, findsOneWidget, reason: 'the field «$id» is framed once');
+  return tester.getRect(frame);
+}
+
+/// The step's own list: the vertical scroll the page of the step is in (the pager scrolls the other way).
+Finder get stepScroll => find.descendant(of: find.byType(PageView), matching: find.byType(SingleChildScrollView));
+
+/// How far the step's list is scrolled, and the part of the screen it shows.
+double stepOffset(WidgetTester tester) => tester.state<ScrollableState>(find.descendant(of: stepScroll, matching: find.byType(Scrollable)).first).position.pixels;
+
+Rect stepView(WidgetTester tester) => tester.getRect(stepScroll);
+
+/// The field [id] is marked with [sentence], and the banner says it too (when it is the first, which is the one the banner says).
+void expectMarked(WidgetTester tester, String id, String sentence, {bool banner = true}) {
+  expect(markUnder(tester, id), sentence, reason: 'the sentence under «$id»');
+  expect(frameBorderOf(tester, id), const Color(0xFFB3261E), reason: '«$id» is framed red');
+  if (banner) expect(bannerText(tester), sentence, reason: 'the banner');
 }
 
 /// «التالي» [times] times. Pumped for the page change rather than settled: a step holding a photograph never stops animating.

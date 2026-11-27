@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
@@ -24,6 +25,7 @@ import '../../logic/listings_cubit/listings_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/marked_field.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/marketplace/form_number_formatter.dart';
@@ -101,6 +103,7 @@ class ListingFormPage extends StatefulWidget {
     super.key,
     required this.user,
     this.existing,
+    @visibleForTesting this.openOnStep = 0,
   });
 
   /// The publishing account — name and photo are snapshotted onto the listing
@@ -109,6 +112,10 @@ class ListingFormPage extends StatefulWidget {
 
   /// The listing being edited, or `null` when composing a new one.
   final Listing? existing;
+
+  /// The step the form opens on (0 to 4): always the first, in the app. A test of what a send does with a problem it finds in a step already passed (§8.1.2) opens
+  /// the form on the last step, because the buttons only ever let a seller forward through the gates, and a stale answer behind one cannot be made by tapping.
+  final int openOnStep;
 
   @override
   State<ListingFormPage> createState() => _ListingFormPageState();
@@ -126,8 +133,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// The title of step [i], which follows the mode for step 3 (goods plan §3.3: «مدة الإيجار والسعر», «الكمية والميزانية», …).
   String _titleOf(int i) => i == 2 ? listingStepThreeTitle(_mode) : _stepTitles[i];
 
-  final PageController _pager = PageController();
-  int _step = 0;
+  late final PageController _pager = PageController(initialPage: widget.openOnStep);
+  late int _step = widget.openOnStep;
 
   // Step 1 — what and how.
   ListingFamily _family = ListingFamily.materials;
@@ -175,7 +182,35 @@ class _ListingFormPageState extends State<ListingFormPage> {
   late List<PickedPhoto> _images;
 
   bool _busy = false;
+
+  /// What the banner says when it is not about fields: a send refused as a whole, the session ended, photos still uploading, a refusal that names no field the
+  /// form draws. A problem a field owns is a mark ([_marks]) instead, and the banner follows it.
   String? _error;
+
+  /// The fields marked red, by id ([ListingFieldIds]) → the sentence under each, in the order the fields are drawn (goods plan §8.1). Every missing or wrong field
+  /// of a step is here at once; the banner shows the first. A mark clears when ITS field changes ([_unmark]), the others stay, and all of them go when the
+  /// seller leaves the step.
+  final Map<String, String> _marks = <String, String>{};
+
+  /// «الخطوة 3: » while the marks were found by a send that took the seller back to an earlier step; empty otherwise (§8.1.2).
+  String _marksPrefix = '';
+
+  /// One key per framed field, so a mark can be scrolled to and a pick's new question can be found.
+  final Map<String, GlobalKey> _frames = <String, GlobalKey>{};
+
+  /// The text fields the cursor goes to when one of them is the first marked, by the id they are marked under.
+  final Map<String, FocusNode> _focus = <String, FocusNode>{
+    for (final String id in _textFieldIds) id: FocusNode(debugLabel: 'goods-$id'),
+  };
+  static const List<String> _textFieldIds = <String>[
+    ListingFieldIds.quantity,
+    ListingFieldIds.minOrder,
+    ListingFieldIds.price,
+    ListingFieldIds.title,
+    ListingFieldIds.description,
+    ListingFieldIds.brand,
+    ListingFieldIds.model,
+  ];
 
   /// Whether the good was sent: from then on the form is finished, and `dispose` must not save a draft of a good that is already published (§10.1).
   bool _sent = false;
@@ -283,6 +318,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _quantity.dispose();
     _minOrder.dispose();
     _price.dispose();
+    for (final FocusNode node in _focus.values) {
+      node.dispose();
+    }
     super.dispose();
   }
 
@@ -327,6 +365,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// A different type: its answers go, its offer stays when it still offers it, and its unit stays when it still sells in it.
   void _pickType(ListingTypeSpec type) {
     if (_typeKey == type.key) return;
+    _unmark(ListingFieldIds.type);
     _typeKey = type.key;
     _specs.clear();
     final ListingOfferType? before = _offer;
@@ -369,16 +408,21 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _images = <PickedPhoto>[];
     }
     setState(() {
+      _unmark(ListingFieldIds.offer);
+      _unmark(ListingFieldIds.wantedKind);
       _choice = choice;
       _offer = offerForChoice(spec, choice);
       _clearAfterOffer();
       _applyOnlyUnit();
     });
+    // «مطلوب» opens «ماذا تطلب؟» (a type never rented, the one line that says it).
+    if (choice == ListingOfferChoice.wanted) _scrollToNew(ListingFieldIds.wantedKind);
   }
 
   void _pickWantedKind(ListingOfferType kind) {
     if (_offer == kind) return;
     setState(() {
+      _unmark(ListingFieldIds.wantedKind);
       _offer = kind;
       _clearAfterOffer();
       _applyOnlyUnit();
@@ -541,6 +585,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _model.clear();
       _images = <PickedPhoto>[];
       _error = null;
+      _marks.clear();
+      _marksPrefix = '';
       _step = 0;
     });
     _pager.jumpToPage(0);
@@ -555,24 +601,29 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   // -------------------------------------------------------------- validation
 
-  /// The first thing wrong with [step], or `null`. One message, like every
-  /// form here — a listing is one post from the seller's point of view.
-  String? _validateStep(int step) {
+  /// EVERYTHING wrong with [step], in the order the fields are drawn (goods plan §8.1): every missing or wrong field at once, each by the id it is marked
+  /// under. The banner says the first; every one is framed red. Empty when the step is fine.
+  List<ListingProblem> _problemsOf(int step) {
     switch (step) {
       case 0:
-        if (_group == null) return kFormErrorGroup;
-        if (_typeKey == null) return kFormErrorType;
-        if (_choice == null) return kFormErrorOffer;
-        if (_offer == null) return kFormErrorWantedKind;
-        return null;
+        // The rows are drawn one after the other (the type once a group is picked, the offer once a type is, the way of wanting once «مطلوب» is), so the one that
+        // is missing is the only one there is to mark.
+        if (_group == null) return const <ListingProblem>[(field: ListingFieldIds.group, message: kFormErrorGroup)];
+        if (_typeKey == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: kFormErrorType)];
+        if (_choice == null) return const <ListingProblem>[(field: ListingFieldIds.offer, message: kFormErrorOffer)];
+        if (_offer == null) return const <ListingProblem>[(field: ListingFieldIds.wantedKind, message: kFormErrorWantedKind)];
+        return const <ListingProblem>[];
       case 1:
         final ListingTypeSpec? spec = _typeSpec;
-        if (spec == null || _offer == null) return 'اختر الصنف أولاً';
-        return validateListingSpecs(spec, _offer!, _specs, asked: askedInStepTwo(spec, _offer!));
+        if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
+        return <ListingProblem>[
+          for (final ({String key, String message}) p in listingSpecProblems(spec, _offer!, _specs, asked: askedInStepTwo(spec, _offer!)))
+            (field: p.key.isEmpty ? '' : ListingFieldIds.spec(p.key), message: p.message),
+        ];
       case 2:
         final ListingTypeSpec? spec = _typeSpec;
-        if (spec == null || _offer == null) return 'اختر الصنف أولاً';
-        return validateStepThree(
+        if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
+        return listingStepThreeProblems(
           spec: spec,
           offer: _offer!,
           unit: _unit,
@@ -583,33 +634,164 @@ class _ListingFormPageState extends State<ListingFormPage> {
           specs: _specs,
         );
       case 3:
-        if (!AllCities.isPlace(_city)) return 'اختر المدينة من القائمة';
+        if (!AllCities.isPlace(_city)) return const <ListingProblem>[(field: ListingFieldIds.place, message: 'اختر المدينة من القائمة')];
         final String? district = Districts.refusalFor(_city, _district.text);
-        if (district != null) return district;
-        return null;
+        if (district != null) return <ListingProblem>[(field: ListingFieldIds.place, message: district)];
+        return const <ListingProblem>[];
       case 4:
+        final List<ListingProblem> problems = <ListingProblem>[];
         final String title = _title.text.trim();
+        // The same Guideline 1.2 gate every public field passes through, said on the field that holds the word.
+        String? filtered(TextEditingController c) => ContentFilter.rejectionReason(c.text);
         if (title.length < _Limits.titleMin) {
-          return 'اكتب عنواناً واضحاً للعرض — ${_Limits.titleMin} أحرف على '
-              'الأقل';
+          problems.add((
+            field: ListingFieldIds.title,
+            message: 'اكتب عنواناً واضحاً للعرض — ${_Limits.titleMin} أحرف على الأقل',
+          ));
+        } else if (filtered(_title) != null) {
+          problems.add((field: ListingFieldIds.title, message: filtered(_title)!));
         }
+        for (final (String, TextEditingController) f in <(String, TextEditingController)>[
+          (ListingFieldIds.description, _description),
+          (ListingFieldIds.brand, _brand),
+          (ListingFieldIds.model, _model),
+        ]) {
+          final String? obscene = filtered(f.$2);
+          if (obscene != null) problems.add((field: f.$1, message: obscene));
+        }
+        // The حي is picked from the city's list in step 4, so the gate reads it for the banner alone.
+        final String? district = filtered(_district);
+        if (district != null) problems.add((field: '', message: district));
         if (!_isWanted && _images.length < kMinListingImages) {
-          return kMinListingImages == 1
-              ? 'أضف صورة واحدة على الأقل توضح المعروض'
-              : 'أضف $kMinListingImages صور على الأقل توضح المعروض';
+          problems.add((
+            field: ListingFieldIds.photos,
+            message: kMinListingImages == 1 ? 'أضف صورة واحدة على الأقل توضح المعروض' : 'أضف $kMinListingImages صور على الأقل توضح المعروض',
+          ));
         }
-        // The same Guideline 1.2 gate every public field passes through.
-        final String? obscene = ContentFilter.rejectionReasonForAll(<String?>[
-          title,
-          _description.text,
-          _brand.text,
-          _model.text,
-          _district.text,
-        ]);
-        if (obscene != null) return obscene;
-        return null;
+        return problems;
       default:
-        return null;
+        return const <ListingProblem>[];
+    }
+  }
+
+  // ------------------------------------------------------------------- marks
+
+  GlobalKey _frameKey(String id) => _frames.putIfAbsent(id, () => GlobalKey(debugLabel: 'goods-$id'));
+
+  /// Whether the form asks [id] now: a fixed field always is, a question of the catalogue only while it is drawn (the unit picked decides which of the
+  /// questions bound to it are, «نطاق التوصيل» whether «السعر شامل التوصيل» is). A mark on a question that has since gone is not shown.
+  bool _asked(String id) {
+    if (!id.startsWith('spec:')) return true;
+    final ListingTypeSpec? spec = _typeSpec;
+    final ListingOfferType? offer = _offer;
+    if (spec == null || offer == null) return false;
+    final String key = id.substring('spec:'.length);
+    bool has(Iterable<SpecField> fields) => fields.any((SpecField f) => f.key == key);
+    return has(askedInStepTwo(spec, offer)) || has(unitBoundFieldsFor(spec, offer, _unit)) || has(priceTermFieldsFor(spec, offer, _specs));
+  }
+
+  /// The sentence under the field [id], or null while it has no problem.
+  String? _markOf(String id) {
+    final String? said = _marks[id];
+    return said != null && _asked(id) ? said : null;
+  }
+
+  /// The first mark still standing, which is the one the banner says (§8.1.2).
+  String? get _firstMark {
+    for (final MapEntry<String, String> e in _marks.entries) {
+      if (_asked(e.key)) return e.value;
+    }
+    return null;
+  }
+
+  /// The banner: a problem of the form as a whole, else the first mark; nothing once the last mark is gone.
+  String? get _banner {
+    if (_error != null) return _error;
+    final String? first = _firstMark;
+    return first == null ? null : '$_marksPrefix$first';
+  }
+
+  /// The field [id] changed: its mark goes, the others stay, and the prefix goes with the last of them. Call inside a `setState`.
+  void _unmark(String id) {
+    _marks.remove(id);
+    if (_marks.isEmpty) _marksPrefix = '';
+  }
+
+  /// A text field typed in: its mark goes (a rebuild only when it had one).
+  void _edited(String id) {
+    if (_marks.containsKey(id)) setState(() => _unmark(id));
+  }
+
+  /// A field of the form: framed red with its sentence under it while it has a mark, the same tree either way (see [MarkedFrame]).
+  Widget _framed(String id, Widget child) => MarkedFrame(
+        frameKey: _frameKey(id),
+        message: _markOf(id),
+        errorKey: ValueKey<String>('goods-error-$id'),
+        child: child,
+      );
+
+  /// What a framed block of the form is made of: its label (with the hint under it), a little space, then the control.
+  Widget _question(Widget label, Widget control) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[label, SizedBox(height: 8.h), control],
+      );
+
+  /// Lines up what has no frame (a note, a preview line) with what has: the frame is inset by its padding and its border.
+  Widget _aligned(Widget child) => Padding(padding: EdgeInsets.symmetric(horizontal: 6.5.r), child: child);
+
+  /// A pick has opened [id]'s question: on the next frame, when its top is below the view, scrolls it up near the top; never up, never when in view (§8.2).
+  void _scrollToNew(String id) => unawaited(scrollToNewRow(_frameKey(id)));
+
+  /// The step [id] is on, for taking the seller to it.
+  static int _stepOf(String id) {
+    switch (id) {
+      case ListingFieldIds.family:
+      case ListingFieldIds.group:
+      case ListingFieldIds.type:
+      case ListingFieldIds.offer:
+      case ListingFieldIds.wantedKind:
+        return 0;
+      case ListingFieldIds.unit:
+      case ListingFieldIds.quantity:
+      case ListingFieldIds.minOrder:
+      case ListingFieldIds.period:
+      case ListingFieldIds.price:
+        return 2;
+      case ListingFieldIds.place:
+        return 3;
+      default:
+        return id.startsWith('spec:') ? 1 : 4;
+    }
+  }
+
+  /// Marks [problems] of [step], goes to that step when the seller is not on it, and takes them to the first marked field: wait for the page to arrive, scroll
+  /// the field to about an eighth from the top (300 ms), put the cursor in it when it takes text, one light tap of the phone (§8.1.4). [step] is another than the
+  /// one the seller is on only when a send found the problem: the banner then says which step, «الخطوة 3: اكتب …» (§8.1.2).
+  Future<void> _showProblems(int step, List<ListingProblem> problems) async {
+    FocusScope.of(context).unfocus();
+    final bool jump = step != _step;
+    setState(() {
+      _error = null;
+      _marks.clear();
+      for (final ListingProblem p in problems) {
+        _marks.putIfAbsent(p.field, () => p.message);
+      }
+      _marksPrefix = jump ? 'الخطوة ${step + 1}: ' : '';
+      _step = step;
+    });
+    unawaited(HapticFeedback.lightImpact());
+    if (jump && _pager.hasClients) {
+      await _pager.animateToPage(step, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+    }
+    if (!mounted) return;
+    // The step's page is built when the pager arrives on it: its frames exist from the next frame.
+    await WidgetsBinding.instance.endOfFrame;
+    if (!mounted) return;
+    for (final String id in _marks.keys) {
+      if (!_asked(id) || _frames[id]?.currentContext == null) continue;
+      await revealInScroll(_frameKey(id));
+      if (mounted) _focus[id]?.requestFocus();
+      return;
     }
   }
 
@@ -695,17 +877,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
       return;
     }
     // Every step, not just the last — an edited draft can carry a stale answer
-    // behind an already-passed gate.
+    // behind an already-passed gate. The first step with a problem is where the seller is taken, with all of its problems marked (§8.1).
     for (int step = 0; step < _stepTitles.length; step++) {
-      final String? problem = _validateStep(step);
-      if (problem != null) {
-        setState(() {
-          _error = problem;
-          if (step != _step && step < _stepTitles.length - 1) {
-            _step = step;
-            _pager.jumpToPage(step);
-          }
-        });
+      final List<ListingProblem> problems = _problemsOf(step);
+      if (problems.isNotEmpty) {
+        await _showProblems(step, problems);
         return;
       }
     }
@@ -756,13 +932,23 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // `kApiMessages` alone it fell to the general sentence. A seller has to be able to act on it.
       final ListingsStates state = cubit.state;
       final String? code = state is ListingsActionFailureState ? state.error : null;
+      final String? named = state is ListingsActionFailureState ? state.field : null;
       // A district the catalogue does not hold for the city, in the site's sentence (rule 3).
-      if (code == 'unknown_district') {
-        setState(() => _error = Districts.refusal(_city.trim()));
+      final String said = code == 'unknown_district'
+          ? Districts.refusal(_city.trim())
+          : ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى');
+      // A refusal that names a field the form draws is marked on that field, like a problem found here (§8.1.6); one that names none, or one the form does not
+      // show for this offer, is the banner alone.
+      final String? field = code == 'unknown_district' ? ListingFieldIds.place : _formFieldOf(named);
+      if (field != null && _fieldShown(field)) {
+        await _showProblems(_stepOf(field), <ListingProblem>[(field: field, message: said)]);
         return;
       }
-      setState(() => _error =
-          ListingsCubit.failureText(code, otherwise: 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى'));
+      setState(() {
+        _marks.clear();
+        _marksPrefix = '';
+        _error = said;
+      });
       return;
     }
     // The good is sent: the form is finished, and leaving it saves no draft (§10.1).
@@ -785,6 +971,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     FocusScope.of(context).unfocus();
     setState(() {
       _error = null;
+      // The marks are a step's: leaving it, they go.
+      _marks.clear();
+      _marksPrefix = '';
       _step = step;
     });
     _pager.animateToPage(
@@ -795,13 +984,59 @@ class _ListingFormPageState extends State<ListingFormPage> {
     if (!_isEditing) _saveDraft();
   }
 
-  void _next() {
-    final String? problem = _validateStep(_step);
-    if (problem != null) {
-      setState(() => _error = problem);
+  Future<void> _next() async {
+    final List<ListingProblem> problems = _problemsOf(_step);
+    if (problems.isNotEmpty) {
+      await _showProblems(_step, problems);
       return;
     }
     if (_step < _stepTitles.length - 1) _goTo(_step + 1);
+  }
+
+  /// The field of this form a body field the server named is (listing-routes.ts's `draftRefusal`), or null when it is none the form has: `categoryKey` is the
+  /// type, `offerType` the offer, `unitKey` the unit, `priceUnit` the period (a rent's), `quantity`, `minOrder`, `cityId` the place, `photos` and `uploadIds`
+  /// the photographs.
+  static String? _formFieldOf(String? named) {
+    switch (named) {
+      case 'categoryKey':
+        return ListingFieldIds.type;
+      case 'offerType':
+        return ListingFieldIds.offer;
+      case 'unitKey':
+        return ListingFieldIds.unit;
+      case 'priceUnit':
+        return ListingFieldIds.period;
+      case 'quantity':
+        return ListingFieldIds.quantity;
+      case 'minOrder':
+        return ListingFieldIds.minOrder;
+      case 'cityId':
+        return ListingFieldIds.place;
+      case 'photos':
+      case 'uploadIds':
+        return ListingFieldIds.photos;
+    }
+    return null;
+  }
+
+  /// Whether the form draws the field [id] for the offer picked: a rent has a period and no unit, a quantity or a lowest order; only a sale has a lowest order; a
+  /// wish carries no photographs. A refusal that names a field the form does not draw cannot be shown on it.
+  bool _fieldShown(String id) {
+    final ListingMode? mode = _mode;
+    if (mode == null) return false;
+    switch (id) {
+      case ListingFieldIds.unit:
+      case ListingFieldIds.quantity:
+        return !mode.isTimed;
+      case ListingFieldIds.minOrder:
+        return mode == ListingMode.sale;
+      case ListingFieldIds.period:
+        return mode.isTimed;
+      case ListingFieldIds.photos:
+        return !mode.isWanted;
+      default:
+        return true;
+    }
   }
 
   // ------------------------------------------------------------------- build
@@ -822,10 +1057,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
             children: <Widget>[
               _stepHeader(),
               if (_restoredFrom != null) _restoredBanner(),
-              if (_error != null)
+              if (_banner != null)
                 Padding(
                   padding: EdgeInsets.fromLTRB(16.w, 8.h, 16.w, 0),
-                  child: _errorBanner(_error!),
+                  child: _errorBanner(_banner!),
                 ),
               Expanded(
                 child: PageView(
@@ -918,6 +1153,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   Widget _errorBanner(String message) {
     return Container(
+      key: const ValueKey<String>('goods-error-banner'),
       padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 10.h),
       decoration: BoxDecoration(
         color: const Color(0xFFFDEDED),
@@ -986,10 +1222,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
     );
   }
 
-  ListView _stepBody(List<Widget> children) {
-    return ListView(
+  /// A step's page. A column in a scroll view, NOT a lazy list: a lazy list builds only what is near the screen, so a field far below it has no place yet and a
+  /// scroll to it ([revealInScroll], [scrollToNewRow]) would find nothing. A step is a few dozen widgets, all of them cheap.
+  Widget _stepBody(List<Widget> children) {
+    return SingleChildScrollView(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 24.h),
-      children: children,
+      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
     );
   }
 
@@ -1030,137 +1268,169 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // or a part? «أخرى» is fifth and last, for the seller none of the four
       // fits — without it that seller picks a wrong one, and a wrong family is
       // a listing filed where nobody looks for it.
-      _label(kFormFamilyLabel, kFormFamilyHint),
-      SizedBox(height: 8.h),
-      Wrap(
-        spacing: 8.w,
-        runSpacing: 8.h,
-        children: <Widget>[
-          for (final ListingFamily family in ListingFamily.values)
-            ChoiceChip(
-              label: Text(family.label, style: TextStyle(fontSize: 12.r)),
-              selected: _family == family,
-              selectedColor: AppTheme.tint,
-              onSelected: _busy
-                  ? null
-                  : (_) => setState(() {
-                        if (_family == family) return;
-                        _family = family;
-                        // A group from another family is no longer valid, and
-                        // neither are the answers under it.
-                        _group = null;
-                        _clearFromType();
-                      }),
-            ),
-        ],
+      // Every question is framed, the family too (which is never wrong: it starts on «مواد بناء»), so that they all stand in the same line (§8.1.3).
+      _framed(
+        ListingFieldIds.family,
+        _question(
+          _label(kFormFamilyLabel, kFormFamilyHint),
+          Wrap(
+            spacing: 8.w,
+            runSpacing: 8.h,
+            children: <Widget>[
+              for (final ListingFamily family in ListingFamily.values)
+                ChoiceChip(
+                  label: Text(family.label, style: TextStyle(fontSize: 12.r)),
+                  selected: _family == family,
+                  selectedColor: AppTheme.tint,
+                  onSelected: _busy
+                      ? null
+                      : (_) {
+                          if (_family == family) return;
+                          setState(() {
+                            _family = family;
+                            // A group from another family is no longer valid, and
+                            // neither are the answers under it.
+                            _group = null;
+                            _clearFromType();
+                          });
+                          _scrollToNew(ListingFieldIds.group);
+                        },
+                ),
+            ],
+          ),
+        ),
       ),
-      SizedBox(height: 18.h),
-      _label(kFormGroupLabel, kFormGroupHint),
-      SizedBox(height: 8.h),
-      Wrap(
-        spacing: 8.w,
-        runSpacing: 8.h,
-        children: <Widget>[
-          for (final ListingGroup group in groupsInFamily(_family))
-            ChoiceChip(
-              label: Text(group.label, style: TextStyle(fontSize: 12.r)),
-              selected: _group == group,
-              selectedColor: AppTheme.tint,
-              onSelected: _busy
-                  ? null
-                  : (_) => setState(() {
-                        if (_group == group) return;
-                        _group = group;
-                        _clearFromType();
-                      }),
-            ),
-        ],
+      SizedBox(height: 12.h),
+      _framed(
+        ListingFieldIds.group,
+        _question(
+          _label(kFormGroupLabel, kFormGroupHint),
+          Wrap(
+            spacing: 8.w,
+            runSpacing: 8.h,
+            children: <Widget>[
+              for (final ListingGroup group in groupsInFamily(_family))
+                ChoiceChip(
+                  label: Text(group.label, style: TextStyle(fontSize: 12.r)),
+                  selected: _group == group,
+                  selectedColor: AppTheme.tint,
+                  onSelected: _busy
+                      ? null
+                      : (_) {
+                          if (_group == group) return;
+                          setState(() {
+                            _unmark(ListingFieldIds.group);
+                            _group = group;
+                            _clearFromType();
+                          });
+                          _scrollToNew(ListingFieldIds.type);
+                        },
+                ),
+            ],
+          ),
+        ),
       ),
       if (_group != null) ...<Widget>[
-        SizedBox(height: 18.h),
-        _label(kFormTypeLabel, kFormTypeHint),
-        SizedBox(height: 8.h),
-        Wrap(
-          spacing: 8.w,
-          runSpacing: 8.h,
-          children: <Widget>[
-            for (final ListingTypeSpec type in typesInGroup(_group!))
-              ChoiceChip(
-                label: Text(type.label, style: TextStyle(fontSize: 12.r)),
-                selected: _typeKey == type.key,
-                selectedColor: AppTheme.tint,
-                labelStyle: TextStyle(
-                  fontSize: 12.r,
-                  fontWeight: _typeKey == type.key
-                      ? FontWeight.bold
-                      : FontWeight.normal,
-                  color: _typeKey == type.key
-                      ? AppTheme.accent
-                      : AppTheme.textSecondary,
-                ),
-                onSelected: _busy ? null : (_) => setState(() => _pickType(type)),
-              ),
-          ],
-        ),
-      ],
-      if (spec != null) ...<Widget>[
-        SizedBox(height: 18.h),
-        _label(kFormOfferLabel, listingOfferHint(rentable: typeIsRented(spec))),
-        SizedBox(height: 8.h),
-        // The modes the type HAS, not its old nine: «للبيع», «للإيجار» when it is rented, «مطلوب» (§3.1).
-        Wrap(
-          spacing: 8.w,
-          runSpacing: 8.h,
-          children: <Widget>[
-            for (final ListingOfferChoice choice in offerChoicesFor(spec))
-              ChoiceChip(
-                key: ValueKey<String>('offer-choice-${choice.name}'),
-                label: Text(choice.label, style: TextStyle(fontSize: 12.r)),
-                selected: _choice == choice,
-                selectedColor: AppTheme.tint,
-                labelStyle: TextStyle(
-                  fontSize: 12.r,
-                  fontWeight: _choice == choice ? FontWeight.bold : FontWeight.normal,
-                  color: _choice == choice ? AppTheme.accent : AppTheme.textSecondary,
-                ),
-                onSelected: _busy ? null : (_) => _pickChoice(spec, choice),
-              ),
-          ],
-        ),
-        if (_choice == ListingOfferChoice.wanted) ...<Widget>[
-          SizedBox(height: 18.h),
-          _label(kFormWantedKindLabel, kFormWantedKindHint),
-          SizedBox(height: 8.h),
-          if (typeIsRented(spec))
+        SizedBox(height: 12.h),
+        _framed(
+          ListingFieldIds.type,
+          _question(
+            _label(kFormTypeLabel, kFormTypeHint),
             Wrap(
               spacing: 8.w,
               runSpacing: 8.h,
               children: <Widget>[
-                for (final ListingOfferType kind in wantedKindsFor(spec))
+                for (final ListingTypeSpec type in typesInGroup(_group!))
                   ChoiceChip(
-                    key: ValueKey<String>('wanted-kind-${kind.name}'),
-                    label: Text(kind == ListingOfferType.wantedBuy ? kFormWantedBuyChip : kFormWantedRentChip,
-                        style: TextStyle(fontSize: 12.r)),
-                    selected: _offer == kind,
+                    label: Text(type.label, style: TextStyle(fontSize: 12.r)),
+                    selected: _typeKey == type.key,
                     selectedColor: AppTheme.tint,
                     labelStyle: TextStyle(
                       fontSize: 12.r,
-                      fontWeight: _offer == kind ? FontWeight.bold : FontWeight.normal,
-                      color: _offer == kind ? AppTheme.accent : AppTheme.textSecondary,
+                      fontWeight: _typeKey == type.key
+                          ? FontWeight.bold
+                          : FontWeight.normal,
+                      color: _typeKey == type.key
+                          ? AppTheme.accent
+                          : AppTheme.textSecondary,
                     ),
-                    onSelected: _busy ? null : (_) => _pickWantedKind(kind),
+                    onSelected: _busy
+                        ? null
+                        : (_) {
+                            setState(() => _pickType(type));
+                            _scrollToNew(ListingFieldIds.offer);
+                          },
                   ),
               ],
-            )
-          else
-            // A type never rented can only be wanted to buy, so there is nothing to choose: a line says so.
-            Text(
-              kFormWantedBuyOnly,
-              key: const ValueKey<String>('wanted-buy-only'),
-              style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
             ),
+          ),
+        ),
+      ],
+      if (spec != null) ...<Widget>[
+        SizedBox(height: 12.h),
+        // The modes the type HAS, not its old nine: «للبيع», «للإيجار» when it is rented, «مطلوب» (§3.1).
+        _framed(
+          ListingFieldIds.offer,
+          _question(
+            _label(kFormOfferLabel, listingOfferHint(rentable: typeIsRented(spec))),
+            Wrap(
+              spacing: 8.w,
+              runSpacing: 8.h,
+              children: <Widget>[
+                for (final ListingOfferChoice choice in offerChoicesFor(spec))
+                  ChoiceChip(
+                    key: ValueKey<String>('offer-choice-${choice.name}'),
+                    label: Text(choice.label, style: TextStyle(fontSize: 12.r)),
+                    selected: _choice == choice,
+                    selectedColor: AppTheme.tint,
+                    labelStyle: TextStyle(
+                      fontSize: 12.r,
+                      fontWeight: _choice == choice ? FontWeight.bold : FontWeight.normal,
+                      color: _choice == choice ? AppTheme.accent : AppTheme.textSecondary,
+                    ),
+                    onSelected: _busy ? null : (_) => _pickChoice(spec, choice),
+                  ),
+              ],
+            ),
+          ),
+        ),
+        if (_choice == ListingOfferChoice.wanted) ...<Widget>[
           SizedBox(height: 12.h),
-          _note(kFormWantedNote),
+          _framed(
+            ListingFieldIds.wantedKind,
+            _question(
+              _label(kFormWantedKindLabel, kFormWantedKindHint),
+              typeIsRented(spec)
+                  ? Wrap(
+                      spacing: 8.w,
+                      runSpacing: 8.h,
+                      children: <Widget>[
+                        for (final ListingOfferType kind in wantedKindsFor(spec))
+                          ChoiceChip(
+                            key: ValueKey<String>('wanted-kind-${kind.name}'),
+                            label: Text(kind == ListingOfferType.wantedBuy ? kFormWantedBuyChip : kFormWantedRentChip,
+                                style: TextStyle(fontSize: 12.r)),
+                            selected: _offer == kind,
+                            selectedColor: AppTheme.tint,
+                            labelStyle: TextStyle(
+                              fontSize: 12.r,
+                              fontWeight: _offer == kind ? FontWeight.bold : FontWeight.normal,
+                              color: _offer == kind ? AppTheme.accent : AppTheme.textSecondary,
+                            ),
+                            onSelected: _busy ? null : (_) => _pickWantedKind(kind),
+                          ),
+                      ],
+                    )
+                  // A type never rented can only be wanted to buy, so there is nothing to choose: a line says so.
+                  : Text(
+                      kFormWantedBuyOnly,
+                      key: const ValueKey<String>('wanted-buy-only'),
+                      style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                    ),
+            ),
+          ),
+          SizedBox(height: 12.h),
+          _aligned(_note(kFormWantedNote)),
         ],
       ],
     ]);
@@ -1185,32 +1455,36 @@ class _ListingFormPageState extends State<ListingFormPage> {
     // What step 3 asks instead (the unit-bound questions, the price terms) and the two minimums step 3's own replaces are not asked here (§5.3, §3.3).
     final List<SpecField> fields = askedInStepTwo(spec, _offer!);
     return _stepBody(<Widget>[
-      _label(
+      _aligned(_label(
         'مواصفات ${spec.label}',
         'الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح عرضك',
-      ),
-      SizedBox(height: 12.h),
+      )),
+      SizedBox(height: 8.h),
       for (final SpecField field in fields) ...<Widget>[
-        SpecFieldInput(
-          // Keyed by type+offer+field so switching either rebuilds the inputs
-          // rather than reusing another question's controller.
-          key: ValueKey<String>('${spec.key}|${_offer!.name}|${field.key}'),
-          field: field,
-          value: _specs[field.key],
-          enabled: !_busy,
-          // setState, not a bare mutation: `SpecFieldInput` is controlled — it
-          // draws its chips and its switch from `widget.value` and keeps no
-          // copy. Writing into the map without rebuilding stores the answer
-          // and changes nothing on screen.
-          onChanged: _setSpec(field),
+        _framed(
+          ListingFieldIds.spec(field.key),
+          SpecFieldInput(
+            // Keyed by type+offer+field so switching either rebuilds the inputs
+            // rather than reusing another question's controller.
+            key: ValueKey<String>('${spec.key}|${_offer!.name}|${field.key}'),
+            field: field,
+            value: _specs[field.key],
+            enabled: !_busy,
+            // setState, not a bare mutation: `SpecFieldInput` is controlled — it
+            // draws its chips and its switch from `widget.value` and keeps no
+            // copy. Writing into the map without rebuilding stores the answer
+            // and changes nothing on screen.
+            onChanged: _setSpec(field),
+          ),
         ),
-        SizedBox(height: 14.h),
+        SizedBox(height: 8.h),
       ],
     ]);
   }
 
   ValueChanged<dynamic> _setSpec(SpecField field) => (dynamic value) {
         setState(() {
+          _unmark(ListingFieldIds.spec(field.key));
           if (value == null) {
             _specs.remove(field.key);
           } else {
@@ -1231,6 +1505,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     required String example,
     required String pickFirst,
     required int places,
+    required FocusNode focusNode,
     required ValueChanged<String> onChanged,
   }) {
     return Opacity(
@@ -1241,6 +1516,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         height: 52.h,
         maxLength: 15,
         controller: controller,
+        focusNode: focusNode,
         enabled: !_busy && enabled,
         pill: pill.isEmpty ? null : pill,
         keyType: TextInputType.numberWithOptions(decimal: places > 0),
@@ -1282,164 +1558,207 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
     // ---- what it is counted in, or what it is priced by
     if (timed) {
-      children.addAll(<Widget>[
-        _label(listingPeriodFieldLabel(mode), listingPeriodFieldHint(mode)),
-        SizedBox(height: 8.h),
-        Wrap(
-          spacing: 8.w,
-          runSpacing: 8.h,
-          children: <Widget>[
-            for (final ListingPriceUnit period in kListingPeriods)
-              ChoiceChip(
-                key: ValueKey<String>('period-${period.name}'),
-                label: Text(listingPeriodWords(period)!.chip, style: TextStyle(fontSize: 12.r)),
-                selected: _period == period,
-                selectedColor: AppTheme.tint,
-                onSelected: _busy
-                    ? null
-                    : (bool on) {
-                        if (!on || _period == period) return;
-                        setState(() {
-                          _period = period;
-                          _priceTouched = true;
-                        });
-                      },
-              ),
-          ],
-        ),
-      ]);
-    } else {
-      final String? only = onlyUnitOf(spec);
-      children.addAll(<Widget>[
-        _label(listingUnitFieldLabel(mode), listingUnitFieldHint(mode)),
-        SizedBox(height: 8.h),
-        if (only != null)
-          // Sold in one unit only: it is picked, and said, and there is nothing to choose.
-          Text(
-            listingFixedUnitLine(mode, only),
-            key: const ValueKey<String>('fixed-unit'),
-            style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
-          )
-        else
+      children.add(_framed(
+        ListingFieldIds.period,
+        _question(
+          _label(listingPeriodFieldLabel(mode), listingPeriodFieldHint(mode)),
           Wrap(
             spacing: 8.w,
             runSpacing: 8.h,
             children: <Widget>[
-              for (final String unit in spec.units)
+              for (final ListingPriceUnit period in kListingPeriods)
                 ChoiceChip(
-                  key: ValueKey<String>('unit-$unit'),
-                  label: Text(listingUnitChip(unit), style: TextStyle(fontSize: 12.r)),
-                  selected: _unit == unit,
+                  key: ValueKey<String>('period-${period.name}'),
+                  label: Text(listingPeriodWords(period)!.chip, style: TextStyle(fontSize: 12.r)),
+                  selected: _period == period,
                   selectedColor: AppTheme.tint,
-                  // Tapping the chip that is already picked deselects it (a ChoiceChip says so with `false`): nothing changes, and a migrated free-text
-                  // price is not dropped for it (§10.4).
                   onSelected: _busy
                       ? null
                       : (bool on) {
-                          if (!on || _unit == unit) return;
+                          if (!on || _period == period) return;
                           setState(() {
-                            _unit = unit;
+                            _unmark(ListingFieldIds.period);
+                            _period = period;
                             _priceTouched = true;
                           });
+                          // The period opens the price, which was greyed until now.
+                          _scrollToNew(ListingFieldIds.price);
                         },
                 ),
             ],
           ),
-        // What the quantity is made of, right under the unit and worded with it (§5.3).
-        for (final SpecField f in unitBoundFieldsFor(spec, offer, _unit)) ...<Widget>[
-          SizedBox(height: 14.h),
+        ),
+      ));
+    } else {
+      final String? only = onlyUnitOf(spec);
+      children.add(_framed(
+        ListingFieldIds.unit,
+        _question(
+          _label(listingUnitFieldLabel(mode), listingUnitFieldHint(mode)),
+          only != null
+              // Sold in one unit only: it is picked, and said, and there is nothing to choose.
+              ? Text(
+                  listingFixedUnitLine(mode, only),
+                  key: const ValueKey<String>('fixed-unit'),
+                  style: TextStyle(fontSize: 13.r, fontWeight: FontWeight.bold, color: AppTheme.accent),
+                )
+              : Wrap(
+                  spacing: 8.w,
+                  runSpacing: 8.h,
+                  children: <Widget>[
+                    for (final String unit in spec.units)
+                      ChoiceChip(
+                        key: ValueKey<String>('unit-$unit'),
+                        label: Text(listingUnitChip(unit), style: TextStyle(fontSize: 12.r)),
+                        selected: _unit == unit,
+                        selectedColor: AppTheme.tint,
+                        // Tapping the chip that is already picked deselects it (a ChoiceChip says so with `false`): nothing changes, and a migrated free-text
+                        // price is not dropped for it (§10.4).
+                        onSelected: _busy
+                            ? null
+                            : (bool on) {
+                                if (!on || _unit == unit) return;
+                                setState(() {
+                                  _unmark(ListingFieldIds.unit);
+                                  _unit = unit;
+                                  _priceTouched = true;
+                                });
+                                // The unit opens the questions bound to it, and the quantity: the first of them is where the seller goes on.
+                                final List<SpecField> bound = unitBoundFieldsFor(spec, offer, unit);
+                                _scrollToNew(bound.isEmpty ? ListingFieldIds.quantity : ListingFieldIds.spec(bound.first.key));
+                              },
+                      ),
+                  ],
+                ),
+        ),
+      ));
+      // What the quantity is made of, right under the unit and worded with it (§5.3).
+      for (final SpecField f in unitBoundFieldsFor(spec, offer, _unit)) {
+        children
+          ..add(SizedBox(height: 8.h))
+          ..add(_framed(
+            ListingFieldIds.spec(f.key),
+            SpecFieldInput(
+              key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}|$_unit'),
+              field: f,
+              value: _specs[f.key],
+              enabled: !_busy,
+              optional: mode.isWanted,
+              onChanged: _setSpec(f),
+            ),
+          ));
+      }
+      children
+        ..add(SizedBox(height: 12.h))
+        ..add(_framed(
+          ListingFieldIds.quantity,
+          _question(
+            _label(listingQuantityLabel(mode), ready ? listingQuantityHint(mode, _unit) : null),
+            _numberField(
+              fieldKey: const ValueKey<String>('goods-quantity'),
+              controller: _quantity,
+              enabled: ready,
+              pill: ready ? listingUnitPill(_unit) : '',
+              example: 'مثال: 200',
+              pickFirst: listingPickFirst(mode),
+              places: quantityPlaces,
+              focusNode: _focus[ListingFieldIds.quantity]!,
+              onChanged: (_) => setState(() => _unmark(ListingFieldIds.quantity)),
+            ),
+          ),
+        ));
+      if (mode == ListingMode.sale) {
+        children
+          ..add(SizedBox(height: 8.h))
+          ..add(_framed(
+            ListingFieldIds.minOrder,
+            _question(
+              _label(kFormMinOrderLabel, ready ? listingMinOrderHint(_unit) : null),
+              _numberField(
+                fieldKey: const ValueKey<String>('goods-min-order'),
+                controller: _minOrder,
+                enabled: ready,
+                pill: ready ? listingUnitPill(_unit) : '',
+                example: 'مثال: 10',
+                pickFirst: listingPickFirst(mode),
+                places: quantityPlaces,
+                focusNode: _focus[ListingFieldIds.minOrder]!,
+                onChanged: (_) => setState(() => _unmark(ListingFieldIds.minOrder)),
+              ),
+            ),
+          ));
+      }
+    }
+
+    // ---- the price (or the budget), what it is per, and what will be shown
+    children
+      ..add(SizedBox(height: 12.h))
+      ..add(_framed(
+        ListingFieldIds.price,
+        _question(
+          _label(
+            listingPriceFieldLabel(mode, unit: _unit, period: _period),
+            ready ? listingPriceHint(mode, unit: _unit, period: _period) : null,
+          ),
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              if (_emptiedTotal != null && _price.text.trim().isEmpty) ...<Widget>[
+                _note(timed ? listingOldBudgetPeriodNote(_emptiedTotal!) : listingOldTotalNote(_emptiedTotal!, _unit, wanted: mode.isWanted)),
+                SizedBox(height: 8.h),
+              ],
+              _numberField(
+                fieldKey: const ValueKey<String>('goods-price'),
+                controller: _price,
+                enabled: ready,
+                pill: pill,
+                example: 'مثال: 900',
+                pickFirst: listingPickFirst(mode),
+                places: 2,
+                focusNode: _focus[ListingFieldIds.price]!,
+                onChanged: (_) => setState(() {
+                  _unmark(ListingFieldIds.price);
+                  _priceTouched = true;
+                }),
+              ),
+            ],
+          ),
+        ),
+      ));
+    if (ready) {
+      children
+        ..add(SizedBox(height: 2.h))
+        // What the card will say, which is what the card's own reader says of this draft: «900 ريال / طن», «إيجار يومي · السعر عند الطلب».
+        ..add(_aligned(Text(
+          listingPricePreview(_previewPriceLabel()),
+          key: const ValueKey<String>('price-preview'),
+          style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
+        )));
+      if (mode == ListingMode.sale && quantity != null && quantity > 0 && price != null && price > 0) {
+        children
+          ..add(SizedBox(height: 4.h))
+          ..add(_aligned(Text(
+            listingTotalHelper(quantity, price),
+            key: const ValueKey<String>('price-total'),
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textFaint),
+          )));
+      }
+    }
+
+    // ---- what the price includes and how it is paid, under the price (§3.3)
+    for (final SpecField f in priceTermFieldsFor(spec, offer, _specs)) {
+      children
+        ..add(SizedBox(height: 8.h))
+        ..add(_framed(
+          ListingFieldIds.spec(f.key),
           SpecFieldInput(
-            key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}|$_unit'),
+            key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}'),
             field: f,
             value: _specs[f.key],
             enabled: !_busy,
             optional: mode.isWanted,
             onChanged: _setSpec(f),
           ),
-        ],
-        SizedBox(height: 18.h),
-        _label(listingQuantityLabel(mode), ready ? listingQuantityHint(mode, _unit) : null),
-        SizedBox(height: 8.h),
-        _numberField(
-          fieldKey: const ValueKey<String>('goods-quantity'),
-          controller: _quantity,
-          enabled: ready,
-          pill: ready ? listingUnitPill(_unit) : '',
-          example: 'مثال: 200',
-          pickFirst: listingPickFirst(mode),
-          places: quantityPlaces,
-          onChanged: (_) => setState(() {}),
-        ),
-        if (mode == ListingMode.sale) ...<Widget>[
-          SizedBox(height: 14.h),
-          _label(kFormMinOrderLabel, ready ? listingMinOrderHint(_unit) : null),
-          SizedBox(height: 8.h),
-          _numberField(
-            fieldKey: const ValueKey<String>('goods-min-order'),
-            controller: _minOrder,
-            enabled: ready,
-            pill: ready ? listingUnitPill(_unit) : '',
-            example: 'مثال: 10',
-            pickFirst: listingPickFirst(mode),
-            places: quantityPlaces,
-            onChanged: (_) => setState(() {}),
-          ),
-        ],
-      ]);
-    }
-
-    // ---- the price (or the budget), what it is per, and what will be shown
-    children.addAll(<Widget>[
-      SizedBox(height: 18.h),
-      _label(
-        listingPriceFieldLabel(mode, unit: _unit, period: _period),
-        ready ? listingPriceHint(mode, unit: _unit, period: _period) : null,
-      ),
-      if (_emptiedTotal != null && _price.text.trim().isEmpty) ...<Widget>[
-        SizedBox(height: 8.h),
-        _note(timed ? listingOldBudgetPeriodNote(_emptiedTotal!) : listingOldTotalNote(_emptiedTotal!, _unit, wanted: mode.isWanted)),
-      ],
-      SizedBox(height: 8.h),
-      _numberField(
-        fieldKey: const ValueKey<String>('goods-price'),
-        controller: _price,
-        enabled: ready,
-        pill: pill,
-        example: 'مثال: 900',
-        pickFirst: listingPickFirst(mode),
-        places: 2,
-        onChanged: (_) => setState(() => _priceTouched = true),
-      ),
-      if (ready) ...<Widget>[
-        SizedBox(height: 6.h),
-        // What the card will say, which is what the card's own reader says of this draft: «900 ريال / طن», «إيجار يومي · السعر عند الطلب».
-        Text(
-          listingPricePreview(_previewPriceLabel()),
-          key: const ValueKey<String>('price-preview'),
-          style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
-        ),
-        if (mode == ListingMode.sale && quantity != null && quantity > 0 && price != null && price > 0) ...<Widget>[
-          SizedBox(height: 4.h),
-          Text(
-            listingTotalHelper(quantity, price),
-            key: const ValueKey<String>('price-total'),
-            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textFaint),
-          ),
-        ],
-      ],
-    ]);
-
-    // ---- what the price includes and how it is paid, under the price (§3.3)
-    for (final SpecField f in priceTermFieldsFor(spec, offer, _specs)) {
-      children
-        ..add(SizedBox(height: 14.h))
-        ..add(SpecFieldInput(
-          key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}'),
-          field: f,
-          value: _specs[f.key],
-          enabled: !_busy,
-          optional: mode.isWanted,
-          onChanged: _setSpec(f),
         ));
     }
 
@@ -1447,7 +1766,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     if (!mode.isWanted) {
       children
         ..add(SizedBox(height: 10.h))
-        ..add(Row(
+        ..add(_aligned(Row(
           children: <Widget>[
             Expanded(child: _label(kFormNegotiableLabel, kFormNegotiableHint)),
             Switch(
@@ -1456,7 +1775,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
               onChanged: _busy ? null : (bool next) => setState(() => _negotiable = next),
             ),
           ],
-        ));
+        )));
     }
     return _stepBody(children);
   }
@@ -1474,20 +1793,24 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // المنطقة ← المدينة ← الحي, all picked. The حي was a free-text box, and a
       // listing filed under «المستودعات — طريق الخرج» is invisible to every
       // filter — the same defect the city field was fixed for, one level down.
-      PlaceField(
-        value: PlaceSelection(city: _city, district: _district.text.trim()),
-        enabled: !_busy,
-        label: 'الموقع',
-        hint: 'اختر المنطقة ثم المدينة ثم الحي',
-        onChanged: (PlaceSelection picked) {
-          // The picker never offers 'الكل' as a place, but the guard stays:
-          // this is the value the marketplace filters compare by equality.
-          if (!AllCities.isPlace(picked.city)) return;
-          setState(() {
-            _city = picked.city;
-            _district.text = picked.district;
-          });
-        },
+      _framed(
+        ListingFieldIds.place,
+        PlaceField(
+          value: PlaceSelection(city: _city, district: _district.text.trim()),
+          enabled: !_busy,
+          label: 'الموقع',
+          hint: 'اختر المنطقة ثم المدينة ثم الحي',
+          onChanged: (PlaceSelection picked) {
+            // The picker never offers 'الكل' as a place, but the guard stays:
+            // this is the value the marketplace filters compare by equality.
+            if (!AllCities.isPlace(picked.city)) return;
+            setState(() {
+              _unmark(ListingFieldIds.place);
+              _city = picked.city;
+              _district.text = picked.district;
+            });
+          },
+        ),
       ),
     ]);
   }
@@ -1496,83 +1819,117 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   Widget _stepTitleAndPhotos() {
     return _stepBody(<Widget>[
-      _label('عنوان العرض', 'سطر واحد يظهر على البطاقة'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 56.h,
-        maxLength: _Limits.title,
-        controller: _title,
-        enabled: !_busy,
-        hint: 'مثال: أسمنت مقاوم — أسمنت اليمامة، توصيل للرياض',
-        onChanged: (_) => setState(() {}),
-        onTap: () => adjustCursor(_title, setState),
+      _framed(
+        ListingFieldIds.title,
+        _question(
+          _label('عنوان العرض', 'سطر واحد يظهر على البطاقة'),
+          CustomField(
+            key: const ValueKey<String>('goods-title'),
+            width: double.infinity,
+            height: 56.h,
+            maxLength: _Limits.title,
+            controller: _title,
+            focusNode: _focus[ListingFieldIds.title],
+            enabled: !_busy,
+            hint: 'مثال: أسمنت مقاوم — أسمنت اليمامة، توصيل للرياض',
+            onChanged: (_) => setState(() => _unmark(ListingFieldIds.title)),
+            onTap: () => adjustCursor(_title, setState),
+          ),
+        ),
       ),
-      SizedBox(height: 14.h),
-      _label('الوصف', 'اختياري — لكنه ما يقنع المشتري بمراسلتك'),
       SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 130.h,
-        maxLines: 6,
-        maxLength: _Limits.description,
-        controller: _description,
-        enabled: !_busy,
-        hint: 'اشرح حالة المعروض، مصدره، وما يميّزه…',
-        onTap: () => adjustCursor(_description, setState),
+      _framed(
+        ListingFieldIds.description,
+        _question(
+          _label('الوصف', 'اختياري — لكنه ما يقنع المشتري بمراسلتك'),
+          CustomField(
+            key: const ValueKey<String>('goods-description'),
+            width: double.infinity,
+            height: 130.h,
+            maxLines: 6,
+            maxLength: _Limits.description,
+            controller: _description,
+            focusNode: _focus[ListingFieldIds.description],
+            enabled: !_busy,
+            hint: 'اشرح حالة المعروض، مصدره، وما يميّزه…',
+            onChanged: (_) => _edited(ListingFieldIds.description),
+            onTap: () => adjustCursor(_description, setState),
+          ),
+        ),
       ),
-      SizedBox(height: 18.h),
+      SizedBox(height: 12.h),
       // Asked of every family, not only equipment. Shown for materials too
       // because the board's brand filter reads this exact field, and a form
       // that hid it for materials left that filter matching nothing on the
       // majority of the catalogue.
-      _label('الماركة', 'اختياري — لكن المشترين يبحثون بها'),
-      SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: _Limits.brand,
-        controller: _brand,
-        enabled: !_busy,
-        hint: 'مثال: أسمنت اليمامة / كاتربيلر',
-        onTap: () => adjustCursor(_brand, setState),
+      _framed(
+        ListingFieldIds.brand,
+        _question(
+          _label('الماركة', 'اختياري — لكن المشترين يبحثون بها'),
+          CustomField(
+            key: const ValueKey<String>('goods-brand'),
+            width: double.infinity,
+            height: 52.h,
+            maxLength: _Limits.brand,
+            controller: _brand,
+            focusNode: _focus[ListingFieldIds.brand],
+            enabled: !_busy,
+            hint: 'مثال: أسمنت اليمامة / كاتربيلر',
+            onChanged: (_) => _edited(ListingFieldIds.brand),
+            onTap: () => adjustCursor(_brand, setState),
+          ),
+        ),
       ),
-      SizedBox(height: 14.h),
-      _label('الموديل', 'اختياري'),
       SizedBox(height: 8.h),
-      CustomField(
-        width: double.infinity,
-        height: 52.h,
-        maxLength: _Limits.model,
-        controller: _model,
-        enabled: !_busy,
-        hint: 'مثال: 320D',
-        onTap: () => adjustCursor(_model, setState),
+      _framed(
+        ListingFieldIds.model,
+        _question(
+          _label('الموديل', 'اختياري'),
+          CustomField(
+            key: const ValueKey<String>('goods-model'),
+            width: double.infinity,
+            height: 52.h,
+            maxLength: _Limits.model,
+            controller: _model,
+            focusNode: _focus[ListingFieldIds.model],
+            enabled: !_busy,
+            hint: 'مثال: 320D',
+            onChanged: (_) => _edited(ListingFieldIds.model),
+            onTap: () => adjustCursor(_model, setState),
+          ),
+        ),
       ),
       if (!_isWanted) ...<Widget>[
-        SizedBox(height: 18.h),
-        _label(
-          'صور المعروض',
-          '${kMinListingImages == 1 ? 'صورة واحدة' : '$kMinListingImages صور'} '
-              'على الأقل وحتى $kMaxListingImages — صور واضحة تسرّع اعتماد '
-              'العرض',
-        ),
-        SizedBox(height: 8.h),
-        SitePhotoPicker(
-          upload: context.read<UsersCubit>().uploadPublicPhoto,
-          photos: _images,
-          enabled: !_busy,
-          maxImages: kMaxListingImages,
-          onChanged: (List<PickedPhoto> next) => setState(() => _images = next),
-          onUploadingChanged: _uploadingNow,
+        SizedBox(height: 12.h),
+        _framed(
+          ListingFieldIds.photos,
+          _question(
+            _label(
+              'صور المعروض',
+              '${kMinListingImages == 1 ? 'صورة واحدة' : '$kMinListingImages صور'} '
+                  'على الأقل وحتى $kMaxListingImages — صور واضحة تسرّع اعتماد '
+                  'العرض',
+            ),
+            SitePhotoPicker(
+              upload: context.read<UsersCubit>().uploadPublicPhoto,
+              photos: _images,
+              enabled: !_busy,
+              maxImages: kMaxListingImages,
+              onChanged: (List<PickedPhoto> next) => setState(() {
+                _unmark(ListingFieldIds.photos);
+                _images = next;
+              }),
+              onUploadingChanged: _uploadingNow,
+            ),
+          ),
         ),
       ],
       SizedBox(height: 18.h),
       // Said before the button, not discovered after it.
-      _note(
+      _aligned(_note(
         'يُراجع فريق مقاولون كل عرض قبل نشره. سيصلك إشعار عند الاعتماد أو '
         'الرفض مع السبب، وتجده في «عروضي» على أي حال.',
-      ),
+      )),
     ]);
   }
 

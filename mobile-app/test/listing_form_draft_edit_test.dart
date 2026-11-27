@@ -96,7 +96,7 @@ void main() {
       // Step 1 is empty again: no type, so no offer chips.
       expect(find.byKey(const ValueKey<String>('offer-choice-rent')), findsNothing);
       await nextStep(tester);
-      expect(find.text('اختر القسم'), findsOneWidget);
+      expectMarked(tester, 'group', 'اختر القسم');
     });
 
     testWidgets('S18: AN OLD DRAFT OF A DAILY HIRE opens as «للإيجار» by the period it chose, and the unit and the quantity it held are dropped', (WidgetTester tester) async {
@@ -268,7 +268,7 @@ void main() {
       }
       expect(textOf(tester, 'goods-quantity'), '40');
       await nextStep(tester);
-      expect(find.text('اختر وحدة البيع'), findsOneWidget);
+      expectMarked(tester, 'unit', 'اختر وحدة البيع');
     });
   });
 

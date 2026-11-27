@@ -6,7 +6,6 @@
 // one answered by typing. The sentence lives in `spec_field.dart`, which the goods, the property and the project forms all ask, so each of the three is held
 // to it here, and an optional question still says nothing.
 import 'package:flutter_test/flutter_test.dart';
-import 'package:real_state/data/catalogue/spec_field.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart' as goods;
 import 'package:real_state/data/projects/project_schema.dart';
 import 'package:real_state/data/properties/property_schema.dart';
