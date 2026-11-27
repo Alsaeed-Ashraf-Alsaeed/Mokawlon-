@@ -18,6 +18,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/blocked_api.dart';
+import 'package:real_state/data/api/api_messages.dart' show apiMessage;
 import 'package:real_state/data/api/blocked_remote.dart';
 import 'package:real_state/data/api/content_ref.dart';
 import 'package:real_state/data/api/tokens.dart';
@@ -49,6 +50,9 @@ class _Server implements BlockedRemote {
   final List<BlockedAccount> list = <BlockedAccount>[];
   final List<String> calls = <String>[];
   final Set<String> refused = <String>{};
+
+  /// 0521: the server refuses every LIFT with a 429 `unblock_limit` (four an hour of one pair): the block stands.
+  bool refuseLift = false;
   bool down = false;
   Completer<void>? hold;
   Completer<void>? holdReads;
@@ -78,6 +82,7 @@ class _Server implements BlockedRemote {
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {
     await _turn('DELETE $blockedId');
+    if (refuseLift) throw UnblockLimited(blockedId, apiMessage(const ApiException(429, 'unblock_limit')));
     list.removeWhere((BlockedAccount a) => a.id == blockedId);
   }
 }
@@ -431,6 +436,20 @@ void main() {
       await tester.pump();
       expect(BlockedUsers.instance.all, contains(_a));
       expect(BlockedUsers.instance.nameOf(_a), 'مؤسسة الاختبار');
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('B7 LOW-7: a lift the server refuses (429 unblock_limit) says why in its own snackbar, puts the row back, and offers NO «تراجع»', (WidgetTester tester) async {
+      server.refuseLift = true;
+      await open(tester);
+      await tester.tap(find.text('إلغاء الحظر').first);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const ValueKey<String>('unblockRefused')), findsOneWidget);
+      expect(find.text('رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل'), findsOneWidget);
+      expect(find.text('تراجع'), findsNothing, reason: 'the lift did not happen: there is nothing to take back');
+      expect(find.textContaining('تم إلغاء حظر'), findsNothing, reason: 'it must not say the block was lifted');
+      expect(BlockedUsers.instance.all, containsAll(<String>[_a, _b]), reason: 'the block stands');
       await tester.pump(const Duration(seconds: 6));
     });
 
