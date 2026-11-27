@@ -125,6 +125,18 @@ void main() {
       expect(tester.widget<EditableText>(find.descendant(of: fieldIn('goods-quantity'), matching: find.byType(EditableText))).focusNode.hasFocus, isTrue);
     });
 
+    testWidgets('A TYPED QUESTION OF THE CATALOGUE IS FOCUSED TOO (§8.1.4, review M2): a water tank with no capacity puts the cursor in the capacity', (WidgetTester tester) async {
+      final Map<String, dynamic> specs = filledSpecs(kListingTypes['waterTank']!, ListingOfferType.sale)..remove('tankCapacityL');
+      await openGoodsForm(tester, draft: <String, dynamic>{...placeAndTitleDraft(), 'typeKey': 'waterTank', 'offer': 'sale', 'offerChoice': 'sale', 'specs': specs});
+      await nextStep(tester);
+      await nextStep(tester);
+      expectMarked(tester, 'spec:tankCapacityL', 'اكتب السعة');
+      final Finder box = find.descendant(of: find.byKey(const ValueKey<String>('waterTank|sale|tankCapacityL')), matching: find.byType(EditableText));
+      expect(box, findsOneWidget, reason: 'CONTROL: the capacity is a text box');
+      expect(tester.widget<EditableText>(box).focusNode.hasFocus, isTrue, reason: 'the cursor is in the capacity');
+      expect(tester.binding.focusManager.primaryFocus, tester.widget<EditableText>(box).focusNode);
+    });
+
     testWidgets('A CHOICE IS NOT FOCUSED: there is no cursor to put in a chip', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _wholeDraft(without: <String>['deliveryScope']));
       await nextStep(tester);

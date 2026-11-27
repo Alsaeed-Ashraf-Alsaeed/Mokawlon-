@@ -827,10 +827,35 @@ class _ListingFormPageState extends State<ListingFormPage> {
       final String? first = _marks.keys.where((String id) => _asked(id) && _frameContext(id) != null).firstOrNull;
       if (first == null) return;
       await revealContext(_frameContext(first));
-      if (mounted) _focus[first]?.requestFocus();
+      if (mounted) _focusField(first);
     } finally {
       _scrollDone();
     }
+  }
+
+  /// Puts the cursor in the marked field [id] when it takes text (§8.1.4). Seven fields of the form own a [FocusNode] ([_focus]). A typed question of the catalogue is drawn
+  /// by `SpecFieldInput`, which keeps its own and is not touched: the first text box under the field's frame is asked for the keyboard instead. A choice has no text box, and is
+  /// not focused.
+  void _focusField(String id) {
+    final FocusNode? own = _focus[id];
+    if (own != null) {
+      own.requestFocus();
+      return;
+    }
+    final BuildContext? frame = _frameContext(id);
+    if (frame == null || !frame.mounted) return;
+    EditableTextState? box;
+    void visit(Element element) {
+      if (box != null) return;
+      if (element is StatefulElement && element.state is EditableTextState) {
+        box = element.state as EditableTextState;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    (frame as Element).visitChildren(visit);
+    box?.requestKeyboard();
   }
 
   // ------------------------------------------------------------------ submit
