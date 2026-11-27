@@ -138,9 +138,14 @@ class ListingsActionSuccessState extends ListingsStates {
 }
 
 class ListingsActionFailureState extends ListingsStates {
-  ListingsActionFailureState({required this.operation, required this.error});
+  ListingsActionFailureState({required this.operation, required this.error, this.field});
 
   final String operation;
+
+  /// The field of the body the server named in a refusal (`field`, listing-routes.ts: `unitKey`, `offerType`, `uploadIds`…), when it named one: what lets the
+  /// publish form mark that field red and take the seller to it (goods plan §8.1.6). Null for a refusal that names none, and for every failure that is not the
+  /// server's answer to a write of a listing.
+  final String? field;
 
   /// The API's refusal, by its reason or its code, as `kApiMessages` keys it —
   /// a screen that says «تعذّر الحفظ» for every refusal teaches the seller

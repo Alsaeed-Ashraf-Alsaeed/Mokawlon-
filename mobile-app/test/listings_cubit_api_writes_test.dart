@@ -97,6 +97,25 @@ void main() {
     expect(await refusedWith(const ApiException(0, 'photo_not_uploaded')), 'photo_not_uploaded');
   });
 
+  test('B7: a refusal that names a field of the body carries it on the failure, for the publish and the edit; one that names none carries none', () async {
+    Future<String?> fieldOf(ApiException e, {bool edit = false}) async {
+      final ListingsCubit cubit = ListingsCubit(listingsWrites: _ApiWrites(refuse: e));
+      cubit.bind(_seller);
+      if (edit) {
+        expect(await cubit.resubmit(_draft(id: 'L1')), isFalse);
+      } else {
+        expect(await cubit.publish(_draft()), isNull);
+      }
+      return (cubit.state as ListingsActionFailureState).field;
+    }
+    expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_unit', 'field': 'unitKey'})), 'unitKey');
+    expect(await fieldOf(const ApiException(422, 'needs_a_photo', extra: <String, dynamic>{'field': 'uploadIds'})), 'uploadIds');
+    expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'offer_not_for_category', 'field': 'offerType'}), edit: true), 'offerType');
+    expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'too_many_pending'})), isNull);
+    expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_unit', 'field': ''})), isNull, reason: 'an empty name is no name');
+    expect(await fieldOf(const ApiException(0, 'photo_not_uploaded')), isNull);
+  });
+
   test('H4h-1: the seller\'s own actions go through the writes — mark sold, pause, delete — and Firestore is not asked; a refusal lands by its code (API)', () async {
     final _ApiWrites api = _ApiWrites();
     final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: _Owner());

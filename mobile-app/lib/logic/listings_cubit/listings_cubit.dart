@@ -689,6 +689,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _push(ListingsActionFailureState(
         operation: 'publish',
         error: _describeError(e),
+        field: _refusedField(e),
       ));
       return null;
     }
@@ -730,6 +731,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _push(ListingsActionFailureState(
         operation: 'resubmit',
         error: _describeError(e),
+        field: _refusedField(e),
       ));
       return false;
     }
@@ -886,6 +888,13 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (state is MyListingsState) _mineFailed = state.error != null;
     if (state is ListingsStripState) _strip = state;
     emit(state);
+  }
+
+  /// The field of the body a refusal names, or null: the envelope's `field` (a string), as the API's write door sends it.
+  static String? _refusedField(Object error) {
+    if (error is! ApiException) return null;
+    final Object? field = error.extra['field'];
+    return field is String && field.isNotEmpty ? field : null;
   }
 
   static String _describeError(Object error) {
