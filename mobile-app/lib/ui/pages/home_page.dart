@@ -311,7 +311,7 @@ class _HomePageState extends State<HomePage>
         ),
       _HomeTab(
         id: _TabId.profile,
-        label: 'حسابي',
+        label: kProfileTabTitle,
         icon: Icons.person_outline,
         selectedIcon: Icons.person,
         builder: (context) => ProfilePage(

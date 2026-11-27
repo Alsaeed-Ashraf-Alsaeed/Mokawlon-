@@ -40,9 +40,12 @@ void main() {
   ];
   const List<String> edits = <String>[
     'الأسم', 'الصورة الشخصية', 'نبذة عني', 'المدينة', 'الخدمات التي أقدمها', 'سعر ساعة العمل',
-    'أعمالي و مشاريعي السابقة', 'صفحتي كما تظهر لطالب الخدمه',
+    'صفحتي كما تظهر لطالب الخدمه',
   ];
-  const List<String> settings = <String>['إعدادات الإشعارات', 'عرضي الافتراضي', 'متاح لاستقبال أعمال', 'الحسابات المحظورة'];
+  const List<String> settings = <String>['إعدادات الإشعارات', 'عرضي الافتراضي', 'متاح لاستقبال أعمال'];
+  // The blocked list's tile and its page's bar are named by ONE constant (pwR5-A2, item 44): the block dialog's path sentence is
+  // built from it, so a rename cannot strand the sentence.
+  const String blockedTile = 'title: kBlockedAccountsTitle';
 
   test('«نشاطي» HOLDS THE ACTIVITIES AND NO EDIT', () {
     final String body = member('Widget _buildActivityGroup()');
@@ -63,15 +66,55 @@ void main() {
     for (final String t in edits) {
       expect(profile, contains(title(t)), reason: t);
     }
+    // The portfolio tile is named by a constant: the idea gallery's empty state builds a contractor's path from it (pwR5-A2, L5).
+    expect(member('Widget _buildWorkGroup(UserModel user)'), contains('title: kMyWorkTitle'));
     final String prefs = member('Widget _buildPreferencesGroup(UserModel user)');
     for (final String t in settings) {
       expect(prefs, contains(title(t)), reason: t);
     }
+    expect(prefs, contains(blockedTile));
     final String account = member('Widget _buildAccountGroup()');
     for (final String t in <String>['تواصل معنا', 'الشكاوى', 'سياسة الخصوصية', 'الشروط والأحكام', 'متجر موثّق', 'حذف الحساب']) {
       expect(account, contains(title(t)), reason: t);
     }
     expect(account, isNot(contains(title('الحسابات المحظورة'))));
+    expect(account, isNot(contains('kBlockedAccountsTitle')));
+  });
+
+  test('THE BLOCKED LIST IS INSIDE «الإعدادات», NOT ON «حسابي»: the path the block dialog gives is حسابي ← الإعدادات ← الحسابات المحظورة (pwR5-A2, item 44)', () {
+    // Reached from «حسابي» only through the settings row: the tile is in the settings page's group, and none of what «حسابي» itself draws.
+    expect(member('void _openSettings()'), contains('_buildPreferencesGroup(user)'));
+    expect(member('Widget _buildPreferencesGroup(UserModel user)'), contains(blockedTile));
+    for (final String signature in <String>[
+      'Widget build(BuildContext context)', 'Widget _buildActivityGroup()', 'Widget _buildAccountEntries()', 'Widget _buildAccountGroup()',
+      'Widget _buildProfileGroup(UserModel user)', 'Widget _buildWorkGroup(UserModel user)',
+    ]) {
+      final String body = member(signature);
+      expect(body, isNot(contains('kBlockedAccountsTitle')), reason: signature);
+      expect(body, isNot(contains('الحسابات المحظورة')), reason: signature);
+    }
+    // The three labels of the path are constants, and the path is composed from them, in this order.
+    expect(code, contains("const String kProfileTabTitle = 'حسابي';"));
+    expect(code, contains("const String kSettingsTitle = 'الإعدادات';"));
+    expect(code, contains(r"const String kBlockedListPath = '$kProfileTabTitle ← $kSettingsTitle ← $kBlockedAccountsTitle';"));
+    expect(code, contains("const String kMyWorkTitle = 'أعمالي و مشاريعي السابقة';"));
+    expect(code, contains(r"const String kMyWorkPath = '$kProfileTabTitle ← $kMyProfileTitle ← $kMyWorkTitle';"));
+    // The tab's label is the same constant (a rename of the tab reaches the sentence), and so is the blocked page's bar, and the
+    // welcome notice's page of «حسابي» (N2: it drew the word on its own).
+    String codeOf(String path) =>
+        File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+    expect(codeOf('lib/ui/pages/home_page.dart'), contains('label: kProfileTabTitle,'));
+    final String notices = codeOf('lib/ui/pages/notifications_page.dart');
+    expect(notices, contains('AppTheme.appBar(context, kProfileTabTitle)'));
+    expect(notices, isNot(contains("AppTheme.appBar(context, 'حسابي')")));
+    final String blocked = codeOf('lib/ui/pages/blocked_accounts_page.dart');
+    expect(blocked, contains("const String kBlockedAccountsTitle = 'الحسابات المحظورة';"));
+    expect(blocked, contains('AppTheme.appBar(context, kBlockedAccountsTitle)'));
+    // The dialog builds its sentence from the path constant, never from words of its own.
+    final String sheet = codeOf('lib/ui/widgets/moderation/report_sheet.dart');
+    expect(sheet, contains(r'من: $kBlockedListPath.'));
+    expect(sheet, isNot(contains('صفحة "الحسابات المحظورة"')));
+    expect(sheet, isNot(contains('داخل حسابي')));
   });
 
   test('«حسابي» DRAWS THE ACTIVITIES AND TWO ROWS, never an edit group; a guest keeps help and legal', () {

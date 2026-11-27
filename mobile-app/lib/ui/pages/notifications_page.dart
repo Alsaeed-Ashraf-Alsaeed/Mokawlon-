@@ -803,7 +803,7 @@ Future<Widget?> resolveNotificationTarget(BuildContext context, String? targetTy
       if (phone.isEmpty || phone == 'guest') return null;
       return Scaffold(
         backgroundColor: AppTheme.surface,
-        appBar: AppTheme.appBar(context, 'حسابي'),
+        appBar: AppTheme.appBar(context, kProfileTabTitle),
         body: ProfilePage(phone: phone),
       );
     case NotificationTarget.myProperties:

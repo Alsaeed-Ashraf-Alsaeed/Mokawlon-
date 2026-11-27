@@ -12,6 +12,9 @@ import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/reads_again_when_shown.dart';
 
+/// The page's title and the settings tile that opens it: one word, so the path the block dialog gives is built from it.
+const String kBlockedAccountsTitle = 'الحسابات المحظورة';
+
 /// "الحسابات المحظورة" — everyone this device has blocked, with an unblock
 /// beside each one.
 ///
@@ -126,7 +129,7 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> with ReadsAga
       child: Scaffold(
         backgroundColor: AppTheme.surface,
         // The shared white chrome, in place of the old dark-green bar.
-        appBar: AppTheme.appBar(context, 'الحسابات المحظورة'),
+        appBar: AppTheme.appBar(context, kBlockedAccountsTitle),
         body: SafeArea(
           top: false,
           child: AnimatedBuilder(

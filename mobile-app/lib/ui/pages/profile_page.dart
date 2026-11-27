@@ -78,6 +78,21 @@ const String kMyProfileTitle = 'ملفي الشخصي';
 /// The row on «حسابي» that opens the settings, help, legal, signing out and deletion, and that page's title.
 const String kSettingsTitle = 'الإعدادات';
 
+/// A contractor's tile, inside «ملفي الشخصي», that opens the portfolio of past work, and that sheet's title.
+const String kMyWorkTitle = 'أعمالي و مشاريعي السابقة';
+
+/// The label of the bottom bar's tab that holds this page (home_page.dart draws it from here).
+const String kProfileTabTitle = 'حسابي';
+
+/// Where the list of blocked accounts is, as a person walks to it: the tab, the settings row, then the tile inside the settings
+/// (`_buildPreferencesGroup`). The block dialog (report_sheet.dart) says it in these words, built from the three labels, so a
+/// rename of any of them reaches the sentence. It is NOT on «حسابي» itself (pwR5-A2, item 44).
+const String kBlockedListPath = '$kProfileTabTitle ← $kSettingsTitle ← $kBlockedAccountsTitle';
+
+/// Where a contractor adds past work: the tab, «ملفي الشخصي», then the tile inside it (`_buildWorkGroup`). Only a contractor has the
+/// tile (`_isContractor`), so only a contractor is sent there (idea_gallery_page.dart's empty state, pwR5-A2 L5).
+const String kMyWorkPath = '$kProfileTabTitle ← $kMyProfileTitle ← $kMyWorkTitle';
+
 /// The hint under a contractor's «عروضي», the first row of «حسابي» (the owner, 16 Nov 2026: «here you moniter all the
 /// porjects offers and can messgae the user if they accept your offer»).
 const String kMyOffersRowHint = 'هنا تتابع كل عروضك على المشاريع، ويمكنك مراسلة العميل إذا قبل عرضك';
@@ -390,7 +405,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
             ),
           ),
         ProfileTile(
-          title: 'الحسابات المحظورة',
+          title: kBlockedAccountsTitle,
           value: 'إدارة من حظرتهم',
           icon: Icons.block,
           onTap: _openBlockedAccounts,
@@ -462,7 +477,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
           onTap: _openHourlyRate,
         ),
         ProfileTile(
-          title: 'أعمالي و مشاريعي السابقة',
+          title: kMyWorkTitle,
           // The count once «أعمالي السابقة» has read it; nothing before, rather than a wrong zero
           // (the profile, B1, does not carry the portfolio).
           value: switch (usersCubit.myPortfolio?.length) {

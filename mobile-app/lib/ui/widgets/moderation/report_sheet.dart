@@ -12,6 +12,7 @@ import '../../../data/models/content_report_model.dart';
 import '../../../main.dart' show userPhone;
 import '../../../shared.dart';
 import '../../../styles/my_style.dart';
+import '../../pages/profile_page.dart' show kBlockedListPath;
 
 /// The "الإبلاغ عن محتوى" bottom sheet.
 ///
@@ -330,8 +331,9 @@ Future<bool> confirmBlock(
               MyStyles.textsmall.copyWith(color: Colors.black, fontSize: 18.r),
         ),
         content: Text(
+          // The path is the three labels the person taps, from one constant, not words of this dialog's own (item 44).
           'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر '
-          'في أي وقت من صفحة "الحسابات المحظورة" داخل حسابي.',
+          'في أي وقت من: $kBlockedListPath.',
           style: MyStyles.textsmall
               .copyWith(color: Colors.black87, fontSize: 14.r),
         ),

@@ -33,6 +33,7 @@ import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show userPhone;
 import 'package:real_state/ui/pages/blocked_accounts_page.dart';
+import 'package:real_state/ui/pages/profile_page.dart' show kBlockedListPath;
 import 'package:real_state/ui/widgets/moderation/moderation_menu.dart';
 import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -401,6 +402,26 @@ void main() {
       expect(find.text('تم حظر هذا الحساب'), findsOneWidget);
       expect(blockedCalls, 1);
       await settle(tester);
+    });
+
+    testWidgets('THE BLOCK DIALOG says where the list is by its true path, built from the one constant (pwR5-A2, item 44)', (WidgetTester tester) async {
+      // The path is three real labels (حسابي → الإعدادات → الحسابات المحظورة): the old sentence sent people to a «صفحة» «داخل حسابي»
+      // that is not on «حسابي», which was the wrong pick this test is written against.
+      expect(kBlockedListPath, 'حسابي ← الإعدادات ← الحسابات المحظورة');
+      await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
+      await choose(tester, 'حظر هذا الحساب');
+      final Finder sentence = find.descendant(of: find.byType(AlertDialog), matching: find.textContaining('يمكنك إلغاء الحظر'));
+      expect(sentence, findsOneWidget);
+      final String said = tester.widget<Text>(sentence).data!;
+      expect(said, 'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر في أي وقت من: $kBlockedListPath.',
+          reason: 'the dialog is pinned to the constant');
+      expect(said, endsWith('من: حسابي ← الإعدادات ← الحسابات المحظورة.'), reason: 'and the constant is the words the owner approved');
+      expect(said, isNot(contains('صفحة')));
+      expect(said, isNot(contains('داخل حسابي')));
+      expect(said, isNot(contains('"')));
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      expect(server.calls.where((String c) => c.startsWith('M2')), isEmpty, reason: 'cancelled: nothing was blocked');
     });
 
     testWidgets("A REQUEST's block is «صاحب طلب», its words cut to 200 as the server cuts them", (WidgetTester tester) async {
