@@ -137,8 +137,8 @@ BEGIN
         USING ERRCODE = '23514', CONSTRAINT = 'hire_blocked';
     END IF;
     -- 0521 (Q14a, the owner: «you pick is good»): A SUSPENDED CONTRACTOR IS NOT HIRED, as 0512 holds the customer's counter and acceptance and 0514 the customer's schedule
-    -- moves. Asked after the project's own questions (already hired, project_open, hire_blocked) and before the move, so a refusal is the offer's state first and the
-    -- contractor's account second; the trigger's Nafath and `answer_first` come after it (they fire at the move). A REFUSAL is never asked this: a customer can always turn an
+    -- moves. Asked after the project's own questions (already hired, project_open, hire_blocked) and before the offer's own move (`quote_move`, below), so a refusal
+    -- names the project's state first, then the contractor's account, then the offer's own move; the trigger's Nafath and `answer_first` come after it (they fire at the move). A REFUSAL is never asked this: a customer can always turn an
     -- offer down. Not asked of the loader.
     IF NOT app_is_etl() AND EXISTS (SELECT 1 FROM accounts c WHERE c.id = a.contractor_id AND account_is_suspended(c)) THEN
       RAISE EXCEPTION 'the contractor is not available now' USING ERRCODE = '23514', CONSTRAINT = 'contractor_away';
