@@ -78,7 +78,8 @@ const String kMyProfileTitle = 'ملفي الشخصي';
 /// The row on «حسابي» that opens the settings, help, legal, signing out and deletion, and that page's title.
 const String kSettingsTitle = 'الإعدادات';
 
-/// A contractor's tile, inside «ملفي الشخصي», that opens the portfolio of past work, and that sheet's title.
+/// A contractor's tile, inside «ملفي الشخصي», that opens the portfolio of past work (the page it opens is titled «أعمالي السابقة»,
+/// profile_sub_pages.dart).
 const String kMyWorkTitle = 'أعمالي و مشاريعي السابقة';
 
 /// The label of the bottom bar's tab that holds this page (home_page.dart draws it from here).
