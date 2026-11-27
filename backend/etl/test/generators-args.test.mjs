@@ -80,6 +80,7 @@ const BAD_FOR_ALL = [
   ['--out and a path, then an unknown flag', ['--out', 'elsewhere/y.ts', '--bogus']],
   ['an unknown flag, then --out and a path', ['--bogus', '--out', 'elsewhere/y.ts']],
   ['--Out (case)', ['--Out', 'elsewhere/y.ts']],
+  ['--out followed by an unknown flag (the flag is not its value)', ['--out', '--bogus']],
 ];
 // `--check` is the project generator's own, and nobody else's: on the other two it was ignored and the mirror was written.
 const BAD_FOR = {
