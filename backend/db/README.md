@@ -272,15 +272,21 @@ generated, not hand-written:
 
 ```
 mobile-app/lib/data/**          the source of truth, in Dart
-  → backend/tools/generate_*_schema.mjs
-    → webapp/src/lib/generated/*.ts
-      → seeds/gen-seeds.mjs
-        → seeds/0010_reference.sql          committed, 25 tables, 4,755 rows
+  → backend/tools/generate_*_schema.mjs   run by seeds/{property,project,listing}-catalogue.mjs
+      with `--out` into a temporary file (the trades are read from service_icons.dart directly)
+    → seeds/gen-seeds.mjs
+      → seeds/0010_reference.sql          committed, 25 tables, 4,755 rows
 ```
 
-The generator reads the **TypeScript**, not the Dart, because
-`backend/tools/generate_*_schema.mjs` already parses the Dart and a third parser would
-be a third thing to drift. Change the Dart, regenerate the TypeScript, then:
+The seed reads the **Dart** for the property, project and goods catalogues and
+the trades, through the generators that already parse it (a third parser would
+be a third thing to drift). It does NOT read the site's mirrors of them
+(`webapp/src/lib/generated/*Schema.ts`): those are the site lane's to
+regenerate, the site is paused, and the server's catalogue must not wait for it.
+`backend/etl/test/seed-tooling.test.mjs` fails if `gen-seeds.mjs` imports one.
+What is still read from the site's generated TypeScript is the places
+(`geo`, `places`, `cityAliases`, `cities`) and the top-trade flags (`services`),
+through `seeds/ts-alias-hook.mjs`. Change the app's catalogue, then:
 
 ```bash
 npm run seed:gen        # rewrite seeds/0010_reference.sql

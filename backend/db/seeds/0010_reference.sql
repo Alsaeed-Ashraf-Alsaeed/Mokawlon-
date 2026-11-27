@@ -3,10 +3,11 @@
 --
 --   GENERATED FILE — do not edit. Run `npm run seed:gen` in backend/db.
 --
--- Source: webapp/src/lib/generated/*.ts and webapp/src/lib/cities.ts, which
--- backend/tools/generate_*_schema.mjs compiles from mobile-app/lib/data/**. Change the
--- Dart, regenerate the TypeScript, then regenerate this. The drift test in
--- test/0010_reference.test.mjs fails if you regenerate one and not the other.
+-- Source: the app's Dart (mobile-app/lib/**) for the property, project and goods catalogues
+-- and the trades, read through backend/tools/generate_*_schema.mjs; and the site's
+-- webapp/src/lib/generated/{geo,places,cityAliases,services}.ts and webapp/src/lib/cities.ts
+-- for the places and the top-trade flags. Change the Dart, then regenerate this. The drift
+-- test in test/0010_reference.test.mjs fails if the source moved and this file did not.
 --
 -- Idempotent: the rows are upserts, and the ordinal uniqueness constraints
 -- are DEFERRABLE so a reordered catalogue re-seeds in one transaction instead

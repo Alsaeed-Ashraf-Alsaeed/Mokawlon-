@@ -75,9 +75,10 @@ const count = (t, where = '') => one(`SELECT count(*)::int AS v FROM ${t} ${wher
 
 describe('the committed seed is what the generator emits', () => {
   test('regenerating changes nothing', () => {
-    // The chain is Dart -> backend/tools/generate_* -> generated/*.ts -> this -> SQL,
-    // and for the property catalogue Dart -> generator -> this -> SQL (seeds/property-catalogue.mjs): an app change
-    // to property_schema.dart that is not followed by `npm run seed:gen` fails here.
+    // The chain is Dart -> backend/tools/generate_* -> this -> SQL for the property, project and goods catalogues
+    // (seeds/{property,project,listing}-catalogue.mjs) and the trades; only the places and the top-trade flags still
+    // come from the site's generated TypeScript. An app change to a catalogue that is not followed by
+    // `npm run seed:gen` fails here.
     // Regenerating one link and not the next is the failure this catches, and
     // it is the same failure `backend/rules-tests/city-aliases-drift.test.js` exists
     // for: two artefacts that must agree, kept honest by comparing them.

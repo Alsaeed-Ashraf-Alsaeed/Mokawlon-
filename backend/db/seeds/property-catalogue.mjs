@@ -16,7 +16,8 @@
 // seed test's «regenerating changes nothing» now holds the seed to the Dart itself: change the property catalogue in
 // the app and `npm run seed:gen` belongs in the same push.
 //
-// The project and marketplace catalogues still come from the site's mirrors, as before.
+// The project and goods catalogues, and the trades, are read from the Dart the same way: `project-catalogue.mjs` and
+// `listing-catalogue.mjs`.
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';

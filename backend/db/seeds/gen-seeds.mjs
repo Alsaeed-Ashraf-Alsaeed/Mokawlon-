@@ -2,34 +2,29 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// Compiles `seeds/0010_reference.sql` from the site's committed catalogue.
+// Compiles `seeds/0010_reference.sql`: the reference catalogue every later foreign key points at.
 //
 //   npm run seed:gen        # rewrite the SQL
 //   npm test                # fail if the committed SQL is not what this emits
 //
-// ## Why it reads the TypeScript and not the Dart
+// ## Where each part comes from
 //
-// `mobile-app/lib/data/**` is the source of truth and
-// `backend/tools/generate_*_schema.mjs` already compiles it into
-// `webapp/src/lib/generated/*.ts`. Reading the Dart again here would be a
-// third parser of one catalogue, and a third thing to drift. This reads the
-// output of the existing pipeline, so the chain is:
+// `mobile-app/lib/**` (the Dart) is the source of truth, and what the app owns is read from it directly:
 //
-//   Dart  ->  backend/tools/generate_*  ->  generated/*.ts  ->  this  ->  SQL
+//   * the property, goods and project catalogues: `property-catalogue.mjs` (19 Nov 2026), `project-catalogue.mjs`
+//     (20 Nov) and `listing-catalogue.mjs` (25 Nov) each run `backend/tools/generate_*_schema.mjs` with `--out` into
+//     a temporary file and import it;
+//   * the trades: `loadTrades`, from `service_icons.dart` (`project-catalogue.mjs`).
 //
-// Regenerate the TypeScript first if the Dart moved; the drift test in
-// `test/0010_reference.test.mjs` catches the case where somebody regenerated
-// one and not the other.
+// So for those the chain is Dart -> generator -> this -> SQL, with no file of the site in it: the site's mirrors
+// (`webapp/src/lib/generated/*Schema.ts`) are the site lane's to regenerate, and the server's catalogue must not wait
+// for a lane that is paused. `backend/etl/test/seed-tooling.test.mjs` holds this file to it: it imports no such mirror.
+// A change to the app's catalogue therefore needs `npm run seed:gen` in the same push; the drift test in
+// `test/0010_reference.test.mjs` says so when it is missing.
 //
-// EXCEPT THE PROPERTY CATALOGUE, since 19 Nov 2026, AND THE GOODS CATALOGUE, since
-// 25 Nov 2026 (and the projects and trades: `project-catalogue.mjs`): each is
-// generated from the Dart at seed time, by that same generator into a temporary
-// file (`property-catalogue.mjs`, `listing-catalogue.mjs`), so the chain is
-// Dart -> generator -> this -> SQL with no site file in it. The site's mirror is
-// the site lane's to regenerate, and the server's catalogue must not wait for
-// it. A change to the app's property or goods catalogue therefore needs
-// `npm run seed:gen` in the same push; the drift test says so when it is
-// missing.
+// What is still read from the site's generated TypeScript, through `seeds/ts-alias-hook.mjs` (the `@/` imports): the
+// places (`generated/geo`, `places`, `cityAliases`, `@/lib/cities`) and the top-trade flags (`generated/services`).
+// Nothing has moved those to the Dart yet.
 //
 // ## Why the output is committed
 //
@@ -360,10 +355,11 @@ const header = `-- منصة مقاولون
 --
 --   GENERATED FILE — do not edit. Run \`npm run seed:gen\` in backend/db.
 --
--- Source: webapp/src/lib/generated/*.ts and webapp/src/lib/cities.ts, which
--- backend/tools/generate_*_schema.mjs compiles from mobile-app/lib/data/**. Change the
--- Dart, regenerate the TypeScript, then regenerate this. The drift test in
--- test/0010_reference.test.mjs fails if you regenerate one and not the other.
+-- Source: the app's Dart (mobile-app/lib/**) for the property, project and goods catalogues
+-- and the trades, read through backend/tools/generate_*_schema.mjs; and the site's
+-- webapp/src/lib/generated/{geo,places,cityAliases,services}.ts and webapp/src/lib/cities.ts
+-- for the places and the top-trade flags. Change the Dart, then regenerate this. The drift
+-- test in test/0010_reference.test.mjs fails if the source moved and this file did not.
 --
 -- Idempotent: the rows are upserts, and the ordinal uniqueness constraints
 -- are DEFERRABLE so a reordered catalogue re-seeds in one transaction instead
