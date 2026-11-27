@@ -26,7 +26,10 @@
 --      * closing the project: `request_set_open` (each contractor with a stake), taking it down: `request_withdraw_tells_applicants` (each contractor with a stake), cancelling a hired
 --        project: `request_cancel` (the hired contractor);
 --      * a block: `trg_blocks_tell` (0467's text), which ends every live visit between the pair in either direction, whoever is the customer. THE BLOCKED PERSON'S NOTICE STAYS ANONYMOUS AND SAYS NOTHING OF
---        THE VISIT (the owner, 27 Nov 2026, «3-b»: exactly as 0467 had it); the offer's card shows the visit cancelled. Why the trigger and not a definer core calls beside the INSERT: every writer of
+--        THE VISIT (exactly as 0467 had it). THE VISIT JUST ENDS FOR THE BLOCKED PERSON: no notice and no card tells them. Only the card of the person who MADE the block shows it
+--        cancelled (the customer's path through his own list, the contractor's through `customerBlockedByCaller`); the blocked person's card does NOT (review B's recheck, NEW-1: the confirmed visit
+--        disappears from it). The owner's block rules of 27 Nov 2026 (a blocked contractor cannot apply; a block ends his PENDING offer and both sides are told; a customer cannot block the contractor of a
+--        HIRED offer) REPLACE this behaviour in the coming block batch; until then 0521 keeps 0467's anonymous text. Why the trigger and not a definer core calls beside the INSERT: every writer of
 --        `blocks` (M2 and M2b both insert through core's block()) reaches it, so the visits end in the block's own transaction whichever door wrote it. It takes the pair's projects FIRST (the house order,
 --        FOR NO KEY UPDATE in id order), every one of them and not only those with a visit on them: a visit being proposed at this moment holds its project's row, so the block waits for it
 --        and the statement after reads what it wrote, where a set chosen by the visits visible now would miss it.
@@ -46,7 +49,7 @@
 --    `request_cancel`, `request_complete_tells_contractor`, `request_withdraw_tells_applicants` (both inserts), `request_set_open` (both inserts). `request_edit_tells_applicants` is not
 --    restated: nobody holds an offer on a project that is not yet published, and the plan's §14.7 cuts it. A contractor is named to the customer by his name, as ever.
 --
--- 5. NO NOTICE PUTS A NAME BEFORE A VERB THAT MUST AGREE WITH IT (the owner approved this wording on 27 Nov 2026, «1-yes 2-yes 3-b»). «X يقترح», «وافق X», «لم يوافق X», «أكد X», «ألغى X», «حذف X»
+-- 5. NO NOTICE PUTS A NAME BEFORE A VERB THAT MUST AGREE WITH IT (the owner approved this wording on 27 Nov 2026, «1-yes 2-yes»; the block's notice is not among the words he changed: it is 0467's own text). «X يقترح», «وافق X», «لم يوافق X», «أكد X», «ألغى X», «حذف X»
 --    are wrong for a woman's name and for a company's («مؤسسة …»). Every offer-talk and customer-named notice body the functions above write is a noun phrase or a passive, the name after «من»
 --    where the person SENT it (a price, a schedule, an invitation, an apology) and after «من قبل» where the person DID it to something of the receiver's (a hire, a cancellation, a closing).
 --    The titles were verb-free already and are unchanged; so is who is told. The round's, the schedule's and «حدد السعر»'s notices (0515's and 0514's functions, restated for this) change in
@@ -1960,8 +1963,9 @@ BEGIN
   IF app_is_etl() THEN RETURN NULL; END IF;
   IF TG_OP = 'INSERT' THEN
     -- 0521 (case 5.3): A BLOCK ENDS EVERY LIVE VISIT BETWEEN THE PAIR, in either direction (the blocker as customer and the blocked as contractor, or the other way round), on
-    -- every offer still in play (pending, or hired): `visit_status` to none, `visit_at` kept. THE BLOCKED PERSON'S NOTICE STAYS ANONYMOUS AND SAYS NOTHING OF THE VISIT (the owner, 27 Nov 2026,
-    -- «3-b»: exactly as 0467 had it); the offer's card shows the visit cancelled. A BLOCK IS NEVER REFUSED (safety); this only follows it. Here, and not in a definer core calls beside the INSERT, because
+    -- every offer still in play (pending, or hired): `visit_status` to none, `visit_at` kept. THE BLOCKED PERSON'S NOTICE STAYS ANONYMOUS AND SAYS NOTHING OF THE VISIT (exactly as 0467 had it): the visit just ends for them, and their card does NOT show it cancelled
+    -- (only the card of the person who MADE the block does). The owner's block rules of 27 Nov 2026 (a blocked contractor cannot apply; a block ends his PENDING offer and both sides are told; a customer cannot
+    -- block the contractor of a HIRED offer) replace this behaviour in the coming block batch. A BLOCK IS NEVER REFUSED (safety); this only follows it. Here, and not in a definer core calls beside the INSERT, because
     -- every writer of `blocks` (M2 and M2b both insert through core's block()) reaches this trigger, and the visits must end in the block's own transaction, whichever door wrote it.
     -- THE LOCK ORDER IS THE HOUSE'S, project then quote: the pair's projects first (FOR NO KEY UPDATE, in id order, which conflicts with the FOR UPDATE every door of the offer takes
     -- and not with the KEY SHARE a foreign key takes), every one of them, not only those with a live visit: a visit being proposed at this moment holds its project's row, so this

@@ -356,7 +356,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.equal(fresh.length, 1); assert.ok(!fresh[0].body.includes(CLAUSE), fresh[0].body);
   });
 
-  test('VE-BLOCK: a block ends every live visit between the pair, either direction; the blocked person gets the ONE anonymous notice, which says nothing of a visit (the owner, 27 Nov 2026, «3-b»); other pairs and closed offers are left alone; a lift tells as before', async () => {
+  test('VE-BLOCK: a block ends every live visit between the pair, either direction; the blocked person gets the ONE anonymous notice, which says nothing of a visit (the text 0467 had; the block rules the owner gave on 27 Nov 2026 replace this in the coming block batch); other pairs and closed offers are left alone; a lift tells as before', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       // a second project of the same customer with the same contractor, and the reverse pair: the contractor ALSO has a project, on which the customer made an offer
@@ -457,12 +457,12 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
         }
       } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
       assert.equal((await visitOf(t.q)).s, 'none', `${order}: no live visit stands on a blocked pair`);
-      assert.ok(!(await inbox(t.contractor)).some((x) => x.body.includes('المعاينة')), `${order}: the blocked person was told nothing of a visit (the owner, 27 Nov 2026, «3-b»)`);
+      assert.ok(!(await inbox(t.contractor)).some((x) => x.body.includes('المعاينة')), `${order}: the blocked person was told nothing of a visit (the text 0467 had)`);
       assert.ok((await inbox(t.contractor)).some((x) => x.title === 'تم حظرك' && x.body === 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.'), `${order}: and the anonymous block notice is there`);
     }
   });
 
-  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE; only a withdrawal that finds it live says so (the block says nothing of a visit: the owner, 27 Nov 2026, «3-b»)', async () => {
+  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE; only a withdrawal that finds it live says so (the block says nothing of a visit: the text 0467 had)', async () => {
     for (const order of ['withdrawal first', 'block first']) {
       const t = await talk(); await plant(t, 'confirmed', t.contractor);
       const haveCustomer = await countOf(t.customer), haveContractor = await countOf(t.contractor);
