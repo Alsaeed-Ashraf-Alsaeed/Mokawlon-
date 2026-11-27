@@ -37,6 +37,7 @@ import 'package:real_state/ui/widgets/quotes/offer_actions_lock.dart';
 import 'package:real_state/ui/widgets/quotes/offer_door_run.dart';
 import 'package:real_state/ui/widgets/quotes/offer_path.dart';
 import 'package:real_state/ui/widgets/quotes/offer_updates.dart';
+import 'package:real_state/ui/widgets/quotes/quote_journey.dart';
 import 'package:real_state/ui/widgets/quotes/site_visit_card.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -174,8 +175,9 @@ void main() {
   });
 
   group('APP-VISIT-LINE: «بانتظار تأكيدك» is said only where it can be answered', () {
-    OfferPathItem step(ServiceApplication q, {required bool customer, bool closed = false, bool blocked = false, Widget? card}) => offerPathItems(q,
-            viewerIsCustomer: customer, now: _now, projectClosed: closed, pairBlocked: blocked, visit: card ?? const SizedBox())
+    // [shut] is what the production callers pass: `visitArrangeLock(offer, project, pairBlocked) != null`; left null it is «the project is closed or the pair is blocked».
+    OfferPathItem step(ServiceApplication q, {required bool customer, bool closed = false, bool blocked = false, bool? shut, Widget? card}) => offerPathItems(q,
+            viewerIsCustomer: customer, now: _now, projectClosed: closed, pairBlocked: blocked, visitShut: shut ?? (closed || blocked), visit: card ?? const SizedBox())
         .singleWhere((OfferPathItem i) => i.kind == OfferPathKind.visit);
 
     test('the other side\'s proposal, over an OPEN project: «بانتظار تأكيدك» and the step is the one that waits on the viewer', () {
@@ -200,6 +202,26 @@ void main() {
           reason: 'no «اقترح موعدًا آخر» where the server will not take one');
     });
 
+    test('B7 MEDIUM-3: the HIRED offer of a project UNDER WAY is not shut: the path says «بانتظار تأكيدك» and waits on the viewer, an expired one offers another; «عروضي» keeps «بانتظار ردك»', () {
+      // `projectClosed` is `!project.isOpen`, TRUE for a project under way: the rule is the card's (visitArrangeLock), which the callers pass as `visitShut`.
+      final ServiceApplication hired = _offer(status: 'approved', visit: 'proposed', byMe: false, at: const Duration(days: 2));
+      final AskedService underWay = _project(status: 'inProgress');
+      expect(underWay.isOpen, isFalse);
+      expect(visitArrangeLock(hired, underWay), isNull, reason: 'the card draws its doors there');
+      final OfferPathItem i = step(hired, customer: false, closed: !underWay.isOpen, shut: visitArrangeLock(hired, underWay) != null);
+      expect(i.sub, '26 نوفمبر — بانتظار تأكيدك');
+      expect(i.now, isTrue);
+      final ServiceApplication expiredHired = _offer(status: 'approved', visit: 'proposed', byMe: true, at: const Duration(days: -1));
+      expect(step(expiredHired, customer: false, closed: true, shut: visitArrangeLock(expiredHired, underWay) != null).sub, '23 نوفمبر — اقترح موعدًا آخر');
+      // and the same offer once the project is finished: shut, as the card says
+      final AskedService finished = _project(status: 'completed');
+      expect(step(hired, customer: false, closed: true, shut: visitArrangeLock(hired, finished) != null).sub, '26 نوفمبر');
+      // «عروضي»: the visit's own lock, not the price talk's (a hired offer's standing is never «نشط»)
+      final OfferUpdate line = offerUpdatesFor(hired, locked: true, visitLocked: false).singleWhere((OfferUpdate u) => u.what == 'visit');
+      expect(<Object>[line.tag, line.tone], <Object>['بانتظار ردك', OfferUpdateTone.owed]);
+      expect(offerUpdatesFor(hired, locked: true).singleWhere((OfferUpdate u) => u.what == 'visit').tag, '', reason: 'left null it follows the price talk\'s lock (the old reading)');
+    });
+
     test('«عروضي»: his answer is owed only where he can give it; over a closed project the line says the visit and asks nothing, and the card is not amber', () {
       final ServiceApplication q = _offer(visit: 'proposed', byMe: false, at: const Duration(days: 2));
       final OfferUpdate open = offerUpdatesFor(q).singleWhere((OfferUpdate u) => u.what == 'visit');
@@ -209,6 +231,65 @@ void main() {
       // and the customer's proposal that waits on him: unchanged either way
       final OfferUpdate mine = offerUpdatesFor(_offer(visit: 'proposed', byMe: true, at: const Duration(days: 2)), locked: true).singleWhere((OfferUpdate u) => u.what == 'visit');
       expect(mine.tag, 'بانتظار تأكيد العميل');
+    });
+  });
+
+  group('B7 MEDIUM-4: a shut card tells nobody to do what its own line says cannot be done', () {
+    testWidgets('the four states: expired, declined, no visit yet, and the other side\'s proposal, each with the line under it and NO invitation above it', (WidgetTester tester) async {
+      const List<String> invitations = <String>['اقترح موعدًا آخر', 'اقترح موعدًا جديدًا', 'حدد موعدًا', 'هل يناسبك'];
+      for (final (String what, ServiceApplication offer, String? detail, String? button) in <(String, ServiceApplication, String?, String?)>[
+        ('expired', _offer(visit: 'proposed', byMe: true, at: const Duration(days: -1)), 'انتهى الموعد المقترح.', null),
+        ('declined', _offer(visit: 'declined', byMe: true, at: const Duration(days: 2)), 'لم يناسب الموعد السابق.', null),
+        ('no visit yet', _offer(visit: 'none'), null, null),
+        ('the other side proposed', _offer(visit: 'proposed', byMe: false, at: const Duration(days: 2)), 'الطرف الآخر يقترح هذا الموعد.', 'لا يناسبني'),
+      ]) {
+        await _pump(tester, _card(offer, _Moves(), shutLine: kVisitClosedLine));
+        expect(find.text(kVisitClosedLine), findsOneWidget, reason: what);
+        if (detail != null) expect(find.text(detail), findsOneWidget, reason: '$what: what happened');
+        for (final String invite in invitations) {
+          expect(find.textContaining(invite), findsNothing, reason: '$what: no «$invite» above a line that says it cannot be done');
+        }
+        expect(button == null ? find.byType(OutlinedButton) : find.text(button), button == null ? findsNothing : findsOneWidget, reason: what);
+      }
+    });
+
+    testWidgets('NOT shut, the four states keep their invitations (the control)', (WidgetTester tester) async {
+      for (final (ServiceApplication offer, String line) in <(ServiceApplication, String)>[
+        (_offer(visit: 'proposed', byMe: true, at: const Duration(days: -1)), 'انتهى الموعد المقترح. اقترح موعدًا آخر.'),
+        (_offer(visit: 'declined', byMe: true, at: const Duration(days: 2)), 'لم يناسب الموعد السابق. اقترح موعدًا جديدًا.'),
+        (_offer(visit: 'none'), 'معاينة الموقع هي ما يحوّل السعر التقديري إلى سعر حقيقي. حدد موعدًا يبقى مكتوبًا عند الطرفين.'),
+        (_offer(visit: 'proposed', byMe: false, at: const Duration(days: 2)), 'الطرف الآخر يقترح هذا الموعد — هل يناسبك؟'),
+      ]) {
+        await _pump(tester, _card(offer, _Moves()));
+        expect(find.text(line), findsOneWidget, reason: line);
+      }
+    });
+  });
+
+  group('B7 MEDIUM-5: the contractor\'s own path (QuoteJourney, the production caller) knows of his block, and says no more than the server takes', () {
+    Future<void> journey(WidgetTester tester, ServiceApplication offer, AskedService project) async {
+      final Widget card = _card(offer, _Moves(), shutLine: visitArrangeLock(offer, project));
+      await _pump(tester, QuoteJourney(application: offer, project: project, myPhone: '', now: _now, visit: card));
+    }
+
+    testWidgets('he blocked the customer: the visit the block ended reads «أُلغيت المعاينة», and the step invites no visit', (WidgetTester tester) async {
+      await journey(tester, _offer(visit: 'none', at: const Duration(days: 2)), _project(blockedByMe: true));
+      expect(find.text('أُلغيت المعاينة'), findsOneWidget);
+      expect(find.text('اقترح موعدًا لترى الموقع قبل التنفيذ'), findsNothing);
+    });
+
+    testWidgets('CONTROL: no block, an open project, no visit yet: the step invites one, and nothing is cancelled', (WidgetTester tester) async {
+      await journey(tester, _offer(visit: 'none'), _project());
+      expect(find.text('اقترح موعدًا لترى الموقع قبل التنفيذ'), findsOneWidget);
+      expect(find.text('أُلغيت المعاينة'), findsNothing);
+    });
+
+    testWidgets('the hired offer of a project UNDER WAY, a visit proposed to him: «بانتظار تأكيدك»; once the project is finished, the date alone', (WidgetTester tester) async {
+      final ServiceApplication hired = _offer(status: 'approved', visit: 'proposed', byMe: false, at: const Duration(days: 2));
+      await journey(tester, hired, _project(status: 'inProgress'));
+      expect(find.textContaining('بانتظار تأكيدك'), findsOneWidget);
+      await journey(tester, hired, _project(status: 'completed'));
+      expect(find.textContaining('بانتظار تأكيدك'), findsNothing);
     });
   });
 

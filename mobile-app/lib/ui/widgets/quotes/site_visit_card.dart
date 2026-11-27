@@ -191,15 +191,16 @@ class SiteVisitCard extends StatelessWidget {
             ],
           ),
           SizedBox(height: 4.h),
-          Text(
-            _detail(confirmed, proposed, owesAnswer, expired),
-            textAlign: TextAlign.right,
-            style: TextStyle(
-              fontSize: 11.r,
-              height: 1.6,
-              color: AppTheme.textSecondary,
+          if (_detail(confirmed, proposed, owesAnswer, expired, shut).isNotEmpty)
+            Text(
+              _detail(confirmed, proposed, owesAnswer, expired, shut),
+              textAlign: TextAlign.right,
+              style: TextStyle(
+                fontSize: 11.r,
+                height: 1.6,
+                color: AppTheme.textSecondary,
+              ),
             ),
-          ),
           if (shut) ...<Widget>[
             SizedBox(height: 4.h),
             Text(
@@ -264,18 +265,21 @@ class SiteVisitCard extends StatelessWidget {
     return 'معاينة الموقع';
   }
 
-  String _detail(bool confirmed, bool proposed, bool owesAnswer, bool expired) {
+  /// What the card says under its headline. Where visits are [shut] it says what HAPPENED and never tells the reader to do what the line under it says cannot be done (B7 review
+  /// B, MEDIUM-4): no «اقترح موعدًا آخر», no «هل يناسبك؟» above only a decline, no invitation to fix a moment (no visit yet: nothing).
+  String _detail(bool confirmed, bool proposed, bool owesAnswer, bool expired, bool shut) {
     if (confirmed) {
       return application.visitIsUpcoming
           ? 'الموعد مؤكد من الطرفين.'
           : 'انتهى موعد المعاينة المتفق عليه.';
     }
-    if (expired) return 'انتهى الموعد المقترح. اقترح موعدًا آخر.';
-    if (owesAnswer) return 'الطرف الآخر يقترح هذا الموعد — هل يناسبك؟';
+    if (expired) return shut ? 'انتهى الموعد المقترح.' : 'انتهى الموعد المقترح. اقترح موعدًا آخر.';
+    if (owesAnswer) return shut ? 'الطرف الآخر يقترح هذا الموعد.' : 'الطرف الآخر يقترح هذا الموعد — هل يناسبك؟';
     if (proposed) return 'بانتظار رد الطرف الآخر على الموعد المقترح.';
     if (application.visitStatus == SiteVisitStatus.declined) {
-      return 'لم يناسب الموعد السابق. اقترح موعدًا جديدًا.';
+      return shut ? 'لم يناسب الموعد السابق.' : 'لم يناسب الموعد السابق. اقترح موعدًا جديدًا.';
     }
+    if (shut) return '';
     return 'معاينة الموقع هي ما يحوّل السعر التقديري إلى سعر حقيقي. حدد موعدًا '
         'يبقى مكتوبًا عند الطرفين.';
   }

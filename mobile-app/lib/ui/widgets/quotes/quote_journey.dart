@@ -10,6 +10,7 @@ import '../../../styles/app_theme.dart';
 import '../applications_section.dart' show myQuoteStatus;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
 import 'minute_clock.dart';
+import 'offer_actions_lock.dart' show visitArrangeLock;
 import 'offer_path.dart';
 import 'price_talk_sheets.dart' show kResplitButton, kResplitLine;
 import 'quote_terms.dart';
@@ -128,6 +129,10 @@ class QuoteJourney extends StatelessWidget {
       viewerImageUrl: viewerImageUrl,
       others: project.applicationsCount,
       projectClosed: !project.isOpen,
+      // A block the contractor put on the customer (the project's reading carries it) ended the pair's visits: the step says so (B7 review B, MEDIUM-5), and with the
+      // card's own rule [visitArrangeLock] it says no «بانتظار تأكيدك» and invites no visit where the server takes none (MEDIUM-3).
+      pairBlocked: project.customerBlockedByCaller,
+      visitShut: visitArrangeLock(q, project) != null,
       answers: answers,
       visit: visit,
       outcome: outcome,

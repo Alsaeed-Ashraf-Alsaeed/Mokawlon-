@@ -3197,6 +3197,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
                   viewerImageUrl: _usersCubit.currentUserModel?.imageUrl ?? '',
                   projectClosed: !widget.askedService.isOpen,
                   pairBlocked: pairBlocked,
+                  // The card's own rule for a visit (B7 review B, MEDIUM-3): the hired offer of a project under way is NOT shut, a pending offer of a closed one is.
+                  visitShut: visitArrangeLock(application, widget.askedService, pairBlocked: pairBlocked) != null,
                   // The contractor's price waits on the customer: the three answers, on this offer's card (0489).
                   answers: _isOwner && !pairBlocked && projectOpen && application.awaitingRoundFrom == RoundBy.customer && application.canAnswer
                       ? _priceAnswers(application)

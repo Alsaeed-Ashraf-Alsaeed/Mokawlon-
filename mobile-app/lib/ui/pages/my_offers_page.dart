@@ -596,7 +596,9 @@ class _OfferCard extends StatelessWidget {
     // answer can be given, so the lines that ask for one (the price, the schedule) do not say «بانتظار ردك».
     final bool projectOpen = offer.standing == OfferFilter.open;
     final OfferUpdate? due = offerOwedUpdate(application, projectOpen: projectOpen);
-    final List<OfferUpdate> updates = <OfferUpdate>[if (due != null) due, ...offerUpdatesFor(application, locked: !projectOpen)];
+    // The visit's own lock (B7 review B, MEDIUM-3): a visit is taken on a pending offer of an open project («نشط») and on the hired offer of a project under way («مقبول - جارٍ»).
+    final bool visitOpen = projectOpen || offer.standing == OfferFilter.accepted;
+    final List<OfferUpdate> updates = <OfferUpdate>[if (due != null) due, ...offerUpdatesFor(application, locked: !projectOpen, visitLocked: !visitOpen)];
     final bool owed = updates.any((OfferUpdate u) => u.tone == OfferUpdateTone.owed);
 
     return InkWell(

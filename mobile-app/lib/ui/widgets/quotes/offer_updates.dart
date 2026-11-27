@@ -70,11 +70,15 @@ const String kOfferOwedDatesLine = 'حدد مواعيد التنفيذ بعد ا
 /// price line and the schedule line drop «بانتظار ردك» and the amber and keep the rest of what they say: «بانتظار ردك» above doors that are
 /// shut asks for an answer nobody can give (offrw B6b; B2c's review B, L-2, which fixed the offer's own page and left this card). An offer
 /// that is not pending draws neither line at all. (A block between the two cannot be seen from here: «عروضي» reads no project.)
-List<OfferUpdate> offerUpdatesFor(ServiceApplication a, {bool locked = false}) {
+///
+/// [visitLocked] is the visit line's OWN lock (offrw B7 review B, MEDIUM-3): the server takes a visit on a pending offer of an OPEN project and on the HIRED offer of a project
+/// under way, so «عروضي» passes false for both («نشط» and «مقبول - جارٍ») and true for every other standing. Left null it follows [locked], the price talk's lock, which a
+/// hired offer always trips (its standing is never «نشط»): that read a hired offer's visit as shut and took its «بانتظار ردك» away.
+List<OfferUpdate> offerUpdatesFor(ServiceApplication a, {bool locked = false, bool? visitLocked}) {
   final List<OfferUpdate> out = <OfferUpdate>[
     if (_negotiation(a, locked: locked) case final OfferUpdate n) n,
     if (_schedule(a, locked: locked) case final OfferUpdate d) d,
-    if (_visit(a, locked: locked) case final OfferUpdate v) v,
+    if (_visit(a, locked: visitLocked ?? locked) case final OfferUpdate v) v,
   ];
   out.sort((OfferUpdate x, OfferUpdate y) => (x.tone == OfferUpdateTone.owed ? 0 : 1) - (y.tone == OfferUpdateTone.owed ? 0 : 1));
   return out;

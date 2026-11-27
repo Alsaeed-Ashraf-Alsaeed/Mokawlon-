@@ -206,6 +206,7 @@ class NegotiationThread extends StatelessWidget {
     this.viewerImageUrl = '',
     this.projectClosed = false,
     this.pairBlocked = false,
+    this.visitShut = false,
     this.now,
   });
 
@@ -244,6 +245,9 @@ class NegotiationThread extends StatelessWidget {
   /// The customer has blocked this offer's contractor: the last step offers only the refusal.
   final bool pairBlocked;
 
+  /// The server takes no visit proposed or confirmed on this offer now ([visitArrangeLock] non-null): the visit's step says no «بانتظار تأكيدك» and invites none.
+  final bool visitShut;
+
   /// The clock the times are read on; tests pass one. Each minute shown moves it on a minute ([MinuteClock]).
   final DateTime? now;
 
@@ -266,6 +270,7 @@ class NegotiationThread extends StatelessWidget {
         viewerImageUrl: viewerImageUrl,
         projectClosed: projectClosed,
         pairBlocked: pairBlocked,
+        visitShut: visitShut,
         answers: answers,
         visit: visit,
         scheduleAnswers: scheduleAnswers,

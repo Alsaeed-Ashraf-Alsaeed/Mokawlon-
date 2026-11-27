@@ -292,7 +292,8 @@ class _Event {
 /// «موعد جديد») sit in the step of the proposal that waits on them, and [scheduleNew] («موعد جديد» alone, where no proposal waits on the
 /// viewer and the talk is open to them) in the decision step beside [newPrice]. Both null where the page shuts the doors (the contractor's
 /// lock states, the customer's closed project or block).
-/// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»).
+/// [projectClosed] is the project having left the open state (a booked visit ended by the closing reads «أُلغيت المعاينة»). [visitShut] is the card's own rule
+/// ([visitArrangeLock] non-null: the server takes no visit proposed or confirmed on this offer now); it decides «بانتظار تأكيدك» and the invitation to propose one.
 ///
 /// A step that carries a message names who wrote it ([offerPathWriter]): [customerName] is the poster's FIRST name for the contractor's
 /// reading of the customer's bubble and [customerImageUrl] the project page's own poster photograph beside it (the contractor's page
@@ -308,6 +309,7 @@ List<OfferPathItem> offerPathItems(
   int others = 0,
   bool projectClosed = false,
   bool pairBlocked = false,
+  bool visitShut = false,
   Widget? answers,
   Widget? visit,
   Widget? outcome,
@@ -487,7 +489,7 @@ List<OfferPathItem> offerPathItems(
     ));
   }
   final OfferPathItem? visitItem = _visitItem(q,
-      viewerIsCustomer: viewerIsCustomer, now: now, myPhone: myPhone, card: visit, projectClosed: projectClosed, pairBlocked: pairBlocked);
+      viewerIsCustomer: viewerIsCustomer, now: now, myPhone: myPhone, card: visit, projectClosed: projectClosed, pairBlocked: pairBlocked, visitShut: visitShut);
   if (visitItem != null) {
     events.add(_Event(
       q.visitDateTime?.toUtc() ?? DateTime.utc(9999),
@@ -592,6 +594,7 @@ OfferPathItem? _visitItem(
   required Widget? card,
   required bool projectClosed,
   required bool pairBlocked,
+  required bool visitShut,
 }) {
   // The visit's day on Riyadh's clock, as its card says it: an instant between 21:00 and midnight UTC is the next day there.
   final DateTime? instant = q.visitDateTime;
@@ -604,9 +607,11 @@ OfferPathItem? _visitItem(
   // not drawn then: nothing is proposed or answered after it.
   // 0521: a block ends one too (the pair's visits, by the blocked person's notice), as far as this page can see a block (the device's own list, the contractor's reading of the project).
   final bool ended = q.visitStatus == SiteVisitStatus.none && at != null && (!q.isPending || projectClosed || pairBlocked);
-  // 0521 (offrw B7, case 9.1): «بانتظار تأكيدك» is said only where the confirmation can be given: not over a closed project or a blocked pair (the server: `project_open`,
-  // `blocked`), where the card keeps its decline and says why. The same rule as «عروضي»'s line and the header.
-  final bool shut = projectClosed || pairBlocked;
+  // 0521 (offrw B7, case 9.1): «بانتظار تأكيدك» is said only where the confirmation can be given: not where the server refuses one (`project_open`, `blocked`), where the card keeps
+  // its decline and says why. The ONE rule is the card's own ([visitArrangeLock], passed by the caller as [visitShut]): a pending offer of an open project and the HIRED offer of
+  // a project under way take a visit, so the step is not shut there (B7 review B, MEDIUM-3: `projectClosed` alone drew the hired offer of a project under way as shut, while its
+  // card drew «يناسبني»). The same rule as «عروضي»'s line and the header.
+  final bool shut = visitShut;
   if (ended) {
     return OfferPathItem(
       kind: OfferPathKind.visit,
@@ -638,7 +643,8 @@ OfferPathItem? _visitItem(
       SiteVisitStatus.proposed when at != null => mine ? '${quoteDateWord(at)} — بانتظار رد $other' : shut ? quoteDateWord(at) : '${quoteDateWord(at)} — بانتظار تأكيدك',
       SiteVisitStatus.confirmed when at != null => quoteDateWord(at),
       // The contractor's own path invites a visit; the customer's card says nothing more.
-      _ => viewerIsCustomer ? '' : 'اقترح موعدًا لترى الموقع قبل التنفيذ',
+      // Where the server takes no visit the step invites none (B7 review B, MEDIUM-5).
+      _ => viewerIsCustomer || shut ? '' : 'اقترح موعدًا لترى الموقع قبل التنفيذ',
     },
     icon: Icons.event,
     colour: _blue,

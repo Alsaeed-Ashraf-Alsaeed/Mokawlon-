@@ -207,6 +207,21 @@ void main() {
     expect(_tag('01', 'visit'), findsNothing, reason: 'the visit line asks nothing of him either: a confirmation is refused over a closed project (project_open)');
   });
 
+  // offrw B7 review B, MEDIUM-3: the visit line has its OWN lock. The server takes a visit on a pending offer of an OPEN project and on the HIRED offer of a project under way, so a hired
+  // offer («مقبول - جارٍ», never «نشط») keeps «بانتظار ردك» and the amber; a finished project's («مقبول - مكتمل») does not.
+  testWidgets('B7 MEDIUM-3: a HIRED offer on a project UNDER WAY keeps «بانتظار ردك» on its visit line and the amber card; once the project is finished it does not',
+      (WidgetTester tester) async {
+    await _open(tester, <PageRow>[
+      _offer('01', status: 'approved', chip: 'accepted', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'proposed', proposedByMe: false),
+    ]);
+    expect(_words(tester, _tag('01', 'visit')), <String>['بانتظار ردك'], reason: 'a visit proposed to him over a hired offer under way: the card says it waits on him');
+    expect(_border(tester, '01'), (_amber, 1.4), reason: 'and is the amber card, as before this batch');
+    await _open(tester, <PageRow>[
+      _offer('01', status: 'approved', chip: 'done', visitAt: '2026-12-06T13:00:00.000Z', visitStatus: 'proposed', proposedByMe: false),
+    ]);
+    expect(_tag('01', 'visit'), findsNothing, reason: 'a finished project takes no visit: nothing asked of him');
+  });
+
   group('the rule itself (offerUpdatesFor)', () {
     ServiceApplication offerOf(PageRow row) => ServiceApplication.fromJson(row.data);
 
