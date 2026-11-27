@@ -21,6 +21,8 @@ class VerificationRow {
     required this.documentMatches,
     required this.scanMismatch,
     required this.scanNote,
+    this.own = false,
+    this.anotherModerator = false,
   });
 
   /// P4's row. The name is the contractor's as they asked, or the account's
@@ -42,6 +44,10 @@ class VerificationRow {
       documentMatches: matches is bool ? matches : null,
       scanMismatch: scanned && matches == false,
       scanNote: text('documentScanNote'),
+      // Literal true only (0524): a missing field is an older server, which never said it, and the buttons stay.
+      own: m['own'] == true,
+      // Literal true only, and only the server's word (0524): a missing, null or any other value is «none», and the card promises nothing.
+      anotherModerator: m['anotherModerator'] == true,
     );
   }
 
@@ -66,6 +72,33 @@ class VerificationRow {
 
   /// The view's own sentence on the scan, «لم يُفحص المستند بعد» where none has read it (0286).
   final String scanNote;
+
+  /// This request is the CALLER's own, a moderator who is also a contractor (0524): the door refuses him his own request
+  /// (`verification_party`) and another moderator decides it, so the card says that and offers him no verdict. Every other
+  /// request, a tied moderator's included, he decides.
+  final bool own;
+
+  /// On the caller's OWN row only: another live moderator exists, so «يبت فيه مشرف آخر» is true. The server says it (the app never counts moderators); false
+  /// where he is the only one, where the server never said it, and on every row that is not his own. His card makes the promise only when this is true.
+  final bool anotherModerator;
+
+  /// The same row, marked as the caller's own: a verdict refused as `party` is the server's word that it is (a read that never said so).
+  VerificationRow asOwn() => VerificationRow(
+        accountId: accountId,
+        submissions: submissions,
+        name: name,
+        phone: phone,
+        document: document,
+        documentNumber: documentNumber,
+        numberMalformed: numberMalformed,
+        documentOrdinal: documentOrdinal,
+        documentMatches: documentMatches,
+        scanMismatch: scanMismatch,
+        scanNote: scanNote,
+        own: true,
+        // A refusal as `party` says the request is his own and nothing about the bench: no promise (a read says it when it comes).
+        anotherModerator: false,
+      );
 
   /// P6's address for the document — a signed read, opened through the
   /// moderator's own session — or null where the request points at none.
@@ -114,8 +147,9 @@ class VerificationQueueApi {
   /// P5: the verdict on the submission [row] showed, with the note the
   /// contractor reads — trimmed, cut between characters, none when empty.
   /// Refused by name: 404 `not_found` (no request), 409 `conflict` with reason
-  /// `replaced` (a newer submission) or `routed` (this moderator is related to
-  /// the contractor), 403 `forbidden` (no longer stepped up).
+  /// `replaced` (a newer submission) or `party` (the request is this moderator's
+  /// own: another moderator decides it; no tie routes a request away since 0524),
+  /// 403 `forbidden` (no longer stepped up).
   Future<void> decide(VerificationRow row, {required bool approve, String note = ''}) async {
     final String cut = cutText(note.trim(), noteMax);
     await _client.postJson('/admin/verification/${row.accountId}/decision', <String, dynamic>{

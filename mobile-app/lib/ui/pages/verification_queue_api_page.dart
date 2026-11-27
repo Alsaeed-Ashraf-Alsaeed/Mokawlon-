@@ -44,7 +44,12 @@ class VerificationQueueApiPage extends StatefulWidget {
 const String kQueueMalformed = '⚠ رقم الوثيقة ليس بصيغة هذا النوع من الوثائق';
 const String kQueueGone = 'لم يعد هذا الطلب بانتظار المراجعة';
 const String kQueueReplaced = 'أرسل المقاول طلباً جديداً منذ فتحت الصفحة — أُعيد تحميل القائمة، راجعه ثم قرّر';
-const String kQueueRouted = 'لا يمكنك البت في هذا الطلب لصلتك بصاحبه — يبت فيه مشرف آخر';
+
+/// The sentence on a request that is the moderator's OWN, a moderator who is also a contractor (owner, 27 Nov 2026, «1-a»: any moderator decides any
+/// other user's badge, whatever ties they share; his own request goes to another moderator). The card draws it in place of the two verdicts. The promise
+/// «يبت فيه مشرف آخر» is made only when the server says another live moderator exists (review L-2): alone, he reads [kQueueOwnAlone].
+const String kQueueOwn = 'لا يمكنك البت في طلب توثيق حسابك — يبت فيه مشرف آخر';
+const String kQueueOwnAlone = 'لا يمكنك البت في طلب توثيق حسابك';
 
 class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> with ReadsAgainWhenShown<VerificationQueueApiPage> {
   late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
@@ -258,8 +263,10 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       } else if (reason == 'replaced') {
         showAlertToast(kQueueReplaced, context);
         await _load();
-      } else if (reason == 'routed') {
-        showAlertToast(kQueueRouted, context);
+      } else if (reason == 'party') {
+        // The request is this moderator's own (0524): the row stays, and now says so in place of the two verdicts (a server that never sent `own`).
+        setState(() => _rows = <VerificationRow>[for (final VerificationRow r in _rows) r.accountId == row.accountId ? r.asOwn() : r]);
+        showAlertToast(kQueueOwnAlone, context);
       } else {
         showAlertToast('تعذر حفظ القرار، حاول مرة أخرى', context);
       }
@@ -366,6 +373,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
     final bool busy = _busy.contains(row.accountId);
     final String? document = row.documentAddress;
     return Container(
+      key: ValueKey<String>('verification-card-${row.accountId}'),
       margin: EdgeInsets.only(bottom: 10.h),
       padding: EdgeInsets.all(14.r),
       decoration: AppTheme.cardDecoration,
@@ -393,6 +401,29 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
               ),
             ],
           ),
+          // His own request (0524): said before anything else on the card, and the two verdicts below are not drawn.
+          if (row.own) ...<Widget>[
+            SizedBox(height: 8.h),
+            Container(
+              key: ValueKey<String>('verification-own-${row.accountId}'),
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(10.r)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.info_outline, size: 16.r, color: AppTheme.accent),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(
+                      row.anotherModerator ? kQueueOwn : kQueueOwnAlone,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           SizedBox(height: 6.h),
           Text(
             '${row.phone}\n'
@@ -421,33 +452,39 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
                 label: Text('عرض صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
               ),
           ],
-          SizedBox(height: 12.h),
-          Row(
-            children: <Widget>[
-              OutlinedButton.icon(
-                onPressed: busy ? null : () => _decide(row, false),
-                icon: Icon(Icons.close, size: 15.r, color: Colors.redAccent),
-                label: Text('رفض', style: TextStyle(fontSize: 12.r, color: Colors.redAccent)),
-                style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
-              ),
-              const Spacer(),
-              ElevatedButton.icon(
-                style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
-                onPressed: busy ? null : () => _decide(row, true),
-                icon: busy
-                    ? SizedBox(
-                        width: 14.r,
-                        height: 14.r,
-                        child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
-                      )
-                    : Icon(Icons.verified_outlined, size: 16.r, color: Colors.white),
-                label: Text('توثيق الحساب',
-                    style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: Colors.white)),
-              ),
-            ],
-          ),
+          if (!row.own) ...<Widget>[
+            SizedBox(height: 12.h),
+            _verdicts(row, busy),
+          ],
         ],
       ),
+    );
+  }
+
+  /// The two verdicts, drawn on every request but the moderator's own.
+  Widget _verdicts(VerificationRow row, bool busy) {
+    return Row(
+      children: <Widget>[
+        OutlinedButton.icon(
+          onPressed: busy ? null : () => _decide(row, false),
+          icon: Icon(Icons.close, size: 15.r, color: Colors.redAccent),
+          label: Text('رفض', style: TextStyle(fontSize: 12.r, color: Colors.redAccent)),
+          style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
+        ),
+        const Spacer(),
+        ElevatedButton.icon(
+          style: ElevatedButton.styleFrom(backgroundColor: AppTheme.accent),
+          onPressed: busy ? null : () => _decide(row, true),
+          icon: busy
+              ? SizedBox(
+                  width: 14.r,
+                  height: 14.r,
+                  child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                )
+              : Icon(Icons.verified_outlined, size: 16.r, color: Colors.white),
+          label: Text('توثيق الحساب', style: TextStyle(fontSize: 12.r, fontWeight: FontWeight.bold, color: Colors.white)),
+        ),
+      ],
     );
   }
 

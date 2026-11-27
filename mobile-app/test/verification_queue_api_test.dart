@@ -4,11 +4,13 @@
 //
 // The moderators' verification queue on an API build (V3): P4's requests, oldest first, a page at a
 // time; P5's verdict naming the submission read, each refusal in its words (gone, replaced — read
-// again —, routed — the row stays —, the step-up lapsed — the gate again); the document opened by
+// again —, party — his own request, the row says so —, the step-up lapsed — the gate again; a tie
+// refuses nothing since 0524, so the old `routed` is a failure like any other); the document opened by
 // a tap through P6, never with the row, since every look is recorded. And the hub draws every queue,
 // each a door.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -37,12 +39,14 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
     headers: _json);
 
 Map<String, dynamic> _row(String id, {String name = 'مقاول التجربة', String accountName = 'حساب', bool wellFormed = true, int? ordinal = 1,
-        bool scanned = false, bool? matches, String scanNote = 'لم يُفحص المستند بعد', int submissions = 1}) =>
+        bool scanned = false, bool? matches, String scanNote = 'لم يُفحص المستند بعد', int submissions = 1, Object? own, Object? another}) =>
     <String, dynamic>{
       'accountId': id, 'contractorName': name, 'accountName': accountName, 'contractorPhone': '+966552160050',
       'document': 'commercialRegistration', 'documentNumber': '1010101010', 'numberWellFormed': wellFormed, 'submissions': submissions,
       'status': 'pending', 'note': '', 'submittedAt': '2026-11-01T10:00:00.000Z', 'decidedAt': null, 'decidedBy': null,
       'documentOrdinal': ordinal, 'documentScanned': scanned, 'documentMatches': matches, 'documentScanNote': scanNote,
+      if (own != null) 'own': own,
+      if (another != null) 'anotherModerator': another,
     };
 
 class _Server {
@@ -358,7 +362,7 @@ void main() {
       await _drainToasts(tester);
     });
 
-    testWidgets('REFUSED VERDICTS: gone leaves the row; routed keeps it; replaced reads the queue again; anything else keeps it, said', (WidgetTester tester) async {
+    testWidgets('REFUSED VERDICTS: gone leaves the row; an old server\'s `routed` is a failure like any other (no tie refuses a verdict since 0524) and keeps the row with both verdicts; replaced reads the queue again; anything else keeps it, said', (WidgetTester tester) async {
       final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')])]);
       await pump(tester, s);
       Future<void> reject(String name) async {
@@ -370,9 +374,12 @@ void main() {
         await _settle(tester);
       }
 
+      // An older server that still refuses a tie: the app no longer knows the sentence, and says what it says of any failure.
       s.decision = () => _refusal(409, 'conflict', 'routed');
       await reject('مقاول التجربة');
-      expect(<int>[find.text(kQueueRouted).evaluate().length, find.text('مقاول التجربة').evaluate().length], <int>[1, 1]);
+      expect(<int>[find.text('تعذر حفظ القرار، حاول مرة أخرى').evaluate().length, find.text('مقاول التجربة').evaluate().length], <int>[1, 1]);
+      expect(find.text(kQueueOwn), findsNothing, reason: 'a tie\'s refusal was read as the moderator\'s own request');
+      expect(<int>[find.text('رفض').evaluate().length, find.text('توثيق الحساب').evaluate().length], <int>[2, 2], reason: 'a row lost its verdicts to a refusal that is not the party\'s');
       await _drainToasts(tester);
 
       s.decision = () => _refusal(500, 'internal');
@@ -392,6 +399,130 @@ void main() {
       expect(<int>[find.text(kQueueGone).evaluate().length, find.text('مقاول التجربة').evaluate().length, find.text('مقاول ثان').evaluate().length],
           <int>[1, 0, 1]);
       await _drainToasts(tester);
+    });
+
+    testWidgets('HIS OWN REQUEST (0524, owner 1-a): the server\'s `own` draws the sentence first in its own box and NO verdict, the document stays openable; the row beside it, and a request he is tied to (the server says nothing of ties), keep both verdicts and say nothing', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1, name: 'مشرف مقاول', own: true, another: true), _row(_a2, name: 'مقاول ثان', own: false), _row(_a3, name: 'مقاول ثالث')]),
+      ]);
+      await pump(tester, s);
+      final Finder own = find.byKey(const ValueKey<String>('verification-card-$_a1'));
+      final Finder other = find.byKey(const ValueKey<String>('verification-card-$_a2'));
+      final Finder silent = find.byKey(const ValueKey<String>('verification-card-$_a3'));
+      expect(<int>[own.evaluate().length, other.evaluate().length, silent.evaluate().length], <int>[1, 1, 1], reason: 'the three rows are drawn: the controls');
+      expect(find.byKey(const ValueKey<String>('verification-own-$_a1')), findsOneWidget);
+      expect(find.descendant(of: own, matching: find.text(kQueueOwn)), findsOneWidget);
+      expect(kQueueOwn, 'لا يمكنك البت في طلب توثيق حسابك — يبت فيه مشرف آخر', reason: 'the owner\'s words, as COPY-FINAL has them');
+      expect(find.text(kQueueOwn), findsOneWidget, reason: 'one sentence on the screen: his own row\'s');
+      expect(<int>[
+        find.descendant(of: own, matching: find.text('رفض')).evaluate().length,
+        find.descendant(of: own, matching: find.text('توثيق الحساب')).evaluate().length,
+      ], <int>[0, 0], reason: 'his own request offered a verdict the door refuses');
+      for (final Finder card in <Finder>[other, silent]) {
+        expect(<int>[
+          find.descendant(of: card, matching: find.text('رفض')).evaluate().length,
+          find.descendant(of: card, matching: find.text('توثيق الحساب')).evaluate().length,
+          find.descendant(of: card, matching: find.text(kQueueOwn)).evaluate().length,
+          find.descendant(of: card, matching: find.text(kQueueOwnAlone)).evaluate().length,
+        ], <int>[1, 1, 0, 0], reason: 'a request that is not his own lost its verdicts, or says it is');
+      }
+      expect(find.descendant(of: own, matching: find.text('عرض صورة الوثيقة')), findsOneWidget, reason: 'looking at the papers decides nothing');
+      expect(tester.getTopLeft(find.descendant(of: own, matching: find.text(kQueueOwn))).dy,
+          lessThan(tester.getTopLeft(find.descendant(of: own, matching: find.text('عرض صورة الوثيقة'))).dy), reason: 'the sentence is above the document');
+      expect(s.said, <String>['GET /admin/verification?status=pending&limit=20'], reason: 'saying so asks the server nothing more');
+    });
+
+    testWidgets('HIS OWN REQUEST, ALONE (review L-2): the promise «another moderator decides it» is made only when the server says another live moderator exists; alone, and where the server says nothing, the card says the short form and promises nothing', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[
+          _row(_a1, name: 'مشرف وحيد', own: true, another: false),
+          _row(_a2, name: 'مشرف بلا قول', own: true),                    // an older server never said it
+          _row(_a3, name: 'مشرف بقيمة غريبة', own: true, another: 'true'),
+        ]),
+      ]);
+      await pump(tester, s);
+      for (final String id in <String>[_a1, _a2, _a3]) {
+        final Finder card = find.byKey(ValueKey<String>('verification-card-$id'));
+        expect(find.descendant(of: card, matching: find.text(kQueueOwnAlone)), findsOneWidget, reason: id);
+        expect(find.descendant(of: card, matching: find.text(kQueueOwn)), findsNothing, reason: 'WRONG PICK: the long form promised another moderator where none was said to exist ($id)');
+      }
+      expect(kQueueOwnAlone, 'لا يمكنك البت في طلب توثيق حسابك', reason: 'COPY-FINAL\'s short form');
+      expect(find.text(kQueueOwn), findsNothing);
+    });
+
+    testWidgets('A VERDICT REFUSED AS `party` (a server that never said `own`): the row turns into his own, said in the short form (the refusal says nothing of the bench) and with no verdict; the row beside it is untouched; the next read, which says `own` and that another moderator exists, replaces the guess with the long form', (WidgetTester tester) async {
+      final _Server s = _Server(<http.Response Function()>[
+        _page(<Map<String, dynamic>>[_row(_a1), _row(_a2, name: 'مقاول ثان')]),
+        _page(<Map<String, dynamic>>[_row(_a1, own: true, another: true), _row(_a2, name: 'مقاول ثان')]),
+      ]);
+      await pump(tester, s);
+      final Finder first = find.byKey(const ValueKey<String>('verification-card-$_a1'));
+      expect(find.byKey(const ValueKey<String>('verification-own-$_a1')), findsNothing, reason: 'CONTROL: nothing is his own before the press');
+      s.decision = () => _refusal(409, 'conflict', 'party');
+      await tester.tap(find.descendant(of: first, matching: find.text('رفض')));
+      await _settle(tester);
+      await tester.enterText(find.byType(TextField), 'الصورة غير واضحة');
+      await tester.tap(find.text('رفض الطلب'));
+      await _settle(tester);
+      expect(s.said.last, 'POST /admin/verification/$_a1/decision');
+      expect(find.byKey(const ValueKey<String>('verification-own-$_a1')), findsOneWidget, reason: 'the row did not say it is his own');
+      expect(find.text(kQueueOwnAlone), findsNWidgets(2), reason: 'the card\'s sentence and the toast, both the short form: the refusal says nothing of the bench');
+      expect(find.text(kQueueOwn), findsNothing, reason: 'a promise made on a guess');
+      expect(<int>[
+        find.descendant(of: first, matching: find.text('رفض')).evaluate().length,
+        find.descendant(of: first, matching: find.text('توثيق الحساب')).evaluate().length,
+      ], <int>[0, 0], reason: 'the same two buttons were offered again');
+      expect(find.text('مقاول التجربة'), findsOneWidget, reason: 'the row stays: another moderator decides it');
+      expect(find.descendant(of: find.byKey(const ValueKey<String>('verification-card-$_a2')), matching: find.text('توثيق الحساب')), findsOneWidget);
+      await _drainToasts(tester);
+      // The next read (a pull) is the server's word: his own, and another moderator exists, so the long form replaces the guess.
+      await tester.fling(find.text('مقاول ثان'), const Offset(0, 400), 1200);
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      await _settle(tester);
+      expect(s.said.where((String l) => l.startsWith('GET /admin/verification?')).length, 2, reason: 'the pull did not read the list');
+      expect(find.byKey(const ValueKey<String>('verification-own-$_a1')), findsOneWidget);
+      expect(<int>[find.text(kQueueOwn).evaluate().length, find.text(kQueueOwnAlone).evaluate().length], <int>[1, 0], reason: 'the read said another moderator exists');
+    });
+
+    test('`own` is read as true only when it is true: a missing field (an older server), null, a string and a number are all false; asOwn changes nothing but it', () {
+      expect(VerificationRow.fromJson(_row(_a1)).own, isFalse);
+      for (final Object? v in <Object?>[null, 'true', 1, 0, false]) {
+        expect(VerificationRow.fromJson(<String, dynamic>{..._row(_a1), 'own': v}).own, isFalse, reason: '$v');
+      }
+      final VerificationRow mine = VerificationRow.fromJson(_row(_a1, own: true));
+      expect(mine.own, isTrue);
+      // `anotherModerator` too is true only when it is the literal true: missing (an older server), null, a string, a number and false are all «none».
+      expect(mine.anotherModerator, isFalse);
+      for (final Object? v in <Object?>[null, 'true', 1, 0, false]) {
+        expect(VerificationRow.fromJson(<String, dynamic>{..._row(_a1, own: true), 'anotherModerator': v}).anotherModerator, isFalse, reason: '$v');
+      }
+      expect(VerificationRow.fromJson(_row(_a1, own: true, another: true)).anotherModerator, isTrue);
+      expect(VerificationRow.fromJson(_row(_a1, own: true, another: true)).asOwn().anotherModerator, isFalse, reason: 'a refusal as party says nothing of the bench');
+      final VerificationRow plain = VerificationRow.fromJson(_row(_a2, submissions: 4, wellFormed: false, scanned: true, matches: false, scanNote: 'الرقم لا يطابق الصورة'));
+      final VerificationRow marked = plain.asOwn();
+      expect(<Object?>[marked.own, marked.accountId, marked.submissions, marked.name, marked.phone, marked.document, marked.documentNumber, marked.numberMalformed, marked.documentOrdinal, marked.documentMatches, marked.scanMismatch, marked.scanNote],
+          <Object?>[true, plain.accountId, plain.submissions, plain.name, plain.phone, plain.document, plain.documentNumber, plain.numberMalformed, plain.documentOrdinal, plain.documentMatches, plain.scanMismatch, plain.scanNote],
+          reason: 'marking a row his own changed another field');
+      expect(plain.own, isFalse, reason: 'the original is not changed in place');
+    });
+
+    test('the key the app reads is the one the server writes: core\'s QueuedVerification and row(), and the route\'s response schema, where a field must be REQUIRED or the route strips it; no `routed` anywhere', () {
+      final String core = File('../backend/core/src/verification-admin.ts').readAsStringSync();
+      final String route = File('../backend/api/src/verification-admin-routes.ts').readAsStringSync();
+      expect(core, contains('own: boolean;'));
+      expect(core, contains('(q.account_id = app_account_id()) AS own'));
+      expect(core, contains('own: r.own === true,'));
+      expect(route, contains("own: { type: 'boolean' }"));
+      expect(RegExp(r"required: \[[^\]]*'own'[^\]]*\]").hasMatch(route), isTrue, reason: 'a response schema strips a field it does not DECLARE, and core always sends this one, so it is also required');
+      expect(core, contains('anotherModerator: boolean | null;'));
+      expect(core, contains('CASE WHEN q.account_id = app_account_id() THEN verification_another_moderator() END AS another_moderator'));
+      expect(route, contains("anotherModerator: { type: ['boolean', 'null'] }"));
+      expect(RegExp(r"required: \[[^\]]*'anotherModerator'[^\]]*\]").hasMatch(route), isTrue, reason: 'core always sends it, so the response requires it');
+      expect(File('lib/data/api/verification_queue_api.dart').readAsStringSync(), contains("anotherModerator: m['anotherModerator'] == true,"));
+      expect(route, contains("fail(reply, 409, 'conflict', { reason: 'party' })"));
+      expect(<bool>[core.contains('verification_routed'), route.contains('verification_routed'), route.contains("reason: 'routed'")], <bool>[false, false, false]);
+      expect(File('lib/data/api/verification_queue_api.dart').readAsStringSync(), contains("own: m['own'] == true,"));
     });
 
     testWidgets('THE STEP-UP LAPSED on a verdict (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
