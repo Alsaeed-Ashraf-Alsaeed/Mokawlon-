@@ -135,9 +135,9 @@ final RegExp kOtherForbidden = RegExp(r'[\p{Cc}\u061C\u200B\u200E\u200F\u202A-\u
 
 /// The six characters a seller means as a SPACE or a line break between two words: TAB, LF, CR, VT, FF and the next-line control U+0085. Pasted between two words, taking them out joined the
 /// words into one («مع\tسائق» became «معسائق»), so [withoutOtherForbidden] turns each into one space before it takes the rest of [kOtherForbidden] out.
-final RegExp _otherWordBreaks = RegExp('[\t\n\r\u000B\u000C\u0085]');
+final RegExp _otherWordBreaks = RegExp('\r\n|[\t\n\r\u000B\u000C\u0085]');
 
-/// [text] as the box keeps it: each of the six [_otherWordBreaks] becomes ONE space (a CRLF, two), then the rest of what the server refuses in a written «أخرى» ([kOtherForbidden]) is removed.
+/// [text] as the box keeps it: each of the six [_otherWordBreaks] becomes ONE space (a CRLF, the line break Windows and some iPhone apps paste, ONE as well), then the rest of what the server refuses in a written «أخرى» ([kOtherForbidden]) is removed.
 /// What it returns holds none of [kOtherForbidden], so the server keeps it whole.
 String withoutOtherForbidden(String text) => text.replaceAll(_otherWordBreaks, ' ').replaceAll(kOtherForbidden, '');
 

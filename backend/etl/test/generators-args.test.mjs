@@ -88,6 +88,8 @@ const BAD_FOR_ALL = [
   ['a SECOND --out with a path (the first was used and the second ignored)', ['--out', 'elsewhere/a.ts', '--out', 'elsewhere/b.ts'], /--out was given twice; give it once/],
   ['a second --out with nothing after it', ['--out', 'elsewhere/a.ts', '--out'], /--out was given twice/],
   ['three --out in a row', ['--out', 'elsewhere/a.ts', '--out', 'elsewhere/b.ts', '--out', 'elsewhere/c.ts'], /--out was given twice/],
+  // The pre-push review's S2: the second `--out` was not counted when a flag followed it, so the project generator ran its check against a.ts.
+  ['a second --out followed by a flag (--check, which the project generator knows)', ['--out', 'elsewhere/a.ts', '--out', '--check'], /--out was given twice/],
 ];
 // `--check` is the project generator's own, and nobody else's: on the other two it was ignored and the mirror was written.
 const BAD_FOR = {

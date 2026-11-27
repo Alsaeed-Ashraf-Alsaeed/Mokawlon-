@@ -23,13 +23,35 @@ class OtherTextFormatter extends TextInputFormatter {
 
   static String _clean(String text) => cutText(withoutOtherForbidden(text), kOtherTextMax);
 
+  /// [text] read as the old value with its caret or selection replaced by an insertion, when it is one and it does not fit: what was around the selection, cleaned, and the insertion,
+  /// cleaned and cut to the room left. Null when [text] is not such an insertion, or it fits (the ordinary path takes it).
+  static TextEditingValue? _cutTheInsertion(TextEditingValue oldValue, String text) {
+    final TextSelection was = oldValue.selection;
+    if (!was.isValid) return null;
+    final String old = oldValue.text;
+    final String before = old.substring(0, was.start), after = old.substring(was.end);
+    if (text.length < before.length + after.length || !text.startsWith(before) || !text.endsWith(after)) return null;
+    final String cleanBefore = withoutOtherForbidden(before), cleanAfter = withoutOtherForbidden(after);
+    final String insertion = withoutOtherForbidden(text.substring(before.length, text.length - after.length));
+    final int room = kOtherTextMax - cleanBefore.length - cleanAfter.length;
+    if (room < 0 || insertion.length <= room) return null;
+    final String fit = cutText(insertion, room);
+    return TextEditingValue(text: '$cleanBefore$fit$cleanAfter', selection: TextSelection.collapsed(offset: cleanBefore.length + fit.length));
+  }
+
   @override
   TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
     final String text = newValue.text;
     // A BOX ALREADY AT THE CAP THAT IS TYPED INTO KEEPS WHAT IT HOLDS (Flutter's own `LengthLimitingTextInputFormatter` rule). Cutting the new text from its end instead dropped the
     // LAST letter of a full box when a letter was typed in the middle, so what was sent no longer ended with what the seller wrote last. A paste that overflows a box that is NOT full
     // still falls through to the cut below, which stops at the cap and never inside a letter or an emoji.
-    if (oldValue.text.length >= kOtherTextMax && withoutOtherForbidden(text).length > kOtherTextMax) return oldValue;
+    // Only for a CARET, as Flutter's rule: a selection that is pasted over is replaced, below.
+    if (oldValue.text.length >= kOtherTextMax && oldValue.selection.isCollapsed && withoutOtherForbidden(text).length > kOtherTextMax) return oldValue;
+    // WHAT WAS TYPED OR PASTED IS WHAT IS CUT, never what the box already held (the pre-push review's S1): a paste over a selection, or a letter typed into a box one unit short of
+    // full, cut the new text from its END, so the box's own last letters went to make room for it. The old text around the caret or the selection is kept whole, and the inserted
+    // part is cut to the room left, never inside a letter or an emoji.
+    final TextEditingValue? inserted = _cutTheInsertion(oldValue, text);
+    if (inserted != null) return inserted;
     final String clean = _clean(text);
     if (clean == text) return newValue;
     // The caret stays after the same letters: what lay before it, cleaned the same way.

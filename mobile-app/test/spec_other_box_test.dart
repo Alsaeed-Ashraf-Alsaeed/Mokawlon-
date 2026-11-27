@@ -151,6 +151,12 @@ void main() {
       expect(withoutOtherForbidden('👨\u200D👩\u200D👧'), '👨\u200D👩\u200D👧', reason: 'a ZWJ family emoji is kept by the server');
       expect(withoutOtherForbidden('❤\uFE0F'), '❤\uFE0F');
     });
+
+    test('A CRLF (the line break Windows and some iPhone apps paste) is ONE space, not two (the pre-push review\'s S3)', () {
+      expect(withoutOtherForbidden('سطر أول\r\nسطر ثانٍ'), 'سطر أول سطر ثانٍ');
+      expect(withoutOtherForbidden('أ\r\n\r\nب'), 'أ  ب', reason: 'two line breaks are two spaces, as two newlines are');
+      expect(withoutOtherForbidden('أ\n\rب'), 'أ  ب', reason: 'LF then CR is not a CRLF');
+    });
   });
 
   group('(a) THE CHECK REFUSES WHAT THE SERVER DROPS, in one sentence', () {
@@ -298,6 +304,33 @@ void main() {
 
     test('A MARK TYPED INTO A FULL BOX leaves it as it was: the mark is taken out and nothing is added', () {
       expect(formatter.formatEditUpdate(value(full), value('${full.substring(0, 10)}\u200F${full.substring(10)}', caret: 11)).text, full);
+    });
+
+    // The pre-push review's S1: only a CARET in a full box keeps the old value. A paste over a SELECTION replaces it, and what is typed or pasted is what is cut, never the box's own letters.
+    test('A FULL BOX, ALL OF IT SELECTED, AND A PASTE OF 150: the first 100 units of the paste (Flutter\'s rule), not the old text', () {
+      final TextEditingValue old = TextEditingValue(text: full, selection: TextSelection(baseOffset: 0, extentOffset: full.length));
+      final TextEditingValue out = formatter.formatEditUpdate(old, value('ب' * 150));
+      expect(out.text, 'ب' * 100);
+      expect(out.selection, const TextSelection.collapsed(offset: 100));
+    });
+
+    test('A FULL BOX, 20 UNITS SELECTED, 30 PASTED OVER THEM: the 20 become the first 20 of the paste, and what followed the selection is kept whole', () {
+      final TextEditingValue old = TextEditingValue(text: full, selection: const TextSelection(baseOffset: 10, extentOffset: 30));
+      final TextEditingValue out = formatter.formatEditUpdate(old, value('${full.substring(0, 10)}${'ب' * 30}${full.substring(30)}', caret: 40));
+      expect(out.text, '${full.substring(0, 10)}${'ب' * 20}${full.substring(30)}');
+      expect(out.text.endsWith('ز'), isTrue, reason: 'the box\'s own last letter went to make room for the paste');
+      expect(out.selection, const TextSelection.collapsed(offset: 30));
+    });
+
+    test('A BOX ONE UNIT SHORT OF FULL, AN EMOJI TYPED AFTER THE 10TH: the emoji does not fit and is left out whole, and the box keeps its last letter; two short, it fits', () {
+      final String ninetyNine = full.substring(0, 99);
+      expect(ninetyNine.endsWith('ذ'), isTrue);
+      final TextEditingValue out = formatter.formatEditUpdate(value(ninetyNine, caret: 10), value('${ninetyNine.substring(0, 10)}😀${ninetyNine.substring(10)}', caret: 12));
+      expect(out.text, ninetyNine);
+      expect(out.selection, const TextSelection.collapsed(offset: 10));
+      final String ninetyEight = full.substring(0, 98);
+      final String typed = '${ninetyEight.substring(0, 10)}😀${ninetyEight.substring(10)}';
+      expect(formatter.formatEditUpdate(value(ninetyEight, caret: 10), value(typed, caret: 12)).text, typed);
     });
 
     test('A PASTE THAT OVERFLOWS A BOX THAT IS NOT FULL is cut at the cap, from its end: 100 units, whole letters, whole emoji', () {

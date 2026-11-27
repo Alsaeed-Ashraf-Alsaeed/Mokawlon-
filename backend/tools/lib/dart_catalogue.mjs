@@ -112,8 +112,12 @@ export function refuseUnknownArguments(argv, { script, mirror, flags = [] }) {
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--out') {
       const value = rest[i + 1];
-      // Its value is the next word unless that is a `--flag`: an `--out` with none is `outPath`'s to refuse by name («--out needs a path after it»), and is not counted below.
-      if (value !== undefined && value.startsWith('--')) continue;
+      // Its value is the next word unless that is a `--flag`: an `--out` with none is `outPath`'s to refuse by name («--out needs a path after it»). It still COUNTS, unless the flag after
+      // it is `--out` itself (`--out --out` stays `outPath`'s): otherwise a second `--out` followed by a flag the generator knows (`--out a.ts --out --check`) passed as one `--out`.
+      if (value !== undefined && value.startsWith('--')) {
+        if (value !== '--out' && ++outs === 2) refused.push('--out was given twice; give it once');
+        continue;
+      }
       outs++;
       if (value !== undefined) {
         // One that starts with a single dash is refused here, by name.
