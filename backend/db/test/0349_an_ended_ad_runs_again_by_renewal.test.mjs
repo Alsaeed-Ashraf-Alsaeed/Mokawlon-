@@ -150,7 +150,7 @@ describe('0349 renewing', () => {
     assert.equal(await onTheBoard(id), 1);
     assert.deepEqual(await lastNotice(me), {
       title: 'تم نشر إعلانك المموّل',
-      body: 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن أعلى الصفحة الرئيسية',
+      body: 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن بين العقارات والمشاريع والمنتجات',
     });
     // And once running it is not renewable: there is nothing to have ended.
     assert.equal(await renew(me, id), 'not_renewable');
@@ -228,7 +228,7 @@ describe('0349 the publisher\'s notice is chosen from the board', () => {
     assert.equal(await onTheBoard(id), 0);
     assert.deepEqual(await lastNotice(me), {
       title: 'تم اعتماد إعلانك المموّل',
-      body: 'إعلانك "إعلان موقوف" اعتُمد، وهو متوقف مؤقتًا. شغّله ليظهر أعلى الصفحة الرئيسية',
+      body: 'إعلانك "إعلان موقوف" اعتُمد، وهو متوقف مؤقتًا. شغّله ليظهر بين العقارات والمشاريع والمنتجات',
     });
   });
 
@@ -349,7 +349,7 @@ describe('0349 the sweep, behind a writer holding the row', () => {
     assert.equal(await onTheBoard(id), 1, 'a renewal the sweep waited for, once approved, is on no board');
     assert.deepEqual(await lastNotice(me), {
       title: 'تم نشر إعلانك المموّل',
-      body: 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن أعلى الصفحة الرئيسية',
+      body: 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن بين العقارات والمشاريع والمنتجات',
     });
   });
 

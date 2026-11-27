@@ -147,9 +147,10 @@ describe('0253 the decision, and the publisher\'s notice', () => {
     assert.equal(Number(row.run_days), 30, 'the run window is not the ad board\'s thirty days');
     const [notice] = (await noticesFor(me)).slice(-1);
     // NOT PORTED FROM FIREBASE — there is no `onAdDecided`. Derived from the product's own
-    // copy: `sponsored_ad_form_page.dart` promises «إعلانك يظهر أعلى الصفحة الرئيسية».
+    // copy: `sponsored_ad_form_page.dart` promises «إعلانك يظهر بين العقارات والمشاريع والمنتجات» (0522; it said
+    // «أعلى الصفحة الرئيسية» until the owner moved the adverts into the boards, 27 Nov 2026).
     assert.equal(notice.title, 'تم نشر إعلانك المموّل');
-    assert.equal(notice.body, 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن أعلى الصفحة الرئيسية');
+    assert.equal(notice.body, 'إعلانك "مؤسسة الإنشاءات الحديثة" ظاهر الآن بين العقارات والمشاريع والمنتجات');
     assert.equal(notice.type, 'moderation');
     assert.equal(notice.target_type, 'sponsoredAd');
     assert.equal(notice.target_id, id);
@@ -190,7 +191,7 @@ describe('0253 the decision, and the publisher\'s notice', () => {
     const c = await ad(me, long);
     await decide(c, 'approved');
     assert.equal((await noticesFor(me)).slice(-1)[0].body,
-      `إعلانك "${'ا'.repeat(40)}…" ظاهر الآن أعلى الصفحة الرئيسية`);
+      `إعلانك "${'ا'.repeat(40)}…" ظاهر الآن بين العقارات والمشاريع والمنتجات`);
     const d = await ad(me, long);
     await decide(d, 'rejected', 'ن'.repeat(120));
     assert.equal((await noticesFor(me)).slice(-1)[0].body,
@@ -204,7 +205,7 @@ describe('0253 the decision, and the publisher\'s notice', () => {
     // that either exists.
     //
     // Whatever a decision does to `expires_at`, an approval that sends
-    // «ظاهر الآن أعلى الصفحة الرئيسية» must leave a row `sponsored_ads_live` returns.
+    // «ظاهر الآن بين العقارات والمشاريع والمنتجات» must leave a row `sponsored_ads_live` returns.
     const onTheBoard = async (id) => Number((await db.query(
       'SELECT count(*) FROM sponsored_ads_live WHERE id = $1', [id])).rows[0].count);
 

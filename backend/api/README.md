@@ -429,12 +429,14 @@ goods and property approvals' not-showing notices, 0350, are the others: below).
 there is no `onAdDecided` — Firebase never told a publisher anything. The slots existed
 though: `notification_type.sponsoredAdUpdate` and `notification_target.sponsoredAd` have been
 in the schema since 0160 and nothing ever filled them. The words are derived from the
-product's own copy — `sponsored_ad_form_page.dart` promises «إعلانك يظهر أعلى الصفحة
-الرئيسية», so the approval says the announcement is where the form promised:
+product's own copy — `sponsored_ad_form_page.dart` promises «إعلانك يظهر بين العقارات
+والمشاريع والمنتجات، بالتناوب مع الإعلانات الأخرى», so the approval says the announcement is where
+the form promised (0522: an advert left the top of the home page for the boards, one after every
+five listings; the owner, 27 Nov 2026, approved these words):
 
-    approved, on the board   «تم نشر إعلانك المموّل»   / «إعلانك "…" ظاهر الآن أعلى الصفحة الرئيسية»
+    approved, on the board   «تم نشر إعلانك المموّل»   / «إعلانك "…" ظاهر الآن بين العقارات والمشاريع والمنتجات»
     approved, run ended      «تم اعتماد إعلانك المموّل» / «… اعتُمد، لكن مدة عرضه انتهت. أعد نشره ليُعرض من جديد»
-    approved, paused         «تم اعتماد إعلانك المموّل» / «… اعتُمد، وهو متوقف مؤقتًا. شغّله ليظهر أعلى الصفحة الرئيسية»
+    approved, paused         «تم اعتماد إعلانك المموّل» / «… اعتُمد، وهو متوقف مؤقتًا. شغّله ليظهر بين العقارات والمشاريع والمنتجات»
     approved, owner hidden   «تم اعتماد إعلانك المموّل» / «… اعتُمد»
     rejected                 «لم يتم نشر إعلانك المموّل» / the note, or «… لم يُقبل. يمكنك تعديله وإعادة إرساله»
 
