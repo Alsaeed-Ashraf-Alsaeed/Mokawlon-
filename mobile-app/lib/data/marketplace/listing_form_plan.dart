@@ -112,27 +112,168 @@ bool deliveryIsOffered(Map<String, dynamic> specs) {
   return scope is String && scope.trim().isNotEmpty && scope != 'بدون توصيل';
 }
 
-SpecField _worded(SpecField f, {String? label, List<String>? options, bool? required}) => SpecField(
+SpecField _worded(SpecField f, {String? label, List<String>? options, bool? required, List<String>? retired, String? hint, num? max}) => SpecField(
       key: f.key,
       label: label ?? f.label,
       kind: f.kind,
       options: options ?? f.options,
       unit: f.unit,
       min: f.min,
-      max: f.max,
+      max: max ?? f.max,
       required: required ?? f.required,
-      hint: f.hint,
+      hint: hint ?? f.hint,
       offers: f.offers,
       whenTrue: f.whenTrue,
       forWanted: f.forWanted,
-      retired: f.retired,
+      retired: retired ?? f.retired,
     );
 
 SpecField? _declared(ListingTypeSpec spec, ListingOfferType offer, String key) {
-  for (final SpecField f in fieldsFor(spec, offer)) {
+  for (final SpecField f in askedFor(spec, offer)) {
     if (f.key == key) return f;
   }
   return null;
+}
+
+// ---------------------------------------------------------------- what the form asks, per mode (§5.2)
+
+/// Whether the type is a MACHINE for what a hire asks (§5.2, S21): the equipment family less its scaffolding, formwork and shoring, and the generators of the
+/// electrical group. A machine has an operator, a shift and a fuel; a scaffold, a formwork, a tool and an attachment have none, and are never asked them.
+bool typeIsMachine(ListingTypeSpec spec) => spec.key == 'generatorSet' || (spec.group.family == ListingFamily.equipment && spec.group != ListingGroup.shoring);
+
+/// The latest «سنة الصنع» the form takes: next year's, because a model of the coming year is already on sale in the autumn. The catalogue keeps its 2100 for the server.
+int listingMaxManufactureYear([DateTime? now]) => (now ?? DateTime.now()).year + 1;
+
+/// The three questions a wish never asks (§5.2): a wish has no batch, no shelf life and nothing installed in its price.
+const Set<String> _wantedNeverAsks = <String>{'batchDate', 'shelfLifeMonths', 'installationIncluded'};
+
+/// What a hire never asks of a type that has no operator, shift or fuel.
+const Set<String> _machineOnlyRentKeys = <String>{'withOperator', 'shiftHours', 'fuelResponsibility'};
+
+/// The sentence under «نطاق الخدمة», the hire's name for «نطاق التوصيل» (§5.2).
+const String kRentServiceScopeLabel = 'نطاق الخدمة';
+const String kRentServiceScopeHint = 'إلى أين تنقل المعدة للمستأجر';
+
+/// «الحالة» of a wish (§5.2): what the person would take.
+const String kWantedConditionLabel = 'الحالة المقبولة';
+
+/// «سنة الصنع» of a wish: the oldest model it accepts.
+const String kWantedYearLabel = 'سنة الصنع (من)';
+
+/// «نطاق الطلب» of a wish to hire: who drives it. «مطلوب التوصيل للموقع» of the same wish: who brings it.
+const String kWantedOperatorLabel = 'المشغّل';
+const String kWantedBringLabel = 'مطلوب نقلها للموقع';
+
+/// EVERYTHING the form asks of a type under an offer, in the order the catalogue declares it (§5.2). The catalogue's declarations are the SUPERSET (the server keeps its
+/// per-group composition, and a reader that labels a stored answer reads it too); this is the narrower thing a person is asked, worded for the mode: a hire is not asked its
+/// warranty, a wish is not asked its serial number, only a machine is asked its operator. Every question of it is one of [fieldsFor]'s, by key, and in its order. What the
+/// form draws, checks and sends goes through here and nowhere else.
+List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime? now}) {
+  final ListingMode mode = listingModeOf(offer);
+  final bool machine = typeIsMachine(spec);
+  final int maxYear = listingMaxManufactureYear(now);
+  final List<SpecField> asked = <SpecField>[];
+
+  void add(SpecField? f) {
+    if (f == null) return;
+    // «سنة الصنع» goes up to next year in every mode; a wish says «(من)» and asks it of nobody.
+    asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, required: mode.isWanted ? false : null) : f);
+  }
+
+  for (final SpecField f in spec.fields) {
+    add(_ownFor(spec, mode, f));
+  }
+  for (final SpecField f in kCommonFields) {
+    add(_commonFor(mode, f));
+  }
+  if (spec.group.family == ListingFamily.equipment) {
+    for (final SpecField f in kMachineFields) {
+      if (!mode.isWanted || f.key == 'manufactureYear') add(f);
+    }
+  } else if (mode == ListingMode.sale || mode == ListingMode.wantedBuy) {
+    // What the quantity is made of: step 3 asks it after the unit. A hire has no unit.
+    for (final SpecField f in kUnitFields) {
+      add(mode.isWanted && f.required ? _worded(f, required: false) : f);
+    }
+  }
+  if (!mode.isWanted) {
+    for (final SpecField f in kSupplyFields) {
+      add(_supplyFor(mode, f));
+    }
+  }
+  if (mode == ListingMode.rent) {
+    for (final SpecField f in kRentFields) {
+      add(_machineOnlyRentKeys.contains(f.key) && !machine ? null : f);
+    }
+  }
+  if (mode.isWanted) {
+    for (final SpecField f in kWantedFields) {
+      add(_wantedFor(mode, machine, f));
+    }
+  }
+  return asked;
+}
+
+/// A question of the type's own, as [mode] asks it: «التركيب والفك» only of a hire (`offers`); a hire has no unit, so none of the questions bound to it; a hire of a scaffold
+/// asks «التركيب والفك» and not the old yes or no that asked the same; a wish asks none of the three it never asks, and every other question of it is optional
+/// (nothing it asks is required of the person who only wants something), «حدد الصنف» of an «أخرى» type excepted: a moderator must know what it is.
+SpecField? _ownFor(ListingTypeSpec spec, ListingMode mode, SpecField f) {
+  final List<String>? offers = f.offers;
+  if (offers != null && !offers.contains(mode.name)) return null;
+  if (mode.isTimed && kUnitBoundKeys.contains(f.key)) return null;
+  if (mode == ListingMode.rent && f.key == 'installationIncluded' && spec.fields.any((SpecField o) => o.key == 'installDismantle')) return null;
+  if (mode.isWanted) {
+    if (_wantedNeverAsks.contains(f.key)) return null;
+    return f.required && f.key != 'otherKind' ? _worded(f, required: false) : f;
+  }
+  return f;
+}
+
+/// «الحالة», «بلد المنشأ», «صفة المعلن», «طريقة السداد»: a sale asks them as declared, but never offers «أي حالة»; a hire is not offered «سكراب» or «فائض مشروع» either;
+/// a wish asks «الحالة المقبولة» and says «أي حالة» last, and requires none of them.
+SpecField _commonFor(ListingMode mode, SpecField f) {
+  if (f.key == 'condition') {
+    switch (mode) {
+      case ListingMode.sale:
+        return _worded(f, retired: <String>[...f.retired, 'أي حالة']);
+      case ListingMode.rent:
+        return _worded(f, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع', 'أي حالة']);
+      case ListingMode.wantedBuy:
+      case ListingMode.wantedRent:
+        return _worded(f, label: kWantedConditionLabel, required: false);
+    }
+  }
+  return mode.isWanted && f.required ? _worded(f, required: false) : f;
+}
+
+/// The supply block as [mode] asks it (a wish asks none): a sale asks all of it, a hire only «التوفر» (two answers and the «أخرى» chip) and «نطاق الخدمة», its name for where
+/// the machine goes. Never the lead time, the unloading, the warranty or «السعر شامل التوصيل» of it (S22).
+SpecField? _supplyFor(ListingMode mode, SpecField f) {
+  if (mode != ListingMode.rent) return f;
+  switch (f.key) {
+    case 'availability':
+      return _worded(f, retired: <String>[...f.retired, 'دفعة قادمة', 'كمية محدودة']);
+    case 'deliveryScope':
+      return _worded(f, label: kRentServiceScopeLabel, hint: kRentServiceScopeHint);
+    default:
+      return null;
+  }
+}
+
+/// The wanted block as a wish asks it: «نطاق الطلب» of a buy is «توريد فقط» or «توريد وتركيب»; of a hire (a machine only) it is «المشغّل» and optional; «المدة المطلوبة» is a
+/// hire's alone; the site is «مطلوب التوصيل للموقع» of a buy and «مطلوب نقلها للموقع» of a hire.
+SpecField? _wantedFor(ListingMode mode, bool machine, SpecField f) {
+  switch (f.key) {
+    case 'requestScope':
+      if (mode == ListingMode.wantedBuy) return _worded(f, retired: <String>[...f.retired, 'تأجير بدون مشغل', 'تأجير مع مشغل']);
+      return machine ? _worded(f, label: kWantedOperatorLabel, required: false, retired: <String>[...f.retired, 'توريد فقط', 'توريد وتركيب']) : null;
+    case 'neededDuration':
+      return mode == ListingMode.wantedRent ? f : null;
+    case 'deliveryToSite':
+      return mode == ListingMode.wantedRent ? _worded(f, label: kWantedBringLabel) : f;
+    default:
+      return f;
+  }
 }
 
 /// The keys step 3 asks INSTEAD OF step 2 for this type and offer, shown or not: the unit-bound questions the type declares (a sale and a wish to buy have
@@ -148,11 +289,11 @@ Set<String> stepThreeKeys(ListingTypeSpec spec, ListingOfferType offer) {
   };
 }
 
-/// What step 2 asks: the catalogue's questions for this type and offer, less what moved to step 3 and less the two minimums (§5.3).
+/// What step 2 asks: [askedFor] this type and offer, less what moved to step 3 and less the two minimums (§5.3).
 List<SpecField> askedInStepTwo(ListingTypeSpec spec, ListingOfferType offer) {
   final Set<String> moved = stepThreeKeys(spec, offer);
   return <SpecField>[
-    for (final SpecField f in fieldsFor(spec, offer))
+    for (final SpecField f in askedFor(spec, offer))
       if (!moved.contains(f.key) && !kRetiredMinimumKeys.contains(f.key)) f,
   ];
 }
@@ -165,7 +306,7 @@ List<SpecField> unitBoundFieldsFor(ListingTypeSpec spec, ListingOfferType offer,
   final ListingMode mode = listingModeOf(offer);
   if (mode.isTimed || unit.isEmpty) return const <SpecField>[];
   final List<SpecField> shown = <SpecField>[];
-  for (final SpecField f in fieldsFor(spec, offer)) {
+  for (final SpecField f in askedFor(spec, offer)) {
     for (final _UnitBound b in _unitBound) {
       if (b.key != f.key || !b.units.contains(unit)) continue;
       // Packaging is required of a sale, as the catalogue says, and asked of a ton only; a wish asks it optionally.
@@ -192,17 +333,19 @@ List<SpecField> priceTermFieldsFor(ListingTypeSpec spec, ListingOfferType offer,
 }
 
 /// What is sent of the seller's answers: the answers to the questions step 2 asked, and those of step 3 that are SHOWN. A question hidden by what was
-/// picked (a pallet's count under a ton, «شامل التوصيل» when there is no delivery) is never sent whatever was typed in it before. Cement is sold
-/// in a bag or a pallet is packaged «كيس», not asked.
+/// picked (a pallet's count under a ton, «شامل التوصيل» when there is no delivery) is never sent whatever was typed in it before, and neither is one the mode never
+/// asks (a hire's warranty, a wish's serial number: §5.2), whatever a draft or an edit held for it: what is sent is what [askedFor] asks, and nothing else. Cement is sold in a bag or a pallet is packaged «كيس», not asked.
 Map<String, dynamic> specsToSend(ListingTypeSpec spec, ListingOfferType offer, String unit, Map<String, dynamic> specs) {
   final Set<String> shownHere = <String>{
     for (final SpecField f in unitBoundFieldsFor(spec, offer, unit)) f.key,
     for (final SpecField f in priceTermFieldsFor(spec, offer, specs)) f.key,
   };
   final Set<String> hidden = stepThreeKeys(spec, offer).difference(shownHere);
+  // Only what the mode asks: an answer to a question another mode asks (a hire's operator in a draft that became a sale) or that nobody asks is not sent.
+  final Set<String> asked = <String>{for (final SpecField f in askedFor(spec, offer)) f.key};
   final Map<String, dynamic> sent = <String, dynamic>{
     for (final MapEntry<String, dynamic> e in specs.entries)
-      if (!hidden.contains(e.key) && e.value != null) e.key: e.value,
+      if (asked.contains(e.key) && !hidden.contains(e.key) && e.value != null) e.key: e.value,
   };
   if (spec.key == 'cement' && !listingModeOf(offer).isTimed && (unit == 'كيس' || unit == 'طبلية')) sent['packaging'] = 'كيس';
   return sent;

@@ -8,6 +8,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/listings_writes.dart';
@@ -98,8 +99,8 @@ class GoodsFormSession {
 ///
 /// [screen] is the view in logical pixels (800 x 2600 by default, tall, so nothing needs a scroll). A test of what the form scrolls to gives a SHORT one, which
 /// is also the design size, so nothing is scaled and a pixel is a pixel. [openOnStep] opens the form on a later step than the first (a send's problem in a step
-/// already passed cannot be made by tapping).
-Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, Map<String, Object>? prefs, Size screen = const Size(800, 2600), int openOnStep = 0}) async {
+/// already passed cannot be made by tapping). [localized]: the Material words of Arabic are loaded, for a test that opens a Material date picker.
+Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draft, Listing? existing, Object? refuse, Map<String, Object>? prefs, Size screen = const Size(800, 2600), int openOnStep = 0, bool localized = false}) async {
   tester.view.physicalSize = screen * 2;
   tester.view.devicePixelRatio = 2;
   addTearDown(tester.view.reset);
@@ -119,6 +120,9 @@ Future<ApiWrites> openGoodsForm(WidgetTester tester, {Map<String, dynamic>? draf
     designSize: screen,
     builder: (BuildContext context, Widget? _) => MaterialApp(
       locale: const Locale('ar'),
+      // [localized]: a test that opens a Material picker (the date picker) needs the Material words of the language it is drawn in.
+      localizationsDelegates: localized ? GlobalMaterialLocalizations.delegates : null,
+      supportedLocales: localized ? const <Locale>[Locale('ar'), Locale('en')] : const <Locale>[Locale('en', 'US')],
       home: Directionality(
         textDirection: TextDirection.rtl,
         child: MultiBlocProvider(

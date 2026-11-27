@@ -166,17 +166,22 @@ void main() {
       expect(_keys(fieldsFor(_t('asphaltMix'), _sale)), contains('minLoadTon'));
     });
 
-    test('A RENT asks step 3 for its three terms only; what a rent is asked in step 2 is as it was (B5 is the batch that narrows it)', () {
+    test('A RENT asks step 3 for its three terms only; what step 2 asks of it is narrowed by B5 (test/listing_form_step_two_test.dart holds the table)', () {
       final List<String> asked = _keys(askedInStepTwo(_t('excavator'), _rent));
       for (final String moved in <String>['transportIncluded', 'rentDeposit', 'paymentTerms']) {
         expect(asked, isNot(contains(moved)), reason: moved);
       }
-      for (final String stays in <String>['withOperator', 'minRentalPeriod', 'shiftHours', 'fuelResponsibility', 'maintenanceResponsibility', 'insuranceCover', 'leadTimeDays', 'warrantyMonths', 'deliveryIncluded']) {
+      for (final String stays in <String>['withOperator', 'minRentalPeriod', 'shiftHours', 'fuelResponsibility', 'maintenanceResponsibility', 'insuranceCover']) {
         expect(asked, contains(stays), reason: stays);
       }
-      // A rent has no unit, so a tool's unit questions are not step 3's: they stay where they were.
+      // …and the supply block's lead time, warranty and «السعر شامل التوصيل» are a sale's, never a hire's (S22).
+      for (final String gone in <String>['leadTimeDays', 'warrantyMonths', 'deliveryIncluded', 'offloading']) {
+        expect(asked, isNot(contains(gone)), reason: gone);
+      }
+      // A rent has no unit, so a tool's unit questions are not asked at all.
       final List<String> tool = _keys(askedInStepTwo(_t('powerTool'), _rent));
-      expect(tool, containsAll(<String>['piecesPerUnit', 'packageWeight']));
+      expect(tool, isNot(contains('piecesPerUnit')));
+      expect(tool, isNot(contains('packageWeight')));
     });
 
     test('A WISH asks step 3 only «طريقة السداد»; a wish to buy also the unit-bound questions', () {

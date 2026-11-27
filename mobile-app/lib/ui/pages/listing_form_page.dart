@@ -246,8 +246,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   bool get _isWanted => _mode?.isWanted ?? false;
 
-  ListingDeliveryScope get _deliveryScope =>
-      deliveryScopeFromOption(_specs['deliveryScope'] as String?);
 
   /// Who is signed in on this build, or `''` when nobody is — see
   /// [SignedIn.phone], which never throws. The draft store and the submit path
@@ -894,6 +892,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
       minOrderText: _minOrder.text,
       priceText: _price.text,
     );
+    // The answers the mode asked, and no others (§5.2): what the board filters on («الحالة», «نطاق التوصيل») is read from them too, so a wish that held a delivery
+    // scope in a draft does not publish one.
+    final Map<String, dynamic> specs = specsToSend(spec, offer, shape.unit, _specs);
+    final ListingDeliveryScope deliveryScope = deliveryScopeFromOption(specs['deliveryScope'] as String?);
     return Listing(
       id: existing?.id ?? '',
       ownerPhone: uid,
@@ -906,7 +908,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       offerType: offer,
       // Lifted out of `specs` into fields of their own, which the API takes as
       // such and its board filters on (H1's `condition`, `brand`).
-      condition: conditionFromOption(_specs['condition'] as String?),
+      condition: conditionFromOption(specs['condition'] as String?),
       brand: _brand.text.trim(),
       model: _model.text.trim(),
       quantity: shape.quantity,
@@ -930,11 +932,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // Derived from «نطاق التوصيل», never asked separately — see the note on
       // `deliveryAvailable` in `webapp/src/components/me/ListingForm.tsx`,
       // which had a second control for the same fact and could contradict it.
-      deliveryAvailable: deliveryAvailableFor(_deliveryScope),
-      deliveryScope: _deliveryScope,
+      deliveryAvailable: deliveryAvailableFor(deliveryScope),
+      deliveryScope: deliveryScope,
       images: _isWanted ? <String>[] : _images.urls,
       uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
-      specs: specsToSend(spec, offer, shape.unit, _specs),
+      specs: specs,
       // An edit keeps its original date — no queue jumping; the run restarts.
       date: existing?.date ?? now.toString(),
       expiresAt:
@@ -1541,7 +1543,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     return _stepBody(<Widget>[
       _aligned(_label(
         'مواصفات ${spec.label}',
-        'الحقول المعلمة بـ * مطلوبة — البقية اختيارية وتزيد وضوح عرضك',
+        listingStepTwoLine(listingModeOf(_offer!), spec.label, anyRequired: fields.any((SpecField f) => f.required)),
       )),
       SizedBox(height: 8.h),
       for (final SpecField field in fields) ...<Widget>[

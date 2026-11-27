@@ -471,6 +471,15 @@ String listingStepThreeTitle(ListingMode? mode) {
   }
 }
 
+/// The line under «مواصفات {الصنف}» in step 2 (§3.2), by mode and by whether the mode asks anything required, so the line is never
+/// false: a sale and a hire always ask «الحالة», which is required; a wish asks nothing required unless it is a purchase («نطاق الطلب») or an «أخرى» type («حدد الصنف»).
+String listingStepTwoLine(ListingMode mode, String typeLabel, {required bool anyRequired}) {
+  if (!mode.isWanted) return 'أسئلة عن $typeLabel. المعلَّم بـ * مطلوب، والباقي يزيد وضوح إعلانك';
+  return anyRequired
+      ? 'أسئلة عن $typeLabel. المعلَّم بـ * مطلوب، والباقي اختياري ويساعد البائعين على فهم ما تحتاجه'
+      : 'أسئلة عن $typeLabel. كلها اختيارية، وتساعد البائعين على فهم ما تحتاجه';
+}
+
 /// «للطن الواحد» from «الطن الواحد»: «ل» + «ال…» is «لل…», and a noun that itself begins with a lam shares it with the article's: «اللتر الواحد» is «للتر الواحد»,
 /// two lams, never three («اللوح» → «للوح», «اللفة» → «للفة»).
 String _forEach(String each) {

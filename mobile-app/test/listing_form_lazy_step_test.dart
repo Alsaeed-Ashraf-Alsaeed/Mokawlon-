@@ -2,8 +2,8 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE GOODS FORM'S STEPS ARE LAZY LISTS (goods plan B7, review M3). A step builds only what is near the screen: the biggest, step 2 of a tower crane for rent (34 questions, 76
-// chips), is about 4,800 elements built whole and about 850 lazy, and every tap on a chip or key in a field builds the page again. A scroll to a field far below the screen (a field marked
+// THE GOODS FORM'S STEPS ARE LAZY LISTS (goods plan B7, review M3). A step builds only what is near the screen: the biggest, step 2 of a tower crane for rent (30 questions since B5 narrowed what a
+// hire is asked, 34 before), is about 4,300 elements built whole (4,800 before) and about 850 lazy, and every tap on a chip or key in a field builds the page again. A scroll to a field far below the screen (a field marked
 // at «التالي», one a send found in a step already passed) needs that field built, so the list builds EVERY field while such a scroll runs and goes back to lazy when it has landed.
 // The view is the phone's, 411 x 914. `find` does not see what a lazy list built beyond the screen unless it is told so, so the elements are counted by walking the tree.
 import 'package:flutter/material.dart';
@@ -62,8 +62,8 @@ void main() {
       }
     }
     expect(_asked.length, most, reason: 'the biggest step there is');
-    expect(_asked.length, greaterThan(30));
-    expect(_asked.indexOf(_lastRequired), greaterThan(_asked.length - 9), reason: 'the last required question is among the last eight asked (index 29 of 34)');
+    expect(_asked.length, greaterThanOrEqualTo(30));
+    expect(_asked.indexOf(_lastRequired), greaterThan(_asked.length - 9), reason: 'the last required question is among the last eight asked');
   });
 
   group('a step builds only what is near the screen', () {
@@ -76,7 +76,7 @@ void main() {
       print('LAZY: $lazy elements in step 2 of a tower crane for rent at 411 x 914');
       expect(frameBuilt('spec:${_lastRequired.key}'), isFalse, reason: 'a question far below the screen has no element');
       expect(frameBuilt('spec:${_asked.first.key}'), isTrue, reason: 'CONTROL: the first question is on the screen');
-      expect(lazy, lessThan(1500), reason: 'measured 846; built whole it is about 4,800');
+      expect(lazy, lessThan(1500), reason: 'measured 846; built whole it is about 4,300');
     });
 
     testWidgets('WHILE A REVEAL RUNS the step builds every question; when it has landed it is lazy again', (WidgetTester tester) async {
@@ -88,7 +88,7 @@ void main() {
       final int whole = elementsBuilt(tester);
       // ignore: avoid_print
       print('BUILT WHOLE (during a reveal): $whole elements');
-      expect(whole, greaterThan(3500), reason: 'measured 4,816: every one of the 34 questions and 76 chips');
+      expect(whole, greaterThan(3500), reason: 'measured 4,262: every one of the 30 questions, with their chips');
       expect(frameBuilt('spec:${_asked.first.key}'), isTrue);
       expect(frameBuilt('spec:${_lastRequired.key}'), isTrue);
       await frames(tester);
