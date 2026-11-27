@@ -530,12 +530,17 @@ class PlaceField extends StatelessWidget {
     this.enabled = true,
     this.includeAll = false,
     this.districts = true,
+    this.description,
   });
 
   final PlaceSelection value;
   final ValueChanged<PlaceSelection> onChanged;
   final String label;
   final String hint;
+
+  /// A line under [label], above the field, saying what the place is the place OF (goods plan §3.4: «المنطقة ثم المدينة ثم الحي حيث توجد البضاعة»). Null (every other form) draws
+  /// exactly what the field always drew.
+  final String? description;
   final String? error;
   final bool enabled;
   final bool includeAll;
@@ -559,6 +564,14 @@ class PlaceField extends StatelessWidget {
             fontWeight: FontWeight.w600,
           ),
         ),
+        if (description != null) ...<Widget>[
+          SizedBox(height: 2.h),
+          Text(
+            description!,
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 11.r, height: 1.5, color: AppTheme.textFaint),
+          ),
+        ],
         SizedBox(height: 8.h),
         InkWell(
           borderRadius: BorderRadius.circular(14.r),

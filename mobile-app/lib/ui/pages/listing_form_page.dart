@@ -76,10 +76,11 @@ class _Limits {
 /// family that type belongs to decides whether the seller is asked about
 /// package weight or engine hours. A single scroll of that is unreadable.
 ///
-/// The steps mirror the site's five sections exactly — الصنف ونوع العرض,
-/// مواصفات X, الكمية والسعر, الموقع والتواصل, العنوان والصور — because a
+/// The steps are the site's five sections — الصنف ونوع العرض,
+/// مواصفات X, الكمية والسعر, الموقع, العنوان والصور — because a
 /// seller who starts on the phone and finishes in the browser must be asked
-/// the same things in the same order.
+/// the same things in the same order (the site still calls the fourth «الموقع والتواصل» until it
+/// catches up). Steps 2 to 5 follow the mode: a sale, a hire, a wish.
 ///
 /// ## PageView mechanics that bite
 ///
@@ -129,7 +130,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     'الصنف ونوع العرض',
     'المواصفات',
     'الكمية والسعر',
-    'الموقع والتواصل',
+    'الموقع',
     'العنوان والصور',
   ];
 
@@ -176,7 +177,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// The total an old sale was priced as, emptied on opening: said under the price until a price is typed (§2.3).
   num? _emptiedTotal;
 
-  // Step 4 — where, and who to call.
+  // Step 4 — where.
   String _city = '';
   late final TextEditingController _district;
   late final TextEditingController _contact;
@@ -1926,6 +1927,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
   // ------------------------------------------------------------------ step 4
 
   Widget _stepLocationAndContact() {
+    // What the place is the place OF follows the mode (§3.4): the goods, the machine, where a wish wants it.
+    final ListingFieldWords place = listingPlaceWords(_mode);
     return _stepBody(<Widget>[
       // المنطقة ← المدينة ← الحي, all picked. The حي was a free-text box, and a
       // listing filed under «المستودعات — طريق الخرج» is invisible to every
@@ -1935,7 +1938,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         PlaceField(
           value: PlaceSelection(city: _city, district: _district.text.trim()),
           enabled: !_busy,
-          label: 'الموقع',
+          label: place.label,
+          description: place.hint,
           hint: 'اختر المنطقة ثم المدينة ثم الحي',
           onChanged: (PlaceSelection picked) {
             // The picker never offers 'الكل' as a place, but the guard stays:

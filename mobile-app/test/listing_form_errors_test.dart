@@ -491,7 +491,7 @@ void main() {
       await _toTheSend(tester, refuse: const ApiException(0, 'unknown_district'));
       await sendForm(tester);
       await frames(tester, 20);
-      expect(find.text('الخطوة 4 من 5 — الموقع والتواصل'), findsOneWidget);
+      expect(find.text('الخطوة 4 من 5 — الموقع'), findsOneWidget);
       expect(frameBorderOf(tester, 'place'), _red);
       expect(bannerText(tester), startsWith('الخطوة 4: '));
     });

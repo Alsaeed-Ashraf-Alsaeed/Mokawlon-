@@ -360,10 +360,13 @@ Listing savedListing({
   bool priceNegotiable = false,
   Map<String, dynamic>? specs,
   List<String> images = const <String>['https://files.test/saved.webp'],
+  String city = 'الرياض',
+  String brand = '',
+  String model = '',
 }) {
   return Listing.fromJson(<String, dynamic>{
     'ownerPhone': kSeller, 'ownerName': 'مورد', 'title': 'عرض محفوظ للتعديل', 'description': 'وصف كافٍ للاختبار', 'category': type,
-    'offerType': offer.name, 'condition': 'new', 'city': 'الرياض', 'placeTags': <String>['الرياض'], 'images': images,
+    'offerType': offer.name, 'condition': 'new', 'city': city, 'placeTags': <String>[city], 'images': images, 'brand': brand, 'model': model,
     'price': price, 'priceUnit': priceUnit == null ? '' : priceUnitToJson(priceUnit), 'priceText': priceText, 'priceNegotiable': priceNegotiable, 'unit': unit,
     'quantity': quantity, 'minOrder': minOrder, 'specs': specs ?? filledSpecs(kListingTypes[type]!, offer),
     'date': '2026-09-01 10:00:00.000000', 'expiresAt': '', 'status': 'approved', 'isActive': true,
