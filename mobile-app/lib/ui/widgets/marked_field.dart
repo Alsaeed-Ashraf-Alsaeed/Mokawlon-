@@ -77,26 +77,38 @@ class MarkedFrame extends StatelessWidget {
   }
 }
 
-/// How far from the top of the list a field is brought to: about an eighth, so what comes before it is still a little in sight.
+/// How far from the top of the view a field is brought to: about an eighth of its height, so what comes before it is still a little in sight.
 const double kRevealAlignment = 0.12;
 
 /// The pace of both scrolls.
 const Duration kRevealDuration = Duration(milliseconds: 300);
 
-/// Scrolls the step's own list so the field in [frame] stands about [alignment] from its top, up or down. Only the nearest scrollable moves (the step's
-/// list): `Scrollable.ensureVisible` would move the pager too. A field that is not drawn is left alone. Completes when the scroll has.
+/// The scroll offset at which the top of [box] stands [fraction] of the visible height below the top of the list, kept inside what the list can scroll. A fraction
+/// of the VIEW, not `ensureVisible`'s alignment (which is a fraction of what is left after the box is taken out, so a tall box would be cut off at the top).
+double _offsetWithTopAt(RenderAbstractViewport viewport, RenderObject box, ScrollPosition position, double fraction) {
+  final double top = viewport.getOffsetToReveal(box, 0).offset;
+  return clampDouble(top - fraction * position.viewportDimension, position.minScrollExtent, position.maxScrollExtent);
+}
+
+/// Scrolls the step's own list so the top of the field in [frame] stands about [alignment] of the view from the top, up or down. Only the nearest scrollable moves
+/// (the step's list): `Scrollable.ensureVisible` would move the pager too. A field that is not drawn is left alone, so the list must build all of its children
+/// (a column in a scroll view; a lazy list builds only what is near the screen and a field far below has no place yet). Completes when the scroll has.
 Future<void> revealInScroll(GlobalKey frame, {double alignment = kRevealAlignment}) async {
   final BuildContext? at = frame.currentContext;
   if (at == null || !at.mounted) return;
   final ScrollableState? list = Scrollable.maybeOf(at);
   final RenderObject? box = at.findRenderObject();
   if (list == null || box == null || !box.attached) return;
-  await list.position.ensureVisible(box, alignment: alignment, duration: kRevealDuration, curve: Curves.easeOutCubic);
+  final RenderAbstractViewport? viewport = RenderAbstractViewport.maybeOf(box);
+  if (viewport == null) return;
+  final double target = _offsetWithTopAt(viewport, box, list.position, alignment);
+  if (target == list.position.pixels) return;
+  await list.position.animateTo(target, duration: kRevealDuration, curve: Curves.easeOutCubic);
 }
 
-/// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list, scrolls it up until it stands about
-/// [alignment] from the top. Never scrolls up, and never when the question's top is already in view (a question that is half drawn at the foot is in
-/// view: its label shows). Completes when the scroll has, or at once when there is nothing to do.
+/// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list, scrolls it up until its top stands about
+/// [alignment] of the view from the top. Never scrolls up, and never when the question's top is already in view (a question that is half drawn at the foot is
+/// in view: its label shows). Completes when the scroll has, or at once when there is nothing to do.
 Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}) async {
   await WidgetsBinding.instance.endOfFrame;
   final BuildContext? at = row.currentContext;
@@ -110,7 +122,7 @@ Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}
   // Where the question's top is now, as a distance below the top of the visible part: the offset that would put it at the very top, less where the list is.
   final double belowTop = viewport.getOffsetToReveal(box, 0).offset - position.pixels;
   if (belowTop < position.viewportDimension) return;
-  final double target = clampDouble(viewport.getOffsetToReveal(box, alignment).offset, position.minScrollExtent, position.maxScrollExtent);
+  final double target = _offsetWithTopAt(viewport, box, position, alignment);
   // Never up.
   if (target <= position.pixels) return;
   await position.animateTo(target, duration: kRevealDuration, curve: Curves.easeOutCubic);
