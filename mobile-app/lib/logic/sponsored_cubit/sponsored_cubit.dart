@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'dart:async';
+import 'dart:math' show Random;
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
@@ -17,14 +18,15 @@ import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/logic/sponsored_cubit/sponsored_states.dart';
 
-/// Owns الإعلانات الممولة: the home strip and the author's own list. The
-/// moderators' queue is its own page (I10, I11).
+/// Owns الإعلانات الممولة: the group of live adverts the boards take turns from (the "strip",
+/// as the API and this cubit have always named it) and the author's own list. The moderators'
+/// queue is its own page (I10, I11).
 ///
-/// Two lists, two cursors. They are kept apart because the strip and the
+/// Two lists, two cursors. They are kept apart because the group and the
 /// author's list are alive at the same time and walk at different speeds, and
 /// a shared position has each of them skipping the other's pages.
 ///
-/// Nothing here polls. The strip is fetched once per [cacheTtl] and on an
+/// Nothing here polls. The group is fetched once per [cacheTtl] and on an
 /// explicit pull-to-refresh, which is the rule the home feed already follows
 /// after a background timer there turned out to cost several hundred reads an
 /// hour per install.
@@ -51,6 +53,18 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   SponsoredAdsReads? _readsChosen;
   SponsoredAdsReads get _reads =>
       _readsChosen ??= adsReads ?? SponsoredAdsApi.fromEnvironment();
+
+  /// The source of the session's random start ([nextBoardAd]); a test hands one in seeded.
+  /// Null here means "not injected".
+  Random? random;
+  Random get _rng => random ??= Random();
+
+  /// The session's turn: the index in the group the next advert is taken from. Null until the first
+  /// [nextBoardAd], then a RANDOM start in the group, so that over many app opens every advert gets
+  /// the first slot (the most seen) equally often. Kept in memory only: a guest saves nothing on the
+  /// phone (the owner, 24 Nov 2026), so every run starts again at random. One cursor for the whole
+  /// session, shared by every board, so a second board carries on where the first one stopped.
+  int? _turn;
 
   /// Whether an advert is the viewer's own ([ownsOnServer]), built as the three above are; null
   /// here means "not injected".
@@ -186,26 +200,58 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// read; a blocked publisher's adverts are I1's to leave out
   /// ([_onServerListChanged]).
   ///
-  /// Capped at [SponsoredAdsReads.stripSize] *after* the liveness filter:
-  /// the fetch reads a few extra rows precisely so that expired or paused ads
-  /// among the newest do not shrink what the carousel shows.
+  /// Capped at [SponsoredAdsReads.groupSize] *after* the liveness filter:
+  /// the group the boards take turns from is never larger than the server's own cap.
   List<SponsoredAd> get visibleStrip {
     final List<SponsoredAd> live = _stripRaw
         .where((SponsoredAd ad) => ad.isLive)
         .toList();
-    return live.length > SponsoredAdsReads.stripSize
-        ? live.sublist(0, SponsoredAdsReads.stripSize)
+    return live.length > SponsoredAdsReads.groupSize
+        ? live.sublist(0, SponsoredAdsReads.groupSize)
         : live;
+  }
+
+  /// The advert the next ad slot of a board takes, from [group] (the boards' [visibleStrip]).
+  ///
+  /// Null for an empty group. Otherwise it walks from the session's turn, and returns the first
+  /// advert whose id is not in [avoid] (the ads of the two slots beside it: two neighbours never show
+  /// the same advert while there are two or more), or, when every one is avoided, the one at the
+  /// turn. The turn then moves to the index after the one returned. The first call picks the turn at
+  /// random. One turn for the whole session, so board two carries on from where board one stopped.
+  SponsoredAd? nextBoardAd(List<SponsoredAd> group,
+      {Set<String> avoid = const <String>{}}) {
+    if (group.isEmpty) return null;
+    final int n = group.length;
+    final int start = (_turn ??= _rng.nextInt(n)) % n;
+    int pick = start;
+    for (int i = 0; i < n; i++) {
+      final int at = (start + i) % n;
+      if (!avoid.contains(group[at].id)) {
+        pick = at;
+        break;
+      }
+    }
+    _turn = pick + 1;
+    return group[pick];
+  }
+
+  /// An advert that was opened and turned out to be gone (I2 answered nothing): out of the group at
+  /// once, so no slot of any board draws it again until the group is read again.
+  void dropFromGroup(String id) {
+    final int before = _stripRaw.length;
+    _stripRaw = _stripRaw.where((SponsoredAd ad) => ad.id != id).toList();
+    if (_stripRaw.length == before || isClosed) return;
+    emit(SponsoredStripState(ads: visibleStrip));
   }
 
   // ---------------------------------------------------------------- the strip
 
-  /// Loads the ads that sit above the home feed.
+  /// Loads the group of adverts the boards take turns from.
   ///
   /// Cheap by construction: one read ([SponsoredAdsReads.fetchStrip], I1), at
   /// most once per [cacheTtl] unless [reset] forces
-  /// it. There is no "load more" — the strip is a carousel of the newest
-  /// handful, and somebody who wants the rest opens the full list.
+  /// it. There is no "load more": the server sends at most [SponsoredAdsReads.groupSize], a
+  /// different group each hour when more are live.
   Future<void> loadStrip({bool reset = false}) async {
     if (_loadingStrip) return;
     if (!reset && _stripIsFresh) {
@@ -218,8 +264,8 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
       emit(SponsoredStripState(ads: const <SponsoredAd>[], loading: true));
     }
     try {
-      // I1 answers only what is live; `visibleStrip` still shows at most
-      // [SponsoredAdsReads.stripSize], after the device's own blocks.
+      // I1 answers only what is live; `visibleStrip` still holds at most
+      // [SponsoredAdsReads.groupSize].
       final SponsoredAdsPage page = await _reads.fetchStrip();
       _stripRaw = page.ads;
       _stripLoadedAt = DateTime.now();

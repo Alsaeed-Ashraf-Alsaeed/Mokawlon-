@@ -163,11 +163,12 @@ void main() {
   setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
 
   group('I1 and I2 (SponsoredAdsApi)', () {
-    test("I1: the strip, as many as the carousel shows; each card the city by name, the trades by label, the price as text, the cover as its photograph, live, with the advertiser's NAME and no number or picture", () async {
+    test("I1: the group, as many as the server's cap (30); each card the city by name, the trades by label, the price as text, the cover as its photograph, live, with the advertiser's NAME and no number or picture", () async {
       final _Api api = _Api();
       final SponsoredAdsPage page = await api.reads().fetchStrip();
       final http.Request get = api.requests.singleWhere((http.Request r) => r.url.path.endsWith('/ads/strip'));
-      expect(get.url.queryParameters['limit'], '${SponsoredAdsReads.stripSize}');
+      expect(get.url.queryParameters['limit'], '30', reason: "the server's cap is thirty (STRIP_MAX); a literal, so a change to the constant is seen here");
+      expect(SponsoredAdsReads.groupSize, 30);
       expect(page.ads.map((SponsoredAd a) => a.id), <String>[_id, _id2]);
       final SponsoredAd a = page.ads.first;
       expect(<Object?>[a.title, a.location, a.services, a.price, a.images, a.date],

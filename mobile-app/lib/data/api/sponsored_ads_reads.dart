@@ -16,13 +16,13 @@ abstract class SponsoredAdsReads {
   /// other list in the app.
   static const int pageSize = 15;
 
-  /// Smaller than [pageSize] on purpose. The strip is a horizontal carousel
-  /// nobody swipes to the end of, and it is fetched on *every* cold start of
-  /// the home screen. Six is more than fits on screen and less than a page.
-  static const int stripSize = 6;
+  /// How many adverts the boards ask for at once: the group they take turns from, one after every
+  /// five listings (the owner, 27 Nov 2026). The server's cap is the same thirty (`STRIP_MAX` in
+  /// `backend/core/src/ads.ts`): more is refused, so this is the largest group one read can bring.
+  static const int groupSize = 30;
 
-  /// The home strip's candidates: the API answers what is live, and [SponsoredCubit.visibleStrip]
-  /// narrows it again.
+  /// The boards' group of live adverts: the API answers what is live, and
+  /// [SponsoredCubit.visibleStrip] narrows it again.
   Future<SponsoredAdsPage> fetchStrip();
 
   /// One advert, by its id — or its slug, or the address the old site gave it — or null when there
@@ -48,9 +48,9 @@ class SponsoredAdsApi implements SponsoredAdsReads {
   final PlacesApi _places;
   final TradesApi _trades;
 
-  /// As many as the carousel shows. I1 answers only what is live, so it needs no headroom for a
-  /// liveness filter.
-  static const int stripLimit = SponsoredAdsReads.stripSize;
+  /// As many as the boards take turns from. I1 answers only what is live, so it needs no headroom
+  /// for a liveness filter.
+  static const int stripLimit = SponsoredAdsReads.groupSize;
 
   @override
   Future<SponsoredAdsPage> fetchStrip() async {
