@@ -30,6 +30,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/data/models/project_milestones.dart';
 import 'package:real_state/data/models/rate__model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
+import 'package:real_state/data/riyadh_time.dart' show riyadhDate;
 import 'package:real_state/logic/chat_cubit/chat_cubit.dart';
 import 'package:real_state/logic/deal_cubit/deal_cubit.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
@@ -822,7 +823,8 @@ void main() {
     await _tap(tester, find.text('تم'));
     await tester.enterText(_key('milestoneAmount'), '12000');
     await _tap(tester, _key('milestoneSheetSend'));
-    final String today = milestoneDayWire(DateTime.now());
+    // Riyadh's day, the one the sheet's pickers open on: the machine's own day differs from it for hours of every night.
+    final String today = milestoneDayWire(riyadhDate());
     expect(room.plans.said, <String>['page $_chat', 'page $_chat', 'propose $_chat $today $today 12000 التبليط']);
     expect(_key('milestoneSheetHeading'), findsNothing);
     expect(room.store.threadReads, greaterThan(reads));
