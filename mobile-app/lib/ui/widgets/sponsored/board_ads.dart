@@ -70,7 +70,8 @@ class BoardAdSlots {
   /// The advert of [slot], from [group] (the board's [SponsoredCubit.visibleStrip], never empty
   /// here). A slot keeps its advert while that advert is still in [group]; otherwise — it is a
   /// slot's first time, or its advert left the group (a blocked publisher, an ended advert) — it
-  /// takes the session's next one, [SponsoredCubit.nextBoardAd], not the same as either neighbour's.
+  /// takes the session's next one, [SponsoredCubit.nextBoardAd], not the same as either neighbour's when the group
+  /// allows it (with two adverts left and both held by the neighbours, one repeats).
   SponsoredAd adFor(int slot, List<SponsoredAd> group, SponsoredCubit cubit) {
     final String? kept = _given[slot];
     if (kept != null) {
@@ -118,15 +119,15 @@ class _BoardAdTileState extends State<BoardAdTile> {
     _opening = true;
     final SponsoredAd? whole;
     try {
-      whole = await sponsored.loadById(card.id);
+      whole = await sponsored.openFromBoard(card.id);
     } finally {
       _opening = false;
     }
     if (!context.mounted) return;
     if (whole == null) {
-      // Gone since the group was read (ended, withdrawn, its publisher suspended): out of the group
-      // at once, so the slot takes the next advert and no board draws this one again.
-      sponsored.dropFromGroup(card.id);
+      // Gone since the group was read (ended, withdrawn, its publisher suspended): the cubit has taken it out
+      // of the group, so the slot takes the next advert. A read that failed leaves the group alone, and the
+      // same words say try again ([SponsoredCubit.openFromBoard]).
       showAlertToast('تعذر فتح الإعلان الآن، برجاء المحاولة لاحقا', context);
       return;
     }

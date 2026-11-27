@@ -8,6 +8,7 @@
 // «المشاريع» tab, and المشاريع المعروضة) draw one advert after every fifth listing; «مشاريعي» and the home feed draw none.
 // The order is read from what is DRAWN: each board is scrolled from top to end, and every listing and advert is noted at
 // its place in the list, so a lazily built list cannot hide a row from the count.
+import 'dart:async';
 import 'dart:math';
 
 import 'package:flutter/material.dart';
@@ -64,6 +65,9 @@ class _Ads implements SponsoredAdsReads {
   List<SponsoredAd> group;
   int strips = 0;
   bool down = false;
+
+  /// The read of one advert (I2) fails (no network, a timeout, a 5xx) instead of answering «gone» (a 404, null).
+  bool openFails = false;
   final List<String> asked = <String>[];
 
   @override
@@ -76,6 +80,7 @@ class _Ads implements SponsoredAdsReads {
   @override
   Future<SponsoredAd?> fetchById(String id) async {
     asked.add(id);
+    if (openFails) throw StateError('the network went away');
     return null;
   }
 }
@@ -108,8 +113,12 @@ Property _property(int i) => Property.fromJson(<String, dynamic>{
     }, id: 'p$i');
 
 class _Properties implements PropertiesReads {
-  _Properties(this.count);
+  _Properties(this.count, {this.pageSize});
   final int count;
+
+  /// Rows a page holds; null: everything in the one page. A page after the first waits for [holdMore] when it is set.
+  final int? pageSize;
+  Completer<void>? holdMore;
 
   @override
   Future<PropertiesPage> fetchStrip({int? limit}) async => PropertiesPage.end;
@@ -126,8 +135,16 @@ class _Properties implements PropertiesReads {
     TypeSpecFilters specs = TypeSpecFilters.none,
     PageCursor? startAfter,
     int? limit,
-  }) async =>
-      PropertiesPage(properties: <Property>[for (int i = 0; i < count; i++) _property(i)], cursor: null, exhausted: true);
+  }) async {
+    final int from = startAfter == null ? 0 : int.parse('${startAfter.token}'.substring(1)) + 1;
+    if (startAfter != null && holdMore != null) await holdMore!.future;
+    final int end = pageSize == null || from + pageSize! > count ? count : from + pageSize!;
+    return PropertiesPage(
+      properties: <Property>[for (int i = from; i < end; i++) _property(i)],
+      cursor: end < count ? PageCursor('p${end - 1}') : null,
+      exhausted: end >= count,
+    );
+  }
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
@@ -299,7 +316,9 @@ final Finder _list = find.byWidgetPredicate((Widget w) => w is Scrollable && w.a
 
 /// The board scrolled from the top to its end, every row noted at its place: «L3» is the listing of index 3, «A0» the
 /// advert of slot 0. The order the list draws them in, whatever was built when.
-Future<List<String>> _walk(WidgetTester tester, _Board board, int listings) async {
+///
+/// [ads], when given, takes the advert each slot drew: slot -> its advert's id.
+Future<List<String>> _walk(WidgetTester tester, _Board board, int listings, {Map<int, String>? ads}) async {
   final Map<String, double> seen = <String, double>{};
   final ScrollableState scrollable = tester.state<ScrollableState>(_list);
   for (int step = 0; step < 80; step++) {
@@ -310,7 +329,10 @@ Future<List<String>> _walk(WidgetTester tester, _Board board, int listings) asyn
     }
     for (int s = 0; s < 10; s++) {
       final Finder f = find.byKey(ValueKey<String>('board-ad-$s'));
-      if (f.evaluate().isNotEmpty) seen['A$s'] = offset + tester.getTopLeft(f.first).dy;
+      if (f.evaluate().isNotEmpty) {
+        seen['A$s'] = offset + tester.getTopLeft(f.first).dy;
+        if (ads != null) ads[s] = tester.widget<BoardAdTile>(f.first).ad.id;
+      }
     }
     if (offset >= scrollable.position.maxScrollExtent) break;
     await tester.drag(_list, const Offset(0, -250));
@@ -402,6 +424,26 @@ void main() {
         await tester.pump(const Duration(seconds: 5));
       });
 
+      testWidgets('a tap whose read FAILS (no network, a timeout, a 5xx) says the same words and drops nothing: the group is as it was and the slot still draws its advert',
+          (WidgetTester tester) async {
+        final _Ads ads = _Ads(<String>['a0', 'a1', 'a2'])..openFails = true;
+        final SponsoredCubit sponsored = _sponsored(tester, ads);
+        await board.pump(tester, sponsored, 12);
+        await tester.dragUntilVisible(find.byKey(const ValueKey<String>('board-ad-0')), _list, const Offset(0, -250));
+        await tester.pump(const Duration(milliseconds: 500));
+        await tester.tap(find.byKey(const ValueKey<String>('board-ad-0')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 100));
+        expect(ads.asked, <String>['a0'], reason: 'the advert\'s page was asked for, once');
+        expect(find.text(_gone), findsOneWidget, reason: 'the reader is told to try again');
+        expect(sponsored.visibleStrip.map((SponsoredAd a) => a.id), <String>['a0', 'a1', 'a2'], reason: 'a live advert does not leave the group because a read failed');
+        expect(tester.widget<BoardAdTile>(find.byKey(const ValueKey<String>('board-ad-0'))).ad.id, 'a0',
+            reason: 'an advert never changes under the reader\'s eyes');
+        // The toast\'s own four seconds run out before the test ends.
+        await tester.pumpWidget(const SizedBox());
+        await tester.pump(const Duration(seconds: 5));
+      });
+
       testWidgets('read again when it is shown again or a push is heard: the group of adverts is read again beside the rows, and a placed advert stays',
           (WidgetTester tester) async {
         final _Ads ads = _Ads(<String>['a0', 'a1', 'a2']);
@@ -426,6 +468,42 @@ void main() {
       });
     });
   }
+
+  testWidgets('the next page of listings appended: the adverts already placed keep their adverts and their places, and the new slots take the next ones',
+      (WidgetTester tester) async {
+    final _Ads ads = _Ads(<String>['a0', 'a1', 'a2', 'a3', 'a4', 'a5']);
+    final SponsoredCubit sponsored = _sponsored(tester, ads);
+    _phone(tester);
+    final _Properties server = _Properties(30, pageSize: 15)..holdMore = Completer<void>();
+    final PropertiesCubit cubit = PropertiesCubit(propertiesReads: server)..bind('');
+    final UsersCubit users = UsersCubit();
+    addTearDown(cubit.close);
+    addTearDown(users.close);
+    await tester.pumpWidget(_app(<BlocProvider<dynamic>>[
+      BlocProvider<PropertiesCubit>.value(value: cubit),
+      BlocProvider<SponsoredCubit>.value(value: sponsored),
+      BlocProvider<UsersCubit>.value(value: users),
+    ], const ui.PropertiesPage()));
+    await _settle(tester);
+    // Page one, walked to its end while the second page is asked for and held: three adverts, after the 5th, 10th and 15th.
+    final Map<int, String> first = <int, String>{};
+    expect(await _walk(tester, _boards.first, 15, ads: first), <String>[..._listings(0, 5), 'A0', ..._listings(5, 10), 'A1', ..._listings(10, 15), 'A2']);
+    expect(first, <int, String>{0: 'a0', 1: 'a1', 2: 'a2'});
+    expect(cubit.board, hasLength(15), reason: 'the second page has not landed, or this proves nothing');
+
+    server.holdMore!.complete();
+    await _settle(tester);
+    expect(cubit.board, hasLength(30), reason: 'page two appended');
+    tester.state<ScrollableState>(_list).position.jumpTo(0);
+    await tester.pump();
+    final Map<int, String> both = <int, String>{};
+    expect(await _walk(tester, _boards.first, 30, ads: both), <String>[
+      ..._listings(0, 5), 'A0', ..._listings(5, 10), 'A1', ..._listings(10, 15), 'A2',
+      ..._listings(15, 20), 'A3', ..._listings(20, 25), 'A4', ..._listings(25, 30), 'A5',
+    ]);
+    expect(both, <int, String>{0: 'a0', 1: 'a1', 2: 'a2', 3: 'a3', 4: 'a4', 5: 'a5'},
+        reason: 'the three placed adverts did not move or change when the page loaded; the new slots took the next three');
+  });
 
   group('the turn carries on from one board to the next', () {
     testWidgets('the properties board takes a0 and a1, then the market takes a2 and a3: no repeat', (WidgetTester tester) async {

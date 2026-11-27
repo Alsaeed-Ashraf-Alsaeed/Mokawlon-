@@ -50,14 +50,26 @@ class _Reads implements SponsoredAdsReads {
   _Reads(this.ads);
   List<SponsoredAd> ads;
   int strips = 0;
+
+  /// A read of the group waits for this, when it is set.
+  Completer<void>? hold;
+
+  /// What I2 answers: an advert by its id, null (a 404, «gone») for any other, or a failure when [openFails] is set.
+  final Map<String, SponsoredAd> whole = <String, SponsoredAd>{};
+  bool openFails = false;
+
   @override
   Future<SponsoredAdsPage> fetchStrip() async {
     strips++;
+    if (hold != null) await hold!.future;
     return SponsoredAdsPage(ads: <SponsoredAd>[...ads], cursor: null, exhausted: true);
   }
 
   @override
-  Future<SponsoredAd?> fetchById(String id) async => null;
+  Future<SponsoredAd?> fetchById(String id) async {
+    if (openFails) throw StateError('the network went away');
+    return whole[id];
+  }
 }
 
 void main() {
@@ -151,7 +163,7 @@ void main() {
       expect(_slots(board, cubit, left, 3), <String>['A', 'D', 'C'], reason: 'slot 1 skipped A (slot 0\'s) and C (slot 2\'s) for D; 0 and 2 kept theirs');
     });
 
-    test('two neighbouring slots never show the same advert when there are two or more', () {
+    test('built in order, two neighbouring slots never show the same advert when there are two or more', () {
       final SponsoredCubit cubit = _cubitAt(0);
       final BoardAdSlots board = BoardAdSlots();
       final List<String> got = _slots(board, cubit, _group(<String>['A', 'B', 'C']), 12);
@@ -159,6 +171,15 @@ void main() {
         expect(got[i], isNot(got[i - 1]), reason: 'slot $i beside slot ${i - 1}');
       }
       expect(got.take(6), <String>['A', 'B', 'C', 'A', 'B', 'C']);
+    });
+
+    test('with two adverts left and both held by the neighbours, a slot whose advert left takes the one at the turn: a repeat is all that is left',
+        () {
+      final SponsoredCubit cubit = _cubitAt(0);
+      final BoardAdSlots board = BoardAdSlots();
+      expect(_slots(board, cubit, _group(<String>['A', 'B', 'C']), 3), <String>['A', 'B', 'C']);
+      // B leaves: slot 1 must choose between A (slot 0's) and C (slot 2's), and the turn (3 % 2 = 1) is C.
+      expect(_slots(board, cubit, _group(<String>['A', 'C']), 3), <String>['A', 'C', 'C']);
     });
 
     test('more slots than adverts: start again from the first (2 ads, 6 slots alternate); one advert: that advert in every slot', () {
@@ -253,6 +274,54 @@ void main() {
       // a slot that held b takes the next one, never b.
       final BoardAdSlots board = BoardAdSlots();
       expect(<String>['a', 'c'], contains(board.adFor(0, cubit.visibleStrip, cubit).id));
+    });
+
+    test('openFromBoard: the advert read whole when it is there; GONE (a 404) takes it out of the group at once; a FAILED read leaves the group alone',
+        () async {
+      final _Reads reads = _Reads(_group(<String>['a', 'b', 'c']))..whole['a'] = _ad('a');
+      final SponsoredCubit cubit = SponsoredCubit()..adsReads = reads;
+      await cubit.loadStrip();
+      final List<SponsoredStates> heard = <SponsoredStates>[];
+      final StreamSubscription<SponsoredStates> sub = cubit.stream.listen(heard.add);
+
+      expect((await cubit.openFromBoard('a'))?.id, 'a');
+      expect(_ids(cubit.visibleStrip), <String>['a', 'b', 'c'], reason: 'opened: nothing leaves');
+
+      reads.openFails = true;
+      expect(await cubit.openFromBoard('b'), isNull, reason: 'a failed read says nothing was opened');
+      await Future<void>.delayed(Duration.zero);
+      expect(_ids(cubit.visibleStrip), <String>['a', 'b', 'c'], reason: 'a live advert does not leave because a read failed');
+      expect(heard, isEmpty, reason: 'and nothing is said to the boards');
+
+      reads.openFails = false;
+      expect(await cubit.openFromBoard('b'), isNull, reason: 'the server says b is gone');
+      await Future<void>.delayed(Duration.zero);
+      expect(_ids(cubit.visibleStrip), <String>['a', 'c'], reason: 'gone: out of the group');
+      expect(heard.length, 1, reason: 'the boards are told once');
+      await sub.cancel();
+    });
+
+    test('a forced read of the group that arrives while one is out runs when it lands; an unforced one does not (a push heard just after the return\'s own read)',
+        () async {
+      final _Reads reads = _Reads(_group(<String>['a', 'b']))..hold = Completer<void>();
+      final SponsoredCubit cubit = SponsoredCubit()..adsReads = reads;
+      final Future<void> first = cubit.loadStrip();
+      await Future<void>.delayed(Duration.zero);
+      expect(reads.strips, 1, reason: 'the first read is out');
+      unawaited(cubit.loadStrip());
+      await Future<void>.delayed(Duration.zero);
+      expect(reads.strips, 1, reason: 'an unforced read while one is out asks for nothing');
+
+      unawaited(cubit.loadStrip(reset: true));
+      reads.ads = _group(<String>['a', 'b', 'new']);
+      final Completer<void> release = reads.hold!;
+      reads.hold = null;
+      release.complete();
+      await first;
+      await Future<void>.delayed(Duration.zero);
+      await Future<void>.delayed(Duration.zero);
+      expect(reads.strips, 2, reason: 'the forced read ran after the first landed, and only one');
+      expect(_ids(cubit.visibleStrip), <String>['a', 'b', 'new'], reason: 'what the forced read brought is what the boards hold');
     });
 
     test('no adverts: no advert rows, no advert drawn, and the list is the listings', () {

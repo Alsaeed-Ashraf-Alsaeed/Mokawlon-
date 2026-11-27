@@ -84,11 +84,11 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   Map<String, Object> get chosenStores =>
       <String, Object>{'adsWrites': _writes, 'adsOwner': _owner, 'adsReads': _reads, 'ownAdvert': _ownAdvert, 'views': _views};
 
-  /// How long a loaded strip is reused before it is re-read.
+  /// How long a loaded group is reused before a board that opens asks again.
   ///
-  /// The strip is fetched on every cold start of the home screen and is paid
-  /// for by every user on every launch, so this TTL is the difference between
-  /// one page of reads per session and one per tab switch. Five minutes matches
+  /// A board reads the group when it opens, and this TTL is the difference between one read of
+  /// it per session and one per board opened. A return to a board, a push heard and a pull to
+  /// refresh read it again whatever the TTL says ([loadStrip] with `reset`). Five minutes matches
   /// the window `UsersCubit` uses for the feeds beneath it.
   static const Duration cacheTtl = Duration(minutes: 5);
 
@@ -98,9 +98,9 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// turn every guest-triggered call into a `LateInitializationError`.
   String phone = '';
 
-  /// The strip exactly as the server returned it, **unfiltered**.
+  /// The group exactly as the server returned it, **unfiltered**.
   ///
-  /// Blocking somebody has to clear their ad off the home screen immediately,
+  /// Blocking somebody has to clear their ad off the boards immediately,
   /// and that is a purely local change with no new snapshot to recompute from.
   /// Holding the raw page means the visible list can be re-derived against the
   /// new block list for free, which is why `NotificationsCubit` keeps its
@@ -204,10 +204,12 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// The advert the next ad slot of a board takes, from [group] (the boards' [visibleStrip]).
   ///
   /// Null for an empty group. Otherwise it walks from the session's turn, and returns the first
-  /// advert whose id is not in [avoid] (the ads of the two slots beside it: two neighbours never show
-  /// the same advert while there are two or more), or, when every one is avoided, the one at the
-  /// turn. The turn then moves to the index after the one returned. The first call picks the turn at
-  /// random. One turn for the whole session, so board two carries on from where board one stopped.
+  /// advert whose id is not in [avoid] (the ads of the two slots beside it, so two neighbours do not
+  /// show the same advert when the group allows it: with two adverts left and both held by the
+  /// neighbours, nothing is left to choose and the advert at the turn repeats one), or, when every
+  /// one is avoided, the one at the turn. The turn then moves to the index after the one returned.
+  /// The first call picks the turn at random. One turn for the whole session, so board two carries on
+  /// from where board one stopped.
   SponsoredAd? nextBoardAd(List<SponsoredAd> group,
       {Set<String> avoid = const <String>{}}) {
     if (group.isEmpty) return null;
@@ -234,6 +236,24 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
     emit(SponsoredStripState(ads: visibleStrip));
   }
 
+  /// A board's card tapped: the whole advert read (I2), and what the answer says done to the group.
+  ///
+  /// The server's «gone» (a 404, the read answers null) takes the advert out of the group at once
+  /// ([dropFromGroup]); a read that FAILED (no network, a timeout, a 5xx) leaves the group alone, since
+  /// a live advert on a weak connection must not vanish from every board under the reader's finger
+  /// (case 12: an advert never changes under the reader's eyes). Either way the caller gets null and
+  /// says «تعذر فتح الإعلان الآن». Never throws.
+  Future<SponsoredAd?> openFromBoard(String id) async {
+    try {
+      final SponsoredAd? whole = await _reads.fetchById(id);
+      if (whole == null) dropFromGroup(id);
+      return whole;
+    } catch (e, s) {
+      _logError('openFromBoard', e, s);
+      return null;
+    }
+  }
+
   // ---------------------------------------------------------------- the strip
 
   /// Loads the group of adverts the boards take turns from.
@@ -243,7 +263,12 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// it. There is no "load more": the server sends at most [SponsoredAdsReads.groupSize], a
   /// different group each hour when more are live.
   Future<void> loadStrip({bool reset = false}) async {
-    if (_loadingStrip) return;
+    if (_loadingStrip) {
+      // A forced read that arrives while one is out (a push heard just after the return's own read) may
+      // have been answered before what it is about: it runs when the one out lands.
+      if (reset) _stripAgain = true;
+      return;
+    }
     if (!reset && _stripIsFresh) {
       if (!isClosed) emit(SponsoredStripState(ads: visibleStrip));
       return;
@@ -417,7 +442,7 @@ class SponsoredCubit extends Cubit<SponsoredStates> {
   /// Separate from [publish] because the document already exists, and separate
   /// from a plain field update because of what editing an *approved* ad would
   /// otherwise allow: publish something innocuous, wait for the badge, then
-  /// rewrite the text in place and be unreviewed on the home screen. Every edit
+  /// rewrite the text in place and be unreviewed on the boards. Every edit
   /// that changed anything returns to [SponsoredAdStatus.pending], and the
   /// admins are told, exactly as they are for a first publish. One that
   /// changed nothing keeps its status on the API (0347), and the store says
