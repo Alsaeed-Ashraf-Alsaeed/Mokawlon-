@@ -424,8 +424,9 @@ bool isListingDay(String text) {
   return d != null && d.toIso8601String().startsWith(text);
 }
 
-/// The sentence for a day outside the range its picker offers: «{label}: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028», the two ends in the app's day words, with their years.
-String listingDayOutOfRangeSentence(String label, ({DateTime first, DateTime last}) range) => '$label: اختر يومًا بين ${arabicFullDate(range.first)} و${arabicFullDate(range.last)}';
+/// The sentence for a day outside the range its picker offers: «{label}: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028، أو امسح اليوم», the two ends in the app's day words, with their years.
+/// It ends «أو امسح اليوم» because all three day questions are optional, and an inspection that ran out more than two years ago can only be cleared, never picked truthfully (the re-review's Arabic 3).
+String listingDayOutOfRangeSentence(String label, ({DateTime first, DateTime last}) range) => '$label: اختر يومًا بين ${arabicFullDate(range.first)} و${arabicFullDate(range.last)}، أو امسح اليوم';
 
 /// Everything wrong with the DAY answers of the questions [asked], by the id each is marked under: a day (`YYYY-MM-DD`) outside the range its picker offers ([listingDateRange], counted from
 /// [today]) is refused, so a draft, an edit or an old answer cannot send what the picker would never have let the seller pick. An answer that is not a day (the free text an old row was
@@ -446,7 +447,12 @@ List<ListingProblem> listingDayProblems(Iterable<SpecField> asked, Map<String, d
   return problems;
 }
 
-/// The content filter's own sentence when the seller WROTE something into the answer to [f] that it refuses, or null: a text answer, the text of a written «أخرى: …», and each
+/// The sentence of a question of step 2 or step 3 whose written answer the content filter refuses: «{label}: فيه كلمات غير لائقة، عدّل الصياغة». Nothing has been published at that step, and
+/// every other sentence of those steps opens with its question's name; the filter's own sentence («تعذر النشر: …») stays for the title, the description, the brand and the model of step 4,
+/// for the other forms and for the publish errors (the re-review's Arabic 2, the lead's words).
+String listingContentSentence(String label) => '$label: فيه كلمات غير لائقة، عدّل الصياغة';
+
+/// [listingContentSentence] when the seller WROTE something into the answer to [f] that the content filter refuses, or null: a text answer, the text of a written «أخرى: …», and each
 /// written item of a multi-choice (Guideline 1.2: every public field passes the one gate, the title and the description of step 4 as well). A declared option is the catalogue's own word and
 /// is not read; a number is not text.
 String? listingContentProblem(SpecField f, Object? value) {
@@ -456,14 +462,13 @@ String? listingContentProblem(SpecField f, Object? value) {
   ];
   for (final String text in written) {
     if (f.options.contains(text)) continue;
-    final String? reason = ContentFilter.rejectionReason(text);
-    if (reason != null) return reason;
+    if (ContentFilter.rejectionReason(text) != null) return listingContentSentence(f.label);
   }
   return null;
 }
 
 /// Everything wrong in step 2, in the order the questions are asked: [listingSpecProblems] (an answer the catalogue refuses, an «أخرى» not written, the cap on answers),
-/// [listingDayProblems] (a day outside its picker's range) and [listingContentProblem] (words the content filter refuses, in the filter's own sentence), one per question, the first
+/// [listingDayProblems] (a day outside its picker's range) and [listingContentProblem] (words the content filter refuses, said under the question), one per question, the first
 /// that applies. What the cap says of no one question comes first.
 List<ListingProblem> listingStepTwoProblems({
   required ListingTypeSpec spec,

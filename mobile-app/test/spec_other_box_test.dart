@@ -4,8 +4,8 @@
 //
 // THE «أخرى» BOX AGREES WITH THE CHECK AND THE SERVER (goods B5 fix F11; the review's R7). The box is `SpecFieldInput`'s, shared by the goods, property and project forms. It let through
 // what the server then dropped WITHOUT A WORD, so a required answer was published without it:
-//   (a) a right-to-left mark, a left-to-right mark, a TAB, a newline, an override (the server's `OTHER_FORBIDDEN`): the box now takes them out as they are typed or pasted, and the shared
-//       check refuses one that remains (an old draft) with «{label}: احذف الرموز غير المرئية من نص «أخرى»»;
+//   (a) a right-to-left mark, a left-to-right mark, a TAB, a newline, an override (the server's `OTHER_FORBIDDEN`): the box now takes them out as they are typed or pasted (a TAB, a newline and the other four that mean a space between two words become ONE space, G4), and the shared
+//       check refuses one that remains (an old draft) with «{label}: في نص «أخرى» رموز مخفية لا تُقبل، امسحه واكتبه من جديد» (the seller cannot see what the old sentence told him to delete);
 //   (b) the box's own `maxLength` counts what a reader sees as one letter, the check and the server count UTF-16 units: 100 emoji (200 units) or 70 letters with a damma (140) fit the box and
 //       were then refused. The box now stops at 100 UTF-16 units, never inside a letter and its marks or half an emoji.
 // The server's set is READ from backend/core/src/spec-filter.ts, not guessed; the three forms are driven, not only the widget.
@@ -154,7 +154,7 @@ void main() {
   });
 
   group('(a) THE CHECK REFUSES WHAT THE SERVER DROPS, in one sentence', () {
-    const String says = 'الأرضية: احذف الرموز غير المرئية من نص «أخرى»';
+    const String says = 'الأرضية: في نص «أخرى» رموز مخفية لا تُقبل، امسحه واكتبه من جديد';
 
     test('a choice written with any of the forbidden characters is refused, however it got there (an old draft)', () {
       for (final (String name, String c) in _forbidden) {
@@ -164,7 +164,7 @@ void main() {
     });
 
     test('a multi-choice entry is refused the same way; the others stay', () {
-      expect(validateSpecField(_many, <String>['مصعد', 'أخرى: مع\u200Fسائق'], allowOther: true), 'الخدمات: احذف الرموز غير المرئية من نص «أخرى»');
+      expect(validateSpecField(_many, <String>['مصعد', 'أخرى: مع\u200Fسائق'], allowOther: true), 'الخدمات: في نص «أخرى» رموز مخفية لا تُقبل، امسحه واكتبه من جديد');
       expect(validateSpecField(_many, <String>['مصعد', 'أخرى: ساونا'], allowOther: true), isNull, reason: 'CONTROL');
     });
 
@@ -187,7 +187,7 @@ void main() {
 
     test('the goods check passes it through: a goods answer with a mark is refused with the same sentence', () {
       final SpecField f = goods.kMachineFields.firstWhere((SpecField f) => f.key == 'maintenanceStatus');
-      expect(goods.listingAnswerProblem(f, 'أخرى: صيانة\u200Fكل 250 ساعة'), 'حالة الصيانة: احذف الرموز غير المرئية من نص «أخرى»');
+      expect(goods.listingAnswerProblem(f, 'أخرى: صيانة\u200Fكل 250 ساعة'), 'حالة الصيانة: في نص «أخرى» رموز مخفية لا تُقبل، امسحه واكتبه من جديد');
     });
   });
 

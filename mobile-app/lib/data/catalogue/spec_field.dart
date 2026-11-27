@@ -150,7 +150,7 @@ String? _otherProblem(SpecField field, String answer) {
   final String text = otherText(answer).replaceAll(_serverTrim, '');
   if (text.isEmpty) return '${field.label}: اكتب ما تقصده في «أخرى»';
   if (text.length > kOtherTextMax) return '${field.label}: نص «أخرى» أطول من المسموح';
-  if (kOtherForbidden.hasMatch(text)) return '${field.label}: احذف الرموز غير المرئية من نص «أخرى»';
+  if (kOtherForbidden.hasMatch(text)) return '${field.label}: في نص «أخرى» رموز مخفية لا تُقبل، امسحه واكتبه من جديد';
   return null;
 }
 

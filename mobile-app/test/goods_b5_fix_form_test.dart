@@ -20,6 +20,7 @@ import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart' show listingModeOf, listingStepTwoLine;
 import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/logic/moderation/content_filter.dart';
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteNow;
 
 import 'goods_form_harness.dart';
@@ -27,8 +28,12 @@ import 'goods_step_two_harness.dart';
 
 const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
 
-/// The filter's own sentence (content_filter.dart), which no one of these tests writes in a form of its own.
+/// The filter's own sentence (content_filter.dart): what it says on the title, the description, the brand and the model of step 4, in the other forms and in a publish error. Steps 2 and 3 of the
+/// goods form do NOT say it (the re-review's Arabic 2): they say [_says] under the question.
 const String _filterSays = 'تعذر النشر: النص يحتوي على كلمات غير لائقة. برجاء تعديل الصياغة والمحاولة مرة أخرى.';
+
+/// What step 2 or step 3 says under a question whose written answer the filter refuses, the label written by hand: «{label}: فيه كلمات غير لائقة، عدّل الصياغة».
+String _says(String label) => '$label: فيه كلمات غير لائقة، عدّل الصياغة';
 const String _listed = 'fuck';
 
 ListingTypeSpec _t(String key) => kListingTypes[key]!;
@@ -135,10 +140,10 @@ void main() {
       const SpecField choice = SpecField(key: 'c', label: 'س', kind: SpecKind.choice, options: <String>['أ', 'أخرى']);
       const SpecField many = SpecField(key: 'm', label: 'س', kind: SpecKind.multiChoice, options: <String>['أ', 'ب']);
       const SpecField text = SpecField(key: 't', label: 'س', kind: SpecKind.text);
-      expect(listingContentProblem(choice, 'أخرى: $_listed'), _filterSays);
+      expect(listingContentProblem(choice, 'أخرى: $_listed'), 'س: فيه كلمات غير لائقة، عدّل الصياغة');
       expect(listingContentProblem(choice, 'أخرى: ${_listed}s and more'), isNull, reason: 'whole words only, as the filter has always read: it is the filter\'s judgment, not this function\'s');
-      expect(listingContentProblem(many, <String>['أ', 'أخرى: $_listed']), _filterSays);
-      expect(listingContentProblem(text, _listed), _filterSays);
+      expect(listingContentProblem(many, <String>['أ', 'أخرى: $_listed']), _says('س'));
+      expect(listingContentProblem(text, _listed), _says('س'));
       expect(listingContentProblem(text, 'SN-12345'), isNull);
       expect(listingContentProblem(choice, 'أ'), isNull);
       expect(listingContentProblem(choice, 'أخرى'), isNull, reason: 'a declared plain «أخرى» is an option');
@@ -152,37 +157,52 @@ void main() {
       final ApiWrites api = await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{'sellerKind': 'أخرى: $_listed'});
       await _send(tester);
       expect(stepTwoTitle, findsOneWidget, reason: 'taken back to the step');
-      expectMarked(tester, 'spec:sellerKind', _filterSays, banner: false);
-      expect(bannerText(tester), 'الخطوة 2: $_filterSays');
+      expectMarked(tester, 'spec:sellerKind', _says('صفة المعلن'), banner: false);
+      expect(bannerText(tester), 'الخطوة 2: ${_says('صفة المعلن')}');
       expect(api.published, isEmpty, reason: 'the good was sent');
     });
 
     testWidgets('THE SAME WORD AS A TEXT ANSWER: «الرقم التسلسلي (الشاصي)»', (WidgetTester tester) async {
       final ApiWrites api = await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{'serialNumber': _listed});
       await _send(tester);
-      expectMarked(tester, 'spec:serialNumber', _filterSays, banner: false);
-      expect(bannerText(tester), 'الخطوة 2: $_filterSays');
+      expectMarked(tester, 'spec:serialNumber', _says('الرقم التسلسلي (الشاصي)'), banner: false);
+      expect(bannerText(tester), 'الخطوة 2: ${_says('الرقم التسلسلي (الشاصي)')}');
       expect(api.published, isEmpty);
     });
 
     testWidgets('THE SAME WORD INSIDE A MULTI-CHOICE ITEM: «ملحقات»', (WidgetTester tester) async {
       final ApiWrites api = await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{'attachmentsIncluded': <String>['كسارة', 'أخرى: $_listed']});
       await _send(tester);
-      expectMarked(tester, 'spec:attachmentsIncluded', _filterSays, banner: false);
+      expectMarked(tester, 'spec:attachmentsIncluded', _says('الملحقات المرفقة'), banner: false);
       expect(api.published, isEmpty);
     });
 
     testWidgets('EACH MARKS ITS OWN FIELD, ALL AT ONCE, and the banner says the first; fixing one leaves the other marked', (WidgetTester tester) async {
       await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{'sellerKind': 'أخرى: $_listed', 'serialNumber': _listed, 'attachmentsIncluded': <String>['أخرى: $_listed']});
       await _send(tester);
-      for (final String key in <String>['sellerKind', 'serialNumber', 'attachmentsIncluded']) {
-        expect(markUnder(tester, 'spec:$key'), _filterSays, reason: key);
+      for (final (String key, String label) in <(String, String)>[('sellerKind', 'صفة المعلن'), ('serialNumber', 'الرقم التسلسلي (الشاصي)'), ('attachmentsIncluded', 'الملحقات المرفقة')]) {
+        expect(markUnder(tester, 'spec:$key'), _says(label), reason: key);
       }
       expect(markUnder(tester, 'spec:condition'), isNull, reason: 'an answer that is not text is not marked');
       await tester.enterText(find.descendant(of: scopeOf('excavator', _sale, 'serialNumber'), matching: find.byType(TextField)), 'SN-1');
       await tester.pump();
       expect(markUnder(tester, 'spec:serialNumber'), isNull, reason: 'the mark goes when its field changes');
-      expect(markUnder(tester, 'spec:sellerKind'), _filterSays, reason: 'the others stay');
+      expect(markUnder(tester, 'spec:sellerKind'), _says('صفة المعلن'), reason: 'the others stay');
+    });
+
+    test('THE SENTENCE UNDER A QUESTION OF STEP 2 OR 3 is «{label}: فيه كلمات غير لائقة، عدّل الصياغة», and the filter\'s own sentence is unchanged where it is said (the re-review\'s Arabic 2)', () {
+      const SpecField text = SpecField(key: 't', label: 'الرقم التسلسلي (الشاصي)', kind: SpecKind.text);
+      expect(listingContentProblem(text, _listed), 'الرقم التسلسلي (الشاصي): فيه كلمات غير لائقة، عدّل الصياغة');
+      expect(listingContentProblem(text, _listed), isNot(_filterSays), reason: 'the filter\'s «تعذر النشر» is not what a question of step 2 or 3 says');
+      expect(ContentFilter.rejectionReason(_listed), _filterSays, reason: 'the filter\'s own sentence: the title and the description of step 4, the other forms, a publish error');
+      expect(ContentFilter.rejectionReasonForAll(<String?>['ordinary', _listed]), _filterSays);
+    });
+
+    testWidgets('STEP 4 KEEPS THE FILTER\'S OWN SENTENCE: a listed word in «الماركة» is marked with «تعذر النشر: …», not with the sentence of steps 2 and 3', (WidgetTester tester) async {
+      final ApiWrites api = await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{}, extra: <String, dynamic>{'brand': _listed});
+      await _send(tester);
+      expectMarked(tester, 'brand', _filterSays);
+      expect(api.published, isEmpty, reason: 'the good was sent');
     });
 
     testWidgets('CONTROL: the same answers with ordinary words are sent', (WidgetTester tester) async {
@@ -198,8 +218,8 @@ void main() {
       final ApiWrites api = await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{'paymentTerms': 'أخرى: $_listed'});
       await _send(tester);
       expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
-      expectMarked(tester, 'spec:paymentTerms', _filterSays, banner: false);
-      expect(bannerText(tester), 'الخطوة 3: $_filterSays');
+      expectMarked(tester, 'spec:paymentTerms', _says('طريقة السداد'), banner: false);
+      expect(bannerText(tester), 'الخطوة 3: ${_says('طريقة السداد')}');
       expect(api.published, isEmpty);
     });
   });
@@ -235,13 +255,13 @@ void main() {
 
     List<String> problems(String type, ListingOfferType offer, Map<String, dynamic> specs) => <String>[for (final ListingProblem p in listingDayProblems(asked(type, offer), specs, today)) '${p.field}|${p.message}'];
 
-    test('THE SENTENCE: «{label}: اختر يومًا بين {from} و{to}», the two ends in the app\'s day words with their years', () {
+    test('THE SENTENCE: «{label}: اختر يومًا بين {from} و{to}، أو امسح اليوم», the two ends in the app\'s day words with their years', () {
       expect(problems('excavator', _buy, <String, dynamic>{'neededByDate': '2026-10-01'}),
-          <String>['spec:neededByDate|مطلوب قبل تاريخ: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028']);
+          <String>['spec:neededByDate|مطلوب قبل تاريخ: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028، أو امسح اليوم']);
       expect(problems('excavator', _sale, <String, dynamic>{'inspectionValidTo': '2046-01-01'}),
-          <String>['spec:inspectionValidTo|صلاحية شهادة الفحص الدوري: اختر يومًا بين 27 نوفمبر 2024 و27 نوفمبر 2036']);
+          <String>['spec:inspectionValidTo|صلاحية شهادة الفحص الدوري: اختر يومًا بين 27 نوفمبر 2024 و27 نوفمبر 2036، أو امسح اليوم']);
       expect(problems('cement', _sale, <String, dynamic>{'batchDate': '2026-11-28'}),
-          <String>['spec:batchDate|تاريخ الإنتاج أو التشغيلة: اختر يومًا بين 27 نوفمبر 2011 و27 نوفمبر 2026']);
+          <String>['spec:batchDate|تاريخ الإنتاج أو التشغيلة: اختر يومًا بين 27 نوفمبر 2011 و27 نوفمبر 2026، أو امسح اليوم']);
     });
 
     test('BOTH ENDS ARE IN, ONE DAY OUTSIDE EACH IS OUT (written by hand, for each of the three days)', () {
@@ -276,15 +296,15 @@ void main() {
       final ApiWrites api = await _toTheSend(tester, 'excavator', _buy, <String, dynamic>{'neededByDate': '2026-10-01'});
       await _send(tester);
       expect(stepTwoTitle, findsOneWidget);
-      expectMarked(tester, 'spec:neededByDate', 'مطلوب قبل تاريخ: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028', banner: false);
-      expect(bannerText(tester), 'الخطوة 2: مطلوب قبل تاريخ: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028');
+      expectMarked(tester, 'spec:neededByDate', 'مطلوب قبل تاريخ: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028، أو امسح اليوم', banner: false);
+      expect(bannerText(tester), 'الخطوة 2: مطلوب قبل تاريخ: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028، أو امسح اليوم');
       expect(api.published, isEmpty);
     });
 
     testWidgets('AN INSPECTION DATE PAST THE UPPER END: marked; the clear button takes it away, the mark goes, and the good is sent without it', (WidgetTester tester) async {
       final ApiWrites api = await _toTheSend(tester, 'excavator', _sale, <String, dynamic>{'inspectionValidTo': '2046-01-01'});
       await _send(tester);
-      expectMarked(tester, 'spec:inspectionValidTo', 'صلاحية شهادة الفحص الدوري: اختر يومًا بين 27 نوفمبر 2024 و27 نوفمبر 2036', banner: false);
+      expectMarked(tester, 'spec:inspectionValidTo', 'صلاحية شهادة الفحص الدوري: اختر يومًا بين 27 نوفمبر 2024 و27 نوفمبر 2036، أو امسح اليوم', banner: false);
       await tester.tap(find.byKey(const ValueKey<String>('goods-date-clear-inspectionValidTo')));
       await tester.pump();
       expect(markUnder(tester, 'spec:inspectionValidTo'), isNull, reason: 'the mark goes when its field changes');
@@ -300,7 +320,7 @@ void main() {
           specs: <String, dynamic>{...filledSpecs(_t('excavator'), _sale), 'inspectionValidTo': '2046-01-01'});
       await openGoodsForm(tester, existing: old, screen: kTallStep, openOnStep: 1);
       await nextStep(tester);
-      expectMarked(tester, 'spec:inspectionValidTo', 'صلاحية شهادة الفحص الدوري: اختر يومًا بين 27 نوفمبر 2024 و27 نوفمبر 2036');
+      expectMarked(tester, 'spec:inspectionValidTo', 'صلاحية شهادة الفحص الدوري: اختر يومًا بين 27 نوفمبر 2024 و27 نوفمبر 2036، أو امسح اليوم');
       expect(stepTwoTitle, findsOneWidget, reason: 'the step does not move on');
     });
 
