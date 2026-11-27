@@ -44,7 +44,8 @@ import 'package:real_state/ui/pages/my_complaint_case_page.dart';
 import 'package:real_state/ui/pages/public_profile_page.dart' show publicRatingsPage;
 import 'package:real_state/ui/widgets/profile/profile_sub_pages.dart' show ProfileProjectsPage;
 import 'package:real_state/ui/pages/chats_page.dart';
-import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/pages/my_projects_page.dart';
+import 'package:real_state/ui/widgets/profile/profile_sheets.dart' show showAskServiceSheet;
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
@@ -877,13 +878,12 @@ Widget? ownListFor(String? targetType, UserModel me, UsersCubit users, String ph
     case NotificationTarget.myAds:
       return MySponsoredAdsPage(user: me);
     case NotificationTarget.myRequests:
-      // The tab's page has no bar of its own, only its «طلباتي» header: pushed, it needs a way back,
-      // and the bar stays untitled so the header is not said twice.
+      // «مشاريعي», as «حسابي» opens it: the same screen, with its way back and its «أضف مشروع» (the review of C1b, L-1: this route used to
+      // build its own Scaffold with no button, so a push and the profile's row landed on two different pages). The button is the customer's:
+      // an account that cannot publish a project (a contractor's) gets the list alone. The form is the one «حسابي» opens.
       return Builder(
-        builder: (BuildContext context) => Scaffold(
-          backgroundColor: AppTheme.surface,
-          appBar: AppTheme.appBar(context, ''),
-          body: const MyRequestsPage(onlyMine: true),
+        builder: (BuildContext context) => MyProjectsPage(
+          onAdd: me.wasCustomer ? () => showAskServiceSheet(context, cubit: users, user: me) : null,
         ),
       );
     case NotificationTarget.myPortfolio:

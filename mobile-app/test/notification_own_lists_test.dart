@@ -21,7 +21,9 @@ import 'package:real_state/ui/pages/chats_page.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
+import 'package:real_state/ui/pages/my_projects_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/pages/request_form_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
 import 'package:real_state/ui/pages/ratings_page.dart';
@@ -33,7 +35,7 @@ const Map<String, Type> _lists = <String, Type>{
   'myProperties': MyPropertiesPage,
   'myListings': MyListingsPage,
   'myAds': MySponsoredAdsPage,
-  'myRequests': MyRequestsPage,
+  'myRequests': MyProjectsPage,
   'myPortfolio': ProfileProjectsPage,
   'myChats': ChatsPage,
   // 0447 (owner, 13 Nov 2026): «تم إغلاق الإعلان» names the chats page's «مغلقة», with no id: the chats page, on «مغلقة» (B6).
@@ -57,9 +59,9 @@ UserModel _user() => UserModel(
       assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
     );
 
-/// The page a resolved widget stands for: the requests page arrives inside its own bar, «عروضي» under the account's cubit.
+/// The page a resolved widget stands for: «مشاريعي» arrives in a Builder (its button needs the route's context), «عروضي» under the account's cubit.
 Type _pageOf(Widget w) => w is Builder
-    ? MyRequestsPage
+    ? MyProjectsPage
     : w is BlocProvider<UsersCubit>
         ? w.child.runtimeType
         : w.runtimeType;
@@ -83,6 +85,12 @@ Future<BuildContext> _pump(WidgetTester tester, {required String phone, UserMode
     ),
   ));
   return ctx;
+}
+
+Future<void> settle(WidgetTester tester) async {
+  for (int i = 0; i < 10; i++) {
+    await tester.pump(const Duration(milliseconds: 100));
+  }
 }
 
 void main() {
@@ -154,6 +162,40 @@ void main() {
     expect(tester.widget<MyRequestsPage>(find.byType(MyRequestsPage)).onlyMine, isTrue);
   });
 
+  // The review of C1b, L-1: a push naming the reader's projects landed on a Scaffold of its own with NO «أضف مشروع», while «حسابي»'s row opens
+  // the same list WITH it (two doors to one page that disagreed, since 16 Nov). Both open `MyProjectsPage` now.
+  testWidgets('the requests list, pushed, has «أضف مشروع» as «حسابي»\'s row has, and the button opens the project form', (WidgetTester tester) async {
+    final BuildContext ctx = await _pump(tester, phone: _me, user: _user());
+    final Widget page = (await resolveNotificationTarget(ctx, 'myRequests', null))!;
+    Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => page));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(MyProjectsPage), findsOneWidget, reason: 'the profile\'s own page, not a Scaffold of this route\'s');
+    final Finder add = find.byKey(const ValueKey<String>('myProjectsAdd'));
+    expect(find.descendant(of: add, matching: find.text('أضف مشروع')), findsOneWidget, reason: 'CONTROL: the button is there');
+    expect(find.byType(RequestFormPage), findsNothing, reason: 'CONTROL: no form before the tap');
+    await tester.tap(add);
+    await settle(tester);
+    expect(find.byType(RequestFormPage), findsOneWidget, reason: 'the button opens the form the profile opens');
+  });
+
+  testWidgets('an account that cannot publish a project (a contractor\'s) gets the list alone, with no button',
+      (WidgetTester tester) async {
+    final UserModel contractor = UserModel(
+      name: 'مقاول', location: 'الرياض', date: '2026-08-20 10:00:00.000', serial: '', services: <dynamic>[],
+      comments: <dynamic>[], phone: _me, stars: '0', wasCustomer: false, jobsDone: <dynamic>[],
+      assessments: <dynamic>[], imageUrl: '', hourlyRate: '', goods: <dynamic>[], projects: <dynamic>[],
+    );
+    final BuildContext ctx = await _pump(tester, phone: _me, user: contractor);
+    final Widget page = (await resolveNotificationTarget(ctx, 'myRequests', null))!;
+    Navigator.of(ctx).push(MaterialPageRoute<void>(builder: (_) => page));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
+    expect(find.byType(MyProjectsPage), findsOneWidget, reason: 'CONTROL: the page is drawn');
+    expect(find.byKey(const ValueKey<String>('myProjectsAdd')), findsNothing, reason: 'the server refuses a contractor\'s project (not_a_customer)');
+    expect(find.byType(FloatingActionButton), findsNothing);
+  });
+
   testWidgets('a guest, or an account not yet loaded, opens nothing', (WidgetTester tester) async {
     for (final ({String phone, UserModel? user}) who in <({String phone, UserModel? user})>[
       (phone: 'guest', user: _user()),
@@ -174,17 +216,13 @@ void main() {
         data: <String, dynamic>{'type': 'system', 'targetType': type, 'targetId': ''},
         notification: const RemoteNotification(title: 'مقاولون', body: 'إشعار'),
       );
-  Future<void> settle(WidgetTester tester) async {
-    for (int i = 0; i < 10; i++) {
-      await tester.pump(const Duration(milliseconds: 100));
-    }
-  }
 
   testWidgets('a push naming an own list opens it over the notifications page; Back goes to the list', (WidgetTester tester) async {
     await _pump(tester, phone: _me, user: _user());
     PushService.instance.tapForTesting(push('myRequests'));
     await settle(tester);
     expect(find.byType(MyRequestsPage), findsOneWidget);
+    expect(find.byKey(const ValueKey<String>('myProjectsAdd')), findsOneWidget, reason: 'a push lands on the page that has «أضف مشروع» (L-1)');
     expect(find.byType(NotificationsPage, skipOffstage: false), findsOneWidget, reason: 'the list sits behind it');
     PushService.instance.navigatorKey.currentState!.pop();
     await settle(tester);
