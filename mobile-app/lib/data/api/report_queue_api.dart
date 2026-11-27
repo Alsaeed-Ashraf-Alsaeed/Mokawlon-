@@ -25,10 +25,9 @@ class QueuedReport {
     required this.filedAt,
     required this.status,
     required this.resolutionNote,
-    required this.reporterPhone,
+    required this.reporterName,
     required this.reportedId,
     required this.reportedName,
-    required this.reportedPhone,
     required this.othersOpen,
     this.heldPhotos = const <String>[],
     this.routed = false,
@@ -54,10 +53,11 @@ class QueuedReport {
       filedAt: DateTime.tryParse(str(j['filedAt'])) ?? DateTime(2000),
       status: status,
       resolutionNote: str(j['resolutionNote']),
-      reporterPhone: str(j['reporterPhone']),
+      // The reporter by NAME (pathwalk round 5, item 43: the server sends no phone, and a phone an older server still sends is not read): trimmed,
+      // and kept when blank (an account with no name), but null when the server says none (a guest filed it) or sends anything but a string.
+      reporterName: j['reporterName'] is String ? (j['reporterName'] as String).trim() : null,
       reportedId: str(j['reportedId']),
       reportedName: str(j['reportedName']),
-      reportedPhone: str(j['reportedPhone']),
       // O2's count is report_queue's open_against_reported (0120): every
       // PENDING report against the account, so a pending row counts itself and
       // a closed one does not (the site's reportRow, which lists pending only).
@@ -108,13 +108,15 @@ class QueuedReport {
   final ReportStatus status;
   final String resolutionNote;
 
-  /// Empty for a guest's report.
-  final String reporterPhone;
+  /// The reporter's NAME, for the card's «المُبلِّغ: …» line. null for a guest's report (no reporter account: the card draws no reporter part);
+  /// '' for an account whose name is blank (the card says «بدون اسم»). No phone: the server sends none.
+  final String? reporterName;
 
   /// The reported account; empty for a report against no account.
   final String reportedId;
+
+  /// '' for an account with a blank name, and for a report against no account (told apart by [reportedId]).
   final String reportedName;
-  final String reportedPhone;
 
   /// The OTHER reports still open against the same account, this one not
   /// counted.
@@ -168,10 +170,9 @@ class QueuedReport {
         filedAt: filedAt,
         status: status,
         resolutionNote: resolutionNote,
-        reporterPhone: reporterPhone,
+        reporterName: reporterName,
         reportedId: reportedId,
         reportedName: reportedName,
-        reportedPhone: reportedPhone,
         othersOpen: othersOpen ?? this.othersOpen,
         heldPhotos: heldPhotos,
         routed: routed ?? this.routed,

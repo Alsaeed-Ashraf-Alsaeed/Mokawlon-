@@ -36,8 +36,12 @@ const String _r1 = '01a0c1d2-0000-7000-8000-00000000e001';
 const String _r2 = '01a0c1d2-0000-7000-8000-00000000e002';
 const String _reported = '01a0c1d2-0000-7000-8000-00000000b050';
 
-// Declared in backend/etl/fixtures/known-numbers.txt.
+// Declared in backend/etl/fixtures/known-numbers.txt. O2 no longer sends a phone (pathwalk round 5, item 43), so these two are only what an OLDER
+// server's row still carries: every row below keeps the two legacy keys, so each card test also proves the app draws none of it. `_reportedPhone`
+// is also the profile's own address in the «عرض الحساب» test.
 const String _reportedPhone = '+966552160050', _reporterPhone = '+966552160053';
+// The two names differ, so a card that draws the wrong side's name is not the same text.
+const String _reporterName = 'مبلّغ التجربة', _reportedName = 'مقاول التجربة';
 
 http.Response _refusal(int status, String code, [String? reason]) => http.Response(
     jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': code, if (reason != null) 'reason': reason}}), status,
@@ -46,16 +50,18 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 /// O2's row (report-routes.ts's REPORT), every field it requires.
 Map<String, dynamic> _row(String id,
         {String status = 'pending', String details = 'يطلب تحويل المبلغ خارج المنصة', int open = 1, String? reportedId = _reported,
-        String? reporterPhone = _reporterPhone, String note = '', String filedAt = '2026-11-01T10:00:00.000Z',
+        Object? reporterName = _reporterName, String reportedName = _reportedName, bool withLegacyPhones = true, String note = '', String filedAt = '2026-11-01T10:00:00.000Z',
         Object heldPhotos = const <String>[], bool routed = false, bool inConflict = false, bool decidedInConflict = false, bool party = false}) =>
     <String, dynamic>{
       'id': id, 'kind': 'chatMessage', 'kindLabel': 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': details, 'contentId': null, 'contentKey': 'm-1', 'contentSummary': 'حوّل العربون على هذا الحساب',
       'filedAt': filedAt, 'status': status, 'resolvedBy': status == 'pending' ? null : 'mod',
       'resolvedAt': status == 'pending' ? null : '2026-11-01T12:00:00.000Z', 'resolutionNote': note, 'tookDown': false,
-      'tookDownAt': null, 'reporterId': reporterPhone == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
-      'reporterPhone': reporterPhone, 'reportedId': reportedId, 'reportedPhone': reportedId == null ? null : _reportedPhone,
-      'reportedName': reportedId == null ? null : 'مقاول التجربة', 'openAgainstReported': open, 'takedownAvailable': false,
+      'tookDownAt': null, 'reporterId': reporterName == null ? null : '01a0c1d2-0000-7000-8000-00000000b053',
+      'reporterName': reporterName, 'reportedId': reportedId,
+      'reportedName': reportedId == null ? null : reportedName, 'openAgainstReported': open, 'takedownAvailable': false,
+      // What an older server still sent: never read (the card tests below look for these digits on every card).
+      if (withLegacyPhones) ...<String, dynamic>{'reporterPhone': _reporterPhone, 'reportedPhone': reportedId == null ? null : _reportedPhone},
       'heldPhotos': heldPhotos, 'routed': routed, 'inConflict': inConflict, 'decidedInConflict': decidedInConflict, 'party': party,
     };
 
@@ -120,6 +126,14 @@ class _Moderator extends UsersCubit {
   Future<ReviewsPage> loadReviewsPage(String address, {PageCursor? startAfter}) async => ReviewsPage.end;
 }
 
+/// One state of a report card's parties line (pathwalk round 5, item 43), and the line it must draw: empty when the card draws none.
+class _CardState {
+  const _CardState(this.label, this.row, this.line);
+  final String label;
+  final Map<String, dynamic> row;
+  final List<String> line;
+}
+
 void main() {
   tearDown(ModeratorSession.instance.forget);
 
@@ -127,7 +141,7 @@ void main() {
     test('O2: a tab of twenty as the moderator, newest first, each row by the labels O2 gives; the next page by its cursor', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       s.rows = (http.Request req) => req.url.queryParameters['cursor'] == null
-          ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_r1, open: 3), _row(_r2, reportedId: null, reporterPhone: null, open: 0)], 'nextCursor': 'next-1'}), 200, headers: _json)
+          ? http.Response(jsonEncode(<String, dynamic>{'items': <Object>[_row(_r1, open: 3), _row(_r2, reportedId: null, reporterName: null, open: 0)], 'nextCursor': 'next-1'}), 200, headers: _json)
           : http.Response(jsonEncode(<String, dynamic>{'items': <Object>[], 'nextCursor': null}), 200, headers: _json);
       final ReportQueuePage page = await s.api.page(ReportStatus.pending);
       final ReportQueuePage last = await s.api.page(ReportStatus.pending, cursor: 'next-1');
@@ -135,12 +149,29 @@ void main() {
       expect(s.requests.every((http.Request r) => r.headers['authorization'] == 'Bearer acc'), isTrue);
       expect(<Object?>[page.nextCursor, last.nextCursor, last.rows.length], <Object?>['next-1', null, 0]);
       final QueuedReport a = page.rows.first;
-      expect(<Object>[a.id, a.kindLabel, a.reasonLabel, a.details, a.contentSummary, a.filedAt, a.status, a.reporterPhone, a.reportedId, a.reportedName, a.reportedPhone],
+      expect(<Object>[a.id, a.kindLabel, a.reasonLabel, a.details, a.contentSummary, a.filedAt, a.status, a.reporterName!, a.reportedId, a.reportedName],
           <Object>[_r1, 'محادثة', 'محاولة نصب أو احتيال', 'يطلب تحويل المبلغ خارج المنصة', 'حوّل العربون على هذا الحساب',
-            DateTime.utc(2026, 11, 1, 10), ReportStatus.pending, _reporterPhone, _reported, 'مقاول التجربة', _reportedPhone]);
+            DateTime.utc(2026, 11, 1, 10), ReportStatus.pending, _reporterName, _reported, _reportedName]);
       final QueuedReport b = page.rows.last;
-      expect(<Object>[b.reportedId, b.reportedName, b.reportedPhone, b.reporterPhone], <Object>['', '', '', ''],
-          reason: 'a report against no account, filed by a guest, is no one on either side — not an error');
+      expect(<Object?>[b.reportedId, b.reportedName, b.reporterName], <Object?>['', '', null],
+          reason: 'a report against no account, filed by a guest, is no one on either side — not an error; a guest has NO name, which is not a blank one');
+    });
+
+    test('item 43: the reporter\'s name is read as a string, trimmed and kept when blank; a missing, null or wrong-typed one is NO name (a guest), which is not a blank one; an older server\'s phone keys are not read', () {
+      QueuedReport read(Object? name, {bool has = true}) =>
+          QueuedReport.fromJson(<String, dynamic>{..._row(_r1)..remove('reporterName'), if (has) 'reporterName': name});
+      expect(read('  مبلّغ التجربة  ').reporterName, _reporterName, reason: 'trimmed');
+      expect(read('').reporterName, '', reason: 'a blank name is a name: the card says «بدون اسم»');
+      expect(read('   ').reporterName, '', reason: 'spaces only is blank');
+      for (final Object? v in <Object?>[null, 7, true, <Object?>[], <String, Object?>{}]) {
+        expect(read(v).reporterName, isNull, reason: '$v');
+      }
+      expect(read(null, has: false).reporterName, isNull, reason: 'a server that never sends the key (an older one) names no reporter');
+      // The legacy keys are in every `_row`, and the row reads the same with and without them (the model has no field for a phone).
+      final QueuedReport old = QueuedReport.fromJson(_row(_r1));
+      final QueuedReport bare = QueuedReport.fromJson(_row(_r1, withLegacyPhones: false));
+      expect(<Object?>[old.reporterName, old.reportedName, old.reportedId], <Object?>[_reporterName, _reportedName, _reported]);
+      expect(<Object?>[bare.reporterName, bare.reportedName, bare.reportedId], <Object?>[_reporterName, _reportedName, _reported]);
     });
 
     test('O2: each tab by its status, and «others open» counts the OTHER pending reports — a pending row counts itself in O2\'s number, a closed one does not', () async {
@@ -184,8 +215,8 @@ void main() {
       final QueuedReport plain = QueuedReport.fromJson(_row(_r1, open: 3, heldPhotos: <String>['https://x/y.webp']));
       final QueuedReport marked = plain.asRouted();
       expect(marked.routed, isTrue);
-      expect(<Object>[marked.id, marked.othersOpen, marked.reportedId, marked.reportedName, marked.reporterPhone, marked.heldPhotos, marked.status, marked.details],
-          <Object>[plain.id, plain.othersOpen, plain.reportedId, plain.reportedName, plain.reporterPhone, plain.heldPhotos, plain.status, plain.details],
+      expect(<Object?>[marked.id, marked.othersOpen, marked.reportedId, marked.reportedName, marked.reporterName, marked.heldPhotos, marked.status, marked.details],
+          <Object?>[plain.id, plain.othersOpen, plain.reportedId, plain.reportedName, plain.reporterName, plain.heldPhotos, plain.status, plain.details],
           reason: 'marking a row routed changed another field');
       expect(plain.routed, isFalse, reason: 'the original is not changed in place');
     });
@@ -264,6 +295,23 @@ void main() {
       expect(app, contains("decidedInConflict: j['decidedInConflict'] == true,"));
     });
 
+    test('item 43: the server writes the reporter\'s NAME and neither phone — core\'s row(), its COLUMNS and the route\'s schema (reporterName REQUIRED, or the route strips it) — and the app reads the name and no phone', () {
+      final String core = File('../backend/core/src/reports-admin.ts').readAsStringSync();
+      final String route = File('../backend/api/src/report-routes.ts').readAsStringSync();
+      final String app = File('lib/data/api/report_queue_api.dart').readAsStringSync();
+      final String page = File('lib/ui/pages/report_queue_api_page.dart').readAsStringSync();
+      expect(core, contains('reporterName: string | null;'));
+      expect(core, contains('reporterName: strOrNull(r.reporter_name)'));
+      expect(core, contains('w.name AS reporter_name'));
+      expect(core, contains('LEFT JOIN accounts w ON w.id = q.reporter_id'));
+      expect(route, contains("reporterName: { type: ['string', 'null'] }"));
+      expect(RegExp("required: \\[[^\\]]*'reporterName'[^\\]]*\\]").hasMatch(route), isTrue, reason: 'a response schema strips what it does not require');
+      for (final MapEntry<String, String> file in <String, String>{'core': core, 'route': route, 'app client': app, 'app card': page}.entries) {
+        expect(RegExp(r'reporterPhone|reportedPhone|reporter_phone|reported_phone').hasMatch(file.value), isFalse, reason: '${file.key} still names a phone of a party');
+      }
+      expect(app, contains("reporterName: j['reporterName'] is String ? (j['reporterName'] as String).trim() : null,"));
+    });
+
     test('O3: the verdict and the note — trimmed, cut between characters within the route\'s 300, none when empty; no takedown is asked', () async {
       final _Server s = _Server(<Map<String, dynamic>>[]);
       await s.api.decide(_r1, resolved: true, note: '  تم حذف الرسالة  ');
@@ -331,7 +379,7 @@ void main() {
       expect(s.said, <String>[_read]);
       expect(find.text('البلاغات'), findsOneWidget);
       for (final String text in <String>['محادثة', 'محاولة نصب أو احتيال', 'يطلب تحويل المبلغ خارج المنصة', 'حوّل العربون على هذا الحساب',
-        'المُبلَّغ عنه: مقاول التجربة \u2066$_reportedPhone\u2069  ·  المُبلِّغ: \u2066$_reporterPhone\u2069', '$kReportQueueOthersOpen 2', 'عرض الحساب', 'صرف النظر']) {
+        'المُبلَّغ عنه: $_reportedName  ·  المُبلِّغ: $_reporterName', '$kReportQueueOthersOpen 2', 'عرض الحساب', 'صرف النظر']) {
         expect(find.text(text), findsOneWidget, reason: text);
       }
       // «تمت المعالجة» is both the button and the closed tab.
@@ -343,6 +391,52 @@ void main() {
       expect(find.widgetWithText(AppChip, 'بانتظار المراجعة'), findsNothing, reason: 'a waiting row names no verdict');
       expect(find.text('تحميل المزيد'), findsNothing, reason: 'O2 named no next page');
     });
+
+    // Item 43: the card names each party by NAME; a phone is on no card. Every row carries the two legacy phone keys (an older server's), so each
+    // state also proves they are not read; the two names differ, so a card that draws the wrong side's name is not the same text. One card to a
+    // page: the list is lazy, and an absence read below its build line passes either way.
+    const String parted = 'المُبلَّغ عنه: $_reportedName  ·  المُبلِّغ: $_reporterName';
+    final List<_CardState> cardStates = <_CardState>[
+      _CardState('both named', _row(_r1), <String>[parted]),
+      _CardState('a reporter whose name is blank: «بدون اسم», never an empty label', _row(_r1, reporterName: ''),
+          <String>['المُبلَّغ عنه: $_reportedName  ·  المُبلِّغ: $kReportQueueNoName']),
+      _CardState('a reporter whose name is only spaces reads as blank', _row(_r1, reporterName: '   '),
+          <String>['المُبلَّغ عنه: $_reportedName  ·  المُبلِّغ: $kReportQueueNoName']),
+      _CardState('a guest reporter (no name at all): no reporter part', _row(_r1, reporterName: null), <String>['المُبلَّغ عنه: $_reportedName']),
+      _CardState('a reporter\'s name of the wrong type is no name: no reporter part', _row(_r1, reporterName: 7), <String>['المُبلَّغ عنه: $_reportedName']),
+      _CardState('a deleted reporter keeps the stored name, with no suffix (the wire is the same as any other account\'s)', _row(_r1, reporterName: 'مبلّغ سابق'),
+          <String>['المُبلَّغ عنه: $_reportedName  ·  المُبلِّغ: مبلّغ سابق']),
+      _CardState('a reported party whose name is blank: «بدون اسم»', _row(_r1, reportedName: ''),
+          <String>['المُبلَّغ عنه: $kReportQueueNoName  ·  المُبلِّغ: $_reporterName']),
+      _CardState('a report against no account: the reporter alone', _row(_r1, reportedId: null), <String>['المُبلِّغ: $_reporterName']),
+      _CardState('a guest against no account: no parties line at all', _row(_r1, reportedId: null, reporterName: null), <String>[]),
+    ];
+    for (final String tab in <String>['pending', 'resolved']) {
+      for (final _CardState state in cardStates) {
+        testWidgets('item 43, ${tab == 'pending' ? 'waiting' : 'closed'} tab: ${state.label}', (WidgetTester tester) async {
+          final Map<String, dynamic> row = <String, dynamic>{...state.row, 'status': tab, 'resolvedBy': tab == 'pending' ? null : 'mod',
+            'resolvedAt': tab == 'pending' ? null : '2026-11-01T12:00:00.000Z'};
+          await pump(tester, _Server(<Map<String, dynamic>>[row]));
+          if (tab != 'pending') {
+            await tester.tap(find.widgetWithText(ChoiceChip, 'تمت المعالجة'));
+            await _settle(tester);
+          }
+          expect(find.byKey(const ValueKey<String>('report-card-$_r1')), findsOneWidget, reason: 'the card is drawn, so what is absent below is absent from a drawn card');
+          final Finder inCard = find.descendant(of: find.byKey(const ValueKey<String>('report-card-$_r1')), matching: find.byType(Text));
+          final List<String> line = <String>[
+            for (final Text t in tester.widgetList<Text>(inCard))
+              if (t.data != null && (t.data!.contains('المُبلَّغ عنه:') || t.data!.contains('المُبلِّغ:'))) t.data!,
+          ];
+          expect(line, state.line);
+          // No phone, in any form, in any text on the page: a digit run, a «+», or the legacy keys' own digits.
+          final List<String> every = <String>[for (final Text t in tester.widgetList<Text>(find.byType(Text, skipOffstage: false))) if (t.data != null) t.data!];
+          for (final String text in every) {
+            expect(RegExp(r'[0-9\u0660-\u0669]{7,}').hasMatch(text), isFalse, reason: 'a digit run on the card: $text');
+            expect(text.contains('+966') || text.contains('552160050') || text.contains('552160053'), isFalse, reason: text);
+          }
+        });
+      }
+    }
 
     testWidgets('REPORT-HOLD: an open row\'s held pictures under the site\'s heading, one 96 thumbnail each, below the reported words and above «المُبلَّغ عنه:»; a row with none, and a closed row, draw no heading', (WidgetTester tester) async {
       const List<String> two = <String>['https://img.mokawlon.test/b.webp', 'https://img.mokawlon.test/a.webp'];
@@ -369,7 +463,7 @@ void main() {
     });
 
     testWidgets('A ROW with no other report open, against no account, by a guest, reopened with an old note: no count, no «عرض الحساب», no reporter, and no verdict', (WidgetTester tester) async {
-      await pump(tester, _Server(<Map<String, dynamic>>[_row(_r1, open: 1, reportedId: null, reporterPhone: null, note: 'قرار سابق')]));
+      await pump(tester, _Server(<Map<String, dynamic>>[_row(_r1, open: 1, reportedId: null, reporterName: null, note: 'قرار سابق')]));
       expect(find.textContaining('القرار:'), findsNothing, reason: 'a waiting row shows no verdict');
       expect(<int>[
         find.textContaining(kReportQueueOthersOpen).evaluate().length,

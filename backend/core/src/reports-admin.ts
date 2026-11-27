@@ -119,7 +119,7 @@ const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details
         q.reporter_id, w.name AS reporter_name, q.reported_id, q.reported_name, q.open_against_reported,
         EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available,
         EXISTS (SELECT 1 FROM reports d WHERE d.id = q.id AND d.decided_in_conflict_at = d.resolved_at) AS decided_in_conflict`;
-/** The view, and the reporter's account for the NAME (a primary-key probe per row: a page is at most 50). The view's own `reporter_phone` and `reported_phone`
+/** The view, and the reporter's account for the NAME (a primary-key probe per row: a page is at most 50). The view's two phone columns (0120)
  *  are never selected: a card shows names, and a phone that is not read cannot be sent (pathwalk round 5, item 43). The view itself is not replaced: it is
  *  `r.*` over `reports`, which a later column would shift. A moderator reads every account (0214's `accounts_read`), a deleted one included. */
 const FROM_QUEUE = 'FROM report_queue q LEFT JOIN accounts w ON w.id = q.reporter_id';

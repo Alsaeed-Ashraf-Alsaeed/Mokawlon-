@@ -189,8 +189,8 @@ class _PropertyQueue implements PropertyQueueApi {
 
 QueuedReport _report(String id, String details, {String against = 'acc-1', int open = 1}) => QueuedReport.fromJson(<String, dynamic>{
       'id': id, 'kindLabel': 'إعلان', 'reasonLabel': 'محتوى مضلل', 'details': details, 'contentSummary': 'ملخص',
-      'filedAt': '2026-11-12T10:00:00.000Z', 'status': 'pending', 'resolutionNote': '', 'reporterPhone': '',
-      'reportedId': against, 'reportedName': 'المبلغ عنه', 'reportedPhone': '', 'openAgainstReported': open,
+      'filedAt': '2026-11-12T10:00:00.000Z', 'status': 'pending', 'resolutionNote': '', 'reporterName': 'المبلّغ',
+      'reportedId': against, 'reportedName': 'المبلغ عنه', 'openAgainstReported': open,
     });
 
 class _ReportQueue implements ReportQueueApi {

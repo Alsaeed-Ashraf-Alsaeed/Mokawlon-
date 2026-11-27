@@ -66,7 +66,7 @@ Map<String, dynamic> _reportRow({String kind = 'offer', String? contentId = _off
       'id': _report, 'kind': kind, 'kindLabel': kind == 'offer' ? 'عرض سعر' : 'محادثة', 'reason': 'scam', 'reasonLabel': 'محاولة نصب أو احتيال',
       'details': 'يطلب خارج المنصة', 'contentId': contentId, 'contentKey': null, 'contentSummary': 'عرض مريب', 'filedAt': '2026-11-14T10:00:00.000Z',
       'status': 'pending', 'resolvedBy': null, 'resolvedAt': null, 'resolutionNote': '', 'tookDown': false, 'tookDownAt': null,
-      'reporterId': null, 'reporterPhone': null, 'reportedId': null, 'reportedPhone': null, 'reportedName': null,
+      'reporterId': null, 'reporterName': null, 'reportedId': null, 'reportedName': null,
       'openAgainstReported': 1, 'takedownAvailable': false, 'heldPhotos': <String>[], 'routed': false,
     };
 

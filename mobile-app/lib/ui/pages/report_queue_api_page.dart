@@ -72,6 +72,10 @@ const String kReportQueueOfferPath = 'عرض مسار العرض';
 /// 404 for each, so this says what is true of all three.
 const String kReportQueueNoPage = 'لا توجد صفحة عامة لهذا الحساب';
 
+/// A party whose account has a blank name: the queues' own word (the property queue's advertiser, the project queue's customer), so the
+/// line never reads «المُبلِّغ: » with nothing after it.
+const String kReportQueueNoName = 'بدون اسم';
+
 class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgainWhenShown<ReportQueueApiPage> {
   late final ReportQueueApi _queue = widget.queue ?? ReportQueueApi.fromEnvironment();
 
@@ -427,17 +431,14 @@ class _ReportQueueApiPageState extends State<ReportQueueApiPage> with ReadsAgain
   Widget _reportCard(QueuedReport report) {
     final bool busy = _busyIds.contains(report.id);
     final ReportStatus status = report.status;
-    // Each number isolated left to right, so its «+» stays in front of it in a
-    // right-to-left line, as the property queue isolates its contact.
-    final String reported = <String>[
-      report.reportedName.trim(),
-      if (report.reportedPhone.trim().isNotEmpty) '\u2066${report.reportedPhone.trim()}\u2069',
-    ].where((String s) => s.isNotEmpty).join(' ');
-    // A report against no account names no reported party; a guest's names no
-    // reporter.
+    // Each party by NAME, never by phone (pathwalk round 5, item 43: the server sends none). A party that is an account with a blank name is
+    // «بدون اسم»; a report against no account names no reported party (its id is empty), and a guest's names no reporter (its name is null).
+    final String reported = report.reportedId.isEmpty ? '' : (report.reportedName.trim().isEmpty ? kReportQueueNoName : report.reportedName.trim());
+    final String? reporterName = report.reporterName;
+    final String reporter = reporterName == null ? '' : (reporterName.trim().isEmpty ? kReportQueueNoName : reporterName.trim());
     final String parties = <String>[
       if (reported.isNotEmpty) 'المُبلَّغ عنه: $reported',
-      if (report.reporterPhone.isNotEmpty) 'المُبلِّغ: \u2066${report.reporterPhone}\u2069',
+      if (reporter.isNotEmpty) 'المُبلِّغ: $reporter',
     ].join('  ·  ');
 
     return Container(
