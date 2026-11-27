@@ -14,6 +14,7 @@ import '../../logic/listings_cubit/listings_states.dart';
 import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/hides_while_scrolling_down.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/marketplace/listing_card.dart';
@@ -87,19 +88,33 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
     return Scaffold(
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'عروضي في السوق'),
-      floatingActionButton: FloatingActionButton.extended(
-        heroTag: 'addMyListing',
-        backgroundColor: AppTheme.accent,
-        onPressed: () => _openComposer(),
-        icon: Icon(Icons.add_box_outlined, size: 20.r, color: Colors.white),
-        label: Text(
-          'إضافة عرض',
-          style: TextStyle(
-            fontSize: 13.r,
-            color: Colors.white,
-            fontWeight: FontWeight.bold,
-          ),
-        ),
+      // Out of the way while the list scrolls DOWN, back when it scrolls up or ends (pathwalk item 51, the owner on 27 Nov 2026: «51-fix it»:
+      // it sat over a card's bottom row mid-scroll, as «عقاراتي»'s did before 25 Nov). The room under the last row is its own
+      // ([floatingButtonRoom]). With no list under it (the spinner, no offer) it shows.
+      floatingActionButton: BlocBuilder<ListingsCubit, ListingsStates>(
+        buildWhen: (ListingsStates previous, ListingsStates current) => current is MyListingsState,
+        builder: (BuildContext context, ListingsStates state) {
+          final bool noList = state is! MyListingsState || state.isEmpty;
+          return HidesWhileScrollingDown(
+            key: const ValueKey<String>('myListingsAddButton'),
+            controller: _scroll,
+            forceShown: noList,
+            child: FloatingActionButton.extended(
+              heroTag: 'addMyListing',
+              backgroundColor: AppTheme.accent,
+              onPressed: () => _openComposer(),
+              icon: Icon(Icons.add_box_outlined, size: 20.r, color: Colors.white),
+              label: Text(
+                'إضافة عرض',
+                style: TextStyle(
+                  fontSize: 13.r,
+                  color: Colors.white,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
+          );
+        },
       ),
       body: BlocConsumer<ListingsCubit, ListingsStates>(
         // Only the two that concern this screen. `ListingsActionSuccessState`
@@ -157,7 +172,7 @@ class _MyListingsPageState extends State<MyListingsPage> with ReadsAgainWhenShow
                     : ListView.builder(
                         controller: _scroll,
                         physics: const AlwaysScrollableScrollPhysics(),
-                        padding: EdgeInsets.only(top: 12.h, bottom: 90.h),
+                        padding: EdgeInsets.only(top: 12.h, bottom: floatingButtonRoom(context)),
                         itemCount: mine.listings.length + 1,
                         itemBuilder: (BuildContext ctx, int index) {
                           if (index == mine.listings.length) {
