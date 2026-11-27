@@ -141,7 +141,7 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     assert.equal(chat.length, 1, 'the hire opened no chat about the project');
     assert.notEqual(chat[0].opened_told_at, null, 'the hire\'s chat is left for 0477 to announce a second time');
     assert.deepEqual(await inbox(who.winner),
-      [['applicationUpdate', 'تم قبول عرضك', `تم قبول عرضك من قبل ${FIRST} على ${P}، ابدأ المراسلة الآن`, 'chat', chat[0].id, customer, false]]);
+      [['applicationUpdate', 'تم قبول عرضك', `تم قبول عرضك على ${P} من قبل ${FIRST}، ابدأ المراسلة الآن`, 'chat', chat[0].id, customer, false]]);
     assert.deepEqual(await inbox(who.rival), [['applicationUpdate', 'لم يتم اختيار عرضك',
       `تم اختيار عرض آخر ل${P} من قبل ${FIRST} وأُلغيت المعاينة، شكرًا لك على عرضك`, 'request', req, customer, false]],
       'the rival who saved the project and held a visit: one notice, the visit said in it');
@@ -152,7 +152,7 @@ describe('0479 a hire tells every other offer it was not picked', () => {
       `تم اختيار عرض آخر ل${P} من قبل ${FIRST} وأُلغيت المعاينة، شكرًا لك على عرضك`, 'request', req, customer, false]],
       'a proposed visit ends and is said, as a confirmed one');
     const invited = ['requestUpdate', 'تم اختيار مقاول للمشروع',
-      `تم اختيار مقاول ل${P} الذي دُعيت إليه من قبل ${FIRST}، ولم يعد يستقبل عروضًا`, 'request', req, customer, false];
+      `تم اختيار مقاول من قبل ${FIRST} ل${P} الذي دُعيت إليه، ولم يعد يستقبل عروضًا`, 'request', req, customer, false];
     assert.deepEqual(await inbox(who.invitee), [invited]);
     assert.deepEqual(await inbox(who.inviteeSaver), [invited], 'the invitee who saved the project: one notice, the invitation\'s');
     const savedGone = ['requestUpdate', 'مشروع محفوظ لم يعد متاحًا', `المشروع "${DETAILS}" الذي حفظته لم يعد معروضًا.`, 'request', req, null, true];
@@ -221,9 +221,9 @@ describe('0479 a hire tells every other offer it was not picked', () => {
       const qw = await quote(w, req); await quote(r, req); await invite(req, inv);
       await quiet([customer, w, r, inv]);
       await decide(customer, qw, 'approved');
-      assert.deepEqual((await inbox(w)).map((x) => x[2]), [`تم قبول عرضك من قبل ${FIRST} على ${place}، ابدأ المراسلة الآن`]);
+      assert.deepEqual((await inbox(w)).map((x) => x[2]), [`تم قبول عرضك على ${place} من قبل ${FIRST}، ابدأ المراسلة الآن`]);
       assert.deepEqual((await inbox(r)).map((x) => x[2]), [`تم اختيار عرض آخر ل${place} من قبل ${FIRST}، شكرًا لك على عرضك`]);
-      assert.deepEqual((await inbox(inv)).map((x) => x[2]), [`تم اختيار مقاول ل${place} الذي دُعيت إليه من قبل ${FIRST}، ولم يعد يستقبل عروضًا`]);
+      assert.deepEqual((await inbox(inv)).map((x) => x[2]), [`تم اختيار مقاول من قبل ${FIRST} ل${place} الذي دُعيت إليه، ولم يعد يستقبل عروضًا`]);
     }
   });
 

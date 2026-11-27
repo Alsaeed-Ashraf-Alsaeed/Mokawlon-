@@ -155,7 +155,7 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
       'SELECT id FROM conversations WHERE party_low = least($1::uuid,$2::uuid) AND party_high = greatest($1::uuid,$2::uuid) AND request_id = $3',
       [ids.customer, ids.winner, req])).rows[0]?.id;
     assert.deepEqual([w[0].title, w[0].body, w[0].target_type, w[0].target_id, w[0].actor_id],
-      ['تم قبول عرضك', `تم قبول عرضك من قبل ${FIRST} على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن`, 'chat', thread, ids.customer]);
+      ['تم قبول عرضك', `تم قبول عرضك على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه" من قبل ${FIRST}، ابدأ المراسلة الآن`, 'chat', thread, ids.customer]);
     const r0 = await notices(ids.rival);
     assert.equal(r0[0].body, `تم اختيار عرض آخر لمشروع "بناء ملحق خارجي من غرفتين ودورة مياه" من قبل ${FIRST}، شكرًا لك على عرضك`);
     // NOBODY ELSE is told anything.
@@ -218,7 +218,7 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
     try {
       const { q } = await fixture();
       await decide(ids.customer, q.winner, 'approved');
-      assert.equal((await notices(ids.winner))[0].body, 'تم قبول عرضك من قبل العميل على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه"، ابدأ المراسلة الآن');
+      assert.equal((await notices(ids.winner))[0].body, 'تم قبول عرضك على مشروع "بناء ملحق خارجي من غرفتين ودورة مياه" من قبل العميل، ابدأ المراسلة الآن');
     } finally { await db.query('UPDATE accounts SET name = $2 WHERE id = $1', [ids.customer, NAME]); }
   });
 

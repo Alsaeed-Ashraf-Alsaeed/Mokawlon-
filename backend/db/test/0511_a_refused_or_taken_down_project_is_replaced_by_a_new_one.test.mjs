@@ -357,7 +357,7 @@ describe('0511 the replacement', () => {
       assert.deepEqual(box.map((n) => [n.title, n.type, n.by_system, n.actor_id, n.opens, n.read]),
         [[DELETED, 'requestUpdate', false, id.customer, 'myOffers', false]], `${c} was not told once of the deletion`);
       // 0521: the deletion's notice is request_withdraw_tells_applicants', which runs BEFORE this function ends the offers' visits, ends the live one itself and says so in the same line.
-      assert.equal(box[0].body, c === 'contractor1' ? 'تم حذف الطلب الذي قدّمت عليه من قبل طرف وأُلغيت المعاينة' : 'تم حذف الطلب الذي قدّمت عليه من قبل طرف');
+      assert.equal(box[0].body, c === 'contractor1' ? 'تم حذف طلب طرف الذي قدّمت عليه، وأُلغيت المعاينة' : 'تم حذف طلب طرف الذي قدّمت عليه');
     }
     assert.equal((await inbox('customer')).length, 0, 'the customer who acted was told');
     assert.equal(await count('SELECT count(*) FROM applications WHERE request_id = $1', [r.new_id]), 0, 'the new project has offers');
@@ -648,11 +648,11 @@ describe('0511 a report\'s takedown', () => {
     assert.deepEqual([nu.status, nu.published_at, nu.replaces], ['pending', null, old]);
     // The takedown's notices are the deletion's own words (0521): «من قبل» and the first name, and «وأُلغيت المعاينة» only on the offer whose visit the replacement ended.
     assert.deepEqual((await inbox('contractor1')).map((n) => [n.title, n.body, n.opens]),
-      [[DELETED, 'تم حذف الطلب الذي قدّمت عليه من قبل طرف وأُلغيت المعاينة', 'myOffers']], 'the hidden project\'s contractor was not told once, with the visit he held');
+      [[DELETED, 'تم حذف طلب طرف الذي قدّمت عليه، وأُلغيت المعاينة', 'myOffers']], 'the hidden project\'s contractor was not told once, with the visit he held');
     assert.deepEqual((await inbox('contractor2')).map((n) => [n.title, n.body, n.opens]),
-      [[DELETED, 'تم حذف الطلب الذي قدّمت عليه من قبل طرف', 'myOffers']], 'a contractor with no visit was told of one');
+      [[DELETED, 'تم حذف طلب طرف الذي قدّمت عليه', 'myOffers']], 'a contractor with no visit was told of one');
     assert.deepEqual((await inbox('other')).map((n) => [n.title, n.body, n.opens]),
-      [[DELETED, 'تم حذف الطلب الذي دُعيت إليه من قبل طرف', null]], 'the invited contractor who never quoted was not told once');
+      [[DELETED, 'تم حذف طلب طرف الذي دُعيت إليه', null]], 'the invited contractor who never quoted was not told once');
     assert.deepEqual((await db.query("SELECT status::text AS s, visit_status::text AS v FROM applications WHERE request_id = $1 ORDER BY id", [old])).rows,
       [{ s: 'rejected', v: 'none' }, { s: 'rejected', v: 'none' }], 'an offer of the replaced project was left live, or its visit kept');
     // MD12: restoring that takedown is refused by name, and the old project stays deleted.

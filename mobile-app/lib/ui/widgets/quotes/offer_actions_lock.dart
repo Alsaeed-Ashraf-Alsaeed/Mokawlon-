@@ -42,12 +42,16 @@ String? offerActionsLock(ServiceApplication offer, AskedService project) {
 }
 
 /// The project takes no visit now (the server: `project_open`, 0521): a visit is arranged on a pending offer of an OPEN project, or on the hired offer of a project under
-/// way, and on nothing else. A draft for the owner.
+/// way, and on nothing else. The owner approved the words on 27 Nov 2026 («1-yes»).
 const String kVisitClosedLine = 'لا يمكن ترتيب معاينة الآن لأن المشروع مغلق';
 
-/// … a block stands between the two (the server: `blocked`), and … the project was hidden by a moderator. The visit card's OWN lines (the offer's lock line, [kOfferBlockedLine], says the same of the
-/// offer's other doors on the same page, and the two must not read as one sentence said twice). Drafts for the owner.
-const String kVisitBlockedLine = 'لا يمكن ترتيب معاينة الآن بسبب الحظر';
+/// … the VIEWER blocked the other account (the server: `blocked`), and … the project was hidden by a moderator. The visit card's OWN lines (the offer's lock line, [kOfferBlockedLine], says the same of the
+/// offer's other doors on the same page, and the two must not read as one sentence said twice). The owner approved the words on 27 Nov 2026 («1-yes»).
+///
+/// [kVisitBlockedLine] NAMES THE VIEWER AS THE BLOCKER («لأنك حظرت هذا الحساب»), so it is drawn ONLY where the viewer made the block: the customer's own list of blocked accounts, or the contractor's own
+/// block of the customer ([AskedService.customerBlockedByCaller]). A block the OTHER side made is on no wire the app reads (the server says it, as a 409, when a visit is tried): no card says «أنت حظرت»
+/// over it, and [visitArrangeLock] never returns this line for one.
+const String kVisitBlockedLine = 'لا يمكن ترتيب معاينة لأنك حظرت هذا الحساب. يمكنك إلغاء الحظر من «الحسابات المحظورة»';
 const String kVisitGoneLine = 'لا يمكن ترتيب معاينة الآن لأن المشروع غير متاح';
 
 /// The line that says why a visit cannot be PROPOSED or CONFIRMED on [offer] over [project] now, or null where it can (offrw B7, case 9.1; the server's `project_open` and

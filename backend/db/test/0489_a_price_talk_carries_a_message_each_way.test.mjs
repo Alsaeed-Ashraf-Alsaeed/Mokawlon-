@@ -132,7 +132,7 @@ describe('0489 a price talk carries a message each way', () => {
     // A decline with a reason carries it to the notice.
     assert.equal(await round(t.customer, t.q, 'counter', 185000, 'آخر سعر عندي'), 'countered');
     assert.equal(await round(t.contractor, t.q, 'declined', 0, 'المواد غالية هذه الأيام'), 'declined');
-    assert.equal((await bodies(t.customer)).at(-1), `رفض من ${NAMES.contractor} للسعر المقترح: 185,000 ريال: "${FSI}المواد غالية هذه الأيام${PDI}"`);
+    assert.equal((await bodies(t.customer)).at(-1), `رفض من ${NAMES.contractor} للسعر المقترح: 185,000 ريال — "${FSI}المواد غالية هذه الأيام${PDI}"`);
     // And a reason over 280 is refused there too.
     assert.equal(await round(t.customer, t.q, 'counter', 186000, 'عرض أخير'), 'countered');
     assert.deepEqual(await refused(t.contractor, t.q, 'declined', 0, at281), LONG);
@@ -258,14 +258,14 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal(await round(t.contractor, t.q, 'counter', 190000, '  سعر نهائي للمشروع  '), 'countered');
     let got = await inbox(t.customer);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id, x.target_id]),
-      [['عرض مقابل جديد', `سعر جديد من ${NAMES.contractor}: 190,000 ريال: "${FSI}سعر نهائي للمشروع${PDI}"`, t.contractor, t.req]]);
+      [['عرض مقابل جديد', `سعر جديد من ${NAMES.contractor}: 190,000 ريال — "${FSI}سعر نهائي للمشروع${PDI}"`, t.contractor, t.req]]);
     assert.deepEqual(await inbox(t.contractor), [], 'the actor was told of their own counter');
     // A long message is cut at a word, with «…», at 60.
     const long = 'السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين بدلًا من ثلاثة أشهر كاملة';
     assert.equal(await round(t.customer, t.q, 'counter', 1750000.4, long), 'countered');
     got = await inbox(t.contractor);
     assert.deepEqual(got.map((x) => [x.title, x.body, x.actor_id]),
-      [['عرض مقابل جديد', `سعر جديد من ${NAMES.customerFirst}: 1,750,000.40 ريال: "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
+      [['عرض مقابل جديد', `سعر جديد من ${NAMES.customerFirst}: 1,750,000.40 ريال — "${FSI}السعر المقترح مناسب لنا إذا تم تقليل مدة التنفيذ إلى شهرين…${PDI}"`, t.customer]]);
     // The acceptance names the price agreed; the actor is told nothing.
     assert.equal(await round(t.contractor, t.q, 'accepted'), 'agreed');
     got = await inbox(t.customer);

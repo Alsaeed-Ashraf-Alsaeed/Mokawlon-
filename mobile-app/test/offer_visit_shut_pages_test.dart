@@ -6,15 +6,41 @@
 // holds the three places the PAGE hands the rule to what it draws, each of which a one-line change would silence while every other test stayed green:
 //   * the customer's tile draws no «معاينة» over a closed project (and does over an open one);
 //   * the customer's visit card over a closed project says why and keeps «لا يناسبني» alone;
-//   * the contractor's «عرضي» visit card over a closed project says the same.
+//   * the contractor's «عرضي» visit card over a closed project says the same;
+//   * the line about a BLOCK («لأنك حظرت هذا الحساب») names the VIEWER as the blocker, so each side draws it only over a block the viewer made (the owner, 27 Nov 2026: «1-yes»).
 // The sentences are written out here, never read from the code under test.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/blocked_remote.dart';
+import 'package:real_state/data/api/content_ref.dart';
+import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/logic/moderation/blocked_users.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:shared_preferences/shared_preferences.dart';
 
 import 'schedule_support.dart';
 
 const String _closedLine = 'لا يمكن ترتيب معاينة الآن لأن المشروع مغلق';
+const String _blockedLine = 'لا يمكن ترتيب معاينة لأنك حظرت هذا الحساب. يمكنك إلغاء الحظر من «الحسابات المحظورة»';
+// The contractor of schedule_support's offer.
+const String _contractorId = '01a0c1d2-0000-7000-8000-00000000ee51';
+
+class _HoldsTheList implements BlockedRemote {
+  @override
+  Future<String> blockByContent(ContentRef content) async => throw UnimplementedError();
+  @override
+  Future<List<BlockedAccount>> fetchBlocked(String ownerPhone) async => const <BlockedAccount>[];
+  @override
+  Future<void> block({required String ownerPhone, required String blockedId}) async {}
+  @override
+  Future<void> unblock({required String ownerPhone, required String blockedId}) async {}
+}
+
+/// The contractor's reading of the project: [blockedByMe] is `customerBlockedByCaller`, the contractor's OWN block of the customer.
+AskedService _publicProject({bool blockedByMe = false}) => AskedService.fromJson(<String, dynamic>{
+      'apiId': schedProject, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
+      'status': 'open', 'isOpen': true, 'services': <String>['سباكة'], 'customerBlockedByCaller': blockedByMe,
+    });
 
 /// The offer with a visit in play: [visit] ('none', 'proposed', 'confirmed') a week from the real clock the page reads, proposed by the side [byMe] says.
 Map<String, dynamic> _withVisit(String visit, {required bool byMe}) => <String, dynamic>{
@@ -72,6 +98,50 @@ void main() {
       expect(find.text('يناسبني'), findsNothing, reason: 'a confirmation over a closed project is refused: not drawn');
       expect(find.text('اقترح موعدًا آخر'), findsNothing);
       expect(find.text('لا يناسبني'), findsOneWidget, reason: 'a decline always passes');
+    });
+  });
+
+  group('the block line names the VIEWER as the blocker: drawn only over a block the viewer made', () {
+    setUp(() {
+      SharedPreferences.setMockInitialValues(<String, Object>{});
+      BlockedUsers.instance.remoteForTesting = _HoldsTheList();
+    });
+    tearDown(() {
+      BlockedUsers.instance.clearInMemory();
+      BlockedUsers.instance.remoteForTesting = null;
+    });
+
+    test('the sentence says «أنت حظرت» and where the way out is', () {
+      expect(_blockedLine, contains('لأنك حظرت هذا الحساب'));
+      expect(_blockedLine, contains('الحسابات المحظورة'));
+    });
+
+    testWidgets('the CUSTOMER: nothing blocked on his list, no line (a block the OTHER side made is on no list of his); he blocked the contractor, the line is there with «لا يناسبني» alone',
+        (WidgetTester tester) async {
+      await customerPage(tester, _withVisit('proposed', byMe: false), project: 'open');
+      expect(key('visitShutLine'), findsNothing, reason: 'CONTROL: nothing is shut');
+      expect(find.textContaining('حظرت'), findsNothing, reason: 'no card tells him he blocked somebody he did not');
+      await BlockedUsers.instance.block(_contractorId, ownerPhone: schedCustomer, name: 'مقاول');
+      expect(BlockedUsers.instance.contains(_contractorId), isTrue, reason: 'CONTROL: the block is in the device\'s list');
+      await customerPage(tester, _withVisit('proposed', byMe: false), project: 'open');
+      expect(tester.widget<Text>(key('visitShutLine')).data, _blockedLine);
+      expect(find.text('يناسبني'), findsNothing);
+      expect(find.text('لا يناسبني'), findsOneWidget);
+    });
+
+    testWidgets('the CONTRACTOR: the customer blocked HIM (his reading of the project does not say so), no line; he blocked the customer, the line is there with «لا يناسبني» alone',
+        (WidgetTester tester) async {
+      userPhone = schedContractor;
+      Future<void> page(AskedService project) =>
+          schedPump(tester, project, SchedCubit(SchedStore(_withVisit('proposed', byMe: false)), schedContractor), size: const Size(400, 2400));
+      await page(_publicProject());
+      expect(key('visitShutLine'), findsNothing, reason: 'CONTROL: nothing is shut');
+      expect(find.textContaining('حظرت'), findsNothing, reason: 'no card tells him he blocked somebody he did not');
+      expect(find.text('يناسبني'), findsOneWidget, reason: 'CONTROL: the proposal can be confirmed');
+      await page(_publicProject(blockedByMe: true));
+      expect(tester.widget<Text>(key('visitShutLine')).data, _blockedLine);
+      expect(find.text('يناسبني'), findsNothing);
+      expect(find.text('لا يناسبني'), findsOneWidget);
     });
   });
 

@@ -20,14 +20,14 @@
 --      None of these is asked of the loader (a loaded visit is history, 0261).
 --
 -- 2. A CLOSING ENDS THE VISIT IT CLOSES (case 5.3): `visit_status` to `none`, `visit_at` kept, in the statement that closes the offer or the project, and the notice the other side ALREADY gets
---    says «وأُلغيت المعاينة» in the same line. No second notice. A visit is live when it is proposed or confirmed, on an offer that is pending or hired.
+--    says «وأُلغيت المعاينة» in the same line (the block is the one exception, below). No second notice. A visit is live when it is proposed or confirmed, on an offer that is pending or hired.
 --      * a refusal: `application_decide`, the rejected branch (the contractor's notice);
 --      * a withdrawal: `application_withdraw` (the customer's notice);
 --      * closing the project: `request_set_open` (each contractor with a stake), taking it down: `request_withdraw_tells_applicants` (each contractor with a stake), cancelling a hired
 --        project: `request_cancel` (the hired contractor);
---      * a block: `trg_blocks_tell` (0467's text), which ends every live visit between the pair in either direction, whoever is the customer, and says so in the blocked person's notice (one
---        notice however many visits ended). Why the trigger and not a definer core calls beside the INSERT: every writer of `blocks` (M2 and M2b both insert through core's block())
---        reaches it, the notice is written there, and a second function would have to run before it for the notice to know what ended. It takes the pair's projects FIRST (the house order,
+--      * a block: `trg_blocks_tell` (0467's text), which ends every live visit between the pair in either direction, whoever is the customer. THE BLOCKED PERSON'S NOTICE STAYS ANONYMOUS AND SAYS NOTHING OF
+--        THE VISIT (the owner, 27 Nov 2026, «3-b»: exactly as 0467 had it); the offer's card shows the visit cancelled. Why the trigger and not a definer core calls beside the INSERT: every writer of
+--        `blocks` (M2 and M2b both insert through core's block()) reaches it, so the visits end in the block's own transaction whichever door wrote it. It takes the pair's projects FIRST (the house order,
 --        FOR NO KEY UPDATE in id order), every one of them and not only those with a visit on them: a visit being proposed at this moment holds its project's row, so the block waits for it
 --        and the statement after reads what it wrote, where a set chosen by the visits visible now would miss it.
 --    The hire keeps the hired offer's own visit; the rivals' were ended by the hire (0479). A reopen ends nothing. The loader's rows keep their source state, in every function above.
@@ -46,7 +46,7 @@
 --    `request_cancel`, `request_complete_tells_contractor`, `request_withdraw_tells_applicants` (both inserts), `request_set_open` (both inserts). `request_edit_tells_applicants` is not
 --    restated: nobody holds an offer on a project that is not yet published, and the plan's §14.7 cuts it. A contractor is named to the customer by his name, as ever.
 --
--- 5. NO NOTICE PUTS A NAME BEFORE A VERB THAT MUST AGREE WITH IT (the owner is owed this wording; every sentence below is a DRAFT for him). «X يقترح», «وافق X», «لم يوافق X», «أكد X», «ألغى X», «حذف X»
+-- 5. NO NOTICE PUTS A NAME BEFORE A VERB THAT MUST AGREE WITH IT (the owner approved this wording on 27 Nov 2026, «1-yes 2-yes 3-b»). «X يقترح», «وافق X», «لم يوافق X», «أكد X», «ألغى X», «حذف X»
 --    are wrong for a woman's name and for a company's («مؤسسة …»). Every offer-talk and customer-named notice body the functions above write is a noun phrase or a passive, the name after «من»
 --    where the person SENT it (a price, a schedule, an invitation, an apology) and after «من قبل» where the person DID it to something of the receiver's (a hire, a cancellation, a closing).
 --    The titles were verb-free already and are unchanged; so is who is told. The round's, the schedule's and «حدد السعر»'s notices (0515's and 0514's functions, restated for this) change in
@@ -230,13 +230,13 @@ BEGIN
     -- The winner, opening that chat (0479; with no session there is none, and it opens the project).
     INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
     VALUES (a.contractor_id, 'applicationUpdate', 'تم قبول عرضك',
-            'تم قبول عرضك من قبل ' || decider_name || ' على ' || place_
+            'تم قبول عرضك على ' || place_
               -- 0503 (4): the offer's milestones are in the chat, and the dates the hire moved.
               || CASE WHEN seeded_ THEN '، وأُضيفت مراحل عرضك إلى المحادثة' ELSE '' END
               || CASE WHEN eng_.offer_shift_days > 0
                       THEN '، ونُقلت مواعيده لأن العرض قُبل في ' || notice_day((eng_.hired_at AT TIME ZONE 'Asia/Riyadh')::date)
                       ELSE '' END
-              || '، ابدأ المراسلة الآن',
+              || ' من قبل ' || decider_name || '، ابدأ المراسلة الآن',
             (CASE WHEN opened IS NULL THEN 'request' ELSE 'chat' END)::notification_target, coalesce(opened, r.id),
             r.customer_id, false);
     -- The rivals: everyone THIS hire turned out. `lost_to_hire_at = now()` is this transaction's
@@ -255,7 +255,7 @@ BEGIN
     -- all): the project they were asked to price has its contractor (0479).
     INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
     SELECT i.contractor_id, 'requestUpdate', 'تم اختيار مقاول للمشروع',
-           'تم اختيار مقاول ل' || place_ || ' الذي دُعيت إليه من قبل ' || decider_name || '، ولم يعد يستقبل عروضًا',
+           'تم اختيار مقاول من قبل ' || decider_name || ' ل' || place_ || ' الذي دُعيت إليه، ولم يعد يستقبل عروضًا',
            'request', r.id, r.customer_id, false
       FROM request_invitations i
      WHERE i.request_id = r.id AND i.contractor_id <> r.customer_id
@@ -377,7 +377,7 @@ BEGIN
   other := CASE WHEN role_ = 'contractor' THEN r.customer_id ELSE a.contractor_id END;
   -- 0521 (Q12, the owner: first name on every project and offer notice): THE CUSTOMER IS NAMED TO A CONTRACTOR BY HIS FIRST NAME, the project's stored `poster_first_name`
   -- through notice_first_name («العميل» when there is none to publish); a contractor is named to the customer by his name, as ever.
-  -- THE WORDS HAVE NO VERB THAT AGREES WITH THE PERSON (a draft for the owner): a name before «يقترح» or «أكد» is wrong for a woman's name and for a company's («مؤسسة …»).
+  -- THE WORDS HAVE NO VERB THAT AGREES WITH THE PERSON (the owner approved these words on 27 Nov 2026): a name before «يقترح» or «أكد» is wrong for a woman's name and for a company's («مؤسسة …»).
   IF role_ = 'customer' THEN
     my_name := notice_first_name(r.poster_first_name);
   ELSE
@@ -389,7 +389,7 @@ BEGIN
                         WHEN 'confirmed' THEN 'تم تأكيد موعد المعاينة'
                         ELSE 'تعذر موعد المعاينة' END,
           CASE p_status WHEN 'proposed'  THEN 'موعد المعاينة المقترح من ' || my_name || ': ' || visit_moment_label(at_)
-                        WHEN 'confirmed' THEN 'موعد المعاينة المؤكد من ' || my_name || ': ' || visit_moment_label(at_)
+                        WHEN 'confirmed' THEN 'تأكيد من ' || my_name || ' لموعد المعاينة: ' || visit_moment_label(at_)
                         ELSE 'اعتذار من ' || my_name || ' عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر' END,
           'request', r.id, me, false);
   RETURN p_status;
@@ -457,7 +457,7 @@ BEGIN
   -- rather than passing over it, should anything ever write the table but this door.
   INSERT INTO request_invitations (request_id, contractor_id) VALUES (p_request, p_contractor);
   -- 0521 (Q12, the owner: first name on every project and offer notice): THE CUSTOMER IS NAMED BY HIS FIRST NAME, the project's stored `poster_first_name` through
-  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «دعاك X» is wrong for a woman's name.
+  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «دعاك X» is wrong for a woman's name.
   my_name := notice_first_name(r.poster_first_name);
   SELECT c.name_ar INTO place FROM cities c WHERE c.id = r.city_id;
   summary := app_trim(r.details);
@@ -496,7 +496,7 @@ BEGIN
 
   UPDATE requests SET status = 'closed', cancelled_at = now() WHERE id = p_id;
   -- 0521 (Q12, the owner: first name on every project and offer notice): THE CUSTOMER IS NAMED BY HIS FIRST NAME, the project's stored `poster_first_name` through
-  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «ألغى X» is wrong for a woman's name.
+  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «ألغى X» is wrong for a woman's name.
   my_name := notice_first_name(r.poster_first_name);
   -- 0521 (case 5.3): CLOSING THE PROJECT ENDS A LIVE VISIT on the hired offer (`visit_status` to none, `visit_at` kept), and the notice the contractor gets says so in the same line.
   -- The project is locked (above), then each offer's row by this statement.
@@ -515,8 +515,8 @@ BEGIN
     RETURNING e.contractor_id, e.application_id)
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
   SELECT DISTINCT x.contractor_id, 'requestUpdate'::notification_type, 'تم إلغاء المشروع',
-         'تم إلغاء المشروع الذي تعمل عليه من قبل ' || my_name
-           || CASE WHEN x.application_id = ANY (ended_) THEN ' وأُلغيت المعاينة' ELSE '' END
+         'تم إلغاء مشروع ' || my_name || ' الذي تعمل عليه'
+           || CASE WHEN x.application_id = ANY (ended_) THEN '، وأُلغيت المعاينة' ELSE '' END
            || '، ويمكنك الآن تقييمه',
          'request'::notification_target, p_id, me, false
     FROM ended x
@@ -552,7 +552,7 @@ BEGIN
   END IF;
   IF app_is_etl() THEN RETURN 0; END IF;
   -- 0521 (Q12, the owner: first name on every project and offer notice): THE CUSTOMER IS NAMED BY HIS FIRST NAME, the project's stored `poster_first_name` through
-  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «أكد X» is wrong for a woman's name.
+  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «أكد X» is wrong for a woman's name.
   my_name := notice_first_name(r.poster_first_name);
   -- `NotificationEvents.projectCompleted`, to the hire — the engagement `request_complete` just
   -- closed, never a cancelled one. ONCE PER CONTRACTOR PER PROJECT: the check is one probe of
@@ -593,7 +593,7 @@ BEGIN
   END IF;
   IF app_is_etl() THEN RETURN 0; END IF;
   -- 0521 (Q12, the owner: first name on every project and offer notice): THE CUSTOMER IS NAMED BY HIS FIRST NAME, the project's stored `poster_first_name` through
-  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «حذف X» is wrong for a woman's name.
+  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «حذف X» is wrong for a woman's name.
   my_name := notice_first_name(r.poster_first_name);
   -- 0521 (case 5.3): TAKING THE PROJECT DOWN ENDS EVERY LIVE VISIT on its offers (`visit_status` to none, `visit_at` kept), and the notice each contractor gets says so in the same
   -- line. The project is locked (above), then each offer's row by this statement.
@@ -607,7 +607,7 @@ BEGIN
   -- No project is left to open (the phone's notice had no target), but the quote is still in «عروضي»: a tap opens that (0452).
   INSERT INTO notifications (account_id, type, title, body, opens, actor_id, by_system)
   SELECT o.contractor_id, 'requestUpdate', 'تم حذف الطلب',
-         'تم حذف الطلب الذي قدّمت عليه من قبل ' || my_name || CASE WHEN o.id = ANY (ended_) THEN ' وأُلغيت المعاينة' ELSE '' END,
+         'تم حذف طلب ' || my_name || ' الذي قدّمت عليه' || CASE WHEN o.id = ANY (ended_) THEN '، وأُلغيت المعاينة' ELSE '' END,
          'myOffers'::notification_place, me, false
     FROM applications o
    WHERE o.request_id = p_id AND o.status IN ('pending', 'approved') AND o.contractor_id <> me;
@@ -618,7 +618,7 @@ BEGIN
   -- Not counted in `told` (the quote holders, the door's evidence); no place: the project is gone and they hold no quote.
   INSERT INTO notifications (account_id, type, title, body, actor_id, by_system)
   SELECT i.contractor_id, 'requestUpdate', 'تم حذف الطلب',
-         'تم حذف الطلب الذي دُعيت إليه من قبل ' || my_name, me, false
+         'تم حذف طلب ' || my_name || ' الذي دُعيت إليه', me, false
     FROM request_invitations i
    WHERE i.request_id = p_id AND i.contractor_id <> me
      AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.request_id = p_id AND a.contractor_id = i.contractor_id);
@@ -754,13 +754,13 @@ BEGIN
       SELECT coalesce(array_agg(e.id), '{}') INTO ended_ FROM e;
       INSERT INTO notifications (account_id, type, title, body, opens, actor_id, by_system)
       SELECT a.contractor_id, 'requestUpdate', 'تم حذف الطلب',
-             'تم حذف الطلب الذي قدّمت عليه من قبل ' || v_name || CASE WHEN a.id = ANY (ended_) THEN ' وأُلغيت المعاينة' ELSE '' END,
+             'تم حذف طلب ' || v_name || ' الذي قدّمت عليه' || CASE WHEN a.id = ANY (ended_) THEN '، وأُلغيت المعاينة' ELSE '' END,
              'myOffers'::notification_place, me, false
         FROM applications a
        WHERE a.request_id = p_old AND a.status IN ('pending', 'approved') AND a.contractor_id <> me;
       INSERT INTO notifications (account_id, type, title, body, actor_id, by_system)
       SELECT i.contractor_id, 'requestUpdate', 'تم حذف الطلب',
-             'تم حذف الطلب الذي دُعيت إليه من قبل ' || v_name, me, false
+             'تم حذف طلب ' || v_name || ' الذي دُعيت إليه', me, false
         FROM request_invitations i
        WHERE i.request_id = p_old AND i.contractor_id <> me
          AND NOT EXISTS (SELECT 1 FROM applications a WHERE a.request_id = p_old AND a.contractor_id = i.contractor_id);
@@ -852,7 +852,7 @@ BEGIN
   -- `NotificationEvents.requestOpenChanged`, to every contractor with a stake: a pending
   -- quote, or the hire. A withdrawn or rejected quote has none.
   -- 0521 (Q12, the owner: first name on every project and offer notice): THE CUSTOMER IS NAMED BY HIS FIRST NAME, the project's stored `poster_first_name` through
-  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (drafts for the owner): «أغلق X» and «أعاد X» are wrong for a
+  -- notice_first_name («العميل» when there is none to publish). THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «أغلق X» and «أعاد X» are wrong for a
   -- woman's name.
   my_name := notice_first_name(r.poster_first_name);
   -- 0521 (case 5.3): CLOSING THE PROJECT ENDS A LIVE VISIT on its offers (`visit_status` to none, `visit_at` kept), and the notice each contractor gets says so in the same line.
@@ -867,9 +867,9 @@ BEGIN
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
   SELECT o.contractor_id, 'requestUpdate',
          CASE WHEN p_open THEN 'تم إعادة فتح الطلب' ELSE 'تم إغلاق الطلب' END,
-         CASE WHEN p_open THEN 'تمت إعادة فتح الطلب الذي قدّمت عليه من قبل ' || my_name
-                          ELSE 'تم إغلاق الطلب الذي قدّمت عليه من قبل ' || my_name
-                               || CASE WHEN o.id = ANY (ended_) THEN ' وأُلغيت المعاينة' ELSE '' END END,
+         CASE WHEN p_open THEN 'تمت إعادة فتح طلب ' || my_name || ' الذي قدّمت عليه'
+                          ELSE 'تم إغلاق طلب ' || my_name || ' الذي قدّمت عليه'
+                               || CASE WHEN o.id = ANY (ended_) THEN '، وأُلغيت المعاينة' ELSE '' END END,
          'request', p_id, me, false
     FROM applications o
    WHERE o.request_id = p_id AND o.status IN ('pending', 'approved') AND o.contractor_id <> me;
@@ -877,8 +877,8 @@ BEGIN
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
   SELECT i.contractor_id, 'requestUpdate',
          CASE WHEN p_open THEN 'تم إعادة فتح الطلب' ELSE 'تم إغلاق الطلب' END,
-         CASE WHEN p_open THEN 'تمت إعادة فتح الطلب الذي دُعيت إليه من قبل ' || my_name
-                          ELSE 'تم إغلاق الطلب الذي دُعيت إليه من قبل ' || my_name END,
+         CASE WHEN p_open THEN 'تمت إعادة فتح طلب ' || my_name || ' الذي دُعيت إليه'
+                          ELSE 'تم إغلاق طلب ' || my_name || ' الذي دُعيت إليه' END,
          'request', p_id, me, false
     FROM request_invitations i
    WHERE i.request_id = p_id AND i.contractor_id <> me
@@ -934,7 +934,7 @@ BEGIN
   IF app_is_etl() THEN RETURN; END IF;
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system)
   SELECT r.customer_id, 'applicationUpdate', 'تم سحب أحد العروض',
-         -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «سحب X عرضه» is wrong for a woman's name and for a company's.
+         -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «سحب X عرضه» is wrong for a woman's name and for a company's.
          'تم سحب عرض ' || coalesce(nullif(app_trim(c.name), ''), 'أحد المستخدمين') || ' على طلبك'
            || CASE WHEN visit_live_ THEN ' وأُلغيت المعاينة' ELSE '' END,
          'request', a.request_id, a.contractor_id, false
@@ -1204,13 +1204,13 @@ BEGIN
   -- 0489 (6), 0512 (1g, 1m): the price and the message, on every kind including an acceptance. A decline names the price it turned down:
   -- the latest counter's.
   money := notice_money(CASE p_kind WHEN 'declined' THEN latest.price ELSE rec_price END);
-  said := CASE WHEN app_trim(note_) = '' THEN '' ELSE ': "' || notice_quote(notice_cut(app_trim(note_), 60)) || '"' END;
+  said := CASE WHEN app_trim(note_) = '' THEN '' ELSE ' — "' || notice_quote(notice_cut(app_trim(note_), 60)) || '"' END;
   INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
   VALUES (other, 'applicationUpdate',
           CASE p_kind WHEN 'counter'  THEN 'عرض مقابل جديد'
                       WHEN 'accepted' THEN 'تم قبول العرض المقابل'
                       ELSE 'تم رفض العرض المقابل' END,
-          -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (drafts for the owner): «X يقترح» and «X وافق» are wrong for a woman's name and for a company's («مؤسسة …»).
+          -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «X يقترح» and «X وافق» are wrong for a woman's name and for a company's («مؤسسة …»).
           CASE p_kind WHEN 'counter'  THEN 'سعر جديد من ' || my_name || ': ' || money || said
                       WHEN 'accepted' THEN 'موافقة من ' || my_name || ' على سعرك: ' || money || said
                       ELSE 'رفض من ' || my_name || ' للسعر المقترح: ' || money || said END,
@@ -1438,7 +1438,7 @@ BEGIN
   said := CASE WHEN note_ = '' THEN '' ELSE ': "' || notice_quote(notice_cut(note_, 60)) || '"' END;
   IF p_kind = 'proposed' THEN
     title_ := CASE WHEN counter THEN 'موعد جديد مقابل' ELSE 'اقتراح موعد جديد' END;
-    -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (drafts for the owner): «يقترح X» and «وافق X» are wrong for a woman's name and for a company's («مؤسسة …»).
+    -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «يقترح X» and «وافق X» are wrong for a woman's name and for a company's («مؤسسة …»).
     body_ := 'موعد جديد للتنفيذ مقترح من ' || my_name || ': من ' || notice_day(p_starts_on) || ' إلى ' || notice_day(p_ends_on) || said;
   ELSIF p_kind = 'accepted' THEN
     title_ := 'تم قبول الموعد الجديد';
@@ -1588,12 +1588,12 @@ BEGIN
     SELECT coalesce(nullif(app_trim(name), ''), 'أحد المستخدمين') INTO my_name FROM accounts WHERE id = me;
     title_ := CASE WHEN price_blank AND dates_blank THEN 'تم تحديد سعر العرض ومدته'
                    WHEN price_blank THEN 'تم تحديد سعر العرض' ELSE 'تم تحديد مدة العرض' END;
-    -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (drafts for the owner): «حدّد X» is wrong for a woman's name and for a company's («مؤسسة …»).
+    -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «حدّد X» is wrong for a woman's name and for a company's («مؤسسة …»).
     body_ := CASE WHEN price_blank AND dates_blank
-                    THEN 'تحديد سعر العرض من ' || my_name || ': ' || notice_money(new_price) || '، ومدة التنفيذ من ' || notice_day(p_starts_on) || ' إلى ' || notice_day(p_ends_on)
+                    THEN 'تم تحديد سعر عرض ' || my_name || ': ' || notice_money(new_price) || '، ومدة التنفيذ من ' || notice_day(p_starts_on) || ' إلى ' || notice_day(p_ends_on)
                   WHEN price_blank
-                    THEN 'تحديد سعر العرض من ' || my_name || ': ' || notice_money(new_price)
-                  ELSE 'تحديد مدة تنفيذ العرض من ' || my_name || ': من ' || notice_day(p_starts_on) || ' إلى ' || notice_day(p_ends_on) END;
+                    THEN 'تم تحديد سعر عرض ' || my_name || ': ' || notice_money(new_price)
+                  ELSE 'تم تحديد مدة تنفيذ عرض ' || my_name || ': من ' || notice_day(p_starts_on) || ' إلى ' || notice_day(p_ends_on) END;
     -- The milestones the call wrote are said too (the review's HIGH-2: a notice that names the period alone hid what else the call did).
     IF 'stages' = ANY(changed_) THEN body_ := body_ || '، مع المراحل'; END IF;
     INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
@@ -1807,14 +1807,14 @@ BEGIN
     IF tit_chg THEN what := array_append(what, 'أسماء المراحل'); END IF;
     IF lab_chg THEN what := array_append(what, 'أسماء البنود'); END IF;
     title_ := 'تم تحديث تفاصيل العرض';
-    -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (drafts for the owner): «عدّل X» and «حذف X» are wrong for a woman's name and for a company's («مؤسسة …»).
+    -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «عدّل X» and «حذف X» are wrong for a woman's name and for a company's («مؤسسة …»).
     body_ := CASE
-      WHEN cardinality(what) > 1 THEN 'تحديث تفاصيل العرض من ' || my_name || ': ' || array_to_string(what, ' و')
-      WHEN msg_chg THEN 'تحديث رسالة العرض من ' || my_name
-      WHEN wty_chg AND wty = '' THEN 'حذف ضمان العرض من ' || my_name
-      WHEN wty_chg THEN 'تحديث ضمان العرض من ' || my_name
-      WHEN tit_chg THEN 'تحديث أسماء المراحل في العرض من ' || my_name
-      ELSE 'تحديث أسماء البنود في العرض من ' || my_name END;
+      WHEN cardinality(what) > 1 THEN 'تم تحديث تفاصيل عرض ' || my_name || ': ' || array_to_string(what, ' و')
+      WHEN msg_chg THEN 'تم تحديث رسالة عرض ' || my_name
+      WHEN wty_chg AND wty = '' THEN 'تم حذف الضمان من عرض ' || my_name
+      WHEN wty_chg THEN 'تم تحديث ضمان عرض ' || my_name
+      WHEN tit_chg THEN 'تم تحديث أسماء المراحل في عرض ' || my_name
+      ELSE 'تم تحديث أسماء البنود في عرض ' || my_name END;
     INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
     VALUES (r.customer_id, 'applicationUpdate', title_, body_, 'request', r.id, me, false, a.id);
   END IF;
@@ -1939,8 +1939,8 @@ BEGIN
     SELECT coalesce(nullif(app_trim(name), ''), 'أحد المستخدمين') INTO my_name FROM accounts WHERE id = me;
     INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
     VALUES (r.customer_id, 'applicationUpdate', 'تم تحديث مبالغ العرض',
-            -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (a draft for the owner): «أعاد X» is wrong for a woman's name and for a company's («مؤسسة …»).
-            'إعادة توزيع مبالغ العرض من ' || my_name || ' على السعر المتفق عليه ' || notice_money(a.price),
+            -- 0521: THE WORDS HAVE NO VERB THAT AGREES WITH THE NAME (the owner approved these words on 27 Nov 2026): «أعاد X» is wrong for a woman's name and for a company's («مؤسسة …»).
+            'تم توزيع مبالغ عرض ' || my_name || ' من جديد على السعر المتفق عليه ' || notice_money(a.price),
             'request', r.id, me, false, a.id);
   END IF;
   RETURN a.id;
@@ -1956,14 +1956,13 @@ CREATE OR REPLACE FUNCTION public.trg_blocks_tell()
  SECURITY DEFINER
  SET search_path TO 'public'
 AS $function$
-DECLARE ended_ int := 0;
 BEGIN
   IF app_is_etl() THEN RETURN NULL; END IF;
   IF TG_OP = 'INSERT' THEN
     -- 0521 (case 5.3): A BLOCK ENDS EVERY LIVE VISIT BETWEEN THE PAIR, in either direction (the blocker as customer and the blocked as contractor, or the other way round), on
-    -- every offer still in play (pending, or hired): `visit_status` to none, `visit_at` kept. The blocked person's notice says so in the same line, one notice however many
-    -- visits ended. A BLOCK IS NEVER REFUSED (safety); this only follows it. Here, and not in a definer core calls beside the INSERT, because every writer of `blocks` (M2 and M2b
-    -- both insert through core's block()) reaches this trigger, the notice is written here, and a second function would have to run BEFORE it for the notice to know what ended.
+    -- every offer still in play (pending, or hired): `visit_status` to none, `visit_at` kept. THE BLOCKED PERSON'S NOTICE STAYS ANONYMOUS AND SAYS NOTHING OF THE VISIT (the owner, 27 Nov 2026,
+    -- «3-b»: exactly as 0467 had it); the offer's card shows the visit cancelled. A BLOCK IS NEVER REFUSED (safety); this only follows it. Here, and not in a definer core calls beside the INSERT, because
+    -- every writer of `blocks` (M2 and M2b both insert through core's block()) reaches this trigger, and the visits must end in the block's own transaction, whichever door wrote it.
     -- THE LOCK ORDER IS THE HOUSE'S, project then quote: the pair's projects first (FOR NO KEY UPDATE, in id order, which conflicts with the FOR UPDATE every door of the offer takes
     -- and not with the KEY SHARE a foreign key takes), every one of them, not only those with a live visit: a visit being proposed at this moment holds its project's row, so this
     -- waits for it, and the statement after it reads what it wrote (READ COMMITTED), where a set chosen by the visits visible NOW would miss it. Then the offers' rows, by the UPDATE.
@@ -1973,18 +1972,14 @@ BEGIN
                         AND ((r2.customer_id = NEW.blocker_id AND a.contractor_id = NEW.blocked_id)
                           OR (r2.customer_id = NEW.blocked_id AND a.contractor_id = NEW.blocker_id)))
       ORDER BY q.id FOR NO KEY UPDATE;
-    WITH e AS (
-      UPDATE applications a SET visit_status = 'none'
-        FROM requests r2
-       WHERE r2.id = a.request_id AND a.status IN ('pending', 'approved') AND a.visit_status IN ('proposed', 'confirmed')
-         AND ((r2.customer_id = NEW.blocker_id AND a.contractor_id = NEW.blocked_id)
-           OR (r2.customer_id = NEW.blocked_id AND a.contractor_id = NEW.blocker_id))
-      RETURNING a.id)
-    SELECT count(*) INTO ended_ FROM e;
+    UPDATE applications a SET visit_status = 'none'
+      FROM requests r2
+     WHERE r2.id = a.request_id AND a.status IN ('pending', 'approved') AND a.visit_status IN ('proposed', 'confirmed')
+       AND ((r2.customer_id = NEW.blocker_id AND a.contractor_id = NEW.blocked_id)
+         OR (r2.customer_id = NEW.blocked_id AND a.contractor_id = NEW.blocker_id));
     INSERT INTO notifications (account_id, type, title, body, by_system)
     VALUES (NEW.blocked_id, 'system', 'تم حظرك',
-            'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون'
-              || CASE WHEN ended_ > 0 THEN '، وأُلغيت المعاينة' ELSE '' END || '.', true);
+            'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.', true);
   ELSE
     INSERT INTO notifications (account_id, type, title, body, by_system)
     VALUES (OLD.blocked_id, 'system', 'أُلغي حظرك',

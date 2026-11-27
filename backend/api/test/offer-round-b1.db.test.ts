@@ -430,7 +430,7 @@ describe('the offer\'s message limit and the notice\'s offer id (0512)', () => {
       const mine = items.find((x) => x.title === 'عرض مقابل جديد' && x.targetId === req);
       assert.ok(mine, JSON.stringify(items));
       assert.equal(mine!.applicationId, q);
-      assert.ok(mine!.body.endsWith(`1,000.50 ريال: "${String.fromCodePoint(0x2068)}abc 12${String.fromCodePoint(0x2069)}"`), mine!.body);
+      assert.ok(mine!.body.endsWith(`1,000.50 ريال — "${String.fromCodePoint(0x2068)}abc 12${String.fromCodePoint(0x2069)}"`), mine!.body);
       // A notice about no offer reads null (the field is on every row, never absent).
       await owner!.query("INSERT INTO notifications (account_id, type, title, body) VALUES ($1, 'system', 'مرحبًا', 'ليس عن عرض')", [customer.id]);
       const again = (await app.inject({ method: 'GET', url: '/api/v1/notifications?limit=50', headers: customer.headers })).json().items as { title: string; applicationId: string | null }[];

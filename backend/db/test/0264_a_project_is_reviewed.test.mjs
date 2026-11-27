@@ -331,12 +331,12 @@ describe('0264 D5: the customer closes and reopens, and the applicants with a st
     assert.equal((await row(id)).status, 'closed');
     let t = await told(id, 'requestUpdate');
     assert.deepEqual(t.map((x) => [x.account_id, x.title, x.body, x.actor_id, x.by_system]),
-      [[con[0], 'تم إغلاق الطلب', `تم إغلاق الطلب الذي قدّمت عليه من قبل ${NAMES.customerFirst}`, ids.customer, false]]);
+      [[con[0], 'تم إغلاق الطلب', `تم إغلاق طلب ${NAMES.customerFirst} الذي قدّمت عليه`, ids.customer, false]]);
     assert.equal((await asApp(ids.customer, 'SELECT request_set_open($1, false) AS s', [id])).rows[0].s, 'closed');
     assert.equal((await told(id, 'requestUpdate')).length, 1, 'closing a closed project told somebody');
     assert.equal((await asApp(ids.customer, 'SELECT request_set_open($1, true) AS s', [id])).rows[0].s, 'open');
     t = await told(id, 'requestUpdate');
-    assert.deepEqual([t[1].title, t[1].body], ['تم إعادة فتح الطلب', `تمت إعادة فتح الطلب الذي قدّمت عليه من قبل ${NAMES.customerFirst}`]);
+    assert.deepEqual([t[1].title, t[1].body], ['تم إعادة فتح الطلب', `تمت إعادة فتح طلب ${NAMES.customerFirst} الذي قدّمت عليه`]);
     assert.equal((await told(id)).length, 0, 'a reopen announced «مشروع جديد»');
   });
   test('not yours and not there are ONE answer; only open/closed toggle; NULL is named', async () => {

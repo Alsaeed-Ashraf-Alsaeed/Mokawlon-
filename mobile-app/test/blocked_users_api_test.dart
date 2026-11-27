@@ -446,7 +446,7 @@ void main() {
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 500));
       expect(find.byKey(const ValueKey<String>('unblockRefused')), findsOneWidget);
-      expect(find.text('رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل'), findsOneWidget);
+      expect(find.text('ألغيت الحظر وأعدته مرات كثيرة، فبقي الحساب محظورًا. حاول مرة أخرى لاحقًا'), findsOneWidget);
       expect(find.text('تراجع'), findsNothing, reason: 'the lift did not happen: there is nothing to take back');
       expect(find.textContaining('تم إلغاء حظر'), findsNothing, reason: 'it must not say the block was lifted');
       expect(BlockedUsers.instance.all, containsAll(<String>[_a, _b]), reason: 'the block stands');

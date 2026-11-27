@@ -186,8 +186,8 @@ void main() {
       expect(visitArrangeLock(_offer(status: 'approved'), _project(status: 'completed')), kVisitClosedLine);
       expect(visitArrangeLock(_offer(status: 'approved'), _project(status: 'closed')), kVisitClosedLine, reason: 'a cancelled project');
       expect(visitArrangeLock(_offer(), _project(takenDown: true)), 'لا يمكن ترتيب معاينة الآن لأن المشروع غير متاح');
-      expect(visitArrangeLock(_offer(), _project(), pairBlocked: true), 'لا يمكن ترتيب معاينة الآن بسبب الحظر');
-      expect(visitArrangeLock(_offer(), _project(blockedByMe: true)), 'لا يمكن ترتيب معاينة الآن بسبب الحظر', reason: 'the contractor\'s own block of the customer');
+      expect(visitArrangeLock(_offer(), _project(), pairBlocked: true), 'لا يمكن ترتيب معاينة لأنك حظرت هذا الحساب. يمكنك إلغاء الحظر من «الحسابات المحظورة»');
+      expect(visitArrangeLock(_offer(), _project(blockedByMe: true)), 'لا يمكن ترتيب معاينة لأنك حظرت هذا الحساب. يمكنك إلغاء الحظر من «الحسابات المحظورة»', reason: 'the contractor\'s own block of the customer');
     });
   });
 
@@ -333,7 +333,7 @@ void main() {
   });
 
   group('APP-VISIT-DOOR: the new refusals through runOfferDoor', () {
-    const String waiting = 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد';
+    const String waiting = 'ما زال موعد المعاينة الذي اقترحته بانتظار رد الطرف الآخر. يمكنك اقتراح موعد آخر بعد رده أو بعد مرور الموعد';
     Future<(OfferDoorResult, int)> run(ApiException e) async {
       int reads = 0;
       final OfferDoorResult r = await runOfferDoor(
@@ -368,7 +368,7 @@ void main() {
 
     test('429 visit_limit: its sentence, the door stays, NO read, and the send waits', () async {
       final (OfferDoorResult r, int reads) = await run(const ApiException(429, 'visit_limit'));
-      expect(<Object?>[r.outcome, r.sentence, r.wait, r.closes, reads], <Object?>[OfferDoorOutcome.refusedStay, 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل', true, false, 0]);
+      expect(<Object?>[r.outcome, r.sentence, r.wait, r.closes, reads], <Object?>[OfferDoorOutcome.refusedStay, 'اقترحت مواعيد معاينة كثيرة. حاول مرة أخرى لاحقًا', true, false, 0]);
       expect(kRefusalsFromOutsideTheOffer, containsAll(<String>['visit_limit', 'unblock_limit']), reason: 'a meter: time clears it, the stuck memory never holds it');
     });
   });
@@ -418,7 +418,7 @@ void main() {
           headers: const <String, String>{'content-type': 'application/json; charset=utf-8'});
       await expectLater(
           api((_) => refusal(429, 'unblock_limit')).unblock(ownerPhone: me, blockedId: a),
-          throwsA(isA<UnblockLimited>().having((UnblockLimited e) => e.sentence, 'sentence', 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل')));
+          throwsA(isA<UnblockLimited>().having((UnblockLimited e) => e.sentence, 'sentence', 'ألغيت الحظر وأعدته مرات كثيرة، فبقي الحساب محظورًا. حاول مرة أخرى لاحقًا')));
       await expectLater(api((_) => refusal(429, 'rate_limited')).unblock(ownerPhone: me, blockedId: a), throwsA(isA<ApiException>()));
       await expectLater(api((_) => refusal(500, 'internal')).unblock(ownerPhone: me, blockedId: a), throwsA(isA<ApiException>()));
     });
@@ -432,7 +432,7 @@ void main() {
       expect(store.all, <String>[a]);
       remote.calls.clear();
       final String? refused = await store.unblock(a, ownerPhone: me);
-      expect(refused, 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل');
+      expect(refused, 'ألغيت الحظر وأعدته مرات كثيرة، فبقي الحساب محظورًا. حاول مرة أخرى لاحقًا');
       expect(store.all, <String>[a], reason: 'the block stands on the server, and here');
       expect(store.nameOf(a), 'مقاول الاختبار');
       expect(remote.calls, <String>['DELETE $a'], reason: 'one send, no list read (a 429 reads nothing), nothing queued to send again');
@@ -472,14 +472,14 @@ void main() {
   });
 
   group('APP-MSG-B7: the five sentences, each in its own table', () {
-    test('conflicts: visit_waiting, visit_in_past; 429s: visit_limit, unblock_limit (drafts for the owner, word for word); offer_moved has NONE (the owner, 26 Nov 2026: the generic sentence)', () {
-      expect(kApiConflictMessages['visit_waiting'], 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد');
+    test('conflicts: visit_waiting, visit_in_past; 429s: visit_limit, unblock_limit (APPROVED by the owner 27 Nov 2026, «1-yes», word for word); offer_moved has NONE (the owner, 26 Nov 2026: the generic sentence)', () {
+      expect(kApiConflictMessages['visit_waiting'], 'ما زال موعد المعاينة الذي اقترحته بانتظار رد الطرف الآخر. يمكنك اقتراح موعد آخر بعد رده أو بعد مرور الموعد');
       expect(kApiConflictMessages['visit_in_past'], 'انتهى الموعد المقترح. اقترح موعدًا آخر');
       expect(kApiConflictMessages.containsKey('offer_moved'), isFalse, reason: 'a per-state line on «قبول العرض» is what the owner ruled out');
       expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'offer_moved'})), 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى',
           reason: 'the generic sentence, written out; and a 409 reads once (QuoteFailure.readsAgain)');
-      expect(kApiMessages['visit_limit'], 'اقترحت مواعيد كثيرة. حاول مرة أخرى بعد قليل');
-      expect(kApiMessages['unblock_limit'], 'رفعت الحظر وأعدته مرات كثيرة. حاول مرة أخرى بعد قليل');
+      expect(kApiMessages['visit_limit'], 'اقترحت مواعيد معاينة كثيرة. حاول مرة أخرى لاحقًا');
+      expect(kApiMessages['unblock_limit'], 'ألغيت الحظر وأعدته مرات كثيرة، فبقي الحساب محظورًا. حاول مرة أخرى لاحقًا');
       expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'visit_waiting'})), kApiConflictMessages['visit_waiting']);
       expect(apiMessage(const ApiException(429, 'unblock_limit')), kApiMessages['unblock_limit']);
       // a conflict's reason is not a code and a code is not a reason: each lives in ITS table only

@@ -16,7 +16,7 @@ const PH = {
 };
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
 const GONE_TITLE = 'تم حذف الطلب';
-const GONE_BODY = 'تم حذف الطلب الذي قدّمت عليه من قبل سالم';   // 0521: his FIRST name, no verb for it
+const GONE_BODY = 'تم حذف طلب سالم الذي قدّمت عليه';   // 0521: his FIRST name, no verb for it
 const DONE_TITLE = 'تم إنجاز المشروع';
 const DONE_BODY = 'تأكيد من سالم لإنجاز المشروع الذي عملت عليه، وأضيف إلى أعمالك المنجزة';
 let db, app, cityId;

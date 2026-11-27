@@ -279,11 +279,11 @@ describe('0521 VL the visit loop', () => {
 describe('0521 VE a closing ends the visit it closes, and says so in the one notice', () => {
   /** A talk with a live visit (proposed by the contractor, or confirmed), the closing's own actor and read. `after` runs the closing; the receiver's notices are read before and after. */
   const closings = [
-    { name: 'a refusal', title: 'لم يتم قبول عرضك', receiver: 'contractor', go: (t) => asApp(t.customer, "SELECT application_decide($1, 'rejected')", [t.q]), etl: (t) => etlAs(t.customer, "SELECT application_decide($1, 'rejected')", [t.q]) },
-    { name: 'a withdrawal', title: 'تم سحب أحد العروض', receiver: 'customer', go: (t) => asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]), etl: (t) => etlAs(t.contractor, 'SELECT application_withdraw($1)', [t.q]) },
-    { name: 'closing the project', title: 'تم إغلاق الطلب', receiver: 'contractor', go: (t) => asApp(t.customer, 'SELECT request_set_open($1, false)', [t.req]), etl: (t) => etlAs(t.customer, 'SELECT request_set_open($1, false)', [t.req]) },
-    { name: 'deleting the project', title: 'تم حذف الطلب', receiver: 'contractor', go: (t) => asApp(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]), etl: (t) => etlAs(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]) },
-    { name: 'cancelling the hired project', title: 'تم إلغاء المشروع', receiver: 'contractor', hired: true, go: (t) => asApp(t.customer, 'SELECT request_cancel($1)', [t.req]), etl: (t) => etlAs(t.customer, 'SELECT request_cancel($1)', [t.req]) },
+    { name: 'a refusal', title: 'لم يتم قبول عرضك', receiver: 'contractor', exact: 'وأُغلق العرض وأُلغيت المعاينة، فلا يمكن تعديله', go: (t) => asApp(t.customer, "SELECT application_decide($1, 'rejected')", [t.q]), etl: (t) => etlAs(t.customer, "SELECT application_decide($1, 'rejected')", [t.q]) },
+    { name: 'a withdrawal', title: 'تم سحب أحد العروض', receiver: 'customer', exact: 'على طلبك وأُلغيت المعاينة', go: (t) => asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]), etl: (t) => etlAs(t.contractor, 'SELECT application_withdraw($1)', [t.q]) },
+    { name: 'closing the project', title: 'تم إغلاق الطلب', receiver: 'contractor', exact: 'الذي قدّمت عليه، وأُلغيت المعاينة', go: (t) => asApp(t.customer, 'SELECT request_set_open($1, false)', [t.req]), etl: (t) => etlAs(t.customer, 'SELECT request_set_open($1, false)', [t.req]) },
+    { name: 'deleting the project', title: 'تم حذف الطلب', receiver: 'contractor', exact: 'الذي قدّمت عليه، وأُلغيت المعاينة', go: (t) => asApp(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]), etl: (t) => etlAs(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]) },
+    { name: 'cancelling the hired project', title: 'تم إلغاء المشروع', receiver: 'contractor', hired: true, exact: 'الذي تعمل عليه، وأُلغيت المعاينة، ويمكنك الآن تقييمه', go: (t) => asApp(t.customer, 'SELECT request_cancel($1)', [t.req]), etl: (t) => etlAs(t.customer, 'SELECT request_cancel($1)', [t.req]) },
   ];
   for (const c of closings) {
     test(`VE (DB-VISIT-ENDS): ${c.name} ends a proposed or a confirmed visit, keeps its moment, and the notice already sent says so — one notice, no second`, async () => {
@@ -301,6 +301,8 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
         const told = fresh.filter((x) => x.title === c.title);
         assert.equal(told.length, 1, `${c.name}: the receiver has the closing's notice once`);
         assert.ok(told[0].body.includes(CLAUSE), `${c.name}: it says the visit was cancelled: ${told[0].body}`);
+        // the owner's words (27 Nov 2026): the clause is joined by a comma after a cancel, a deletion or a closing («عليه، وأُلغيت») and by a space after a refusal or a withdrawal
+        assert.ok(told[0].body.includes(c.exact), `${c.name}: the clause is joined as the owner worded it («${c.exact}»): ${told[0].body}`);
         assert.equal(fresh.length, 1, `${c.name}: and nothing else was written to the receiver (no second notice)`);
         assert.equal(fresh.filter((x) => x.body.includes(CLAUSE)).length, 1);
       }
@@ -354,7 +356,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.equal(fresh.length, 1); assert.ok(!fresh[0].body.includes(CLAUSE), fresh[0].body);
   });
 
-  test('VE-BLOCK: a block ends every live visit between the pair, either direction, in the blocked person\'s one notice; other pairs and closed offers are left alone; a lift tells as before', async () => {
+  test('VE-BLOCK: a block ends every live visit between the pair, either direction; the blocked person gets the ONE anonymous notice, which says nothing of a visit (the owner, 27 Nov 2026, «3-b»); other pairs and closed offers are left alone; a lift tells as before', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       // a second project of the same customer with the same contractor, and the reverse pair: the contractor ALSO has a project, on which the customer made an offer
@@ -376,7 +378,8 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       assert.equal((await visitOf(strangerT.q)).s, 'confirmed', 'another pair is left alone');
       const fresh = (await inbox(blocked)).slice(have.length);
       assert.equal(fresh.length, 1, 'one notice however many visits ended');
-      assert.equal(fresh[0].title, 'تم حظرك'); assert.equal(fresh[0].body, `قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون، ${CLAUSE}.`);
+      assert.equal(fresh[0].title, 'تم حظرك'); assert.equal(fresh[0].body, 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.', 'the block notice is 0467\'s own, however many visits ended');
+      assert.ok(!fresh[0].body.includes('المعاينة'), `the block notice says nothing of the visit: ${fresh[0].body}`);
       assert.equal(fresh[0].actor_id, null, 'and names nobody');
       // a block of a pair with no live visit: the notice is 0467's own
       const u = await talk(), have2 = await inbox(u.contractor);
@@ -396,7 +399,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     }
   });
 
-  test('VE-BLOCK (hired): a block ends the live visit on the HIRED offer of the pair too, either direction (a project under way holds an APPROVED offer, not a pending one)', async () => {
+  test('VE-BLOCK (hired): a block ends the live visit on the HIRED offer of the pair too, either direction (a project under way holds an APPROVED offer, not a pending one); the notice is the anonymous one', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       await hire(t);
@@ -410,7 +413,8 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       const fresh = (await inbox(blocked)).slice(have.length);
       assert.equal(fresh.length, 1, 'one notice');
       assert.equal(fresh[0].title, 'تم حظرك');
-      assert.ok(fresh[0].body.includes(CLAUSE), `the notice says the visit was cancelled: ${fresh[0].body}`);
+      assert.equal(fresh[0].body, 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.', 'the block notice is 0467\'s own');
+      assert.ok(!fresh[0].body.includes('المعاينة'), `the block notice says nothing of the visit: ${fresh[0].body}`);
     }
   });
 
@@ -453,6 +457,56 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
         }
       } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
       assert.equal((await visitOf(t.q)).s, 'none', `${order}: no live visit stands on a blocked pair`);
+      assert.ok(!(await inbox(t.contractor)).some((x) => x.body.includes('المعاينة')), `${order}: the blocked person was told nothing of a visit (the owner, 27 Nov 2026, «3-b»)`);
+      assert.ok((await inbox(t.contractor)).some((x) => x.title === 'تم حظرك' && x.body === 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.'), `${order}: and the anonymous block notice is there`);
+    }
+  });
+
+  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on one lock; the visit ends ONCE; only a withdrawal that finds it live says so (the block says nothing of a visit: the owner, 27 Nov 2026, «3-b»)', async () => {
+    for (const order of ['withdrawal first', 'block first']) {
+      const t = await talk(); await plant(t, 'confirmed', t.contractor);
+      const haveCustomer = await countOf(t.customer), haveContractor = await countOf(t.contractor);
+      const a = new pg.Client({ connectionString: APP_URL }), b = new pg.Client({ connectionString: APP_URL });
+      await a.connect(); await b.connect();
+      const begin = async (c, who) => { await c.query('BEGIN'); await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id',$2,true)", [who, session[who] ?? '']); };
+      const pidOf = async (c) => (await c.query('SELECT pg_backend_pid() AS p')).rows[0].p;     // asked BEFORE the statement that waits: a client runs one statement at a time
+      const queued = async (pid) => {
+        for (let i = 0; i < 100; i++) {
+          await new Promise((r) => setTimeout(r, 40));
+          if ((await db.query('SELECT count(*)::int AS n FROM pg_locks WHERE NOT granted AND pid = $1', [pid])).rows[0].n > 0) return true;
+        }
+        return false;
+      };
+      const WITHDRAW = 'SELECT application_withdraw($1)', BLOCK = 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)';
+      try {
+        if (order === 'withdrawal first') {
+          await begin(a, t.contractor); await a.query(WITHDRAW, [t.q]);                  // holds the project's row and the offer's
+          await begin(b, t.customer);
+          const bPid = await pidOf(b);
+          const blocking = b.query(BLOCK, [t.contractor]).then(() => 'done', (e) => e);
+          assert.ok(await queued(bPid), 'the block is queued behind the withdrawal');
+          await a.query('COMMIT');
+          assert.equal(await blocking, 'done'); await b.query('COMMIT');
+        } else {
+          await begin(b, t.customer); await b.query(BLOCK, [t.contractor]);              // holds the pair's projects and the offer's row
+          await begin(a, t.contractor);
+          const aPid = await pidOf(a);
+          const withdrawing = a.query(WITHDRAW, [t.q]).then(() => 'done', (e) => e);
+          assert.ok(await queued(aPid), 'the withdrawal is queued behind the block');
+          await b.query('COMMIT');
+          assert.equal(await withdrawing, 'done'); await a.query('COMMIT');
+        }
+      } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
+      assert.equal((await visitOf(t.q)).s, 'none', `${order}: no live visit stands`);
+      const forCustomer = (await inbox(t.customer)).slice(haveCustomer), forContractor = (await inbox(t.contractor)).slice(haveContractor);
+      const saying = [...forCustomer, ...forContractor].filter((x) => x.body.includes(CLAUSE));
+      assert.deepEqual(forContractor.map((x) => [x.title, x.body]), [['تم حظرك', 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.']], `${order}: the blocked contractor got the anonymous notice and nothing else`);
+      assert.deepEqual(forCustomer.map((x) => x.title), ['تم سحب أحد العروض'], `${order}: the customer got the withdrawal's notice once`);
+      if (order === 'withdrawal first') {
+        assert.deepEqual(saying.map((x) => x.title), ['تم سحب أحد العروض'], 'exactly one notice carries the clause, and it is the withdrawal\'s: it found the visit live');
+      } else {
+        assert.equal(saying.length, 0, 'the block ended the visit before the withdrawal read it: the block says nothing of it and the withdrawal had nothing to say');
+      }
     }
   });
 });
@@ -462,21 +516,21 @@ describe('0521 FN the customer is named by his first name, the contractor by his
   /** `go(t, name)` runs the door as the customer, `title` the notice's title, `receiver` who reads it, `want(first)` the exact body. */
   const doors = [
     { id: 'DB-FN-VISIT', title: 'طلب معاينة للموقع', receiver: 'contractor', go: (t) => asApp(t.customer, VISIT, [t.q, 'proposed', t.at]), want: async (f, t) => `موعد المعاينة المقترح من ${f}: ${await label(t.at)}` },
-    { id: 'DB-FN-VISIT (confirmed)', title: 'تم تأكيد موعد المعاينة', receiver: 'contractor', pre: async (t) => { await plant(t, 'proposed', t.contractor, t.at); }, go: (t) => asApp(t.customer, VISIT, [t.q, 'confirmed', null]), want: async (f, t) => `موعد المعاينة المؤكد من ${f}: ${await label(t.at)}` },
+    { id: 'DB-FN-VISIT (confirmed)', title: 'تم تأكيد موعد المعاينة', receiver: 'contractor', pre: async (t) => { await plant(t, 'proposed', t.contractor, t.at); }, go: (t) => asApp(t.customer, VISIT, [t.q, 'confirmed', null]), want: async (f, t) => `تأكيد من ${f} لموعد المعاينة: ${await label(t.at)}` },
     { id: 'DB-FN-VISIT (declined)', title: 'تعذر موعد المعاينة', receiver: 'contractor', pre: async (t) => { await plant(t, 'proposed', t.contractor, t.at); }, go: (t) => asApp(t.customer, VISIT, [t.q, 'declined', null]), want: async (f) => `اعتذار من ${f} عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر` },
-    { id: 'DB-FN-DECIDE (winner)', title: 'تم قبول عرضك', receiver: 'contractor', go: (t) => hire(t), want: async (f) => `تم قبول عرضك من قبل ${f} على مشروع "بناء فيلا دورين مع ملحق"، ابدأ المراسلة الآن` },
+    { id: 'DB-FN-DECIDE (winner)', title: 'تم قبول عرضك', receiver: 'contractor', go: (t) => hire(t), want: async (f) => `تم قبول عرضك على مشروع "بناء فيلا دورين مع ملحق" من قبل ${f}، ابدأ المراسلة الآن` },
     { id: 'DB-FN-DECIDE (refused)', title: 'لم يتم قبول عرضك', receiver: 'contractor', go: (t) => asApp(t.customer, "SELECT application_decide($1, 'rejected')", [t.q]), want: async (f) => `اعتذار من ${f} عن عرضك على هذا الطلب، وأُغلق العرض، فلا يمكن تعديله أو إرسال عرض آخر على هذا الطلب` },
     { id: 'DB-FN-DECIDE (rival)', title: 'لم يتم اختيار عرضك', receiver: 'rival', go: (t) => hire(t), want: async (f) => `تم اختيار عرض آخر لمشروع "بناء فيلا دورين مع ملحق" من قبل ${f}، شكرًا لك على عرضك` },
-    { id: 'DB-FN-DECIDE (invited)', title: 'تم اختيار مقاول للمشروع', receiver: 'invited', go: (t) => hire(t), want: async (f) => `تم اختيار مقاول لمشروع "بناء فيلا دورين مع ملحق" الذي دُعيت إليه من قبل ${f}، ولم يعد يستقبل عروضًا` },
+    { id: 'DB-FN-DECIDE (invited)', title: 'تم اختيار مقاول للمشروع', receiver: 'invited', go: (t) => hire(t), want: async (f) => `تم اختيار مقاول من قبل ${f} لمشروع "بناء فيلا دورين مع ملحق" الذي دُعيت إليه، ولم يعد يستقبل عروضًا` },
     { id: 'DB-FN-INVITE', title: 'دعوة لتقديم عرض', receiver: 'invited', go: (t) => asApp(t.customer, 'SELECT request_invite($1, $2)', [t.req, t.invited]), want: async (f, t) => `دعوة من ${f} لتقديم عرض على مشروع: بناء فيلا دورين مع ملحق`, prep: async (t) => { await inEtl('DELETE FROM request_invitations WHERE request_id = $1', [t.req]); } },
-    { id: 'DB-FN-CANCEL', title: 'تم إلغاء المشروع', receiver: 'contractor', pre: async (t) => { await hire(t); }, go: (t) => asApp(t.customer, 'SELECT request_cancel($1)', [t.req]), want: async (f) => `تم إلغاء المشروع الذي تعمل عليه من قبل ${f}، ويمكنك الآن تقييمه` },
+    { id: 'DB-FN-CANCEL', title: 'تم إلغاء المشروع', receiver: 'contractor', pre: async (t) => { await hire(t); }, go: (t) => asApp(t.customer, 'SELECT request_cancel($1)', [t.req]), want: async (f) => `تم إلغاء مشروع ${f} الذي تعمل عليه، ويمكنك الآن تقييمه` },
     { id: 'DB-FN-COMPLETE', title: 'تم إنجاز المشروع', receiver: 'contractor', pre: async (t) => { await hire(t); await inEtl("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [t.req]); }, go: (t) => asApp(t.customer, 'SELECT request_complete_tells_contractor($1)', [t.req]), want: async (f) => `تأكيد من ${f} لإنجاز المشروع الذي عملت عليه، وأضيف إلى أعمالك المنجزة` },
-    { id: 'DB-FN-WITHDRAWREQ (quote holder)', title: 'تم حذف الطلب', receiver: 'contractor', go: (t) => asApp(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]), want: async (f) => `تم حذف الطلب الذي قدّمت عليه من قبل ${f}` },
-    { id: 'DB-FN-WITHDRAWREQ (invited)', title: 'تم حذف الطلب', receiver: 'invited', go: (t) => asApp(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]), want: async (f) => `تم حذف الطلب الذي دُعيت إليه من قبل ${f}` },
-    { id: 'DB-FN-SETOPEN (closed)', title: 'تم إغلاق الطلب', receiver: 'contractor', go: (t) => asApp(t.customer, 'SELECT request_set_open($1, false)', [t.req]), want: async (f) => `تم إغلاق الطلب الذي قدّمت عليه من قبل ${f}` },
-    { id: 'DB-FN-SETOPEN (reopened)', title: 'تم إعادة فتح الطلب', receiver: 'contractor', pre: async (t) => { await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [t.req]); }, go: (t) => asApp(t.customer, 'SELECT request_set_open($1, true)', [t.req]), want: async (f) => `تمت إعادة فتح الطلب الذي قدّمت عليه من قبل ${f}` },
-    { id: 'DB-FN-SETOPEN (closed, invited)', title: 'تم إغلاق الطلب', receiver: 'invited', go: (t) => asApp(t.customer, 'SELECT request_set_open($1, false)', [t.req]), want: async (f) => `تم إغلاق الطلب الذي دُعيت إليه من قبل ${f}` },
-    { id: 'DB-FN-SETOPEN (reopened, invited)', title: 'تم إعادة فتح الطلب', receiver: 'invited', pre: async (t) => { await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [t.req]); }, go: (t) => asApp(t.customer, 'SELECT request_set_open($1, true)', [t.req]), want: async (f) => `تمت إعادة فتح الطلب الذي دُعيت إليه من قبل ${f}` },
+    { id: 'DB-FN-WITHDRAWREQ (quote holder)', title: 'تم حذف الطلب', receiver: 'contractor', go: (t) => asApp(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]), want: async (f) => `تم حذف طلب ${f} الذي قدّمت عليه` },
+    { id: 'DB-FN-WITHDRAWREQ (invited)', title: 'تم حذف الطلب', receiver: 'invited', go: (t) => asApp(t.customer, 'SELECT request_withdraw_tells_applicants($1)', [t.req]), want: async (f) => `تم حذف طلب ${f} الذي دُعيت إليه` },
+    { id: 'DB-FN-SETOPEN (closed)', title: 'تم إغلاق الطلب', receiver: 'contractor', go: (t) => asApp(t.customer, 'SELECT request_set_open($1, false)', [t.req]), want: async (f) => `تم إغلاق طلب ${f} الذي قدّمت عليه` },
+    { id: 'DB-FN-SETOPEN (reopened)', title: 'تم إعادة فتح الطلب', receiver: 'contractor', pre: async (t) => { await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [t.req]); }, go: (t) => asApp(t.customer, 'SELECT request_set_open($1, true)', [t.req]), want: async (f) => `تمت إعادة فتح طلب ${f} الذي قدّمت عليه` },
+    { id: 'DB-FN-SETOPEN (closed, invited)', title: 'تم إغلاق الطلب', receiver: 'invited', go: (t) => asApp(t.customer, 'SELECT request_set_open($1, false)', [t.req]), want: async (f) => `تم إغلاق طلب ${f} الذي دُعيت إليه` },
+    { id: 'DB-FN-SETOPEN (reopened, invited)', title: 'تم إعادة فتح الطلب', receiver: 'invited', pre: async (t) => { await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [t.req]); }, go: (t) => asApp(t.customer, 'SELECT request_set_open($1, true)', [t.req]), want: async (f) => `تمت إعادة فتح طلب ${f} الذي دُعيت إليه` },
   ];
   for (const d of doors) {
     test(`${d.id}: the contractor reads the customer by his first name («محمد», «أم خالد», «العميل» for an unsafe name, a name led by U+2003), in words with no verb beside it`, async () => {

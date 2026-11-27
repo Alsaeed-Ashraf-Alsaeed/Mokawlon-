@@ -142,7 +142,7 @@ describe('0503: an accepted offer\'s milestones over HTTP, filed, accepted and r
           { stageKey: 'dig', title: 'الحفر والقواعد', amount: 30000, endsOn: day(9) },
           { stageKey: 'frame', title: 'العظم', amount: 40000, endsOn: day(20) },
         ] });
-      assert.equal(h.notice, `تم قبول عرضك من قبل ${CUSTOMER_NAME} على مشروع "${h.project.details}"، وأُضيفت مراحل عرضك إلى المحادثة، ابدأ المراسلة الآن`);
+      assert.equal(h.notice, `تم قبول عرضك على مشروع "${h.project.details}"، وأُضيفت مراحل عرضك إلى المحادثة من قبل ${CUSTOMER_NAME}، ابدأ المراسلة الآن`);
 
       const offered = [
         { title: 'الحفر والقواعد', amount: 30000, startsOn: day(2), endsOn: day(9), offeredEndsOn: null, state: 'active' },
@@ -188,8 +188,8 @@ describe('0503: an accepted offer\'s milestones over HTTP, filed, accepted and r
         await inEtl(`UPDATE applications SET starts_on = starts_on - 5, ends_on = ends_on - 5 WHERE id = $1`, [quote]);
         await inEtl(`UPDATE proposed_stages SET ends_on = ends_on - 5 WHERE application_id = $1`, [quote]);
       });
-      assert.equal(h.notice, `تم قبول عرضك من قبل ${CUSTOMER_NAME} على مشروع "${h.project.details}"، وأُضيفت مراحل عرضك إلى المحادثة`
-        + `، ونُقلت مواعيده لأن العرض قُبل في ${words(today)}، ابدأ المراسلة الآن`);
+      assert.equal(h.notice, `تم قبول عرضك على مشروع "${h.project.details}"، وأُضيفت مراحل عرضك إلى المحادثة`
+        + `، ونُقلت مواعيده لأن العرض قُبل في ${words(today)} من قبل ${CUSTOMER_NAME}، ابدأ المراسلة الآن`);
       const c = await chatOf(app, contractor, h.chat);
       const live = c.cards[0].offerMilestones as { hiredOn: string; milestones: Array<Record<string, unknown>> };
       assert.deepEqual(live.milestones.map((m) => [m.title, m.startsOn, m.endsOn, m.offeredEndsOn]), [

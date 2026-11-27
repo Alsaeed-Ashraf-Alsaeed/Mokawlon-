@@ -100,7 +100,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal(Number(s.price), 15000, 'a customer\'s counter rewrote the contractor\'s price'); assert.equal(s.negotiation, 'countered');
     let t = await told(ids.contractor);
     // 0512 (case 5.6): the quoted message is wrapped in the first-strong isolate (U+2068 … U+2069), written here as code points.
-    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `سعر جديد من ${NAMES.customerFirst}: 25,000 ريال: "${FSI}ممكن؟${PDI}"`, ids.customer, req]);
+    assert.deepEqual([t[0].title, t[0].body, t[0].actor_id, t[0].target_id], ['عرض مقابل جديد', `سعر جديد من ${NAMES.customerFirst}: 25,000 ريال — "${FSI}ممكن؟${PDI}"`, ids.customer, req]);
     // 0489: the notice says the price, grouped, and the message in quotes (the owner, 18 Nov 2026).
     assert.equal((await told(ids.customer)).length, 0, 'the maker of a round was told about it');
 
@@ -202,7 +202,7 @@ describe('0262 rounds: the summary follows the round, and the other side is told
     assert.equal((await told(ids.customer)).length, 0);
     assert.equal(Number((await quote(q)).price), 15000, 'a contractor\'s round with no number moved the price');
     await round(ids.contractor, q, 'counter', 18000, 0, 'السعر ثابت');
-    assert.equal((await told(ids.customer))[0].body, `سعر جديد من ${NAMES.contractor}: 18,000 ريال: "${FSI}السعر ثابت${PDI}"`);
+    assert.equal((await told(ids.customer))[0].body, `سعر جديد من ${NAMES.contractor}: 18,000 ريال — "${FSI}السعر ثابت${PDI}"`);
     await round(ids.customer, q, 'declined');
     const t = await told(ids.contractor);
     // 0489: the decline names the price it turned down; with no reason given, nothing follows it.
@@ -265,7 +265,7 @@ describe('0262 visits: a proposal is owned, and answered by the other side', () 
     s = await quote(q);
     assert.equal(s.visit_status, 'confirmed'); assert.equal(s.visit_proposed_by, ids.contractor, 'confirming swapped the owner');
     t = await told(ids.contractor);
-    assert.deepEqual([t[0].title, t[0].body], ['تم تأكيد موعد المعاينة', `موعد المعاينة المؤكد من ${NAMES.customerFirst}: ${label}`]);
+    assert.deepEqual([t[0].title, t[0].body], ['تم تأكيد موعد المعاينة', `تأكيد من ${NAMES.customerFirst} لموعد المعاينة: ${label}`]);
   });
   test('declined, in Firebase\'s words, and a new proposal may follow', async () => {
     const { q } = await situation();
