@@ -158,7 +158,11 @@ export function filterListingSpecs(
 
   const allowed = compose(cat, categoryKey, owners);
   if (allowed === null) return {};
-  return filterValues(allowed, specs);
+  // «أخرى: …» is a good answer on a good, on the way in and on the way out (owner, 10 Nov 2026: "add other with every
+  // select"; goods plan §7.4, GO 25 Nov 2026), exactly as on a property (`filterSpecs`, property-detail.ts): this
+  // function is both doors' filter AND the public page's, so one flag covers the create, the edit and the page. See
+  // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
+  return filterValues(allowed, specs, { allowOther: true });
 }
 
 /**

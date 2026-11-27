@@ -175,10 +175,10 @@ export function otherAnswer(v: unknown): string | null {
 export interface FilterOptions {
   /**
    * Whether a `choice` may be «أخرى: …» and a `multiChoice` may hold one such entry among its options.
-   * FALSE BY DEFAULT: a caller that is not named strict stays exactly as strict as before. True only for the
-   * property and project catalogues, on the paths that show the owner's own answers; never the listing
-   * catalogue, and never a page the public reads once a project is off the open board
-   * (`publicOffBoardSpecs`), where free text is the parties' (owner, 4 Oct 2026).
+   * FALSE BY DEFAULT: a caller that is not named strict stays exactly as strict as before. True for the property,
+   * project and goods catalogues, on the paths that show the owner's own answers (a good since 25 Nov 2026, on the
+   * owner's GO, goods plan §7.4: its page is public, like a property's), and never on a page the public reads once a
+   * project is off the open board (`publicOffBoardSpecs`), where free text is the parties' (owner, 4 Oct 2026).
    */
   allowOther?: boolean;
 }

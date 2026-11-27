@@ -3,8 +3,8 @@
 // The owner, 10 Nov 2026: "add other with every select". The app writes a choice as «أخرى: <text>» and a
 // multi-choice as its options plus at most one such entry. The server's filter used to keep a choice only
 // when it was one of the DECLARED options, so that answer was silently dropped on write and on read. What is
-// held here: the filter accepts it on a property and on a project that is open or whose party reads, and
-// nowhere else — not on a listing, not on the page a non-party reads once a project is off the board — that
+// held here: the filter accepts it on a property, on a good (since 25 Nov 2026, goods plan §7.4) and on a project that is open or
+// whose party reads, and nowhere else — not on the page a non-party reads once a project is off the board — that
 // it is narrow (prefix, length after trimming — the numbers 100 and 101 are written out here on purpose, never read from the constant under test — no control or bidi/invisible character, one per multi-choice),
 // and that a caller that does not say so stays exactly as strict as it was.
 import { test, describe } from 'node:test';
@@ -99,7 +99,7 @@ describe('THE FILTER', () => {
   });
 });
 
-describe('WHO MAY HOLD IT: the property and the open project yes, the listing and the off-board page no', () => {
+describe('WHO MAY HOLD IT: the property, the good and the open project yes, the off-board page no', () => {
   const answer = { finishing: 'أخرى: رخام', amenities: ['pool', 'أخرى: ساونا'] };
 
   test('a property accepts it (write and read share filterSpecs)', () => {
@@ -120,12 +120,13 @@ describe('WHO MAY HOLD IT: the property and the open project yes, the listing an
     );
   });
 
-  test('A LISTING DOES NOT ACCEPT IT', () => {
+  test('A GOOD ACCEPTS IT (goods plan §7.4, owner GO 25 Nov 2026), through the one filter both its doors and its page share', () => {
     const cat = catalogue('cement', 'materials');
-    assert.deepEqual(filterListingSpecs(cat, new Map([['materials', 'materials']]), 'cement', 'sale', answer), {});
-    assert.deepEqual(
-      filterListingSpecs(cat, new Map([['materials', 'materials']]), 'cement', 'sale', { finishing: 'lux' }),
-      { finishing: 'lux' },
-    );
+    const families = new Map([['materials', 'materials']]);
+    assert.deepEqual(filterListingSpecs(cat, families, 'cement', 'sale', answer), answer);
+    assert.deepEqual(filterListingSpecs(cat, families, 'cement', 'sale', { finishing: 'lux' }), { finishing: 'lux' });
+    // The same narrow shape as everywhere: a bare text that is no option is still refused, and so is a second written entry.
+    assert.deepEqual(filterListingSpecs(cat, families, 'cement', 'sale', { finishing: 'رخام' }), {});
+    assert.deepEqual(filterListingSpecs(cat, families, 'cement', 'sale', { amenities: ['أخرى: ا', 'أخرى: ب'] }), {});
   });
 });
