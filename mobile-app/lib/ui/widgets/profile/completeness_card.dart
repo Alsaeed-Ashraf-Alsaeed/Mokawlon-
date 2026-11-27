@@ -14,8 +14,9 @@ import '../../../styles/app_theme.dart';
 /// rather than nagging — "بدون تخصصات لن تصلك إشعارات المشاريع الجديدة" is
 /// information; "أكمل ملفك" is a chore.
 ///
-/// Disappears at 70%, not 100%: a contractor who has filled in everything that
-/// earns them work and skipped the portfolio does not need a banner forever.
+/// Disappears at 70%, not 100%: a contractor who has filled in the four that earn work (the trades, the rate, the about and the photo) reads 90% at the
+/// least and does not need a banner for whatever else a model may say (the past works, where it carries them: the account's own, built from `/me`,
+/// carries none, and is scored over the four).
 class ProfileCompletenessCard extends StatelessWidget {
   const ProfileCompletenessCard({
     Key? key,

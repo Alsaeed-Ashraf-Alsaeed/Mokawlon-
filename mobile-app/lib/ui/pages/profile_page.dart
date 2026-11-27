@@ -994,6 +994,9 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       case 'أضف صورة لملفك':
         _updateProfileImage();
         return;
+      // Reached only for a model that CARRIES the works and says there are none ([ProfileCompleteness.of]); the card draws the account's own model, built
+      // from `/me`, which carries none, so nothing on the phone reaches it today. Kept because the works term and its gap stay for such a model (the site's
+      // twin scores them), and a gap's button must never do nothing.
       case 'أضف أعمالًا سابقة':
         _openProjects();
         return;
