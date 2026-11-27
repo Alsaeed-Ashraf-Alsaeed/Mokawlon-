@@ -216,17 +216,17 @@ void main() {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
       for (final ProjectScope scope in spec.scopes) {
         // Its own question is the first of the first step; the shared required ones come after it.
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'أدخل نوع المشروع',
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'اكتب نوع المشروع',
             reason: '$key/${scope.name}');
         expect(
             validateProjectSpecsSection(
                 spec, scope, <String, dynamic>{'projectTypeOther': '   '}, 0),
-            'أدخل نوع المشروع',
+            'اكتب نوع المشروع',
             reason: 'blanks are not an answer');
         expect(
             validateProjectSpecsSection(
                 spec, scope, <String, dynamic>{'projectTypeOther': 'تركيب مصعد خارجي'}, 0),
-            'أدخل نوع العقار',
+            'اختر نوع العقار',
             reason: 'once written, the next required question speaks: the shared block is unchanged');
         expect(
             validateProjectSpecsSection(
@@ -268,16 +268,16 @@ void main() {
     ];
     // What a step asks next once the sub-type is answered: the shared block, except where the type's own questions
     // carry a required one (20 Nov 2026: a rental gained its terms, «طريقة التأجير» required).
-    const Map<String, String> nextAsked = <String, String>{'equipmentRental': 'أدخل طريقة التأجير'};
+    const Map<String, String> nextAsked = <String, String>{'equipmentRental': 'اختر طريقة التأجير'};
     for (final String key in added) {
       final ProjectTypeSpec spec = kProjectTypes[key]!;
       expect(spec.fields.first.key, '${key}SubType', reason: key);
       final SpecField ask = spec.fields.first;
       expect(ask.required, isTrue, reason: '$key can be posted without saying what the work is');
       expect(ask.kind, SpecKind.choice, reason: key);
-      final String next = nextAsked[key] ?? 'أدخل نوع العقار';
+      final String next = nextAsked[key] ?? 'اختر نوع العقار';
       for (final ProjectScope scope in spec.scopes) {
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'أدخل ${ask.label}', reason: '$key/${scope.name}');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), 'اختر ${ask.label}', reason: '$key/${scope.name}');
         expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: ask.options.first}, 0), next,
             reason: '$key/${scope.name}: once answered, the next question speaks');
         expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{ask.key: otherAnswer('شيء آخر')}, 0), next,
@@ -352,7 +352,7 @@ void main() {
       expect(ask.required, want.$2, reason: type);
       expect(ask.kind, SpecKind.choice, reason: '$type: one answer (rule 1)');
       for (final ProjectScope scope in spec.scopes) {
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0) == 'أدخل ${ask.label}', want.$2,
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0) == 'اختر ${ask.label}', want.$2,
             reason: '$type/${scope.name}');
       }
     });
@@ -400,7 +400,7 @@ void main() {
       expect(ask.required, isFalse, reason: '$type: an existing type must still post without its sub-type');
       expect(ask.kind, SpecKind.choice, reason: '$type: one answer (rule 1)');
       for (final ProjectScope scope in spec.scopes) {
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('أدخل ${ask.label}'), reason: '$type/${scope.name}');
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0), isNot('اختر ${ask.label}'), reason: '$type/${scope.name}');
       }
     });
     // the facade's lighting row needs an electrician (proposal 4.16), the fifth of its seeds
@@ -430,7 +430,7 @@ void main() {
       expect(ask.required, required, reason: spec.key);
       expect(ask.kind, SpecKind.choice, reason: '${spec.key}: one answer (rule 1)');
       for (final ProjectScope scope in spec.scopes) {
-        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0) == 'أدخل ${ask.label}', required,
+        expect(validateProjectSpecsSection(spec, scope, <String, dynamic>{}, 0) == 'اختر ${ask.label}', required,
             reason: '${spec.key}/${scope.name}');
       }
     }
@@ -530,7 +530,7 @@ void main() {
     test('a missing required answer is reported in the settled dialect', () {
       final Map<String, dynamic> specs = answered()..remove('accessRoad');
       expect(validateProjectSpecs(bathroom, scope, specs),
-          'أدخل الوصول للموقع');
+          'اختر الوصول للموقع');
     });
 
     test('an off-list choice is refused', () {
@@ -566,7 +566,7 @@ void main() {
       // A field-level problem still wins: it is the one the customer is
       // looking at.
       final Map<String, dynamic> both = ok..remove('propertyKind');
-      expect(validateProjectSpecs(bathroom, scope, both), 'أدخل نوع العقار');
+      expect(validateProjectSpecs(bathroom, scope, both), 'اختر نوع العقار');
 
       // An empty deadline is not a deadline.
       final Map<String, dynamic> blank = answered()
@@ -586,17 +586,17 @@ void main() {
       // advance for a reason on a screen the customer has not reached.
       final Map<String, dynamic> empty = <String, dynamic>{};
       expect(validateProjectSpecsSection(bathroom, scope, empty, 0),
-          'أدخل عدد دورات المياه');
+          'اكتب عدد دورات المياه');
       expect(validateProjectSpecsSection(bathroom, scope, empty, 1),
-          'أدخل الوصول للموقع');
+          'اختر الوصول للموقع');
       expect(validateProjectSpecsSection(bathroom, scope, empty, 2),
-          'أدخل موعد البدء');
+          'اختر موعد البدء');
       // The contract step's one required question, «توريد المواد», is the scope's own answer under «توريد وتنفيذ»
       // (kScopesNamingTheSupplier), so it asks nothing that blocks; a maintenance contract, which names no supplier,
       // still does (a technical system's).
       expect(validateProjectSpecsSection(bathroom, scope, empty, 3), isNull);
       final ProjectTypeSpec cctv = kProjectTypes['cctv']!;
-      expect(validateProjectSpecsSection(cctv, ProjectScope.maintenanceContract, empty, 3), 'أدخل توريد المواد');
+      expect(validateProjectSpecsSection(cctv, ProjectScope.maintenanceContract, empty, 3), 'اختر توريد المواد');
       expect(validateProjectSpecsSection(cctv, ProjectScope.labourOnly, empty, 3), isNull);
     });
 

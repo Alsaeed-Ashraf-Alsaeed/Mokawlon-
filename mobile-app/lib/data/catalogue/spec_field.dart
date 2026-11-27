@@ -136,6 +136,21 @@ String? _otherProblem(SpecField field, String answer) {
   return null;
 }
 
+/// What a required question says when nothing is answered: «اختر {label}» for a question answered by picking (a choice, several choices, a yes or a no) and
+/// «اكتب {label}» for one answered by typing (a number, a text). The goods plan's §3.2 (F14), after «أدخل {label}» said the same for both: nobody enters a choice.
+String missingAnswerSentence(SpecField field) {
+  switch (field.kind) {
+    case SpecKind.choice:
+    case SpecKind.multiChoice:
+    case SpecKind.boolean:
+      return 'اختر ${field.label}';
+    case SpecKind.integer:
+    case SpecKind.decimal:
+    case SpecKind.text:
+      return 'اكتب ${field.label}';
+  }
+}
+
 /// The one problem to report for `field`, or null when the answer is fine.
 ///
 /// [allowOther] is true only for the property and project catalogues, whose forms add «أخرى» to every choice
@@ -156,7 +171,7 @@ String? _otherProblem(SpecField field, String answer) {
 /// size ceiling and iterates `fieldsFor(...)`.
 String? validateSpecField(SpecField field, Object? value, {bool allowOther = false}) {
   if (specAnswerMissing(value)) {
-    return field.required ? 'أدخل ${field.label}' : null;
+    return field.required ? missingAnswerSentence(field) : null;
   }
 
   switch (field.kind) {

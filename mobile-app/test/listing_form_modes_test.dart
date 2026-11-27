@@ -717,7 +717,7 @@ void main() {
       await tapKey(tester, 'unit-طن');
       await typeInto(tester, 'goods-quantity', '20');
       await nextStep(tester);
-      expect(find.text('أدخل طريقة التعبئة'), findsOneWidget);
+      expect(find.text('اختر طريقة التعبئة'), findsOneWidget);
       await tester.tap(find.descendant(of: find.byKey(const ValueKey<String>('cement|sale|3|packaging|طن')), matching: find.widgetWithText(ChoiceChip, 'سائب (بلك)')));
       await tester.pump();
       await nextStep(tester, 2);

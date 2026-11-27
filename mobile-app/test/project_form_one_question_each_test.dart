@@ -124,7 +124,7 @@ void main() {
             for (final SpecField f in sectionsFor(t, s).first.fields)
               if (f.key != 'buildingSubType' && f.required) f.key: f.options.isEmpty ? 'نص' : f.options.first,
           };
-          expect(validateProjectSpecsSection(t, s, rest, 0), 'أدخل نوع المبنى', reason: '$key/${s.name}');
+          expect(validateProjectSpecsSection(t, s, rest, 0), 'اختر نوع المبنى', reason: '$key/${s.name}');
           expect(validateProjectSpecsSection(t, s, <String, dynamic>{...rest, 'buildingSubType': ask.options.first}, 0),
               isNull, reason: '$key/${s.name}');
         }

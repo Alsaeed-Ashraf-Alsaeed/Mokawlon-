@@ -281,7 +281,7 @@ void main() {
       expect(_offstage(' *'), findsWidgets);
       await next(tester);
       expect(_stepHeader(3), findsOneWidget);
-      expect(_offstage('أدخل عدد غرف النوم'), findsOneWidget);
+      expect(_offstage('اكتب عدد غرف النوم'), findsOneWidget);
     });
   });
 

@@ -393,7 +393,7 @@ void main() {
     });
 
     test('A SALE of cement by the ton must say its packaging; a wish need not; a bag does not say it at all', () {
-      expect(_problem3(specs: const <String, dynamic>{}), 'أدخل طريقة التعبئة');
+      expect(_problem3(specs: const <String, dynamic>{}), 'اختر طريقة التعبئة');
       expect(_problem3(offer: _buy, specs: const <String, dynamic>{}), isNull);
       expect(_problem3(unit: 'كيس', specs: const <String, dynamic>{}), isNull);
       expect(_problem3(specs: const <String, dynamic>{'packaging': 'جامبو باج'}), isNull);

@@ -216,7 +216,7 @@ void main() {
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the form moved on with the line empty');
-    expect(find.text('أدخل نوع المشروع'), findsOneWidget);
+    expect(find.text('اكتب نوع المشروع'), findsOneWidget);
 
     await tester.enterText(find.descendant(of: ask, matching: find.byType(TextField)), _written);
     await tester.pump();
@@ -224,7 +224,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 3 من 6'), findsOneWidget,
         reason: 'the line is written and every other answer is in the draft, so the step must open');
-    expect(find.text('أدخل نوع المشروع'), findsNothing);
+    expect(find.text('اكتب نوع المشروع'), findsNothing);
   });
 
   testWidgets('A NEW TYPE\'S OWN QUESTION IS ITS SUB-TYPE: every option is a chip, and the step does not open without one',
@@ -260,7 +260,7 @@ void main() {
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
     expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the form moved on with the question unanswered');
-    expect(find.text('أدخل ${ask.label}'), findsOneWidget);
+    expect(find.text('اختر ${ask.label}'), findsOneWidget);
 
     await tester.tap(find.descendant(of: question, matching: find.text('ملعب بادل')));
     await tester.pump();
@@ -294,7 +294,7 @@ void main() {
     expect(find.byKey(const ValueKey<String>('materialsSupply|supplyOnly|materialsDeliverySchedule')), findsOneWidget);
     await tester.tap(find.text('التالي'));
     await tester.pumpAndSettle();
-    expect(find.text('أدخل ${ask.label}'), findsOneWidget, reason: 'the form moved on with the question unanswered');
+    expect(find.text('اختر ${ask.label}'), findsOneWidget, reason: 'the form moved on with the question unanswered');
 
     await tester.tap(find.descendant(of: question, matching: find.text(ask.options.first)));
     await tester.pump();

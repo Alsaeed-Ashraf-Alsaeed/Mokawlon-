@@ -168,7 +168,7 @@ void main() {
         expect(ask.required, isTrue, reason: '$key posts without saying what is needed');
         expect(ask.kind, anyOf(SpecKind.choice, SpecKind.multiChoice), reason: key);
         for (final ProjectScope scope in t.scopes) {
-          expect(validateProjectSpecsSection(t, scope, <String, dynamic>{}, 0), 'أدخل ${ask.label}',
+          expect(validateProjectSpecsSection(t, scope, <String, dynamic>{}, 0), 'اختر ${ask.label}',
               reason: '$key/${scope.name}');
         }
       }
@@ -331,7 +331,7 @@ void main() {
           .indexWhere((SpecSection s) => s.fields.any((SpecField f) => f.key == 'equipmentRentalBasis'));
       expect(section, isNot(-1));
       expect(validateProjectSpecsSection(t, ProjectScope.labourOnly,
-          <String, dynamic>{'equipmentRentalSubType': 'رافعة أو ونش'}, section), 'أدخل طريقة التأجير');
+          <String, dynamic>{'equipmentRentalSubType': 'رافعة أو ونش'}, section), 'اختر طريقة التأجير');
     });
 
     test('every older service asks what it is priced by, after what the work is, and none of it stops a post', () {
@@ -381,7 +381,7 @@ void main() {
         // The sub-type alone still answers the step's own questions: what it asks next is the shared «نوع العقار».
         final SpecField ask = t.fields.first;
         for (final ProjectScope scope in t.scopes) {
-          expect(validateProjectSpecsSection(t, scope, <String, dynamic>{ask.key: ask.options.first}, 0), 'أدخل نوع العقار',
+          expect(validateProjectSpecsSection(t, scope, <String, dynamic>{ask.key: ask.options.first}, 0), 'اختر نوع العقار',
               reason: '$key/${scope.name}');
         }
       });
