@@ -1,0 +1,377 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE «أخرى» BOX AGREES WITH THE CHECK AND THE SERVER (goods B5 fix F11; the review's R7). The box is `SpecFieldInput`'s, shared by the goods, property and project forms. It let through
+// what the server then dropped WITHOUT A WORD, so a required answer was published without it:
+//   (a) a right-to-left mark, a left-to-right mark, a TAB, a newline, an override (the server's `OTHER_FORBIDDEN`): the box now takes them out as they are typed or pasted, and the shared
+//       check refuses one that remains (an old draft) with «{label}: احذف الرموز غير المرئية من نص «أخرى»»;
+//   (b) the box's own `maxLength` counts what a reader sees as one letter, the check and the server count UTF-16 units: 100 emoji (200 units) or 70 letters with a damma (140) fit the box and
+//       were then refused. The box now stops at 100 UTF-16 units, never inside a letter and its marks or half an emoji.
+// The server's set is READ from backend/core/src/spec-filter.ts, not guessed; the three forms are driven, not only the widget.
+// Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001, +966552170078).
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/properties_writes.dart';
+import 'package:real_state/data/catalogue/spec_field.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart' as goods;
+import 'package:real_state/data/models/company_model.dart';
+import 'package:real_state/data/models/property_model.dart';
+import 'package:real_state/data/nafath/nafath_mfa.dart';
+import 'package:real_state/data/rega/rega_checks.dart';
+import 'package:real_state/logic/properties_cubit/properties_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
+import 'package:real_state/main.dart' show isGuestUser, userPhone;
+import 'package:real_state/ui/pages/property_form_page.dart';
+import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:real_state/ui/widgets/properties/spec_field_input.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import 'goods_form_harness.dart';
+import 'goods_step_two_harness.dart';
+
+const SpecField _choice = SpecField(key: 'k', label: 'الأرضية', kind: SpecKind.choice, options: <String>['بلاط', 'رخام']);
+const SpecField _many = SpecField(key: 'm', label: 'الخدمات', kind: SpecKind.multiChoice, options: <String>['مصعد', 'مسبح']);
+
+// What the server refuses inside a written «أخرى», each by its code point, written out here by hand (and held to the server's own regex below).
+const List<(String, String)> _forbidden = <(String, String)>[
+  ('a right-to-left mark', '\u200F'),
+  ('a left-to-right mark', '\u200E'),
+  ('an arabic letter mark', '\u061C'),
+  ('a left-to-right override', '\u202D'),
+  ('a right-to-left override', '\u202E'),
+  ('an embedding', '\u202A'),
+  ('a pop of an embedding', '\u202C'),
+  ('an isolate', '\u2066'),
+  ('a pop of an isolate', '\u2069'),
+  ('a zero-width space', '\u200B'),
+  ('a word joiner', '\u2060'),
+  ('a byte order mark', '\uFEFF'),
+  ('a tab', '\t'),
+  ('a newline', '\n'),
+  ('a carriage return', '\r'),
+  ('a NUL', '\u0000'),
+  ('the next-line control', '\u0085'),
+];
+
+/// The units the server counts of [s] (`String.length` in JavaScript, as in Dart).
+int _units(String s) => s.length;
+
+bool _loneSurrogate(String s) {
+  for (int i = 0; i < s.length; i++) {
+    final int c = s.codeUnitAt(i);
+    final bool high = c >= 0xD800 && c <= 0xDBFF, low = c >= 0xDC00 && c <= 0xDFFF;
+    if (high && !(i + 1 < s.length && s.codeUnitAt(i + 1) >= 0xDC00 && s.codeUnitAt(i + 1) <= 0xDFFF)) return true;
+    if (low && !(i > 0 && s.codeUnitAt(i - 1) >= 0xD800 && s.codeUnitAt(i - 1) <= 0xDBFF)) return true;
+  }
+  return false;
+}
+
+final Finder _chip = find.byKey(const ValueKey<String>('spec-other-chip'));
+final Finder _box = find.byKey(const ValueKey<String>('spec-other-text'));
+
+class _Writes implements PropertiesWrites {
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _Rega extends RegaChecks {
+  @override
+  Future<AdLicenceCheck> adLicence({required String number, required String propertyType, required String city, String? propertyId}) => throw UnimplementedError();
+  @override
+  Future<FalView> fal() async => const FalView(number: '', current: false, expiresOn: '');
+  @override
+  Future<FalCheck> checkFal(String number) => throw UnimplementedError();
+}
+
+class _Nafath extends NafathMfa {
+  @override
+  Future<NafathAttempt?> current() async => throw const NafathMfaFailure('not_configured');
+  @override
+  Future<NafathAttempt> start(String nationalId) => throw UnimplementedError();
+  @override
+  Future<NafathAttempt> poll(String id) => throw UnimplementedError();
+}
+
+Future<List<dynamic>> _pumpInput(WidgetTester tester, SpecField field, dynamic value) async {
+  final List<dynamic> emitted = <dynamic>[];
+  tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Scaffold(body: SingleChildScrollView(child: SpecFieldInput(field: field, value: value, allowOther: true, onChanged: emitted.add))),
+    ),
+  ));
+  await tester.pump();
+  return emitted;
+}
+
+String _typed(WidgetTester tester) => tester.widget<TextField>(_box).controller!.text;
+
+void main() {
+  setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+  tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  group('THE SERVER\'S SET IS READ, not guessed', () {
+    final String server = File('../backend/core/src/spec-filter.ts').readAsStringSync();
+
+    test('the characters the app takes out are the regex `OTHER_FORBIDDEN` of spec-filter.ts, character for character, and the length is its `OTHER_TEXT_MAX`', () {
+      final RegExpMatch? regex = RegExp(r'const OTHER_FORBIDDEN = /(.+)/u;').firstMatch(server);
+      expect(regex, isNotNull, reason: 'the server\'s set is no longer declared as `const OTHER_FORBIDDEN = /…/u;`: this pin reads that line');
+      expect(kOtherForbidden.pattern, regex!.group(1), reason: 'the app and the server disagree on what a written «أخرى» may not hold');
+      expect(kOtherForbidden.isUnicode, isTrue);
+      final RegExpMatch? max = RegExp(r'export const OTHER_TEXT_MAX = (\d+);').firstMatch(server);
+      expect(max, isNotNull);
+      expect(int.parse(max!.group(1)!), kOtherTextMax);
+      expect(kOtherTextMax, 100);
+    });
+
+    test('every character written out above is one the regex refuses (the list is not a guess), and a ZWJ and a variation selector, which the server keeps, are not', () {
+      for (final (String name, String c) in _forbidden) {
+        expect(kOtherForbidden.hasMatch('x${c}y'), isTrue, reason: name);
+        expect(withoutOtherForbidden('x${c}y'), 'xy', reason: name);
+      }
+      expect(withoutOtherForbidden('👨\u200D👩\u200D👧'), '👨\u200D👩\u200D👧', reason: 'a ZWJ family emoji is kept by the server');
+      expect(withoutOtherForbidden('❤\uFE0F'), '❤\uFE0F');
+    });
+  });
+
+  group('(a) THE CHECK REFUSES WHAT THE SERVER DROPS, in one sentence', () {
+    const String says = 'الأرضية: احذف الرموز غير المرئية من نص «أخرى»';
+
+    test('a choice written with any of the forbidden characters is refused, however it got there (an old draft)', () {
+      for (final (String name, String c) in _forbidden) {
+        final String answer = 'أخرى: مع$c' 'سائق';
+        expect(validateSpecField(_choice, answer, allowOther: true), says, reason: name);
+      }
+    });
+
+    test('a multi-choice entry is refused the same way; the others stay', () {
+      expect(validateSpecField(_many, <String>['مصعد', 'أخرى: مع\u200Fسائق'], allowOther: true), 'الخدمات: احذف الرموز غير المرئية من نص «أخرى»');
+      expect(validateSpecField(_many, <String>['مصعد', 'أخرى: ساونا'], allowOther: true), isNull, reason: 'CONTROL');
+    });
+
+    test('what the server keeps is not refused: a ZWJ emoji, a trailing newline or tab (the server trims first, as JavaScript does), and a text of exactly 100 units', () {
+      expect(validateSpecField(_choice, 'أخرى: 👨\u200D👩\u200D👧', allowOther: true), isNull);
+      expect(validateSpecField(_choice, 'أخرى: رخام\n', allowOther: true), isNull, reason: 'the server trims the newline off before it looks');
+      expect(validateSpecField(_choice, 'أخرى: \t رخام \t', allowOther: true), isNull);
+      expect(validateSpecField(_choice, 'أخرى: ${'ا' * 100}', allowOther: true), isNull);
+      expect(validateSpecField(_choice, 'أخرى: ${'ا' * 101}', allowOther: true), 'الأرضية: نص «أخرى» أطول من المسموح');
+    });
+
+    test('the next-line control is NOT trimmed by the server (JavaScript\'s trim leaves it), so the app does not trim it either: at the end it is refused, as the server drops it', () {
+      expect(validateSpecField(_choice, 'أخرى: رخام\u0085', allowOther: true), says);
+    });
+
+    test('a bare «أخرى» and an empty one still say what they said', () {
+      expect(validateSpecField(_choice, 'أخرى', allowOther: true), 'الأرضية: اكتب ما تقصده في «أخرى»');
+      expect(validateSpecField(_choice, 'أخرى: \u200F', allowOther: true), says, reason: 'a mark alone is not an answer, and the server drops it');
+    });
+
+    test('the goods check passes it through: a goods answer with a mark is refused with the same sentence', () {
+      final SpecField f = goods.kMachineFields.firstWhere((SpecField f) => f.key == 'maintenanceStatus');
+      expect(goods.listingAnswerProblem(f, 'أخرى: صيانة\u200Fكل 250 ساعة'), 'حالة الصيانة: احذف الرموز غير المرئية من نص «أخرى»');
+    });
+  });
+
+  group('THE BOX, as a seller types or pastes into it (any of the three forms\' questions)', () {
+    for (final (String form, SpecField field) in <(String, SpecField)>[
+      ('goods', goods.kMachineFields.firstWhere((SpecField f) => f.key == 'maintenanceStatus')),
+      ('a plain choice', _choice),
+    ]) {
+      testWidgets('(a) $form: every forbidden character is taken out of what is typed, one by one, and the answer is the cleaned one', (WidgetTester tester) async {
+        final List<dynamic> out = await _pumpInput(tester, field, 'أخرى');
+        for (final (String name, String c) in _forbidden) {
+          await tester.enterText(_box, 'مع$c' 'سائق');
+          await tester.pump();
+          expect(_typed(tester), 'مع' 'سائق', reason: name);
+          expect(out.last, 'أخرى: مع' 'سائق', reason: name);
+        }
+      });
+    }
+
+    testWidgets('(a) a PASTE of several lines and marks is one cleaned line, and the caret is after the same letters', (WidgetTester tester) async {
+      final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
+      await tester.enterText(_box, 'سطر\u200F أول\nسطر ثانٍ\t');
+      await tester.pump();
+      expect(_typed(tester), 'سطر أولسطر ثانٍ');
+      expect(out.last, 'أخرى: سطر أولسطر ثانٍ');
+      final TextSelection caret = tester.widget<TextField>(_box).controller!.selection;
+      expect(caret.isValid && caret.end <= _typed(tester).length, isTrue, reason: 'the caret points inside what is left: ${caret.start}-${caret.end}');
+    });
+
+    testWidgets('(a) a ZWJ emoji is kept (the server keeps it)', (WidgetTester tester) async {
+      final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
+      await tester.enterText(_box, '👨\u200D👩\u200D👧');
+      await tester.pump();
+      expect(out.last, 'أخرى: 👨\u200D👩\u200D👧');
+    });
+
+    testWidgets('(b) 100 EMOJI (200 UTF-16 units): the box keeps what the server takes, 50, and the check accepts it', (WidgetTester tester) async {
+      final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
+      await tester.enterText(_box, '😀' * 100);
+      await tester.pump();
+      expect(_units(_typed(tester)), 100);
+      expect(_typed(tester), '😀' * 50);
+      expect(_loneSurrogate(_typed(tester)), isFalse);
+      expect(validateSpecField(_choice, out.last, allowOther: true), isNull, reason: 'the box let the seller type past what the check takes');
+    });
+
+    testWidgets('(b) 70 LETTERS EACH WITH A DAMMA (140 units): the box keeps 50, whole letters with their marks', (WidgetTester tester) async {
+      final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
+      await tester.enterText(_box, 'بُ' * 70);
+      await tester.pump();
+      expect(_typed(tester), 'بُ' * 50);
+      expect(_units(_typed(tester)), 100);
+      expect(validateSpecField(_choice, out.last, allowOther: true), isNull);
+    });
+
+    testWidgets('(b) 100 PLAIN LETTERS fit, 101 do not; and a cut never lands inside an emoji: 99 letters and one emoji leave the emoji out whole', (WidgetTester tester) async {
+      final List<dynamic> out = await _pumpInput(tester, _choice, 'أخرى');
+      await tester.enterText(_box, 'ا' * 100);
+      await tester.pump();
+      expect(_units(_typed(tester)), 100);
+      expect(validateSpecField(_choice, out.last, allowOther: true), isNull);
+      await tester.enterText(_box, 'ا' * 101);
+      await tester.pump();
+      expect(_units(_typed(tester)), 100);
+      await tester.enterText(_box, '${'ا' * 99}😀');
+      await tester.pump();
+      expect(_typed(tester), 'ا' * 99);
+      expect(_loneSurrogate(_typed(tester)), isFalse);
+    });
+  });
+
+  group('THE THREE FORMS GET THE SAME BOX', () {
+    testWidgets('GOODS: the goods form\'s own question takes out the marks and stops at the server\'s unit, and what it sends is what the server keeps', (WidgetTester tester) async {
+      final GoodsFormSession session = GoodsFormSession();
+      addTearDown(session.restore);
+      final ApiWrites api = await openStepTwo(tester, stepTwoDraft('excavator', goods.ListingOfferType.rent));
+      final Finder scope = scopeOf('excavator', goods.ListingOfferType.rent, 'sellerKind');
+      await tester.tap(inside(scope, _chip));
+      await tester.pump();
+      final Finder box = inside(scope, _box);
+      await tester.enterText(box, 'مالك\u200F الموقع\n${'😀' * 80}');
+      await tester.pump();
+      final String kept = tester.widget<TextField>(box).controller!.text;
+      expect(kept.startsWith('مالك الموقع'), isTrue);
+      expect(kept.contains('\u200F') || kept.contains('\n'), isFalse);
+      // 11 units of words, then emoji of two units each: the cut leaves the 45th emoji out whole, at 99.
+      expect(_units(kept), inInclusiveRange(99, 100));
+      expect(_loneSurrogate(kept), isFalse);
+      await nextStep(tester, 3);
+      await sendForm(tester);
+      expect(sentOne(api).specs['sellerKind'], 'أخرى: $kept');
+    });
+
+    testWidgets('PROPERTY: the property form\'s question takes out the marks and stops at the server\'s unit', (WidgetTester tester) async {
+      final String? wasPhone = userPhone;
+      final bool wasGuest = isGuestUser;
+      addTearDown(() {
+        userPhone = wasPhone;
+        isGuestUser = wasGuest;
+        RegaChecks.debugOverride = null;
+        NafathMfa.debugOverride = null;
+      });
+      RegaChecks.debugOverride = _Rega();
+      NafathMfa.debugOverride = _Nafath();
+      userPhone = '+966500000001';
+      isGuestUser = false;
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'propertyDraft|+966500000001': jsonEncode(<String, Object?>{
+          'savedAt': DateTime.now().toString(), 'typeKey': 'apartment', 'offer': 'sale', 'city': 'الرياض', 'district': 'النرجس', 'lat': 24.83, 'lng': 46.65, 'specs': <String, dynamic>{},
+        }),
+      });
+      final PropertiesCubit properties = PropertiesCubit(propertiesWrites: _Writes())..bind('+966500000001');
+      properties.mine = <Property>[];
+      final UsersCubit users = UsersCubit();
+      addTearDown(properties.close);
+      addTearDown(users.close);
+      tester.view.physicalSize = const Size(1080, 4800);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          locale: const Locale('ar'),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: MultiBlocProvider(
+              providers: <BlocProvider<dynamic>>[BlocProvider<PropertiesCubit>.value(value: properties), BlocProvider<UsersCubit>.value(value: users)],
+              child: PropertyFormPage(user: UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'السعيد', 'location': 'الرياض'}), cubit: users),
+            ),
+          ),
+        ),
+      ));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      for (int step = 0; step < 2; step++) {
+        await tester.tap(find.text('التالي'));
+        for (int i = 0; i < 6; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+      }
+      expect(find.text('مواصفات شقة'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
+      await tester.ensureVisible(_chip.first);
+      await tester.pump();
+      await tester.tap(_chip.first);
+      await tester.pump();
+      expect(_box, findsOneWidget, reason: 'the property form\'s «أخرى» opens its box');
+      await tester.enterText(_box, 'مع\u200Fسائق\n${'😀' * 80}');
+      await tester.pump();
+      final String kept = _typed(tester);
+      expect(kept.startsWith('معسائق'), isTrue, reason: kept);
+      expect(kept.contains('\u200F') || kept.contains('\n'), isFalse);
+      expect(_units(kept), 100);
+      expect(_loneSurrogate(kept), isFalse);
+    });
+
+    testWidgets('PROJECT: the project form\'s question takes out the marks and stops at the server\'s unit', (WidgetTester tester) async {
+      final String? wasPhone = userPhone;
+      addTearDown(() => userPhone = wasPhone);
+      userPhone = '+966500000001';
+      tester.view.physicalSize = const Size(1080, 2400);
+      tester.view.devicePixelRatio = 2.625;
+      addTearDown(tester.view.reset);
+      final UsersCubit users = UsersCubit();
+      addTearDown(users.close);
+      final UserModel user = UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'سلطان', 'location': 'الرياض'});
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'requestFormDraft|+966500000001': jsonEncode(<String, dynamic>{
+          'savedAt': DateTime.now().toString(), 'typeKey': 'structure', 'scope': 'supplyAndInstall',
+          'specs': <String, dynamic>{'buildingSubType': 'فيلا أو قصر مستقل', 'accessRoad': 'شارع فرعي', 'startWindow': 'خلال شهر'},
+          'city': 'الرياض', 'locationUrl': '', 'budgetMin': '200000', 'budgetMax': '400000',
+          'services': <dynamic>[], 'isUrgent': false, 'details': 'بناء عظم لفيلا من دورين وملحق في الرياض', 'images': <dynamic>[], 'inspiration': <dynamic>[],
+        }),
+      });
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(home: RequestFormPage(cubit: users, user: user)),
+      ));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('التالي'));
+      await tester.pumpAndSettle();
+      expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
+      await tester.ensureVisible(_chip.first);
+      await tester.pump();
+      await tester.tap(_chip.first);
+      await tester.pump();
+      expect(_box, findsOneWidget, reason: 'the project form\'s «أخرى» opens its box');
+      await tester.enterText(_box, 'مع\u200Fسائق\n${'😀' * 80}');
+      await tester.pump();
+      final String kept = _typed(tester);
+      expect(kept.startsWith('معسائق'), isTrue, reason: kept);
+      expect(kept.contains('\u200F') || kept.contains('\n'), isFalse);
+      expect(_units(kept), 100);
+      expect(_loneSurrogate(kept), isFalse);
+    });
+  });
+}

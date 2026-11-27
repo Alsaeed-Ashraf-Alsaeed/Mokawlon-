@@ -5,13 +5,37 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../../data/catalogue/spec_field.dart' show kOtherOption, kOtherTextMax, otherAnswer, otherText, isOtherAnswer;
+import '../../../data/catalogue/spec_field.dart' show kOtherOption, kOtherTextMax, otherAnswer, otherText, isOtherAnswer, withoutOtherForbidden;
+import '../../../data/text_cut.dart' show cutText;
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
 
 /// A choice question this long is drawn with a search box above its chips (B6, the project form's long lists: «نوع النظام» has
 /// nineteen choices, «نوع العطل» sixteen, «نوع العمل» fifteen). Shorter questions stay as they were.
 const int kSearchableChoices = 15;
+
+/// The box under «أخرى»: takes out, as it is typed or pasted, the characters the server refuses in a written answer ([withoutOtherForbidden]: the control characters, TAB and the newline included,
+/// and the bidi and zero-width marks), and stops at [kOtherTextMax] in the SERVER's unit, UTF-16 units (`String.length`), never inside a letter and its marks or half an emoji ([cutText]).
+/// A text field's own `maxLength` counts what a reader sees as one letter instead, so 100 emoji (200 units) or 70 letters with a damma (140) passed the box and were refused by the check and
+/// the server.
+class OtherTextFormatter extends TextInputFormatter {
+  const OtherTextFormatter();
+
+  static String _clean(String text) => cutText(withoutOtherForbidden(text), kOtherTextMax);
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final String text = newValue.text;
+    final String clean = _clean(text);
+    if (clean == text) return newValue;
+    // The caret stays after the same letters: what lay before it, cleaned the same way.
+    int caret(int offset) => offset < 0 || offset > text.length ? clean.length : _clean(text.substring(0, offset)).length.clamp(0, clean.length);
+    return TextEditingValue(
+      text: clean,
+      selection: TextSelection(baseOffset: caret(newValue.selection.baseOffset), extentOffset: caret(newValue.selection.extentOffset)),
+    );
+  }
+}
 
 /// What the search box compares, on both sides: Arabic letters that people type either way are made one (أ إ آ → ا, ة → ه,
 /// ى → ي, ؤ → و, ئ → ي), the short vowels and the tatweel go, and spaces are folded.
@@ -357,7 +381,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
       key: const ValueKey<String>('spec-other-text'),
       controller: _otherController,
       enabled: widget.enabled,
-      maxLength: kOtherTextMax,
+      inputFormatters: const <TextInputFormatter>[OtherTextFormatter()],
       maxLines: 1,
       textDirection: TextDirection.rtl,
       textAlign: TextAlign.right,

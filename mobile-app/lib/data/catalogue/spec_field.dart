@@ -128,11 +128,24 @@ bool specAnswerMissing(Object? value) =>
     (value is String && value.trim().isEmpty) ||
     (value is List<dynamic> && value.isEmpty);
 
-/// Why an «أخرى» answer is not acceptable, or null when it is a written one within [kOtherTextMax].
+/// What the SERVER refuses inside a written «أخرى» (`OTHER_FORBIDDEN`, backend/core/src/spec-filter.ts, which drops the whole answer without a word): the control characters (TAB and
+/// the newline included), the bidi marks (the right-to-left and left-to-right marks, the embeddings and overrides U+202A-202E, the isolates U+2066-2069, U+061C) and the zero-width
+/// marks. The box takes them out as they are typed or pasted ([withoutOtherForbidden]), and [_otherProblem] refuses an answer that still holds one (an old draft).
+final RegExp kOtherForbidden = RegExp(r'[\p{Cc}\u061C\u200B\u200E\u200F\u202A-\u202E\u2060\u2066-\u2069\uFEFF]', unicode: true);
+
+/// [text] without the characters the server refuses in a written «أخرى» ([kOtherForbidden]).
+String withoutOtherForbidden(String text) => text.replaceAll(kOtherForbidden, '');
+
+/// The server's trim, which is JavaScript's: the white space and line terminators at both ends (`\s`). Dart's `trim` also takes the next-line character U+0085, which the server does not.
+final RegExp _serverTrim = RegExp(r'^\s+|\s+$');
+
+/// Why an «أخرى» answer is not acceptable, or null when it is a written one the server keeps: 1 to [kOtherTextMax] UTF-16 units (what `String.length` counts here and what the server counts)
+/// after the trim, and none of [kOtherForbidden].
 String? _otherProblem(SpecField field, String answer) {
-  final String text = otherText(answer).trim();
+  final String text = otherText(answer).replaceAll(_serverTrim, '');
   if (text.isEmpty) return '${field.label}: اكتب ما تقصده في «أخرى»';
   if (text.length > kOtherTextMax) return '${field.label}: نص «أخرى» أطول من المسموح';
+  if (kOtherForbidden.hasMatch(text)) return '${field.label}: احذف الرموز غير المرئية من نص «أخرى»';
   return null;
 }
 
