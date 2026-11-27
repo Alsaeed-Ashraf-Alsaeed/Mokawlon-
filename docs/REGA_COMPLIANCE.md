@@ -42,7 +42,7 @@ That is six deliverables, and the build traces to each:
 
 | # | The clause asks for | Where it is |
 |---|---|---|
-| 1 | صفحة لاستقبال الشكاوى | `mokawlon.com/complaints` · in the app: حسابي ← الشكاوى |
+| 1 | صفحة لاستقبال الشكاوى | `mokawlon.com/complaints` · in the app: حسابي ← الإعدادات ← الشكاوى، أو حسابي ← الشكاوى إن كنت تتصفح كزائر |
 | 2 | نموذج تقديم الشكوى | Same page. **No account required** — a signed-out visitor can file |
 | 3 | رقم قيد الشكوى | Issued on submit: `MK-2026-000123-K4QM`, sequential, never reused; the four trailing characters are random, because the number is half the credential that guards the case |
 | 4 | وتاريخها | Issued on submit, server-stamped in Riyadh time |

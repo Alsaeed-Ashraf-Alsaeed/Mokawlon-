@@ -30,10 +30,10 @@ Also behind sign-in: listing materials for sale, publishing portfolio work, send
 MODERATION (Guideline 1.2):
   * Obscene text is refused at the point of posting in every public field and in chat.
   * Report and block: the ⋮ menu on any profile, chat, listing, request or gallery photo. A block hides that account everywhere — feeds, search, notifications, conversations. Reports are reviewed within 24 hours, as stated inside the report form.
-  * Blocked accounts are managed under حسابي → الحسابات المحظورة. The EULA must be accepted before an account is created.
+  * Blocked accounts are managed under حسابي (Account) → الإعدادات (Settings) → الحسابات المحظورة (Blocked accounts). The EULA must be accepted before an account is created.
 
 SPONSORED CONTENT: the labelled strip at the top of the home tab is eight ads in the whole database, sold to contractors. It is one row of one tab — the marketplace, directory, gallery, messaging and the whole transaction are reachable without tapping one.
 
 PAYMENTS (3.1.1): the app takes no payment and links to no payment page; the commission panel (دفع العمولة) and its link were removed on 10 Nov 2026. Nothing here sells digital content or unlockable features.
 
-ACCOUNT DELETION (5.1.1(v)): حسابي → حذف الحساب → confirm. No support contact needed; the account and its data are deleted.
+ACCOUNT DELETION (5.1.1(v)): حسابي (Account) → الإعدادات (Settings) → حذف الحساب (Delete account) → confirm. No support contact needed; the account and its data are deleted.

@@ -36,7 +36,7 @@ else is work; that one is a migration.
 
 Built and tested. Full detail in [REGA_COMPLIANCE.md](REGA_COMPLIANCE.md).
 
-- [x] **A-1** صفحة لاستقبال الشكاوى — `/complaints`, and حسابي ← الشكاوى in the app
+- [x] **A-1** صفحة لاستقبال الشكاوى — `/complaints`, and حسابي ← الإعدادات ← الشكاوى، أو حسابي ← الشكاوى إن كنت تتصفح كزائر in the app
 - [x] **A-2** نموذج تقديم الشكوى — no account required
 - [x] **A-3** رقم قيد الشكوى — `MK-2026-000123-K4QM`, sequential, allocated in the same transaction that writes the row; four random trailing characters so the number cannot be walked
 - [x] **A-4** تاريخ القيد — server-stamped, sent to the complainant's phone
