@@ -429,6 +429,31 @@ void main() {
     });
   });
 
+  group('B7 LOW-6: a lift refused on a LATER sync leaves no sentence behind', () {
+    const String a = '01a0c1d2-0000-7000-8000-0000000000a1';
+    const String me = '+966552160053';
+    setUp(() => SharedPreferences.setMockInitialValues(<String, Object>{}));
+
+    test('no network: the lift is kept; the sync sends it and gets the 429: the block comes back silently; the NEXT lift lands and answers null, not the old sentence', () async {
+      final _Remote remote = _Remote();
+      final BlockedUsers store = BlockedUsers.instance..remoteForTesting = remote;
+      addTearDown(() => store.remoteForTesting = null);
+      await store.load(owner: me);
+      await store.block(a, ownerPhone: me, name: 'مقاول الاختبار');
+      remote.down = true;
+      expect(await store.unblock(a, ownerPhone: me), isNull, reason: 'kept for the next sync: nothing is refused yet');
+      expect(store.all, isEmpty);
+      remote
+        ..down = false
+        ..refuseLift = true;
+      await store.syncFromServer(me, force: true);
+      expect(store.all, <String>[a], reason: 'the server refused the kept lift: the block is back');
+      remote.refuseLift = false;
+      expect(await store.unblock(a, ownerPhone: me), isNull, reason: 'this lift LANDS: the page says «تم إلغاء حظر», never the refusal of the lift before it');
+      expect(store.all, isEmpty);
+    });
+  });
+
   group('APP-MSG-B7: the five sentences, each in its own table', () {
     test('conflicts: visit_waiting, visit_in_past; 429s: visit_limit, unblock_limit (drafts for the owner, word for word); offer_moved has NONE (the owner, 26 Nov 2026: the generic sentence)', () {
       expect(kApiConflictMessages['visit_waiting'], 'موعد المعاينة الذي اقترحته ما زال بانتظار الرد');
@@ -456,6 +481,7 @@ class _Remote implements BlockedRemote {
   _Remote({this.refuseLift = false});
 
   bool refuseLift;
+  bool down = false;
   final List<String> calls = <String>[];
   final List<String> list = <String>[];
 
@@ -477,6 +503,7 @@ class _Remote implements BlockedRemote {
   @override
   Future<void> unblock({required String ownerPhone, required String blockedId}) async {
     calls.add('DELETE $blockedId');
+    if (down) throw const ApiException(0, 'network');
     if (refuseLift) throw UnblockLimited(blockedId, apiMessage(const ApiException(429, 'unblock_limit')));
     list.remove(blockedId);
   }

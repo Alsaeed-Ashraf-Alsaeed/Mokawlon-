@@ -318,6 +318,8 @@ class BlockedUsers extends ChangeNotifier {
   /// (the block stands on the server) and keeps nothing to send again; nothing is read again.
   Future<String?> unblock(String id, {required String ownerPhone}) async {
     if (!_blocked.remove(id)) return null;
+    // A sentence left by an earlier refusal nobody was waiting on (a lift kept for the next sync, refused then, with the block put back silently) is not this lift's (B7 review B, LOW-6).
+    _refused.remove(id);
     _lifted[id] = _names.remove(id) ?? '';
     _mark(id, blocking: false);
 
@@ -384,7 +386,8 @@ class BlockedUsers extends ChangeNotifier {
         if (name.isNotEmpty) _names[id] = name;
         _pending.remove(id);
         _editedAt[id] = ++_edits;
-        _refused[id] = e.sentence;
+        // Said only to a page that waits on THIS lift ([unblock] holds its name in [_lifted] while it waits): a lift refused on a later sync has no page to say it.
+        if (_lifted.containsKey(id)) _refused[id] = e.sentence;
         await _persist();
         notifyListeners();
       }
