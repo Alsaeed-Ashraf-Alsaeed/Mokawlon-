@@ -45,6 +45,103 @@ void main() {
     });
   });
 
+  group('a question that carries its own sentence (SpecField.missingSentence)', () {
+    // The owner, 27 Nov 2026, through the goods lane: «مطلوب التوصيل للموقع» read «اختر مطلوب التوصيل للموقع»; his own: «حدّد إن كان التوصيل للموقع مطلوبًا».
+    const String own = 'حدّد إن كان التوصيل للموقع مطلوبًا';
+
+    test('a REQUIRED question left empty says its OWN sentence, whatever its kind, never the generated one', () {
+      for (final SpecKind kind in SpecKind.values) {
+        final SpecField f = SpecField(key: 'k', label: 'السؤال', kind: kind, options: const <String>['أ', 'ب'], required: true, missingSentence: 'جملتي');
+        expect(missingAnswerSentence(f), 'جملتي', reason: kind.name);
+        expect(validateSpecField(f, null), 'جملتي', reason: '${kind.name}: validateSpecField is the door every form asks');
+        expect(validateSpecField(f, ''), 'جملتي', reason: '${kind.name}: a blank is not an answer');
+      }
+    });
+
+    test('an OPTIONAL question with a sentence says nothing, and an ANSWERED one is judged as any other', () {
+      const SpecField optional = SpecField(key: 'k', label: 'السؤال', kind: SpecKind.integer, missingSentence: 'جملتي');
+      expect(validateSpecField(optional, null), isNull, reason: 'the sentence is for a required question left empty, only');
+      const SpecField required = SpecField(key: 'k', label: 'السؤال', kind: SpecKind.integer, required: true, missingSentence: 'جملتي');
+      expect(validateSpecField(required, 'كثير'), 'السؤال: أدخل رقمًا صحيحًا', reason: 'a wrong answer keeps the kind\'s own refusal');
+      expect(validateSpecField(required, 5), isNull);
+    });
+
+    test('the sentence is the FIELD\'S: the same key and label without it say the generated one (not found by label or key)', () {
+      const SpecField same = SpecField(key: 'deliveryToSite', label: 'مطلوب التوصيل للموقع', kind: SpecKind.boolean, required: true);
+      expect(missingAnswerSentence(same), 'اختر مطلوب التوصيل للموقع', reason: 'the old sentence stays the rule for a field with no sentence of its own');
+      expect(missingAnswerSentence(same), isNot(own));
+    });
+
+    test('PROJECT: «مطلوب التوصيل للموقع» (supply only) asks in the owner\'s words, in the field, the section check and the whole-form check', () {
+      final SpecField delivery = project.kSupplyScopeFields.firstWhere((SpecField f) => f.key == 'deliveryToSite');
+      expect(delivery.required, isTrue, reason: 'CONTROL: the question this guards is still required');
+      expect(delivery.kind, SpecKind.boolean);
+      expect(delivery.missingSentence, own);
+      expect(validateSpecField(delivery, null), own);
+      expect(validateSpecField(delivery, true), isNull);
+      expect(validateSpecField(delivery, false), isNull, reason: '«لا» is an answer');
+
+      final project.ProjectTypeSpec kitchen = project.kProjectTypes['kitchenCloset']!;
+      const project.ProjectScope scope = project.ProjectScope.supplyOnly;
+      expect(project.validateProjectSpecs(kitchen, scope, <String, dynamic>{'unitKind': 'مطبخ', 'propertyKind': 'فيلا', 'propertyStatus': 'جديد غير مسكون', 'accessRoad': 'شارع فرعي', 'startWindow': 'خلال أسبوع', 'quantitiesKnown': 'تقديرية'}), own);
+      final List<project.SpecSection> sections = project.sectionsFor(kitchen, scope);
+      final int at = sections.indexWhere((project.SpecSection s) => s.fields.any((SpecField f) => f.key == 'deliveryToSite'));
+      expect(at, isNonNegative, reason: 'the supply-only form asks the question');
+      expect(project.validateProjectSpecsSection(kitchen, scope, <String, dynamic>{}, at), own);
+    });
+
+    test('GOODS: the same key and label, optional there, has no sentence of its own and says nothing left empty', () {
+      // It lives in the extras a «مطلوب» ad adds (`kWantedFields`); found by walking what the goods form asks of every type under every offer too.
+      final List<SpecField> goodsDelivery = <SpecField>[
+        ...goods.kWantedFields.where((SpecField f) => f.key == 'deliveryToSite'),
+        for (final goods.ListingTypeSpec t in goods.kListingTypes.values)
+          for (final goods.ListingOfferType o in t.offerTypes)
+            ...goods.fieldsFor(t, o).where((SpecField f) => f.key == 'deliveryToSite'),
+      ];
+      expect(goodsDelivery, isNotEmpty, reason: 'CONTROL: the goods catalogue asks it somewhere');
+      for (final SpecField f in goodsDelivery) {
+        expect(f.label, 'مطلوب التوصيل للموقع', reason: 'CONTROL: the same label as the project\'s');
+        expect(f.required, isFalse);
+        expect(f.missingSentence, isNull);
+        expect(validateSpecField(f, null), isNull);
+      }
+    });
+
+    test('NO OTHER question of the three catalogues carries one: the field is not a way round the verb rule', () {
+      final Set<String> withOwn = <String>{};
+      void walk(String where, Iterable<SpecField> fields) {
+        for (final SpecField f in fields) {
+          if (f.missingSentence != null) withOwn.add('$where|${f.key}');
+        }
+      }
+      // Every question each form can ask, as the form asks it (as the walk below does for the required ones), and the blocks they are cut from.
+      for (final goods.ListingTypeSpec t in goods.kListingTypes.values) {
+        for (final goods.ListingOfferType o in t.offerTypes) {
+          walk('goods', goods.fieldsFor(t, o));
+          for (final String unit in <String>['', ...t.units]) {
+            walk('goods', plan.unitBoundFieldsFor(t, o, unit));
+          }
+          walk('goods', plan.priceTermFieldsFor(t, o, const <String, dynamic>{}));
+        }
+      }
+      walk('goods', goods.kWantedFields);
+      for (final property.PropertyTypeSpec t in property.kPropertyTypes.values) {
+        for (final property.PropertyOfferType o in property.PropertyOfferType.values) {
+          walk('property', property.fieldsFor(t, o));
+        }
+      }
+      for (final project.ProjectTypeSpec t in project.kProjectTypes.values) {
+        for (final project.ProjectScope s in project.ProjectScope.values) {
+          walk('project', project.fieldsFor(t, s));
+        }
+      }
+      walk('project', project.kExecutionFields);
+      walk('project', project.kSupplyScopeFields);
+      walk('project', project.kProfessionalFields);
+      expect(withOwn, <String>{'project|deliveryToSite'});
+    });
+  });
+
   group('the three catalogues say it', () {
     test('GOODS: cement sold by the ton asks to PICK its packaging', () {
       final goods.ListingTypeSpec cement = goods.kListingTypes['cement']!;
@@ -105,6 +202,8 @@ void main() {
     test('EVERY required question: its sentence opens with ONE order, «اختر» or «اكتب», and the second word is not another', () {
       final List<String> bad = <String>[];
       for (final MapEntry<String, SpecField> e in asked.entries) {
+        // A question that carries its own sentence is held to it above (the owner's words, one question); the verb rule is for the generated ones.
+        if (e.value.missingSentence != null) continue;
         final List<String> words = missingAnswerSentence(e.value).split(' ');
         if (!(words.first == 'اختر' || words.first == 'اكتب') || (words.length > 1 && orders.contains(words[1]))) {
           bad.add('${e.key} -> ${missingAnswerSentence(e.value)}');

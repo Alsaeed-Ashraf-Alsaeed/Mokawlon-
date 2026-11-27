@@ -261,6 +261,22 @@ void main() {
     });
   });
 
+  group('a supply-only contract\'s delivery question, left unanswered', () {
+    test('is a problem on ITS question, in the owner\'s words — not «اختر مطلوب التوصيل للموقع»', () {
+      final List<RequestProblem> p = _problems(
+        type: 'kitchenCloset',
+        scope: ProjectScope.supplyOnly,
+        specs: <String, dynamic>{
+          'unitKind': 'مطبخ', 'propertyKind': 'فيلا', 'propertyStatus': 'جديد غير مسكون', 'accessRoad': 'شارع فرعي',
+          'startWindow': 'خلال أسبوع', 'quantitiesKnown': 'تقديرية',
+        },
+      );
+      expect(p.map((RequestProblem x) => x.specKey), <String?>['deliveryToSite']);
+      expect(p.single.message, 'حدّد إن كان التوصيل للموقع مطلوبًا');
+      expect(p.single.message, isNot('اختر مطلوب التوصيل للموقع'));
+    });
+  });
+
   group('THE SERVER\'S REFUSAL, on the field it names', () {
     test('a 400\'s issues: each path\'s first segment is the field, in the form\'s words', () {
       final List<RequestProblem> p = problemsFromApi(const ApiException(400, 'validation_failed', issues: <String>[
