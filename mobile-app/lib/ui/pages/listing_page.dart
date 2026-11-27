@@ -633,7 +633,9 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     final String picture = listing.ownerImageUrl.trim();
     return InkWell(
       key: const ValueKey<String>('listingPublisherProfile'),
-      onTap: listing.id.isEmpty
+      // The door answers a LIVE listing's seller only (`listings_live`): a good that is sold, waiting for review, paused or expired was never asked for
+      // ([initState]), and its profile page would open on a refusal. The profile read for the mark is the proof the door answered, so the tap waits for it.
+      onTap: listing.id.isEmpty || _sellerProfile == null
           ? null
           : () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => PublicProfilePage(door: ProfileDoor.listing, thing: listing.id, initial: _sellerProfile, store: _profiles))),
@@ -667,7 +669,9 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
                         style: TextStyle(fontSize: 12.r, color: AppTheme.textSecondary),
                       ),
                     ),
-                    if (_sellerProfile?.nafathVerified ?? false) ...<Widget>[
+                    // The profile's word (a live good), or the queue's flag on the row a moderator opened (a good waiting for review is not asked of the
+                    // profile door): every viewer sees every badge, the moderators too (the owner, 21 Nov 2026).
+                    if ((_sellerProfile?.nafathVerified ?? false) || (widget.listing.nafathVerified ?? false)) ...<Widget>[
                       SizedBox(width: 6.w),
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('listingPublisherNafath'), size: 16.r),
                     ],

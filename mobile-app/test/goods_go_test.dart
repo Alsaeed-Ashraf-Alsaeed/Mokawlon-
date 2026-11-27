@@ -37,6 +37,7 @@ import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/ui/pages/listing_page.dart';
 import 'package:real_state/ui/pages/listing_queue_api_page.dart';
+import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:real_state/ui/widgets/quotes/quote_terms.dart' show quoteDaysLabel;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -44,7 +45,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _viewer = '+966552160053';
 const String _id = '01a0c1d2-0000-7000-8000-00000000cc01';
 
-Listing _good({String id = _id, String status = 'approved', String dealStatus = 'available', num quantity = 0, String unit = '', num minOrder = 0}) =>
+Listing _good({String id = _id, String status = 'approved', String dealStatus = 'available', num quantity = 0, String unit = '', num minOrder = 0, bool? nafath}) =>
     Listing.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': _viewer, 'title': 'سلعة للاختبار', 'description': 'وصف كافٍ للاختبار', 'category': 'cement',
       'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 900, 'priceUnit': 'perUnit', 'unit': unit,
@@ -52,6 +53,7 @@ Listing _good({String id = _id, String status = 'approved', String dealStatus = 
       // A listing waiting for review says so in one short line of its own when it has no date (the footer's longer sentence overflows the test font's width,
       // which has nothing to do with these cases).
       'date': status == 'pending' ? '' : '2026-09-01 10:00:00.000000', 'expiresAt': '2099-01-01 00:00:00.000000', 'status': status, 'isActive': true,
+      if (nafath != null) 'nafathVerified': nafath,
     }, id: id);
 
 Future<void> _pumpApp(WidgetTester tester, Widget home) async {
@@ -216,6 +218,45 @@ void main() {
         expect(profiles.loads, isEmpty, reason: '${l.status.name} ${l.dealStatus.name}');
         expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsNothing);
         expect(find.text('المعلن: مورد'), findsOneWidget);
+      }
+    });
+
+    testWidgets('A MODERATOR OPENS A GOOD WAITING FOR REVIEW from the queue: the queue row\'s own flag draws the «نفاذ» (the profile door is not asked of a good that is not live)',
+        (WidgetTester tester) async {
+      const Widget bar = SizedBox(key: ValueKey<String>('reviewBar'));
+      final _Profiles profiles = _Profiles(answer: _profile(nafath: false));
+      await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', nafath: true), reviewBar: bar, profiles: profiles));
+      expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget, reason: 'CONTROL: this is the review page');
+      expect(profiles.loads, isEmpty, reason: 'CONTROL: the profile was not asked, so the mark is the queue\'s');
+      expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget);
+      expect(find.text('المعلن: مورد'), findsOneWidget);
+      for (final bool? flag in <bool?>[false, null]) {
+        await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', nafath: flag), reviewBar: bar, profiles: profiles));
+        expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget);
+        expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsNothing, reason: 'flag $flag: not verified, or not told');
+      }
+    });
+
+    testWidgets('TAPPING «المعلن» opens the seller\'s profile on a live good, and does nothing on a good that is sold or waiting for review (the door would refuse it)',
+        (WidgetTester tester) async {
+      final Finder line = find.byKey(const ValueKey<String>('listingPublisherProfile'));
+      final _Profiles live = _Profiles(answer: _profile(nafath: false));
+      await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: live));
+      expect(live.loads, hasLength(1), reason: 'CONTROL: the profile was read, so the tap has a profile to open');
+      await tester.tap(line);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(PublicProfilePage), findsOneWidget, reason: 'CONTROL: a live good\'s seller line opens the profile page');
+
+      for (final Listing l in <Listing>[_good(dealStatus: 'sold'), _good(status: 'pending')]) {
+        final _Profiles profiles = _Profiles(answer: _profile(nafath: true));
+        await _pumpWithCubits(tester, ListingPage(listing: l, profiles: profiles));
+        expect(line, findsOneWidget, reason: '${l.status.name} ${l.dealStatus.name}: the line is still drawn');
+        await tester.tap(line);
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 800));
+        expect(find.byType(PublicProfilePage), findsNothing, reason: '${l.status.name} ${l.dealStatus.name}: a profile the server refuses is not opened');
+        expect(profiles.loads, isEmpty);
       }
     });
 
