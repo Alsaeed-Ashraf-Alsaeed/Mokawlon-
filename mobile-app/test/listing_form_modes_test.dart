@@ -522,6 +522,9 @@ void main() {
       await pickOffer(tester, 'excavator', 'للإيجار');
       await nextStep(tester);
       await answerStepTwo(tester, 'excavator', ListingOfferType.rent);
+      // The walk answers «نطاق الخدمة» with its first answer, «بدون توصيل», which takes the transport term away (F13): a hire that moves the machine is picked.
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey<String>('excavator|rent|deliveryScope')), matching: find.widgetWithText(ChoiceChip, 'داخل المدينة')));
+      await tester.pump();
       await nextStep(tester);
       await tapChip(tester, 'لستة أشهر');
       await typeInto(tester, 'goods-price', '40000');
@@ -586,6 +589,12 @@ void main() {
       await _toStepThree(tester, 'scaffoldFrame', 'للإيجار');
       expect(_header('مدة الإيجار والسعر'), findsOneWidget);
       expect(chipDrawn('بالشهر'), isTrue);
+      // The walk answered «نطاق الخدمة» «بدون توصيل», so the transport term is not asked (F13); it is asked once the scaffold is moved (the scope is changed in step 2).
+      expect(find.text('السعر شامل النقل إلى الموقع'), findsNothing);
+      await prevStep(tester);
+      await tester.tap(find.descendant(of: find.byKey(const ValueKey<String>('scaffoldFrame|rent|deliveryScope')), matching: find.widgetWithText(ChoiceChip, 'داخل المنطقة')));
+      await tester.pump();
+      await nextStep(tester);
       expect(find.text('السعر شامل النقل إلى الموقع'), findsOneWidget);
     });
   });

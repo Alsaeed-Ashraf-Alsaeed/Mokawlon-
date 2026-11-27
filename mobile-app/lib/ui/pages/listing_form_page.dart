@@ -629,10 +629,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       case 1:
         final ListingTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
-        return <ListingProblem>[
-          for (final ({String key, String message}) p in listingSpecProblems(spec, _offer!, _specs, asked: askedInStepTwo(spec, _offer!), unwrittenOthers: _unwrittenOther))
-            (field: p.key.isEmpty ? '' : ListingFieldIds.spec(p.key), message: p.message),
-        ];
+        // The catalogue's checks, and each day against the range its picker offers: a draft's or an edit's day outside it is marked, whether the step is checked or the good is sent.
+        return listingStepTwoProblems(spec: spec, offer: _offer!, specs: _specs, today: quoteDate(riyadhToday()), unwrittenOthers: _unwrittenOther);
       case 2:
         final ListingTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
@@ -1553,8 +1551,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final List<SpecField> fields = askedInStepTwo(spec, _offer!);
     return _stepBody(<Widget>[
       _aligned(_label(
-        'مواصفات ${spec.label}',
-        listingStepTwoLine(listingModeOf(_offer!), spec.label, anyRequired: fields.any((SpecField f) => f.required)),
+        listingStepTwoTitle(spec),
+        listingStepTwoLine(listingModeOf(_offer!), listingStepTwoSubject(spec), anyRequired: fields.any((SpecField f) => f.required)),
       )),
       SizedBox(height: 8.h),
       for (final SpecField field in fields) ...<Widget>[

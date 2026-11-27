@@ -31,17 +31,29 @@ List<String> _offered(SpecField f) => <String>[for (final String o in f.options)
 /// Every type that is hired, by the offers it declares.
 List<ListingTypeSpec> get _hired => <ListingTypeSpec>[for (final ListingTypeSpec t in kListingTypes.values) if (t.offerTypes.contains(_rent)) t];
 
-/// The machines, written out by group and not read from `typeIsMachine`: the equipment family's six groups that are not scaffolding, formwork or shoring, and the generators.
-const Set<ListingGroup> _machineGroups = <ListingGroup>{
-  ListingGroup.heavyEquipment,
-  ListingGroup.plantEquipment,
-  ListingGroup.liftingEquipment,
-  ListingGroup.siteEquipment,
-  ListingGroup.transport,
-  ListingGroup.miscEquipment,
+/// The types WITH AN ENGINE (a motor that burns fuel, or a driver), written out by group, one type at a time, and never read from `typeHasEngine`: 41 of the equipment family's 56 types and the
+/// generators. Out of it, each for its own reason: the 6 shoring types (a scaffold is put up, not driven), a caravan or site office (`portableCabin`: towed and lifted) and the surveyor's
+/// instruments (`surveyEquipment`: no motor). Every «أخرى» type of the equipment family is IN: an unknown machine is not told it has none.
+const Map<String, List<String>> _enginesByGroup = <String, List<String>>{
+  'heavyEquipment': <String>['excavator', 'wheelLoader', 'backhoeLoader', 'skidSteer', 'bulldozer', 'grader', 'roller', 'pilingRig', 'otherHeavyEquipment'],
+  'liftingEquipment': <String>['mobileCrane', 'towerCrane', 'forklift', 'manLift', 'scissorLift', 'telehandler', 'hoistWinch', 'gantryCrane', 'otherLiftingEquipment'],
+  'plantEquipment': <String>['crusherScreen', 'batchPlant', 'asphaltPlant', 'asphaltPaver', 'otherPlantEquipment'],
+  'siteEquipment': <String>['airCompressor', 'concreteMixer', 'weldingMachine', 'lightingTower', 'dewateringPump', 'rebarMachine', 'otherSiteEquipment'],
+  'transport': <String>['dumpTruck', 'mixerTruck', 'concretePumpTruck', 'waterTanker', 'lowbedTrailer', 'flatbedTruck', 'fuelTanker', 'vacuumTruck', 'otherTransport'],
+  'miscEquipment': <String>['otherMiscEquipment'],
+  'electrical': <String>['generatorSet'],
 };
 
-bool _isMachineByHand(ListingTypeSpec t) => _machineGroups.contains(t.group) || t.key == 'generatorSet';
+/// The equipment family's types that have NO engine, by hand: the three that are not a machine at all, and the six of shoring.
+const List<String> _engineless = <String>['portableCabin', 'surveyEquipment', 'scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring', 'otherShoring'];
+
+final Set<String> _engineTypes = <String>{for (final List<String> keys in _enginesByGroup.values) ...keys};
+
+bool _isMachineByHand(ListingTypeSpec t) => _engineTypes.contains(t.key);
+
+/// The four questions of the machine block that describe an engine, and the four that stay asked of the whole equipment family.
+const List<String> _engineQuestionKeys = <String>['operatingHours', 'powerSource', 'serialNumber', 'hercRegistered'];
+const List<String> _wholeFamilyMachineKeys = <String>['manufactureYear', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'];
 
 /// The witnesses, one or more of each family and kind (the plan's «a witness of each family»): materials sold only (cement, a tile), a machine of each kind (an excavator, a tower
 /// crane, a generator), scaffolding and a second shoring type, tools sold only and a tool that is hired, a spare part sold only and an attachment that is hired, and each «أخرى» kind.
@@ -80,15 +92,23 @@ void main() {
       expect(families, ListingFamily.values.toSet());
     });
 
-    test('THE MACHINES: the equipment family less its scaffolding, formwork and shoring, and the generators: 43 of the 146 types; the 6 shoring types are none of them', () {
-      final List<ListingTypeSpec> machines = <ListingTypeSpec>[for (final ListingTypeSpec t in kListingTypes.values) if (typeIsMachine(t)) t];
-      expect(machines.length, 43);
+    test('THE ENGINES: 41 of the 146 types (the equipment family less its shoring, its caravans and its survey instruments, and the generators), listed by group by hand; the other 105 have none', () {
+      expect(_engineTypes.length, 41);
+      for (final MapEntry<String, List<String>> g in _enginesByGroup.entries) {
+        for (final String key in g.value) {
+          expect(kListingTypes, contains(key));
+          expect(kListingTypes[key]!.group.name, g.key, reason: '$key is listed under the wrong group');
+        }
+      }
+      final List<ListingTypeSpec> engines = <ListingTypeSpec>[for (final ListingTypeSpec t in kListingTypes.values) if (typeHasEngine(t)) t];
+      expect(engines.length, 41);
       for (final ListingTypeSpec t in kListingTypes.values) {
-        expect(typeIsMachine(t), _isMachineByHand(t), reason: t.key);
+        expect(typeHasEngine(t), _isMachineByHand(t), reason: t.key);
       }
       expect(<String>[for (final ListingTypeSpec t in typesInGroup(ListingGroup.shoring)) t.key], <String>['scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring', 'otherShoring']);
-      for (final ListingTypeSpec t in typesInGroup(ListingGroup.shoring)) {
-        expect(typeIsMachine(t), isFalse, reason: t.key);
+      for (final String key in _engineless) {
+        expect(typeHasEngine(_t(key)), isFalse, reason: key);
+        expect(_t(key).group.family, ListingFamily.equipment, reason: '$key is of the equipment family and still has no engine');
       }
     });
   });
@@ -164,6 +184,60 @@ void main() {
     });
   });
 
+  group('THE ENGINE QUESTIONS (goods B5 fix F5): one predicate decides what an engine is, and it drives both blocks', () {
+    test('«ساعات التشغيل», «مصدر الطاقة», «الرقم التسلسلي (الشاصي)» and «مسجّلة في مركز تنظيم المعدات الثقيلة» are asked only of a type with an engine; the other four of the machine block stay asked of the whole equipment family', () {
+      int equipment = 0;
+      for (final ListingTypeSpec t in kListingTypes.values) {
+        if (t.group.family != ListingFamily.equipment) continue;
+        equipment++;
+        final bool engine = _isMachineByHand(t);
+        for (final ListingOfferType o in _modes.where(t.offerTypes.contains)) {
+          final bool wish = o == _buy || o == _wantRent;
+          for (final String k in _engineQuestionKeys) {
+            expect(_asks(t.key, o, k), engine && !wish, reason: '${t.key} under ${o.name}: «$k» is an engine question');
+          }
+          expect(_asks(t.key, o, 'manufactureYear'), isTrue, reason: '${t.key} under ${o.name}: the year of make is asked of the whole family, in every mode');
+          for (final String k in <String>['inspectionValidTo', 'maintenanceStatus', 'ownershipDoc']) {
+            expect(_asks(t.key, o, k), !wish, reason: '${t.key} under ${o.name}: «$k» is asked of the whole equipment family, as a sale and a hire ask it');
+          }
+        }
+      }
+      expect(equipment, 48, reason: 'the equipment family: 9 heavy, 9 lifting, 5 plant, 9 site, 9 transport, 6 shoring and 1 misc');
+    });
+
+    test('A CARAVAN, A SURVEY INSTRUMENT AND A SCAFFOLD: a hire asks «سنة الصنع», the inspection, the upkeep and the proof of ownership, and no engine question, no operator, no shift and no fuel', () {
+      for (final String key in <String>['portableCabin', 'surveyEquipment', 'scaffoldFrame', 'otherShoring']) {
+        for (final ListingOfferType o in <ListingOfferType>[_sale, _rent]) {
+          for (final String k in <String>[..._engineQuestionKeys, 'withOperator', 'shiftHours', 'fuelResponsibility']) {
+            expect(_asks(key, o, k), isFalse, reason: '$key under ${o.name}: «$k»');
+          }
+          for (final String k in _wholeFamilyMachineKeys) {
+            expect(_asks(key, o, k), isTrue, reason: '$key under ${o.name}: «$k»');
+          }
+        }
+        expect(_asks(key, _wantRent, 'requestScope'), isFalse, reason: '$key: a wish to hire a thing with no driver asks nobody who drives it');
+      }
+      // …and an excavator still asks all of it.
+      for (final String k in <String>[..._engineQuestionKeys, ..._wholeFamilyMachineKeys]) {
+        expect(_asks('excavator', _sale, k), isTrue, reason: k);
+        expect(_asks('excavator', _rent, k), isTrue, reason: k);
+      }
+      for (final String k in <String>['withOperator', 'shiftHours', 'fuelResponsibility']) {
+        expect(_asks('excavator', _rent, k), isTrue, reason: k);
+      }
+    });
+
+    test('a generator is asked none of the machine block (it never was) and still asks its operator, shift and fuel when hired', () {
+      // «مصدر الطاقة» is the generator's OWN question (its type declares it), not the machine block's.
+      for (final String k in _machineBlockKeys.where((String k) => k != 'manufactureYear' && k != 'powerSource')) {
+        expect(_asks('generatorSet', _rent, k), isFalse, reason: k);
+      }
+      for (final String k in <String>['withOperator', 'shiftHours', 'fuelResponsibility']) {
+        expect(_asks('generatorSet', _rent, k), isTrue, reason: k);
+      }
+    });
+  });
+
   group('للبيع: as declared (§5.2, the first column)', () {
     test('a sale of cement asks its own questions and the batch, the shelf life and what is declared under «الحالة», and its «التوفر» keeps its four answers and «أخرى»', () {
       final List<String> asked = _keys(askedInStepTwo(_t('cement'), _sale));
@@ -189,10 +263,10 @@ void main() {
       }
     });
 
-    test('an excavator for sale asks its whole machine block, and a scaffold too: the plan says «all» of a sale', () {
+    test('an excavator for sale asks its whole machine block; a scaffold asks the four questions of it that are not an engine\'s: the plan says «all» of a sale, less what describes an engine', () {
       for (final String type in <String>['excavator', 'towerCrane', 'scaffoldFrame']) {
         for (final String k in _machineBlockKeys) {
-          expect(_asks(type, _sale, k), isTrue, reason: '$type: $k');
+          expect(_asks(type, _sale, k), type != 'scaffoldFrame' || !_engineQuestionKeys.contains(k), reason: '$type: $k');
         }
         for (final String k in _supplyKeys) {
           expect(_asks(type, _sale, k), isTrue, reason: '$type: $k');
@@ -272,7 +346,7 @@ void main() {
         expect(f.kind, SpecKind.choice, reason: t.key);
         expect(f.required, isFalse, reason: t.key);
         expect(f.options, <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى'], reason: t.key);
-        expect(f.hint, 'من يركّبها في موقعك ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم', reason: t.key);
+        expect(f.hint, 'من يركّبها في موقع المستأجر ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم', reason: t.key);
         for (final ListingOfferType o in <ListingOfferType>[_sale, _buy, _wantRent]) {
           expect(_asks(t.key, o, 'installDismantle'), isFalse, reason: '${t.key} under ${o.name}');
         }
@@ -311,7 +385,7 @@ void main() {
       expect(_keys(askedInStepTwo(_t('scaffoldFrame'), _rent)), <String>[
         'systemType', 'maxHeightM', 'galvanized', 'installDismantle',
         'condition', 'origin', 'sellerKind',
-        'manufactureYear', 'operatingHours', 'powerSource', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc',
+        'manufactureYear', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc',
         'availability', 'deliveryScope',
         'minRentalPeriod', 'maintenanceResponsibility', 'insuranceCover',
       ]);
@@ -334,7 +408,14 @@ void main() {
         final SpecField condition = _field('excavator', o, 'condition');
         expect(condition.label, 'الحالة المقبولة');
         expect(condition.required, isFalse);
-        expect(_offered(condition), <String>['جديد', 'مستعمل - ممتاز', 'مستعمل - جيد', 'مستعمل - يحتاج صيانة', 'مجدّد', 'فائض مشروع', 'سكراب', 'أي حالة']);
+        // A wish to buy accepts all seven and «أي حالة»; a wish to RENT is not offered «سكراب» or «فائض مشروع»: no hire offers them, so such a wish could never be matched (F12).
+        expect(_offered(condition), o == _buy
+            ? <String>['جديد', 'مستعمل - ممتاز', 'مستعمل - جيد', 'مستعمل - يحتاج صيانة', 'مجدّد', 'فائض مشروع', 'سكراب', 'أي حالة']
+            : <String>['جديد', 'مستعمل - ممتاز', 'مستعمل - جيد', 'مستعمل - يحتاج صيانة', 'مجدّد', 'أي حالة'], reason: o.name);
+        if (o == _wantRent) {
+          expect(condition.retired, containsAll(<String>['سكراب', 'فائض مشروع']), reason: 'retired from the chips');
+          expect(condition.options, containsAll(<String>['سكراب', 'فائض مشروع']), reason: 'and still a good answer of an old wish');
+        }
         expect(_field('excavator', o, 'origin').required, isFalse);
         expect(_field('excavator', o, 'sellerKind').required, isFalse, reason: '«صفة المعلن» is optional for a wish');
         expect(_field('excavator', o, 'sellerKind').label, 'صفة المعلن');

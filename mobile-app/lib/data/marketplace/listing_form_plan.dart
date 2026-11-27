@@ -4,6 +4,8 @@
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
+import '../../logic/moderation/content_filter.dart';
+import '../../ui/widgets/notifications/arabic_relative_time.dart' show arabicFullDate;
 
 // What the publish form decides, as plain functions of what the seller has picked (goods plan §2, §3.1, §3.3, §5.3, §10). The form draws the answers and holds none of
 // the rules, so a test asks each one without a widget, and a mutation can change one and watch it fail.
@@ -111,6 +113,13 @@ bool deliveryIsOffered(Map<String, dynamic> specs) {
   return scope is String && scope.trim().isNotEmpty && scope != 'بدون توصيل';
 }
 
+/// Whether a seller's answer to «نطاق التوصيل» (a hire's «نطاق الخدمة») says there is NO delivery: «بدون توصيل». A price term about the delivery (a hire's «النقل إلى الموقع مشمول») is then
+/// not asked: there is nothing for the price to include.
+bool deliveryIsNone(Map<String, dynamic> specs) {
+  final Object? scope = specs['deliveryScope'];
+  return scope is String && scope.trim() == 'بدون توصيل';
+}
+
 SpecField _worded(SpecField f, {String? label, List<String>? options, bool? required, List<String>? retired, String? hint, num? max}) => SpecField(
       key: f.key,
       label: label ?? f.label,
@@ -136,18 +145,48 @@ SpecField? _declared(ListingTypeSpec spec, ListingOfferType offer, String key) {
 
 // ---------------------------------------------------------------- what the form asks, per mode (§5.2)
 
-/// Whether the type is a MACHINE for what a hire asks (§5.2, S21): the equipment family less its scaffolding, formwork and shoring, and the generators of the
-/// electrical group. A machine has an operator, a shift and a fuel; a scaffold, a formwork, a tool and an attachment have none, and are never asked them.
-bool typeIsMachine(ListingTypeSpec spec) => spec.key == 'generatorSet' || (spec.group.family == ListingFamily.equipment && spec.group != ListingGroup.shoring);
+/// The two types of the equipment family that are not scaffolding, formwork or shoring and still have no engine or motor of their own: a caravan or site office is towed and
+/// lifted, and a surveyor's instrument runs on a battery and is read by its user. Each is hired for what it is, with no driver and no fuel. Every other type of the family
+/// with an engine, a motor or a driver is IN, and so is every «أخرى» type of it: an unknown machine is not told it has no engine.
+const Set<String> _typesWithoutAnEngine = <String>{'portableCabin', 'surveyEquipment'};
+
+/// Whether the type has an ENGINE of its own, one that burns fuel or needs a driver (§5.2, S21): the equipment family less its scaffolding, formwork and shoring (a scaffold is
+/// put up, not driven) and less [_typesWithoutAnEngine], plus the generators of the electrical group (41 types). It decides two things, always together: the machine block's
+/// engine questions ([kEngineQuestionKeys]) and the hire's operator, shift and fuel. The rest of the machine block is asked of the whole equipment family.
+bool typeHasEngine(ListingTypeSpec spec) =>
+    spec.key == 'generatorSet' || (spec.group.family == ListingFamily.equipment && spec.group != ListingGroup.shoring && !_typesWithoutAnEngine.contains(spec.key));
+
+/// The four questions of the machine block that describe an engine: «ساعات التشغيل», «مصدر الطاقة», «الرقم التسلسلي (الشاصي)» and «مسجّلة في مركز تنظيم المعدات الثقيلة». A type with
+/// no engine ([typeHasEngine]) is not asked them in any mode; «سنة الصنع», «صلاحية شهادة الفحص الدوري», «حالة الصيانة» and «إثبات الملكية» stay asked of the whole equipment family.
+const Set<String> kEngineQuestionKeys = <String>{'operatingHours', 'powerSource', 'serialNumber', 'hercRegistered'};
 
 /// The latest «سنة الصنع» the form takes: next year's, because a model of the coming year is already on sale in the autumn. The catalogue keeps its 2100 for the server.
 int listingMaxManufactureYear([DateTime? now]) => (now ?? DateTime.now()).year + 1;
 
+/// The label the last type of every group carries: «أخرى», on its own (27 types).
+const String kOtherTypeLabel = 'أخرى';
+
+/// The title of step 2 (§3.2): «مواصفات {الصنف}». An «أخرى» type is not called «أخرى» there («مواصفات أخرى» says nothing about the seller's own item): it reads «مواصفات صنفك».
+String listingStepTwoTitle(ListingTypeSpec spec) => 'مواصفات ${spec.label == kOtherTypeLabel ? 'صنفك' : spec.label}';
+
+/// What the line under the title speaks of: the type's label, and for an «أخرى» type «صنفك من {القسم}», the group the seller picked it in. A group that is itself only «أخرى», or
+/// starts with it, is not said («أسئلة عن صنفك من أخرى» is the same wording again): that line speaks of «صنفك» alone.
+String listingStepTwoSubject(ListingTypeSpec spec) => spec.label == kOtherTypeLabel ? listingOtherTypeSubject(spec.group.label) : spec.label;
+
+/// «صنفك من {القسم}» for the group [groupLabel], or «صنفك» when the group is itself only «أخرى» or starts with it.
+String listingOtherTypeSubject(String groupLabel) {
+  final String group = groupLabel.trim();
+  return group.isEmpty || group.startsWith(kOtherTypeLabel) ? 'صنفك' : 'صنفك من $group';
+}
+
 /// The three questions a wish never asks (§5.2): a wish has no batch, no shelf life and nothing installed in its price.
 const Set<String> _wantedNeverAsks = <String>{'batchDate', 'shelfLifeMonths', 'installationIncluded'};
 
-/// What a hire never asks of a type that has no operator, shift or fuel.
+/// What a hire never asks of a type with no engine ([typeHasEngine]): no operator, no shift, no fuel.
 const Set<String> _machineOnlyRentKeys = <String>{'withOperator', 'shiftHours', 'fuelResponsibility'};
+
+/// «مشمول», the answer of «التركيب والفك» an old yes to «التركيب والفك مشمول» opens as (the first option of the question).
+const String kInstallDismantleIncluded = 'مشمول';
 
 /// The sentence under «نطاق الخدمة», the hire's name for «نطاق التوصيل» (§5.2).
 const String kRentServiceScopeLabel = 'نطاق الخدمة';
@@ -169,7 +208,7 @@ const String kWantedBringLabel = 'مطلوب نقلها للموقع';
 /// form draws, checks and sends goes through here and nowhere else.
 List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime? now}) {
   final ListingMode mode = listingModeOf(offer);
-  final bool machine = typeIsMachine(spec);
+  final bool engine = typeHasEngine(spec);
   final int maxYear = listingMaxManufactureYear(now);
   final List<SpecField> asked = <SpecField>[];
 
@@ -187,6 +226,7 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
   }
   if (spec.group.family == ListingFamily.equipment) {
     for (final SpecField f in kMachineFields) {
+      if (kEngineQuestionKeys.contains(f.key) && !engine) continue;
       if (!mode.isWanted || f.key == 'manufactureYear') add(f);
     }
   } else if (mode == ListingMode.sale || mode == ListingMode.wantedBuy) {
@@ -202,12 +242,12 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
   }
   if (mode == ListingMode.rent) {
     for (final SpecField f in kRentFields) {
-      add(_machineOnlyRentKeys.contains(f.key) && !machine ? null : f);
+      add(_machineOnlyRentKeys.contains(f.key) && !engine ? null : f);
     }
   }
   if (mode.isWanted) {
     for (final SpecField f in kWantedFields) {
-      add(_wantedFor(mode, machine, f));
+      add(_wantedFor(mode, engine, f));
     }
   }
   return asked;
@@ -229,7 +269,7 @@ SpecField? _ownFor(ListingTypeSpec spec, ListingMode mode, SpecField f) {
 }
 
 /// «الحالة», «بلد المنشأ», «صفة المعلن», «طريقة السداد»: a sale asks them as declared, but never offers «أي حالة»; a hire is not offered «سكراب» or «فائض مشروع» either;
-/// a wish asks «الحالة المقبولة» and says «أي حالة» last, and requires none of them.
+/// a wish asks «الحالة المقبولة» and says «أي حالة» last, and requires none of them; a wish to rent is not offered «سكراب» or «فائض مشروع» either.
 SpecField _commonFor(ListingMode mode, SpecField f) {
   if (f.key == 'condition') {
     switch (mode) {
@@ -238,8 +278,10 @@ SpecField _commonFor(ListingMode mode, SpecField f) {
       case ListingMode.rent:
         return _worded(f, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع', 'أي حالة']);
       case ListingMode.wantedBuy:
-      case ListingMode.wantedRent:
         return _worded(f, label: kWantedConditionLabel, required: false);
+      case ListingMode.wantedRent:
+        // No hire offers «سكراب» or «فائض مشروع», so a wish to rent that accepted one could never be matched.
+        return _worded(f, label: kWantedConditionLabel, required: false, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع']);
     }
   }
   return mode.isWanted && f.required ? _worded(f, required: false) : f;
@@ -261,11 +303,11 @@ SpecField? _supplyFor(ListingMode mode, SpecField f) {
 
 /// The wanted block as a wish asks it: «نطاق الطلب» of a buy is «توريد فقط» or «توريد وتركيب»; of a hire (a machine only) it is «المشغّل» and optional; «المدة المطلوبة» is a
 /// hire's alone; the site is «مطلوب التوصيل للموقع» of a buy and «مطلوب نقلها للموقع» of a hire.
-SpecField? _wantedFor(ListingMode mode, bool machine, SpecField f) {
+SpecField? _wantedFor(ListingMode mode, bool engine, SpecField f) {
   switch (f.key) {
     case 'requestScope':
       if (mode == ListingMode.wantedBuy) return _worded(f, retired: <String>[...f.retired, 'تأجير بدون مشغل', 'تأجير مع مشغل']);
-      return machine ? _worded(f, label: kWantedOperatorLabel, required: false, retired: <String>[...f.retired, 'توريد فقط', 'توريد وتركيب']) : null;
+      return engine ? _worded(f, label: kWantedOperatorLabel, required: false, retired: <String>[...f.retired, 'توريد فقط', 'توريد وتركيب']) : null;
     case 'neededDuration':
       return mode == ListingMode.wantedRent ? f : null;
     case 'deliveryToSite':
@@ -318,7 +360,7 @@ List<SpecField> unitBoundFieldsFor(ListingTypeSpec spec, ListingOfferType offer,
 }
 
 /// The questions under the price (§3.3), in the order they are drawn, worded as the plan words them. «السعر شامل التوصيل» only once the seller has said
-/// they deliver.
+/// they deliver, and a hire's «السعر شامل النقل إلى الموقع» not when its «نطاق الخدمة» is «بدون توصيل» ([deliveryIsNone]); either comes back when the scope changes.
 List<SpecField> priceTermFieldsFor(ListingTypeSpec spec, ListingOfferType offer, Map<String, dynamic> specs) {
   final ListingMode mode = listingModeOf(offer);
   final List<SpecField> shown = <SpecField>[];
@@ -326,6 +368,7 @@ List<SpecField> priceTermFieldsFor(ListingTypeSpec spec, ListingOfferType offer,
     final SpecField? f = _declared(spec, offer, key);
     if (f == null) continue;
     if (key == 'deliveryIncluded' && !deliveryIsOffered(specs)) continue;
+    if (key == 'transportIncluded' && deliveryIsNone(specs)) continue;
     shown.add(key == 'transportIncluded' ? _worded(f, label: 'السعر شامل النقل إلى الموقع') : f);
   }
   return shown;
@@ -376,6 +419,73 @@ bool isListingDay(String text) {
   if (!RegExp(r'^\d{4}-\d{2}-\d{2}$').hasMatch(text)) return false;
   final DateTime? d = DateTime.tryParse('${text}T00:00:00Z');
   return d != null && d.toIso8601String().startsWith(text);
+}
+
+/// The sentence for a day outside the range its picker offers: «{label}: اختر يومًا بين 27 نوفمبر 2026 و27 نوفمبر 2028», the two ends in the app's day words, with their years.
+String listingDayOutOfRangeSentence(String label, ({DateTime first, DateTime last}) range) => '$label: اختر يومًا بين ${arabicFullDate(range.first)} و${arabicFullDate(range.last)}';
+
+/// Everything wrong with the DAY answers of the questions [asked], by the id each is marked under: a day (`YYYY-MM-DD`) outside the range its picker offers ([listingDateRange], counted from
+/// [today]) is refused, so a draft, an edit or an old answer cannot send what the picker would never have let the seller pick. An answer that is not a day (the free text an old row was
+/// published with) is kept and sent as written, never marked; nor is one left empty. One problem per question, in the order [asked] has them.
+List<ListingProblem> listingDayProblems(Iterable<SpecField> asked, Map<String, dynamic> specs, DateTime today) {
+  final List<ListingProblem> problems = <ListingProblem>[];
+  for (final SpecField f in asked) {
+    if (!kListingDateKeys.contains(f.key)) continue;
+    final Object? value = specs[f.key];
+    final String text = value is String ? value.trim() : '';
+    if (!isListingDay(text)) continue;
+    final ({DateTime first, DateTime last}) range = listingDateRange(f.key, today)!;
+    final DateTime day = DateTime.parse('${text}T00:00:00Z');
+    if (day.isBefore(range.first) || day.isAfter(range.last)) {
+      problems.add((field: ListingFieldIds.spec(f.key), message: listingDayOutOfRangeSentence(f.label, range)));
+    }
+  }
+  return problems;
+}
+
+/// The content filter's own sentence when the seller WROTE something into the answer to [f] that it refuses, or null: a text answer, the text of a written «أخرى: …», and each
+/// written item of a multi-choice (Guideline 1.2: every public field passes the one gate, the title and the description of step 4 as well). A declared option is the catalogue's own word and
+/// is not read; a number is not text.
+String? listingContentProblem(SpecField f, Object? value) {
+  final List<String> written = <String>[
+    if (value is String) value,
+    if (value is List<dynamic>) ...value.whereType<String>(),
+  ];
+  for (final String text in written) {
+    if (f.options.contains(text)) continue;
+    final String? reason = ContentFilter.rejectionReason(text);
+    if (reason != null) return reason;
+  }
+  return null;
+}
+
+/// Everything wrong in step 2, in the order the questions are asked: [listingSpecProblems] (an answer the catalogue refuses, an «أخرى» not written, the cap on answers),
+/// [listingDayProblems] (a day outside its picker's range) and [listingContentProblem] (words the content filter refuses, in the filter's own sentence), one per question, the first
+/// that applies. What the cap says of no one question comes first.
+List<ListingProblem> listingStepTwoProblems({
+  required ListingTypeSpec spec,
+  required ListingOfferType offer,
+  required Map<String, dynamic> specs,
+  required DateTime today,
+  Set<String> unwrittenOthers = const <String>{},
+}) {
+  final List<SpecField> asked = askedInStepTwo(spec, offer);
+  final List<({String key, String message})> catalogue = listingSpecProblems(spec, offer, specs, asked: asked, unwrittenOthers: unwrittenOthers);
+  final List<ListingProblem> days = listingDayProblems(asked, specs, today);
+  return <ListingProblem>[
+    for (final ({String key, String message}) p in catalogue)
+      if (p.key.isEmpty) (field: '', message: p.message),
+    for (final SpecField f in asked) ...<ListingProblem>[
+      for (final ({String key, String message}) p in catalogue)
+        if (p.key == f.key) (field: ListingFieldIds.spec(p.key), message: p.message),
+      // A question the catalogue already refused is not said twice: its day, then its words.
+      if (!catalogue.any((({String key, String message}) p) => p.key == f.key))
+        for (final ListingProblem d in days)
+          if (d.field == ListingFieldIds.spec(f.key)) d,
+      if (!catalogue.any((({String key, String message}) p) => p.key == f.key) && !days.any((ListingProblem d) => d.field == ListingFieldIds.spec(f.key)))
+        if (listingContentProblem(f, specs[f.key]) case final String words) (field: ListingFieldIds.spec(f.key), message: words),
+    ],
+  ];
 }
 
 // ---------------------------------------------------------------- numbers
@@ -476,7 +586,7 @@ List<ListingProblem> listingStepThreeProblems({
   final ListingMode mode = listingModeOf(offer);
   final List<ListingProblem> problems = <ListingProblem>[];
   void ask(SpecField f) {
-    final String? problem = listingAnswerProblem(f, specs[f.key], unwrittenOther: unwrittenOthers.contains(f.key));
+    final String? problem = listingAnswerProblem(f, specs[f.key], unwrittenOther: unwrittenOthers.contains(f.key)) ?? listingContentProblem(f, specs[f.key]);
     if (problem != null) problems.add((field: ListingFieldIds.spec(f.key), message: problem));
   }
 
@@ -614,6 +724,13 @@ ListingOpening openListingInForm({
   final bool offered = spec == null || spec.offerTypes.contains(offer);
   final Map<String, dynamic> folded = <String, dynamic>{...specs};
   if (stored == ListingOfferType.withOperator && '${folded['withOperator'] ?? ''}'.trim().isEmpty) folded['withOperator'] = 'مع مشغل';
+  // A hire of scaffolding or formwork published before «التركيب والفك» said «مشمول» with the yes-or-no «التركيب والفك مشمول»; the form no longer asks that one beside the new
+  // question, and a save replaces the whole answers, so it opens as «مشمول» in the new question: the seller sees it, may change it, and the published «مشمول» is not lost.
+  // Nothing else of the old row is carried.
+  if (offered && mode == ListingMode.rent && (spec?.fields.any((SpecField f) => f.key == 'installDismantle') ?? false) && folded['installationIncluded'] == true &&
+      '${folded['installDismantle'] ?? ''}'.trim().isEmpty) {
+    folded['installDismantle'] = kInstallDismantleIncluded;
+  }
 
   final num? typedPrice = parseFormNumber(price);
   if (mode.isTimed) {

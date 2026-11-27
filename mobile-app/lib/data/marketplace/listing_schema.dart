@@ -559,7 +559,7 @@ const SpecField _spanM = SpecField(
 const SpecField _installDismantle = SpecField(
     key: 'installDismantle', label: 'التركيب والفك', kind: SpecKind.choice,
     options: <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى'],
-    hint: 'من يركّبها في موقعك ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم',
+    hint: 'من يركّبها في موقع المستأجر ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم',
     offers: <String>['rent']);
 const SpecField _installIncluded = SpecField(
     key: 'installationIncluded', label: 'السعر شامل التركيب',

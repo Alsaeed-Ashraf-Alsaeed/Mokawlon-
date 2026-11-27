@@ -29,7 +29,7 @@ void main() {
       expect(find.text('أسئلة عن سقالات معدنية. المعلَّم بـ * مطلوب، والباقي يزيد وضوح إعلانك'), findsOneWidget);
       expect(find.text('التركيب والفك'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('spec-hint-installDismantle')), findsOneWidget);
-      expect(find.text('من يركّبها في موقعك ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم'), findsOneWidget);
+      expect(find.text('من يركّبها في موقع المستأجر ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم'), findsOneWidget);
       expect(chipsOf(tester, scopeOf('scaffoldFrame', ListingOfferType.rent, 'installDismantle')), <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى']);
       for (final String never in <String>['التأجير مع مشغّل', 'ساعات الوردية', 'الوقود على', 'مدة الضمان', 'مدة التوريد', 'التنزيل والتفريغ', 'التركيب والفك مشمول', 'السعر شامل التوصيل', 'نطاق التوصيل']) {
         expect(find.text(never, skipOffstage: false), findsNothing, reason: never);
@@ -98,7 +98,8 @@ void main() {
       expect(starCount(), 0, reason: 'nothing is marked required');
       expect(find.text('الحالة المقبولة'), findsOneWidget);
       expect(find.text('الحالة', skipOffstage: false), findsNothing);
-      expect(chipsOf(tester, scopeOf('excavator', ListingOfferType.wantedRent, 'condition')), <String>['جديد', 'مستعمل - ممتاز', 'مستعمل - جيد', 'مستعمل - يحتاج صيانة', 'مجدّد', 'فائض مشروع', 'سكراب', 'أي حالة']);
+      expect(chipsOf(tester, scopeOf('excavator', ListingOfferType.wantedRent, 'condition')), <String>['جديد', 'مستعمل - ممتاز', 'مستعمل - جيد', 'مستعمل - يحتاج صيانة', 'مجدّد', 'أي حالة'],
+          reason: 'a wish to hire is not offered «سكراب» or «فائض مشروع»: no hire offers them (F12)');
       expect(find.text('سنة الصنع (من)'), findsOneWidget);
       expect(find.text('المشغّل'), findsOneWidget);
       expect(chipsOf(tester, scopeOf('excavator', ListingOfferType.wantedRent, 'requestScope')), <String>['تأجير بدون مشغل', 'تأجير مع مشغل', 'أخرى']);
@@ -122,7 +123,10 @@ void main() {
 
     testWidgets('an «أخرى» type\'s «حدد الصنف» stays required for a wish, and is the one thing marked', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('otherMiscEquipment', ListingOfferType.wantedRent));
-      expect(find.text('أسئلة عن أخرى. المعلَّم بـ * مطلوب، والباقي اختياري ويساعد البائعين على فهم ما تحتاجه'), findsOneWidget);
+      // The type is called «أخرى», which says nothing of the seller's own item: the title and the line speak of «صنفك» (F9).
+      expect(find.text('مواصفات صنفك'), findsOneWidget);
+      expect(find.text('أسئلة عن صنفك من معدات أخرى. المعلَّم بـ * مطلوب، والباقي اختياري ويساعد البائعين على فهم ما تحتاجه'), findsOneWidget);
+      expect(find.text('مواصفات أخرى'), findsNothing);
       expect(starCount(), 1);
     });
 
