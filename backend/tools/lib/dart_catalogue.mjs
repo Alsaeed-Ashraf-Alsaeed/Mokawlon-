@@ -26,6 +26,55 @@
 // Every one of them throws on something it does not recognise rather than
 // emitting something quietly wrong — a generator that guesses is worse than a
 // generator that stops, because the output is committed and looks plausible.
+import { readFileSync } from 'node:fs';
+
+// The file being read, so a refusal can name it. Set by `readDart`; a generator reads one Dart file.
+let reading = null;
+
+/**
+ * Reads a Dart source and remembers which file it was, so that a parser refusing something in it can say
+ * `file:line` rather than only what it saw. Every generator reads its Dart through this.
+ */
+export function readDart(file) {
+  const text = readFileSync(file, 'utf8');
+  reading = { file, text };
+  return text;
+}
+
+/**
+ * Where `piece` (text a parser was handed) stands in the Dart being read: `file:line`, or the file alone when the
+ * text cannot be found again — a list body is read AFTER its `//` comments are stripped, so the piece may differ from
+ * the source by a comment between two of its parts, and the search allows for that. Never a guess: a miss says so.
+ */
+export function whereIs(piece) {
+  if (reading === null) return 'unknown file (readDart was not used)';
+  const literals = piece.match(/'(?:[^'\\]|\\.)*'/gs) ?? [];
+  const escape = (t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const source = literals.length > 1
+    ? literals.map(escape).join('(?:\\s|//[^\\n]*)*')
+    : escape(piece);
+  const hit = new RegExp(source, 's').exec(reading.text);
+  if (hit === null) return `${reading.file} (line not found)`;
+  return `${reading.file}:${reading.text.slice(0, hit.index).split('\n').length}`;
+}
+
+/**
+ * The path after `--out` in `argv`, or `fallback` when the flag is absent.
+ *
+ * The flag present with nothing usable after it — last in the list, or followed by another flag — THROWS. It used to
+ * fall back to `fallback`, which for every generator is the site's mirror under `webapp/`, so a mistyped
+ * `--out` wrote the paused site's file: the opposite of what the flag exists for.
+ */
+export function outPath(argv, fallback) {
+  const at = argv.indexOf('--out');
+  if (at < 0) return fallback;
+  const given = argv[at + 1];
+  if (given === undefined || given === '' || given.startsWith('--')) {
+    throw new Error(`--out needs a path after it (got ${given === undefined ? 'nothing' : JSON.stringify(given)}); `
+      + `refusing to fall back to ${fallback}`);
+  }
+  return given;
+}
 
 /**
  * The balanced `(...)` body starting at `openIndex`.
@@ -117,12 +166,30 @@ export function parseArgs(body) {
   return args;
 }
 
-/** A single-quoted Dart string literal -> its value. */
+/**
+ * A single-quoted Dart string literal -> its value.
+ *
+ * EXACTLY ONE LITERAL, OR IT THROWS. Dart joins two literals that sit side by side, `'a' 'b'` being `'ab'`, and the
+ * pattern this replaced matched from the first quote to the last, so it returned `a' 'b`: a wrong string that looked
+ * like a value and went into a committed catalogue. Anything after the first literal's closing quote is refused, with
+ * the file and line when `readDart` said which file this is.
+ */
 export const str = (v) => {
   if (v === undefined) return undefined;
-  const m = v.match(/^'(.*)'$/s);
-  if (!m) throw new Error(`expected string literal, got: ${v}`);
-  return m[1].replace(/\\'/g, "'");
+  if (v[0] !== "'") throw new Error(`expected string literal, got: ${v} (${whereIs(v)})`);
+  let close = 1;
+  for (; close < v.length; close++) {
+    if (v[close] === '\\') { close++; continue; }
+    if (v[close] === "'") break;
+  }
+  if (close >= v.length) throw new Error(`expected string literal, got: ${v} (${whereIs(v)})`);
+  const rest = v.slice(close + 1).trim();
+  if (rest !== '') {
+    throw new Error(rest.startsWith("'")
+      ? `two adjacent Dart string pieces (${v}) at ${whereIs(v)}: Dart joins them, this parser would not — write one literal`
+      : `expected one string literal, got: ${v} (${whereIs(v)})`);
+  }
+  return v.slice(1, close).replace(/\\'/g, "'");
 };
 
 export const num = (v) => (v === undefined ? undefined : Number(v));
@@ -162,7 +229,8 @@ export function collectNamedStringLists(src) {
  * `"unit": undefined` is both noise and invalid.
  */
 // `opts.extras` adds the form-copy half of a question — `hint` and `whenTrue` — to what is emitted. Off by default, so
-// a generator that does not ask for them writes exactly what it always wrote (the property and listing mirrors).
+// a generator that does not ask for them writes exactly what it always wrote: today that is the property generator
+// alone; the project and goods generators both ask (`generate_project_schema.mjs`, `generate_listing_schema.mjs`).
 export function parseSpecField(body, namedStringLists = {}, opts = {}) {
   const a = parseArgs(body);
   const field = {

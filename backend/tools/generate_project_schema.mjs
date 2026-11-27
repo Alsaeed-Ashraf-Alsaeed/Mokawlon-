@@ -45,18 +45,17 @@ import {
   collectNamedEnumLists,
   getterSwitch,
   intConst,
+  readDart,
+  outPath,
 } from './lib/dart_catalogue.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DART = join(ROOT, 'mobile-app/lib/data/projects/project_schema.dart');
 // `--out <file>` writes somewhere else: the reference seed reads the catalogue from the Dart through this generator
 // (backend/db/seeds/project-catalogue.mjs), so the server's catalogue never waits on the site's mirror.
-const outAt = process.argv.indexOf('--out');
-const OUT = outAt > 0 && process.argv[outAt + 1]
-    ? process.argv[outAt + 1]
-    : join(ROOT, 'webapp/src/lib/generated/projectSchema.ts');
+const OUT = outPath(process.argv, join(ROOT, 'webapp/src/lib/generated/projectSchema.ts'));
 
-const src = readFileSync(DART, 'utf8');
+const src = readDart(DART);
 
 // ------------------------------------------------ resolved from the source
 

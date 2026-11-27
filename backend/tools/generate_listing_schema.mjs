@@ -22,7 +22,7 @@
 // output is committed, and a silently-dropped question is a form that stops
 // asking something and nobody notices.
 
-import {readFileSync, writeFileSync} from 'node:fs';
+import {writeFileSync} from 'node:fs';
 import {dirname, join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 
@@ -40,22 +40,22 @@ import {
   getterSwitch,
   fallThroughSwitch,
   intConst,
+  readDart,
+  outPath,
 } from './lib/dart_catalogue.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DART = join(ROOT, 'mobile-app/lib/data/marketplace/listing_schema.dart');
-const outAt = process.argv.indexOf('--out');
-const OUT = outAt > 1 && process.argv[outAt + 1]
-    ? process.argv[outAt + 1]
-    : join(ROOT, 'webapp/src/lib/generated/listingSchema.ts');
+const OUT = outPath(process.argv, join(ROOT, 'webapp/src/lib/generated/listingSchema.ts'));
 
-const src = readFileSync(DART, 'utf8');
+const src = readDart(DART);
 
 // ------------------------------------------------ resolved from the source
 
 // A question's form copy — `hint`, and `whenTrue` for a follow-up — is carried when the Dart declares one, as the
 // project generator does. No goods question declares either today, so the output is what it always was; a hint added
-// in the Dart reaches the mirror and the seed without this file being touched.
+// in the Dart reaches the reference seed at once (`seeds/listing-catalogue.mjs` runs this generator with `--out`) and
+// the site's mirror when the site lane regenerates it. This file is not touched either way.
 const EXTRAS = {extras: true};
 const namedStringLists = collectNamedStringLists(src);
 const namedFields = collectNamedFields(src, namedStringLists, EXTRAS);
