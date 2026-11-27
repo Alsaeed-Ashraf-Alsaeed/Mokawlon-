@@ -361,6 +361,22 @@ describe('the routes serve the schemas and nothing else', () => {
     await app.close();
   });
 
+  test('THE BOARDS ASK FOR THIRTY: thirty is served and thirty-one refused (owner, 27 Nov 2026)', async () => {
+    // By value, not by the constant: a STRIP_MAX put back to twelve passes every test that reads the constant.
+    assert.equal(STRIP_MAX, 30, 'the boards\' group of adverts is thirty');
+    const ok = await boot([]);
+    const res = await ok.inject({ method: 'GET', url: '/api/v1/ads/strip?limit=30' });
+    assert.equal(res.statusCode, 200, 'the boards\' group was refused');
+    await ok.close();
+    const { db, seen } = spy([]);
+    const app = await buildServer({ probes: [], keys: [], db });
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/ads/strip?limit=30' })).statusCode, 200);
+    assert.ok(seen.some((q) => q.params.includes(30)), 'thirty did not reach the statement');
+    assert.equal((await app.inject({ method: 'GET', url: '/api/v1/ads/strip?limit=31' })).statusCode, 400,
+      'a group past the cap was accepted');
+    await app.close();
+  });
+
   test('without a database both are 503', async () => {
     const app = await buildServer({ probes: [], keys: [] });
     for (const url of ['/api/v1/ads/strip', `/api/v1/ads/${ID}`]) {

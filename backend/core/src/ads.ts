@@ -71,7 +71,13 @@
 import { type Queryer } from './properties.ts';
 
 export const STRIP_LIMIT = 4;
-export const STRIP_MAX = 12;
+// THIRTY, for the boards (the owner, 27 Nov 2026, first-hand: «ads should be with every listing page (projects, properties, goods)
+// with every 5 listings you have to show an ad, there will be a lot of ads … displaying one ad of them after another»). The app
+// no longer draws a strip at the top of home: it reads one group of adverts here and places one after every fifth listing on
+// the property, goods and project boards, the next advert each time. Twelve was a carousel's handful; a board of 150 listings
+// has 30 places for an advert before it starts the group again. The hourly window below moves on by the number asked for, so a
+// larger group is also a faster turn through a large live set. The cost is 30 card rows instead of 12 over the same window.
+export const STRIP_MAX = 30;
 
 export interface AdCard {
   id: string;
