@@ -17,6 +17,7 @@ import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/logic/users_cubit/users_states.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/widgets/hides_while_scrolling_down.dart' show kFloatingButtonRoom;
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966500000001';
@@ -87,7 +88,8 @@ void main() {
     final double cardBottom = tester.getRect(last).bottom;
     final double buttonTop = tester.getRect(find.byKey(const ValueKey<String>('fab'))).top;
     expect(cardBottom, lessThanOrEqualTo(buttonTop), reason: 'the last card ($cardBottom) ends above the button ($buttonTop)');
-    expect(tester.widget<ListView>(_list.first).padding!.resolve(TextDirection.rtl).bottom, 90.h);
+    // The button's own height, margin and a gap (and the gesture bar's inset, none on this view), not a flat 90.h (pathwalk item 51, 27 Nov 2026).
+    expect(tester.widget<ListView>(_list.first).padding!.resolve(TextDirection.rtl).bottom, kFloatingButtonRoom);
   });
 
   testWidgets('UNDER NO FLOATING BUTTON (the contractor\'s board tab is drawn so): the list keeps its own gap', (WidgetTester tester) async {

@@ -62,11 +62,16 @@ void main() {
 
   test('«أضف مشروع» IS «مشاريعي»\'s FLOATING BUTTON now (the owner, 16 Nov 2026: «add a button to add a project instead of '
       'the one that we will delete»), opening the same form as «أطلب تنفيذ خدمة أو مشروع»', () {
+    // «مشاريعي» is a screen of its own since 27 Nov 2026 (pathwalk item 51: its button hides while the list scrolls down, so it must know the
+    // list): the profile hands it the form's door, and the screen holds the button and the list.
     final String open = _member(profile, 'Future<void> _openMyProjects() async {');
-    expect(open, contains("key: const ValueKey<String>('myProjectsAdd'),"));
-    expect(open, contains('onPressed: _openAskService,'));
-    expect(open, contains("'أضف مشروع',"));
-    expect(open, contains('body: const MyRequestsPage(onlyMine: true),'), reason: 'one way to a new project: none in the empty list');
+    expect(open, contains('child: MyProjectsPage(onAdd: _openAskService),'));
+    final String screen = _code('lib/ui/pages/my_projects_page.dart');
+    expect(screen, contains("key: const ValueKey<String>('myProjectsAdd'),"));
+    expect(screen, contains('onPressed: widget.onAdd,'));
+    expect(screen, contains("'أضف مشروع',"));
+    expect(screen, contains('body: MyRequestsPage(onlyMine: true, scrollController: _scroll, listStand: _stand),'),
+        reason: 'one way to a new project: none in the empty list');
   });
 
   test('«الإشعارات» IS A TAB: signed in only, after the chats, the inbox in its tab form, with a count', () {

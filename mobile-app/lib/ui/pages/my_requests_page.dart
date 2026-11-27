@@ -20,6 +20,7 @@ import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/shared.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:real_state/ui/widgets/hides_while_scrolling_down.dart' show floatingButtonRoom;
 import 'package:real_state/ui/widgets/home/home_dialogs.dart';
 import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/applications_section.dart' show cancelProjectFromCard, kCancelProjectButton;
@@ -49,10 +50,23 @@ class MyRequestsPage extends StatefulWidget {
     super.key,
     required this.onlyMine,
     this.onCreateRequest,
+    this.scrollController,
+    this.listStand,
   });
 
   final bool onlyMine;
   final VoidCallback? onCreateRequest;
+
+  /// The list's own controller, when the route that holds this page has a floating button over it that must know where the list stands
+  /// (pathwalk item 51: «مشاريعي»'s «أضف مشروع» hides while the list scrolls down, as «عقاراتي»'s does). Null: the page makes its own and
+  /// keeps it. A given one is the caller's: this page never disposes it, and it is not swapped for another while the page lives.
+  final ScrollController? scrollController;
+
+  /// Told what the list is, after each frame in which it changed: how many rows it holds (none is the empty state, standing where the list
+  /// was). A filter that swaps one list for another of as many rows scrolls the new one to its top itself ([_changeFilter]). The button of
+  /// a route this page does not rebuild (a Scaffold's) cannot see a search box narrow the list or a filter swap it for an empty state, and a
+  /// list that is gone cannot be scrolled to bring a hidden button back ([HidesWhileScrollingDown.listChanged]). Null: nobody is told.
+  final ValueNotifier<Object?>? listStand;
 
   @override
   State<MyRequestsPage> createState() => _MyRequestsPageState();
@@ -72,7 +86,8 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
   /// Where the adverts stand among the projects of the board, and which one each slot was given.
   final BoardAdSlots _ads = BoardAdSlots();
 
-  final ScrollController _scrollController = ScrollController();
+  /// The caller's, or this page's own ([MyRequestsPage.scrollController]).
+  late final ScrollController _scrollController = widget.scrollController ?? ScrollController();
 
   late UsersCubit _usersCubit;
 
@@ -227,7 +242,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
   @override
   void dispose() {
     _scrollController.removeListener(_onScroll);
-    _scrollController.dispose();
+    if (widget.scrollController == null) _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -335,6 +350,7 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
             _autoFillIfStarved(requests.length);
 
             final String? myPhone = _usersCubit.currentUserModel?.phone;
+            _tellWhereTheListStands(requests.length);
 
             return Column(
               children: [
@@ -381,6 +397,15 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
     );
   }
 
+  /// Says [MyRequestsPage.listStand] what the list is now, after this frame: the notifier tells its listeners only when the value changed.
+  void _tellWhereTheListStands(int rows) {
+    final ValueNotifier<Object?>? to = widget.listStand;
+    if (to == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((Duration _) {
+      if (mounted) to.value = rows;
+    });
+  }
+
   /// The rows: [requests], and [group]'s adverts among them, one after every fifth ([BoardAdSlots]). Without a [sponsored] there are none.
   Widget _list(List<AskedService> requests, String? myPhone, List<SponsoredAd> group, SponsoredCubit? sponsored) {
     final bool ads = sponsored != null && group.isNotEmpty;
@@ -389,12 +414,13 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
     return ListView.separated(
       controller: _scrollController,
       // Room under the last card for a page's floating button («مشاريعي»'s «أضف مشروع»), as «عقاراتي»
-      // leaves for its own: the card's actions are never under the button.
+      // leaves for its own: the card's actions are never under the button. The button's own height, margin and the gesture bar's
+      // inset ([floatingButtonRoom]), not a flat 90.h (72 at a height of 640).
       padding: EdgeInsets.fromLTRB(
         HomeStyle.pagePaddingH,
         0,
         HomeStyle.pagePaddingH,
-        (Scaffold.maybeOf(context)?.hasFloatingActionButton ?? false) ? 90.h : 24.h,
+        (Scaffold.maybeOf(context)?.hasFloatingActionButton ?? false) ? floatingButtonRoom(context) : 24.h,
       ),
       // One extra row for the footer.
       itemCount: rowCount + 1,

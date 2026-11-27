@@ -30,7 +30,7 @@ import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_offers_page.dart';
 import 'package:real_state/ui/pages/my_properties_page.dart';
-import 'package:real_state/ui/pages/my_requests_page.dart';
+import 'package:real_state/ui/pages/my_projects_page.dart';
 import 'package:real_state/ui/pages/my_sponsored_ads_page.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
@@ -1060,29 +1060,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
       MaterialPageRoute<void>(
         builder: (_) => BlocProvider<UsersCubit>.value(
           value: usersCubit,
-          child: Builder(
-            builder: (BuildContext context) => Scaffold(
-              backgroundColor: AppTheme.surface,
-              // Untitled: the page's own «مشاريعي» header says it.
-              appBar: AppTheme.appBar(context, ''),
-              // «أضف مشروع», where the bar's centre button was (the owner, 16 Nov 2026, first-hand: «in my projects … add a
-              // button to add a project instead of the one that we will delete it»): floating, as «عقاراتي»'s «إضافة عقار»
-              // is, and the page's one way to a new project, so its empty list offers no second one. The same form as
-              // «أطلب تنفيذ خدمة أو مشروع»; a project sent from it joins this list at once (UsersCubit.uploadAskedService).
-              floatingActionButton: FloatingActionButton.extended(
-                key: const ValueKey<String>('myProjectsAdd'),
-                heroTag: 'addMyProject',
-                backgroundColor: AppTheme.accent,
-                onPressed: _openAskService,
-                icon: Icon(Icons.add, size: 20.r, color: Colors.white),
-                label: Text(
-                  'أضف مشروع',
-                  style: TextStyle(fontSize: 13.r, color: Colors.white, fontWeight: FontWeight.bold),
-                ),
-              ),
-              body: const MyRequestsPage(onlyMine: true),
-            ),
-          ),
+          child: MyProjectsPage(onAdd: _openAskService),
         ),
       ),
     );
