@@ -178,6 +178,14 @@ class ListingsCubit extends Cubit<ListingsStates> {
   bool _loadingBoard = false;
   bool _loadingMine = false;
 
+  /// Writes of the owner's own that changed what «عروضي» holds (a publish, an edit, a delete, a pause or a deal state), counted so that a quiet read
+  /// ([readMineAgain]) can tell its answer was asked for BEFORE one: the server answered with the list as it stood, and swapping it in would undo the write
+  /// (a deleted good back, a sold one «متاح» again). Such an answer is dropped and [_mineAgain] asks for the read again.
+  int _mineWrites = 0;
+
+  /// «عروضي» is to be read again once the read out lands: a write was made while it was out ([_mineWrites]), or a reset was asked of [loadMine] while it was.
+  bool _mineAgain = false;
+
   /// The server's block list moved while the strip was being read: the read out may have been
   /// answered before the block was taken, so another follows it ([_onServerListChanged]).
   bool _stripAgain = false;
@@ -520,7 +528,11 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _push(MyListingsState(listings: const <Listing>[], completed: true));
       return;
     }
-    if (_loadingMine) return;
+    if (_loadingMine) {
+      // A reset asked while a read is out is not lost: the list is read again when that one has landed ([_mineAgain]).
+      if (reset) _mineAgain = true;
+      return;
+    }
 
     if (reset) {
       mine = <Listing>[];
@@ -567,6 +579,16 @@ class ListingsCubit extends Cubit<ListingsStates> {
       ));
     } finally {
       _loadingMine = false;
+      _readMineAgainIfAsked();
+    }
+  }
+
+  /// The read [_mineAgain] asked for, started once the one that was out has ended. Each read it starts asks again only if a write was made while IT was
+  /// out, so the loop ends the moment the seller stops writing.
+  void _readMineAgainIfAsked() {
+    if (_mineAgain && !isClosed) {
+      _mineAgain = false;
+      unawaited(readMineAgain());
     }
   }
 
@@ -594,6 +616,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (_loadingMine) return;
     if (mine.isEmpty) return loadMine(reset: true);
     final String reader = phone;
+    final int writes = _mineWrites;
     _loadingMine = true;
     try {
       final List<Listing> fresh = <Listing>[];
@@ -610,6 +633,12 @@ class ListingsCubit extends Cubit<ListingsStates> {
       } while (!exhausted && cursor != null && fresh.length < mine.length && requests < mineAgainMaxPages);
       // Another account signed in while this was out: these rows are not its.
       if (phone != reader) return;
+      // A write of the seller's own was made while this was out: the answer is the list as it stood before it, so it is not swapped in; the read is asked
+      // again, after the write ([_mineAgain]).
+      if (_mineWrites != writes) {
+        _mineAgain = true;
+        return;
+      }
       mine = fresh;
       _mineCursor = cursor;
       mineCompleted = exhausted;
@@ -619,6 +648,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
       _logError('readMineAgain', e, s);
     } finally {
       _loadingMine = false;
+      _readMineAgainIfAsked();
     }
   }
 
@@ -639,6 +669,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     }
     try {
       final String id = await _writes.publish(listing);
+      _mineWrites++;
 
       // Shown immediately, at the top of «عروضي», rather than waiting for a
       // re-read: the seller has just pressed publish, and a list that does not
@@ -677,6 +708,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (listing.id.isEmpty) return false;
     try {
       final bool sentBack = await _writes.updateContent(listing) == ListingStatus.pending;
+      _mineWrites++;
 
       if (sentBack) {
         final int index = mine.indexWhere((Listing l) => l.id == listing.id);
@@ -756,6 +788,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
         isActive: isActive,
         dealStatus: dealStatus,
       );
+      _mineWrites++;
       _stripLoadedAt = null;
       _boardLoadedAt = null;
       await loadMine(reset: true);
@@ -793,6 +826,7 @@ class ListingsCubit extends Cubit<ListingsStates> {
     if (listing.id.isEmpty) return false;
     try {
       await _writes.remove(listing.id);
+      _mineWrites++;
       mine.removeWhere((Listing l) => l.id == listing.id);
       board.removeWhere((Listing l) => l.id == listing.id);
       _stripRaw.removeWhere((Listing l) => l.id == listing.id);

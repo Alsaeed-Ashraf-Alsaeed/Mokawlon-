@@ -29,8 +29,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _seller = '+966552170078', _viewer = '+966552160053';
 const String _id = '01a0c1d2-0000-7000-8000-00000000cc01';
 
-Listing _good({String id = _id, String dealStatus = 'available'}) => Listing.fromJson(<String, dynamic>{
-      'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': _viewer, 'title': 'سلعة للاختبار', 'description': 'وصف كافٍ للاختبار', 'category': 'cement',
+Listing _good({String id = _id, String dealStatus = 'available', String title = 'سلعة للاختبار'}) => Listing.fromJson(<String, dynamic>{
+      'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': _viewer, 'title': title, 'description': 'وصف كافٍ للاختبار', 'category': 'cement',
       'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 900, 'priceUnit': 'perUnit', 'unit': '', 'quantity': 0,
       'minOrder': 0, 'specs': <String, dynamic>{}, 'dealStatus': dealStatus, 'date': '2026-09-01 10:00:00.000000', 'expiresAt': '2099-01-01 00:00:00.000000',
       'status': 'approved', 'isActive': true,
@@ -67,6 +67,10 @@ bool _drawn(Finder f) => f.evaluate().isNotEmpty;
 /// The server's «عروضي» as it stands: one listing whose deal state the test moves ([deal]), counting each first-page read, optionally held.
 class _Owner implements ListingsOwnerReads {
   String deal = 'available';
+  String title = 'سلعة للاختبار';
+
+  /// Ids the owner deleted on the server: a read asked after that does not carry them.
+  final Set<String> gone = <String>{};
   int firstPages = 0;
   int requests = 0;
   bool fail = false;
@@ -79,14 +83,21 @@ class _Owner implements ListingsOwnerReads {
   Future<ListingsPage> fetchMine(String phone, {PageCursor? startAfter, int? limit}) async {
     requests++;
     if (startAfter == null) firstPages++;
+    // THE SERVER READS THE ROW WHEN IT IS ASKED: an answer held back is the list as it stood then, whatever is written meanwhile.
+    final String askedDeal = deal, askedTitle = title;
+    final int askedTotal = total;
+    final Set<String> askedGone = Set<String>.of(gone);
     if (hold != null) await hold!.future;
     if (fail) throw StateError('the network went away');
     final int from = startAfter == null ? 0 : int.parse((startAfter.token as String).substring(1)) + 1;
-    final int end = from + 50 < total ? from + 50 : total;
+    final int end = from + 50 < askedTotal ? from + 50 : askedTotal;
     return ListingsPage(
-      listings: <Listing>[for (int i = from; i < end; i++) _good(id: i == 0 ? _id : 'm$i', dealStatus: deal)],
-      cursor: end < total ? PageCursor('m${end - 1}') : null,
-      exhausted: end >= total,
+      listings: <Listing>[
+        for (int i = from; i < end; i++)
+          if (!askedGone.contains(i == 0 ? _id : 'm$i')) _good(id: i == 0 ? _id : 'm$i', dealStatus: askedDeal, title: askedTitle),
+      ],
+      cursor: end < askedTotal ? PageCursor('m${end - 1}') : null,
+      exhausted: end >= askedTotal,
     );
   }
 
@@ -97,6 +108,38 @@ class _Owner implements ListingsOwnerReads {
 class _Writes implements ListingsWrites {
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+/// The owner's own writes, each moving what the server holds (the fake [_Owner]) the way the real one does.
+class _OwnWrites implements ListingsWrites {
+  _OwnWrites(this.owner);
+  final _Owner owner;
+  @override
+  Future<void> remove(String id) async => owner.gone.add(id);
+  @override
+  Future<void> setAvailability(String id, {bool? isActive, ListingDealStatus? dealStatus}) async {
+    if (dealStatus == ListingDealStatus.sold) owner.deal = 'sold';
+  }
+
+  @override
+  Future<ListingStatus> updateContent(Listing listing) async {
+    owner.title = listing.title;
+    return ListingStatus.pending;
+  }
+
+  @override
+  Future<String> publish(Listing listing) async {
+    owner.total++;
+    return 'm${owner.total - 1}';
+  }
+}
+
+/// Lets what a cubit started without awaiting (the second read) run to its end, and says how many requests the server heard by then.
+Future<int> _drained(_Owner owner) async {
+  for (int i = 0; i < 10; i++) {
+    await Future<void>.delayed(Duration.zero);
+  }
+  return owner.requests;
 }
 
 ListingsCubit _mineCubit(_Owner owner, {String phone = _viewer}) => ListingsCubit(listingsWrites: _Writes(), listingsOwner: owner)..bind(phone);
@@ -284,6 +327,134 @@ void main() {
       expect(owner.requests, ListingsCubit.mineAgainMaxPages, reason: 'bounded: two hundred rows are read three pages deep and no further');
       expect(cubit.mine, hasLength(150));
       expect(cubit.mineCompleted, isFalse);
+    });
+
+    group('A WRITE MADE WHILE THE QUIET READ IS OUT is not undone when the read lands (the read was asked before it, so it answers with what was)', () {
+      test('A DELETE: the deleted good does not come back, and the list is read again once', () async {
+        final _Owner owner = _Owner()..total = 2;
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        expect(cubit.mine.map((Listing l) => l.id), <String>[_id, 'm1']);
+        owner.hold = Completer<void>();
+        final Future<void> quiet = cubit.openMine();
+        await Future<void>.delayed(Duration.zero);
+        final int out = owner.requests;
+        expect(await cubit.deleteListing(cubit.mine.firstWhere((Listing l) => l.id == _id)), isTrue);
+        expect(cubit.mine.map((Listing l) => l.id), <String>['m1'], reason: 'removed here at once');
+        owner.hold!.complete();
+        await quiet;
+        expect(await _drained(owner), out + 1, reason: 'one more read, asked after the delete, and then the loop ends');
+        expect(cubit.mine.map((Listing l) => l.id), <String>['m1'], reason: 'the answer asked before the delete did not bring the good back');
+        expect(await _drained(owner), out + 1, reason: 'nothing keeps reading');
+      });
+
+      test('«تم البيع»: the row ends sold, the write asks nothing on top of the read out, and a second read is sent', () async {
+        final _Owner owner = _Owner();
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        owner.hold = Completer<void>();
+        final Future<void> quiet = cubit.openMine();
+        await Future<void>.delayed(Duration.zero);
+        final int out = owner.requests;
+        final Future<bool> write = cubit.setAvailability(cubit.mine.single, dealStatus: ListingDealStatus.sold);
+        await Future<void>.delayed(Duration.zero);
+        expect(owner.requests, out, reason: 'a read is out: the write\'s own re-read waits for it, not on top of it');
+        final List<ListingsStates> heard = <ListingsStates>[];
+        final StreamSubscription<ListingsStates> sub = cubit.stream.listen(heard.add);
+        owner.hold!.complete();
+        await quiet;
+        expect(await write, isTrue);
+        expect(await _drained(owner), out + 1, reason: 'the second read the write asked for was sent, once');
+        await sub.cancel();
+        expect(cubit.mine.single.dealStatus, ListingDealStatus.sold, reason: 'the row the server holds, not the one it held when the first read was asked');
+        expect(
+          heard.whereType<MyListingsState>().expand((MyListingsState s) => s.listings).where((Listing l) => l.dealStatus != ListingDealStatus.sold),
+          isEmpty,
+          reason: 'the answer asked before the write was never drawn, not even for a moment: «متاح» does not flash back',
+        );
+      });
+
+      test('AN EDIT: the edited title stays when the read from before it lands', () async {
+        final _Owner owner = _Owner();
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        owner.hold = Completer<void>();
+        final Future<void> quiet = cubit.openMine();
+        await Future<void>.delayed(Duration.zero);
+        expect(await cubit.resubmit(_good(title: 'عنوان بعد التعديل')), isTrue);
+        expect(cubit.mine.single.title, 'عنوان بعد التعديل');
+        owner.hold!.complete();
+        await quiet;
+        await _drained(owner);
+        expect(cubit.mine.single.title, 'عنوان بعد التعديل', reason: 'the read asked before the edit did not put the old title back');
+      });
+
+      test('A NEW AD: the row just published is still there when the read from before it lands', () async {
+        final _Owner owner = _Owner();
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        owner.hold = Completer<void>();
+        final Future<void> quiet = cubit.openMine();
+        await Future<void>.delayed(Duration.zero);
+        expect(await cubit.publish(_good(title: 'إعلان جديد')), 'm1');
+        owner.hold!.complete();
+        await quiet;
+        await _drained(owner);
+        expect(cubit.mine.map((Listing l) => l.id).toSet(), <String>{_id, 'm1'}, reason: 'the answer asked before the publish did not take the new ad away');
+      });
+
+      test('A WRITE WHILE A PAGE IS BEING READ (the next fifty, not the quiet read): the rows end as the server holds them, not as the page was asked', () async {
+        final _Owner owner = _Owner()..total = 100;
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        expect(cubit.mine, hasLength(50));
+        owner.hold = Completer<void>();
+        final Future<void> page = cubit.loadMine(more: true);
+        await Future<void>.delayed(Duration.zero);
+        expect(await cubit.setAvailability(cubit.mine.first, dealStatus: ListingDealStatus.sold), isTrue);
+        owner.hold!.complete();
+        await page;
+        await _drained(owner);
+        expect(cubit.mine, hasLength(100));
+        expect(cubit.mine.where((Listing l) => l.dealStatus != ListingDealStatus.sold), isEmpty, reason: 'every row read again after the write, the page\'s own included');
+      });
+
+      test('A RESET ASKED WHILE A READ IS OUT is not lost: the list is read again when that read has landed', () async {
+        final _Owner owner = _Owner();
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        owner.requests = 0;
+        owner.hold = Completer<void>();
+        final Future<void> quiet = cubit.openMine();
+        await Future<void>.delayed(Duration.zero);
+        owner.deal = 'sold';
+        await cubit.loadMine(reset: true);
+        expect(owner.requests, 1, reason: 'asked on top of the one out: it is not');
+        owner.hold!.complete();
+        await quiet;
+        expect(await _drained(owner), 2, reason: 'the reset waited, then was read');
+        expect(cubit.mine.single.dealStatus, ListingDealStatus.sold);
+      });
+
+      test('NO WRITE, NO SECOND READ: a read that lands with nothing written meanwhile is the only one', () async {
+        final _Owner owner = _Owner();
+        final ListingsCubit cubit = ListingsCubit(listingsWrites: _OwnWrites(owner), listingsOwner: owner)..bind(_viewer);
+        addTearDown(cubit.close);
+        await cubit.loadMine();
+        owner.requests = 0;
+        owner.hold = Completer<void>();
+        final Future<void> quiet = cubit.openMine();
+        await Future<void>.delayed(Duration.zero);
+        owner.hold!.complete();
+        await quiet;
+        expect(await _drained(owner), 1);
+      });
     });
 
     test('A QUIET READ WHILE ANOTHER IS OUT asks for nothing more (rows held): two pushes in a row make one request, not two over each other', () async {
