@@ -37,6 +37,9 @@
 //   * reports_undecided_alert  — a pending report of which nobody may decide, because every live moderator is a
 //                                party of it himself (a party never decides, 0519), is raised once a day per
 //                                report, and owner_alerts_sweep tells the owner's accounts the same way.
+//   * verifications_undecided_alert — a pending verification request whose applicant is the ONLY live moderator
+//                                (nobody may decide it: a moderator never decides his own, 0524) is raised once a
+//                                day per request, and owner_alerts_sweep tells the owner's accounts the same way.
 //   * the uploads sweep (19a)  — a signature nobody finished, AND (19c) a picture somebody
 //                                replaced: the OBJECTS first — both addresses of a public
 //                                image, since 0233 — and then the row (0231, 0235). Not in
@@ -98,6 +101,8 @@ export const SWEEPS: readonly Sweep[] = [
   { name: 'complaints_undecided_alert', sql: 'SELECT complaints_undecided_alert() AS n' },
   // A pending report every live moderator is a party of: nobody may decide it (0519), raised once a day like the complaint above.
   { name: 'reports_undecided_alert', sql: 'SELECT reports_undecided_alert() AS n' },
+  // A pending verification request whose applicant is the only live moderator: nobody may decide it (0524), raised once a day too.
+  { name: 'verifications_undecided_alert', sql: 'SELECT verifications_undecided_alert() AS n' },
   { name: 'owner_alerts_sweep', sql: 'SELECT owner_alerts_sweep(200) AS n' },
 ];
 
