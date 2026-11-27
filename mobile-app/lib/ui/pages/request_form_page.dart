@@ -29,6 +29,7 @@ import '../widgets/properties/location_picker.dart';
 import '../widgets/place_picker.dart';
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
+import '../widgets/marked_field.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
 import '../widgets/request/trade_picker.dart';
@@ -971,9 +972,9 @@ class _RequestFormPageState extends State<RequestFormPage> {
     );
   }
 
-  static const Color _red = Color(0xFFB3261E);
-  static const Color _redGround = Color(0xFFFDEDED);
-  static const Color _redEdge = Color(0xFFF5C6C4);
+  static const Color _red = kMarkRed;
+  static const Color _redGround = kMarkRedGround;
+  static const Color _redEdge = kMarkRedEdge;
 
   /// Every problem drawn, above the form, each a tap away from its field.
   Widget _summary(List<RequestProblem> shown) {
@@ -1047,40 +1048,11 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final List<String> said = <String>[
       for (final RequestProblem p in _shownNow) if (p.frame == id) p.message,
     ];
-    final bool red = said.isNotEmpty;
-    return Container(
-      key: _frames.putIfAbsent(id, () => GlobalKey(debugLabel: 'request-$id')),
-      padding: EdgeInsets.all(5.r),
-      decoration: BoxDecoration(
-        color: red ? _redGround : Colors.transparent,
-        borderRadius: BorderRadius.circular(12.r),
-        border: Border.all(color: red ? _red : Colors.transparent, width: 1.5),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          child,
-          if (red)
-            Padding(
-              padding: EdgeInsets.only(top: 6.h),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: <Widget>[
-                  Icon(Icons.error_outline, size: 15.r, color: _red),
-                  SizedBox(width: 6.w),
-                  Expanded(
-                    child: Text(
-                      said.join('\n'),
-                      key: ValueKey<String>('request-error-$id'),
-                      style: TextStyle(fontSize: 12.r, height: 1.4, color: _red),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-        ],
-      ),
+    return MarkedFrame(
+      frameKey: _frames.putIfAbsent(id, () => GlobalKey(debugLabel: 'request-$id')),
+      message: said.isEmpty ? null : said.join('\n'),
+      errorKey: ValueKey<String>('request-error-$id'),
+      child: child,
     );
   }
 
