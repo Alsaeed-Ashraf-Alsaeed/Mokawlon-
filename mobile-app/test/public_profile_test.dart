@@ -345,7 +345,7 @@ void main() {
       'lib/ui/pages/chat_room_page.dart': 'PublicProfilePage(door: ProfileDoor.thread, thing: widget.chatId)',
       // The profile already read for the row's avatar travels with it (taker, 12 Nov: the publisher's picture on the ad).
       'lib/ui/pages/property_page.dart': 'PublicProfilePage(door: ProfileDoor.property, thing: property.id, initial: _publisherProfile',
-      'lib/ui/pages/listing_page.dart': 'PublicProfilePage(door: ProfileDoor.listing, thing: listing.id)',
+      'lib/ui/pages/listing_page.dart': 'PublicProfilePage(door: ProfileDoor.listing, thing: listing.id, initial: _sellerProfile',
       // A rating the reader gave, from the notice of a reply to it (0460): the rated person's ratings page, on that rating.
       'lib/ui/pages/notifications_page.dart': 'publicRatingsPage(profiles, ProfileDoor.rated, id,',
       'lib/ui/pages/full_asked_service_page.dart': 'PublicProfilePage(door: ProfileDoor.request, thing: widget.askedService.apiId)',
