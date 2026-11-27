@@ -61,15 +61,16 @@ export function whereIs(piece) {
 /**
  * The path after `--out` in `argv`, or `fallback` when the flag is absent.
  *
- * The flag present with nothing usable after it — last in the list, or followed by another flag — THROWS. It used to
- * fall back to `fallback`, which for every generator is the site's mirror under `webapp/`, so a mistyped
- * `--out` wrote the paused site's file: the opposite of what the flag exists for.
+ * The flag present with nothing usable after it — last in the list, or followed by anything that starts with a dash (another
+ * flag, or `-x`, which would be written as a file of that name) — THROWS. It used to fall back to `fallback`, which for every
+ * generator is the site's mirror under `webapp/`, so a mistyped `--out` wrote the paused site's file: the opposite of what the
+ * flag exists for. A path that really starts with a dash is written `./-x`.
  */
 export function outPath(argv, fallback) {
   const at = argv.indexOf('--out');
   if (at < 0) return fallback;
   const given = argv[at + 1];
-  if (given === undefined || given === '' || given.startsWith('--')) {
+  if (given === undefined || given === '' || given.startsWith('-')) {
     throw new Error(`--out needs a path after it (got ${given === undefined ? 'nothing' : JSON.stringify(given)}); `
       + `refusing to fall back to ${fallback}`);
   }
@@ -81,8 +82,11 @@ export function outPath(argv, fallback) {
  *
  * A generator writes the paused site's mirror when it is run with no argument, so an argument it silently ignored was a way to write it: `--out=/tmp/x.ts` (the `=` form, which
  * `outPath` does not see), `--check` on a generator that has no check, a path with no flag. The shape is `backend/tools/copyright_headers.mjs`'s, which stamped 409 files for
- * `--help` (docs/LESSONS.md, 25 Nov 2026). Known: `--out <path>` (a bare `--out`, or one followed by a flag, is `outPath`'s to refuse by name), and the generator's own [flags].
+ * `--help` (docs/LESSONS.md, 25 Nov 2026). Known: `--out <path>` (a bare `--out`, or one followed by a `--flag`, is `outPath`'s to refuse by name), and the generator's own [flags].
  * `--help` and `-h` print the usage and exit 0.
+ *
+ * TWO MORE FORMS OF `--out` ARE REFUSED HERE (the re-review's Q5): `--out` followed by a word that starts with ONE dash (`--out -x` wrote a file named `-x`, and exited 0), and a SECOND
+ * `--out` (`--out a.ts --out b.ts` wrote `a.ts` and ignored `b.ts` without a word). Each answers with its own line before the usage, and exit code 2.
  *
  * @param {string[]} argv      `process.argv`.
  * @param {{ script: string, mirror: string, flags?: Array<[string, string]> }} about   The script's own path, the mirror it writes with no argument, and its other flags with what each does.
@@ -103,16 +107,26 @@ export function refuseUnknownArguments(argv, { script, mirror, flags = [] }) {
     process.exit(0);
   }
   const unknown = [];
+  const refused = [];
+  let outs = 0;
   for (let i = 0; i < rest.length; i++) {
     if (rest[i] === '--out') {
-      // Its value is the next word unless that is a flag: a bare `--out` is `outPath`'s to refuse.
-      if (rest[i + 1] !== undefined && !rest[i + 1].startsWith('--')) i++;
+      const value = rest[i + 1];
+      // Its value is the next word unless that is a `--flag`: an `--out` with none is `outPath`'s to refuse by name («--out needs a path after it»), and is not counted below.
+      if (value !== undefined && value.startsWith('--')) continue;
+      outs++;
+      if (value !== undefined) {
+        // One that starts with a single dash is refused here, by name.
+        if (value.startsWith('-')) refused.push(`--out needs a path, and ${JSON.stringify(value)} starts with a dash (a path that does is written ./${value})`);
+        i++;
+      }
+      if (outs === 2) refused.push('--out was given twice; give it once');
     } else if (!known.has(rest[i])) {
       unknown.push(rest[i]);
     }
   }
-  if (unknown.length > 0) {
-    console.error(`unknown argument: ${unknown.join(' ')}\n${usage}`);
+  if (unknown.length > 0 || refused.length > 0) {
+    console.error(`${[...(unknown.length > 0 ? [`unknown argument: ${unknown.join(' ')}`] : []), ...refused].join('\n')}\n${usage}`);
     process.exit(2);
   }
 }

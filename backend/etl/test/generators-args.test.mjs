@@ -81,6 +81,13 @@ const BAD_FOR_ALL = [
   ['an unknown flag, then --out and a path', ['--bogus', '--out', 'elsewhere/y.ts']],
   ['--Out (case)', ['--Out', 'elsewhere/y.ts']],
   ['--out followed by an unknown flag (the flag is not its value)', ['--out', '--bogus']],
+  // The re-review's Q5 (fix round 2). Each of these exited 0 and wrote: `--out -x` a file NAMED `-x`, the second `--out` was ignored without a word.
+  ['--out -x: a value that starts with a dash is not a path (it wrote a file named -x)', ['--out', '-x'], /--out needs a path, and "-x" starts with a dash/],
+  ['--out - (a lone dash)', ['--out', '-'], /--out needs a path, and "-" starts with a dash/],
+  ['--out -x after a path and a good --out is still refused', ['--out', 'elsewhere/a.ts', '--out', '-x'], /--out was given twice/],
+  ['a SECOND --out with a path (the first was used and the second ignored)', ['--out', 'elsewhere/a.ts', '--out', 'elsewhere/b.ts'], /--out was given twice; give it once/],
+  ['a second --out with nothing after it', ['--out', 'elsewhere/a.ts', '--out'], /--out was given twice/],
+  ['three --out in a row', ['--out', 'elsewhere/a.ts', '--out', 'elsewhere/b.ts', '--out', 'elsewhere/c.ts'], /--out was given twice/],
 ];
 // `--check` is the project generator's own, and nobody else's: on the other two it was ignored and the mirror was written.
 const BAD_FOR = {
@@ -91,13 +98,13 @@ const BAD_FOR = {
 
 describe('a generator refuses an argument it does not know: the usage, exit code 2, nothing read and nothing written', () => {
   for (const [name] of GENERATORS) {
-    for (const [what, args] of [...BAD_FOR_ALL, ...BAD_FOR[name]]) {
+    for (const [what, args, message] of [...BAD_FOR_ALL, ...BAD_FOR[name]]) {
       test(`${name}: ${what}`, () => {
         // The bare tree has no Dart: a refusal that came after the read would die on the missing file, with another exit code and another message.
         const before_ = snapshot(bare);
         const r = run(bare, name, ...args);
         assert.equal(r.status, 2, `exit ${r.status}; stderr: ${r.stderr.slice(0, 300)}`);
-        assert.match(r.stderr, /unknown argument: /);
+        assert.match(r.stderr, message ?? /unknown argument: /);
         assert.match(r.stderr, new RegExp(`usage: node backend/tools/generate_${name}_schema\\.mjs`));
         assert.match(r.stderr, /--out <path>/);
         assert.match(r.stderr, /Any other argument is refused with exit code 2/);
@@ -154,6 +161,16 @@ describe('CONTROLS: the same generators, in the same copy, do write when the arg
       const r = run(full, name, '--out', target);
       assert.equal(r.status, 0, r.stderr);
       assert.ok(existsSync(target));
+      assert.equal(snapshot(full)[mirrorOf(name)], before_[mirrorOf(name)], 'the mirror was written as well');
+      rmSync(target);
+    });
+
+    test(`${name}: --out <path> with a dot in front of a dash writes there (the way to name a file that starts with one), and only once`, () => {
+      const target = join(full, 'elsewhere', `-${name}Schema.ts`);
+      const before_ = snapshot(full);
+      const r = run(full, name, '--out', `./elsewhere/-${name}Schema.ts`);
+      assert.equal(r.status, 0, r.stderr);
+      assert.ok(existsSync(target), 'the file named with a leading dash after the ./ was not written');
       assert.equal(snapshot(full)[mirrorOf(name)], before_[mirrorOf(name)], 'the mirror was written as well');
       rmSync(target);
     });

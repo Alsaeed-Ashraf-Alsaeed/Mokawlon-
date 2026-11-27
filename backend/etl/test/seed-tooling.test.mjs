@@ -197,9 +197,16 @@ describe('outPath() answers the flag\'s value, or the fallback when the flag is 
   });
 
   test('present with nothing usable after it: it throws and names the fallback it refuses', () => {
-    for (const argv of [['node', 'g.mjs', '--out'], ['node', 'g.mjs', '--out', ''], ['node', 'g.mjs', '--out', '--check']]) {
+    for (const argv of [['node', 'g.mjs', '--out'], ['node', 'g.mjs', '--out', ''], ['node', 'g.mjs', '--out', '--check'],
+      // A value that starts with ONE dash is no path either (the re-review's Q5): `--out -x` wrote a file named `-x`.
+      ['node', 'g.mjs', '--out', '-x'], ['node', 'g.mjs', '--out', '-']]) {
       assert.throws(() => outPath(argv, '/mirror.ts'), /--out needs a path after it.*\/mirror\.ts/, JSON.stringify(argv));
     }
+  });
+
+  test('a path that starts with a dash is written with ./ in front, and is the path', () => {
+    assert.equal(outPath(['node', 'g.mjs', '--out', './-x.ts'], '/mirror.ts'), './-x.ts');
+    assert.equal(outPath(['node', 'g.mjs', '--out', 'a-b.ts'], '/mirror.ts'), 'a-b.ts');
   });
 });
 
