@@ -139,7 +139,7 @@ int listingUnitDecimals(String key) => kListingUnitWords[key.trim()]?.decimals ?
 
 /// The case a counted noun stands in (goods partial-take plan §4). Only a count of one and a count of two change with it: «طن واحد» / «طنًا واحدًا»,
 /// «طنان» / «طنين». Three and up take the plural or the accusative singular in every case. A subject, a predicate and a label («متوفر 8 أمتار طولية»,
-/// «الكمية: طنان») are [nom]; the object of a verb («أخذت طنًا واحدًا») is [acc]; after a preposition or a noun («بـ طنين», «أقل طلب طنين») is [gen].
+/// «الكمية: طنان») are [nom]; the object of a verb («أخذت طنًا واحدًا») is [acc]; after a preposition or a noun («بـ طنين», «ثمن طنين») is [gen].
 enum ArCase { nom, acc, gen }
 
 /// One unit's count words (plan §4), by its stored key: every form [listingCount] draws. All are the words as written, never derived from another.

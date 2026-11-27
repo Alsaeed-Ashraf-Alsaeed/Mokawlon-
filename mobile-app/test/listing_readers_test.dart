@@ -227,8 +227,8 @@ void main() {
       expect(_l('sale', brand: 'كاتربيلر', model: '320D', minOrder: 5, unit: 'طن').footLine, 'كاتربيلر 320D · أقل طلب 5 أطنان');
       expect(_l('sale', brand: 'كاتربيلر', minOrder: 2.5, unit: 'طن').footLine, 'كاتربيلر · أقل طلب 2.5 طن');
       expect(_l('exchange', minOrder: 5).footLine, 'أقل طلب 5');
-      // «أقل طلب» governs what follows it, so a lowest order of two is genitive.
-      expect(_l('sale', minOrder: 2, unit: 'طن').footLine, 'أقل طلب طنين');
+      // A subject and its predicate, so a lowest order of two is nominative: «أقل طلب طنان», never «طنين».
+      expect(_l('sale', minOrder: 2, unit: 'طن').footLine, 'أقل طلب طنان');
       expect(_l('sale', minOrder: 1, unit: 'طن').footLine, 'أقل طلب طن واحد');
       expect(_l('sale').footLine, '');
       for (final String o in <String>['rent', 'dailyRent', 'wantedBuy', 'wantedRent']) {

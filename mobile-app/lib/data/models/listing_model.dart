@@ -625,8 +625,8 @@ class Listing {
     final List<String> parts = <String>[];
     final String maker = brand.trim();
     if (maker.isNotEmpty) parts.add(model.trim().isEmpty ? maker : '$maker ${model.trim()}');
-    // «أقل طلب» governs what follows it: the genitive («أقل طلب طنين»).
-    if (mode == ListingMode.sale && minOrder > 0) parts.add('أقل طلب ${listingCount(minOrder, unit, null, grammaticalCase: ArCase.gen)}');
+    // NOMINATIVE: the line is a subject and its predicate («أقلُّ طلبٍ طنان», as «أقلُّ سعرٍ مئةُ ريال»), the way the page reads «أقل كمية للطلب: طنان».
+    if (mode == ListingMode.sale && minOrder > 0) parts.add('أقل طلب ${listingCount(minOrder, unit, null, grammaticalCase: ArCase.nom)}');
     return parts.join(' · ');
   }
 
