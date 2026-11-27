@@ -353,7 +353,8 @@ void main() {
       for (final MapEntry<String, String> e in groupOfOther.entries) {
         expect(_t(e.key).group.label, e.value, reason: '${e.key}: the group\'s label moved');
         expect(listingStepTwoTitle(_t(e.key)), 'مواصفات صنفك', reason: e.key);
-        expect(listingStepTwoSubject(_t(e.key)), 'صنفك من ${e.value}', reason: e.key);
+        // «غير مصنّف» names no section: its «أخرى» type speaks of «صنفك» alone (the lead, 27 Nov).
+        expect(listingStepTwoSubject(_t(e.key)), e.key == 'otherMiscGeneral' ? 'صنفك' : 'صنفك من ${e.value}', reason: e.key);
       }
       for (final ListingTypeSpec t in kListingTypes.values) {
         if (groupOfOther.containsKey(t.key)) continue;
@@ -368,6 +369,9 @@ void main() {
       expect(listingOtherTypeSubject('  أخرى '), 'صنفك');
       expect(listingOtherTypeSubject(''), 'صنفك');
       expect(listingOtherTypeSubject('مواد أخرى'), 'صنفك من مواد أخرى', reason: 'a group that only ends with it is a name like any other');
+      expect(listingOtherTypeSubject('غير مصنّف'), 'صنفك', reason: '«من غير مصنّف» tells the seller nothing');
+      expect(listingOtherTypeSubject(' غير مصنّف '), 'صنفك');
+      expect(listingOtherTypeSubject('غير مصنّفة'), 'صنفك من غير مصنّفة', reason: 'only that one label, not a prefix');
     });
 
     test('THE REST OF THE HEADER LINE IS UNCHANGED, in all three wordings', () {

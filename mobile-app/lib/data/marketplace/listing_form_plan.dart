@@ -173,10 +173,13 @@ String listingStepTwoTitle(ListingTypeSpec spec) => 'مواصفات ${spec.label
 /// starts with it, is not said («أسئلة عن صنفك من أخرى» is the same wording again): that line speaks of «صنفك» alone.
 String listingStepTwoSubject(ListingTypeSpec spec) => spec.label == kOtherTypeLabel ? listingOtherTypeSubject(spec.group.label) : spec.label;
 
-/// «صنفك من {القسم}» for the group [groupLabel], or «صنفك» when the group is itself only «أخرى» or starts with it.
+/// The label of the one group that names no section: «أسئلة عن صنفك من غير مصنّف» tells the seller nothing, so the «أخرى» type of that group speaks of «صنفك» alone.
+const String kUnclassifiedGroupLabel = 'غير مصنّف';
+
+/// «صنفك من {القسم}» for the group [groupLabel], or «صنفك» when the group is itself only «أخرى», starts with it, or is [kUnclassifiedGroupLabel].
 String listingOtherTypeSubject(String groupLabel) {
   final String group = groupLabel.trim();
-  return group.isEmpty || group.startsWith(kOtherTypeLabel) ? 'صنفك' : 'صنفك من $group';
+  return group.isEmpty || group.startsWith(kOtherTypeLabel) || group == kUnclassifiedGroupLabel ? 'صنفك' : 'صنفك من $group';
 }
 
 /// The three questions a wish never asks (§5.2): a wish has no batch, no shelf life and nothing installed in its price.
