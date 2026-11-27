@@ -111,7 +111,8 @@ describe('0375 a complaint notice opens its case', () => {
       .map((r) => [r.opens, r.target_id]);
     assert.deepEqual(await at(id.respondent), [['complaint', c.id], ['complaint', c.id], ['complaint', c.id]]);
     assert.deepEqual(await at(id.complainant), [['complaint', c.id]]);
-    assert.deepEqual(await at(id.mod), [['complaintQueue', null]]);
+    // The digest of the filing, and (0523) the doorbell of the complainant's withdrawal: both open the queue, with no case on them.
+    assert.deepEqual(await at(id.mod), [['complaintQueue', null], ['complaintQueue', null]]);
   });
 
   test('the notices already written are given their case by the number in their isolate, only for a party to it', async () => {

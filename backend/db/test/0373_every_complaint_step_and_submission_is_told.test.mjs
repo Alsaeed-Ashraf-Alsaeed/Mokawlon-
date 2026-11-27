@@ -14,6 +14,11 @@ const PH = {
 };
 const LOCAL = (p) => `0${p.slice(4)}`;
 const ISO = (s) => `⁦${s}⁩`;
+// 0523 (the owner's settled copy, 27 Nov 2026): a moderator's move is named for what it is, and a complainant's step tells the moderators.
+const ASKED = { complainant: (c) => [`مطلوب إيضاح منك في الشكوى ${ISO(c)}`,
+  'طلبنا منك إيضاحًا لاستكمال دراسة الشكوى. افتح الشكوى لقراءة الطلب وإرسال ردك، ومدة المعالجة متوقفة حتى نستلم ردك.'],
+  respondent: (c) => [`طُلب إيضاح من مقدم الشكوى ${ISO(c)}`, 'حالة الشكوى الآن: بانتظار إيضاح من مقدم الشكوى، ولا يلزمك أي إجراء الآن.'] };
+const STARTED = (c) => `بدأت معالجة الشكوى ${ISO(c)}`;
 const DIGEST = {
   requests: 'مشاريع جديدة بانتظار المراجعة', verification: 'طلبات توثيق جديدة بانتظار المراجعة', complaints: 'شكاوى جديدة بانتظار المراجعة',
 };
@@ -118,14 +123,20 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     await as(null, "SELECT complaint_attach($1, $2, 'الفاتورة', 'image/jpeg', 900)", [c, LOCAL(PH.complainant)]);
     await as(null, "SELECT complaint_withdraw($1, $2, 'تمت التسوية')", [c, LOCAL(PH.complainant)]);
     const box = await inboxes();
-    assert.deepEqual(box.complainant.map((r) => [r.title, r.body]), [[`صدر قرار في الشكوى ${ISO(c)}`, 'حالة الشكوى الآن: بانتظار إيضاح منك.']]);
+    // 0523 (item 46): a request for a clarification is a request, not «صدر قرار».
+    assert.deepEqual(box.complainant.map((r) => [r.title, r.body]), [ASKED.complainant(c)]);
     assert.deepEqual(box.respondent.map((r) => [r.title, r.body]), [
-      [`صدر قرار في الشكوى ${ISO(c)}`, 'حالة الشكوى الآن: بانتظار إيضاح من مقدم الشكوى.'],
+      ASKED.respondent(c),
       [`رد جديد على الشكوى ${ISO(c)}`, 'أضاف مقدم الشكوى ردًا جديدًا على الشكوى.'],
       [`مرفقات جديدة على الشكوى ${ISO(c)}`, 'أرفق مقدم الشكوى مستندًا جديدًا بالشكوى.'],
       [`سُحبت الشكوى ${ISO(c)}`, 'سحب مقدم الشكوى شكواه.'],
     ]);
-    assert.deepEqual([box.modA.length, box.modB.length], [0, 0], 'the deciding moderator was told of their own decision, or a moderator of a reply');
+    // 0523 (item 47): the complainant's reply, attachment and withdrawal tell the moderators who may decide the case. BOTH are told, the
+    // moderator who asked included: a complainant's step has no actor (the API calls the doors as nobody), and nobody is tied to this case.
+    // What the asker was never told is his own decision, which is the decision's side of this test and unchanged.
+    const toModerators = [`رد على طلب الإيضاح في الشكوى ${ISO(c)}`, `مرفقات جديدة على الشكوى ${ISO(c)}`, `سُحبت الشكوى ${ISO(c)}`];
+    assert.deepEqual([box.modA.map((r) => r.title), box.modB.map((r) => r.title)], [toModerators, toModerators]);
+    assert.deepEqual([...box.modA, ...box.modB].map((r) => [r.type, r.by_system, r.actor_id, r.target_type, r.target_id]), Array(6).fill(['system', true, null, null, null]));
     // 0407: the decision told to both, and the respondent's reply, attachment and withdrawal, are all moderation notices.
     assert.deepEqual([...box.complainant, ...box.respondent].map((r) => r.type), Array(5).fill('moderation'));
     // A file landing once the case is closed is the register's own line (0278): public false, nobody told.
@@ -133,6 +144,7 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     const [{ pub }] = (await db.query('SELECT t.public AS pub FROM complaint_timeline t JOIN complaints k ON k.id = t.complaint_id WHERE k.case_number = $1 ORDER BY t.ordinal DESC LIMIT 1', [c])).rows;
     assert.deepEqual([landed, pub], ['completed', false], 'CONTROL: the late file wrote an internal line');
     assert.equal((await inboxes()).respondent.length, 4, 'an internal line told the respondent');
+    assert.equal((await inboxes()).modA.length, 3, 'an internal line told a moderator');
   });
 
   test('an appeal tells the respondent and the moderators; a reply while the appeal is open is a reply, not a second appeal', async () => {
@@ -144,12 +156,14 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     await respond(c);
     const t = await titles();
     assert.deepEqual(t.respondent, [`تظلّم على قرار الشكوى ${ISO(c)}`, `رد جديد على الشكوى ${ISO(c)}`]);
-    assert.deepEqual([t.modA, t.modB, t.complainant], [[DIGEST.complaints], [DIGEST.complaints], []]);
+    // 0523: the reply is told to the moderators too, after the appeal's digest (a reply during an appeal is a plain reply).
+    assert.deepEqual([t.modA, t.modB, t.complainant], [[DIGEST.complaints, `رد جديد على الشكوى ${ISO(c)}`], [DIGEST.complaints, `رد جديد على الشكوى ${ISO(c)}`], []]);
     assert.deepEqual((await inboxes()).respondent[0].body, 'قدّم مقدم الشكوى تظلمًا على القرار، وهو قيد النظر.');
-    // 0407: the appeal and the reply tell the respondent as moderation notices; the moderators' notice of the appeal stays `system`.
+    // 0407: the appeal and the reply tell the respondent as moderation notices; the moderators' notices (the appeal's digest and, since
+    // 0523, the reply's doorbell) stay `system`.
     const boxes = await inboxes();
     assert.deepEqual([boxes.respondent.map((r) => r.type), [...boxes.modA, ...boxes.modB].map((r) => r.type)],
-      [['moderation', 'moderation'], ['system', 'system']]);
+      [['moderation', 'moderation'], ['system', 'system', 'system', 'system']]);
   });
 
   test('a decision on a case filed by a phone with no account, or against nobody, tells whoever is there; a moderator who decides their own case is not told', async () => {
@@ -157,13 +171,13 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     const none = await file({ against: null });
     await decide(none, 'inReview', 'underStudy');
     let t = await titles();
-    assert.deepEqual([t.complainant, t.respondent], [[`صدر قرار في الشكوى ${ISO(none)}`], []]);
+    assert.deepEqual([t.complainant, t.respondent], [[STARTED(none)], []]);   // 0523: work starting is a start, not a decision
     await fresh();
     // Against modB, decided by modA: modB is told as the respondent; modA, the decider, of nothing.
     const onMod = await file({ against: PH.modB });
     await decide(onMod, 'inReview', 'underStudy');
     t = await titles();
-    assert.deepEqual(t.modB.filter((x) => x !== DIGEST.complaints), ['قُدّمت شكوى بحقك', `صدر قرار في الشكوى ${ISO(onMod)}`]);
+    assert.deepEqual(t.modB.filter((x) => x !== DIGEST.complaints), ['قُدّمت شكوى بحقك', STARTED(onMod)]);
     assert.deepEqual(t.modA.filter((x) => x !== DIGEST.complaints), []);
   });
 
@@ -218,7 +232,7 @@ describe('0373 every complaint step tells the parties it is not theirs (owner, 7
     const c = await file({ from: PH.modA, against: PH.modB });
     await decide(c, 'inReview', 'underStudy');
     const t = await titles();
-    assert.deepEqual(t.modB.filter((x) => x !== DIGEST.complaints), ['قُدّمت شكوى بحقك', `صدر قرار في الشكوى ${ISO(c)}`]);
+    assert.deepEqual(t.modB.filter((x) => x !== DIGEST.complaints), ['قُدّمت شكوى بحقك', STARTED(c)]);
     assert.deepEqual(t.modA, [], 'the deciding complainant was told of their own decision');
   });
 });

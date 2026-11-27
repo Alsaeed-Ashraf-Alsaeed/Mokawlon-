@@ -92,7 +92,7 @@ const TYPES = {
   report_tells_owner: [2, 0, 0],                // the variable's one value, and the notice to the contractors on a project (0437, D4's type); the assignments are asserted gone below
   report_tells_reporter: [1, 0, 0], report_restore_tells_reporter: [1, 0, 0], review_delete: [1, 0, 0], review_tells_subject: [1, 0, 0],
   verification_decide: [1, 0, 0],
-  trg_complaint_step_tells: [2, 2, 0],          // the decision and the respondent's steps move; the moderators' doorbell and its dedupe stay `system`
+  trg_complaint_step_tells: [2, 4, 0],          // the decision and the respondent's steps move; the moderators' doorbell and its dedupe stay `system`, and 0523's doorbell for a reply, an attachment or a withdrawal, with its dedupe, is the other two
   account_unsuspend: [1, 0, 0], suspension_end_sweep: [1, 0, 0],
   request_review: [2, 0, 2],                    // the customer's notice and the quote holders' move; the two announcements stay `matchingProject`
   ad_review: [1, 0, 0], listing_review: [1, 0, 0], property_review: [1, 0, 0],
