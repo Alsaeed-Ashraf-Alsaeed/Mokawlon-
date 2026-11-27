@@ -25,8 +25,8 @@ enum NotificationChannel {
   /// for someone in a busy trade or anyone who does not want every project.
   matchingProjects,
 
-  /// Offers, acceptances, rejections, withdrawals, plan and stage movement —
-  /// anything about work already in flight.
+  /// Offers, acceptances, rejections, withdrawals, and the moments of your own adverts,
+  /// goods, deals and account — anything about work already in flight.
   myWork,
 
   /// Ratings, comments and contact leads on your profile or your goods.
@@ -225,6 +225,10 @@ const NotificationType kDoorbellType = NotificationType.system;
 /// By the list, exactly: a name that merely ends in «Queue», or differs in case, is not one. The list is held equal to the
 /// router's screens and to the places core names by `notification_doorbell_rule_test.dart`, so a queue the server adds and the
 /// app does not know fails there. `targetType` is the row's, and a push's: the server sends the place it opens in both.
+///
+/// A notice written to moderators that opens NO place is not a doorbell and the switch still hides it: today that is «هوية نفاذ
+/// مكررة» (`nafath_bind`, 0452), typed `system` with no place. When Nafath goes live it should get a place, or the type
+/// `moderation`, so it follows the rule (pwR5-C1c review L-3).
 bool opensAModeratorQueue(String? targetType) => targetType != null && NotificationTarget.queues.contains(targetType);
 
 /// Which kinds of notification this device wants.
@@ -270,8 +274,9 @@ class NotificationPrefs extends ChangeNotifier {
   ///
   /// The server counts by TYPE, so it cannot keep a doorbell and drop a welcome note: [kDoorbellType] is the one type that
   /// carries both. For an account on the moderators' list (the only one a doorbell is written to) that type is NOT told as muted, so
-  /// a doorbell the list shows is counted on the bell. The cost, said plainly: a welcome or an identity result of that account,
-  /// hidden by the switch, is counted until it is read. The exact count wants the server to keep the doorbells when it leaves a
+  /// a doorbell the list shows is counted on the bell. The cost, said plainly: EVERY `system` notice of that account that the switch
+  /// hides (a welcome, an identity result, a licence or FAL reminder, a deal withdrawn, a rating reminder, a block, about twenty
+  /// server writers) is counted until it is read. The exact count wants the server to keep the doorbells when it leaves a
   /// type out: a change on the server's side, which is not here.
   Set<NotificationType> typesToLeaveOutOfTheBell({required bool listedModerator}) => <NotificationType>{
         for (final NotificationType type in NotificationType.values)
