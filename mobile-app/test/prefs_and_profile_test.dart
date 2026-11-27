@@ -248,15 +248,27 @@ void main() {
     });
 
     test('the prompt stops before 100%', () {
-      // Everything that earns work, portfolio skipped: informative, not nagged.
+      // Everything that earns work, portfolio skipped (served as none): informative, not nagged.
+      final ProfileCompleteness result = ProfileCompleteness.of(_contractor(
+        services: <dynamic>['كهربائي'],
+        hourlyRate: '120',
+        aboutMe: 'خبرة',
+        imageUrl: 'https://example.com/a.png',
+      )..portfolioTotal = 0);
+      expect(result.percent, 90);
+      expect(result.shouldPrompt, isFalse);
+    });
+
+    test('a model that does not carry the works (the account\'s own, from /me) is scored over the four it does: complete with all four', () {
+      // profile_completeness_me_model_test.dart holds this on the real /me mapping; here the model is built by hand.
       final ProfileCompleteness result = ProfileCompleteness.of(_contractor(
         services: <dynamic>['كهربائي'],
         hourlyRate: '120',
         aboutMe: 'خبرة',
         imageUrl: 'https://example.com/a.png',
       ));
-      expect(result.percent, 90);
-      expect(result.shouldPrompt, isFalse);
+      expect(result.percent, 100);
+      expect(result.gaps, isEmpty);
     });
 
     test('gaps come back most costly first', () {
