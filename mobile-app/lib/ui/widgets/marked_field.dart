@@ -101,9 +101,7 @@ Future<void> revealInScroll(GlobalKey frame, {double alignment = kRevealAlignmen
   if (list == null || box == null || !box.attached) return;
   final RenderAbstractViewport? viewport = RenderAbstractViewport.maybeOf(box);
   if (viewport == null) return;
-  final double target = _offsetWithTopAt(viewport, box, list.position, alignment);
-  if (target == list.position.pixels) return;
-  await list.position.animateTo(target, duration: kRevealDuration, curve: Curves.easeOutCubic);
+  await list.position.animateTo(_offsetWithTopAt(viewport, box, list.position, alignment), duration: kRevealDuration, curve: Curves.easeOutCubic);
 }
 
 /// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list, scrolls it up until its top stands about
@@ -122,8 +120,7 @@ Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}
   // Where the question's top is now, as a distance below the top of the visible part: the offset that would put it at the very top, less where the list is.
   final double belowTop = viewport.getOffsetToReveal(box, 0).offset - position.pixels;
   if (belowTop < position.viewportDimension) return;
-  final double target = _offsetWithTopAt(viewport, box, position, alignment);
-  // Never up.
-  if (target <= position.pixels) return;
-  await position.animateTo(target, duration: kRevealDuration, curve: Curves.easeOutCubic);
+  // Never up: a row whose top is at or above the top of the view was returned from above, and one below it is scrolled TO, which is further down (a list already
+  // at its end, which cannot go further, is asked to go where it is, and does not move).
+  await position.animateTo(_offsetWithTopAt(viewport, box, position, alignment), duration: kRevealDuration, curve: Curves.easeOutCubic);
 }
