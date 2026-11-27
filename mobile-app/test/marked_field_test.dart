@@ -25,8 +25,8 @@ void main() {
       home: Scaffold(
         body: SizedBox(
           height: viewHeight,
-          // A column in a scroll view, as the form's steps are: every row is built, so every key has a place (a lazy ListView builds only what is near the
-          // screen, and a row far below it could not be found).
+          // A column in a scroll view: every row is built, so every key has a place. (The goods form's steps are lazy lists and build every field for the length of
+          // a scroll; the request form's are columns. The two scrolls do not care which.)
           child: SingleChildScrollView(
             controller: controller,
             child: Column(
@@ -64,6 +64,43 @@ void main() {
       await tester.pumpAndSettle();
       await done;
       expect(controller.offset, 50);
+    });
+
+    testWidgets('IN VIEW means the row\'s top is at least 48 px above the foot of the view (review NIT4): at exactly 48 the list does not move', (WidgetTester tester) async {
+      await openList(tester);
+      // Row 4 starts at 400; scrolled to 48 its top is at 352 of a 400 view: 48 above the foot.
+      controller.jumpTo(48);
+      await tester.pump();
+      final Future<void> done = scrollToNewRow(rows[4]);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 48);
+    });
+
+    testWidgets('A ROW CLOSER TO THE FOOT THAN 48 px is scrolled to: at 47 above the foot (its label is cut by the edge of the screen) the list goes down to it', (WidgetTester tester) async {
+      await openList(tester);
+      controller.jumpTo(47);
+      await tester.pump();
+      final Future<void> done = scrollToNewRow(rows[4]);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 4 * rowHeight - near, reason: 'row 4 stood at 353 of a 400 view; its top is brought to 12% of the view');
+    });
+
+    testWidgets('a row one pixel inside the view\'s foot, and one just past it, are both scrolled to', (WidgetTester tester) async {
+      await openList(tester);
+      controller.jumpTo(1);
+      await tester.pump();
+      Future<void> done = scrollToNewRow(rows[4]);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 4 * rowHeight - near, reason: 'row 4 at 399 of a 400 view');
+      controller.jumpTo(0);
+      await tester.pump();
+      done = scrollToNewRow(rows[4]);
+      await tester.pumpAndSettle();
+      await done;
+      expect(controller.offset, 4 * rowHeight - near, reason: 'row 4 at 400, at the foot, which is below the view');
     });
 
     testWidgets('a row ABOVE the view is never scrolled to: the list never goes up', (WidgetTester tester) async {

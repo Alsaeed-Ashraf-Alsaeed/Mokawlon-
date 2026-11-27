@@ -104,7 +104,11 @@ Future<void> revealInScroll(GlobalKey frame, {double alignment = kRevealAlignmen
   await list.position.animateTo(_offsetWithTopAt(viewport, box, list.position, alignment), duration: kRevealDuration, curve: Curves.easeOutCubic);
 }
 
-/// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list, scrolls it up until its top stands about
+/// How far above the foot of the view the top of a new question must be to count as in view: a row closer than this has its label cut off by the nav bar and the edge of
+/// the screen, and is scrolled to (review NIT4). Logical pixels, about one line of the label.
+const double kInViewMargin = 48;
+
+/// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list or less than [kInViewMargin] above its foot, scrolls it up until its top stands about
 /// [alignment] of the view from the top. Never scrolls up, and never when the question's top is already in view (a question that is half drawn at the foot is
 /// in view: its label shows). Completes when the scroll has, or at once when there is nothing to do.
 Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}) async {
@@ -119,7 +123,7 @@ Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}
   final ScrollPosition position = list.position;
   // Where the question's top is now, as a distance below the top of the visible part: the offset that would put it at the very top, less where the list is.
   final double belowTop = viewport.getOffsetToReveal(box, 0).offset - position.pixels;
-  if (belowTop < position.viewportDimension) return;
+  if (belowTop <= position.viewportDimension - kInViewMargin) return;
   // Never up: a row whose top is at or above the top of the view was returned from above, and one below it is scrolled TO, which is further down (a list already
   // at its end, which cannot go further, is asked to go where it is, and does not move).
   await position.animateTo(_offsetWithTopAt(viewport, box, position, alignment), duration: kRevealDuration, curve: Curves.easeOutCubic);
