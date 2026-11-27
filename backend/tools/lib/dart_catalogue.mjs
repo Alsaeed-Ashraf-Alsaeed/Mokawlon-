@@ -77,6 +77,47 @@ export function outPath(argv, fallback) {
 }
 
 /**
+ * Refuses every argument a generator does not know: the usage on stderr and exit code 2, BEFORE anything is read or written.
+ *
+ * A generator writes the paused site's mirror when it is run with no argument, so an argument it silently ignored was a way to write it: `--out=/tmp/x.ts` (the `=` form, which
+ * `outPath` does not see), `--check` on a generator that has no check, a path with no flag. The shape is `backend/tools/copyright_headers.mjs`'s, which stamped 409 files for
+ * `--help` (docs/LESSONS.md, 25 Nov 2026). Known: `--out <path>` (a bare `--out`, or one followed by a flag, is `outPath`'s to refuse by name), and the generator's own [flags].
+ * `--help` and `-h` print the usage and exit 0.
+ *
+ * @param {string[]} argv      `process.argv`.
+ * @param {{ script: string, mirror: string, flags?: Array<[string, string]> }} about   The script's own path, the mirror it writes with no argument, and its other flags with what each does.
+ */
+export function refuseUnknownArguments(argv, { script, mirror, flags = [] }) {
+  const known = new Set(flags.map(([flag]) => flag));
+  const usage = [
+    `usage: node ${script} [${['--out <path>', ...flags.map(([flag]) => flag)].join(' | ')}]`,
+    `  (no argument)  write the site's mirror, ${mirror}`,
+    '  --out <path>   write there instead, and nowhere else',
+    ...flags.map(([flag, what]) => `  ${flag.padEnd(14)} ${what}`),
+    '  --help, -h     this text; writes nothing',
+    'Any other argument is refused with exit code 2, and nothing is read or written.',
+  ].join('\n');
+  const rest = argv.slice(2);
+  if (rest.includes('--help') || rest.includes('-h')) {
+    console.log(usage);
+    process.exit(0);
+  }
+  const unknown = [];
+  for (let i = 0; i < rest.length; i++) {
+    if (rest[i] === '--out') {
+      // Its value is the next word unless that is a flag: a bare `--out` is `outPath`'s to refuse.
+      if (rest[i + 1] !== undefined && !rest[i + 1].startsWith('--')) i++;
+    } else if (!known.has(rest[i])) {
+      unknown.push(rest[i]);
+    }
+  }
+  if (unknown.length > 0) {
+    console.error(`unknown argument: ${unknown.join(' ')}\n${usage}`);
+    process.exit(2);
+  }
+}
+
+/**
  * The balanced `(...)` body starting at `openIndex`.
  *
  * `openIndex` must point AT the opening bracket. Returns the text between the

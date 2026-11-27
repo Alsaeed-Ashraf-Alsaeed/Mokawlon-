@@ -48,9 +48,16 @@ import {
   intConst,
   readDart,
   outPath,
+  refuseUnknownArguments,
 } from './lib/dart_catalogue.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// An argument this script does not know is refused (usage, exit 2) before anything is read or written: it writes the paused site's mirror when it is run, so a mistyped flag must not.
+refuseUnknownArguments(process.argv, {
+  script: 'backend/tools/generate_property_schema.mjs',
+  mirror: 'webapp/src/lib/generated/propertySchema.ts',
+  flags: [],
+});
 const DART = join(ROOT, 'mobile-app/lib/data/properties/property_schema.dart');
 // `--out <path>` writes the same file somewhere else. `backend/db/seeds/property-catalogue.mjs` does that to build the
 // reference seed's property catalogue straight from the Dart, so the server's catalogue never waits on the site's

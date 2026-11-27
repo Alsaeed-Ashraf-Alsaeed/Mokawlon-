@@ -47,9 +47,16 @@ import {
   intConst,
   readDart,
   outPath,
+  refuseUnknownArguments,
 } from './lib/dart_catalogue.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// An argument this script does not know is refused (usage, exit 2) before anything is read or written: it writes the paused site's mirror when it is run, so a mistyped flag must not.
+refuseUnknownArguments(process.argv, {
+  script: 'backend/tools/generate_project_schema.mjs',
+  mirror: 'webapp/src/lib/generated/projectSchema.ts',
+  flags: [['--check', 'write nothing; exit 1 if the mirror is stale']],
+});
 const DART = join(ROOT, 'mobile-app/lib/data/projects/project_schema.dart');
 // `--out <file>` writes somewhere else: the reference seed reads the catalogue from the Dart through this generator
 // (backend/db/seeds/project-catalogue.mjs), so the server's catalogue never waits on the site's mirror.

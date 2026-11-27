@@ -42,9 +42,16 @@ import {
   intConst,
   readDart,
   outPath,
+  refuseUnknownArguments,
 } from './lib/dart_catalogue.mjs';
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+// An argument this script does not know is refused (usage, exit 2) before anything is read or written: it writes the paused site's mirror when it is run, so a mistyped flag must not.
+refuseUnknownArguments(process.argv, {
+  script: 'backend/tools/generate_listing_schema.mjs',
+  mirror: 'webapp/src/lib/generated/listingSchema.ts',
+  flags: [],
+});
 const DART = join(ROOT, 'mobile-app/lib/data/marketplace/listing_schema.dart');
 const OUT = outPath(process.argv, join(ROOT, 'webapp/src/lib/generated/listingSchema.ts'));
 

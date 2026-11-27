@@ -241,7 +241,9 @@ describe('the generators, run from a throwaway copy, never write their mirror fo
     });
 
     test(`${name}: a bare --out, and --out followed by a flag, exit non-zero and write nothing`, () => {
-      for (const args of [['--out'], ['--out', '--check']]) {
+      // `--out --out`: the flag after it is one the generator knows, whichever generator it is (`--check` is the project generator's alone: another generator refuses it as an unknown argument, exit 2,
+      // before it gets to `--out`; generators-args.test.mjs holds that).
+      for (const args of [['--out'], ['--out', '--out']]) {
         emptyMirror();
         const r = run(name, args);
         assert.notEqual(r.status, 0, `${name} ${args.join(' ')} exited 0`);
