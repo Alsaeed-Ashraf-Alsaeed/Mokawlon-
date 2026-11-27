@@ -80,7 +80,7 @@ void main() {
       // the feed shows a titled empty shelf.
       expect(find.byIcon(Icons.workspace_premium_outlined), findsNothing);
       expect(find.byType(RatedWorkersCarousel), findsNothing);
-      expect(find.text('الأفضل تَقْيِيمَا'), findsNothing);
+      expect(find.text('الأفضل تقييمًا'), findsNothing);
     });
 
     testWidgets('comes back on its own once a contractor is rated',

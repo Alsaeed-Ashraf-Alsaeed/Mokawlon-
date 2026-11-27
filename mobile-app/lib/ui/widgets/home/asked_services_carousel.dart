@@ -73,7 +73,7 @@ class AskedServicesCarousel extends StatelessWidget {
         if (askedServices.isEmpty) {
           return SectionPlaceholder(
             height: cardHeight(context),
-            message: 'لا توجد مشاريع معروضة حاليا',
+            message: 'لا توجد مشاريع معروضة حاليًا',
             icon: Icons.home_repair_service_outlined,
             actionText: onCreateRequest == null ? null : 'أنشر طلبك',
             onAction: onCreateRequest,

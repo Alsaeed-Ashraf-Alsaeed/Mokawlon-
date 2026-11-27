@@ -225,7 +225,7 @@ void main() {
     test('AN UPLOAD THAT FAILED is said in the API\'s words for it, and P1 is never asked', () async {
       final Map<String, http.Response Function()> signs = <String, http.Response Function()>{
         'وصلت إلى الحد اليومي لرفع الصور، حاول غدًا': () => _refusal(429, 'daily_limit'),
-        'رفع الصور غير متاح حالياً، برجاء المحاولة لاحقا': () => _refusal(503, 'store_unavailable'),
+        'رفع الصور غير متاح حاليًا، برجاء المحاولة لاحقا': () => _refusal(503, 'store_unavailable'),
         'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت': () => throw http.ClientException('offline'),
       };
       for (final MapEntry<String, http.Response Function()> s in signs.entries) {

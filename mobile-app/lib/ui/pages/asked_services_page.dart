@@ -450,7 +450,7 @@ class _AskedServicesPageState extends State<AskedServicesPage> with ReadsAgainWh
     final String message = _filter == AskedServiceFilter.closed
         ? 'لا توجد مشاريع مغلقة'
         : _filter == AskedServiceFilter.open
-            ? 'لا توجد مشاريع مفتوحة حالياً'
+            ? 'لا توجد مشاريع مفتوحة حاليًا'
             : 'لا توجد مشاريع معروضة بعد';
     return Center(
       child: Padding(

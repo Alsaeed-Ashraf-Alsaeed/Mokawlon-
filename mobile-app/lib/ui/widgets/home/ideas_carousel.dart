@@ -55,7 +55,7 @@ class IdeasCarousel extends StatelessWidget {
           // rendering them identically is how a broken query hides. That is
           // not hypothetical here: this section shipped without the composite
           // index its query needs, and the only thing on screen was
-          // "لا توجد أعمال منشورة حاليا" — which reads as a quiet platform,
+          // "لا توجد أعمال منشورة حاليًا" — which reads as a quiet platform,
           // not as a request that was refused.
           if (state.error != null) {
             return SectionPlaceholder(
@@ -68,7 +68,7 @@ class IdeasCarousel extends StatelessWidget {
           return SectionPlaceholder(
             height: _height,
             message: onAddProject == null
-                ? 'لا توجد أعمال منشورة حاليا'
+                ? 'لا توجد أعمال منشورة حاليًا'
                 : 'انشر صور أعمالك السابقة لتظهر هنا لكل العملاء',
             icon: Icons.photo_library_outlined,
             actionText: onAddProject == null ? null : 'أضف عملا سابقا',

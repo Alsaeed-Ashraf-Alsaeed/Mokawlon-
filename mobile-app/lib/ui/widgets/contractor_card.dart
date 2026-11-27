@@ -22,7 +22,7 @@ import 'home/remote_image.dart';
 /// the same thing, all of them dark green slabs printing the contractor's
 /// phone number straight into a scrollable list.
 ///
-/// This is a *list row*, and only that. The home feed's "الأفضل تَقْيِيمَا"
+/// This is a *list row*, and only that. The home feed's "الأفضل تقييمًا"
 /// carousel used to borrow it at `width: 250` and got a row squeezed to a
 /// third of the space it needs; it has its own poster-shaped card now, in
 /// `home/rated_workers_carousel.dart`.

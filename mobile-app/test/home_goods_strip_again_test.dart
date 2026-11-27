@@ -6,7 +6,7 @@
 // show the items at all even if there are a lot of goods». The row «سوق المواد والمعدات» was read once, when the shell
 // opened, and never again: the feed's read again (a page above it closed, its tab chosen again, a push heard, the poll,
 // the pull) read the paid ads, the properties, the contractors, the projects and the ideas, and not the goods. A phone
-// whose app opened while the market was empty, or whose first read failed, said «لا توجد عروض في السوق حالياً» until
+// whose app opened while the market was empty, or whose first read failed, said «لا توجد عروض في السوق حاليًا» until
 // the app was killed, however many goods were published since. Held on the real HomePage, a customer's, with a goods
 // source that has nothing at the launch and one good afterwards.
 import 'dart:async';
@@ -40,7 +40,7 @@ import 'deal_tasks_support.dart';
 const String _phone = '+966552160053';
 
 /// What the empty row says (ListingsCarousel), and the good published after the launch.
-const String _none = 'لا توجد عروض في السوق حالياً';
+const String _none = 'لا توجد عروض في السوق حاليًا';
 const String _steel = 'حديد تسليح سابك ١٢ مم';
 
 UserModel _customer() => UserModel(

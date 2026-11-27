@@ -376,7 +376,7 @@ class _OtpPageState extends State<OtpPage> {
         return;
       case OtpResult.serverError:
         showAlertToast(
-            authCubit.smsRefusal ?? 'تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل', context);
+            authCubit.smsRefusal ?? 'تعذر التحقق من الكود حاليًا، برجاء المحاولة بعد قليل', context);
         return;
       case OtpResult.accountUnavailable:
         // The API's own sentence, as the site words the same refusal: a deleted

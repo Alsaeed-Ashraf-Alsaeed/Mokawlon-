@@ -389,7 +389,7 @@ void main() {
       ..channel = 'sms'
       ..smsSignIn = firebase
       ..authApi = a1(200, <String, Object?>{'expiresInSeconds': 300});
-    expect(await caught(() => sms.resendCodeTo(_phone)), 'الرسائل النصية غير متاحة حالياً، اختر واتساب');
+    expect(await caught(() => sms.resendCodeTo(_phone)), 'الرسائل النصية غير متاحة حاليًا، اختر واتساب');
     expect(<Object?>[firebase.sent, sent.length], <Object?>[<String>[_phone], 0], reason: 'an SMS resend went to A1');
     expect(stray, isEmpty, reason: 'a refusal went on to the Firebase function');
     await cubit.close();
@@ -634,7 +634,7 @@ void main() {
       await refused(503, <String, Object?>{'error': <String, Object?>{'code': 'unavailable'}}),
       await refused(200, <String, Object?>{}),
     ], <String?>['not_configured', 'too_many_attempts', 'start_failed', 'start_failed']);
-    expect(nafathMessage('not_configured'), 'خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.');
+    expect(nafathMessage('not_configured'), 'خدمة التوثيق عبر النفاذ الوطني غير متاحة حاليًا. نعمل على استكمال الربط.');
     expect(nafathMessage('start_failed'), 'تعذر بدء التوثيق. حاول مرة أخرى بعد قليل.');
     // A failure that is not the API's — the phone's own token store refusing before anything is sent — is still the
     // start's own failure: the page listens for that and nothing else, so anything else would leave it spinning.

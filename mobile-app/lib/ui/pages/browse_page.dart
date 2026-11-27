@@ -138,7 +138,7 @@ class _BrowsePageState extends State<BrowsePage> {
         children: [
           Expanded(
             child: _ShortcutCard(
-              title: 'الأفضل تَقْيِيمَا',
+              title: 'الأفضل تقييمًا',
               icon: Icons.star_rate_rounded,
               onTap: () => _push(const WorkersByRatingPage()),
             ),

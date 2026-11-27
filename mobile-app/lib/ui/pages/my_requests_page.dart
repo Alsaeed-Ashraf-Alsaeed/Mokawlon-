@@ -679,10 +679,10 @@ class _MyRequestsPageState extends State<MyRequestsPage> with ReadsAgainWhenShow
         : _query.trim().isNotEmpty
             ? 'لا توجد نتائج لبحثك'
             : _matchMyTrades && _myTrades.isNotEmpty
-                ? 'لا توجد مشاريع تناسب تخصصاتك حالياً'
+                ? 'لا توجد مشاريع تناسب تخصصاتك حاليًا'
                 : _filter == AskedServiceFilter.closed
                     ? 'لا توجد مشاريع مغلقة'
-                    : 'لا توجد مشاريع معروضة حالياً';
+                    : 'لا توجد مشاريع معروضة حاليًا';
 
     final String? message = widget.onlyMine
         ? 'انشر أول طلب لك وسيصلك إشعار فور تقديم المقاولين لعروضهم.'

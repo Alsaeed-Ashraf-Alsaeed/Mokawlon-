@@ -137,7 +137,7 @@ class _HomeFeedViewState extends State<HomeFeedView> with WidgetsBindingObserver
       context.read<PropertiesCubit>().loadStrip(reset: true),
       // The goods row too (owner, 14 Nov 2026: «goods section in the home page does not show the items at all even
       // if there are a lot of goods»): read once at the launch and never again, a market empty then, or a first read
-      // that failed, said «لا توجد عروض في السوق حالياً» until the app was killed.
+      // that failed, said «لا توجد عروض في السوق حاليًا» until the app was killed.
       context.read<ListingsCubit>().loadStrip(reset: true),
       usersCubit.paginateAllWorkersByRatings(true),
       // `reset: true` is load-bearing. Without it this paginates *forward*:

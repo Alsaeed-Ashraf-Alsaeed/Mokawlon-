@@ -30,7 +30,7 @@ const String _seller = '+966552170078';
 const String _cap = 'لديك 10 عروض قيد المراجعة — انتظر اعتمادها قبل إضافة المزيد';
 const String _formGeneral = 'تعذر إرسال العرض، برجاء المحاولة مرة أخرى';
 const String _myListingsGeneral = 'تعذر تنفيذ العملية، حاول مرة أخرى';
-const String _apiUnavailable = 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا';
+const String _apiUnavailable = 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا';
 const String _noConnection = 'لا يوجد اتصال بالإنترنت، حاول مرة أخرى';
 
 /// A «مطلوب» post's required specification, each field given its first allowed answer — a «مطلوب» post asks for no

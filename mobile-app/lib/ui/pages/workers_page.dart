@@ -285,7 +285,7 @@ class _WorkersPageState extends State<WorkersPage> with ReadsAgainWhenShown<Work
                     }
                     return AppEmptyState(
                       icon: Icons.engineering_outlined,
-                      title: 'لا يوجد مقاولون لهذه الخدمة حالياً',
+                      title: 'لا يوجد مقاولون لهذه الخدمة حاليًا',
                       message: _location == null
                           ? 'جرب خدمة أخرى، أو عد لاحقاً — يسجل مقاولون جدد باستمرار.'
                           : 'لا يوجد مقاولون لهذه الخدمة في ${_location!}. جرب اختيار كل المناطق.',

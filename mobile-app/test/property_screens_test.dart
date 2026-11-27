@@ -379,7 +379,7 @@ void main() {
 
     // R22-P45-3: a save that fails says whose failure it was — the API's 503 as the API says it.
     for (final MapEntry<Object, String> arm in <Object, String>{
-      const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا',
+      const ApiException(503, 'unavailable'): 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا',
     }.entries) {
       testWidgets('an edit that fails with ${arm.key} says «${arm.value}»', (tester) async {
         final _Refusing writes = _Refusing(arm.key);

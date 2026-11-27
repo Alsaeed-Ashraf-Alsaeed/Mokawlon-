@@ -87,7 +87,7 @@ class ComplaintApiResult {
       case 'invalid_national_id':
         return 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2';
       case 'national_id_unavailable':
-        return 'تعذر تسجيل رقم الهوية حالياً. يمكنك تقديم الشكوى بدونه، أو المحاولة لاحقاً.';
+        return 'تعذر تسجيل رقم الهوية حاليًا. يمكنك تقديم الشكوى بدونه، أو المحاولة لاحقاً.';
       case 'invalid_category':
         return 'برجاء اختيار نوع الشكوى';
       case 'invalid_subject':
@@ -115,7 +115,7 @@ class ComplaintApiResult {
       case 'upload_failed':
         return 'تعذر رفع المستند. برجاء المحاولة مرة أخرى.';
       case 'evidence_unavailable':
-        return 'تعذر رفع المرفقات حالياً. شكواك مقيدة، ويمكنك إرفاق المستند لاحقاً من متابعة الشكوى.';
+        return 'تعذر رفع المرفقات حاليًا. شكواك مقيدة، ويمكنك إرفاق المستند لاحقاً من متابعة الشكوى.';
       case 'rate_limited':
         return 'تجاوزت الحد المسموح من الطلبات. برجاء المحاولة لاحقاً أو الاتصال بنا.';
       case 'network':

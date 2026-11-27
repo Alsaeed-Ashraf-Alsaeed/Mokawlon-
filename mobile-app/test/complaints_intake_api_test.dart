@@ -33,7 +33,7 @@ const String _due = '2026-11-08T10:05:00.000Z';
 
 const String _rateLimited = 'تجاوزت الحد المسموح من الطلبات. برجاء المحاولة لاحقاً أو الاتصال بنا.';
 const String _uploadFailed = 'تعذر رفع المستند. برجاء المحاولة مرة أخرى.';
-const String _evidenceDown = 'تعذر رفع المرفقات حالياً. شكواك مقيدة، ويمكنك إرفاق المستند لاحقاً من متابعة الشكوى.';
+const String _evidenceDown = 'تعذر رفع المرفقات حاليًا. شكواك مقيدة، ويمكنك إرفاق المستند لاحقاً من متابعة الشكوى.';
 const String _generic = 'تعذر إتمام الطلب، برجاء المحاولة مرة أخرى';
 const String _offline = 'تعذر الاتصال بالخادم، برجاء التحقق من الإنترنت';
 /// Q3 and Q5's case_closed: the register's own sentence, which offers the appeal.
@@ -221,7 +221,7 @@ void main() {
         (400, 'invalid_phone', null, 'رقم الجوال غير صحيح'),
         (400, 'invalid_category', null, 'برجاء اختيار نوع الشكوى'),
         (400, 'invalid_national_id', null, 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2'),
-        (503, 'not_configured', 'national_id', 'تعذر تسجيل رقم الهوية حالياً. يمكنك تقديم الشكوى بدونه، أو المحاولة لاحقاً.'),
+        (503, 'not_configured', 'national_id', 'تعذر تسجيل رقم الهوية حاليًا. يمكنك تقديم الشكوى بدونه، أو المحاولة لاحقاً.'),
         (503, 'not_configured', null, _generic),
         (429, 'rate_limited', null, _rateLimited),
         (400, 'bad_request', null, _generic),

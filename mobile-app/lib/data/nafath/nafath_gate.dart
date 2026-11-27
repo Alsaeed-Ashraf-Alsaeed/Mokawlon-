@@ -208,7 +208,7 @@ const Map<String, String> kNafathMessages = <String, String>{
   // The honest state today, and until the credentials exist. It must not read
   // like a fault on the user's side.
   'not_configured':
-      'خدمة التوثيق عبر النفاذ الوطني غير متاحة حالياً. نعمل على استكمال الربط.',
+      'خدمة التوثيق عبر النفاذ الوطني غير متاحة حاليًا. نعمل على استكمال الربط.',
   'too_many_attempts': 'حاولت كثيراً. انتظر قليلاً ثم أعد المحاولة.',
 
   // T1 failed or could not be reached ([NafathStart]). The one

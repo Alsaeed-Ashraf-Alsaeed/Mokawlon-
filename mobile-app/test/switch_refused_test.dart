@@ -51,7 +51,7 @@ const String _seller = '+966552170078';
 const String _listingRunEnded = 'انتهت مدة عرض هذا الإعلان، عدّله وأعد إرساله ليُعرض من جديد';
 const String _adRunEnded = 'انتهت مدة عرض هذا الإعلان، أعد نشره ليُعرض من جديد';
 const String _licenceLapsed = 'انتهت صلاحية رخصة الإعلان';
-const String _unavailable = 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا';
+const String _unavailable = 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا';
 const String _gone = 'العنصر غير موجود';
 const String _notice = 'انتهت مدة عرض هذا الإعلان فتوقف ظهوره في السوق — عدّله وأعد إرساله ليُعرض من جديد.';
 const String _pause = 'إيقاف مؤقت', _resume = 'إعادة التشغيل';

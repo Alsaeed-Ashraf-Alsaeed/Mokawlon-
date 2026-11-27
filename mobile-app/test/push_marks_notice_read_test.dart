@@ -54,7 +54,7 @@ const String _n3 = '01a0c1d2-0000-7000-8000-0000000000e3';
 
 /// The words a failure of the inbox is said in (arabicNotificationsError), written out: a mark that fails says none of them.
 const List<String> _failureWords = <String>[
-  'تعذر الاتصال بالإنترنت، حاول مرة أخرى', 'لا تملك صلاحية عرض الإشعارات', 'الخدمة مشغولة حاليا، حاول بعد قليل', 'حدث خطأ، حاول مرة أخرى',
+  'تعذر الاتصال بالإنترنت، حاول مرة أخرى', 'لا تملك صلاحية عرض الإشعارات', 'الخدمة مشغولة حاليًا، حاول بعد قليل', 'حدث خطأ، حاول مرة أخرى',
 ];
 
 NotificationModel _notice(String id, String title, String targetType) => NotificationModel(

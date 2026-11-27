@@ -20,7 +20,7 @@ import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 
 
-/// The whole "الأفضل تَقْيِيمَا" block — divider, heading and carousel.
+/// The whole "الأفضل تقييمًا" block — divider, heading and carousel.
 ///
 /// Renders **nothing** until at least one contractor carries a rating.
 ///
@@ -62,7 +62,7 @@ class RatedWorkersSection extends StatelessWidget {
           children: [
             const SectionDivider(),
             SectionHeader(
-              title: 'الأفضل تَقْيِيمَا',
+              title: 'الأفضل تقييمًا',
               subtitle: 'مقاولون حصلوا على أعلى التقييمات',
               icon: Icons.workspace_premium_outlined,
               onSeeMore: onSeeMore,
@@ -74,7 +74,7 @@ class RatedWorkersSection extends StatelessWidget {
     );
   }
 }
-/// "الأفضل تَقْيِيمَا" carousel.
+/// "الأفضل تقييمًا" carousel.
 ///
 /// This used to hand [ContractorCard] — a full-width *list row* — a 250dp box
 /// and a tight 210dp height, which produced the two things that made the
@@ -126,7 +126,7 @@ class RatedWorkersCarousel extends StatelessWidget {
         if (workers.isEmpty) {
           return SectionPlaceholder(
             height: cardHeight(context),
-            message: 'لا يوجد مقاولون لعرضهم حاليا',
+            message: 'لا يوجد مقاولون لعرضهم حاليًا',
             icon: Icons.engineering_outlined,
             actionText: onBrowse == null ? null : 'تصفح الخدمات',
             onAction: onBrowse,

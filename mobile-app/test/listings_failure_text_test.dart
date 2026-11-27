@@ -22,7 +22,7 @@ void main() {
     expect(ListingsCubit.failureText('too-many-pending', otherwise: ''), _cap);
     // The API's own `unavailable` (H4/H5's guard, a 503 when the API runs without its auth or database) is the API's
     // sentence, as the site says it.
-    expect(ListingsCubit.failureText('unavailable', otherwise: ''), 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا');
+    expect(ListingsCubit.failureText('unavailable', otherwise: ''), 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا');
     expect(ListingsCubit.failureText('unknown_unit', otherwise: ''), kApiMessages['unknown_unit']);
     expect(<String>[
       ListingsCubit.failureText(null, otherwise: _formGeneral),

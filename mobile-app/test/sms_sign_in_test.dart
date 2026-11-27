@@ -42,8 +42,8 @@ Map<String, dynamic> _me() => <String, dynamic>{
 /// The agreed sentences.
 const String _generic = 'حدث خطأ غير متوقع، برجاء المحاولة مرة أخرى';
 const String _expired = 'انتهت صلاحية الرمز، اضغط «إعادة إرسال الرمز» للحصول على رمز جديد';
-const String _noSms = 'الرسائل النصية غير متاحة حالياً، اختر واتساب';
-const String _unavailable = 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا';
+const String _noSms = 'الرسائل النصية غير متاحة حاليًا، اختر واتساب';
+const String _unavailable = 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا';
 const String _rateLimited = 'محاولات كثيرة من هذا الجهاز، برجاء المحاولة لاحقا';
 const String _wrongCode = 'الكود الذي أدخلته خاطئ';
 const String _badPhone = 'رقم الهاتف غير صحيح';
@@ -397,7 +397,7 @@ void main() {
       await drain(t, c);
     });
 
-    testWidgets('Firebase unreachable is «الخدمة غير متاحة حالياً»; too many tries is the rate line', (WidgetTester t) async {
+    testWidgets('Firebase unreachable is «الخدمة غير متاحة حاليًا»; too many tries is the rate line', (WidgetTester t) async {
       final _Server s = _Server(_door(() => _ok(_tokens())));
       final AuthCubit c = s.cubit(_FakeSms(verifyError: 'network'));
       await pumpPage(t, c);
@@ -405,7 +405,7 @@ void main() {
       await t.pump();
       await t.pump(const Duration(milliseconds: 500));
       expect(find.text(_unavailable), findsOneWidget);
-      expect(find.text('تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل'), findsNothing);
+      expect(find.text('تعذر التحقق من الكود حاليًا، برجاء المحاولة بعد قليل'), findsNothing);
       await drain(t, c);
       final AuthCubit c2 = s.cubit(_FakeSms(verifyError: 'too_many_requests'));
       await pumpPage(t, c2);

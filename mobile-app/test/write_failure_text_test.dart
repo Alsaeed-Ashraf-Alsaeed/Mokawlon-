@@ -13,7 +13,7 @@ import 'package:real_state/data/api/api_messages.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
 
 // The sentences, written out: an expectation read from the code would agree with whatever the code says.
-const String _apiUnavailable = 'الخدمة غير متاحة حالياً، برجاء المحاولة لاحقا';
+const String _apiUnavailable = 'الخدمة غير متاحة حاليًا، برجاء المحاولة لاحقا';
 const String _page = 'تعذر إرسال الإعلان، برجاء المحاولة مرة أخرى';
 
 void main() {

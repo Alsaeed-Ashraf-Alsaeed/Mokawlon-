@@ -430,7 +430,7 @@ String arabicNotificationsError(String code) {
     case 'unauthenticated':
       return 'لا تملك صلاحية عرض الإشعارات';
     case 'resource-exhausted':
-      return 'الخدمة مشغولة حاليا، حاول بعد قليل';
+      return 'الخدمة مشغولة حاليًا، حاول بعد قليل';
     default:
       return 'حدث خطأ، حاول مرة أخرى';
   }

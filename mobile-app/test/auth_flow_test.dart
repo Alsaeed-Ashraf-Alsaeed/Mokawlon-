@@ -186,7 +186,7 @@ void main() {
     await c.close();
   });
 
-  testWidgets('the code page tells a deleted or suspended account «هذا الحساب غير متاح» — it said «تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل»', (WidgetTester t) async {
+  testWidgets('the code page tells a deleted or suspended account «هذا الحساب غير متاح» — it said «تعذر التحقق من الكود حاليًا، برجاء المحاولة بعد قليل»', (WidgetTester t) async {
     final _Server s = _Server((http.Request req) => req.url.path.endsWith('/auth/otp/verify') ? _refuse(403, 'account_unavailable') : _refuse(404, 'not_found'));
     final AuthCubit c = s.cubit();
     t.view.physicalSize = const Size(1200, 2400);
@@ -204,7 +204,7 @@ void main() {
     await t.pump(const Duration(milliseconds: 500));
     expect(s.calls(), <String>['POST /api/v1/auth/otp/verify']);
     expect(find.text('هذا الحساب غير متاح'), findsOneWidget);
-    expect(find.text('تعذر التحقق من الكود حالياً، برجاء المحاولة بعد قليل'), findsNothing);
+    expect(find.text('تعذر التحقق من الكود حاليًا، برجاء المحاولة بعد قليل'), findsNothing);
     await t.pumpWidget(const SizedBox());
     await t.pump(const Duration(seconds: 5));
     await c.close();
