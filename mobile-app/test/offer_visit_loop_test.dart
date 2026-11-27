@@ -58,9 +58,10 @@ ServiceApplication _offer({String status = 'pending', String visit = 'none', boo
       'visitStatus': visit, 'visitProposedByMe': byMe,
     });
 
-Future<void> _pump(WidgetTester tester, Widget child, {double width = 360, double scale = 1.0}) async {
+/// [width] is the child's; [viewWidth] and [viewHeight] are the PHONE's (logical pixels), which default to a tall view as wide as the child.
+Future<void> _pump(WidgetTester tester, Widget child, {double width = 360, double scale = 1.0, double? viewWidth, double viewHeight = 3000}) async {
   tester.view.devicePixelRatio = 3;
-  tester.view.physicalSize = Size(width * 3, 3000 * 3);
+  tester.view.physicalSize = Size((viewWidth ?? width) * 3, viewHeight * 3);
   addTearDown(tester.view.reset);
   tester.platformDispatcher.textScaleFactorTestValue = scale;
   addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
@@ -141,12 +142,28 @@ void main() {
       }
     });
 
-    testWidgets('APP-SCALE: the card with each of its new lines and its doors draws without an overflow at 320 wide and text ×1.3 (a Flutter overflow is an exception, and fails the test)', (WidgetTester tester) async {
-      for (final (String? line, String visit, bool byMe) in <(String?, String, bool)>[
-        (kVisitClosedLine, 'proposed', false), (kVisitBlockedLine, 'proposed', false), (kVisitGoneLine, 'proposed', false),
-        (kVisitClosedLine, 'confirmed', true), (null, 'proposed', true), (null, 'proposed', false),
-      ]) {
-        await _pump(tester, _card(_offer(visit: visit, byMe: byMe, at: const Duration(days: 2)), _Moves(), shutLine: line), width: 320, scale: 1.3);
+    // B7 review B, LOW-8: the view is a PHONE's (320 x 568), not a 3000-high strip, and the card is as wide as the path gives it (262), then drawn inside the path itself (QuoteJourney).
+    final List<(String?, String, bool)> scaleCases = <(String?, String, bool)>[
+      (kVisitClosedLine, 'proposed', false), (kVisitBlockedLine, 'proposed', false), (kVisitGoneLine, 'proposed', false),
+      (kVisitClosedLine, 'confirmed', true), (null, 'proposed', true), (null, 'proposed', false),
+    ];
+
+    testWidgets('APP-SCALE: the card, 262 wide in a 320 x 568 phone at text x1.3, with each of its new lines and its doors, draws without an overflow (a Flutter overflow is an exception, and fails the test)',
+        (WidgetTester tester) async {
+      for (final (String? line, String visit, bool byMe) in scaleCases) {
+        await _pump(tester, _card(_offer(visit: visit, byMe: byMe, at: const Duration(days: 2)), _Moves(), shutLine: line),
+            width: 262, viewWidth: 320, viewHeight: 568, scale: 1.3);
+        expect(find.byType(SiteVisitCard), findsOneWidget, reason: 'CONTROL: the card is drawn: $line / $visit / mine: $byMe');
+        expect(tester.takeException(), isNull, reason: '$line / $visit / mine: $byMe');
+      }
+    });
+
+    testWidgets('APP-SCALE: the same cards INSIDE the path (QuoteJourney, as the contractor\'s page draws them) in a 320 x 568 phone at text x1.3 draw without an overflow', (WidgetTester tester) async {
+      for (final (String? line, String visit, bool byMe) in scaleCases) {
+        final ServiceApplication offer = _offer(visit: visit, byMe: byMe, at: const Duration(days: 2));
+        await _pump(tester, QuoteJourney(application: offer, project: _project(), myPhone: '', now: _now, visit: _card(offer, _Moves(), shutLine: line)),
+            width: 320, viewHeight: 568, scale: 1.3);
+        expect(find.byType(SiteVisitCard), findsOneWidget, reason: 'CONTROL: the card is drawn inside the path: $line / $visit / mine: $byMe');
         expect(tester.takeException(), isNull, reason: '$line / $visit / mine: $byMe');
       }
     });
