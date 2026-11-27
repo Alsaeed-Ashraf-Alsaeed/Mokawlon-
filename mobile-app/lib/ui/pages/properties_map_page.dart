@@ -3,6 +3,7 @@
 // المؤلف: السيد بدير
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -20,6 +21,7 @@ import '../../data/properties/property_schema.dart';
 import '../../logic/properties_cubit/properties_cubit.dart';
 import '../../logic/properties_cubit/properties_states.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/properties/add_property_button.dart';
 import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/properties/map_card_image.dart';
@@ -73,11 +75,16 @@ import '../widgets/reads_again_when_shown.dart';
 /// filters. Everything after that is on-device: no gesture touches the server.
 /// Applying filters here is one board read and one pins read.
 class PropertiesMapPage extends StatefulWidget {
-  const PropertiesMapPage({super.key, this.onShowList});
+  const PropertiesMapPage({super.key, this.onShowList, this.onAdd});
 
   /// «القائمة»: back to the board's list. The properties page hands its own switch here; opened alone (a test), the
   /// button pops this route instead.
   final VoidCallback? onShowList;
+
+  /// «أضف عقارك»: the board's one door to a new listing, drawn over the map on the sheet's top edge ([_addButton]). The Scaffold's own
+  /// floating button floats at the screen's foot, where the sheet's first card stands at rest, so the properties page draws none in map
+  /// view and hands its door here instead (pathwalk item 51, the owner on 27 Nov 2026: «51-fix it»). Null: no button (the map opened alone).
+  final VoidCallback? onAdd;
 
   /// Test hook: the bottom margin the wordmark and the «i» were given, as the in-view sheet's own extent puts it.
   @visibleForTesting
@@ -106,6 +113,10 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
   /// it, so an extent remembered from the notifications of the sheet before it covered the ornaments: review of fad822036).
   final DraggableScrollableController _sheet = DraggableScrollableController();
   static const double _sheetInitial = 0.28;
+
+  /// «أضف عقارك» stands on the sheet's top edge while the sheet is at most this share of the map: above it the reader is reading the
+  /// list, the sheet's top reaches the search row and the filters under it, and the button leaves ([_addButton]).
+  static const double _addButtonHidesAbove = 0.5;
   double _lift = MapOrnaments.resting;
 
   MapboxMap? _map;
@@ -1058,16 +1069,70 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                     },
                     ),
                   ),
+
+                // «أضف عقارك», last so it is on top of everything (it never overlaps the sheet: it stands on its edge).
+                if (widget.onAdd != null) _addButton(widget.onAdd!),
               ],
             );
 
     // After this frame's layout (the pins have loaded, the sheet is there): the ornaments follow it.
     WidgetsBinding.instance.addPostFrameCallback((_) => _syncOrnaments());
 
-    // Inside the properties page, its Scaffold holds the map (and its «أضف عقارك»). Opened alone, a bare one: no
-    // title row on the map, ever.
+    // Inside the properties page, its Scaffold holds the map and draws no floating button in map view: «أضف عقارك» is this page's own
+    // ([_addButton]), over the sheet. Opened alone, a bare Scaffold: no title row on the map, ever.
     if (widget.onShowList != null) return body;
     return Scaffold(backgroundColor: AppTheme.surface, body: body);
+  }
+
+  /// «أضف عقارك» over the map, at the START (the right), standing above the sheet AND above Mapbox's two marks, whichever side of the
+  /// map either is on (pathwalk item 51: the Scaffold's own button floated at the screen's foot, over the sheet's first card at rest; the
+  /// owner on 27 Nov 2026: «51-fix it»; the review's H-1, and the owner's pick «lift it above both marks on every platform»).
+  ///
+  /// The marks are lifted onto the sheet's top edge ([_syncOrnaments]) and their sides are the platform's: Android has both at the left;
+  /// iOS has the wordmark at the leading edge and the 44 x 44 «i» at the trailing one, and leading is the RIGHT on an iPhone in Arabic
+  /// ([MapOrnaments]'s note). So the button stands at [MapOrnaments.clearOfMarks]: above the tallest mark's top and a gap, wherever it is.
+  /// It follows the sheet as it is dragged and leaves while the sheet is above [_addButtonHidesAbove] of the map, parked where it stood
+  /// at that half (it never rides up to the search row after it has gone). With no sheet (the pins loading or failed) it stands above the
+  /// marks at the foot. Hidden, it takes no tap and has no label for a screen reader.
+  Widget _addButton(VoidCallback onAdd) {
+    return Positioned.fill(
+      child: LayoutBuilder(
+        builder: (BuildContext context, BoxConstraints box) {
+          return ListenableBuilder(
+            listenable: _sheet,
+            builder: (BuildContext context, Widget? _) {
+              final bool sheet = !_loading && !_failed;
+              final double fraction = sheet ? (_sheet.isAttached ? _sheet.size : _sheetInitial) : 0;
+              final double standing = math.min(fraction, _addButtonHidesAbove) * box.maxHeight;
+              final double bottom = MapOrnaments.clearOfMarks(standing, safeBottom: MediaQuery.paddingOf(context).bottom);
+              final bool shown = fraction <= _addButtonHidesAbove;
+              return Align(
+                alignment: AlignmentDirectional.bottomStart,
+                child: Padding(
+                  padding: EdgeInsetsDirectional.only(start: kFloatingActionButtonMargin, bottom: bottom),
+                  child: IgnorePointer(
+                    ignoring: !shown,
+                    child: ExcludeSemantics(
+                      excluding: !shown,
+                      child: AnimatedOpacity(
+                        opacity: shown ? 1 : 0,
+                        duration: const Duration(milliseconds: 150),
+                        curve: Curves.easeOut,
+                        child: AddPropertyButton(
+                          key: const ValueKey<String>('mapAddButton'),
+                          heroTag: 'addPropertyOnMap',
+                          onPressed: onAdd,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          );
+        },
+      ),
+    );
   }
 
   Widget _sheetHeader(List<Property> inView, List<Property> shown) {
@@ -1127,8 +1192,9 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
   Widget _emptySheet(List<Property> shown) {
     final BoardFilters filters = context.read<PropertiesCubit>().boardFilters;
     final bool filtered = shown.isEmpty && filters.narrows;
-    // At the start (the right), never centred: «أضف عقارك» floats over the sheet's bottom left, and on a 360-wide
-    // phone a centred «مسح الفلاتر» sat under its corner (render, 17 Nov 2026).
+    // At the start (the right), never centred. (Kept from 17 Nov 2026, when the Scaffold's «أضف عقارك» floated over this sheet's bottom
+    // left and a centred «مسح الفلاتر» sat under its corner on a 360-wide phone; the button now stands above the sheet, and the layout
+    // was left as it was.)
     return Container(
       width: double.infinity,
       padding: EdgeInsets.fromLTRB(16.w, filtered ? 18.h : 28.h, 16.w, filtered ? 18.h : 28.h),

@@ -17,6 +17,8 @@ import '../../logic/properties_cubit/properties_states.dart';
 import '../../logic/sponsored_cubit/sponsored_cubit.dart';
 import '../../logic/sponsored_cubit/sponsored_states.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/hides_while_scrolling_down.dart';
+import '../widgets/properties/add_property_button.dart';
 import '../widgets/properties/board_filter_bar.dart';
 import '../widgets/properties/board_filters_sheet.dart';
 import '../widgets/list_footer.dart';
@@ -131,20 +133,9 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
       },
       child: Scaffold(
         backgroundColor: AppTheme.surface,
-        floatingActionButton: FloatingActionButton.extended(
-          heroTag: 'addProperty',
-          backgroundColor: AppTheme.accent,
-          onPressed: _openComposer,
-          icon: Icon(Icons.add_home_work_outlined, size: 20.r, color: Colors.white),
-          label: Text(
-            'أضف عقارك',
-            style: TextStyle(
-              fontSize: 13.r,
-              color: Colors.white,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ),
+        // Over the LIST only. The map draws its own, lifted above its sheet ([PropertiesMapPage.onAdd]): this one floats at the screen's
+        // foot, which is where the sheet's first card stands at rest (pathwalk item 51, the owner on 27 Nov 2026: «51-fix it»).
+        floatingActionButton: _mapView ? null : _listAddButton(),
         body: _mapView
             ? _mapBody()
             : SafeArea(
@@ -285,6 +276,36 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
     return PropertiesMapPage(
       key: const ValueKey<String>('properties-map-view'),
       onShowList: _showList,
+      onAdd: _openComposer,
+    );
+  }
+
+  /// The rows the list draws: the board's, narrowed by the search box (the one narrowing done on the phone).
+  List<Property> _rowsOf(PropertiesBoardState? board) =>
+      (board?.properties ?? const <Property>[]).where((Property p) => _query.isEmpty || p.matchesQuery(_query)).toList();
+
+  /// «أضف عقارك» over the board's list: out of the way while the list scrolls DOWN, back when it scrolls up or ends (pathwalk item 51:
+  /// it sat over a card's bottom row mid-scroll, as «عقاراتي»'s did before 25 Nov). The room under the last row is its own
+  /// ([floatingButtonRoom]). With no list under it (the spinner, an empty board) it shows; a filter, the offer tab or a search shows it
+  /// again, through [HidesWhileScrollingDown.resetToken].
+  Widget _listAddButton() {
+    return BlocBuilder<PropertiesCubit, PropertiesStates>(
+      buildWhen: (PropertiesStates previous, PropertiesStates current) => current is PropertiesBoardState,
+      builder: (BuildContext context, PropertiesStates state) {
+        final PropertiesBoardState? board = state is PropertiesBoardState ? state : null;
+        final bool noList = board == null || board.loading || _rowsOf(board).isEmpty;
+        return HidesWhileScrollingDown(
+          key: const ValueKey<String>('boardAddButton'),
+          controller: _scroll,
+          // [forceShown] is the F39 parity of «عقاراتي» and not what shows the button here today: this board's spinner and empty state are
+          // slivers inside the SAME scroll view, so every emission of the board rebuilds this wrapper and its look at where the list stands
+          // finds the short page at an edge and shows the button, one frame later. It is the guard for an empty or loading state that is ever
+          // drawn OUTSIDE the scroll view, as «عروضي في السوق»'s and «عقاراتي»'s are (there it is what shows the button).
+          forceShown: noList,
+          resetToken: (context.read<PropertiesCubit>().boardFilters, _query),
+          child: AddPropertyButton(onPressed: _openComposer),
+        );
+      },
     );
   }
 
@@ -296,9 +317,7 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
           final PropertiesCubit cubit = context.read<PropertiesCubit>();
           final PropertiesBoardState? board =
               state is PropertiesBoardState ? state : null;
-          final List<Property> rows = (board?.properties ?? const <Property>[])
-              .where((Property p) => _query.isEmpty || p.matchesQuery(_query))
-              .toList();
+          final List<Property> rows = _rowsOf(board);
           // Slivers: the header widgets are a fixed handful, and the rows are
           // built lazily by `SliverList.builder` — `ListView(children:)`
           // constructed every loaded tile, each with a `RemoteImage`, on
@@ -384,7 +403,9 @@ class _PropertiesPageState extends State<PropertiesPage> with ReadsAgainWhenShow
                       );
                     },
                   ),
-                SliverPadding(padding: EdgeInsets.only(bottom: 90.h)),
+                // The last row can be scrolled clear of «أضف عقارك»: its own height, its margin and the gesture bar's inset, not a share
+                // of the screen's height ([floatingButtonRoom]).
+                SliverPadding(padding: EdgeInsets.only(bottom: floatingButtonRoom(context))),
               ],
             ),
           );
