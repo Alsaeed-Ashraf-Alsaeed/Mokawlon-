@@ -248,6 +248,15 @@ void main() {
       await tester.pump(const Duration(milliseconds: 800));
       expect(find.byType(PublicProfilePage), findsOneWidget, reason: 'CONTROL: a live good\'s seller line opens the profile page');
 
+      // A live good whose profile read for the mark failed (a dropped network) still opens the profile: the page asks again, the tap is not dead.
+      final _Profiles dropped = _Profiles(fail: true);
+      await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: dropped));
+      expect(dropped.loads, hasLength(1), reason: 'the mark\'s read was tried and failed');
+      await tester.tap(line);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 800));
+      expect(find.byType(PublicProfilePage), findsOneWidget, reason: 'a live good opens its seller\'s profile even when the mark\'s read failed');
+
       for (final Listing l in <Listing>[_good(dealStatus: 'sold'), _good(status: 'pending')]) {
         final _Profiles profiles = _Profiles(answer: _profile(nafath: true));
         await _pumpWithCubits(tester, ListingPage(listing: l, profiles: profiles));

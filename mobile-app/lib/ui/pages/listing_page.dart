@@ -633,9 +633,9 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     final String picture = listing.ownerImageUrl.trim();
     return InkWell(
       key: const ValueKey<String>('listingPublisherProfile'),
-      // The door answers a LIVE listing's seller only (`listings_live`): a good that is sold, waiting for review, paused or expired was never asked for
-      // ([initState]), and its profile page would open on a refusal. The profile read for the mark is the proof the door answered, so the tap waits for it.
-      onTap: listing.id.isEmpty || _sellerProfile == null
+      // The door answers a LIVE listing's seller only (`listings_live`): a good that is sold, waiting for review, paused or expired would open its
+      // profile page on a refusal, so it opens none. A live good opens it even when the mark's read failed (a dropped network): the page asks again.
+      onTap: listing.id.isEmpty || !listing.isLive
           ? null
           : () => Navigator.of(context).push(MaterialPageRoute<void>(
               builder: (_) => PublicProfilePage(door: ProfileDoor.listing, thing: listing.id, initial: _sellerProfile, store: _profiles))),
