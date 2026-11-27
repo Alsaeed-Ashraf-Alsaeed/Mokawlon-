@@ -117,9 +117,11 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       sellerId: { type: 'string' }, sellerName: { type: 'string' }, sellerImageUrl: { type: ['string', 'null'] },
       // The seller's «نفاذ», a mark and never a number: the property queue's `checks.nafathVerified`, for a good's seller.
       sellerNafathVerified: { type: 'boolean' },
+      // What the seller answered (filterListingSpecs, the page's own filter): a moderator reads it before the page publishes it.
+      specs: { type: 'object', additionalProperties: true },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
-    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'sellerNafathVerified', 'postedAt', 'updatedAt'],
+    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'sellerNafathVerified', 'specs', 'postedAt', 'updatedAt'],
   } as const;
 
   app.get('/api/v1/admin/listings', {

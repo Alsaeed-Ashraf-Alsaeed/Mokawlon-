@@ -708,6 +708,14 @@ export interface QueuedListing {
    * sees every badge, a moderator in the queue too (the owner, 21 Nov 2026; the licence number of an AD is the only number shown).
    */
   sellerNafathVerified: boolean;
+  /**
+   * What the seller ANSWERED, through the page's own filter (`filterListingSpecs`: the catalogue's keys for this type and offer,
+   * each value of its kind, a written «أخرى: …» well-formed), so a moderator reads every answer, a written «أخرى» and every text
+   * answer included, BEFORE approving: the page publishes them the moment he does. Without it a pending good was approved
+   * unread: the two doors a moderator could read it through (the public page, the seller's own copy) both answer 404 for a good
+   * that is not live and not his.
+   */
+  specs: Record<string, unknown>;
   postedAt: string;
   updatedAt: string;
 }
@@ -716,13 +724,19 @@ export interface QueuedListing {
 const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.category_key, l.offer_type, l.price,
             l.price_text, l.price_unit::text AS price_unit, l.quantity, l.unit_key, l.unit_raw,
             l.condition::text AS condition, l.status::text AS status, l.deal_status::text AS deal_status, l.review_note, l.city_id,
-            l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name, nullif(app_trim(a.image_url), '') AS seller_image,
+            l.offer_group, l.specs, l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name, nullif(app_trim(a.image_url), '') AS seller_image,
             a.nafath_verified_at IS NOT NULL AS seller_nafath_verified,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
        FROM listings l JOIN accounts a ON a.id = l.owner_id`;
-/** One queue row as the routes answer it. */
-const queuedListing = (r: Record<string, unknown>): QueuedListing => ({
+/** The catalogue the queue's specs are filtered by: read once per process, like the page's (`loadListingCatalogue`). */
+const queueFilter = async (tx: Queryer) => {
+  const [cat, families] = [await loadListingCatalogue(tx), await loadFamilies(tx)];
+  return (r: Record<string, unknown>) => queuedListing(r, filterListingSpecs(
+    cat, families, String(r.category_key), r.offer_group === null || r.offer_group === undefined ? null : String(r.offer_group), r.specs));
+};
+/** One queue row as the routes answer it, its `specs` already filtered. */
+const queuedListing = (r: Record<string, unknown>, specs: Record<string, unknown>): QueuedListing => ({
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),
@@ -746,6 +760,7 @@ const queuedListing = (r: Record<string, unknown>): QueuedListing => ({
     sellerName: String(r.seller_name ?? ''),
     sellerImageUrl: r.seller_image === null || r.seller_image === undefined ? null : String(r.seller_image),
     sellerNafathVerified: r.seller_nafath_verified === true,
+    specs,
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
   });
@@ -772,7 +787,7 @@ export async function listingQueue(
       ORDER BY l.updated_at, l.id
       LIMIT $1`,
     [Math.min(Math.max(opts.limit ?? 25, 1), 50)]);
-  return rows.map(queuedListing);
+  return rows.map(await queueFilter(tx));
 }
 
 /**
@@ -786,7 +801,7 @@ export async function listingHistory(
   if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
   const { rows } = await tx.query(`${LISTING_QUEUE_SELECT}
       WHERE l.id = ANY($1::uuid[])`, [page.ids]);
-  return { items: inOrder(page.ids, rows).map(queuedListing), nextCursor: page.nextCursor };
+  return { items: inOrder(page.ids, rows).map(await queueFilter(tx)), nextCursor: page.nextCursor };
 }
 
 /**

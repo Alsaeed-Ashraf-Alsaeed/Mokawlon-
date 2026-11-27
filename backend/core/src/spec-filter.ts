@@ -181,6 +181,12 @@ export interface FilterOptions {
    * project is off the open board (`publicOffBoardSpecs`), where free text is the parties' (owner, 4 Oct 2026).
    */
   allowOther?: boolean;
+  /**
+   * Keys that never take a written «أخرى», whatever `allowOther` says: the catalogue's questions the board folds onto
+   * stored columns, where an answer with no fold would hide the row from its own filter (goods: `LISTING_FOLDED_KEYS`,
+   * listing-detail.ts). Absent for every other caller.
+   */
+  otherNotFor?: ReadonlySet<string>;
 }
 
 /**
@@ -237,7 +243,7 @@ export function filterValues(
         // AGAINST THE DECLARED OPTIONS, not merely "is a string". This arm was
         // once byte-for-byte identical to `text` and therefore no check at all.
         if (typeof v === 'string' && field.options.includes(v)) out[k] = v;
-        else if (allowOther) {
+        else if (allowOther && !opts.otherNotFor?.has(k)) {
           const other = otherAnswer(v);
           if (other !== null) out[k] = other;
         }
@@ -252,7 +258,7 @@ export function filterValues(
         let ok = true;
         for (const x of v) {
           if (typeof x === 'string' && field.options.includes(x)) { kept.push(x); continue; }
-          const other = allowOther ? otherAnswer(x) : null;
+          const other = allowOther && !opts.otherNotFor?.has(k) ? otherAnswer(x) : null;
           if (other === null || ++others > 1) { ok = false; break; }
           kept.push(other);
         }

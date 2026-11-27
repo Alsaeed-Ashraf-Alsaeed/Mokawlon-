@@ -2688,7 +2688,8 @@ String? validateListingSpecs(
 
 /// The two answers the board INDEXES rather than prints: `conditionFromOption` and `deliveryScopeFromOption` fold them onto stored enums, and an answer with no fold is written as
 /// nothing, a listing invisible to the very filter it answered. So neither is offered an «أخرى» to write in (the form draws none for them and the check refuses none), whatever
-/// the owner's «add other with every select» says of the others.
+/// the owner's «add other with every select» says of the others. The SERVER refuses a written «أخرى: …» on the same two keys, on the way in and on the way out: its set is
+/// `LISTING_FOLDED_KEYS` (backend/core/src/listing-detail.ts), and backend/etl/test/listing-folded-keys-pin.test.mjs reads both and fails when they differ.
 const Set<String> kListingFoldedKeys = <String>{'condition', 'deliveryScope'};
 
 /// Whether the form offers [field] an «أخرى» to write in: every choice and multi-choice of the catalogue, but the two that are [kListingFoldedKeys].

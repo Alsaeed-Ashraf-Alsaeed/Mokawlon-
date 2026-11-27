@@ -127,6 +127,17 @@ export async function loadFamilies(db: Queryer): Promise<Map<string, string>> {
 export const resetListingCatalogue = () => { catalogue = null; familyOf = null; };
 
 /**
+ * The two questions of a good that never take a written «أخرى: …»: `condition` and `deliveryScope`. The board FOLDS
+ * them onto stored columns (`conditionFromOption`, `deliveryScopeFromOption`), and an answer with no fold is written as
+ * nothing: a good invisible to the very filter it answered. The app never offers «أخرى» on them. THE SAME SET AS THE
+ * APP'S `kListingFoldedKeys` (mobile-app/lib/data/marketplace/listing_schema.dart); a pin
+ * (backend/etl/test/listing-folded-keys-pin.test.mjs) reads both and fails when they differ. Both doors and both
+ * readers go through `filterListingSpecs`, so a written one is dropped on the way in (create, edit) and on the way out
+ * (the page, the moderator's queue).
+ */
+export const LISTING_FOLDED_KEYS: ReadonlySet<string> = new Set(['condition', 'deliveryScope']);
+
+/**
  * Keep only what the catalogue says this listing type may have.
  *
  * SUPPLY AND WANTED ARE MUTUALLY EXCLUSIVE and RENT is not. `group !== 'wanted'`
@@ -162,7 +173,7 @@ export function filterListingSpecs(
   // select"; goods plan §7.4, GO 25 Nov 2026), exactly as on a property (`filterSpecs`, property-detail.ts): this
   // function is both doors' filter AND the public page's, so one flag covers the create, the edit and the page. See
   // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
-  return filterValues(allowed, specs, { allowOther: true });
+  return filterValues(allowed, specs, { allowOther: true, otherNotFor: LISTING_FOLDED_KEYS });
 }
 
 /**
