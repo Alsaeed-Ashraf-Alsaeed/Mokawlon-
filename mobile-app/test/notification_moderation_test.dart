@@ -7,21 +7,42 @@
 // and the inbox tile's icon and colour (the type draws as itself, not as a generic notice). The channel table is
 // prefs_and_profile_test.dart's; the badge's muted list and the wire name are notifications_inbox_api_test.dart's.
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/me_api.dart' show userModelFromMe;
 import 'package:real_state/data/models/notification_model.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/notification_settings_page.dart';
 import 'package:real_state/ui/widgets/notifications/notification_tile.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Future<void> _pumpSettings(WidgetTester tester) async {
+/// The page for an account that is a [role] (`customer` or `contractor`): the rows it draws are the role's (item 54), so a test that
+/// counts rows says whose. The role-by-role table is notification_settings_by_role_test.dart's.
+Future<void> _pumpSettings(WidgetTester tester, {String role = 'contractor'}) async {
   tester.view.physicalSize = const Size(1200, 3000);
   tester.view.devicePixelRatio = 3;
   addTearDown(tester.view.reset);
+  final UsersCubit users = UsersCubit()
+    ..currentUserModel = userModelFromMe(<String, dynamic>{
+      'id': 'c-me', 'slug': 'حساب-الاختبار', 'phone': 'p-me', 'name': 'حساب الاختبار', 'role': role,
+      'imageUrl': '', 'aboutMe': '', 'city': <String, dynamic>{'id': 10, 'name': 'الرياض'},
+      'verificationStatus': 'unverified', 'verifiedAt': null, 'nafathVerified': false, 'createdAt': '2026-01-01T00:00:00.000Z',
+      if (role == 'contractor')
+        'contractor': <String, dynamic>{
+          'trades': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}],
+          'isAvailable': true,
+          'hourlyRateText': null,
+        },
+    });
+  addTearDown(users.close);
   await tester.pumpWidget(ScreenUtilInit(
     designSize: const Size(400, 800),
-    builder: (BuildContext context, Widget? _) => const MaterialApp(home: NotificationSettingsPage()),
+    builder: (BuildContext context, Widget? _) => BlocProvider<UsersCubit>.value(
+      value: users,
+      child: const MaterialApp(home: NotificationSettingsPage()),
+    ),
   ));
   await tester.pumpAndSettle();
 }
@@ -35,7 +56,7 @@ void main() {
   });
 
   group('the settings page', () {
-    testWidgets('five rows: three switches that move, two fixed rows — the messages\' sentence word for word, the administration\'s its own', (WidgetTester tester) async {
+    testWidgets('a CONTRACTOR: five rows, three switches that move, two fixed rows — the messages\' sentence word for word, the administration\'s its own', (WidgetTester tester) async {
       await _pumpSettings(tester);
       for (final NotificationChannel c in NotificationChannel.values) {
         expect(find.text(c.label), findsOneWidget, reason: c.name);
@@ -54,9 +75,21 @@ void main() {
       }
     });
 
+    testWidgets('a CUSTOMER: four rows, one switch fewer — the two fixed rows are all there, with the same reasons', (WidgetTester tester) async {
+      await _pumpSettings(tester, role: 'customer');
+      final List<NotificationChannel> rows = NotificationChannel.visibleFor(contractor: false);
+      expect(rows, hasLength(NotificationChannel.values.length - 1));
+      for (final NotificationChannel c in NotificationChannel.values) {
+        expect(find.text(c.label), rows.contains(c) ? findsOneWidget : findsNothing, reason: c.name);
+      }
+      expect(find.byType(Switch), findsNWidgets(rows.length));
+      expect(find.text('رسائل المحادثات المباشرة — لا يمكن إيقافها، فقد ينتظر الطرف الآخر ردك'), findsOneWidget);
+      expect(find.text('${NotificationChannel.moderation.description} — لا يمكن إيقافها، فهي تخص حسابك ومحتواك'), findsOneWidget);
+    });
+
     testWidgets('the administration\'s switch is fixed ON and does not move when tapped; one that can move still does, and takes nothing of the administration\'s with it', (WidgetTester tester) async {
       await _pumpSettings(tester);
-      const List<NotificationChannel> order = NotificationChannel.values;
+      final List<NotificationChannel> order = NotificationChannel.visibleFor(contractor: true);
       final List<Switch> switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
       for (int i = 0; i < order.length; i++) {
         expect(switches[i].value, isTrue, reason: '${order[i].name} starts on');

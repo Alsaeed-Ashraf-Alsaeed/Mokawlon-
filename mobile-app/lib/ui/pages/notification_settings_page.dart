@@ -2,9 +2,13 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/models/company_model.dart';
 import '../../logic/notifications_prefs/notification_prefs.dart';
+import '../../logic/users_cubit/user_cubit.dart';
+import '../../logic/users_cubit/users_states.dart';
 import '../../styles/app_theme.dart';
 
 /// "إعدادات الإشعارات".
@@ -21,6 +25,11 @@ import '../../styles/app_theme.dart';
 /// somebody actually has an opinion about, plus the two things nobody may switch
 /// off (the messages, and the administration's decisions), each with its own
 /// reason on the screen. See [NotificationChannel].
+///
+/// BY ROLE (the owner, 27 Nov 2026): a customer is never told of a new project, so he sees four rows, without «مشاريع جديدة»; a
+/// contractor or a company sees all five ([NotificationChannel.visibleFor]). The role is the account's, read from the user cubit, which
+/// can answer after the page is open: until it does the page draws the customer's list (a guest's too), and it draws again when a
+/// contractor loads. The switches stay on the device, as they were.
 class NotificationSettingsPage extends StatefulWidget {
   const NotificationSettingsPage({Key? key}) : super(key: key);
 
@@ -39,29 +48,37 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
         appBar: AppTheme.appBar(context, 'إعدادات الإشعارات'),
         body: SafeArea(
           top: false,
-          child: AnimatedBuilder(
-            animation: NotificationPrefs.instance,
-            builder: (BuildContext context, Widget? _) => ListView(
-              padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 24.h),
-              children: <Widget>[
-                for (final NotificationChannel channel
-                    in NotificationChannel.values)
-                  _row(channel),
-                SizedBox(height: 18.h),
-                _honestyNote(),
-              ],
-            ),
+          // Draws again when the account arrives or changes ([UsersCubit] emits when the profile is read), as the Nafath page does.
+          child: BlocBuilder<UsersCubit, UserStates>(
+            builder: (BuildContext context, UserStates _) {
+              final UserModel? me = context.read<UsersCubit>().currentUserModel;
+              final bool contractor = me != null && !me.wasCustomer;
+              return AnimatedBuilder(
+                animation: NotificationPrefs.instance,
+                builder: (BuildContext context, Widget? _) => ListView(
+                  padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 24.h),
+                  children: <Widget>[
+                    for (final NotificationChannel channel
+                        in NotificationChannel.visibleFor(contractor: contractor))
+                      _row(channel, contractor: contractor),
+                    SizedBox(height: 18.h),
+                    _honestyNote(),
+                  ],
+                ),
+              );
+            },
           ),
         ),
       ),
     );
   }
 
-  Widget _row(NotificationChannel channel) {
+  Widget _row(NotificationChannel channel, {required bool contractor}) {
     final bool enabled = NotificationPrefs.instance.isEnabled(channel);
     // Why the switch will not move, said in the channel's own words: the messages' reason (a person waits for your answer) is
     // untrue of a moderator's decision, so there is one reason per channel and not one sentence for every fixed row.
     final String? whyFixed = channel.whyFixed;
+    final String description = channel.descriptionFor(contractor: contractor);
 
     return Container(
       margin: EdgeInsets.only(bottom: 10.h),
@@ -80,10 +97,10 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 SizedBox(height: 3.h),
                 Text(
                   whyFixed == null
-                      ? channel.description
+                      ? description
                       // Says why the switch will not move, instead of letting a
                       // dead control look like a bug.
-                      : '${channel.description} — $whyFixed',
+                      : '$description — $whyFixed',
                   textAlign: TextAlign.right,
                   style: AppTheme.caption.copyWith(height: 1.5),
                 ),

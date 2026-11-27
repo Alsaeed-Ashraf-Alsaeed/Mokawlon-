@@ -11,7 +11,9 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/me_api.dart' show userModelFromMe;
 import 'package:real_state/logic/auth_cubit/auth_cubit.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/ui/pages/privacy_policy_page.dart';
 import 'package:real_state/ui/pages/terms_page.dart';
 import 'package:real_state/ui/pages/customer_login_page.dart';
@@ -95,7 +97,24 @@ void main() {
   });
 
   testWidgets('notification settings', (WidgetTester t) async {
-    await _shot(t, const NotificationSettingsPage(), 'app-notification-settings');
+    // The rows are the account's role's (item 54): a contractor's, which is all five, is what the manual files.
+    final UsersCubit users = UsersCubit()
+      ..currentUserModel = userModelFromMe(<String, dynamic>{
+        'id': 'c-me', 'slug': 'حساب-الاختبار', 'phone': 'p-me', 'name': 'حساب الاختبار', 'role': 'contractor',
+        'imageUrl': '', 'aboutMe': '', 'city': <String, dynamic>{'id': 10, 'name': 'الرياض'},
+        'verificationStatus': 'unverified', 'verifiedAt': null, 'nafathVerified': false, 'createdAt': '2026-01-01T00:00:00.000Z',
+        'contractor': <String, dynamic>{
+          'trades': <Map<String, dynamic>>[<String, dynamic>{'id': 3, 'label': 'سباكة'}],
+          'isAvailable': true,
+          'hourlyRateText': null,
+        },
+      });
+    addTearDown(users.close);
+    await _shot(
+      t,
+      BlocProvider<UsersCubit>.value(value: users, child: const NotificationSettingsPage()),
+      'app-notification-settings',
+    );
   });
 
   testWidgets('bid defaults', (WidgetTester t) async {

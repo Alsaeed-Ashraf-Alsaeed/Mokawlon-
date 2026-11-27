@@ -55,12 +55,17 @@ enum NotificationChannel {
     }
   }
 
+  /// What the row says, as a CONTRACTOR (or a company) reads it. A customer's «تحديثات أعمالك وعروضك» is [descriptionFor].
+  ///
+  /// Every case is `case NotificationChannel.x:` and `return '...';` with nothing between: the site's test
+  /// (notificationPrefsCopy.test.ts) reads this getter by that shape, so a comment inside it, or a sentence with an apostrophe,
+  /// makes a row the site's page says disappear from the test.
   String get description {
     switch (this) {
       case NotificationChannel.matchingProjects:
         return 'يصلك إشعار عند نشر أي مشروع جديد على المنصة';
       case NotificationChannel.myWork:
-        return 'قبول عروضك، ومراحل التنفيذ والدفعات';
+        return 'قبول عروضك أو رفضها، ودعوات تقديم العروض، وتحديثات المشاريع التي قدّمت لها عروضًا، وتحديثات إعلاناتك';
       case NotificationChannel.reputationAndLeads:
         return 'عند تقييمك أو التعليق على ملفك أو الاهتمام بمنتجاتك';
       case NotificationChannel.messages:
@@ -68,6 +73,32 @@ enum NotificationChannel {
       case NotificationChannel.moderation:
         return 'قرارات الإدارة في بلاغاتك وإعلاناتك ومشاريعك وتقييماتك وحسابك، وما يجري في الشكاوى التي تخصك';
     }
+  }
+
+  /// The rows «إعدادات الإشعارات» draws for a role, in the app's order.
+  ///
+  /// A customer is never told of a new project (only an account with a contractor profile is: `request_review`, 0392), so the
+  /// switch for it is not drawn for him: four rows. A contractor, and a company (a contractor account with a business name), draws
+  /// all five. An account on the moderators' list draws the list of its own role. The role is the account's (`wasCustomer`,
+  /// set at sign-up and never changed); a page without the account yet draws the customer's list, which is also a guest's.
+  ///
+  /// Only WHAT IS DRAWN depends on the role. [channelFor], [NotificationPrefs.isMuted] and [NotificationPrefs.allows] stay pure on
+  /// the type: a mute stored for a row a role does not see is kept and honoured, and breaks nothing.
+  static List<NotificationChannel> visibleFor({required bool contractor}) => <NotificationChannel>[
+        for (final NotificationChannel channel in values)
+          if (contractor || channel != NotificationChannel.matchingProjects) channel,
+      ];
+
+  /// What the row says for a [contractor] or for a customer. Only [myWork] is by role: a contractor is told of offers he filed and
+  /// of projects he applied to, a customer of offers made on his projects. Every other row says [description] to both.
+  ///
+  /// «الدفعات» is in neither (the app has no payments; the owner, 27 Nov 2026), and «ومراحل التنفيذ» went with it: a project's
+  /// milestones ride [messages] ([NotificationType.projectMilestone]).
+  String descriptionFor({required bool contractor}) {
+    if (this == NotificationChannel.myWork && !contractor) {
+      return 'العروض الجديدة على مشاريعك، وتحديثات مشاريعك وإعلاناتك';
+    }
+    return description;
   }
 
   /// Why this channel's switch will not move, or null when it can.
