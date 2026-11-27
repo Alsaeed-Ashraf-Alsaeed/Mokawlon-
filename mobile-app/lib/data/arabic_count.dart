@@ -44,3 +44,22 @@ String savedProjectsCount(int n) => arabicCount(n,
 /// owner's (pathwalk round 5, COPY-FINAL), tanween written fathatan then alif.
 String activeFiltersCount(int n) =>
     arabicCount(n, one: 'فلتر واحد مفعّل', two: 'فلتران مفعّلان', few: 'فلاتر مفعّلة', many: 'فلترًا مفعّلًا', single: 'فلتر مفعّل');
+
+/// The map sheet's «من …» beside its title: how many adverts the map holds (pathwalk item 51, found while planning: «من 3 إعلاناً» was
+/// drawn for every count). One and two by their own words, three to ten the plural, eleven up the accusative with the owner's tanween
+/// («ًا»: «من 14 إعلانًا»), a hundred and up with the zero endings the singular. [truncated]: the store's cap was reached and the map holds
+/// the first [n] only, so it says «من أول …».
+String mapSheetFromCount(int n, {bool truncated = false}) {
+  final String counted = arabicCount(n, one: 'إعلان واحد', two: 'إعلانين', few: 'إعلانات', many: 'إعلانًا', single: 'إعلان');
+  return truncated ? 'من أول $counted' : 'من $counted';
+}
+
+/// The title of the map's cluster sheet (pathwalk item 51, COPY-FINAL «51, added after the C1b build»): «${n} إعلانات في هذه المنطقة» was drawn
+/// for every count. A cluster holds at least two, so two is the dual as a subject («إعلانان في هذه المنطقة»), three to ten the plural, eleven
+/// up the accusative with the owner's tanween («14 إعلانًا في هذه المنطقة»), a hundred and up with a zero ending the singular. One advert
+/// standing alone at a site is the sheet's other title.
+String clusterSheetTitle(int n) {
+  if (n == 1) return 'إعلان في هذا الموقع';
+  final String counted = arabicCount(n, one: 'إعلان واحد', two: 'إعلانان', few: 'إعلانات', many: 'إعلانًا', single: 'إعلان');
+  return '$counted في هذه المنطقة';
+}

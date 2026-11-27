@@ -12,6 +12,7 @@ import 'package:mapbox_maps_flutter/mapbox_maps_flutter.dart'
     hide Settings, Size;
 
 import '../../data/api/properties_reads.dart';
+import '../../data/arabic_count.dart';
 import '../../data/properties/board_filters.dart';
 import '../../data/models/property_model.dart';
 import '../../data/properties/maps_config.dart';
@@ -813,9 +814,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
                     children: <Widget>[
                       Expanded(
                         child: Text(
-                          items.length == 1
-                              ? 'إعلان في هذا الموقع'
-                              : '${items.length} إعلانات في هذه المنطقة',
+                          clusterSheetTitle(items.length),
                           style: TextStyle(
                               fontSize: 15.r, fontWeight: FontWeight.bold),
                         ),
@@ -1110,9 +1109,7 @@ class _PropertiesMapPageState extends State<PropertiesMapPage>
               const Spacer(),
               if (shown.isNotEmpty)
                 Text(
-                  _truncated
-                      ? 'من أول ${shown.length} إعلاناً'
-                      : 'من ${shown.length} إعلاناً',
+                  mapSheetFromCount(shown.length, truncated: _truncated),
                   style:
                       TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
                 ),
