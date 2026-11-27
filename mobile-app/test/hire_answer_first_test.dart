@@ -53,6 +53,11 @@ void _contractorProposes(Map<String, dynamic> offer) {
   ];
 }
 
+/// One «تحديث التفاصيل» step as every reader of an offer sends it (D11, D18): the offer's warranty, saved after the page was read.
+Map<String, dynamic> _detailsStep(int ordinal) => <String, dynamic>{
+      'ordinal': ordinal, 'kind': 'details', 'changed': <String>['warranty'], 'price': null, 'startsOn': null, 'endsOn': null, 'message': null, 'warranty': 'ضمان سنة', 'at': schedAgo(1),
+    };
+
 Finder _hire([String id = 'q1']) => find.byKey(ValueKey<String>('offerAccept-api:$id'));
 Future<void> _confirmHire(WidgetTester tester) => schedTap(tester, find.widgetWithText(TextButton, 'قبول'));
 
@@ -214,6 +219,44 @@ void main() {
       expect(find.byKey(const ValueKey<String>('hireMovedNotice')), findsNothing, reason: 'two lines that contradict each other are one line too many');
       expect(find.text(_sentence), findsNothing);
       expect(tester.widget<ElevatedButton>(find.byKey(const ValueKey<String>('hireSheetButton'))).onPressed, isNotNull, reason: 'she may hire now');
+    });
+
+    // offrw B7 review B, HIGH-1 and its twin. The hire goes out on the copy the check read, with `seenChanges` counted from IT, so the count only catches what lands
+    // after the check: a «تحديث التفاصيل» (or a re-split) that landed BEFORE it is the check's to see (`hireOfferMoved` compares `changes`), and the server's
+    // `offer_moved` is for what lands between the check and the hire. Both say the generic sentence (the owner, 26 Nov 2026), read the page once, and hire nothing.
+    testWidgets('B7 HIGH-1: a «تحديث التفاصيل» LANDED AFTER THE PAGE READ and before «قبول»: the check sees the step, nothing is hired, the generic sentence, ONE read of the page',
+        (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      expect(find.text('قبول المقاول'), findsOneWidget, reason: 'the confirm, over the copy the page read: no steps');
+      store.offer['changes'] = <Map<String, dynamic>>[_detailsStep(1)];                       // the contractor saved after her page read; no push reached her
+      final int reads = store.reads, one = store.oneReads;
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 0, reason: 'the hire is not even sent: the count would have been the check\'s, and the server would have hired');
+      expect(store.approved, isEmpty);
+      expect(_genericSaid(), findsOneWidget, reason: 'the generic sentence, written out');
+      expect(find.text(kHireUncheckedLine), findsNothing);
+      expect(store.oneReads, one + 1, reason: 'the check read the one offer, once');
+      expect(store.reads, reads + 1, reason: 'and ONE read of the page after the generic sentence');
+    });
+
+    testWidgets('B7 HIGH-1 (twin): the check PASSES, then a step lands before the hire arrives: the door answers 409 offer_moved, the generic sentence (no sentence of its own), ONE list read, nothing hired',
+        (tester) async {
+      final SchedStore store = await card(tester, schedOffer(stages: false));
+      await schedTap(tester, _hire());
+      store.approveRefusals.add((
+        refusal: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'offer_moved'}),
+        during: () => store.offer['changes'] = <Map<String, dynamic>>[_detailsStep(1)],
+      ));
+      final int reads = store.reads, one = store.oneReads;
+      await _confirmHire(tester);
+      expect(store.approveAttempts, 1, reason: 'the check passed (the offer had not moved yet), so the hire was sent, once');
+      expect(store.approved, isEmpty);
+      expect(_genericSaid(), findsOneWidget, reason: 'the generic sentence: `offer_moved` has no line of its own');
+      expect(find.textContaining('تغيّر هذا العرض'), findsNothing, reason: 'no per-state sentence (the owner, 26 Nov 2026)');
+      expect(store.oneReads, one + 1, reason: 'the check, and no second one: this is not `answer_first`');
+      expect(store.reads, reads + 1, reason: 'ONE read of the LIST after the refusal: a 409 reads the page once');
+      expect(find.byKey(const ValueKey<String>('hireSheetButton')), findsNothing, reason: 'nothing waits on her: no sheet comes back');
     });
 
     testWidgets('ANOTHER 409 keeps today\'s behaviour: its own sentence, the page read once, NO sheet (only `answer_first` sends her back to answer)', (tester) async {

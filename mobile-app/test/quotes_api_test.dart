@@ -474,8 +474,9 @@ void main() {
     };
     final _Server d11 = _Server(answer: (_) => http.Response(jsonEncode(<String, dynamic>{'items': <dynamic>[listed]}), 200, headers: _json));
     final ServiceApplication viaList = (await d11.api().fetchQuotesOn(_project())).items.single;
-    expect(<Object?>[q.price, q.rounds.length, q.scheduleRead, q.startsOn, q.endsOn, q.status, q.negotiation],
-        <Object?>[viaList.price, viaList.rounds.length, viaList.scheduleRead, viaList.startsOn, viaList.endsOn, viaList.status, viaList.negotiation]);
+    expect(<Object?>[q.price, q.rounds.length, q.scheduleRead, q.startsOn, q.endsOn, q.status, q.negotiation, q.changes.length],
+        <Object?>[viaList.price, viaList.rounds.length, viaList.scheduleRead, viaList.startsOn, viaList.endsOn, viaList.status, viaList.negotiation, viaList.changes.length],
+        reason: '`changes.length` too (offrw B7 review B, HIGH-1): the hire\'s check compares it, and a D18 that read none against a D11 that read one would refuse every hire');
   });
 
   test('D18: one answer for «not yours», «not on this project» and «not there» — 404 — is null; a row with no address asks nothing; ANY OTHER FAILURE IS RAISED, and an answer with no quote in it is no answer', () async {

@@ -200,10 +200,11 @@ class QuotesApi implements ContractorQuotes, CustomerQuotes, QuoteNegotiation, O
   Future<void> approve(AskedService project, ServiceApplication quote, {required List<ServiceApplication> losers}) async {
     // Only a quote the API answered has an address to decide by; the rivals are the server's.
     if (project.apiId.isEmpty || quote.apiId.isEmpty) throw StateError('لم يعد هذا العرض متاحًا');
-    // 0521 (LOW-3 of the review of 0515; the owner's Q11: the customer approves the money): THE HIRE NAMES THE OFFER'S STEPS THE PAGE READ, the number of rows in the copy it
-    // hires from (`changes`, the readers' own: no void step), as D15's `seenRounds` names the talk. A «حدد السعر», «تحديث التفاصيل» or re-split that landed after is a 409
-    // `offer_moved` and nothing is hired: the page reads the offer again and the customer decides on what it shows. (When the hire's checked read of the offer reaches this
-    // branch, B6b-hire's, [quote] is that fresh copy and this line needs no change.)
+    // 0521 (LOW-3 of the review of 0515; the owner's Q11: the customer approves the money): THE HIRE NAMES THE OFFER'S STEPS, the number of rows of `changes` (the readers' own:
+    // no void step) in the copy it is handed, as D15's `seenRounds` names the talk. The hire is sent on the copy its checked read (D18) just brought, so this count is the
+    // check's, and the customer confirmed the page's copy: it is `hireOfferMoved` that refuses a copy whose `changes` count differs from the one confirmed (a step that landed
+    // BEFORE the check: the generic sentence, one read, nothing hired). The server's 409 `offer_moved` is what catches a step landing BETWEEN the check and this call; it says
+    // the generic sentence too (the owner, 26 Nov 2026) and the page reads once.
     await _client.postJson(
         '/requests/${Uri.encodeComponent(project.apiId)}/applications/${Uri.encodeComponent(quote.apiId)}/decision',
         <String, dynamic>{'decision': 'approved', 'seenChanges': quote.changes.length}, auth: true);

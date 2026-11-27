@@ -42,7 +42,9 @@ const String kHireUncheckedLine = 'تعذر التحقق من العرض، حا�
 
 /// Whether the offer [now] read (once, right after the customer's confirm and before the hire) is no longer the one [named] the confirm named:
 /// something waits on the customer again (the contractor filed a price or a schedule meanwhile), or the price, the rounds, the schedule's rows or
-/// the dates changed. The hire is then NOT sent: this read is the app's guard against a hire at a price nobody confirmed (the server refuses
+/// the dates changed, or the offer's STEPS did (offrw B7 review B, HIGH-1: a «حدد السعر», a «تحديث التفاصيل» or the one re-split the customer never saw; `changes` is the
+/// number of steps the readers carry, no void one). The hire sends `seenChanges` from THIS fresh copy, so without this line the server's `offer_moved` could only
+/// catch a step landing between the check and the hire, and a step that landed before the check was hired over. The hire is then NOT sent: this read is the app's guard against a hire at a price nobody confirmed (the server refuses
 /// `answer_first` since 0515, but a price that merely changed is not that). A hire is one read more, not a listener. What the customer is told is the
 /// generic sentence, with one read of the page, and nothing is reopened (the owner, 26 Nov 2026); it used to bring the sheet or the confirm back over the
 /// fresh offer, saying the offer had changed.
@@ -52,7 +54,8 @@ bool hireOfferMoved(ServiceApplication named, ServiceApplication now) =>
     now.rounds.length != named.rounds.length ||
     now.scheduleRead != named.scheduleRead ||
     now.startsOn != named.startsOn ||
-    now.endsOn != named.endsOn;
+    now.endsOn != named.endsOn ||
+    now.changes.length != named.changes.length;
 
 /// The customer's own price waits on the contractor and the hire is at the contractor's price (the dialog's and the sheet's one sentence).
 String hireOverOwnPriceNote(num mine, num theirs) =>
