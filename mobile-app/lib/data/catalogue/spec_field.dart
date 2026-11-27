@@ -34,6 +34,7 @@ class SpecField {
     this.whenTrue,
     this.forWanted = true,
     this.retired = const <String>[],
+    this.missingSentence,
   });
 
   /// The `specs` map key. Latin, stable, never renamed once documents carry it
@@ -87,6 +88,13 @@ class SpecField {
   /// append-only, so an answer that no longer fits a type is retired, not removed («يومية» for a yearly lease's
   /// payments; «عوائل» for a bed in a shared room).
   final List<String> retired;
+
+  /// What THIS question says when it is required and nothing is answered, for the one whose label the generated
+  /// «اختر {label}» / «اكتب {label}» ([missingAnswerSentence]) cannot make a sentence of: the project form's required yes/no
+  /// «مطلوب التوصيل للموقع» read «اختر مطلوب التوصيل للموقع» (owner, 27 Nov 2026, through the goods lane: «حدّد إن كان التوصيل
+  /// للموقع مطلوبًا»). Carried by the field, never found by its label or its key: the goods catalogue has a question with
+  /// both, optional, and it never says it. `null`, the rule for every other question, keeps the generated sentence.
+  final String? missingSentence;
 }
 
 /// «أخرى» — the choice every select of the property and project forms ends with (owner, 10 Nov 2026: "add
@@ -158,7 +166,12 @@ String? _otherProblem(SpecField field, String answer) {
 /// «اكتب {label}» for one answered by typing (a number, a text). The goods plan's §3.2 (F14), after «أدخل {label}» said the same for both: nobody enters a choice.
 ///
 /// A label that is already an order, «حدد الصنف», loses its «حدد» before the verb is put in front of it: «اكتب الصنف», never «اكتب حدد الصنف» (review M1).
+///
+/// A field that carries its own [SpecField.missingSentence] says that instead, whole: the one place every form, list and summary asks for it
+/// (`validateSpecField`), so no screen builds a sentence of its own.
 String missingAnswerSentence(SpecField field) {
+  final String? own = field.missingSentence;
+  if (own != null) return own;
   final String label = field.label.length > _labelOrder.length && field.label.startsWith(_labelOrder) ? field.label.substring(_labelOrder.length) : field.label;
   switch (field.kind) {
     case SpecKind.choice:

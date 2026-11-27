@@ -520,6 +520,7 @@ const List<SpecField> kSupplyScopeFields = <SpecField>[
       label: 'مطلوب التوصيل للموقع',
       kind: SpecKind.boolean,
       required: true,
+      missingSentence: 'حدّد إن كان التوصيل للموقع مطلوبًا',
       hint: 'يوصل المورّد المواد إلى موقعك، أو تستلمها من عنده'),
   SpecField(
       key: 'offloadingBy',
