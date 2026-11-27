@@ -32,7 +32,7 @@ const STRANGER_A = '+96656230191', STRANGER_B = '+96656230192';
 const FREE_MODERATOR = '+96656230193', STRANGER_C = '+96656230194', STRANGER_D = '+96656230195';
 // Item 43: three more accounts for the card states (a reporter with a blank name, a deleted reporter, a reported party with a blank name), and the
 // name of a fourth that has NO phone at all (`accounts.phone` is nullable): it is found by that name, since a phone cannot find it. Eight digits after
-// the country code, as the pair above, so no scan reads them as a Saudi mobile.
+// the country code, as the pair above: no Saudi number has that length, so they can be nobody's.
 const BLANK_NAME = '+96656230196', DELETED_REPORTER = '+96656230197', BLANK_REPORTED = '+96656230198';
 const NO_PHONE_NAME = 'مبلّغ بلا هاتف';
 const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D, BLANK_NAME, DELETED_REPORTER, BLANK_REPORTED];

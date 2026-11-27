@@ -963,6 +963,10 @@ None of it blocks the ETL; all of it is cheaper to do before real data than
 after, because §"When these files freeze" stops allowing in-place edits at the
 first ETL run.
 
+- **`report_queue` still selects both parties' phones** (`0120_reports.sql:357,359`), and the app role can read them. Since item 43
+  (27 Nov 2026) no route, core read or client uses them: core joins `accounts` for the reporter's NAME and returns no phone. Drop the
+  two columns in a database round that replaces the view (it uses `r.*`, so a `CREATE OR REPLACE` cannot simply add or drop a
+  column). 0199's `phone` grant to the app role stays: `verification_queue` still reads it (owner, 27 Nov: «2-a»). Until then the view is the only place these phones are selected.
 - **`request_status.closed` has no writer.** Every other status has a function or
   a trigger that sets it. This one is reachable only by the owner, which means
   either the product never closes a request without deleting it, or a writer is
