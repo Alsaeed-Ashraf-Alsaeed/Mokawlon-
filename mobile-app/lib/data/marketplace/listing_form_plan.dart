@@ -1,7 +1,6 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import '../catalogue/spec_field.dart' show validateSpecField;
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
@@ -444,11 +443,12 @@ List<ListingProblem> listingStepThreeProblems({
   required String minOrderText,
   required String priceText,
   required Map<String, dynamic> specs,
+  Set<String> unwrittenOthers = const <String>{},
 }) {
   final ListingMode mode = listingModeOf(offer);
   final List<ListingProblem> problems = <ListingProblem>[];
   void ask(SpecField f) {
-    final String? problem = validateSpecField(f, specs[f.key]);
+    final String? problem = listingAnswerProblem(f, specs[f.key], unwrittenOther: unwrittenOthers.contains(f.key));
     if (problem != null) problems.add((field: ListingFieldIds.spec(f.key), message: problem));
   }
 

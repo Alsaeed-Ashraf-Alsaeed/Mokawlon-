@@ -152,6 +152,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
   // Step 2 — the generated answers.
   final Map<String, dynamic> _specs = <String, dynamic>{};
 
+  /// The questions whose «أخرى» the seller PICKED in this form and has written nothing after: the box under it is on screen, and the bare answer is marked until something is written
+  /// (§3.2). An answer a row was saved with is not in it, so an old «أخرى» that a question lists itself stays a good answer until the seller touches it.
+  final Set<String> _unwrittenOther = <String>{};
+
   // Step 3 — how much, and for how much.
   late final TextEditingController _quantity;
   late final TextEditingController _minOrder;
@@ -347,6 +351,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// Everything step 2 and step 3 hold, after the offer or the way of wanting changed: what was answered for a sale means nothing for a hire (§3.1).
   void _clearAfterOffer() {
     _specs.clear();
+    _unwrittenOther.clear();
     _unit = '';
     _period = null;
     _quantity.clear();
@@ -371,6 +376,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _unmark(ListingFieldIds.type);
     _typeKey = type.key;
     _specs.clear();
+    _unwrittenOther.clear();
     final ListingOfferType? before = _offer;
     if (_choice != null && !offerChoicesFor(type).contains(_choice)) {
       _choice = null;
@@ -535,6 +541,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         _offer = opening.offer;
         _choice = opening.offer == null ? null : choiceOfOffer(opening.offer!);
         _specs.addAll(opening.specs);
+        _noteUnwrittenOthers();
         _quantity.text = opening.quantity;
         _minOrder.text = opening.minOrder;
         _unit = opening.unit;
@@ -548,6 +555,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           _offer = offerForChoice(spec, ListingOfferChoice.wanted);
         }
         if (d['specs'] is Map) _specs.addAll(Map<String, dynamic>.from(d['specs'] as Map));
+        _noteUnwrittenOthers();
         _quantity.text = (d['quantity'] ?? '').toString();
         _minOrder.text = (d['minOrder'] ?? '').toString();
         _price.text = (d['price'] ?? '').toString();
@@ -620,7 +628,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         final ListingTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
         return <ListingProblem>[
-          for (final ({String key, String message}) p in listingSpecProblems(spec, _offer!, _specs, asked: askedInStepTwo(spec, _offer!)))
+          for (final ({String key, String message}) p in listingSpecProblems(spec, _offer!, _specs, asked: askedInStepTwo(spec, _offer!), unwrittenOthers: _unwrittenOther))
             (field: p.key.isEmpty ? '' : ListingFieldIds.spec(p.key), message: p.message),
         ];
       case 2:
@@ -635,6 +643,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           minOrderText: _minOrder.text,
           priceText: _price.text,
           specs: _specs,
+          unwrittenOthers: _unwrittenOther,
         );
       case 3:
         if (!AllCities.isPlace(_city)) return const <ListingProblem>[(field: ListingFieldIds.place, message: 'اختر المدينة من القائمة')];
@@ -1549,19 +1558,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       for (final SpecField field in fields) ...<Widget>[
         _framed(
           ListingFieldIds.spec(field.key),
-          SpecFieldInput(
-            // Keyed by type+offer+field so switching either rebuilds the inputs
-            // rather than reusing another question's controller.
-            key: ValueKey<String>('${spec.key}|${_offer!.name}|${field.key}'),
-            field: field,
-            value: _specs[field.key],
-            enabled: !_busy,
-            // setState, not a bare mutation: `SpecFieldInput` is controlled — it
-            // draws its chips and its switch from `widget.value` and keeps no
-            // copy. Writing into the map without rebuilding stores the answer
-            // and changes nothing on screen.
-            onChanged: _setSpec(field),
-          ),
+          // Keyed by type+offer+field so switching either rebuilds the inputs rather than reusing another question's controller.
+          _specInput(field, key: ValueKey<String>('${spec.key}|${_offer!.name}|${field.key}')),
         ),
         SizedBox(height: 8.h),
       ],
@@ -1569,6 +1567,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   }
 
   ValueChanged<dynamic> _setSpec(SpecField field) => (dynamic value) {
+        final dynamic before = _specs[field.key];
         setState(() {
           _unmark(ListingFieldIds.spec(field.key));
           if (value == null) {
@@ -1576,8 +1575,65 @@ class _ListingFormPageState extends State<ListingFormPage> {
           } else {
             _specs[field.key] = value;
           }
+          // A bare «أخرى» that was not there is the seller's pick, and is to be written; anything else is not (it was written, or taken away).
+          if (holdsBareOther(value) && !holdsBareOther(before)) {
+            _unwrittenOther.add(field.key);
+          } else if (!holdsBareOther(value)) {
+            _unwrittenOther.remove(field.key);
+          }
         });
+        // A pick that turns the answer into «أخرى» opens its box: on the next frame, when it is below the view, it is scrolled to (§8.2).
+        if (holdsOtherAnswer(value) && !holdsOtherAnswer(before)) _scrollToOtherBox(ListingFieldIds.spec(field.key));
       };
+
+  /// The questions a draft or a saved good holds a bare «أخرى» for are the ones the seller left half-made when the form closed, and are to be written (a draft is the
+  /// seller's own session; a saved good is not, and is not noted).
+  void _noteUnwrittenOthers() {
+    for (final MapEntry<String, dynamic> e in _specs.entries) {
+      if (holdsBareOther(e.value)) _unwrittenOther.add(e.key);
+    }
+  }
+
+  /// The box under the «أخرى» of the question [id], while the list has it built (it is next to the chip that was just tapped, so it is), or null.
+  BuildContext? _otherBoxContext(String id) {
+    final BuildContext? frame = _frameContext(id);
+    if (frame == null || !frame.mounted) return null;
+    BuildContext? found;
+    const Key want = ValueKey<String>('spec-other-text');
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget.key == want) {
+        found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    (frame as Element).visitChildren(visit);
+    return found;
+  }
+
+  /// A pick has opened the «أخرى» box of [id]: on the next frame, when its top is below the view, or less than [kInViewMargin] above its foot, it is scrolled up near the top. Never up,
+  /// never when it is in view (§8.2). Found by the frame's context, as every scroll of this form is; a global key in a lazy list is not safe.
+  void _scrollToOtherBox(String id) {
+    if (!mounted) return;
+    unawaited(scrollToNewContext(() => _otherBoxContext(id)));
+  }
+
+  /// One question of the catalogue, drawn by the shared input, which offers «أخرى» to write in on every choice but the two the board indexes ([listingAcceptsOther]). [optional]: a wish requires nothing.
+  Widget _specInput(SpecField f, {required Key key, bool optional = false}) {
+    return SpecFieldInput(
+      key: key,
+      field: f,
+      value: _specs[f.key],
+      enabled: !_busy,
+      optional: optional,
+      allowOther: listingAcceptsOther(f),
+      // setState, not a bare mutation: `SpecFieldInput` is controlled: it draws its chips and its switch from `widget.value` and keeps no copy. Writing into the map without
+      // rebuilding stores the answer and changes nothing on screen.
+      onChanged: _setSpec(f),
+    );
+  }
 
   // ------------------------------------------------------------------ step 3
 
@@ -1725,14 +1781,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
           ..add(SizedBox(height: 8.h))
           ..add(_framed(
             ListingFieldIds.spec(f.key),
-            SpecFieldInput(
-              key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}|$_unit'),
-              field: f,
-              value: _specs[f.key],
-              enabled: !_busy,
-              optional: mode.isWanted,
-              onChanged: _setSpec(f),
-            ),
+            _specInput(f, key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}|$_unit'), optional: mode.isWanted),
           ));
       }
       children
@@ -1841,14 +1890,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ..add(SizedBox(height: 8.h))
         ..add(_framed(
           ListingFieldIds.spec(f.key),
-          SpecFieldInput(
-            key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}'),
-            field: f,
-            value: _specs[f.key],
-            enabled: !_busy,
-            optional: mode.isWanted,
-            onChanged: _setSpec(f),
-          ),
+          _specInput(f, key: ValueKey<String>('${spec.key}|${offer.name}|3|${f.key}'), optional: mode.isWanted),
         ));
     }
 

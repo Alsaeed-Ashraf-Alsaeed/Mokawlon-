@@ -2686,20 +2686,60 @@ String? validateListingSpecs(
 }) =>
     listingSpecProblems(spec, offer, specs, asked: asked).firstOrNull?.message;
 
+/// The two answers the board INDEXES rather than prints: `conditionFromOption` and `deliveryScopeFromOption` fold them onto stored enums, and an answer with no fold is written as
+/// nothing, a listing invisible to the very filter it answered. So neither is offered an «أخرى» to write in (the form draws none for them and the check refuses none), whatever
+/// the owner's «add other with every select» says of the others.
+const Set<String> kListingFoldedKeys = <String>{'condition', 'deliveryScope'};
+
+/// Whether the form offers [field] an «أخرى» to write in: every choice and multi-choice of the catalogue, but the two that are [kListingFoldedKeys].
+bool listingAcceptsOther(SpecField field) => !kListingFoldedKeys.contains(field.key);
+
+/// Whether [value] is, or holds, the bare «أخرى»: chosen and nothing written after it.
+bool holdsBareOther(Object? value) => value == kOtherOption || (value is List<dynamic> && value.contains(kOtherOption));
+
+/// Whether [value] is, or holds, an «أخرى» answer, written or not.
+bool holdsOtherAnswer(Object? value) => isOtherAnswer(value) || (value is List<dynamic> && value.any(isOtherAnswer));
+
+/// The one problem with the answer to [field], or null: the shared check, with «أخرى: …» a good answer where the form offers it ([listingAcceptsOther]).
+///
+/// A question that LISTS a plain «أخرى» among its options (141 of the catalogue's do) has it as a good answer, so an old row that answered it is not refused when it is
+/// edited. [unwrittenOther] is the seller's own pick in this form: the box under it is on screen, and a bare «أخرى» there is a half-made answer, said as the shared check says it
+/// («اكتب ما تقصده في «أخرى»»), whether the question lists the word or not.
+String? listingAnswerProblem(SpecField field, Object? value, {bool unwrittenOther = false}) {
+  final bool other = listingAcceptsOther(field);
+  final String? problem = validateSpecField(field, value, allowOther: other);
+  if (problem != null || !other || !unwrittenOther || !holdsBareOther(value)) return problem;
+  return validateSpecField(
+    SpecField(
+      key: field.key,
+      label: field.label,
+      kind: field.kind,
+      options: <String>[for (final String o in field.options) if (o != kOtherOption) o],
+      required: field.required,
+    ),
+    value,
+    allowOther: true,
+  );
+}
+
 /// Every problem with these answers, in the order the questions are asked, one per question (goods plan §8.1: the form marks them all at once and takes the
 /// seller to the first). `key` is the question's own key, or `''` for a problem no single question owns (too many answers). [validateListingSpecs] is the first.
+///
+/// «أخرى» is a good answer when it says what it is (`أخرى: …`), on every choice but the two the board indexes ([kListingFoldedKeys]); [unwrittenOthers] are the questions whose
+/// «أخرى» the seller picked in this form and has written nothing for ([listingAnswerProblem]).
 List<({String key, String message})> listingSpecProblems(
   ListingTypeSpec spec,
   ListingOfferType offer,
   Map<String, dynamic> specs, {
   Iterable<SpecField>? asked,
+  Set<String> unwrittenOthers = const <String>{},
 }) {
   if (specs.length > kMaxSpecEntries) {
     return const <({String key, String message})>[(key: '', message: 'عدد المواصفات أكبر من المسموح')];
   }
   final List<({String key, String message})> problems = <({String key, String message})>[];
   for (final SpecField field in asked ?? fieldsFor(spec, offer)) {
-    final String? problem = validateSpecField(field, specs[field.key]);
+    final String? problem = listingAnswerProblem(field, specs[field.key], unwrittenOther: unwrittenOthers.contains(field.key));
     if (problem != null) problems.add((key: field.key, message: problem));
   }
 

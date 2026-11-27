@@ -5,9 +5,9 @@
 // The owner, 10 Nov 2026: "in publish your project you have to add other with every select", and "in the add a
 // property there should be an other select". Every choice and multi-choice question of the property and project
 // forms ends with «أخرى» and a box to say what it is; the answer is stored as «أخرى: <text>» in the same flat
-// `specs` entry (no new key, so the API's cap on the map is untouched). The marketplace form is as strict as
-// before. Held here: the stored shape, what validation accepts and refuses, the chip and its box on screen, and
-// which forms ask for it.
+// `specs` entry (no new key, so the API's cap on the map is untouched). The marketplace form asks for it since goods B5
+// (every choice of the catalogue but the two the board indexes: «الحالة» and «نطاق التوصيل»). Held here: the stored shape,
+// what validation accepts and refuses, the chip and its box on screen, and which forms ask for it.
 import 'dart:io';
 
 import 'package:flutter/material.dart';
@@ -45,7 +45,7 @@ void main() {
     test('a choice: «أخرى: …» passes only where it is allowed, and the options still pass', () {
       expect(validateSpecField(_one, 'لوكس', allowOther: true), isNull);
       expect(validateSpecField(_one, 'أخرى: رخام', allowOther: true), isNull);
-      expect(validateSpecField(_one, 'أخرى: رخام'), isNotNull, reason: 'not allowed by default: the marketplace form is as before');
+      expect(validateSpecField(_one, 'أخرى: رخام'), isNotNull, reason: 'not allowed by default: a caller that does not ask for it is as strict as ever');
       expect(validateSpecField(_one, 'غير موجود', allowOther: true), isNotNull);
     });
 
@@ -95,7 +95,7 @@ void main() {
       expect(seen, greaterThan(0));
     });
 
-    test('property and project validators let it through; the marketplace one does not', () {
+    test('property, project and marketplace validators let it through; the marketplace one except for the two answers the board indexes', () {
       final property.PropertyTypeSpec pt = property.kPropertyTypes.values.firstWhere(
         (property.PropertyTypeSpec t) => property.fieldsFor(t, property.PropertyOfferType.values.first).any((SpecField f) => f.kind == SpecKind.choice),
       );
@@ -112,8 +112,14 @@ void main() {
       final listing.ListingTypeSpec lt = listing.kListingTypes.values.firstWhere(
         (listing.ListingTypeSpec t) => listing.fieldsFor(t, lo).any((SpecField f) => f.kind == SpecKind.choice),
       );
-      final SpecField lf = listing.fieldsFor(lt, lo).firstWhere((SpecField f) => f.kind == SpecKind.choice);
-      expect(listing.validateListingSpecs(lt, lo, <String, dynamic>{lf.key: 'أخرى: شيء'}), contains('اختر من القائمة'));
+      final SpecField lf = listing.fieldsFor(lt, lo).firstWhere((SpecField f) => f.kind == SpecKind.choice && listing.listingAcceptsOther(f));
+      expect(listing.validateListingSpecs(lt, lo, <String, dynamic>{lf.key: 'أخرى: شيء'}), isNot(contains('اختر من القائمة')));
+      // «الحالة» and «نطاق التوصيل» are folded onto enums the board filters on: an «أخرى» there would be written as nothing, so neither takes one.
+      for (final String key in <String>['condition', 'deliveryScope']) {
+        final SpecField folded = listing.fieldsFor(lt, lo).firstWhere((SpecField f) => f.key == key);
+        expect(listing.listingAcceptsOther(folded), isFalse, reason: key);
+        expect(listing.listingAnswerProblem(folded, 'أخرى: شيء'), contains('اختر من القائمة'), reason: key);
+      }
     });
   });
 
@@ -197,14 +203,15 @@ void main() {
     });
   });
 
-  test('WIRED: the project and property forms ask for it, the marketplace form does not', () {
+  test('WIRED: the project, property and marketplace forms ask for it; the marketplace one for every choice but the two the board indexes', () {
     // Code only: a line commented out must not satisfy a check that it is there.
     String code(String path) => File(path).readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
     expect(code('lib/ui/pages/request_form_page.dart'), contains('allowOther: true,'));
     expect(code('lib/ui/pages/property_form_page.dart'), contains('allowOther: true,'));
-    expect(code('lib/ui/pages/listing_form_page.dart'), isNot(contains('allowOther')));
+    expect(code('lib/ui/pages/listing_form_page.dart'), contains('allowOther: listingAcceptsOther(f),'));
     expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/projects/project_schema.dart')).length, 2);
     expect(RegExp(r'allowOther: true\)').allMatches(code('lib/data/properties/property_schema.dart')).length, 1);
-    expect(code('lib/data/marketplace/listing_schema.dart'), isNot(contains('allowOther')));
+    // The marketplace check passes it for every question that takes one: once, in the one place the goods checks go through.
+    expect(RegExp(r'allowOther: other').allMatches(code('lib/data/marketplace/listing_schema.dart')).length, 1);
   });
 }
