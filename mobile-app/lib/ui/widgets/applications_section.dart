@@ -1461,9 +1461,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
     }
   }
 
-  /// [moved] is set when the hire comes round again over an offer that moved after the customer's confirm (F1): it is said at the top of the
-  /// hire sheet, or, where nothing waits and no sheet opens, first in the confirm. [justRead] says [tapped] is the copy the page read a moment
-  /// ago (the hire's own checked read), so the sheet it may open does not read it again at once (B-L-5 of the B3 review).
+  /// [moved] is the server's `answer_first` sentence, set only when the hire comes round again because the contractor filed a price or a schedule
+  /// AFTER the check, so that something waits on the customer: it is said at the top of the hire sheet that opens over that offer. An offer that
+  /// moved some other way after the confirm is NOT carried here: the check says the generic sentence, reads the page once and hires nothing (below).
+  /// [justRead] says [tapped] is the copy the page read a moment ago (the hire's own checked read), so the sheet it may open does not read it again
+  /// at once (B-L-5 of the B3 review).
   Future<void> _approve(ServiceApplication tapped, {String? moved, bool justRead = false}) async {
     ServiceApplication application = tapped;
     // Belt and braces behind the button logic: one hire per project. A second
@@ -1587,8 +1589,9 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 
     // F1: the offer is read ONCE more, right after the confirm and before the hire. The questions above named the offer as it was read last;
     // if the contractor filed a price or a schedule since (so something waits on the customer again), or the price, the rounds, the schedule's
-    // rows or the dates changed, nothing is hired: the hire comes round again over the fresh offer, with the reason. A pending offer only: a
-    // withdrawn or hired one is the door's to refuse by name.
+    // rows, the dates or the offer's steps changed, or the offer is no longer pending, nothing is hired: the generic sentence is said, the page is
+    // read ONCE, and nothing is reopened here (the owner's rule of 26 Nov 2026, below): the sheet over a fresh offer comes back only from the server's
+    // own `answer_first`, in the branch that follows the door.
     // R1 (the 4b review, 0515): THIS READ FAILS CLOSED. A read that failed, or that did not bring the offer, is no check: nothing is hired and
     // one line says so (it used to hand back the copy the page held before, which changed nothing, and the hire went on over an offer nobody
     // had checked). The server refuses `answer_first` now, but the figure the confirm named is the customer's to see change, not the server's.
