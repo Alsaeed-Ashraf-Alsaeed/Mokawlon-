@@ -1145,8 +1145,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
         return mode.isTimed;
       case ListingFieldIds.photos:
         return listingAsksPhotos(mode);
-      case ListingFieldIds.model:
-        return _showsModel;
       default:
         return true;
     }
