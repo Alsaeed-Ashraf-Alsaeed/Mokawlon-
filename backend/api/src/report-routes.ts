@@ -25,8 +25,9 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       contentId: { type: ['string', 'null'] }, contentKey: { type: ['string', 'null'] }, contentSummary: { type: 'string' }, filedAt: { type: 'string' },
       status: { type: 'string' }, resolvedBy: { type: ['string', 'null'] }, resolvedAt: { type: ['string', 'null'] }, resolutionNote: { type: 'string' },
       tookDown: { type: 'boolean' }, tookDownAt: { type: ['string', 'null'] },
-      reporterId: { type: ['string', 'null'] }, reporterPhone: { type: ['string', 'null'] },
-      reportedId: { type: ['string', 'null'] }, reportedPhone: { type: ['string', 'null'] }, reportedName: { type: ['string', 'null'] },
+      // Names, never phones (pathwalk round 5, item 43): the card shows who by name, and a field not shown is not sent.
+      reporterId: { type: ['string', 'null'] }, reporterName: { type: ['string', 'null'] },
+      reportedId: { type: ['string', 'null'] }, reportedName: { type: ['string', 'null'] },
       openAgainstReported: { type: 'integer' }, takedownAvailable: { type: 'boolean' },
       // REPORT-HOLD (0370/0371): the pictures dropped from the reported project while the report is open, kept for it.
       heldPhotos: { type: 'array', items: { type: 'string' } },
@@ -39,7 +40,7 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       party: { type: 'boolean' },
     },
     required: ['id', 'kind', 'kindLabel', 'reason', 'reasonLabel', 'details', 'contentId', 'contentKey', 'contentSummary', 'filedAt', 'status', 'resolvedBy', 'resolvedAt',
-      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterPhone', 'reportedId', 'reportedPhone', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed', 'inConflict', 'decidedInConflict', 'party'],
+      'resolutionNote', 'tookDown', 'tookDownAt', 'reporterId', 'reporterName', 'reportedId', 'reportedName', 'openAgainstReported', 'takedownAvailable', 'heldPhotos', 'routed', 'inConflict', 'decidedInConflict', 'party'],
   } as const;
 
   // O1 — file. A guest may (0120); a signed-in caller is the reporter. The address has a share.

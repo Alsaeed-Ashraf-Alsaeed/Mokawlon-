@@ -3,7 +3,7 @@
 // What the doors DO — the takedown in the same statement, the restore, the routing — is
 // 0120's. This file proves the ROUTES: anyone files (a guest too) and learns only the id; a
 // filer cannot read the queue; the moderators are told; the queue pages newest first by
-// status with both parties' phones; the verdict takes down and answers by name; the undo.
+// status with both parties' NAMES and never a phone (pathwalk round 5, item 43); the verdict takes down and answers by name; the undo.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -30,7 +30,12 @@ const STRANGER_A = '+96656230191', STRANGER_B = '+96656230192';
 // free (and lets them decide, recorded, when none is), so without him the tied tests below would pass or fail by who else the database holds.
 // The deadlock tests take him off and put him back. And the stranger pair of THOSE.
 const FREE_MODERATOR = '+96656230193', STRANGER_C = '+96656230194', STRANGER_D = '+96656230195';
-const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D];
+// Item 43: three more accounts for the card states (a reporter with a blank name, a deleted reporter, a reported party with a blank name), and the
+// name of a fourth that has NO phone at all (`accounts.phone` is nullable): it is found by that name, since a phone cannot find it. Eight digits after
+// the country code, as the pair above, so no scan reads them as a Saudi mobile.
+const BLANK_NAME = '+96656230196', DELETED_REPORTER = '+96656230197', BLANK_REPORTED = '+96656230198';
+const NO_PHONE_NAME = 'مبلّغ بلا هاتف';
+const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D, BLANK_NAME, DELETED_REPORTER, BLANK_REPORTED];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -44,9 +49,10 @@ async function clean(): Promise<void> {
   try {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
     await owner!.query('DELETE FROM reports WHERE reported_id IN (SELECT id FROM accounts WHERE phone = ANY($1)) OR reporter_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
+    await owner!.query('DELETE FROM reports WHERE reported_id IN (SELECT id FROM accounts WHERE phone IS NULL AND name = $1) OR reporter_id IN (SELECT id FROM accounts WHERE phone IS NULL AND name = $1)', [NO_PHONE_NAME]);
     await owner!.query("DELETE FROM outbox WHERE aggregate = 'notification' AND (payload->>'account')::uuid IN (SELECT id FROM accounts WHERE phone = ANY($1))", [PHONES]);
     await owner!.query("DELETE FROM outbox WHERE event_type = 'report.decided_in_conflict' AND payload->>'by' IN (SELECT id::text FROM accounts WHERE phone = ANY($1))", [PHONES]);
-    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1)', [PHONES]);
+    await owner!.query('DELETE FROM accounts WHERE phone = ANY($1) OR (phone IS NULL AND name = $2)', [PHONES, NO_PHONE_NAME]);
     await owner!.query('COMMIT');
   } catch (e) { await owner!.query('ROLLBACK'); throw e; }
 }
@@ -151,7 +157,7 @@ describe('a report is filed (O1)', () => {
 });
 
 describe('the queue, the verdict and its undo (O2, O3)', () => {
-  test('newest first by status with both phones; a takedown hides the content in the same statement; restore brings it back; refusals by name', async (t) => {
+  test('newest first by status with both names; a takedown hides the content in the same statement; restore brings it back; refusals by name', async (t) => {
     if (needDb(t)) return; await freshMeter(); const app = serve();
     try {
       // Something to take down: a portfolio photo of the reported contractor.
@@ -160,7 +166,7 @@ describe('the queue, the verdict and its undo (O2, O3)', () => {
       const p = (await queue(app, moderator, '?status=pending&limit=1')).json();
       assert.equal(p.items[0].id, about, 'pending is not newest first'); assert.ok(p.nextCursor);
       const row = p.items[0];
-      assert.deepEqual([row.reporterPhone, row.reportedPhone, row.reportedName, row.kindLabel, row.takedownAvailable, row.contentId], [REPORTER, REPORTED, 'مُبلَّغ عنه', 'صورة عمل', true, photo.id]);
+      assert.deepEqual([row.reporterName, row.reportedName, row.kindLabel, row.takedownAvailable, row.contentId], ['مبلّغ', 'مُبلَّغ عنه', 'صورة عمل', true, photo.id]);
       assert.ok(row.openAgainstReported >= 2);
       const p2 = (await queue(app, moderator, `?status=pending&limit=1&cursor=${encodeURIComponent(p.nextCursor)}`)).json();
       assert.notEqual(p2.items[0].id, about);
@@ -402,5 +408,141 @@ describe('the pictures a report holds (REPORT-HOLD, 0370/0371)', () => {
       assert.deepEqual(closed.json().report.heldPhotos, [], 'a closed report still carries its pictures');
       assert.deepEqual((await one(app, moderator, about)).json().heldPhotos, []);
     } finally { await app.close(); }
+  });
+});
+
+// ---------------------------------------------------------------------------------------------------------------------------------
+// Pathwalk round 5, item 43. The moderator's report card names the reporter and the reported party by NAME and shows no phone: O2 (the
+// queue) and O3 (the verdict's and the undo's answer) share one row, and both used to carry `reporterPhone` and `reportedPhone`. The wrong
+// picks these fixtures are built to catch: a phone still in the row (under its old key OR another); the reporter's name read from the
+// REPORTED side (the two names differ in every state that has both); a blank name read as «no account» (blank and guest differ); and a
+// join on the wrong side (the guest report, which has no reporter, still shows the reported party's name under it).
+// ---------------------------------------------------------------------------------------------------------------------------------
+describe('a report card names its people and carries no phone (pathwalk r5, item 43)', () => {
+  // The wire's keys of one row, written out: not read from core or the route, so a key that comes or goes is a change HERE.
+  const ROW_KEYS = ['contentId', 'contentKey', 'contentSummary', 'decidedInConflict', 'details', 'filedAt', 'heldPhotos', 'id', 'inConflict', 'kind', 'kindLabel',
+    'openAgainstReported', 'party', 'reason', 'reasonLabel', 'reportedId', 'reportedName', 'reporterId', 'reporterName', 'resolutionNote', 'resolvedAt', 'resolvedBy',
+    'routed', 'status', 'takedownAvailable', 'tookDown', 'tookDownAt'].sort();
+  type Row = Record<string, unknown>;
+  type State = { label: string; reporterId: string | null; reportedId: string | null; reporterName: string | null; reportedName: string | null; id?: string };
+
+  /** No body, on any page, carries any phone this file made: the number whole, or its national part under any key. */
+  const noPhone = (body: string, where: string): void => {
+    for (const p of PHONES) {
+      assert.ok(!body.includes(p) && !body.includes(p.slice(4)), `${where}: the body carries ${p.slice(0, 7)}…`);
+    }
+  };
+  /** The cards of `ids` in one tab, found by paging with the route's own cursor, so a crowded queue cannot hide one. Every page's body is read for a phone. */
+  const cardsOf = async (app: Server, ids: string[], status: 'pending' | 'resolved' | 'dismissed'): Promise<Map<string, Row>> => {
+    const found = new Map<string, Row>();
+    let more = '';
+    for (let page = 0; page < 30 && found.size < ids.length; page++) {
+      const res = await queue(app, moderator, `?status=${status}&limit=50${more}`);
+      assert.equal(res.statusCode, 200, res.body);
+      noPhone(res.body, `the ${status} queue`);
+      const j = res.json() as { items: Row[]; nextCursor: string | null };
+      for (const it of j.items) if (ids.includes(it.id as string)) found.set(it.id as string, it);
+      if (!j.nextCursor) break;
+      more = `&cursor=${encodeURIComponent(j.nextCursor)}`;
+    }
+    return found;
+  };
+  const account = async (phone: string | null, name: string): Promise<string> => {
+    if (phone !== null) return (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+    // An account with no phone is one the loader wrote from a document whose number never normalised (0020: only the ETL may), so it is made in ETL mode.
+    await owner!.query('BEGIN');
+    try {
+      await owner!.query("SELECT set_config('app.role','etl',true)");
+      const id = (await owner!.query("INSERT INTO accounts (phone, legacy_phone, name, is_canary) VALUES (NULL, 'no-phone-pwr5-43', $1, true) RETURNING id", [name])).rows[0].id as string;
+      await owner!.query('COMMIT');
+      return id;
+    } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+  };
+
+  test('every card state, in O2\'s pending tab and its closed tab and in O3\'s answer: exactly the wire keys, no phone, the reporter\'s own name, the reported party\'s own name', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const blank = await account(BLANK_NAME, '');
+      const noPhoneAcc = await account(null, NO_PHONE_NAME);
+      const deleted = await account(DELETED_REPORTER, 'مبلّغ محذوف');
+      const blankReported = await account(BLANK_REPORTED, '');
+      const states: State[] = [
+        { label: 'both named', reporterId: reporter.id, reportedId: reported.id, reporterName: 'مبلّغ', reportedName: 'مُبلَّغ عنه' },
+        { label: 'a reporter with a blank name', reporterId: blank, reportedId: reported.id, reporterName: '', reportedName: 'مُبلَّغ عنه' },
+        { label: 'a reporter with a name and NO phone', reporterId: noPhoneAcc, reportedId: reported.id, reporterName: NO_PHONE_NAME, reportedName: 'مُبلَّغ عنه' },
+        { label: 'a guest reporter', reporterId: null, reportedId: reported.id, reporterName: null, reportedName: 'مُبلَّغ عنه' },
+        { label: 'a deleted reporter (soft delete keeps the row and its name)', reporterId: deleted, reportedId: reported.id, reporterName: 'مبلّغ محذوف', reportedName: 'مُبلَّغ عنه' },
+        { label: 'a report against no account', reporterId: reporter.id, reportedId: null, reporterName: 'مبلّغ', reportedName: null },
+        { label: 'a reported party with a blank name', reporterId: reporter.id, reportedId: blankReported, reporterName: 'مبلّغ', reportedName: '' },
+      ];
+      for (const st of states) {
+        // A report against no account is only ever written by the loader (the filing trigger requires the party), so that one is made in ETL mode.
+        await owner!.query('BEGIN');
+        try {
+          if (st.reportedId === null) await owner!.query("SELECT set_config('app.role','etl',true)");
+          st.id = (await owner!.query("INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'تدقيق البطاقة') RETURNING id", [st.reporterId, st.reportedId])).rows[0].id as string;
+          await owner!.query('COMMIT');
+        } catch (e) { await owner!.query('ROLLBACK'); throw e; }
+      }
+      // A deleted account keeps everything and is only marked (the owner, 17 September): the card still reads its name.
+      await owner!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [deleted]);
+      const ids = states.map((st) => st.id!);
+
+      const seen = (where: string, st: State, row: Row | undefined): void => {
+        assert.ok(row, `${where}: ${st.label}: the card is not there`);
+        assert.deepEqual(Object.keys(row).sort(), ROW_KEYS, `${where}: ${st.label}: the key set`);
+        assert.deepEqual([row.reporterId, row.reporterName, row.reportedId, row.reportedName], [st.reporterId, st.reporterName, st.reportedId, st.reportedName], `${where}: ${st.label}`);
+      };
+      // O2, the pending tab.
+      const pending = await cardsOf(app, ids, 'pending');
+      for (const st of states) seen('O2 pending', st, pending.get(st.id!));
+      // O2's one row.
+      for (const st of states) {
+        const res = await one(app, moderator, st.id!);
+        assert.equal(res.statusCode, 200, res.body); noPhone(res.body, `O2 one row, ${st.label}`);
+        seen('O2 one row', st, res.json());
+      }
+      // O3: the verdict's own answer is the same row. Dismissed, so the same reports are then read in the closed tab too.
+      for (const st of states) {
+        const res = await resolve(app, moderator, st.id!, { status: 'dismissed', note: 'لا شيء' });
+        assert.equal(res.statusCode, 200, `${st.label}: ${res.body}`); noPhone(res.body, `O3 resolve, ${st.label}`);
+        assert.deepEqual(Object.keys(res.json()), ['report'], `${st.label}: the answer's envelope`);
+        seen('O3 resolve', st, res.json().report);
+        assert.equal(res.json().report.status, 'dismissed');
+      }
+      // O2, the closed tab: the same names under the same keys (the card draws the same line in every tab).
+      const closed = await cardsOf(app, ids, 'dismissed');
+      for (const st of states) seen('O2 dismissed', st, closed.get(st.id!));
+    } finally { await app.close(); }
+  });
+
+  test('O3\'s undo answers the same row: the restore of a takedown carries both names and no phone', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const { rows: [photo] } = await owner!.query("INSERT INTO contractor_portfolio (account_id, image_url, ordinal, title) VALUES ($1, 'https://files.mokawlon.com/public/images/z.webp', 40, 'عمل ثالث') RETURNING id", [reported.id]);
+      const about = (await file(app, reporter.headers, { reportedUserId: reported.id, kind: 'ideaPhoto', reason: 'offensive', contentId: photo.id, contentSummary: 'صورة للتدقيق' })).json().id as string;
+      const done = await resolve(app, moderator, about, { status: 'resolved', note: 'أزيلت', takedown: true });
+      assert.equal(done.statusCode, 200, done.body);
+      noPhone(done.body, 'O3 takedown');
+      assert.deepEqual(Object.keys(done.json().report).sort(), ROW_KEYS);
+      assert.deepEqual([done.json().report.reporterName, done.json().report.reportedName, done.json().report.tookDown], ['مبلّغ', 'مُبلَّغ عنه', true]);
+      const back = await restore(app, moderator, about, { note: 'أعيدت' });
+      assert.equal(back.statusCode, 200, back.body);
+      noPhone(back.body, 'O3 restore');
+      assert.deepEqual(Object.keys(back.json().report).sort(), ROW_KEYS, 'the restore\'s key set');
+      assert.deepEqual([back.json().report.reporterName, back.json().report.reportedName, back.json().report.status], ['مبلّغ', 'مُبلَّغ عنه', 'dismissed']);
+    } finally { await app.close(); }
+  });
+
+  test('core, as the website\'s server code calls it: the page\'s rows carry reporterName and neither phone key', async (t) => {
+    if (needDb(t)) return;
+    const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
+    const page = await withActor(pool!, { role: 'moderator', accountId: moderator.id, sessionId: session }, (tx) => reportQueue(tx, { limit: 50, status: 'dismissed' }));
+    assert.ok(page.items.length > 0, 'the closed tab is empty: nothing was read');
+    for (const it of page.items) {
+      assert.deepEqual(Object.keys(it).sort(), ROW_KEYS, 'core\'s row key set');
+      assert.equal(typeof it.reporterName === 'string' || it.reporterName === null, true);
+      assert.equal((it.reporterName === null), (it.reporterId === null), 'a reporter name exactly where there is a reporter');
+    }
   });
 });

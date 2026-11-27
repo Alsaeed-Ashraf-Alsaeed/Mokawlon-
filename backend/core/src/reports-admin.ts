@@ -2,7 +2,7 @@
 //
 // The queue is 0120's `report_queue` under `reports_triage` (app_is_moderator()): nothing for
 // anybody else, and the route's `elevated` guard has answered 403 first. The moderator sees
-// both parties' phones and names, the words of the report, and what else is open against the
+// both parties' NAMES (never a phone: pathwalk round 5, item 43), the words of the report, and what else is open against the
 // reported party. A verdict is `report_resolve` (a takedown in the same statement when asked)
 // and a restore is `report_restore`; both refuse by name (0288). A moderator tied to a party is refused (Decision W, `report_routed`) unless no other live
 // moderator is free, when `report_resolve` lets them decide and records it (0519): each card says which, BEFORE the press (`routed`, `inConflict`). A moderator who
@@ -25,8 +25,13 @@ export interface QueuedReport {
   contentId: string | null; contentKey: string | null; contentSummary: string; filedAt: string;
   status: string; resolvedBy: string | null; resolvedAt: string | null; resolutionNote: string;
   tookDown: boolean; tookDownAt: string | null;
-  reporterId: string | null; reporterPhone: string | null;
-  reportedId: string | null; reportedPhone: string | null; reportedName: string | null;
+  reporterId: string | null;
+  /** The reporter's NAME, for the card's «المُبلِّغ: …» line, and never their phone (pathwalk round 5, item 43). null = no reporter account (a guest
+   *  filed it): the card draws no reporter part. '' = an account whose name is blank (`accounts.name` is NOT NULL DEFAULT ''): the card says so in its
+   *  own word. A deleted account keeps its name (a soft delete only marks it), so it reads as any other. Read from `accounts` by `reporter_id`. */
+  reporterName: string | null;
+  /** The reported account and its name: null for a report against no account, '' for an account whose name is blank. No phone. */
+  reportedId: string | null; reportedName: string | null;
   /** How many reports are still open (pending) against the same party — THIS one included while it is pending (0120's
    *  `report_queue`: two pending reports against one account each read 2). The site and the app show one fewer on a
    *  pending row, the count itself on a closed one. */
@@ -111,15 +116,19 @@ const strOrNull = (v: unknown): string | null => (v === null || v === undefined 
 
 const COLUMNS = `q.id, q.kind, q.kind_label, q.reason, q.reason_label, q.details, q.content_id, q.content_key, q.content_summary, q.filed_at,
         q.status, q.resolved_by, q.resolved_at, q.resolution_note, q.took_down, q.took_down_at,
-        q.reporter_id, q.reporter_phone, q.reported_id, q.reported_phone, q.reported_name, q.open_against_reported,
+        q.reporter_id, w.name AS reporter_name, q.reported_id, q.reported_name, q.open_against_reported,
         EXISTS (SELECT 1 FROM report_targets t WHERE t.kind = q.kind AND num_nonnulls(t.hide_at_column, t.hide_flag_column) > 0) AS takedown_available,
         EXISTS (SELECT 1 FROM reports d WHERE d.id = q.id AND d.decided_in_conflict_at = d.resolved_at) AS decided_in_conflict`;
+/** The view, and the reporter's account for the NAME (a primary-key probe per row: a page is at most 50). The view's own `reporter_phone` and `reported_phone`
+ *  are never selected: a card shows names, and a phone that is not read cannot be sent (pathwalk round 5, item 43). The view itself is not replaced: it is
+ *  `r.*` over `reports`, which a later column would shift. A moderator reads every account (0214's `accounts_read`), a deleted one included. */
+const FROM_QUEUE = 'FROM report_queue q LEFT JOIN accounts w ON w.id = q.reporter_id';
 const row = (r: Record<string, unknown>, held: ReadonlyMap<string, string[]>, routed: ReadonlySet<string>, despite: ReadonlySet<string>, party: ReadonlySet<string>): QueuedReport => ({
   id: String(r.id), kind: String(r.kind), kindLabel: String(r.kind_label ?? ''), reason: String(r.reason), reasonLabel: String(r.reason_label ?? ''),
   details: String(r.details ?? ''), contentId: strOrNull(r.content_id), contentKey: strOrNull(r.content_key), contentSummary: String(r.content_summary ?? ''),
   filedAt: iso(r.filed_at), status: String(r.status), resolvedBy: strOrNull(r.resolved_by), resolvedAt: isoOrNull(r.resolved_at), resolutionNote: String(r.resolution_note ?? ''),
   tookDown: r.took_down === true, tookDownAt: isoOrNull(r.took_down_at),
-  reporterId: strOrNull(r.reporter_id), reporterPhone: strOrNull(r.reporter_phone), reportedId: strOrNull(r.reported_id), reportedPhone: strOrNull(r.reported_phone), reportedName: strOrNull(r.reported_name),
+  reporterId: strOrNull(r.reporter_id), reporterName: strOrNull(r.reporter_name), reportedId: strOrNull(r.reported_id), reportedName: strOrNull(r.reported_name),
   openAgainstReported: Number(r.open_against_reported ?? 0), takedownAvailable: r.takedown_available === true,
   heldPhotos: held.get(String(r.id)) ?? [],
   routed: routed.has(String(r.id)),
@@ -144,7 +153,7 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
        AND ($2::uuid IS NULL OR (r.filed_at, r.id) < ($3::timestamptz, $2::uuid))
      ORDER BY r.filed_at DESC, r.id DESC LIMIT $4`, [status, afterId, afterAt, limit + 1]);
   const ids = page.slice(0, limit).map((r) => String(r.id));
-  const { rows } = ids.length === 0 ? { rows: [] } : await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = ANY($1::uuid[])`, [ids]);
+  const { rows } = ids.length === 0 ? { rows: [] } : await tx.query(`SELECT ${COLUMNS} ${FROM_QUEUE} WHERE q.id = ANY($1::uuid[])`, [ids]);
   const byId = new Map(rows.map((r) => [String(r.id), r]));
   const held = await heldPhotosOf(tx, ids);
   const routed = await routedAwayOf(tx, ids);
@@ -157,7 +166,7 @@ export async function reportQueue(tx: Queryer, opts: { status?: 'pending' | 'res
 
 /** O2's one row. */
 export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | null> {
-  const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} FROM report_queue q WHERE q.id = $1`, [id]);
+  const { rows: [r] } = await tx.query(`SELECT ${COLUMNS} ${FROM_QUEUE} WHERE q.id = $1`, [id]);
   return r ? row(r, await heldPhotosOf(tx, [id]), await routedAwayOf(tx, [id]), await despiteTieOf(tx, [id]), await partyToOf(tx, [id])) : null;
 }
 
