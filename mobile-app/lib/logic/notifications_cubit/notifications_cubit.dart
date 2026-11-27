@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
+import 'package:real_state/data.dart' show ModeratorSession;
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/lead_notices.dart';
 import 'package:real_state/data/api/notifications_inbox.dart';
@@ -159,6 +160,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (!_watchingFilters) {
       NotificationPrefs.instance.addListener(_onFilterChanged);
       BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
+      // The place on the moderators' list decides whether the bell is told `system` is muted ([_tellMuted]), and the profile that
+      // says so can load after this started.
+      ModeratorSession.instance.listedChanges.addListener(_onListedChanged);
       _watchingFilters = true;
     }
 
@@ -204,8 +208,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _generation++;
   }
 
-  /// Drops entries of a muted type. A blocked actor's are the server's to leave
-  /// out (K1, 0337).
+  /// Drops entries of a muted type, except a moderators' doorbell: a notice that opens a moderator queue is never muted
+  /// ([NotificationPrefs.allows]). A blocked actor's are the server's to leave out (K1, 0337).
   ///
   /// Filtered here rather than in the store: the query layer must keep
   /// deciding `completed` from what the server returned, or an inbox page that
@@ -215,7 +219,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   static List<NotificationModel> _visible(List<NotificationModel> items) {
     return items
         .where((NotificationModel n) =>
-            NotificationPrefs.instance.allows(n.type))
+            NotificationPrefs.instance.allows(n.type, opens: n.targetType))
         .toList();
   }
 
@@ -300,14 +304,21 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// counted on the server leaves them out when told (K2's `muted=`, W-8i1).
   /// When the set moved, the badge is asked again (P-33): it does not follow
   /// changes by itself. A block, which moves no switch, asks nothing here.
+  ///
+  /// The server counts by TYPE and cannot keep a moderators' doorbell while it leaves a welcome note out, so for an account on the
+  /// moderators' list `system` is not told ([NotificationPrefs.typesToLeaveOutOfTheBell]): the doorbell rule, on the bell.
   void _tellMuted({required bool ask}) {
-    final Set<NotificationType> muted = <NotificationType>{
-      for (final NotificationType type in NotificationType.values)
-        if (!NotificationPrefs.instance.allows(type)) type,
-    };
+    final Set<NotificationType> muted = NotificationPrefs.instance
+        .typesToLeaveOutOfTheBell(listedModerator: ModeratorSession.instance.isListed);
     if (setEquals(muted, _inbox.muted)) return;
     _inbox.muted = muted;
     if (ask && phone.isNotEmpty) _inbox.recount();
+  }
+
+  /// The account took, or lost, its place on the moderators' list: what the bell is told is muted moves with it.
+  void _onListedChanged() {
+    if (isClosed) return;
+    _tellMuted(ask: true);
   }
 
   /// A push came in while the app was open, or one was tapped (PushService):
@@ -721,6 +732,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (_watchingFilters) {
       NotificationPrefs.instance.removeListener(_onFilterChanged);
       BlockedUsers.instance.serverListChanged.removeListener(_onServerListChanged);
+      ModeratorSession.instance.listedChanges.removeListener(_onListedChanged);
       _watchingFilters = false;
     }
     return super.close();

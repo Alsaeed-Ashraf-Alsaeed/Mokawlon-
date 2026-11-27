@@ -462,8 +462,9 @@ class PushService {
     // The same mute the inbox honours. A channel the user switched off must not
     // come back as a banner just because the app happened to be open — the push
     // itself cannot be suppressed (see [NotificationPrefs]), but this can, and
-    // this is the half that is actually on screen.
-    if (!NotificationPrefs.instance.allows(type)) return;
+    // this is the half that is actually on screen. The place the push opens goes with the type: a moderators' doorbell is never
+    // muted ([NotificationPrefs.allows]).
+    if (!NotificationPrefs.instance.allows(type, opens: (data['targetType'] ?? '').toString())) return;
 
     final BuildContext? context = navigatorKey.currentContext;
     if (context == null) return;

@@ -846,12 +846,16 @@ class ModeratorSession {
   /// Whether this account is on the moderators list (B1's
   /// `isListedModerator`), read at every profile load. Draws the tab
   /// ([Moderators.drawsTab]); grants nothing.
-  bool get isListed => _listed;
-  bool _listed = false;
+  bool get isListed => _listed.value;
+  final ValueNotifier<bool> _listed = ValueNotifier<bool>(false);
+
+  /// Told when the place on the list is taken or lost — what the inbox listens to, because the bell's count depends on it
+  /// (a doorbell is written only to an account on the list) and the profile that says so can load after the inbox started.
+  Listenable get listedChanges => _listed;
 
   /// What B1 said at the profile's load.
   void standing({required bool listed, required bool elevated}) {
-    _listed = listed;
+    _listed.value = listed;
     if (elevated) {
       elevatedUntil(DateTime.now().add(elevation));
     } else {
@@ -874,7 +878,7 @@ class ModeratorSession {
   /// A sign-out: the elevation and the place on the list both go — this
   /// account's, never the next one's.
   void forget() {
-    _listed = false;
+    _listed.value = false;
     clear();
   }
 
