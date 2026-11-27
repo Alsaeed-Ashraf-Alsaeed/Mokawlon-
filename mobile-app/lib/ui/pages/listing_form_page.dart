@@ -105,7 +105,7 @@ class ListingFormPage extends StatefulWidget {
     required this.user,
     this.existing,
     @visibleForTesting this.openOnStep = 0,
-  });
+  }) : assert(openOnStep >= 0 && openOnStep < 5, 'the form has five steps, 0 to 4');
 
   /// The publishing account — name and photo are snapshotted onto the listing
   /// so cards draw a seller without a second read.

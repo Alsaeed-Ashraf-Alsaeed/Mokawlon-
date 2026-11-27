@@ -12,6 +12,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/ui/pages/listing_form_page.dart';
 
 import 'goods_form_harness.dart';
 
@@ -82,6 +83,17 @@ void main() {
     WidgetController.hitTestWarningShouldBeFatal = true;
   });
   tearDown(session.restore);
+
+  group('the form opens on one of its five steps (review NIT5)', () {
+    test('a step before the first or after the last is refused', () {
+      for (final int bad in <int>[-1, 5, 99]) {
+        expect(() => ListingFormPage(user: testUser(), openOnStep: bad), throwsAssertionError, reason: 'openOnStep: $bad');
+      }
+      for (final int good in <int>[0, 1, 2, 3, 4]) {
+        expect(ListingFormPage(user: testUser(), openOnStep: good).openOnStep, good, reason: 'openOnStep: $good');
+      }
+    });
+  });
 
   group('S11: «التالي» with a step incomplete marks it, and takes the seller to the field', () {
     testWidgets('NOTHING PICKED IN STEP 1: the banner says «اختر القسم», the group is framed red, and the rows that are not wrong are not', (WidgetTester tester) async {
