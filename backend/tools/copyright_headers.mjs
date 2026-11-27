@@ -14,14 +14,37 @@
  * Idempotent. It looks for the marker before writing, so re-running after new
  * files are added stamps only those.
  *
- *   SAIP_AUTHOR="…" SAIP_OWNER="…" node backend/tools/copyright_headers.mjs [--check]
+ *   SAIP_AUTHOR="…" SAIP_OWNER="…" node backend/tools/copyright_headers.mjs [--check | --help]
+ *
+ * An argument it does not know is REFUSED before anything is read or written. It used to read only `--check` and
+ * treat every other argument, `--help` included, as «stamp the whole tree»: asking for help stamped 409 files, webapp/
+ * among them, and it bit two agents (`docs/LESSONS.md`, 25 Nov 2026). `backend/etl/test/copyright-headers-args.test.mjs`
+ * runs it in a throwaway tree to hold that.
  */
 
 import { readdirSync, statSync, readFileSync, writeFileSync } from "node:fs";
 import { join, extname } from "node:path";
 
+const USAGE = `usage: node backend/tools/copyright_headers.mjs [--check | --help]
+  (no argument)  stamp the notice onto every source file that lacks it
+  --check        write nothing; list the files that lack it; exit 1 if there are any
+  --help, -h     this text; writes nothing
+Any other argument is refused with exit code 2, and nothing is written.`;
+
+const ARGS = process.argv.slice(2);
+const KNOWN = new Set(["--check", "--help", "-h"]);
+const UNKNOWN = ARGS.filter((a) => !KNOWN.has(a));
+if (UNKNOWN.length > 0) {
+  console.error(`unknown argument: ${UNKNOWN.join(" ")}\n${USAGE}`);
+  process.exit(2);
+}
+if (ARGS.includes("--help") || ARGS.includes("-h")) {
+  console.log(USAGE);
+  process.exit(0);
+}
+
 const ROOT = new URL("../..", import.meta.url).pathname;
-const CHECK = process.argv.includes("--check");
+const CHECK = ARGS.includes("--check");
 
 const AUTHOR = process.env.SAIP_AUTHOR || "السيد بدير";
 const OWNER = process.env.SAIP_OWNER || "مؤسسة فوز المدنية";
