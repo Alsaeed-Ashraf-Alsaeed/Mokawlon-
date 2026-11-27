@@ -60,8 +60,9 @@ class ListingQueueApi {
       ..['isActive'] = true
       ..['reviewNote'] = a['reviewNote'] ?? ''
       ..['ownerName'] = a['sellerName'] is String ? a['sellerName'] as String : ''
-      // The seller's «نفاذ», as the property queue reads its publisher's (`checks.nafathVerified`): a flag, never a number.
-      ..['nafathVerified'] = a['sellerNafathVerified'] == true;
+      // The seller's «نفاذ», as the property queue reads its publisher's (`checks.nafathVerified`): a flag, never a number. A server that sends none
+      // (an older one) leaves it null, and the card says nothing rather than «✗ نفاذ».
+      ..['nafathVerified'] = a['sellerNafathVerified'] is bool ? a['sellerNafathVerified'] : null;
     return withQueuePerson(Listing.fromJson(doc, id: '${a['id']}'), a, 'seller');
   }
 

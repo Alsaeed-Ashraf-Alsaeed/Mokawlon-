@@ -47,7 +47,7 @@ Map<String, dynamic> _row(String id,
       'unitRaw': null, 'condition': 'isNew', 'status': 'pending', 'reviewNote': '', 'cityId': cityId,
       'photos': photos ?? <String>[], 'sellerId': '01a0c1d2-0000-7000-8000-00000000b001',
       if (sellerName != null) 'sellerName': sellerName, 'postedAt': '2026-11-01T10:00:00.000Z', 'updatedAt': '2026-11-01T10:00:00.000Z',
-      // The seller's «نفاذ» (goods batch GO): absent from an older server, which the card reads as not checked.
+      // The seller's «نفاذ» (goods batch GO): absent from an older server, which the card reads as NOT TOLD (no line), never as not checked.
       if (nafath != null) 'sellerNafathVerified': nafath,
     };
 
@@ -108,17 +108,17 @@ void main() {
           reason: 'a seller H10 names with none, and no city, are unstated, not errors');
     });
 
-    test('THE SELLER\'S نفاذ: the flag the queue sends is read for each row, on the waiting list and on a history tab; a row with none (an older server) reads not checked; a mark, with no number kept', () async {
+    test('THE SELLER\'S نفاذ: the flag the queue sends is read for each row, on the waiting list and on a history tab; a row with none (an older server) is not told, null, and draws no line; a mark, with no number kept', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[
         _row(_l1, nafath: true),
         _row(_l2, nafath: false),
         _row('01a0c1d2-0000-7000-8000-0000000ab003'),
       ]));
       final List<Listing> listings = await s.api.pending();
-      expect(listings.map((Listing l) => l.nafathVerified).toList(), <bool>[true, false, false]);
-      expect(listings.map(listingQueueChecks).toList(), <String>['✓ نفاذ', '✗ نفاذ', '✗ نفاذ']);
+      expect(listings.map((Listing l) => l.nafathVerified).toList(), <bool?>[true, false, null]);
+      expect(listings.map(listingQueueChecks).toList(), <String?>['✓ نفاذ', '✗ نفاذ', null]);
       final QueuePage<Listing> history = await s.api.byTab(QueueTab.all);
-      expect(history.items.map((Listing l) => l.nafathVerified).toList(), <bool>[true, false, false],
+      expect(history.items.map((Listing l) => l.nafathVerified).toList(), <bool?>[true, false, null],
           reason: 'the history tabs read the same row');
     });
 
@@ -204,6 +204,14 @@ void main() {
       expect(footers[1].split('\n').contains('✗ نفاذ'), isTrue, reason: 'an unverified seller\'s card has no ✗ نفاذ line: ${footers[1]}');
       expect(footers[1].contains('✓ نفاذ'), isFalse);
       expect(find.textContaining('نفاذ'), findsNWidgets(2), reason: 'one mark a card, drawn once');
+    });
+
+    testWidgets('A ROW WITH NO FLAG (an older server) draws NO نفاذ line: nobody told the moderator the seller did not verify, so «✗ نفاذ» is not said', (WidgetTester tester) async {
+      await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_l1)])));
+      final String footer = tester.widget<Text>(find.textContaining('الصنف:')).data!;
+      expect(footer, contains('السعر:'), reason: 'CONTROL: the card\'s footer is what was read');
+      expect(footer.contains('نفاذ'), isFalse, reason: footer);
+      expect(find.textContaining('نفاذ'), findsNothing);
     });
 
     testWidgets('NOTHING WAITING: the Firebase page\'s words', (WidgetTester tester) async {

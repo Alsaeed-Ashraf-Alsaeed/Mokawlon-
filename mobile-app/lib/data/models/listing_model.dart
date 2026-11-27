@@ -347,7 +347,7 @@ class Listing {
     required this.legacySlug,
     this.uploadIds = const <String?>[],
     this.takenDown = false,
-    this.nafathVerified = false,
+    this.nafathVerified,
   });
 
   final String id;
@@ -425,8 +425,9 @@ class Listing {
   final bool takenDown;
 
   /// The seller verified through نفاذ (the moderators' queue's `sellerNafathVerified`): read by that queue only, as
-  /// [Property.nafathVerified] is for the property queue. The goods page reads the same fact from the seller's profile.
-  final bool nafathVerified;
+  /// [Property.nafathVerified] is for the property queue. The goods page reads the same fact from the seller's profile. NULL when the server did not say
+  /// (an older server sends no flag; every row that did not come from the queue): that is «not told», not «not verified», so the card draws no line.
+  final bool? nafathVerified;
 
   /// `{sellerPhone}__{date}`, on migrated listings only — the key the old
   /// `/marketplace/{phone}__{date}` links resolve through.
@@ -739,7 +740,7 @@ class Listing {
       legacySlug: asString(e['legacySlug']),
       uploadIds: uploadIds,
       takenDown: e['takenDown'] == true,
-      nafathVerified: e['nafathVerified'] == true,
+      nafathVerified: e['nafathVerified'] is bool ? e['nafathVerified'] as bool : null,
     );
   }
 }

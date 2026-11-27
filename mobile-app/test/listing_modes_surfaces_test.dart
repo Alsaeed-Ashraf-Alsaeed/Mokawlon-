@@ -453,28 +453,28 @@ void main() {
 
     testWidgets('A WISH WITHOUT A BUDGET is not «⚠ بدون سعر» (a wish has a budget, and it is optional): its line says «الميزانية غير محددة»', (WidgetTester tester) async {
       await queue(tester, _queueItem('wantedBuy', quantity: 50, unitKey: 'طن'));
-      expect(footer(tester), <String>['الصنف: حفار / بوكلين · مطلوب للشراء', 'الموقع: الرياض', 'الميزانية غير محددة', '✗ نفاذ']);
+      expect(footer(tester), <String>['الصنف: حفار / بوكلين · مطلوب للشراء', 'الموقع: الرياض', 'الميزانية غير محددة']);
       await queue(tester, _queueItem('wantedRent', priceUnit: 'perMonth'));
-      expect(footer(tester), <String>['الصنف: حفار / بوكلين · مطلوب للإيجار', 'الموقع: الرياض', 'استئجار شهري · الميزانية غير محددة', '✗ نفاذ']);
+      expect(footer(tester), <String>['الصنف: حفار / بوكلين · مطلوب للإيجار', 'الموقع: الرياض', 'استئجار شهري · الميزانية غير محددة']);
       expect(find.textContaining('⚠'), findsNothing);
     });
 
     testWidgets('A WISH WITH A BUDGET says it', (WidgetTester tester) async {
       await queue(tester, _queueItem('wantedBuy', price: 900, priceUnit: 'perUnit', unitKey: 'طن', quantity: 50));
-      expect(footer(tester), <String>['الصنف: حفار / بوكلين · مطلوب للشراء', 'الموقع: الرياض', 'الميزانية 900 ريال / طن', '✗ نفاذ']);
+      expect(footer(tester), <String>['الصنف: حفار / بوكلين · مطلوب للشراء', 'الموقع: الرياض', 'الميزانية 900 ريال / طن']);
     });
 
     testWidgets('A SALE AND A RENT WITH NO PRICE ARE STILL FLAGGED (the control: the flag was not simply removed), and the line names the mode', (WidgetTester tester) async {
       for (final String offer in <String>['sale', 'rent', 'dailyRent']) {
         await queue(tester, _queueItem(offer, priceUnit: offer == 'rent' ? 'perDay' : null));
-        // The third line: the kind, the place, then the price; the seller's نفاذ mark follows it.
+        // The third line: the kind, the place, then the price; the seller's نفاذ mark would follow it, and these rows carry no flag (an older server), so none does.
         expect(footer(tester)[2], '⚠ بدون سعر — سيظهر «السعر عند الطلب»', reason: offer);
       }
       await queue(tester, _queueItem('exchange', price: 900, priceUnit: 'perUnit', unitKey: 'طن'));
-      expect(footer(tester), <String>['الصنف: حفار / بوكلين · للبيع', 'الموقع: الرياض', 'السعر: 900 ريال / طن', '✗ نفاذ'], reason: 'the old «مبادلة» reads as the sale it is');
+      expect(footer(tester), <String>['الصنف: حفار / بوكلين · للبيع', 'الموقع: الرياض', 'السعر: 900 ريال / طن'], reason: 'the old «مبادلة» reads as the sale it is');
       expect(find.textContaining('مبادلة'), findsNothing);
       await queue(tester, _queueItem('weeklyRent', price: 450, priceUnit: 'perWeek'));
-      expect(footer(tester), <String>['الصنف: حفار / بوكلين · للإيجار', 'الموقع: الرياض', 'السعر: 450 ريال / أسبوع', '✗ نفاذ']);
+      expect(footer(tester), <String>['الصنف: حفار / بوكلين · للإيجار', 'الموقع: الرياض', 'السعر: 450 ريال / أسبوع']);
     });
   });
 
