@@ -38,3 +38,9 @@ String savedProjectsCount(int n) => arabicCount(n,
     few: 'مشاريع محفوظة',
     many: 'مشروعاً محفوظاً',
     single: 'مشروع محفوظ');
+
+/// The count of what narrows or orders a board, as the drawers' header and the «الفلاتر» buttons say it aloud (owner, 27
+/// Nov 2026, item 52): «فلتر واحد مفعّل», «فلتران مفعّلان», «3 فلاتر مفعّلة», «11 فلترًا مفعّلًا». The sentence is the
+/// owner's (pathwalk round 5, COPY-FINAL), tanween written fathatan then alif.
+String activeFiltersCount(int n) =>
+    arabicCount(n, one: 'فلتر واحد مفعّل', two: 'فلتران مفعّلان', few: 'فلاتر مفعّلة', many: 'فلترًا مفعّلًا', single: 'فلتر مفعّل');

@@ -110,6 +110,63 @@ void main() {
       expect(boardCountSteps('', PropertyOfferGroup.sale, 'baths'), <int>[1, 2, 3, 4, 5]);
     });
 
+    // Pathwalk round 5, item 53 (review H1, the lead's decision of 27 Nov): ONE type offers every count its form asks, since
+    // the server matches them: a chalet's and a rest house's `bedrooms` count as rooms (sent as `rooms`), an office's and a
+    // clinic's rooms and bathrooms, a gym's, a camp's and a studio's bathrooms. Written by hand from the catalogue.
+    test("one type offers each count its form asks, the steps 1+ … 5+ unless the type counts otherwise", () {
+      const List<int> chips = <int>[1, 2, 3, 4, 5];
+      const Map<String, (bool, bool)> asks = <String, (bool, bool)>{
+        'apartment': (true, true), 'floor': (true, true), 'villa': (true, true), 'duplex': (true, true),
+        'townhouse': (true, true), 'traditionalHouse': (true, true), 'palace': (true, true), 'annex': (true, true),
+        'hotelApartment': (true, true), 'workerHousing': (true, true), 'studio': (false, true),
+        'restHouse': (true, true), 'chalet': (true, true), 'camp': (false, true),
+        'office': (true, true), 'clinic': (true, true), 'hotel': (true, false), 'gym': (false, true),
+        'room': (false, false), 'bedSpace': (false, false), 'compound': (false, false), 'residentialBuilding': (false, false),
+        'shop': (false, false), 'showroom': (false, false), 'restaurant': (false, false), 'weddingHall': (false, false),
+        'warehouse': (false, false), 'factory': (false, false), 'residentialLand': (false, false), 'parking': (false, false),
+        'offPlanProject': (false, false),
+      };
+      for (final PropertyOfferGroup offer in <PropertyOfferGroup>[PropertyOfferGroup.sale, PropertyOfferGroup.rent]) {
+        asks.forEach((String type, (bool, bool) has) {
+          expect(kPropertyTypes.containsKey(type), isTrue, reason: '$type is a type: a typo would be skipped below');
+          if (!typeFilterOfferedUnder(type, offer)) return;
+          final String why = '$type under ${offer.name}';
+          final List<int> rooms = boardCountSteps(type, offer, 'rooms');
+          final List<int> baths = boardCountSteps(type, offer, 'baths');
+          if (type == 'workerHousing') {
+            expect(rooms, <int>[5, 10, 20, 50], reason: 'rooms by the tens, $why');
+          } else if (type == 'hotel') {
+            expect(rooms, <int>[10, 20, 30, 50], reason: 'a hotel counts its roomsCount from ten, $why');
+          } else {
+            expect(rooms, has.$1 ? chips : isEmpty, reason: 'rooms, $why');
+          }
+          expect(baths, has.$2 ? chips : isEmpty, reason: 'bathrooms, $why');
+        });
+      }
+    });
+
+    test('«has this count» answers per param and per offer for one type too: the rooms and the bathrooms never share an answer', () {
+      // Asked in both orders, so a cache that forgot the param, or the offer, would hand one answer to the other.
+      expect(boardTypeHasCount('gym', PropertyOfferGroup.sale, 'rooms'), isFalse);
+      expect(boardTypeHasCount('gym', PropertyOfferGroup.sale, 'baths'), isTrue, reason: 'a gym is asked its bathrooms');
+      expect(boardTypeHasCount('hotel', PropertyOfferGroup.sale, 'baths'), isFalse);
+      expect(boardTypeHasCount('hotel', PropertyOfferGroup.sale, 'rooms'), isTrue, reason: "a hotel's roomsCount is its rooms");
+      expect(boardTypeHasCount('workerHousing', PropertyOfferGroup.sale, 'baths'), isTrue);
+      expect(boardTypeHasCount('workerHousing', PropertyOfferGroup.other, 'baths'), isFalse,
+          reason: 'a workers\' housing has no «أخرى» offer, so it is asked nothing there');
+      expect(boardTypeHasCount('workerHousing', PropertyOfferGroup.other, 'rooms'), isFalse);
+    });
+
+    test("a chalet's bedrooms are its rooms: the form's words, and G1's `rooms` parameter", () {
+      final TypeFilter rooms = typeFiltersFor('chalet', PropertyOfferGroup.rent).firstWhere((TypeFilter f) => f.countParam == 'rooms');
+      expect(rooms.key, 'bedrooms');
+      expect(rooms.field.label, 'عدد غرف النوم');
+      expect(typeFiltersFor('office', PropertyOfferGroup.rent).firstWhere((TypeFilter f) => f.countParam == 'rooms').field.label,
+          'عدد الغرف');
+      expect(typeFiltersFor('gym', PropertyOfferGroup.rent).firstWhere((TypeFilter f) => f.countParam == 'baths').field.label,
+          'عدد دورات المياه');
+    });
+
     test("the area in the type's own words, and none for a bed", () {
       expect(boardAreaLabel('apartment', PropertyOfferGroup.rent), 'مساحة الشقة');
       expect(boardAreaLabel('residentialLand', PropertyOfferGroup.sale), 'مساحة الأرض');

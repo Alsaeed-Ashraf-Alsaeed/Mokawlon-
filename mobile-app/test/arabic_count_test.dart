@@ -19,4 +19,20 @@ void main() {
       'مشروع واحد محفوظ', 'مشروعان محفوظان', '3 مشاريع محفوظة', '11 مشروعاً محفوظاً', '100 مشروع محفوظ',
     ]);
   });
+
+  // Pathwalk round 5, item 52 (owner, 27 Nov 2026): the drawers' header and the «الفلاتر» buttons say how many filters are held.
+  // The words are the owner's (COPY-FINAL), tanween written fathatan THEN alif (review C-52-1: the alif-first form was the
+  // wrong one), and spelled out here, not derived from the function under test.
+  test('the filters held: «فلتر واحد مفعّل», «فلتران مفعّلان», «3 فلاتر مفعّلة», «11 فلترًا مفعّلًا»', () {
+    expect(<String>[for (final int n in <int>[1, 2, 3, 10, 11, 14, 99, 100, 101, 102, 103, 111]) activeFiltersCount(n)], <String>[
+      'فلتر واحد مفعّل', 'فلتران مفعّلان', '3 فلاتر مفعّلة', '10 فلاتر مفعّلة', '11 فلترًا مفعّلًا', '14 فلترًا مفعّلًا',
+      '99 فلترًا مفعّلًا', '100 فلتر مفعّل', '101 فلتر مفعّل', '102 فلتر مفعّل', '103 فلاتر مفعّلة', '111 فلترًا مفعّلًا',
+    ]);
+  });
+
+  test('the tanween is fathatan then alif, never alif then fathatan', () {
+    final String eleven = activeFiltersCount(11);
+    expect(eleven.contains('\u064b\u0627'), isTrue);
+    expect(eleven.contains('\u0627\u064b'), isFalse);
+  });
 }

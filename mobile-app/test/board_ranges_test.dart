@@ -167,8 +167,8 @@ void main() {
     // is never built at all.
     expect(find.text(_title, skipOffstage: false), findsOneWidget);
 
-    // «الفلاتر» opens the one drawer (owner, 17 Nov 2026); the price is in «الترتيب», the area,
-    // rooms and bathrooms behind «المزيد من الفلاتر».
+    // «الفلاتر» opens the one drawer (owner, 17 Nov 2026); the price is in «الترتيب», the area and the rooms in the open
+    // section (owner, 27 Nov 2026, «add them»: nothing to open first), the bathrooms behind «المزيد من الفلاتر».
     await tester.tap(find.text('الفلاتر'));
     await tester.pumpAndSettle();
     final Finder body = find.descendant(
@@ -179,15 +179,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    await reveal('boardFiltersMore');
-    await tester.tap(find.byKey(const ValueKey<String>('boardFiltersMore')));
+    await reveal('rooms-3');
+    await tester.tap(find.byKey(const ValueKey<String>('rooms-3')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const ValueKey<String>('area-min')), '0');
+    await tester.enterText(find.byKey(const ValueKey<String>('area-max')), '400');
     await tester.pumpAndSettle();
     await reveal('price-min');
     await tester.enterText(find.byKey(const ValueKey<String>('price-min')), '500000');
-    await reveal('rooms-3');
-    await tester.enterText(find.byKey(const ValueKey<String>('area-min')), '0');
-    await tester.enterText(find.byKey(const ValueKey<String>('area-max')), '400');
-    await tester.tap(find.byKey(const ValueKey<String>('rooms-3')));
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey<String>('boardFiltersApply')));
     await tester.pumpAndSettle();
@@ -202,6 +201,7 @@ void main() {
 
     await tester.tap(find.text('الفلاتر'));
     await tester.pumpAndSettle();
+    await reveal('price-min');
     expect(find.widgetWithText(TextField, '500,000'), findsOneWidget, reason: 'the drawer opens on what is applied');
     await tester.tap(find.text('مسح الكل').last);
     await tester.pumpAndSettle();

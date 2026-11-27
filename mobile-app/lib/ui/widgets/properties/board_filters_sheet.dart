@@ -11,6 +11,7 @@ import '../../../data/properties/board_ranges.dart';
 import '../../../data/properties/property_schema.dart';
 import '../../../data/properties/type_filters.dart';
 import '../../../styles/app_theme.dart';
+import '../filters_count_badge.dart';
 import '../place_picker.dart';
 
 /// The drawer's area block in the ONE type's own words («مساحة الأرض», «مساحة الشقة»), or null when the type is asked
@@ -23,8 +24,11 @@ String? boardAreaLabel(String typeFilter, PropertyOfferGroup group) {
 }
 
 /// Opens the board's one drawer of filters and orders (owner, 17 Nov 2026): «الفلترة» — the offer,
-/// the place, the type, the time — then «الترتيب» — by time, by price, and the price from–to — and
-/// «المزيد من الفلاتر» for the area, rooms and bathrooms.
+/// the place, the type, the area, the rooms, the time — then «الترتيب» — by time, by price, and the price from–to — and
+/// «المزيد من الفلاتر» for the bathrooms and the floors.
+///
+/// The area and the rooms are in the open section, after the type and its own filters (owner, 27 Nov 2026, «add them»:
+/// they were built, but shut behind «المزيد من الفلاتر», and read as missing).
 ///
 /// Once ONE type is picked, its own questions follow the type as «مواصفات {النوع}», and the area, rooms, bathrooms
 /// and floors are the type's (owner, 19 Nov 2026: «the filters should show the filters that are linked to that type
@@ -32,7 +36,8 @@ String? boardAreaLabel(String typeFilter, PropertyOfferGroup group) {
 ///
 /// Everything in it is a draft: nothing reaches the board until «عرض النتائج», which pops the
 /// whole set at once (one read, not one per tap). Closing it any other way pops null and changes
-/// nothing.
+/// nothing. The number of filters held is in the header, apart from that button ([FiltersCountBadge]): inside it
+/// the number read as a count of results (owner, 27 Nov 2026, item 52).
 Future<BoardFilters?> showBoardFiltersSheet(BuildContext context, {required BoardFilters initial}) {
   return showModalBottomSheet<BoardFilters>(
     context: context,
@@ -65,12 +70,9 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   late int? _rooms = widget.initial.ranges.rooms;
   late int? _baths = widget.initial.ranges.baths;
 
-  /// «المزيد من الفلاتر» opens by itself when something in it is applied: a closed section must
-  /// never hide a filter that is narrowing the board.
-  late bool _moreOpen = widget.initial.hasArea ||
-      widget.initial.hasRooms ||
-      widget.initial.hasBaths ||
-      widget.initial.specs.values.containsKey('floors');
+  /// «المزيد من الفلاتر» (the bathrooms and the floors) opens by itself when something in it is applied: a closed
+  /// section must never hide a filter that is narrowing the board. The area and the rooms are not in it any more.
+  late bool _moreOpen = widget.initial.hasBaths || widget.initial.specs.values.containsKey('floors');
 
   TextEditingController _field(int? value) {
     final TextEditingController c = TextEditingController(text: value == null ? '' : groupDigits(value));
@@ -171,7 +173,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
         padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
         child: Column(
           children: <Widget>[
-            _header(canClear),
+            _header(canClear, result.activeCount),
             Divider(height: 1, color: AppTheme.divider),
             Expanded(
               child: ListView(
@@ -183,6 +185,8 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                   _block('الموقع', Icons.place_outlined, _placeField()),
                   _block('نوع العقار', Icons.category_outlined, _typeChoice()),
                   _typeSpecsBlock(),
+                  _areaBlock(),
+                  _roomsBlock(),
                   _block('تاريخ النشر', Icons.schedule_rounded, _sinceChoice()),
                   SizedBox(height: 6.h),
                   _sectionTitle('الترتيب', Icons.swap_vert_rounded),
@@ -232,7 +236,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
-  Widget _header(bool canClear) {
+  Widget _header(bool canClear, int count) {
     return Padding(
       padding: EdgeInsets.fromLTRB(4.w, 6.h, 4.w, 2.h),
       child: Column(
@@ -251,10 +255,21 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
                 onPressed: () => Navigator.of(context).pop(),
               ),
               Expanded(
-                child: Text(
-                  'الفلاتر والترتيب',
-                  textAlign: TextAlign.center,
-                  style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: <Widget>[
+                    Flexible(
+                      child: Text(
+                        'الفلاتر والترتيب',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
+                      ),
+                    ),
+                    if (count > 0) ...<Widget>[
+                      SizedBox(width: 6.w),
+                      FiltersCountBadge(key: const ValueKey<String>('boardFiltersCount'), count: count),
+                    ],
+                  ],
                 ),
               ),
               TextButton(
@@ -276,7 +291,6 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
   }
 
   Widget _footer(BoardFilters result) {
-    final int count = result.activeCount;
     return Container(
       width: double.infinity,
       decoration: BoxDecoration(
@@ -297,28 +311,7 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
             elevation: 0,
             shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14.r)),
           ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: <Widget>[
-              Text('عرض النتائج', style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold)),
-              if (count > 0) ...<Widget>[
-                SizedBox(width: 8.w),
-                Container(
-                  key: const ValueKey<String>('boardFiltersApplyCount'),
-                  padding: EdgeInsets.symmetric(horizontal: 7.w, vertical: 1.h),
-                  decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(999)),
-                  child: Text(
-                    '$count',
-                    style: TextStyle(
-                      fontSize: 11.r,
-                      fontWeight: FontWeight.bold,
-                      color: _valid ? AppTheme.accent : AppTheme.textFaint,
-                    ),
-                  ),
-                ),
-              ],
-            ],
-          ),
+          child: Text('عرض النتائج', style: TextStyle(fontSize: 14.r, fontWeight: FontWeight.bold)),
         ),
       ),
     );
@@ -643,17 +636,50 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
     );
   }
 
-  // «المزيد من الفلاتر»: the area, and — where the type has them — rooms, bathrooms and floors, each in the type's
-  // own words and steps once one type is picked.
-  Widget _moreSection() {
+  /// «المساحة» in the type's own words, from–to; nothing when the type is asked no area ([boardAreaLabel]).
+  Widget _areaBlock() {
     final String? areaLabel = _areaLabel;
-    final List<int> roomSteps = _roomSteps;
+    if (areaLabel == null) return const SizedBox.shrink();
+    return _block(areaLabel, Icons.square_foot_rounded, _span(_areaMin, _areaMax, 'م²', 7, _areaError, 'area'));
+  }
+
+  /// «عدد الغرف» in the type's own words and steps; nothing when no type here is asked a room count ([boardCountSteps]).
+  Widget _roomsBlock() {
+    final List<int> steps = _roomSteps;
+    if (steps.isEmpty) return const SizedBox.shrink();
+    return _block(
+      _countFilter('rooms')?.field.label ?? 'عدد الغرف',
+      Icons.bed_outlined,
+      _countWithHint(
+        _countChoice(_rooms, (int? v) => _rooms = v, 'rooms', steps),
+        'boardRoomsHint',
+        'عند اختيار عدد الغرف لا تظهر العقارات التي ليس لها غرف، كالأراضي والمحلات.',
+      ),
+    );
+  }
+
+  /// A count's chips with, under «الكل» or a group only, the line that says what choosing a count leaves out: the server
+  /// drops every advert that has none of it (land, shops), which the chips alone do not say. One type is asked its own
+  /// count, so nothing is left out silently and there is no line.
+  Widget _countWithHint(Widget chips, String hintKey, String hint) {
+    if (kPropertyTypes.containsKey(_draft.typeFilter)) return chips;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        chips,
+        SizedBox(height: 6.h),
+        Text(hint, key: ValueKey<String>(hintKey), style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint)),
+      ],
+    );
+  }
+
+  // «المزيد من الفلاتر»: the bathrooms and the floors, where the type has them, each in the type's own words and steps
+  // once one type is picked. Nothing to hold (a group of land, of leisure): no row at all.
+  Widget _moreSection() {
     final List<int> bathSteps = _bathSteps;
     final TypeFilter? floors = _countFilter('floors');
+    if (bathSteps.isEmpty && floors == null) return const SizedBox.shrink();
     final int applied = <bool>[
-      areaLabel != null &&
-          (_number(_areaMin, BoardRanges.maxArea) != null || _number(_areaMax, BoardRanges.maxArea) != null),
-      roomSteps.isNotEmpty && _rooms != null,
       bathSteps.isNotEmpty && _baths != null,
       floors != null && _draft.specs.values.containsKey('floors'),
     ].where((bool on) => on).length;
@@ -690,14 +716,16 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
         ),
         if (_moreOpen) ...<Widget>[
           SizedBox(height: 6.h),
-          if (areaLabel != null)
-            _block(areaLabel, Icons.square_foot_rounded, _span(_areaMin, _areaMax, 'م²', 7, _areaError, 'area')),
-          if (roomSteps.isNotEmpty)
-            _block(_countFilter('rooms')?.field.label ?? 'عدد الغرف', Icons.bed_outlined,
-                _countChoice(_rooms, (int? v) => _rooms = v, 'rooms', roomSteps)),
           if (bathSteps.isNotEmpty)
-            _block(_countFilter('baths')?.field.label ?? 'دورات المياه', Icons.bathtub_outlined,
-                _countChoice(_baths, (int? v) => _baths = v, 'baths', bathSteps)),
+            _block(
+              _countFilter('baths')?.field.label ?? 'دورات المياه',
+              Icons.bathtub_outlined,
+              _countWithHint(
+                _countChoice(_baths, (int? v) => _baths = v, 'baths', bathSteps),
+                'boardBathsHint',
+                'عند اختيار عدد دورات المياه لا تظهر العقارات التي ليس لها دورات مياه.',
+              ),
+            ),
           if (floors != null)
             _block(floors.field.label, Icons.layers_outlined, _countChoice(
               _draft.specs.numberOf('floors'),
@@ -728,8 +756,9 @@ class _BoardFiltersSheetState extends State<BoardFiltersSheet> {
 
   // 3b. «مواصفات {النوع}»: the ONE type's own questions as filters, under the type picked (owner, 19 Nov 2026: «the
   //     filters should show the filters that are linked to that type only»). The yes/no questions are one row of
-  //     toggles, a choice offers its options (any of those picked matches), a number its steps; the counts sit with
-  //     the area under «المزيد من الفلاتر». Only what the type is asked under the tab ([typeFiltersFor]).
+  //     toggles, a choice offers its options (any of those picked matches), a number its steps; the counts follow it
+  //     (the rooms in the open section, the bathrooms and floors under «المزيد من الفلاتر»). Only what the type is
+  //     asked under the tab ([typeFiltersFor]).
   Widget _typeSpecsBlock() {
     final PropertyTypeSpec? type = kPropertyTypes[_draft.typeFilter];
     if (type == null) return const SizedBox.shrink();

@@ -53,11 +53,15 @@ class TypeFilterSpec {
   final List<int> steps;
 }
 
-/// The counts the board takes as parameters of their own, never inside `spec` (the server refuses them there): the
-/// question's key → the parameter. A hotel's rooms are `roomsCount`, and G1's `rooms` reads them (0209).
+/// The counts the board takes as parameters of their own, never inside `spec` (the server refuses all four there): the
+/// question's key → the parameter. A hotel's rooms are `roomsCount`, and G1's `rooms` reads them (0209); a chalet's and a
+/// rest house's are `bedrooms`, which G1's `rooms` reads as well (`greatest(rooms, bedrooms)`, backend/core/src/
+/// properties.ts, and the shared case «a chalet's bedrooms meet a rooms threshold»). So the chips of all three send
+/// `rooms`, never `bedrooms`, which the server refuses inside `spec` and has no parameter for.
 const Map<String, String> kCountFilterParams = <String, String>{
   'rooms': 'rooms',
   'roomsCount': 'rooms',
+  'bedrooms': 'rooms',
   'bathrooms': 'baths',
   'floors': 'floors',
 };
@@ -107,9 +111,14 @@ const List<TypeFilterSpec> _leisure = <TypeFilterSpec>[
   TypeFilterSpec('playground', TypeFilterMode.has),
 ];
 
-/// Each type's filters, written by hand from the plan's §4 — never derived from the catalogue: a question added to a
-/// type is not a filter until somebody decides that people choosing this type decide by it. Listed in any order; the
-/// drawer shows them in the catalogue's ([typeFiltersFor]). A type absent here has no filters beyond price and area.
+/// Each type's filters, written by hand from the plan's §4: a question added to a type is not a filter until somebody
+/// decides that people choosing this type decide by it. Listed in any order; the drawer shows them in the catalogue's
+/// ([typeFiltersFor]). A type absent here has no filters beyond price and area, and the rooms and bathroom counts the type
+/// is asked (pathwalk round 5, item 53; lead's decision 27 Nov): the counts are the exception, derived by
+/// [typeFiltersFor] from the catalogue because they are what the SERVER matches (a chalet's bedrooms, a clinic's rooms, a
+/// gym's bathrooms answer a count threshold, so a list that forgot them left a type with adverts the group's chips find
+/// and the type's own cannot). An entry here for a count only gives it its own steps (a workers' housing counts its
+/// rooms by the tens, a hotel its rooms from ten).
 const Map<String, List<TypeFilterSpec>> kTypeFilters = <String, List<TypeFilterSpec>>{
   // سكني
   'apartment': <TypeFilterSpec>[_rooms, _bathrooms, _furnished, _elevator, _occupants, _condition, _floorAtMost],
@@ -268,19 +277,36 @@ Map<String, SpecField> _askedUnder(PropertyTypeSpec type, PropertyOfferGroup gro
   return out;
 }
 
+/// The counts the server matches by a type's own question: `rooms`, `roomsCount` and `bedrooms` (all sent as `rooms`) and
+/// `bathrooms` (sent as `baths`). The floors are a hand-listed filter ([kTypeFilters]) and not among them.
+bool _isRoomOrBathCount(String key) {
+  final String? param = kCountFilterParams[key];
+  return param == 'rooms' || param == 'baths';
+}
+
 /// The filters [typeFilter] offers under [group], in the catalogue's order: empty unless [typeFilter] is ONE type,
 /// and only those whose question the type is asked under the tab (so «الفئة» shows under للإيجار alone, and nothing
 /// the server would refuse is ever offered).
+///
+/// The rooms and bathroom counts are not read from the hand list ([kTypeFilters]) but from the catalogue, so every one
+/// the type's form asks is a filter, per offer: a chalet's `bedrooms` (sent as `rooms`, in the form's own words «عدد غرف
+/// النوم»), an office's or a clinic's `rooms` and `bathrooms`, a gym's `bathrooms`. They are what the server's rooms and
+/// baths thresholds match, whatever the hand list chose. The hand list's entry for a count only decides its steps.
 List<TypeFilter> typeFiltersFor(String typeFilter, PropertyOfferGroup group) {
   final PropertyTypeSpec? type = kPropertyTypes[typeFilter];
-  final List<TypeFilterSpec>? specs = kTypeFilters[typeFilter];
-  if (type == null || specs == null) return const <TypeFilter>[];
+  if (type == null) return const <TypeFilter>[];
+  final List<TypeFilterSpec> specs = kTypeFilters[typeFilter] ?? const <TypeFilterSpec>[];
   final Map<String, SpecField> asked = _askedUnder(type, group);
   final List<String> order = asked.keys.toList();
   final List<TypeFilter> out = <TypeFilter>[
     for (final TypeFilterSpec s in specs)
       if (asked[s.key] != null) TypeFilter(s, asked[s.key]!),
   ];
+  for (final MapEntry<String, SpecField> q in asked.entries) {
+    if (_isRoomOrBathCount(q.key) && !out.any((TypeFilter f) => f.key == q.key)) {
+      out.add(TypeFilter(TypeFilterSpec(q.key, TypeFilterMode.atLeast, _countSteps), q.value));
+    }
+  }
   out.sort((TypeFilter a, TypeFilter b) => order.indexOf(a.key).compareTo(order.indexOf(b.key)));
   return out;
 }
@@ -323,7 +349,7 @@ class TypeSpecFilters {
     if (values.isEmpty) return this;
     final Map<String, TypeFilter> offered = <String, TypeFilter>{
       for (final TypeFilter f in typeFiltersFor(typeFilter, group))
-        if (f.key != 'rooms' && f.key != 'roomsCount' && f.key != 'bathrooms') f.key: f,
+        if (f.countParam == null || f.countParam == 'floors') f.key: f,
     };
     final Map<String, Object> kept = <String, Object>{};
     for (final MapEntry<String, Object> e in values.entries) {

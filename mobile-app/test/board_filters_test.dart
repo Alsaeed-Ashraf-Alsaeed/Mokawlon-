@@ -125,6 +125,13 @@ Future<void> _reveal(WidgetTester tester, String k, {bool up = false}) async {
   await tester.pumpAndSettle();
 }
 
+/// Scrolls the drawer to its very end, so its last rows are built. An ABSENCE read anywhere else may be a row the lazy list
+/// never built (M29 of pwR5-C1a: «المزيد» drawn under a group with nothing to hold, and the test still green).
+Future<void> _toEnd(WidgetTester tester) async {
+  await tester.drag(_key('boardFiltersBody'), const Offset(0, -6000));
+  await tester.pumpAndSettle();
+}
+
 Future<void> _tapIn(WidgetTester tester, String k, {bool up = false}) async {
   await _reveal(tester, k, up: up);
   await tester.tap(_key(k));
@@ -137,6 +144,19 @@ Future<void> _apply(WidgetTester tester) async {
 }
 
 double _top(WidgetTester tester, String text) => tester.getTopLeft(find.text(text).first).dy;
+
+/// Where [k] sits in the drawer's CONTENT, scrolled or not: its screen top plus how far the body is scrolled. Two keys read
+/// at different scroll offsets compare by this, so «above» and «below» mean the order in the list.
+double _contentTop(WidgetTester tester, String k) {
+  final Finder scrollable = find.descendant(of: _key('boardFiltersBody'), matching: find.byType(Scrollable)).first;
+  return tester.getTopLeft(_key(k)).dy + tester.state<ScrollableState>(scrollable).position.pixels;
+}
+
+/// The words the apply button draws: «عرض النتائج» and nothing else.
+List<String?> _applyWords(WidgetTester tester) => tester
+    .widgetList<Text>(find.descendant(of: _key('boardFiltersApply'), matching: find.byType(Text)))
+    .map((Text t) => t.data)
+    .toList();
 
 void main() {
   group('BoardFilters', () {
@@ -198,20 +218,67 @@ void main() {
       expect(base.copyWith(ranges: const BoardRanges(priceMax: 900)).tags.single.label, 'السعر حتى 900 ريال');
     });
 
-    test('type labels and groups; rooms mean nothing for land or a space', () {
+    test('type labels and groups', () {
       expect(boardTypeLabel(''), 'كل الأنواع');
       expect(boardTypeLabel('apartment'), kPropertyTypes['apartment']!.label);
       expect(boardTypeLabel(PropertyGroup.land.name), PropertyGroup.land.label);
       expect(boardTypeGroup('apartment'), PropertyGroup.residential);
       expect(boardTypeGroup(PropertyGroup.commercial.name), PropertyGroup.commercial);
       expect(boardTypeGroup('no-such'), isNull);
-      expect(boardTypeHasRooms(''), isTrue);
-      expect(boardTypeHasRooms('apartment'), isTrue);
-      expect(boardTypeHasRooms(PropertyGroup.land.name), isFalse);
-      expect(boardTypeHasRooms(PropertyGroup.space.name), isFalse);
-      for (final PropertyTypeSpec t in typesInGroup(PropertyGroup.land)) {
-        expect(boardTypeHasRooms(t.key), isFalse, reason: t.key);
+    });
+
+    // Item 53 (pathwalk round 5, owner 27 Nov: «add them»; reviews C-53-2 and H1): the rooms chips and the bathroom chips are
+    // each offered by the questions the SERVER matches, one param at a time. A type's form asks `rooms`, `roomsCount` or
+    // `bedrooms` (G1 reads all three as rooms: `greatest(rooms, bedrooms)`) and `bathrooms`, and once a count is chosen the
+    // server leaves out every advert whose type states none. So a group offers a count when one of its types is asked it:
+    //   rooms:     apartment, floor, villa, duplex, townhouse, traditionalHouse, palace, annex, hotelApartment, workerHousing
+    //              (rooms); restHouse and chalet (bedrooms); office and clinic (rooms); hotel (roomsCount);
+    //   bathrooms: those residential types and studio, restHouse, chalet, camp, office, clinic and gym.
+    //   none:      every type of صناعي, أراضٍ, مواقف ومساحات and قيد الإنشاء.
+    // The table is written by hand from the catalogue's questions (the built database's spec_fields agrees, row for row), never
+    // read back from the rule. The old rule («not land, not space») offered both counts under صناعي and قيد الإنشاء, which can
+    // only answer an empty board; its first rewrite read the hand list of FILTERS instead and withheld rooms and bathrooms from
+    // ترفيهي and bathrooms from تجاري, whose adverts the server does match.
+    test('a group offers a count where one of its types is asked it, whichever question that is: rooms and bathrooms each', () {
+      const List<int> chips = <int>[1, 2, 3, 4, 5];
+      const Map<String, (bool, bool)> expected = <String, (bool, bool)>{
+        '': (true, true),
+        'residential': (true, true),
+        'leisure': (true, true),
+        'commercial': (true, true),
+        'industrial': (false, false),
+        'land': (false, false),
+        'space': (false, false),
+        'underConstruction': (false, false),
+      };
+      for (final PropertyOfferGroup offer in PropertyOfferGroup.values) {
+        expected.forEach((String filter, (bool, bool) has) {
+          final String why = '$filter under ${offer.name}';
+          expect(boardCountSteps(filter, offer, 'rooms'), has.$1 ? chips : isEmpty, reason: 'rooms, $why');
+          expect(boardCountSteps(filter, offer, 'baths'), has.$2 ? chips : isEmpty, reason: 'bathrooms, $why');
+        });
       }
+      expect(PropertyOfferGroup.values, hasLength(4), reason: 'sale, rent, wanted and other: the table above ran under each');
+      expect(expected.keys.where((String k) => k.isNotEmpty).toSet(), PropertyGroup.values.map((PropertyGroup g) => g.name).toSet(),
+          reason: 'every group is in the table');
+      for (final PropertyTypeSpec t in typesInGroup(PropertyGroup.land)) {
+        expect(boardCountSteps(t.key, PropertyOfferGroup.sale, 'rooms'), isEmpty, reason: t.key);
+      }
+    });
+
+    test('a count held is dropped only where nothing the board covers could match it, each on its own', () {
+      const BoardFilters held = BoardFilters(
+          offerGroup: PropertyOfferGroup.sale, ranges: BoardRanges(rooms: 3, baths: 2, areaMin: 100));
+      expect(held.copyWith(typeFilter: 'commercial').ranges, held.ranges, reason: 'a hotel has rooms; a clinic, a gym and an office bathrooms');
+      expect(held.copyWith(typeFilter: 'leisure').ranges, held.ranges, reason: 'a chalet has bedrooms (rooms) and bathrooms');
+      expect(held.copyWith(typeFilter: 'residential').ranges, held.ranges);
+      expect(held.copyWith(typeFilter: 'industrial').ranges, const BoardRanges(areaMin: 100));
+      expect(held.copyWith(typeFilter: 'underConstruction').ranges, const BoardRanges(areaMin: 100));
+      expect(held.copyWith(typeFilter: 'gym').ranges, const BoardRanges(baths: 2, areaMin: 100),
+          reason: 'one type: a gym is asked its bathrooms, not rooms');
+      expect(held.copyWith(typeFilter: 'hotel').ranges, const BoardRanges(rooms: 3, areaMin: 100),
+          reason: 'a hotel is asked its rooms, not bathrooms');
+      expect(held.copyWith(typeFilter: 'warehouse').ranges, const BoardRanges(areaMin: 100));
     });
 
     test('digits: grouped, and Arabic-Indic and Eastern Arabic read as 0–9', () {
@@ -271,9 +338,18 @@ void main() {
         (WidgetTester tester) async {
       await _pump(tester);
       await _openDrawer(tester);
-      final List<String> order = <String>['الفلترة', 'نوع العرض', 'الموقع', 'نوع العقار', 'تاريخ النشر'];
-      for (int i = 1; i < order.length; i++) {
-        expect(_top(tester, order[i]), greaterThan(_top(tester, order[i - 1])), reason: order[i]);
+      // The area and the rooms follow the type, before the time (owner, 27 Nov 2026, «add them»): the list is long enough
+      // now that each title is scrolled to before its place in the CONTENT is read.
+      final List<String> order = <String>['الفلترة', 'نوع العرض', 'الموقع', 'نوع العقار', 'المساحة', 'عدد الغرف', 'تاريخ النشر'];
+      double? above;
+      for (final String title in order) {
+        final Finder body =
+            find.descendant(of: _key('boardFiltersBody'), matching: find.byType(Scrollable)).first;
+        await tester.scrollUntilVisible(find.text(title), 150, scrollable: body);
+        await tester.pumpAndSettle();
+        final double at = tester.getTopLeft(find.text(title).first).dy + tester.state<ScrollableState>(body).position.pixels;
+        if (above != null) expect(at, greaterThan(above), reason: title);
+        above = at;
       }
       await _reveal(tester, 'sort-priceDesc');
       final List<String> sorts = <String>['الترتيب', 'حسب الوقت', 'الأحدث أولًا', 'الأقدم أولًا', 'حسب السعر',
@@ -305,7 +381,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.widgetWithText(TextField, '500,000'), findsOneWidget, reason: 'Arabic digits, grouped');
       expect(reads.asked, hasLength(1), reason: 'nothing is read while the drawer is a draft');
-      expect(find.descendant(of: _key('boardFiltersApplyCount'), matching: find.text('4')), findsOneWidget);
+      expect(find.descendant(of: _key('boardFiltersCount'), matching: find.text('4')), findsOneWidget,
+          reason: 'the count sits in the header, apart from the button');
 
       await _apply(tester);
       expect(reads.asked, hasLength(2), reason: 'one read for the whole set');
@@ -396,8 +473,8 @@ void main() {
     testWidgets('land hides rooms and bathrooms and drops a count chosen before', (WidgetTester tester) async {
       final (_Reads reads, _) = await _pump(tester);
       await _openDrawer(tester);
-      await _tapIn(tester, 'boardFiltersMore');
       await _tapIn(tester, 'rooms-3');
+      await _tapIn(tester, 'boardFiltersMore');
       await _tapIn(tester, 'baths-2');
       await _tapIn(tester, 'type-land', up: true);
       await _reveal(tester, 'area-max');
@@ -481,9 +558,9 @@ void main() {
       for (final String title in <String>['المزايا', 'الدور', 'التأثيث', 'الفئة', 'حالة العقار']) {
         expect(find.descendant(of: _key('boardTypeSpecs'), matching: find.text(title)), findsOneWidget, reason: title);
       }
-      // The counts sit under «المزيد من الفلاتر», never in this block. Checked by key, not by words: an apartment's
-      // rooms are «عدد غرف النوم», and a check on «عدد الغرف» passed with them drawn here (b5mut M25). The floor's
-      // «الكل», found, shows the keys are this block's.
+      // The counts are never in this block: the rooms follow it in the open section, the bathrooms and floors sit under
+      // «المزيد من الفلاتر». Checked by key, not by words: an apartment's rooms are «عدد غرف النوم», and a check on
+      // «عدد الغرف» passed with them drawn here (b5mut M25). The floor's «الكل», found, shows the keys are this block's.
       expect(_key('spec-floorNumber-any'), findsOneWidget);
       expect(_key('spec-rooms-any'), findsNothing);
       expect(_key('spec-bathrooms-any'), findsNothing);
@@ -499,7 +576,7 @@ void main() {
       expect(selected(tester, 'spec-furnished-مفروشة بالكامل'), isFalse);
       await _tapIn(tester, 'spec-furnished-مفروشة بالكامل');
       expect(selected(tester, 'spec-elevator'), isTrue);
-      expect(find.descendant(of: _key('boardFiltersApplyCount'), matching: find.text('5')), findsOneWidget,
+      expect(find.descendant(of: _key('boardFiltersCount'), matching: find.text('5')), findsOneWidget,
           reason: 'the type and its four filters');
       expect(reads.asked, hasLength(1), reason: 'nothing is read while the drawer is a draft');
 
@@ -554,7 +631,6 @@ void main() {
     testWidgets('a bed space shows no area, no rooms and no bathrooms; its own filters do', (WidgetTester tester) async {
       final (_Reads reads, _) = await _pump(tester);
       await _openDrawer(tester);
-      await _tapIn(tester, 'boardFiltersMore');
       await _reveal(tester, 'area-min');
       // An area «من» above its «إلى»: the error holds «عرض النتائج» shut while the area is shown.
       await tester.enterText(_key('area-min'), '500');
@@ -586,10 +662,12 @@ void main() {
       await _openDrawer(tester);
       await _tapIn(tester, 'type-commercial');
       await _tapIn(tester, 'type-hotel');
-      await _tapIn(tester, 'boardFiltersMore');
+      await _reveal(tester, 'rooms-any');
       expect(_key('rooms-3'), findsNothing);
+      await _toEnd(tester);
       expect(_key('baths-any'), findsNothing, reason: 'a hotel lists no bathroom count');
-      await _tapIn(tester, 'rooms-20');
+      expect(_key('boardFiltersMore'), findsNothing, reason: 'a hotel has neither bathrooms nor floors to hold there');
+      await _tapIn(tester, 'rooms-20', up: true);
       await _apply(tester);
       expect(reads.asked.last.types, <String>['hotel']);
       expect(reads.asked.last.ranges, const BoardRanges(rooms: 20));
@@ -598,8 +676,9 @@ void main() {
       await _openDrawer(tester);
       await _tapIn(tester, 'type-residential', up: true);
       await _tapIn(tester, 'type-villa');
-      await _reveal(tester, 'floors-2');
+      await _reveal(tester, 'area-min');
       expect(find.text('مساحة الأرض'), findsOneWidget, reason: "the area in the villa's own words");
+      await _tapIn(tester, 'boardFiltersMore');
       await _tapIn(tester, 'floors-2');
       await _apply(tester);
       expect(reads.asked.last.types, <String>['villa']);
@@ -643,6 +722,294 @@ void main() {
       expect(reads.asked.last.specs, TypeSpecFilters.none);
       expect(cubit.boardTypeFilter, '');
       expect(_key('applied-spec-internet'), findsNothing);
+    });
+  });
+  // Pathwalk round 5, item 53 (owner, 27 Nov: «add them»). The area and the rooms were built all along, hidden under the
+  // collapsed «المزيد من الفلاتر», and the walk read that as «no rooms or area filter». They are in the open section now,
+  // after the type's own filters; the bathrooms and the floors stay behind «المزيد من الفلاتر».
+  group('the drawer: the area and the rooms are in the open section, the bathrooms and floors behind «المزيد من الفلاتر»', () {
+    bool selected(WidgetTester tester, String k) => tester.widget<Semantics>(_key(k)).properties.selected ?? false;
+
+    const String roomsHint = 'عند اختيار عدد الغرف لا تظهر العقارات التي ليس لها غرف، كالأراضي والمحلات.';
+    const String bathsHint = 'عند اختيار عدد دورات المياه لا تظهر العقارات التي ليس لها دورات مياه.';
+
+    testWidgets('with nothing tapped, the area and the rooms are in the list: after the type, before the time, above «المزيد»',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      final Map<String, double> tops = <String, double>{};
+      for (final String k in <String>['type-all', 'area-min', 'area-max', 'rooms-any', 'rooms-3', 'since-7', 'boardFiltersMore']) {
+        await _reveal(tester, k);
+        tops[k] = _contentTop(tester, k);
+        if (k == 'area-min') expect(find.text('المساحة'), findsOneWidget);
+        if (k == 'rooms-any') expect(find.text('عدد الغرف'), findsOneWidget);
+      }
+      final List<String> order = <String>['type-all', 'area-min', 'rooms-any', 'since-7', 'boardFiltersMore'];
+      for (int i = 1; i < order.length; i++) {
+        expect(tops[order[i]]!, greaterThan(tops[order[i - 1]]!), reason: '${order[i]} comes after ${order[i - 1]}');
+      }
+      expect(tops['area-max'], tops['area-min'], reason: 'the two ends of the area sit on one row');
+      expect(_key('baths-any'), findsNothing, reason: 'the bathrooms are still behind the closed row');
+    });
+
+    testWidgets('under a type with its own filters the area and the rooms follow «مواصفات …», not precede them',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-residential');
+      await _tapIn(tester, 'type-villa');
+      final Map<String, double> tops = <String, double>{};
+      for (final String k in <String>['boardTypeSpecs', 'area-min', 'rooms-any', 'since-7']) {
+        await _reveal(tester, k);
+        tops[k] = _contentTop(tester, k);
+      }
+      expect(tops['area-min']!, greaterThan(tops['boardTypeSpecs']!));
+      expect(tops['rooms-any']!, greaterThan(tops['area-min']!));
+      expect(tops['since-7']!, greaterThan(tops['rooms-any']!));
+    });
+
+    testWidgets('the bathrooms and the floors stay behind «المزيد من الفلاتر», shut until tapped, and tapping opens them',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-residential');
+      await _tapIn(tester, 'type-villa');
+      await _reveal(tester, 'boardFiltersMore');
+      final double more = _contentTop(tester, 'boardFiltersMore');
+      expect(_key('baths-any'), findsNothing);
+      expect(_key('floors-any'), findsNothing);
+      await _reveal(tester, 'rooms-any', up: true);
+      expect(_contentTop(tester, 'rooms-any'), lessThan(more), reason: 'the rooms are above the row now');
+      await _tapIn(tester, 'boardFiltersMore');
+      expect(_key('baths-any'), findsOneWidget);
+      expect(_key('floors-any'), findsOneWidget);
+      await _reveal(tester, 'baths-any');
+      expect(_contentTop(tester, 'baths-any'), greaterThan(more));
+      await _reveal(tester, 'area-min', up: true);
+      expect(_key('area-min'), findsOneWidget, reason: 'the area is not repeated down there');
+      await _reveal(tester, 'rooms-any');
+      expect(_key('rooms-any'), findsOneWidget, reason: 'nor the rooms');
+    });
+
+    testWidgets('an area and rooms applied leave «المزيد» shut and uncounted; a bathroom count applied opens it, counted once',
+        (WidgetTester tester) async {
+      final (_, PropertiesCubit cubit) = await _pump(tester);
+      await cubit.loadBoard(ranges: const BoardRanges(areaMin: 100, rooms: 3));
+      await tester.pumpAndSettle();
+      await _openDrawer(tester);
+      await _reveal(tester, 'area-min');
+      expect(find.widgetWithText(TextField, '100'), findsOneWidget, reason: 'the area applied, in sight with nothing opened');
+      await _reveal(tester, 'rooms-3');
+      expect(selected(tester, 'rooms-3'), isTrue, reason: 'applied, and in sight with nothing opened');
+      await _reveal(tester, 'boardFiltersMore');
+      expect(_key('baths-any'), findsNothing, reason: 'nothing behind the row is applied, so it stays shut');
+      expect(find.descendant(of: _key('boardFiltersMore'), matching: find.byType(Text)), findsOneWidget,
+          reason: 'the row carries no count for the area and the rooms');
+      await tester.tap(find.byTooltip('إغلاق'));
+      await tester.pumpAndSettle();
+
+      await cubit.loadBoard(ranges: const BoardRanges(areaMin: 100, rooms: 3, baths: 2));
+      await tester.pumpAndSettle();
+      await _openDrawer(tester);
+      await _reveal(tester, 'baths-2');
+      expect(selected(tester, 'baths-2'), isTrue, reason: 'a bathroom count applied opens the row by itself');
+      expect(find.descendant(of: _key('boardFiltersMore'), matching: find.text('1')), findsOneWidget,
+          reason: 'one thing is applied behind the row: the bathrooms');
+    });
+
+    testWidgets('one type with no rooms (a shop) shows no rooms block, keeps its area, and drops a count chosen before',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'rooms-3');
+      await _tapIn(tester, 'type-commercial', up: true);
+      expect(_key('rooms-3'), findsOneWidget, reason: 'a hotel is commercial: the group still counts rooms');
+      await _tapIn(tester, 'type-shop');
+      final String shopArea = boardAreaLabel('shop', PropertyOfferGroup.sale)!;
+      expect(shopArea, isNot('المساحة'), reason: "the area in the shop's own words");
+      await _reveal(tester, 'area-min');
+      expect(find.text(shopArea), findsOneWidget);
+      expect(_key('rooms-any'), findsNothing);
+      expect(find.text('عدد الغرف'), findsNothing);
+      expect(_key('boardRoomsHint'), findsNothing);
+      await tester.enterText(_key('area-min'), '100');
+      await tester.pumpAndSettle();
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['shop']);
+      expect(reads.asked.last.ranges, const BoardRanges(areaMin: 100), reason: 'the stale rooms went, the area stayed');
+    });
+
+    testWidgets('industrial, land, space and off-plan show no rooms chips, no bathrooms and no «المزيد»: nothing there states a count',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      for (final String group in <String>['industrial', 'land', 'space', 'underConstruction']) {
+        await _tapIn(tester, 'type-$group', up: true);
+        await _reveal(tester, 'area-min');
+        expect(_key('rooms-any'), findsNothing, reason: '$group: rooms');
+        expect(_key('rooms-3'), findsNothing, reason: '$group: rooms');
+        expect(find.text('عدد الغرف'), findsNothing, reason: '$group: rooms title');
+        expect(_key('boardRoomsHint'), findsNothing, reason: '$group: the hint has nothing to say');
+        await _toEnd(tester);
+        expect(_key('baths-any'), findsNothing, reason: '$group: bathrooms');
+        expect(_key('boardFiltersMore'), findsNothing, reason: '$group: nothing left to hold behind the row');
+      }
+      // The control: at the same end of the same list, a group that HAS bathrooms shows the row, so the absences above are real.
+      await _tapIn(tester, 'type-residential', up: true);
+      await _toEnd(tester);
+      expect(_key('boardFiltersMore'), findsOneWidget, reason: 'control: the row is there when there is something to hold');
+      expect(reads.asked, hasLength(1));
+    });
+
+    testWidgets('ترفيهي and تجاري keep rooms and bathrooms: a chalet\'s bedrooms and a clinic\'s or a gym\'s counts answer them (review H1)',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'boardFiltersMore');
+      for (final String group in <String>['leisure', 'commercial']) {
+        await _tapIn(tester, 'type-$group', up: true);
+        await _reveal(tester, 'rooms-any');
+        expect(_key('rooms-3'), findsOneWidget, reason: '$group: rooms');
+        expect(find.text('عدد الغرف'), findsOneWidget, reason: '$group: the group has one title for them');
+        await _toEnd(tester);
+        expect(_key('boardFiltersMore'), findsOneWidget, reason: '$group: the row that holds the bathrooms');
+        expect(_key('baths-any'), findsOneWidget, reason: '$group: bathrooms');
+      }
+      await _tapIn(tester, 'baths-2');
+      await _reveal(tester, 'rooms-2', up: true);
+      await tester.tap(_key('rooms-2'));
+      await tester.pumpAndSettle();
+      await _apply(tester);
+      expect(reads.asked.last.types, typesInGroup(PropertyGroup.commercial).map((PropertyTypeSpec t) => t.key).toList());
+      expect(reads.asked.last.ranges, const BoardRanges(rooms: 2, baths: 2), reason: 'both are sent: neither is dropped');
+    });
+
+    testWidgets('a chalet alone offers its bedrooms in the form\'s own words and sends them as rooms, and its bathrooms',
+        (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-leisure');
+      await _tapIn(tester, 'type-chalet');
+      await _reveal(tester, 'rooms-any');
+      expect(find.text('عدد غرف النوم'), findsOneWidget, reason: 'the chalet asks `bedrooms`, labelled so');
+      expect(find.text('عدد الغرف'), findsNothing);
+      expect(_key('boardRoomsHint'), findsNothing, reason: 'one type: its own count, nothing left out silently');
+      await _tapIn(tester, 'rooms-3');
+      await _tapIn(tester, 'boardFiltersMore');
+      await _tapIn(tester, 'baths-2');
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['chalet']);
+      expect(reads.asked.last.ranges, const BoardRanges(rooms: 3, baths: 2), reason: 'sent as `rooms`, the one G1 takes');
+      expect(reads.asked.last.specs, TypeSpecFilters.none, reason: 'never as `bedrooms` inside `spec`: G1 refuses a count there');
+      expect(find.text('الغرف: 3 فأكثر'), findsOneWidget);
+      expect(find.text('دورات المياه: 2 فأكثر'), findsOneWidget);
+    });
+
+    testWidgets('a gym alone offers its bathrooms and no rooms', (WidgetTester tester) async {
+      final (_Reads reads, _) = await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'type-commercial');
+      await _tapIn(tester, 'type-gym');
+      await _reveal(tester, 'area-min');
+      expect(_key('rooms-any'), findsNothing, reason: 'a gym states no rooms');
+      expect(find.text('عدد الغرف'), findsNothing);
+      await _tapIn(tester, 'boardFiltersMore');
+      await _tapIn(tester, 'baths-2');
+      expect(find.text('عدد دورات المياه'), findsOneWidget);
+      await _apply(tester);
+      expect(reads.asked.last.types, <String>['gym']);
+      expect(reads.asked.last.ranges, const BoardRanges(baths: 2));
+    });
+
+    testWidgets('the line under the rooms chips shows under «الكل» and under a group, never under one type',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _reveal(tester, 'rooms-any');
+      expect(_key('boardRoomsHint'), findsOneWidget);
+      expect(find.text(roomsHint), findsOneWidget, reason: 'under «الكل»');
+      await _tapIn(tester, 'type-residential', up: true);
+      await _reveal(tester, 'rooms-any');
+      expect(find.text(roomsHint), findsOneWidget, reason: 'under a group');
+      await _tapIn(tester, 'type-apartment', up: true);
+      await _reveal(tester, 'rooms-any');
+      expect(find.text(roomsHint), findsNothing, reason: 'one type: its rooms are asked, nothing is left out silently');
+      expect(_key('boardRoomsHint'), findsNothing);
+      await _tapIn(tester, 'type-group-all', up: true);
+      await _reveal(tester, 'rooms-any');
+      expect(find.text(roomsHint), findsOneWidget, reason: 'back to the group');
+    });
+
+    testWidgets('the bathrooms have their own line, only while their chips can hide a type, and only where they sit',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'boardFiltersMore');
+      await _reveal(tester, 'baths-any');
+      expect(find.text(bathsHint), findsOneWidget, reason: 'under «الكل»');
+      expect(_key('boardBathsHint'), findsOneWidget);
+      await _tapIn(tester, 'type-residential', up: true);
+      await _reveal(tester, 'baths-any');
+      expect(find.text(bathsHint), findsOneWidget, reason: 'under a group');
+      await _tapIn(tester, 'type-apartment', up: true);
+      await _reveal(tester, 'baths-any');
+      expect(find.text(bathsHint), findsNothing, reason: 'one type asks its own bathrooms');
+      expect(find.text(roomsHint), findsNothing);
+    });
+  });
+
+  // Pathwalk round 5, item 52 (owner, 27 Nov, «a»): the apply button said «عرض النتائج 1» with the number of filters in a
+  // pill, and read as a result count (a sort alone made it «1» over a board of fifteen). The button says «عرض النتائج»
+  // and the filter count sits apart, in the header, with its words by `arabicCount`.
+  group('the drawer: «عرض النتائج» is the button, the filter count sits apart in the header', () {
+    testWidgets('the button reads only «عرض النتائج» at 0, 1, 2, 3, 4 and 5 filters; the header carries the count',
+        (WidgetTester tester) async {
+      final SemanticsHandle semantics = tester.ensureSemantics();
+      await _pump(tester);
+      await _openDrawer(tester);
+      expect(_applyWords(tester), <String?>['عرض النتائج']);
+      expect(_key('boardFiltersCount'), findsNothing, reason: 'no filter, no count');
+
+      void count(String text, String words) {
+        expect(_applyWords(tester), <String?>['عرض النتائج'], reason: 'the button, at $text');
+        expect(find.descendant(of: _key('boardFiltersApply'), matching: _key('boardFiltersCount')), findsNothing,
+            reason: 'the count is not inside the button');
+        expect(find.descendant(of: _key('boardFiltersCount'), matching: find.text(text)), findsOneWidget, reason: text);
+        expect(find.bySemanticsLabel(words), findsOneWidget, reason: words);
+        expect(tester.getRect(_key('boardFiltersCount')).bottom, lessThan(tester.getTopLeft(_key('boardFiltersBody')).dy),
+            reason: 'the count is in the header, above the list');
+      }
+
+      // 1: the ORDER alone, which narrows nothing and counts: the board lists the page, not one.
+      await _tapIn(tester, 'sort-priceAsc');
+      count('1', 'فلتر واحد مفعّل');
+      await _tapIn(tester, 'since-7');
+      count('2', 'فلتران مفعّلان');
+      await _tapIn(tester, 'type-residential', up: true);
+      count('3', '3 فلاتر مفعّلة');
+      await _reveal(tester, 'price-min');
+      await tester.enterText(_key('price-min'), '500000');
+      await tester.pumpAndSettle();
+      count('4', '4 فلاتر مفعّلة');
+      await _reveal(tester, 'area-min', up: true);
+      await tester.enterText(_key('area-min'), '100');
+      await tester.pumpAndSettle();
+      count('5', '5 فلاتر مفعّلة');
+      await _tapIn(tester, 'rooms-3');
+      count('6', '6 فلاتر مفعّلة');
+      semantics.dispose();
+    });
+
+    testWidgets('the count follows «مسح الكل» to nothing, and a wrong pick (the old pill) is not in the button',
+        (WidgetTester tester) async {
+      await _pump(tester);
+      await _openDrawer(tester);
+      await _tapIn(tester, 'sort-oldest');
+      expect(find.descendant(of: _key('boardFiltersCount'), matching: find.text('1')), findsOneWidget);
+      await tester.tap(find.text('مسح الكل').last);
+      await tester.pumpAndSettle();
+      expect(_key('boardFiltersCount'), findsNothing);
+      expect(_applyWords(tester), <String?>['عرض النتائج']);
     });
   });
 }

@@ -136,13 +136,51 @@ void main() {
       expect(twice, isEmpty);
     });
 
-    test('only the counts G1 takes as parameters bypass `spec`; bedrooms is not one of them', () {
+    test("only the counts G1 takes as parameters bypass `spec`: a chalet's and a rest house's bedrooms are sent as `rooms`", () {
+      // The server refuses all four counts inside `spec` and reads `rooms` as greatest(rooms, bedrooms), so a bedrooms filter
+      // that was sent as its own key would be a 400, and one that was left out leaves the chalet's adverts to the group's chips.
       expect(kCountFilterParams, <String, String>{
         'rooms': 'rooms',
         'roomsCount': 'rooms',
+        'bedrooms': 'rooms',
         'bathrooms': 'baths',
         'floors': 'floors',
       });
+    });
+
+    test('every count a type is asked is a filter whatever the hand list says, within what the server takes', () {
+      // Derived from the catalogue (the questions the server matches), so each carries steps inside the question's declared
+      // range and inside G1's own 1..50. A hand entry only chooses the steps.
+      final List<String> problems = <String>[];
+      int counts = 0;
+      for (final PropertyTypeSpec t in kPropertyTypes.values) {
+        for (final PropertyOfferGroup g in PropertyOfferGroup.values) {
+          for (final TypeFilter f in typeFiltersFor(t.key, g)) {
+            final String? p = f.countParam;
+            if (p == null || p == 'floors') continue;
+            counts++;
+            if (f.mode != TypeFilterMode.atLeast) problems.add('${t.key} [${g.name}] ${f.key}: ${f.mode.name}');
+            if (f.field.kind != SpecKind.integer) problems.add('${t.key} [${g.name}] ${f.key}: ${f.field.kind.name}');
+            final num? min = f.field.min, max = f.field.max;
+            for (final int n in f.spec.steps) {
+              if (min == null || max == null || n < min || n > max) problems.add('${t.key} [${g.name}] ${f.key}: step $n');
+              if (n < 1 || n > 50) problems.add('${t.key} [${g.name}] ${f.key}: step $n past 1..50');
+            }
+            if (f.spec.steps.isEmpty) problems.add('${t.key} [${g.name}] ${f.key}: no steps');
+          }
+        }
+      }
+      expect(problems, isEmpty);
+      expect(counts, greaterThan(60), reason: 'the loop ran over real counts');
+    });
+
+    test('a bedrooms count handed in as one of the filters goes: it has its own parameter, as rooms has', () {
+      final TypeSpecFilters f = TypeSpecFilters.none
+          .withValue('bedrooms', <String, int>{'min': 3})
+          .withValue('bathrooms', <String, int>{'min': 2})
+          .withValue('pool', true);
+      expect(f.keptFor('chalet', PropertyOfferGroup.rent), TypeSpecFilters.none.withValue('pool', true),
+          reason: 'G1 refuses a count inside spec (400 bad_spec_filter)');
     });
   });
 

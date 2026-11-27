@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/arabic_count.dart';
 import '../../../data/properties/board_filters.dart';
 import '../../../styles/app_theme.dart';
 
@@ -28,9 +29,13 @@ class BoardFiltersButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bool on = active > 0;
+    // Said ONCE: the button's own label (the words and, applied, the counted phrase), its children excluded, or a screen reader
+    // reads «الفلاتر، 3 فلاتر مفعّلة، الفلاتر، 3». The tap stays on the node, since the InkWell's goes with the children.
     return Semantics(
       button: true,
-      label: on ? 'الفلاتر، $active مفعّلة' : null,
+      excludeSemantics: true,
+      label: on ? 'الفلاتر، ${activeFiltersCount(active)}' : 'الفلاتر',
+      onTap: onTap,
       child: Material(
         color: Colors.transparent,
         child: InkWell(

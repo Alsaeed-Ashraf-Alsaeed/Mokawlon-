@@ -223,17 +223,36 @@ PropertyGroup? boardTypeGroup(String filter) {
   return null;
 }
 
-/// Whether rooms and bathrooms mean anything under a type filter: not for land, nor for a
-/// parking space or a bare plot of space, where a «3 rooms or more» would match nothing.
-bool boardTypeHasRooms(String filter) {
-  final PropertyGroup? group = boardTypeGroup(filter);
-  return group != PropertyGroup.land && group != PropertyGroup.space;
+/// Whether [filter] — a type, a group, or `''` for every type — covers a type whose form asks [param] under [offer]:
+/// `rooms` («عدد الغرف»: a home's or an office's or a clinic's `rooms`, a hotel's `roomsCount`, a chalet's and a rest
+/// house's `bedrooms`, which G1 reads as rooms) or `baths` (`bathrooms`: the residential types, a chalet, a rest house, a
+/// camp, an office, a clinic, a gym). This is what the SERVER matches (`greatest(rooms, bedrooms) >= n` and the published
+/// count, backend/core/src/properties.ts): once a count is chosen it leaves out every advert whose type states none, so a
+/// chip offered where no covered type is asked it could only answer an empty board, and a chip withheld where one is
+/// asked leaves real adverts unreachable. So it reads the catalogue's own questions, per offer ([typeFiltersFor], which
+/// takes the counts from `fieldsFor` and not from the hand list of filters), one param at a time. The old rule, «not land,
+/// not space», offered both under صناعي and قيد الإنشاء, which state none; the first rewrite of it (pathwalk round 5,
+/// item 53) read the hand list instead and withheld rooms and bathrooms from ترفيهي and bathrooms from تجاري, whose chalet,
+/// rest house, camp, gym, clinic and office are asked them (review H1).
+bool boardTypeHasCount(String filter, PropertyOfferGroup offer, String param) {
+  return _hasCountMemo.putIfAbsent('$filter|${offer.name}|$param', () {
+    final PropertyGroup? group = boardTypeGroup(filter);
+    final PropertyTypeSpec? one = kPropertyTypes[filter];
+    final Iterable<PropertyTypeSpec> types =
+        one != null ? <PropertyTypeSpec>[one] : (group == null ? kPropertyTypes.values : typesInGroup(group));
+    return types.any((PropertyTypeSpec t) => typeFiltersFor(t.key, offer).any((TypeFilter f) => f.countParam == param));
+  });
 }
 
-/// The steps the drawer's count chips offer for [param] — `rooms` («عدد الغرف») or `baths` («دورات المياه») — under
-/// [typeFilter] and [group]; none when the chips are not shown. ONE type reads its own list ([typeFiltersFor]): a
-/// workers' housing counts its rooms by the tens, a hotel its `roomsCount`, and a room, a studio or a bed space has
-/// no such chip at all. A group or every type keeps 1+ … 5+ wherever the group has rooms ([boardTypeHasRooms]).
+/// The catalogue is constant, so each (filter, offer, param) is derived once: the drawer asks on every build.
+final Map<String, bool> _hasCountMemo = <String, bool>{};
+
+/// The steps the drawer's count chips offer for [param] — `rooms` («عدد الغرف»; a chalet's «عدد غرف النوم») or `baths`
+/// («دورات المياه») — under [typeFilter] and [group]; none when the chips are not shown. ONE type reads its own filters
+/// ([typeFiltersFor]), so it offers a count exactly when its form asks it: a workers' housing counts its rooms by the tens,
+/// a hotel its `roomsCount`, a chalet its `bedrooms`, a gym only its bathrooms, and a room, a bed space or a showroom no
+/// such chip at all. A group or every type keeps 1+ … 5+ wherever one of the types it covers is asked the count
+/// ([boardTypeHasCount]), rooms and bathrooms each on their own.
 List<int> boardCountSteps(String typeFilter, PropertyOfferGroup group, String param) {
   if (kPropertyTypes.containsKey(typeFilter)) {
     for (final TypeFilter f in typeFiltersFor(typeFilter, group)) {
@@ -241,7 +260,7 @@ List<int> boardCountSteps(String typeFilter, PropertyOfferGroup group, String pa
     }
     return const <int>[];
   }
-  return boardTypeHasRooms(typeFilter) ? const <int>[1, 2, 3, 4, 5] : const <int>[];
+  return boardTypeHasCount(typeFilter, group, param) ? const <int>[1, 2, 3, 4, 5] : const <int>[];
 }
 
 /// Whether the board asks an area under [typeFilter]: a group and every type always do, and ONE type only when its form
