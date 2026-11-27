@@ -187,6 +187,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
   late final TextEditingController _description;
   late final TextEditingController _brand;
   late final TextEditingController _model;
+
+  /// The type under which the good the form was opened over (an edit, a restored draft) holds a model, or null. «الموديل» is asked only of what has models ([listingAsksModel]); a
+  /// model a good already holds under a type that does not ask it stays on screen so the seller sees it and may clear it, and it is sent while it is there (§10, [listingShowsModel]).
+  String? _modelHeldFor;
   late List<PickedPhoto> _images;
 
   bool _busy = false;
@@ -253,6 +257,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   bool get _isWanted => _mode?.isWanted ?? false;
 
+  /// Whether step 5 draws «الموديل» now: the type asks it, or the good holds one under this type.
+  bool get _showsModel {
+    final ListingTypeSpec? spec = _typeSpec;
+    return spec != null && listingShowsModel(spec, held: _modelHeldFor == spec.key);
+  }
 
   /// Who is signed in on this build, or `''` when nobody is — see
   /// [SignedIn.phone], which never throws. The draft store and the submit path
@@ -304,6 +313,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _negotiable = existing.priceNegotiable;
       _specs.addAll(opened.specs);
       _applyOnlyUnit();
+      if (_typeKey != null && existing.model.trim().isNotEmpty) _modelHeldFor = _typeKey;
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _city = existing?.city ?? widget.user.location;
@@ -461,7 +471,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         'title': _title.text,
         'description': _description.text,
         'brand': _brand.text,
-        'model': _model.text,
+        // What was typed for a type that does not ask it is not kept: it would come back on screen when the draft is restored.
+        'model': _showsModel ? _model.text : '',
         'images': _images.toDraft(),
       };
 
@@ -575,6 +586,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _description.text = (d['description'] ?? '').toString();
       _brand.text = (d['brand'] ?? '').toString();
       _model.text = (d['model'] ?? '').toString();
+      // A model a draft holds is shown even where the type does not ask it (a draft of an earlier version), so it is seen and not lost.
+      if (_typeKey != null && _model.text.trim().isNotEmpty) _modelHeldFor = _typeKey;
       if (d['images'] is List) {
         _images = PickedPhoto.listFromDraft(d['images'], max: kMaxListingImages);
       }
@@ -597,6 +610,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _description.clear();
       _brand.clear();
       _model.clear();
+      _modelHeldFor = null;
       _images = <PickedPhoto>[];
       _error = null;
       _marks.clear();
@@ -667,7 +681,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         for (final (String, TextEditingController) f in <(String, TextEditingController)>[
           (ListingFieldIds.description, _description),
           (ListingFieldIds.brand, _brand),
-          (ListingFieldIds.model, _model),
+          // A model the form does not draw is not sent, so it is not read either.
+          if (_showsModel) (ListingFieldIds.model, _model),
         ]) {
           final String? obscene = filtered(f.$2);
           if (obscene != null) problems.add((field: f.$1, message: obscene));
@@ -675,7 +690,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         // The حي is picked from the city's list in step 4, so the gate reads it for the banner alone.
         final String? district = filtered(_district);
         if (district != null) problems.add((field: '', message: district));
-        if (!_isWanted && _images.length < kMinListingImages) {
+        if (listingAsksPhotos(_mode) && _images.length < kMinListingImages) {
           problems.add((
             field: ListingFieldIds.photos,
             message: kMinListingImages == 1 ? 'أضف صورة واحدة على الأقل توضح المعروض' : 'أضف $kMinListingImages صور على الأقل توضح المعروض',
@@ -713,6 +728,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// Whether the form asks [id] now: a fixed field always is, a question of the catalogue only while it is drawn (the unit picked decides which of the
   /// questions bound to it are, «نطاق التوصيل» whether «السعر شامل التوصيل» is). A mark on a question that has since gone is not shown.
   bool _asked(String id) {
+    if (id == ListingFieldIds.model) return _showsModel;
     if (!id.startsWith('spec:')) return true;
     final ListingTypeSpec? spec = _typeSpec;
     final ListingOfferType? offer = _offer;
@@ -894,8 +910,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final DateTime now = DateTime.now();
     final ListingTypeSpec spec = _typeSpec!;
     final ListingOfferType offer = _offer!;
+    final ListingMode offerMode = listingModeOf(offer);
     final ListingSentShape shape = listingSentShape(
-      mode: listingModeOf(offer),
+      mode: offerMode,
       unit: _unit,
       period: _period,
       quantityText: _quantity.text,
@@ -920,7 +937,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // such and its board filters on (H1's `condition`, `brand`).
       condition: conditionFromOption(specs['condition'] as String?),
       brand: _brand.text.trim(),
-      model: _model.text.trim(),
+      // What the form asks of this type: a good whose type does not ask «الموديل» sends none (a model it already holds is shown, so it is sent while it is there).
+      model: listingModelSent(spec, _model.text, held: _modelHeldFor == spec.key),
       quantity: shape.quantity,
       unit: shape.unit,
       minOrder: shape.minOrder,
@@ -944,8 +962,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // which had a second control for the same fact and could contradict it.
       deliveryAvailable: deliveryAvailableFor(deliveryScope),
       deliveryScope: deliveryScope,
-      images: _isWanted ? <String>[] : _images.urls,
-      uploadIds: _isWanted ? const <String?>[] : _images.uploadIds,
+      images: listingAsksPhotos(offerMode) ? _images.urls : <String>[],
+      uploadIds: listingAsksPhotos(offerMode) ? _images.uploadIds : const <String?>[],
       specs: specs,
       // An edit keeps its original date — no queue jumping; the run restarts.
       date: existing?.date ?? now.toString(),
@@ -1126,7 +1144,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       case ListingFieldIds.period:
         return mode.isTimed;
       case ListingFieldIds.photos:
-        return !mode.isWanted;
+        return listingAsksPhotos(mode);
+      case ListingFieldIds.model:
+        return _showsModel;
       default:
         return true;
     }
@@ -1959,11 +1979,15 @@ class _ListingFormPageState extends State<ListingFormPage> {
   // ------------------------------------------------------------------ step 5
 
   Widget _stepTitleAndPhotos() {
+    // Every line of this step follows the mode (§3.5): what a title looks like, what to say about the thing, who looks for its make, and whether it has photographs.
+    final ListingMode? mode = _mode;
+    final ListingFieldWords brand = listingBrandWords(mode);
+    final ListingFieldWords model = listingModelWords(mode);
     return _stepBody(<Widget>[
       _framed(
         ListingFieldIds.title,
         _question(
-          _label('عنوان العرض', 'سطر واحد يظهر على البطاقة'),
+          _label('عنوان العرض', kListingTitleHint),
           CustomField(
             key: const ValueKey<String>('goods-title'),
             width: double.infinity,
@@ -1972,7 +1996,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
             controller: _title,
             focusNode: _focus[ListingFieldIds.title],
             enabled: !_busy,
-            hint: 'مثال: أسمنت مقاوم — أسمنت اليمامة، توصيل للرياض',
+            hint: 'مثال: ${listingTitleExample(_typeSpec?.group.family ?? _family, mode)}',
             onChanged: (_) => setState(() => _unmark(ListingFieldIds.title)),
             onTap: () => adjustCursor(_title, setState),
           ),
@@ -1982,7 +2006,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _framed(
         ListingFieldIds.description,
         _question(
-          _label('الوصف', 'اختياري — لكنه ما يقنع المشتري بمراسلتك'),
+          _label('الوصف', listingDescriptionHint(mode)),
           CustomField(
             key: const ValueKey<String>('goods-description'),
             width: double.infinity,
@@ -1992,7 +2016,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
             controller: _description,
             focusNode: _focus[ListingFieldIds.description],
             enabled: !_busy,
-            hint: 'اشرح حالة المعروض، مصدره، وما يميّزه…',
+            // The line above says what to write for this mode; a placeholder that said it for a sale only («المعروض») would be wrong for a hire and a wish.
+            hint: '',
             onChanged: (_) => _edited(ListingFieldIds.description),
             onTap: () => adjustCursor(_description, setState),
           ),
@@ -2006,7 +2031,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _framed(
         ListingFieldIds.brand,
         _question(
-          _label('الماركة', 'اختياري — لكن المشترين يبحثون بها'),
+          _label(brand.label, brand.hint),
           CustomField(
             key: const ValueKey<String>('goods-brand'),
             width: double.infinity,
@@ -2021,36 +2046,36 @@ class _ListingFormPageState extends State<ListingFormPage> {
           ),
         ),
       ),
-      SizedBox(height: 8.h),
-      _framed(
-        ListingFieldIds.model,
-        _question(
-          _label('الموديل', 'اختياري'),
-          CustomField(
-            key: const ValueKey<String>('goods-model'),
-            width: double.infinity,
-            height: 52.h,
-            maxLength: _Limits.model,
-            controller: _model,
-            focusNode: _focus[ListingFieldIds.model],
-            enabled: !_busy,
-            hint: 'مثال: 320D',
-            onChanged: (_) => _edited(ListingFieldIds.model),
-            onTap: () => adjustCursor(_model, setState),
+      // «الموديل» only of what has models (§3.5, F32): equipment, tools, spare parts, and the electrical, sanitary and building-systems goods. Never of sand or cement. A model the
+      // good already holds stays drawn (and sent) so the seller sees it and may clear it.
+      if (_showsModel) ...<Widget>[
+        SizedBox(height: 8.h),
+        _framed(
+          ListingFieldIds.model,
+          _question(
+            _label(model.label, model.hint),
+            CustomField(
+              key: const ValueKey<String>('goods-model'),
+              width: double.infinity,
+              height: 52.h,
+              maxLength: _Limits.model,
+              controller: _model,
+              focusNode: _focus[ListingFieldIds.model],
+              enabled: !_busy,
+              hint: 'مثال: 320D',
+              onChanged: (_) => _edited(ListingFieldIds.model),
+              onTap: () => adjustCursor(_model, setState),
+            ),
           ),
         ),
-      ),
-      if (!_isWanted) ...<Widget>[
+      ],
+      // A sale and a hire carry photographs; a wish describes what is looked for and carries none (§3.5).
+      if (listingAsksPhotos(mode)) ...<Widget>[
         SizedBox(height: 12.h),
         _framed(
           ListingFieldIds.photos,
           _question(
-            _label(
-              'صور المعروض',
-              '${kMinListingImages == 1 ? 'صورة واحدة' : '$kMinListingImages صور'} '
-                  'على الأقل وحتى $kMaxListingImages — صور واضحة تسرّع اعتماد '
-                  'العرض',
-            ),
+            _label('صور المعروض', listingPhotosHint()),
             SitePhotoPicker(
               upload: context.read<UsersCubit>().uploadPublicPhoto,
               photos: _images,
