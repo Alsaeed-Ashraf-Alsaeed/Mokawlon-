@@ -54,6 +54,9 @@ class ListingQueueApi {
     return queuePageFrom<Listing>(json, (Map<String, dynamic> m) => _fromQueue(m, names));
   }
 
+  /// One queue row as the page draws it. The row's `specs` (what the seller answered, through the server's page filter) reach [Listing.specs] through [listingJsonFromApi], so the review
+  /// page opened from the row draws every answer the page will publish on approval: a moderator who is not the owner reads a pending good through no other door (the public page and
+  /// «عروضي» both answer 404 for it). A server that sends none (an older one) leaves them empty.
   static Listing _fromQueue(Map<String, dynamic> a, PlaceNames names) {
     final Map<String, dynamic> doc = listingJsonFromApi(<String, dynamic>{...a, 'images': a['photos']}, names)
       ..['status'] = a['status'] ?? 'pending'

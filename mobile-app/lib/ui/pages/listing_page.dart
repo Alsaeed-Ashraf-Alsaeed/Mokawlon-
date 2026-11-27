@@ -8,7 +8,7 @@ import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../data/marketplace/listing_form_plan.dart' show isListingDay, kListingDateKeys;
+import '../../data/marketplace/listing_form_plan.dart' show askedFor, isListingDay, kListingDateKeys, kRentServiceScopeLabel;
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/marketplace/listing_words.dart';
 import '../../data/models/content_report_model.dart';
@@ -452,7 +452,9 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
         add('الميزانية', listing.priceFigure.isEmpty ? 'غير محددة' : listing.priceFigure);
         add('المدة المطلوبة', _specText('neededDuration'));
     }
-    add(mode.isWanted ? 'الحالة المقبولة' : 'الحالة', listing.condition.label);
+    // «أي حالة» folds onto no stored condition (the board has none for it), so a wish that accepts any is read from its own answer.
+    final String anyCondition = mode.isWanted && _specText('condition') == 'أي حالة' ? 'أي حالة' : '';
+    add(mode.isWanted ? 'الحالة المقبولة' : 'الحالة', listing.condition.label.isNotEmpty ? listing.condition.label : anyCondition);
     add('الماركة', listing.brand);
     add('الموديل', listing.model);
     add(
@@ -461,7 +463,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
           .where((String s) => s.trim().isNotEmpty)
           .join('، '),
     );
-    if (listing.deliveryAvailable) add('التوصيل', listing.deliveryScope.label);
+    // A hire was asked «نطاق الخدمة» (where the machine goes), not «نطاق التوصيل»: its page says it in the same words.
+    if (listing.deliveryAvailable) add(mode == ListingMode.rent ? kRentServiceScopeLabel : 'التوصيل', listing.deliveryScope.label);
 
     if (facts.isEmpty) return const SizedBox.shrink();
     return Container(
@@ -555,7 +558,11 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     if (spec == null) return const <MapEntry<SpecField, String>>[];
     final List<MapEntry<SpecField, String>> rows =
         <MapEntry<SpecField, String>>[];
-    for (final SpecField field in fieldsFor(spec, listing.offerType)) {
+    // Each answer is labelled as the form ASKED it for this listing's mode (a wish says «سنة الصنع (من)», «الحالة المقبولة», «مطلوب نقلها للموقع», «المشغّل»; a hire «نطاق الخدمة»), and a
+    // key the mode does not ask (an old row held it) keeps the catalogue's own wording, so it is still shown.
+    final Map<String, SpecField> asked = <String, SpecField>{for (final SpecField f in askedFor(spec, listing.offerType)) f.key: f};
+    for (final SpecField declared in fieldsFor(spec, listing.offerType)) {
+      final SpecField field = asked[declared.key] ?? declared;
       if (_liftedToFacts.contains(field.key)) continue;
       if (_liftedByMode[listing.mode]!.contains(field.key)) continue;
       final dynamic value = listing.specs[field.key];
