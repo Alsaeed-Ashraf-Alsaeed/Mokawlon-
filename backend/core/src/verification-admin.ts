@@ -26,6 +26,19 @@ export interface QueuedVerification {
   /** The document the request points at, when there is one (its ordinal, for P6). */
   documentOrdinal: number | null;
   documentScanned: boolean; documentMatches: boolean | null; documentScanNote: string;
+  /**
+   * This request is the CALLER's own: a moderator who is also a contractor and asked for his badge. `verification_decide` refuses him
+   * (`verification_party`, 0524: a moderator decides any badge but his own), so the queue says so and offers him no verdict. The caller is
+   * the actor of the transaction (`withActor`), which is who `app_account_id()` names; it is the caller's fact about the row and nobody else's.
+   */
+  own: boolean;
+  /**
+   * ONLY on the caller's own row (null on every other): whether ANOTHER live moderator exists, so that «another moderator decides it» is true. His own card says
+   * it only then; alone, the promise is false (0524, L-2). It is `verification_another_moderator()`, read in the SELECT list inside a CASE that is true only for the
+   * caller's own row, so it runs at most once per read (a request is one row per account) and not at all for a page without his request: one point read of the
+   * handful of live moderators. A caller who is not an elevated moderator reads false from the function, and does not reach this route.
+   */
+  anotherModerator: boolean | null;
   // The registry's answer (registry_outcome/name/detail, registry_decision) is WITHHELD until a
   // worker writes it (c8, batch 46a): today every value is NULL, and NULL on a verification
   // screen reads as "the registry returned nothing" where the truth is "we never asked" — two
@@ -42,7 +55,8 @@ const strOrNull = (v: unknown): string | null => (v === null || v === undefined 
 
 const COLUMNS = `q.account_id, q.contractor_name, q.account_name, q.contractor_phone, q.document, q.document_number, q.number_well_formed,
         q.submissions, q.status, q.note, q.submitted_at, q.decided_at, q.decided_by, q.document_ordinal,
-        q.document_scanned, q.document_matches, q.document_scan_note`;
+        q.document_scanned, q.document_matches, q.document_scan_note, (q.account_id = app_account_id()) AS own,
+        CASE WHEN q.account_id = app_account_id() THEN verification_another_moderator() END AS another_moderator`;
 const row = (r: Record<string, unknown>): QueuedVerification => ({
   accountId: String(r.account_id), contractorName: String(r.contractor_name ?? ''), accountName: String(r.account_name ?? ''),
   contractorPhone: String(r.contractor_phone ?? ''), document: String(r.document), documentNumber: String(r.document_number ?? ''),
@@ -51,6 +65,8 @@ const row = (r: Record<string, unknown>): QueuedVerification => ({
   documentOrdinal: r.document_ordinal === null || r.document_ordinal === undefined ? null : Number(r.document_ordinal),
   documentScanned: r.document_scanned === true, documentMatches: r.document_matches === null || r.document_matches === undefined ? null : r.document_matches === true,
   documentScanNote: String(r.document_scan_note ?? ''),
+  own: r.own === true,
+  anotherModerator: r.another_moderator === null || r.another_moderator === undefined ? null : r.another_moderator === true,
 });
 
 /**
@@ -93,7 +109,7 @@ export async function openVerificationDocument(tx: Queryer, accountId: string, o
 export type VerdictOutcome =
   | { outcome: 'decided'; verification: QueuedVerification }
   | { outcome: 'unknown' }
-  | { outcome: 'refused'; code: 'verification_routed' | 'verification_replaced' | 'verdict_status' | 'verdict_submission' | 'moderator_elevated' };
+  | { outcome: 'refused'; code: 'verification_party' | 'verification_replaced' | 'verdict_status' | 'verdict_submission' | 'moderator_elevated' };
 
 /** P5. The verdict, on the submission the moderator read (`submissions`): the door refuses one that was replaced. */
 export async function decideVerification(tx: Queryer, accountId: string, submissions: number, status: 'verified' | 'rejected', note?: string | null): Promise<VerdictOutcome> {
@@ -105,7 +121,7 @@ export async function decideVerification(tx: Queryer, accountId: string, submiss
     await tx.query('ROLLBACK TO SAVEPOINT verification_verdict');
     const c = (err as { constraint?: string } | null)?.constraint;
     if (c === 'verification_missing') return { outcome: 'unknown' };
-    if (c === 'verification_routed' || c === 'verification_replaced' || c === 'verdict_status' || c === 'verdict_submission' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    if (c === 'verification_party' || c === 'verification_replaced' || c === 'verdict_status' || c === 'verdict_submission' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
     throw err;
   }
   const verification = await verificationOf(tx, accountId);

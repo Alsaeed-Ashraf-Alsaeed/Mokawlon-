@@ -4,10 +4,12 @@
 // 0110's. This file proves the ROUTES: elevation is the guard; the queue is pending oldest
 // first and decided newest first, with the phone, the scan and the registry the contractor is
 // not shown; a document is a signed GET, never a key, and the look is on the record; the
-// verdict answers by name and lands on the submission the moderator read.
+// verdict answers by name and lands on the submission the moderator read. And 0524 (owner, 27 Nov 2026, «1-a»): any moderator decides any OTHER
+// person's badge, whatever ties they share; a moderator's OWN request is refused him (409 `party`) and the queue marks it `own`.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
@@ -21,15 +23,15 @@ import { verificationQueue } from '../../core/src/verification-admin.ts';
 const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
-// Declared in backend/etl/fixtures/known-numbers.txt.
-const MODERATOR = '+966552180111', A = '+966552180112', B = '+966552180113', CUSTOMER = '+966552180114';
-const PHONES = [MODERATOR, A, B, CUSTOMER];
+// Declared in backend/etl/fixtures/known-numbers.txt. The last is a second moderator who is also a contractor, so he has a request of his own.
+const MODERATOR = '+966552180111', A = '+966552180112', B = '+966552180113', CUSTOMER = '+966552180114', MODERATOR_CONTRACTOR = '+966552180214';
+const PHONES = [MODERATOR, A, B, CUSTOMER, MODERATOR_CONTRACTOR];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
 let auth: AuthDeps;
 type Who = { id: string; headers: Record<string, string> };
-let moderator: Who, a: Who, b: Who, customer: Who;
+let moderator: Who, a: Who, b: Who, customer: Who, both: Who;
 const objects = new Map<string, StoredObject>();
 const store: ObjectStore = {
   name: 'fake', async delete(k) { objects.delete(k); },
@@ -72,9 +74,12 @@ before(async () => {
       return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
     };
     moderator = await signIn(MODERATOR, 'مشرف', false); a = await signIn(A, 'مؤسسة الأولى', true); b = await signIn(B, 'مؤسسة الثانية', true); customer = await signIn(CUSTOMER, 'عميل', false);
-    await owner.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [moderator.id]);
-    const session = (await owner.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id;
-    await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [moderator.id, session]);
+    both = await signIn(MODERATOR_CONTRACTOR, 'مشرف ومقاول', true);
+    for (const m of [moderator, both]) {
+      await owner.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [m.id]);
+      const session = (await owner.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [m.id])).rows[0].id;
+      await owner.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [m.id, session]);
+    }
     await first.close();
   } catch (err) { pool = null; why = describeRejection(err); if (REQUIRED) throw new Error(`no database was reached (${why})`); }
 });
@@ -168,6 +173,98 @@ describe('the verdict (P5)', () => {
       // The contractor's own read carries the verdict and the note, and nothing of who decided.
       const mine = await app.inject({ method: 'GET', url: '/api/v1/me/verification', headers: a.headers });
       assert.deepEqual([mine.json().status, mine.json().note], ['verified', 'تم التحقق']); assert.ok(!mine.body.includes(moderator.id));
+    } finally { await app.close(); }
+  });
+});
+
+describe('0524: any moderator decides any other person\'s badge; his own request is refused him, and the queue says which is his', () => {
+  const rowsOf = async (app: Server, who: Who) => (await queue(app, who, '?status=pending&limit=50')).json().items as { accountId: string; own: boolean; anotherModerator: boolean | null; [k: string]: unknown }[];
+
+  test('a moderator TIED to the applicant (he reported them) decides: 200, the badge follows and the applicant reads the verdict; with no other free moderator and any verdict', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await asked(app, b, '1010101012');
+      const n = (await one(app, moderator, b.id)).json().submissions as number;      // the P4 test asked for b once already
+      // The tie the old door refused (`verification_routed`): the moderator reported the applicant, and the other moderator is tied to them too.
+      for (const m of [moderator, both]) {
+        await owner!.query(`INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary) VALUES ($1, $2, 'profile', 'spam', 'بلاغ')`, [m.id, b.id]);
+      }
+      const ok = await decide(app, moderator, b.id, { status: 'verified', submissions: n, note: 'تم التحقق' });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual([ok.json().status, ok.json().decidedBy, ok.json().own], ['verified', moderator.id, false]);
+      assert.equal((await owner!.query('SELECT verification_status FROM accounts WHERE id = $1', [b.id])).rows[0].verification_status, 'verified');
+      const mine = await app.inject({ method: 'GET', url: '/api/v1/me/verification', headers: b.headers });
+      assert.deepEqual([mine.json().status, mine.json().note], ['verified', 'تم التحقق']);
+      // The badge is taken away by the same tied moderator (revoke), and a second tied moderator gives it back.
+      const revoked = await decide(app, moderator, b.id, { status: 'rejected', submissions: n, note: 'انتهت الوثيقة' });
+      assert.equal(revoked.statusCode, 200, revoked.body);
+      assert.equal((await owner!.query('SELECT verification_status FROM accounts WHERE id = $1', [b.id])).rows[0].verification_status, 'rejected');
+      assert.equal((await decide(app, both, b.id, { status: 'verified', submissions: n })).statusCode, 200);
+      // WRONG PICK for `own`: a request THIS moderator decided is not his own. `moderator` rejected it earlier and `both` verified it last, so
+      // `decidedBy` is a moderator on each read, and `own` is the applicant's identity and nothing else.
+      const decidedRows = (await queue(app, moderator, '?status=verified&limit=50')).json().items as { accountId: string; decidedBy: string; own: boolean }[];
+      const decided = decidedRows.find((x) => x.accountId === b.id)!;
+      assert.deepEqual([decided.decidedBy, decided.own], [both.id, false], 'a request decided by a moderator is not the applicant\'s own');
+      const read = (await queue(app, both, '?status=verified&limit=50')).json().items as { accountId: string; decidedBy: string; own: boolean }[];
+      assert.deepEqual([read.find((x) => x.accountId === b.id)!.decidedBy, read.find((x) => x.accountId === b.id)!.own], [both.id, false], 'the moderator who decided it reads it as not his own');
+    } finally { await app.close(); }
+  });
+
+  test('his OWN request: 409 conflict `party` in exactly that body, the request is as it was; another moderator decides it; `own` is true on his row only', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await asked(app, both, '1010101013');
+      const mineRow = (await rowsOf(app, both)).find((x) => x.accountId === both.id)!;
+      assert.equal(mineRow.own, true, 'the caller\'s own request is marked own');
+      assert.ok((await rowsOf(app, both)).every((x) => x.own === (x.accountId === both.id)), 'only the caller\'s row is own');
+      const others = await rowsOf(app, moderator);
+      assert.equal(others.find((x) => x.accountId === both.id)!.own, false, 'the same request, read by another moderator, is not his own');
+      assert.equal((await one(app, both, both.id)).json().own, true);
+      assert.equal((await one(app, moderator, both.id)).json().own, false);
+      // Refused to him, each verdict, by name.
+      for (const status of ['verified', 'rejected']) {
+        const res = await decide(app, both, both.id, { status, submissions: 1 });
+        assert.equal(res.statusCode, 409);
+        assert.deepEqual(res.json(), { error: { code: 'conflict', reason: 'party' } }, status);
+      }
+      assert.equal((await owner!.query('SELECT status::text FROM verification_requests WHERE account_id = $1', [both.id])).rows[0].status, 'pending', 'a refused verdict changed the request');
+      // Another moderator decides it, and the contractor who is a moderator is told like anybody (their own queue now shows it decided, not pending).
+      const ok = await decide(app, moderator, both.id, { status: 'rejected', submissions: 1, note: 'الصورة غير واضحة' });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual([ok.json().status, ok.json().decidedBy, ok.json().own], ['rejected', moderator.id, false]);
+      // A refusal of his own after the fact is still the party's, not a conflict of some other kind.
+      assert.deepEqual(refusal(await decide(app, both, both.id, { status: 'verified', submissions: 1 })), { status: 409, code: 'conflict', reason: 'party' });
+      // The row's key set is exact, `own` and `anotherModerator` included.
+      assert.deepEqual(Object.keys(ok.json()).sort(), ['accountId', 'anotherModerator', 'contractorName', 'accountName', 'contractorPhone', 'decidedAt', 'decidedBy', 'document', 'documentMatches',
+        'documentNumber', 'documentOrdinal', 'documentScanNote', 'documentScanned', 'note', 'numberWellFormed', 'own', 'status', 'submissions', 'submittedAt'].sort());
+      // And no tie answers `routed` any more: the route and core say neither the reason nor the constraint (a tied moderator was answered 200 above).
+      const route = readFileSync(new URL('../src/verification-admin-routes.ts', import.meta.url), 'utf8');
+      const core = readFileSync(new URL('../../core/src/verification-admin.ts', import.meta.url), 'utf8');
+      const code = (text: string) => text.split('\n').filter((l) => !l.trim().startsWith('//') && !l.trim().startsWith('*')).join('\n');
+      assert.deepEqual([code(route).includes("'routed'"), code(route).includes('verification_routed'), code(core).includes('verification_routed')], [false, false, false]);
+    } finally { await app.close(); }
+  });
+
+  test('his own row says whether ANOTHER live moderator exists (so the card may promise «another moderator decides it»): true beside one, false alone, null on every row that is not his', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await asked(app, both, '1010101014');                          // his own request is pending again (a resubmission)
+      const own = async (who: Who) => (await rowsOf(app, who)).find((x) => x.accountId === both.id)!;
+      // Two live moderators: he reads the long form's flag as true, the OTHER moderator reads the same request as not his own, so null.
+      assert.deepEqual([(await own(both)).own, (await own(both)).anotherModerator], [true, true]);
+      assert.deepEqual([(await own(moderator)).own, (await own(moderator)).anotherModerator], [false, null], 'a row that is not his own carries no answer');
+      assert.equal((await one(app, both, both.id)).json().anotherModerator, true, 'the single read says the same');
+      assert.ok((await rowsOf(app, both)).filter((x) => x.accountId !== both.id).every((x) => x.anotherModerator === null), 'another row carried the answer');
+      // ALONE: every OTHER live moderator in the database goes off the list (other files leave theirs behind), and the same row says false (WRONG PICK: the long form
+      // when he is the only one). Exactly those are put back after.
+      const others = (await owner!.query('SELECT account_id FROM moderators WHERE revoked_at IS NULL AND account_id <> $1', [both.id])).rows.map((r) => r.account_id as string);
+      assert.ok(others.includes(moderator.id), 'CONTROL: the other moderator of this file is among them');
+      await owner!.query('UPDATE moderators SET revoked_at = now() WHERE account_id = ANY($1)', [others]);
+      try {
+        assert.deepEqual([(await own(both)).own, (await own(both)).anotherModerator], [true, false]);
+        assert.equal((await one(app, both, both.id)).json().anotherModerator, false);
+      } finally { await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1)', [others]); }
+      assert.equal((await own(both)).anotherModerator, true, 'CONTROL: another moderator is live again');
     } finally { await app.close(); }
   });
 });

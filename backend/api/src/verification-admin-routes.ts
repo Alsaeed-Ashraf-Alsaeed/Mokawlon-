@@ -26,9 +26,10 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
       document: { type: 'string' }, documentNumber: { type: 'string' }, numberWellFormed: { type: 'boolean' }, submissions: { type: 'integer' },
       status: { type: 'string' }, note: { type: 'string' }, submittedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] }, decidedBy: { type: ['string', 'null'] },
       documentOrdinal: { type: ['integer', 'null'] }, documentScanned: { type: 'boolean' }, documentMatches: { type: ['boolean', 'null'] }, documentScanNote: { type: 'string' },
+      own: { type: 'boolean' }, anotherModerator: { type: ['boolean', 'null'] },
     },
     required: ['accountId', 'contractorName', 'accountName', 'contractorPhone', 'document', 'documentNumber', 'numberWellFormed', 'submissions', 'status', 'note',
-      'submittedAt', 'decidedAt', 'decidedBy', 'documentOrdinal', 'documentScanned', 'documentMatches', 'documentScanNote'],
+      'submittedAt', 'decidedAt', 'decidedBy', 'documentOrdinal', 'documentScanned', 'documentMatches', 'documentScanNote', 'own', 'anotherModerator'],
   } as const;
 
   // P4 — the queue.
@@ -93,7 +94,8 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
       case 'decided': return reply.code(200).send(out.verification);
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'refused':
-        if (out.code === 'verification_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });
+        // A moderator's OWN request (0524): he is a party to it, so another moderator decides. There is no tie any more that routes a request away.
+        if (out.code === 'verification_party') return fail(reply, 409, 'conflict', { reason: 'party' });
         if (out.code === 'verification_replaced') return fail(reply, 409, 'conflict', { reason: 'replaced' });
         if (out.code === 'moderator_elevated') return fail(reply, 403, 'forbidden', { reason: 'not_elevated' });
         return fail(reply, 400, 'validation_failed', { issues: [out.code] });
