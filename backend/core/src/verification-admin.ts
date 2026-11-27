@@ -35,8 +35,9 @@ export interface QueuedVerification {
   /**
    * ONLY on the caller's own row (null on every other): whether ANOTHER live moderator exists, so that «another moderator decides it» is true. His own card says
    * it only then; alone, the promise is false (0524, L-2). It is `verification_another_moderator()`, read in the SELECT list inside a CASE that is true only for the
-   * caller's own row, so it runs at most once per read (a request is one row per account) and not at all for a page without his request: one point read of the
-   * handful of live moderators. A caller who is not an elevated moderator reads false from the function, and does not reach this route.
+   * caller's own row, so it runs at most once per read (a request is one row per account) and not at all for a page without his request: one call, which is
+   * `app_is_moderator()`'s join and two small EXISTS over the handful of rows in `moderators`. A caller who is not an elevated moderator reads false from
+   * the function, and does not reach this route.
    */
   anotherModerator: boolean | null;
   // The registry's answer (registry_outcome/name/detail, registry_decision) is WITHHELD until a

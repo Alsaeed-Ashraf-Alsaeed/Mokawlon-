@@ -52,7 +52,7 @@
 --    predicate and cannot disagree (the card shows the promise exactly when the alert would not fire for his request). It is the app's to call, and it answers a
 --    moderator only: a caller who is not an elevated moderator reads false, so it tells nobody else whether another moderator exists.
 --    ITS COST: core reads it in the SELECT list of the queue, inside a CASE that is true only for the caller's OWN row, so it runs at most once per read (a request is one
---    row per account, so one row is his own at most) and not at all for a page without his request: one point read of `moderators_live`, which holds a handful of rows.
+--    row per account, so one row is his own at most) and not at all for a page without his request: one call: `app_is_moderator()`'s join and two small EXISTS over `moderators`, which holds a handful of rows.
 --
 -- NOT HERE, ON PURPOSE. A moderator who is the only one and is also a contractor needs a SECOND moderator to be verified: that is the rule («his own request goes to
 -- another moderator»), and the alert above is how the owner finds out. The app's card (the sentence on his own request, no buttons) and the route's `own` and
