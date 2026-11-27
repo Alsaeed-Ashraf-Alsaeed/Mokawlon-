@@ -76,8 +76,10 @@ typedef HireSheetResult = ServiceApplication;
 /// Opens the hire sheet over [application]. [read] is the page's own read of the offer (called when the sheet opens); [current] finds the offer
 /// in what the page last read WITHOUT reading (called after an answer, whose own door already read the page). [priceAnswers] and
 /// [scheduleAnswers] draw the answer buttons of an item, each wired to the page's own sheets and calling `done` once its answer is over (the
-/// sheet then takes the offer the page read). Null: the customer closed the sheet, nobody is hired. [notice] says why a sheet opens again over
-/// an offer that moved after the confirm (F1).
+/// sheet then takes the offer the page read). Null: the customer closed the sheet, nobody is hired. [notice] is ONLY the server's `answer_first`
+/// sentence now (B3: the contractor filed a price or a schedule after the page's check, so the hire sheet opens again over that offer, the sentence at
+/// its top, key `hireMovedNotice`); an offer that moved any other way after the confirm opens no sheet (the generic sentence and one read of the page,
+/// `_approve`'s check, the owner's rule of 26 Nov 2026: B7 review B, HIGH-2). The page passes null otherwise.
 Future<HireSheetResult?> showHireSheet(
   BuildContext context, {
   required ServiceApplication application,
