@@ -462,7 +462,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     }
   });
 
-  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on one lock; the visit ends ONCE; only a withdrawal that finds it live says so (the block says nothing of a visit: the owner, 27 Nov 2026, «3-b»)', async () => {
+  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE; only a withdrawal that finds it live says so (the block says nothing of a visit: the owner, 27 Nov 2026, «3-b»)', async () => {
     for (const order of ['withdrawal first', 'block first']) {
       const t = await talk(); await plant(t, 'confirmed', t.contractor);
       const haveCustomer = await countOf(t.customer), haveContractor = await countOf(t.contractor);
@@ -480,7 +480,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       const WITHDRAW = 'SELECT application_withdraw($1)', BLOCK = 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)';
       try {
         if (order === 'withdrawal first') {
-          await begin(a, t.contractor); await a.query(WITHDRAW, [t.q]);                  // holds the project's row and the offer's
+          await begin(a, t.contractor); await a.query(WITHDRAW, [t.q]);                  // holds the OFFER's row (a withdrawal does not lock the project), so the block waits at its UPDATE of that row
           await begin(b, t.customer);
           const bPid = await pidOf(b);
           const blocking = b.query(BLOCK, [t.contractor]).then(() => 'done', (e) => e);
