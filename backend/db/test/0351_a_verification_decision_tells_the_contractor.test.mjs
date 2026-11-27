@@ -65,7 +65,7 @@ async function ask(who) {
   await db.query(`INSERT INTO verification_documents (account_id, ordinal, object_path) VALUES ($1, 1, $2)`,
     [who, `verification/${who}/cr.jpg`]);
   // As the contractor, as verification_submit runs (0373): the moderators' digest leaves out the one who asked, so
-  // a moderator's own ask, which this file decides as "routed", writes nothing to their inbox.
+  // a moderator's own ask, which this file refuses as "party", writes nothing to their inbox.
   await db.query('BEGIN');
   try {
     await db.query("SELECT set_config('app.account_id', $1, true)", [who]);
@@ -151,15 +151,16 @@ describe('0351 the verdict tells the contractor', () => {
     assert.equal((await noticesFor(id.a)).length, 2, 'the verdict on the new submission told nobody');
   });
 
-  test('a refused verdict tells nobody: replaced, routed, not elevated, or a word that is not a verdict', async () => {
+  test('a refused verdict tells nobody: replaced, his own request, not elevated, or a word that is not a verdict', async () => {
     await ask(id.a);
     const seen = await submissionsOf(id.a);
     await db.query('UPDATE verification_requests SET submitted_at = now() WHERE account_id = $1', [id.a]);
     await assert.rejects(() => decide(id.modA, id.a, 'verified', null, seen),
       (e) => e.constraint === 'verification_replaced');
-    // Routed: a moderator deciding their own ask (`accounts_related` holds of an account and itself).
+    // Party (0524): a moderator deciding their own ask. It was `verification_routed` while the door asked `accounts_related`, whose first arm is the
+    // identity; the tie bar is gone for verification and the identity is a line of its own.
     await ask(id.modA);
-    await assert.rejects(() => decide(id.modA, id.modA, 'verified'), (e) => e.constraint === 'verification_routed');
+    await assert.rejects(() => decide(id.modA, id.modA, 'verified'), (e) => e.constraint === 'verification_party');
     assert.deepEqual(await noticesFor(id.modA), []);
     // Not elevated: no session named, so app_is_moderator() is false.
     const now = await submissionsOf(id.a);

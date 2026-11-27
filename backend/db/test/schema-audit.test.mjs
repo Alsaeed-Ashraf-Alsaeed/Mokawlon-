@@ -503,6 +503,9 @@ const APP_DEFINERS = [
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
   { sig: 'verification_decide(uuid,integer,verification_status,text)', call: "verification_decide($1, 1, 'verified'::verification_status)", open: null },
+  // 0524: the moderator's own card asks whether ANOTHER live moderator exists. No argument; false with no session and for anybody who is not an elevated moderator.
+  { sig: 'verification_another_moderator()', call: 'verification_another_moderator()',
+    open: 'no argument, answers about the caller: whether another live moderator exists, and false for anybody who is not an elevated moderator' },
   // 46a: the contractor's ask and its withdrawal (0283) — a caller with no session is refused by name.
   { sig: 'verification_submit(verification_document,text,uuid)', call: "verification_submit('commercialRegistration'::verification_document, '1010101010', $1)", open: null },
   { sig: 'verification_withdraw()', call: 'verification_withdraw()', open: null },
@@ -2530,6 +2533,8 @@ describe('every table can be addressed and secured', () => {
       'complaints_undecided_alert()', 'owner_alerts_sweep(integer)',
       // 0519: the worker raises a pending report of which nobody may decide (every live moderator is a party of it).
       'reports_undecided_alert()',
+      // 0524: and a pending verification request of which nobody may decide (its applicant is the only live moderator).
+      'verifications_undecided_alert()',
       // Uploads: what nobody finished, what nobody references, and forgetting one.
       'uploads_stale(integer)', 'uploads_detached(integer)', 'upload_forget(uuid)',
       'uploads_let_go(integer)',                         // 59d-1: letting go what nothing holds (0296)
@@ -3240,6 +3245,9 @@ describe('nothing is declared and then forgotten', () => {
       'reports_decidable_despite_tie',                    // 0519: which the caller is tied to and may decide anyway, no other moderator being free
       'reports_party_to',                                 // 0519: which the caller is himself a party of (a party never decides)
       'reports_undecided_alert',                          // 0519: the worker raises a report nobody may decide (every live moderator is a party)
+      'verification_nobody_may_decide',                   // 0524: nobody may decide this applicant's request (every live moderator IS the applicant)
+      'verification_another_moderator',                   // 0524: the moderator's own card asks whether another live moderator exists
+      'verifications_undecided_alert',                    // 0524: the worker raises a verification request nobody may decide
       // 0519: W on the reports door, as the complaints' three above: the per-moderator bar, "is anybody able to act", and the deadlock permit;
       // and the identity, and the net (nobody may decide).
       'report_conflict', 'report_has_decider', 'report_undecidable', 'report_is_party', 'report_nobody_may_decide',
@@ -3992,6 +4000,10 @@ describe('a grant cannot be talked into anything', () => {
         // sits between them and is called by neither a writer nor a file that writes). They decide WHETHER report_resolve refuses (or flags
         // and tells); the answer is never stored.
         'report_conflict', 'report_undecidable', 'report_is_party', 'report_nobody_may_decide',
+        // 0524: the same net for a verification request: whether every live moderator is the applicant. Read by the worker's sweep, which
+        // writes the alert; the answer itself is never stored. And its negation for the moderator's own card (`verification_another_moderator`), which core
+        // reads in the queue's SELECT list (a file that also calls the verdict door): whether the promise «another moderator decides it» is true; nothing stores it.
+        'verification_nobody_may_decide', 'verification_another_moderator',
         // 0498: decide WHETHER a publish or a contact is written (the caller has not verified with Nafath while the
         // switch is on): the refusal, core's first question at every door and the switch it reads; none is stored.
         'nafath_gate', 'nafath_stops_me', 'nafath_required',
@@ -4095,6 +4107,8 @@ describe('a grant cannot be talked into anything', () => {
         'complaints_undecided_alert', 'owner_alerts_sweep',
         // 0519: the stuck-report alert writes its outbox rows the same way and answers a count.
         'reports_undecided_alert',
+        // 0524: and the stuck-verification alert.
+        'verifications_undecided_alert',
         // 18b: delivering a push. The queue's own doors write the row's state; the worker
         // takes the ceiling itself (0229) and retires a dead device. `push_job` is not here:
         // since 0229 it writes nothing — it answers the words and the live devices, and the

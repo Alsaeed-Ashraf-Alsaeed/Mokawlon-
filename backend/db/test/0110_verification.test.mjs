@@ -1432,12 +1432,11 @@ describe('the verification document is fully covered', () => {
   });
 });
 
-describe('a moderator does not judge a contractor they are part of', () => {
-  // Decision W. The only door of the four with ONE party — the account being
-  // judged is named in the argument, so there is no second interest to forget.
-  // The tie is a report the MODERATOR filed: one-directional, because
-  // `accounts_related` is asymmetric and a mutual tie would read true both ways,
-  // making the direction test pass whatever the door does (`mokawlon-3a`).
+describe('a moderator may judge a contractor they are tied to, but not their own request', () => {
+  // Decision W (a moderator does not decide a case they are part of) was dropped for verification by 0524 (owner, 27 Nov 2026, «1-a»): any
+  // moderator approves, refuses or removes the badge of any OTHER person, whatever ties they share. What stays is the identity: his OWN
+  // request goes to another moderator (`verification_party`). The ties, arm by arm and every verdict, are 0524's own test file; this block
+  // keeps the case 0110 always had (a report the moderator filed) at the new answer, and the direction case it held, which is now vacuous for W.
   const asGiven = async (mod, body) => {
     await db.query('BEGIN');
     await db.query(
@@ -1449,30 +1448,36 @@ describe('a moderator does not judge a contractor they are part of', () => {
   const tie = (from, to) => db.query(
     `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_summary)
      VALUES ($1, $2, 'profile', 'spam', 'بلاغ')`, [from, to]);
-  const routed = (e) => e.code === '42501' && e.constraint === 'verification_routed';
 
-  test('a moderator who reported them may not decide their badge; another may', async () => {
+  test('a moderator who reported them decides their badge, and so does another (0524: the tie no longer routes a request away)', async () => {
     const mod = await elevate(), other = await elevate();
     const who = await submit();
-    await tie(mod, who);                       // the moderator's own act
-    await assert.rejects(
-      () => asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who])),
-      routed);
-    // The control: the door works, so the refusal above is the bar and not a
-    // fixture that could never have decided anything.
-    await asGiven(other, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who]));
-    assert.equal(await badge(who), 'verified');
+    await tie(mod, who);                       // the moderator's own act: the arm the old door refused on
+    assert.equal(await one(`SELECT accounts_related($1, $2) AS v`, [mod, who]), true, 'CONTROL: the old door\'s question still says tied');
+    await asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who]));
+    assert.equal(await badge(who), 'verified', 'the tied moderator\'s verdict did not land');
+    // The control that the door works for anybody: another moderator takes it away.
+    await asGiven(other, () => db.query(`SELECT verification_decide($1, 1, 'rejected')`, [who]));
+    assert.equal(await badge(who), 'rejected');
   });
 
-  test('but being reported BY them does not bar', async () => {
-    // The direction test. Swap the arguments in the door and this reds: it
-    // would count arms the CONTRACTOR created, so anyone could veto the
-    // moderator judging them by filing a report (`mokawlon-e6`).
+  test('being reported BY them never barred either (the direction case 0110 held: the answer is the same both ways round now)', async () => {
     const mod = await elevate();
     const who = await submit();
     await tie(who, mod);                       // the contractor's act
     await asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [who]));
     assert.equal(await badge(who), 'verified');
+  });
+
+  test('a moderator\'s own request is refused him by name, and another moderator decides it', async () => {
+    const mod = await elevate(), other = await elevate();
+    const me = await submit({ account_id: mod });
+    await assert.rejects(
+      () => asGiven(mod, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [me])),
+      (e) => e.code === '42501' && e.constraint === 'verification_party');
+    assert.equal(await badge(me), 'pending', 'a refused verdict moved the badge');
+    await asGiven(other, () => db.query(`SELECT verification_decide($1, 1, 'verified')`, [me]));
+    assert.equal(await badge(me), 'verified');
   });
 });
 
