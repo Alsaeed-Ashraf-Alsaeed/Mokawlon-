@@ -151,27 +151,39 @@ String? bannerText(WidgetTester tester) {
 
 /// The sentence drawn in red under the field marked [id] ([ListingFieldIds]), or null while it is not marked.
 String? markUnder(WidgetTester tester, String id) {
-  final Finder said = find.byKey(ValueKey<String>('goods-error-$id'));
+  final Finder said = find.byKey(ValueKey<String>('goods-error-$id'), skipOffstage: false);
   if (said.evaluate().isEmpty) return null;
   return tester.widget<Text>(said).data;
 }
 
 /// The frame around the field [id]: its border's colour, so a test can tell red from the frame that is always there.
 Color frameBorderOf(WidgetTester tester, String id) {
-  final Finder frame = find.byWidgetPredicate((Widget w) => w is Container && w.key is GlobalKey && (w.key! as GlobalKey).toString().contains('goods-$id'));
+  final Finder frame = _frameFinder(id);
   expect(frame, findsOneWidget, reason: 'the field «$id» is framed once');
-  return ((tester.widget<Container>(frame).decoration! as BoxDecoration).border! as Border).top.color;
+  final Container box = tester.widget<Container>(find.descendant(of: frame, matching: find.byType(Container), skipOffstage: false).first);
+  return ((box.decoration! as BoxDecoration).border! as Border).top.color;
 }
 
 /// Where the frame of the field [id] is on the screen.
 Rect frameRectOf(WidgetTester tester, String id) {
-  final Finder frame = find.byWidgetPredicate((Widget w) => w is Container && w.key is GlobalKey && (w.key! as GlobalKey).toString().contains('goods-$id'));
+  final Finder frame = _frameFinder(id);
   expect(frame, findsOneWidget, reason: 'the field «$id» is framed once');
   return tester.getRect(frame);
 }
 
+/// The frame of the field [id], wherever the list has built it: `skipOffstage` is off because a lazy list builds a little beyond the screen, and `find` does not see
+/// what is built there unless it is told to.
+Finder _frameFinder(String id) => find.byKey(ValueKey<String>('goods-frame-$id'), skipOffstage: false);
+
+/// Whether the field [id] is drawn at all now. The step is a lazy list: a field far below the screen is not built until a scroll to it needs it.
+bool frameBuilt(String id) => _frameFinder(id).evaluate().isNotEmpty;
+
+/// Whether the field [id] starts below the foot of the step's list: it is built and its top is under the foot, or it is not built at all (the lazy list builds only what
+/// is near the screen). The control of a test that a scroll brings a field up from below the screen.
+bool startsBelowTheView(WidgetTester tester, String id) => !frameBuilt(id) || frameRectOf(tester, id).top > stepView(tester).bottom;
+
 /// The step's own list: the vertical scroll the page of the step is in (the pager scrolls the other way).
-Finder get stepScroll => find.descendant(of: find.byType(PageView), matching: find.byType(SingleChildScrollView));
+Finder get stepScroll => find.descendant(of: find.byType(PageView), matching: find.byWidgetPredicate((Widget w) => w is ListView && w.scrollDirection == Axis.vertical));
 
 /// How far the step's list is scrolled, and the part of the screen it shows.
 double stepOffset(WidgetTester tester) => tester.state<ScrollableState>(find.descendant(of: stepScroll, matching: find.byType(Scrollable)).first).position.pixels;
@@ -246,6 +258,18 @@ String? pillIn(WidgetTester tester, String key) {
   return tester.widget<Text>(find.descendant(of: pill, matching: find.byType(Text))).data;
 }
 
+/// Scrolls the step's list down until [at] is built (the list is lazy: a field far below the screen is not drawn yet), then to where it can be tapped.
+Future<void> bringIntoView(WidgetTester tester, Finder at) async {
+  if (at.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(at, 60, scrollable: find.descendant(of: stepScroll, matching: find.byType(Scrollable)).first, maxScrolls: 400);
+  }
+  // A lazy list estimates what it has not laid out, so the first move may fall short; a second finds the real place.
+  for (int i = 0; i < 4 && at.hitTestable().evaluate().isEmpty; i++) {
+    await tester.ensureVisible(at);
+    await tester.pump();
+  }
+}
+
 /// Answers every required question step 2 asks, the first allowed answer to each, by tapping it: the walk of a seller who wants to get to the price.
 Future<void> answerStepTwo(WidgetTester tester, String typeKey, ListingOfferType offer) async {
   final ListingTypeSpec spec = kListingTypes[typeKey]!;
@@ -255,24 +279,24 @@ Future<void> answerStepTwo(WidgetTester tester, String typeKey, ListingOfferType
     switch (f.kind) {
       case SpecKind.choice:
         final Finder option = find.descendant(of: scope, matching: find.widgetWithText(ChoiceChip, f.options.first));
-        await tester.ensureVisible(option);
+        await bringIntoView(tester, option);
         await tester.tap(option);
         await tester.pump();
       case SpecKind.multiChoice:
         final Finder option = find.descendant(of: scope, matching: find.widgetWithText(ChoiceChip, f.options.first));
-        await tester.ensureVisible(option);
+        await bringIntoView(tester, option);
         await tester.tap(option);
         await tester.pump();
       case SpecKind.boolean:
         final Finder sw = find.descendant(of: scope, matching: find.byType(Switch));
-        await tester.ensureVisible(sw);
+        await bringIntoView(tester, sw);
         await tester.tap(sw);
         await tester.pump();
       case SpecKind.integer:
       case SpecKind.decimal:
       case SpecKind.text:
         final Finder input = find.descendant(of: scope, matching: find.byType(TextField));
-        await tester.ensureVisible(input);
+        await bringIntoView(tester, input);
         await tester.enterText(input, f.kind == SpecKind.text ? 'مطلوب' : '${f.min ?? 1}');
         await tester.pump();
     }

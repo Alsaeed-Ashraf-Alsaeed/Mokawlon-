@@ -104,9 +104,8 @@ void main() {
       await openGoodsForm(tester, draft: _wholeDraft(without: <String>['deliveryScope']), screen: _withBanner);
       await nextStep(tester);
       expect(find.text('الخطوة 2 من 5 — المواصفات'), findsOneWidget);
-      final Rect before = stepView(tester);
       expect(stepOffset(tester), 0);
-      expect(frameRectOf(tester, 'spec:deliveryScope').top, greaterThan(before.bottom), reason: 'CONTROL: the last required question starts below the screen, so the test proves a scroll');
+      expect(startsBelowTheView(tester, 'spec:deliveryScope'), isTrue, reason: 'CONTROL: the last required question starts below the screen, so the test proves a scroll');
       await tester.tap(find.text('التالي'));
       await frames(tester);
       expectMarked(tester, 'spec:deliveryScope', 'اختر نطاق التوصيل');
@@ -409,7 +408,7 @@ void main() {
 
   group('§8.2: a pick that opens a question below the screen scrolls to it', () {
     Future<void> tapVisible(WidgetTester tester, Finder at) async {
-      await tester.ensureVisible(at);
+      await bringIntoView(tester, at);
       await tester.pump();
       await tester.tap(at);
       await tester.pump();
@@ -432,7 +431,7 @@ void main() {
       await openGoodsForm(tester, screen: _medium);
       final Rect view = stepView(tester);
       await tapVisible(tester, chip('الأسمنت والروابط'));
-      expect(frameRectOf(tester, 'type').top, greaterThan(view.bottom), reason: 'CONTROL: the type row is below the screen when the group is picked');
+      expect(startsBelowTheView(tester, 'type'), isTrue, reason: 'CONTROL: the type row is below the screen when the group is picked');
       await frames(tester);
       final double top = frameRectOf(tester, 'type').top;
       expect(top, greaterThanOrEqualTo(view.top), reason: 'the type row is not scrolled past');
@@ -449,7 +448,7 @@ void main() {
       final double before = stepOffset(tester);
       await tester.tap(chip('حفار / بوكلين'));
       await tester.pump();
-      expect(frameRectOf(tester, 'offer').top, greaterThan(view.bottom), reason: 'CONTROL: the offer row opens below the screen');
+      expect(startsBelowTheView(tester, 'offer'), isTrue, reason: 'CONTROL: the offer row opens below the screen');
       await frames(tester);
       expect(frameRectOf(tester, 'offer').top, lessThan(view.bottom), reason: 'the offer row is on the screen now');
       expect(stepOffset(tester), greaterThan(before));
@@ -458,7 +457,7 @@ void main() {
     testWidgets('THE UNIT opens the questions bound to it: the list scrolls to the first of them, about an eighth from the top', (WidgetTester tester) async {
       await toStepThree(tester, 'cement', 'للبيع', ListingOfferType.sale);
       final Rect view = stepView(tester);
-      expect(frameRectOf(tester, 'quantity').top, greaterThan(view.bottom), reason: 'CONTROL: the quantity starts below the screen');
+      expect(startsBelowTheView(tester, 'quantity'), isTrue, reason: 'CONTROL: the quantity starts below the screen');
       await tester.tap(find.byKey(const ValueKey<String>('unit-طن')));
       await frames(tester);
       // The chip that was just picked grows by its tick, and the unit chips may wrap one more line while it does: what is under them moves a little after the scroll.
@@ -469,7 +468,7 @@ void main() {
     testWidgets('THE UNIT of a type with nothing bound to it scrolls to the quantity', (WidgetTester tester) async {
       await toStepThree(tester, 'rebar', 'للبيع', ListingOfferType.sale);
       final Rect view = stepView(tester);
-      expect(frameRectOf(tester, 'quantity').top, greaterThan(view.bottom), reason: 'CONTROL');
+      expect(startsBelowTheView(tester, 'quantity'), isTrue, reason: 'CONTROL: the quantity starts below the screen');
       await tester.tap(find.byKey(const ValueKey<String>('unit-طن')));
       await frames(tester);
       expect(frameRectOf(tester, 'quantity').top - view.top, closeTo(view.height * 0.12, 2));
@@ -478,7 +477,7 @@ void main() {
     testWidgets('THE PERIOD of a hire opens the price: the list scrolls to it', (WidgetTester tester) async {
       await toStepThree(tester, 'excavator', 'للإيجار', ListingOfferType.rent, screen: const Size(400, 380));
       final Rect view = stepView(tester);
-      expect(frameRectOf(tester, 'price').top, greaterThan(view.bottom), reason: 'CONTROL: the price starts below the screen');
+      expect(startsBelowTheView(tester, 'price'), isTrue, reason: 'CONTROL: the price starts below the screen');
       await tester.tap(find.byKey(const ValueKey<String>('period-perDay')));
       await frames(tester);
       expect(frameRectOf(tester, 'price').top - view.top, closeTo(view.height * 0.12, 2));

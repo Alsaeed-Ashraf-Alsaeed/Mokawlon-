@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -195,8 +196,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// «الخطوة 3: » while the marks were found by a send that took the seller back to an earlier step; empty otherwise (§8.1.2).
   String _marksPrefix = '';
 
-  /// One key per framed field, so a mark can be scrolled to and a pick's new question can be found.
-  final Map<String, GlobalKey> _frames = <String, GlobalKey>{};
+  /// How many scrolls to a field are running now, each of which needs every field of the step built; the list builds only what is near the
+  /// screen while this is zero.
+  int _scrollsNeedingAll = 0;
+
+  /// How far the step's list builds ahead while a scroll needs every field: more than any step is tall (the biggest, a tower crane for rent, is about 4,000 px).
+  static const double _buildEverything = 100000;
 
   /// The text fields the cursor goes to when one of them is the first marked, by the id they are marked under.
   final Map<String, FocusNode> _focus = <String, FocusNode>{
@@ -676,7 +681,26 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   // ------------------------------------------------------------------- marks
 
-  GlobalKey _frameKey(String id) => _frames.putIfAbsent(id, () => GlobalKey(debugLabel: 'goods-$id'));
+  /// The key of the frame of the field [id]. A plain key, not a global one: a step is a lazy list, and a global key on a child of one is moved between its places when the
+  /// questions above it come and go (the unit changes), which trips the framework's check of the list's semantics. The frame is found by walking the tree for this key.
+  static Key _frameKeyOf(String id) => ValueKey<String>('goods-frame-$id');
+
+  /// The context of the frame of the field [id] while it is built (a lazy list builds only what is near the screen, or every field while a scroll needs it), or null.
+  BuildContext? _frameContext(String id) {
+    final Key want = _frameKeyOf(id);
+    BuildContext? found;
+    void visit(Element element) {
+      if (found != null) return;
+      if (element.widget.key == want) {
+        found = element;
+        return;
+      }
+      element.visitChildren(visit);
+    }
+
+    context.visitChildElements(visit);
+    return found;
+  }
 
   /// Whether the form asks [id] now: a fixed field always is, a question of the catalogue only while it is drawn (the unit picked decides which of the
   /// questions bound to it are, «نطاق التوصيل» whether «السعر شامل التوصيل» is). A mark on a question that has since gone is not shown.
@@ -724,7 +748,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   /// A field of the form: framed red with its sentence under it while it has a mark, the same tree either way (see [MarkedFrame]).
   Widget _framed(String id, Widget child) => MarkedFrame(
-        frameKey: _frameKey(id),
+        key: _frameKeyOf(id),
         message: _markOf(id),
         errorKey: ValueKey<String>('goods-error-$id'),
         child: child,
@@ -739,8 +763,18 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// Lines up what has no frame (a note, a preview line) with what has: the frame is inset by its padding and its border.
   Widget _aligned(Widget child) => Padding(padding: EdgeInsets.symmetric(horizontal: 6.5.r), child: child);
 
-  /// A pick has opened [id]'s question: on the next frame, when its top is below the view, scrolls it up near the top; never up, never when in view (§8.2).
-  void _scrollToNew(String id) => unawaited(scrollToNewRow(_frameKey(id)));
+  /// A pick has opened [id]'s question: on the next frame, when its top is below the view, scrolls it up near the top; never up, never when in view (§8.2). The step
+  /// builds every field for that frame and until the scroll lands, because a question far below the screen has no place in a lazy list ([_scrollsNeedingAll]).
+  void _scrollToNew(String id) {
+    if (!mounted) return;
+    setState(() => _scrollsNeedingAll++);
+    unawaited(scrollToNewContext(() => _frameContext(id)).whenComplete(_scrollDone));
+  }
+
+  /// A scroll that needed every field built has landed: the step goes back to building only what is near the screen.
+  void _scrollDone() {
+    if (mounted) setState(() => _scrollsNeedingAll--);
+  }
 
   /// The step [id] is on, for taking the seller to it.
   static int _stepOf(String id) {
@@ -778,20 +812,24 @@ class _ListingFormPageState extends State<ListingFormPage> {
       }
       _marksPrefix = jump ? 'الخطوة ${step + 1}: ' : '';
       _step = step;
+      // The first marked field may be far below the screen, and a lazy list has no place for it yet: every field is built until the scroll has landed.
+      _scrollsNeedingAll++;
     });
-    unawaited(HapticFeedback.lightImpact());
-    if (jump && _pager.hasClients) {
-      await _pager.animateToPage(step, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
-    }
-    if (!mounted) return;
-    // The step's page is built when the pager arrives on it: its frames exist from the next frame.
-    await WidgetsBinding.instance.endOfFrame;
-    if (!mounted) return;
-    for (final String id in _marks.keys) {
-      if (!_asked(id) || _frames[id]?.currentContext == null) continue;
-      await revealInScroll(_frameKey(id));
-      if (mounted) _focus[id]?.requestFocus();
-      return;
+    try {
+      unawaited(HapticFeedback.lightImpact());
+      if (jump && _pager.hasClients) {
+        await _pager.animateToPage(step, duration: const Duration(milliseconds: 280), curve: Curves.easeOutCubic);
+      }
+      if (!mounted) return;
+      // The step's page is built when the pager arrives on it: its frames exist from the next frame.
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      final String? first = _marks.keys.where((String id) => _asked(id) && _frameContext(id) != null).firstOrNull;
+      if (first == null) return;
+      await revealContext(_frameContext(first));
+      if (mounted) _focus[first]?.requestFocus();
+    } finally {
+      _scrollDone();
     }
   }
 
@@ -1222,12 +1260,15 @@ class _ListingFormPageState extends State<ListingFormPage> {
     );
   }
 
-  /// A step's page. A column in a scroll view, NOT a lazy list: a lazy list builds only what is near the screen, so a field far below it has no place yet and a
-  /// scroll to it ([revealInScroll], [scrollToNewRow]) would find nothing. A step is a few dozen widgets, all of them cheap.
+  /// A step's page: a LAZY list, which builds only what is near the screen. The biggest step is step 2 of a tower crane for rent, 34 questions and 76 chips: built whole it
+  /// is about 4,300 elements, where the lazy list holds about 600 (measured in `listing_form_errors_test`), and every tap on a chip or key in a field builds the page again.
+  /// A scroll to a field far below the screen (a marked field, a question a pick has opened) needs that field built, so while one runs the list builds every field of the
+  /// step ([_scrollsNeedingAll]) and goes back to the lazy list the frame after the scroll has landed.
   Widget _stepBody(List<Widget> children) {
-    return SingleChildScrollView(
+    return ListView(
       padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 24.h),
-      child: Column(crossAxisAlignment: CrossAxisAlignment.stretch, children: children),
+      scrollCacheExtent: _scrollsNeedingAll > 0 ? const ScrollCacheExtent.pixels(_buildEverything) : null,
+      children: children,
     );
   }
 

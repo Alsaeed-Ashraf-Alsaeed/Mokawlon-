@@ -24,10 +24,12 @@ const Color kMarkRedEdge = Color(0xFFF5C6C4);
 /// The tree is the same shape either way — the border and the ground go transparent, the padding stays — so a text field inside keeps its state and its
 /// cursor as it turns red or back, and the field does not move under the seller's finger as they fix it.
 class MarkedFrame extends StatelessWidget {
-  const MarkedFrame({super.key, required this.frameKey, required this.child, required this.message, required this.errorKey});
+  const MarkedFrame({super.key, this.frameKey, required this.child, required this.message, required this.errorKey});
 
-  /// The key of the frame itself, which the form keeps one of per field, so it can scroll to the field ([revealInScroll], [scrollToNewRow]).
-  final GlobalKey frameKey;
+  /// The key of the frame itself, which a form in a column keeps one of per field, so it can scroll to the field ([revealInScroll], [scrollToNewRow]). A form in a LAZY
+  /// list gives none and keys the frame (`key`) by a plain key instead, and finds its context itself ([revealContext], [scrollToNewContext]): a global key on a child of a
+  /// lazy list is moved between its places when the questions above it come and go, and a moved one trips the framework's own check of the list's semantics.
+  final GlobalKey? frameKey;
 
   final Widget child;
 
@@ -91,10 +93,12 @@ double _offsetWithTopAt(RenderAbstractViewport viewport, RenderObject box, Scrol
 }
 
 /// Scrolls the step's own list so the top of the field in [frame] stands about [alignment] of the view from the top, up or down. Only the nearest scrollable moves
-/// (the step's list): `Scrollable.ensureVisible` would move the pager too. A field that is not drawn is left alone, so the list must build all of its children
-/// (a column in a scroll view; a lazy list builds only what is near the screen and a field far below has no place yet). Completes when the scroll has.
-Future<void> revealInScroll(GlobalKey frame, {double alignment = kRevealAlignment}) async {
-  final BuildContext? at = frame.currentContext;
+/// (the step's list): `Scrollable.ensureVisible` would move the pager too. A field that is not drawn is left alone, so a list must have built it: a column in a scroll view
+/// has, a lazy list has only what is near the screen (the goods form builds every field for the length of the scroll). Completes when the scroll has.
+Future<void> revealInScroll(GlobalKey frame, {double alignment = kRevealAlignment}) => revealContext(frame.currentContext, alignment: alignment);
+
+/// [revealInScroll] for a field found by its context (null when it is not drawn).
+Future<void> revealContext(BuildContext? at, {double alignment = kRevealAlignment}) async {
   if (at == null || !at.mounted) return;
   final ScrollableState? list = Scrollable.maybeOf(at);
   final RenderObject? box = at.findRenderObject();
@@ -108,12 +112,15 @@ Future<void> revealInScroll(GlobalKey frame, {double alignment = kRevealAlignmen
 /// the screen, and is scrolled to (review NIT4). Logical pixels, about one line of the label.
 const double kInViewMargin = 48;
 
-/// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list or less than [kInViewMargin] above its foot, scrolls it up until its top stands about
-/// [alignment] of the view from the top. Never scrolls up, and never when the question's top is already in view (a question that is half drawn at the foot is
-/// in view: its label shows). Completes when the scroll has, or at once when there is nothing to do.
-Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}) async {
+/// A pick has just opened the question in [row]: on the next frame, when its top is BELOW the visible part of the list or less than [kInViewMargin] above its foot,
+/// scrolls it up until its top stands about [alignment] of the view from the top. Never scrolls up, and never when the question's top is already in view. Completes when the
+/// scroll has, or at once when there is nothing to do.
+Future<void> scrollToNewRow(GlobalKey row, {double alignment = kRevealAlignment}) => scrollToNewContext(() => row.currentContext, alignment: alignment);
+
+/// [scrollToNewRow] for a question found by its context: [find] is asked on the next frame, when the pick has built the question (null when it is not drawn).
+Future<void> scrollToNewContext(BuildContext? Function() find, {double alignment = kRevealAlignment}) async {
   await WidgetsBinding.instance.endOfFrame;
-  final BuildContext? at = row.currentContext;
+  final BuildContext? at = find();
   if (at == null || !at.mounted) return;
   final ScrollableState? list = Scrollable.maybeOf(at);
   final RenderObject? box = at.findRenderObject();
