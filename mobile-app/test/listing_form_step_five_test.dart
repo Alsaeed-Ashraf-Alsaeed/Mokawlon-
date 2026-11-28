@@ -650,6 +650,7 @@ void main() {
       final ApiWrites api = await openGoodsForm(tester, existing: sandWith(), openOnStep: 4);
       await typeInto(tester, 'goods-model', '');
       expect(find.byKey(const ValueKey<String>('goods-model')), findsOneWidget, reason: 'an emptied box does not vanish under the cursor');
+      _expectModelHint(null); // sand has no example of a model: the emptied box is not told «320D»
       await sendForm(tester, edit: true);
       expect(sentOne(api, edit: true).model, '');
     });
