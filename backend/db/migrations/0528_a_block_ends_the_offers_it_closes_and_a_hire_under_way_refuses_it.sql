@@ -78,6 +78,9 @@ CREATE OR REPLACE FUNCTION public.trg_blocks_tell()
  SET search_path TO 'public'
 AS $function$
 DECLARE
+  -- WHAT THE CONTRACTOR'S NOTICE (S11) CALLS A PROJECT THAT HAS NO TEXT: ONE constant, so the owner's answer to «هذا المشروع» or another word is a one-line change here. (The customer's own notice,
+  -- S14, says «أحد مشاريعك» for the same case: it is his project; this one is not the contractor's.) It is the owner's to decide; kept as the house's word in `application_decide`'s notices until he does.
+  no_text_ constant text := 'هذا المشروع';
   hire_ uuid; hire_label_ text;
   told_ int := 0; visits_ int := 0; one_application_ uuid; one_request_ uuid; one_label_ text; who_ text;
   reverse_ boolean; closed_ int;
@@ -141,7 +144,7 @@ BEGIN
       INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
       SELECT NEW.blocked_id, 'applicationUpdate', 'تم إلغاء عرضك بسبب الحظر',
              'تم إلغاء عرضك على '
-               || CASE WHEN nullif(notice_cut(app_trim(s.details), 40), '') IS NULL THEN 'هذا المشروع' ELSE 'مشروع "' || notice_cut(app_trim(s.details), 40) || '"' END
+               || CASE WHEN nullif(notice_cut(app_trim(s.details), 40), '') IS NULL THEN no_text_ ELSE 'مشروع "' || notice_cut(app_trim(s.details), 40) || '"' END
                || ' بسبب حظر ' || notice_first_name(s.poster_first_name) || ' لك'
                || CASE WHEN s.live THEN '، وأُلغيت المعاينة' ELSE '' END
                || '، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع',
