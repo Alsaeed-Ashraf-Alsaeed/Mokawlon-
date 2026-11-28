@@ -17,7 +17,7 @@
 //   N  not asked: the ETL, a session that names no account, a moderator's decision, the other party's move, a take-down.
 //
 // The table writes are made on the owner's connection with the actor set, as 0245 does: they measure the triggers. The doors
-// that are definers (conversation_open, message_send, application_round, application_visit, application_requote,
+// that are definers (conversation_open, message_send, application_round, application_visit,
 // request_set_open, request_resubmit, request_invite, contractor_contacted) are called as the app role, signed in.
 import { test, before, after, describe } from 'node:test';
 import assert from 'node:assert/strict';
@@ -349,13 +349,7 @@ describe('0498 nobody publishes anything or contacts anyone without Nafath', () 
     for (const [t, id] of [['listings', liveGoodS], ['properties', liveAdvertS], ['sponsored_ads', liveAdS]]) {
       assert.equal((await db.query(`SELECT status::text AS s FROM ${t} WHERE id = $1`, [id])).rows[0].s, 'pending', `${t}: the edit`);
     }
-    // A quote its contractor withdrew. Since 0510 the re-file door moves nothing (a withdrawn quote stays closed, the owner,
-    // 23 Nov 2026), so it writes nothing for the guard to ask about: both contractors are answered by the quote's own name,
-    // never sent to Nafath for a move nobody can make, and nothing moves.
-    const requote = (whom, id) => asApp(whom, 'SELECT application_requote($1)', [id]);
-    const WITHDRAWN = { code: '23514', constraint: 'quote_withdrawn' };
-    assert.deepEqual(await refusal(() => requote(builder, goneP)), WITHDRAWN, 'a re-file by an unverified contractor');
-    assert.deepEqual(await refusal(() => requote(sureBuilder, goneS)), WITHDRAWN, 'a re-file by a verified contractor');
+    // A quote its contractor withdrew. The re-file door that once moved it back is DROPPED (0510 made it move nothing, 0528 removed it): a withdrawn quote stays closed (the owner, 23 Nov 2026).
     // The guard under the door is still armed: the row put back to pending as its contractor, written as the table writes
     // above are, is asked.
     const back = (whom, id) => asActor(whom, "UPDATE applications SET status = 'pending' WHERE id = $1", [id]);

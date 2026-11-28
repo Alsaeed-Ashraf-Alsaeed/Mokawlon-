@@ -474,6 +474,10 @@ export interface AppConfigPublic {
 }
 
 export interface Applications {
+  /**
+   * 0528: when the customer's block ended this offer (trg_blocks_tell). Only ever on a rejected offer no hire turned out (the CHECK); closed for good: its status never moves again outside the loader (applications_block_closed_stays). NULL for every other offer.
+   */
+  closedByBlockAt: Timestamp | null;
   contractorId: string;
   costEquipment: Generated<Numeric>;
   costLabour: Generated<Numeric>;

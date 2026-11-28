@@ -444,10 +444,12 @@ describe('0481 who may ask, and what a door refuses', () => {
 
   test('W3: a blocked pair, a person who left, the cap of forty', async () => {
     const h = await hire([{ title: 'مرحلة', amount: 10, days: 1 }]);
-    await asApp(h.c, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [h.c, h.k]);
+    // 0528: a block through the app is REFUSED while the hire is under way (`block_hired`), so the pair this test blocks is one the LOADER blocked (a hire under a block: history keeps its state, 0261); the
+    // doors keep refusing it (`blocked`). The refusal itself is tested in 0528's own file.
+    await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [h.c, h.k]);
     assert.equal((await propose(h.k, h.chat)).outcome, 'blocked');
     assert.equal((await closeAsk(h.c, h.chat)).outcome, 'blocked');
-    await asApp(h.c, 'DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [h.c, h.k]);
+    await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [h.c, h.k]);
     const p = await propose(h.k, h.chat);
     await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [h.c]);
     assert.equal((await propose(h.k, h.chat)).outcome, 'other_gone');

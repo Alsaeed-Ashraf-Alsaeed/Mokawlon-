@@ -356,7 +356,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.equal(fresh.length, 1); assert.ok(!fresh[0].body.includes(CLAUSE), fresh[0].body);
   });
 
-  test('VE-BLOCK: a block ends every live visit between the pair, either direction; the blocked person gets the ONE anonymous notice, which says nothing of a visit (the text 0467 had; the block rules the owner gave on 27 Nov 2026 replace this in the coming block batch); other pairs and closed offers are left alone; a lift tells as before', async () => {
+  test('VE-BLOCK: a block ends every live visit between the pair, either direction, WITH the pending offer it was on (0528: the customer\'s block rejects the blocked contractor\'s offer and the contractor\'s block withdraws his own); the ended offer\'s notice says «وأُلغيت المعاينة»; other pairs and closed offers are left alone; a lift tells', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       // a second project of the same customer with the same contractor, and the reverse pair: the contractor ALSO has a project, on which the customer made an offer
@@ -376,30 +376,39 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       await asApp(who, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [blocked]);
       for (const q of [t.q, q2, qR]) assert.equal((await visitOf(q)).s, 'none', `${blocker} blocks: the live visit of ${q} ended`);
       assert.equal((await visitOf(strangerT.q)).s, 'confirmed', 'another pair is left alone');
+      // 0528: the offers the live visits were on are ended with them, by whoever the blocker is on that project
+      const status = async (q) => (await db.query('SELECT status::text AS s, closed_by_block_at IS NOT NULL AS blocked FROM applications WHERE id = $1', [q])).rows[0];
+      if (blocker === 'customer') {
+        assert.deepEqual([(await status(t.q)).s, (await status(q2)).s, (await status(qR)).s], ['rejected', 'rejected', 'withdrawn'], 'the customer\'s block rejects the contractor\'s two offers and withdraws his own offer on the contractor\'s project');
+      } else {
+        assert.deepEqual([(await status(t.q)).s, (await status(q2)).s, (await status(qR)).s], ['withdrawn', 'withdrawn', 'rejected'], 'the contractor\'s block withdraws his two offers and rejects the customer\'s offer on his own project');
+      }
+      assert.equal((await status(strangerT.q)).s, 'pending');
       const fresh = (await inbox(blocked)).slice(have.length);
-      assert.equal(fresh.length, 1, 'one notice however many visits ended');
-      assert.equal(fresh[0].title, 'تم حظرك'); assert.equal(fresh[0].body, 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.', 'the block notice is 0467\'s own, however many visits ended');
-      assert.ok(!fresh[0].body.includes('المعاينة'), `the block notice says nothing of the visit: ${fresh[0].body}`);
-      assert.equal(fresh[0].actor_id, null, 'and names nobody');
-      // a block of a pair with no live visit: the notice is 0467's own
+      // The notice of an offer whose visit was live says so in the same line (S11 for the contractor of an ended offer, the withdrawal's words for the customer of a withdrawn one).
+      const sayingVisit = fresh.filter((x) => x.body.includes(CLAUSE));
+      assert.ok(sayingVisit.length >= 2, `${blocker} blocks: the notices of the offers a live visit was on say so: ${JSON.stringify(fresh.map((x) => x.body))}`);
+      for (const x of fresh) assert.equal(x.actor_id, null, 'every notice of a block carries no actor');
+      // a block of a pair with no pending offer: the notice is 0467's own
       const u = await talk(), have2 = await inbox(u.contractor);
+      await inEtl("UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE id = $1", [u.q]);
       await asApp(u.customer, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [u.contractor]);
       assert.equal((await inbox(u.contractor)).slice(have2.length)[0].body, 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.');
       // twice is once: no second notice, nothing moves
       const again = (await inbox(u.contractor)).length;
       await asApp(u.customer, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1) ON CONFLICT DO NOTHING', [u.contractor]);
       assert.equal((await inbox(u.contractor)).length, again);
-      // the lift tells as before and brings no visit back
+      // the lift tells (it brings no visit back, and no offer)
       const hv = await inbox(blocked).then((x) => x.length);
       await asApp(who, 'DELETE FROM blocks WHERE blocker_id = app_account_id() AND blocked_id = $1', [blocked]);
       const lift = (await inbox(blocked)).slice(hv);
-      assert.equal(lift.length, 1); assert.equal(lift[0].body, 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد.');
+      assert.equal(lift.length, 1); assert.ok(lift[0].body.startsWith('ألغى أحد المستخدمين حظرك'), lift[0].body);
       assert.equal((await visitOf(t.q)).s, 'none');
       assert.equal((await visitOf(closed.q)).s, 'confirmed', 'a closed offer\'s visit was not live and is not touched');
     }
   });
 
-  test('VE-BLOCK (hired): a block ends the live visit on the HIRED offer of the pair too, either direction (a project under way holds an APPROVED offer, not a pending one); the notice is the anonymous one', async () => {
+  test('VE-BLOCK (hired): while the hire is under way a block of the pair is REFUSED either way (0528: `block_hired`, `block_working`) and the hired offer\'s live visit stands; once the project is over the block is not refused and ends that visit (a hired offer holds an APPROVED offer, not a pending one); the notice is the anonymous one', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       await hire(t);
@@ -407,6 +416,12 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       assert.equal((await db.query('SELECT status::text AS s FROM applications WHERE id = $1', [t.q])).rows[0].s, 'approved', 'CONTROL: the offer is hired');
       assert.equal((await visitOf(t.q)).s, 'confirmed', 'CONTROL: the hired offer holds a live visit');
       const blocked = blocker === 'customer' ? t.contractor : t.customer, who = t[blocker];
+      const refused = await refusal(() => asApp(who, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [blocked]));
+      assert.deepEqual(refused, named('23514', blocker === 'customer' ? 'block_hired' : 'block_working'), `${blocker}: refused while the hire is under way`);
+      assert.equal((await visitOf(t.q)).s, 'confirmed', 'a refused block ended nothing');
+      // The project is over (completed): the block is allowed and ends the visit of the hired offer.
+      await inEtl("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [t.req]);
+      await inEtl('UPDATE engagements SET completed_at = now() WHERE request_id = $1', [t.req]);
       const have = await inbox(blocked);
       await asApp(who, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [blocked]);
       assert.equal((await visitOf(t.q)).s, 'none', `${blocker} blocks: the live visit on the hired offer ended`);
@@ -425,7 +440,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.equal((await visitOf(t.q)).s, 'confirmed'); assert.equal(await countOf(t.contractor), mark);
   });
 
-  test('VE-RACE: a visit being proposed while the pair is blocked: the block waits for the visit\'s project lock and ends the visit it wrote; whichever commits first, no live visit stands', async () => {
+  test('VE-RACE: a visit being proposed while the pair is blocked: the block waits for the visit\'s project lock and ends the visit it wrote WITH the offer (0528); block first, the visit door is refused `visit_quote_live`; whichever commits first, no live visit stands', async () => {
     for (const order of ['visit first', 'block first']) {
       const t = await talk();
       const a = new pg.Client({ connectionString: APP_URL }), b = new pg.Client({ connectionString: APP_URL });
@@ -453,16 +468,19 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
           await new Promise((r) => setTimeout(r, 300));
           await b.query('COMMIT');
           const out = await going; await a.query(out === 'proposed' ? 'COMMIT' : 'ROLLBACK');
-          assert.deepEqual(out, named('23514', 'visit_blocked'), 'the visit door, queued behind the block, reads it once it commits');
+          assert.deepEqual(out, named('23514', 'visit_quote_live'), 'the visit door, queued behind the block, reads the offer the block ended (0528; the block pending-ended it, so «visit_blocked» is the loader\'s zombie)');
         }
       } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
       assert.equal((await visitOf(t.q)).s, 'none', `${order}: no live visit stands on a blocked pair`);
-      assert.ok(!(await inbox(t.contractor)).some((x) => x.body.includes('المعاينة')), `${order}: the blocked person was told nothing of a visit (the text 0467 had)`);
-      assert.ok((await inbox(t.contractor)).some((x) => x.title === 'تم حظرك' && x.body === 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.'), `${order}: and the anonymous block notice is there`);
+      assert.equal((await db.query('SELECT status::text AS s FROM applications WHERE id = $1', [t.q])).rows[0].s, 'rejected', `${order}: the block ended the offer`);
+      const told = (await inbox(t.contractor)).filter((x) => x.title === 'تم إلغاء عرضك بسبب الحظر');
+      assert.equal(told.length, 1, `${order}: the contractor was told his offer was ended, once`);
+      assert.equal(told[0].body.includes(CLAUSE), order === 'visit first', `${order}: the notice says the visit ended only when the block found it live`);
+      assert.ok(!(await inbox(t.contractor)).some((x) => x.title === 'تم حظرك'), `${order}: and no anonymous notice beside an offer notice`);
     }
   });
 
-  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE; only a withdrawal that finds it live says so (the block says nothing of a visit: the text 0467 had)', async () => {
+  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE, by the first of them: withdrawal first, the block skips the offer and the contractor reads only the anonymous notice; block first (0528), the block ends the offer and the withdrawal is refused `quote_undecided`', async () => {
     for (const order of ['withdrawal first', 'block first']) {
       const t = await talk(); await plant(t, 'confirmed', t.contractor);
       const haveCustomer = await countOf(t.customer), haveContractor = await countOf(t.contractor);
@@ -494,18 +512,22 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
           const withdrawing = a.query(WITHDRAW, [t.q]).then(() => 'done', (e) => e);
           assert.ok(await queued(aPid), 'the withdrawal is queued behind the block');
           await b.query('COMMIT');
-          assert.equal(await withdrawing, 'done'); await a.query('COMMIT');
+          const out = await withdrawing;
+          assert.equal(out.constraint, 'quote_undecided', 'the withdrawal reads the offer the block ended (0528)');
+          await a.query('ROLLBACK');
         }
       } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
       assert.equal((await visitOf(t.q)).s, 'none', `${order}: no live visit stands`);
       const forCustomer = (await inbox(t.customer)).slice(haveCustomer), forContractor = (await inbox(t.contractor)).slice(haveContractor);
       const saying = [...forCustomer, ...forContractor].filter((x) => x.body.includes(CLAUSE));
-      assert.deepEqual(forContractor.map((x) => [x.title, x.body]), [['تم حظرك', 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.']], `${order}: the blocked contractor got the anonymous notice and nothing else`);
-      assert.deepEqual(forCustomer.map((x) => x.title), ['تم سحب أحد العروض'], `${order}: the customer got the withdrawal's notice once`);
       if (order === 'withdrawal first') {
+        assert.deepEqual(forContractor.map((x) => [x.title, x.body]), [['تم حظرك', 'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.']], `${order}: the blocked contractor got the anonymous notice and nothing else (the block found no pending offer)`);
+        assert.deepEqual(forCustomer.map((x) => x.title), ['تم سحب أحد العروض'], `${order}: the customer got the withdrawal's notice once`);
         assert.deepEqual(saying.map((x) => x.title), ['تم سحب أحد العروض'], 'exactly one notice carries the clause, and it is the withdrawal\'s: it found the visit live');
       } else {
-        assert.equal(saying.length, 0, 'the block ended the visit before the withdrawal read it: the block says nothing of it and the withdrawal had nothing to say');
+        assert.deepEqual(forContractor.map((x) => x.title), ['تم إلغاء عرضك بسبب الحظر'], `${order}: the contractor was told his offer was ended, and nothing else`);
+        assert.deepEqual(forCustomer.map((x) => x.title), ['تم إلغاء عرض بسبب الحظر'], `${order}: the customer got the block's one notice, and no withdrawal notice: the withdrawal was refused`);
+        assert.deepEqual(saying.length, 2, 'the block found the visit live and says so in both notices (S11, S14)');
       }
     }
   });

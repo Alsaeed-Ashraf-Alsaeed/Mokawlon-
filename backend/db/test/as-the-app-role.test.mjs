@@ -1175,10 +1175,11 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     // Locking `status` made `rejected` and `withdrawn` terminal for the contractor's own UPDATE,
     // which `firestore.rules` never was (`mokawlon-3a`, by value), and the re-file door was the
     // way back. Since 0510 (the owner, 23 Nov 2026) a refused or a withdrawn quote is closed for
-    // good: the door answers each by its own name, and the row keeps its standing and its moment.
+    // good, and since 0528 the re-file door is DROPPED: the contractor's own UPDATE of `status` is refused
+    // (no grant on the column), and the row keeps its standing and its moment.
     await asApp(fixture.stranger, 'user', async (q) => {
-      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
-        (e) => e.code === '23514' && e.constraint === 'quote_refused');
+      await assert.rejects(() => q("UPDATE applications SET status = 'pending' WHERE id = $1", [rivalApp]),
+        (e) => e.code === '42501');
       const kept = (await q('SELECT status::text AS s, decided_at FROM applications WHERE id=$1',
         [rivalApp])).rows[0];
       assert.equal(kept.s, 'rejected');
@@ -1194,8 +1195,8 @@ describe('a quote is decided by the customer who asked, through one door', () =>
       [another, fixture.contractor])).rows[0].id;
     await asApp(fixture.contractor, 'user', async (q) => {
       await q('SELECT application_withdraw($1)', [q3]);
-      await assert.rejects(() => q('SELECT application_requote($1)', [q3]),
-        (e) => e.code === '23514' && e.constraint === 'quote_withdrawn');
+      await assert.rejects(() => q("UPDATE applications SET status = 'pending' WHERE id = $1", [q3]),
+        (e) => e.code === '42501');
       const kept = (await q('SELECT status::text AS s, withdrawn_at FROM applications WHERE id=$1',
         [q3])).rows[0];
       assert.equal(kept.s, 'withdrawn');
@@ -1203,24 +1204,18 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     });
   });
 
-  test('but nobody re-files for them, and only a turned-down quote is re-filed', async () => {
+  test('and nobody re-files for anyone: the door is gone (0528), for the customer, for the contractor and for a hired project\'s stranger alike', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
-      // One answer for "not yours" and "no such quote" (0257), on this door too.
-      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
-        (e) => e.code === '23503' && e.constraint === 'quote_is_yours');
+      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]), (e) => e.code === '42883');
     });
     await asApp(fixture.contractor, 'user', async (q) => {
-      await assert.rejects(() => q('SELECT application_requote($1)', [mine]),
-        (e) => e.code === '23514' && e.constraint === 'quote_refilable');
+      await assert.rejects(() => q('SELECT application_requote($1)', [mine]), (e) => e.code === '42883');
     });
-  });
-
-  test('and on a project that has already hired, it is still the quote\'s own answer (0510 reads no project)', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
       await q(`SELECT application_decide($1, 'approved')`, [mine]);
       await q("SELECT set_config('app.account_id',$1,true)", [fixture.stranger]);
-      await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]),
-        (e) => e.code === '23514' && e.constraint === 'quote_refused');
+      await assert.rejects(() => q("UPDATE applications SET status = 'pending' WHERE id = $1", [rivalApp]), (e) => e.code === '42501',
+        'on a project that has hired, a refused quote still cannot be moved by its contractor');
     });
   });
 

@@ -78,6 +78,9 @@ const REFUSES = 'it writes nothing, and only refuses an update or a delete it ju
 const ANSWERS_FIRST = 'it writes nothing, and only refuses a hire (a quote\'s status becoming approved) while a contractor\'s price or schedule waits '
   + 'for the customer\'s answer (0515). It opens with the load\'s bypass: a loaded hire is history, not a customer\'s decision, so the '
   + 'loader is never asked. An insert is not a hire by the door, and a row inserted at its final state skips nothing it does.';
+// 0528: an offer a block ended stays closed.
+const BLOCK_CLOSED_STAYS = 'it writes nothing, and only refuses a status change of an offer a block ended (`closed_by_block_at`, 0528). It opens with the load\'s '
+  + 'bypass, and the loader never writes the mark (only `trg_blocks_tell` does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
 // 0479: a quote's hire mark goes with its state.
 const LOST_MARK_FOLLOWS = 'it clears a quote\'s mark of a hire that turned it out (`lost_to_hire_at`, 0479) when its status '
   + 'is written to anything but rejected. The load writes no mark: only a hire through the customer\'s door does, and never '
@@ -220,6 +223,7 @@ export const NO_TRANSITION = {
     applications_refile_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     applications_visit_needs_nafath: by('trg_needs_nafath', ASKS_NAFATH),
     applications_answer_first: by('trg_applications_answer_first', ANSWERS_FIRST),
+    applications_block_closed_stays: by('trg_applications_block_closed_stays', BLOCK_CLOSED_STAYS),
     applications_closed_terms: by('trg_applications_closed_terms', REFUSES),
     applications_hired_terms: by('trg_applications_hired_terms', REFUSES),
     applications_lost_to_hire_follows: by('trg_applications_lost_to_hire_follows', LOST_MARK_FOLLOWS),

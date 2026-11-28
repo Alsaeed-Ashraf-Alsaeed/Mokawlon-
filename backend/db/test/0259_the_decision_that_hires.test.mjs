@@ -226,9 +226,11 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
     // 0259 hired and withheld the thread; the winner was still told «يمكنك الآن التواصل معه
     // مباشرة» (`mokawlon-c8`). Elsaid chose refusal (0260). Both directions, because the
     // block a real contractor sets is the one the first test here did not use.
+    // 0528: a block made through the app now ENDS the offers of the pair (the customer's rejects the blocked contractor's, the contractor's withdraws his own), so the pair this test hires is one the LOADER
+    // blocked (a zombie, history keeps its state, 0261): the offers stay pending and `hire_blocked` is the door's own answer. The block through the app is tested in 0528's own file.
     for (const [blocker, blocked] of [[ids.customer, ids.winner], [ids.winner, ids.customer]]) {
       const { req, q } = await fixture();
-      await asApp(app, blocker, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker, blocked]);
+      await asEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [blocker, blocked]);
       try {
         const r = await refusalOf(ids.customer, "SELECT application_decide($1, 'approved')", [q.winner]);
         assert.deepEqual(r, { code: '23514', constraint: 'hire_blocked' }, `blocker=${blocker === ids.customer ? 'customer' : 'contractor'}`);
@@ -239,7 +241,7 @@ describe('0259 THE DECISION: who is rejected, who is told, what survives', () =>
         // REJECTING stays possible: a rejection creates nothing and opens nothing.
         await decide(ids.customer, q.winner, 'rejected');
         assert.equal((await statusOf(q.winner)).s, 'rejected');
-      } finally { await asApp(app, blocker, 'DELETE FROM blocks WHERE blocker_id = $1', [blocker]); }
+      } finally { await asEtl('DELETE FROM blocks WHERE blocker_id = $1', [blocker]); }
     }
   });
 });
@@ -285,7 +287,7 @@ describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', 
     // load at the first such pair. Elsaid chose "load it anyway". Both halves pinned here, as
     // the DECIDED behaviour, not as whatever the door happened to do.
     const { req, q } = await fixture();
-    await asApp(app, ids.winner, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.winner, ids.customer]);
+    await asEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [ids.winner, ids.customer]);     // the loader's block (0528: a block through the app would have withdrawn the winner's offer)
     try {
       // CONTROL: the same pair, as the customer, IS refused — so the exemption below is the
       // ETL path's and not the block having failed to land.
@@ -298,7 +300,7 @@ describe('0259 the ETL path tells nobody — and that is TESTED, not asserted', 
       let constraint = null;
       try { await asEtl("SELECT application_decide($1, 'approved')", [q.rival]); } catch (e) { constraint = e.constraint; }
       assert.equal(constraint, 'request_already_hired', 'the load path let a second live hire through');
-    } finally { await asApp(app, ids.winner, 'DELETE FROM blocks WHERE blocker_id = $1', [ids.winner]); }
+    } finally { await asEtl('DELETE FROM blocks WHERE blocker_id = $1', [ids.winner]); }
   });
 });
 

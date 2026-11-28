@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 69, planned: 6, excused: 63 },
-    'the sixty-nine, six planned and sixty-three excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 70, planned: 6, excused: 64 },
+    'the seventy, six planned and sixty-four excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 69, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 70, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
@@ -330,6 +330,8 @@ const BODIES = {
   trg_applications_closed_terms: 'cb339efea0de428f44e76af247c540f1',
   // 0515: refuses a hire while a contractor's price or schedule waits for the customer, and writes nothing; it opens with the load's bypass.
   trg_applications_answer_first: '9431a8807d2148da417ac9a37e239385',
+  // 0528: refuses a status change of an offer a block ended, and writes nothing; it opens with the load's bypass, and the loader never writes the mark.
+  trg_applications_block_closed_stays: 'e5d8e099cb2270fbc63389cac84b5ec4',
   // 0503: clears a milestone's offered end when its dates move; the load writes no milestone.
   trg_milestones_offered_end_follows: '749958070b24efdcc522fd6146ecedfa',
   trg_saved_contractor_tells_savers: '556df3601d663083a00e758e47383e41', // 0476: the same shape

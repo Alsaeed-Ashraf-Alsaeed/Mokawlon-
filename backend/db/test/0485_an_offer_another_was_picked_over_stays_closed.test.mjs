@@ -68,7 +68,6 @@ const quote = async (who, req, price = 10000) => (await db.query(
   `INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', $3) RETURNING id`,
   [req, who, price])).rows[0].id;
 const decide = (who, id, status) => asApp(who, 'SELECT application_decide($1, $2::application_status)', [id, status]);
-const requote = (who, id) => asApp(who, 'SELECT application_requote($1)', [id]);
 /** [status, turned out by a hire?, price] of a quote. */
 const row = async (id) => {
   const r = (await db.query(
@@ -76,9 +75,8 @@ const row = async (id) => {
   return [r.s, r.lost, Number(r.price)];
 };
 const projectState = async (id) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s;
-const NOT_PICKED = { code: '23514', constraint: 'quote_not_picked' };
-const REFUSED = { code: '23514', constraint: 'quote_refused' };
-const WITHDRAWN = { code: '23514', constraint: 'quote_withdrawn' };
+// 0528: the re-file door (`application_requote`) these assertions asked is DROPPED; what is left is each quote's state, which D13 (core's fileQuote: `not_picked`, `quote_refused`, `quote_withdrawn`) and the
+// closed-terms trigger (0510) read, tested through D13 in api/test/quote-write.db.test.ts.
 
 describe('0485 an offer another was picked over stays closed', () => {
   test('N: refused while the hire stands and after an un-hire; a quote refused alone, and a withdrawn one, are closed too (0510)', async () => {
@@ -93,22 +91,16 @@ describe('0485 an offer another was picked over stays closed', () => {
     assert.deepEqual(await row(ql), ['rejected', true, 9000], 'the fixture: the hire did not turn this quote out');
     assert.equal(await projectState(req), 'inProgress');
 
-    // While the hire stands: the quote's own reason, not the project's.
-    assert.deepEqual(await refusal(() => requote(lost, ql)), NOT_PICKED);
-    // An unmarked quote on the same hired project meets its own answer too (0510 reads no project).
-    assert.deepEqual(await refusal(() => requote(alone, qa)), REFUSED);
-    assert.deepEqual(await refusal(() => requote(gone, qg)), WITHDRAWN);
+    // While the hire stands: each quote is as it was left (the mark on the turned-out one, none on the refused and the withdrawn).
+    assert.deepEqual([await row(ql), await row(qa), await row(qg)], [['rejected', true, 9000], ['rejected', false, 10000], ['withdrawn', false, 10000]]);
 
     // The un-hire puts the project back to open. The turned-out quote is still closed, its mark and terms kept.
     await decide(customer, qw, 'pending');
     assert.equal(await projectState(req), 'open', 'the fixture: the un-hire did not reopen the project');
-    assert.deepEqual(await refusal(() => requote(lost, ql)), NOT_PICKED);
     assert.deepEqual(await row(ql), ['rejected', true, 9000]);
 
     // 0510 (the owner, 23 Nov 2026), over the pick of 18 Nov: a quote refused on its own, and a withdrawn one, stay closed while
     // the project is open again.
-    assert.deepEqual(await refusal(() => requote(alone, qa)), REFUSED);
-    assert.deepEqual(await refusal(() => requote(gone, qg)), WITHDRAWN);
     assert.deepEqual([await row(qa), await row(qg)], [['rejected', false, 10000], ['withdrawn', false, 10000]]);
   });
 
@@ -120,18 +112,9 @@ describe('0485 an offer another was picked over stays closed', () => {
     await decide(customer, qw, 'pending');
     await decide(customer, ql, 'pending');
     assert.deepEqual((await row(ql)).slice(0, 2), ['pending', false]);
-    // Pending again by the customer's hand: nothing to re-file (the door's own first answer, as for any pending quote).
-    assert.deepEqual(await refusal(() => requote(lost, ql)), { code: '23514', constraint: 'quote_refilable' });
   });
 
-  test('O: a stranger is answered as for any quote not theirs; a pending or approved one by its status; a turned-out one by its mark', async () => {
-    const customer = await mk('عميل', false), winner = await mk('مقاول أ'), lost = await mk('مقاول ب'), stranger = await mk('مقاول غريب');
-    const req = await project(customer);
-    const qw = await quote(winner, req), ql = await quote(lost, req);
-    await decide(customer, qw, 'approved');
-    assert.deepEqual(await refusal(() => requote(stranger, ql)), { code: '23503', constraint: 'quote_is_yours' });
-    assert.deepEqual(await refusal(() => requote(customer, ql)), { code: '23503', constraint: 'quote_is_yours' });
-    assert.deepEqual(await refusal(() => requote(winner, qw)), { code: '23514', constraint: 'quote_refilable' });
-    assert.deepEqual(await refusal(() => requote(lost, ql)), NOT_PICKED);
+  test('O: the re-file door is gone (0528): a stranger, a customer, a pending one and a turned-out one have no door to ask', async () => {
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0);
   });
 });

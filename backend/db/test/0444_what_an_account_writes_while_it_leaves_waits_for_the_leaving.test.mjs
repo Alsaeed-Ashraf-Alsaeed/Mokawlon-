@@ -19,12 +19,8 @@
 //       written at once, and so is another write of the same owner (SHARE beside SHARE); the CONTROL, an edit of the account, waits.
 //   W8  the gate's order, and the loader: the quote waits at the contractor's row and not at the project's while both are held
 //       (accounts first); the loader files a quote of an account that has left (history), and writes such an account's row hidden.
-//   W9  the re-file door (application_requote), all four orders. Since 0510 it moves nothing (a refused or withdrawn quote stays
-//       closed) and reads no project, so what is left of the four: the leaver's own re-file, the deletion first, still waits at
-//       the contractor's row and is refused as an ended sign-in once they have left; first, it is refused `quote_refused` at once
-//       and holds nothing, so the deletion after it does not wait. On a leaving customer's project it no longer waits at the
-//       project: refused `quote_refused`, its own answer, while the deletion is open, and first, the deletion does not wait for it.
-//       A stranger asking about a leaver's quote is answered «no such quote», never the leaver's state.
+//   W9  the re-file door (application_requote) WAS tested here in all four orders. It is DROPPED (0528: nothing called it, and it was the one function that took a quote's lock before an
+//       account's), so what is left is the one test that says it is gone; the file-against-file pins of its history stay under M.
 //   M   the three functions are their last migration's text with the counted changes (0301's method, file against file); the
 //       installed texts are the last migration's; the triggers that call two of them are the set; the file says nothing else; the
 //       grants are as installed.
@@ -432,101 +428,9 @@ describe('W8 the gate\'s order, and the loader', () => {
 // 0398's words to a contractor whose quoted project closed because its customer left, written down independently of the migrations.
 // Since 0452 the tap opens the contractor's «عروضي» (`myOffers`), where the quote is still listed.
 const CLOSED = { type: 'requestUpdate', title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه', opens: 'myOffers', target_type: null, target_id: null, actor_id: null, by_system: true };
-/** A rejected quote of `who` on `req`, written by the loader: the one kind of row the re-file door moves. */
-const rejectedQuote = async (req, who) => (await inEtl(
-  `INSERT INTO applications (request_id, contractor_id, message, price, status, decided_at) VALUES ($1, $2, 'عرض', 1000, 'rejected', now()) RETURNING id`,
-  [req, who])).rows[0].id;
-const requote = (client, q) => client.query('SELECT application_requote($1)', [q]);
-const statusOf = async (q) => (await db.query('SELECT status::text AS status FROM applications WHERE id = $1', [q])).rows[0].status;
-
-describe('W9 the re-file door, in all four orders', () => {
-  // account_delete is the owner's alone (the app reaches it through account_delete_confirm, 0224), so the deletion's side runs on
-  // the owner's connection with the person's own settings, as every W test above does; the re-file runs through the app's role.
-  /** The deletion first and left open; the re-file is started, must queue on `table`; then the deletion commits. */
-  const raceOwnerFirst = async (first, second, table) => {
-    const A = await connect(), B = await connect(APP_URL);
-    let end;
-    try {
-      await begin(A, 'app', first.who);
-      await first.run(A);
-      const pid = await begin(B, 'app', second.who);
-      const going = settle(second.run(B));
-      assert.equal(await waitBlocked(pid), true, 'the re-file did not wait for the deletion: the window is open');
-      assert.deepEqual(await queuedOn(pid), [table], `the re-file waited somewhere other than at the ${table} row`);
-      await A.query('COMMIT');
-      end = await going;
-      await B.query(end.ok ? 'COMMIT' : 'ROLLBACK');
-    } finally { await closeAll(A, B); }
-    return end;
-  };
-  /** The re-file first, its transaction left open. Since 0510 it is refused at once (`refusedAs`), and a refusal ends what it
-   *  locked: the deletion started after it, while the re-file's transaction is still open (aborted, not rolled back), does not
-   *  wait for it — settle's ten seconds would answer `pending` if it did. */
-  const refileFirst = async (refiler, q, leaver, refusedAs) => {
-    const B = await connect(APP_URL), A = await connect();
-    let end;
-    try {
-      await begin(B, 'app', refiler);
-      const refile = await settle(requote(B, q));
-      assert.deepEqual({ code: refile.code, constraint: refile.constraint }, refusedAs, JSON.stringify(refile));
-      await begin(A, 'app', leaver);
-      end = await settle(A.query('SELECT account_delete($1)', [leaver]));
-      await A.query(end.ok ? 'COMMIT' : 'ROLLBACK');
-    } finally { await closeAll(B, A); }
-    return end;
-  };
-  const REFUSED = { code: '23514', constraint: 'quote_refused' };
-
-  test('the leaver\'s own re-file, the deletion first: waits at «accounts», refused as an ended sign-in; the quote stays rejected', async () => {
-    const X = await contractor('مقاول يغادر ويعيد التقديم'), C = await mk('عميل'), R = await project(C), Q = await rejectedQuote(R, X);
-    const end = await raceOwnerFirst({ who: X, run: (c) => c.query('SELECT account_delete($1)', [X]) }, { who: X, run: (c) => requote(c, Q) }, 'accounts');
-    assert.deepEqual({ code: end.code, constraint: end.constraint }, { code: '42501', constraint: 'quote_contractor_here' }, JSON.stringify(end));
-    assert.ok(end.message.startsWith('session_invalid'), end.message);
-    assert.equal(await statusOf(Q), 'rejected', 'a quote of an account that has left was re-filed');
-    assert.deepEqual(await notices(C), []);
-  });
-
-  test('the leaver\'s own re-file first: refused `quote_refused` at once (0510), and the deletion after it does not wait; the quote stays rejected', async () => {
-    const X = await contractor('مقاول يعيد التقديم ثم يغادر'), C = await mk('عميل'), R = await project(C), Q = await rejectedQuote(R, X);
-    const end = await refileFirst(X, Q, X, REFUSED);
-    assert.equal(end.ok, true, `the deletion did not finish at once: ${JSON.stringify(end)}`);
-    assert.equal(await isDeleted(X), true);
-    assert.equal(await statusOf(Q), 'rejected', 'a refused re-file moved the quote');
-    assert.deepEqual(await notices(C), [], 'a closed quote the deletion found was withdrawn and told as if it were live');
-  });
-
-  test('a re-file on a leaving customer\'s project, the deletion first: no longer waits at «requests» (0510 reads no project), refused `quote_refused` while the deletion is open', async () => {
-    const X = await contractor('مقاول'), C = await mk('عميل يغادر'), R = await project(C), Q = await rejectedQuote(R, X);
-    const A = await connect(), B = await connect(APP_URL);
-    try {
-      await begin(A, 'app', C);
-      await A.query('SELECT account_delete($1)', [C]);                  // done, not committed: it holds the project FOR UPDATE
-      await begin(B, 'app', X);
-      const end = await settle(requote(B, Q));
-      assert.deepEqual({ code: end.code, constraint: end.constraint }, REFUSED, `answered while the deletion is open: ${JSON.stringify(end)}`);
-      await A.query('COMMIT');
-    } finally { await closeAll(A, B); }
-    assert.deepEqual((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [R])).rows, [{ s: 'closed' }]);
-    assert.equal(await statusOf(Q), 'rejected');
-  });
-
-  test('a re-file first, on a project whose customer then leaves: refused `quote_refused` at once, and the deletion after it does not wait', async () => {
-    const X = await contractor('مقاول يعيد التقديم'), C = await mk('عميل يغادر بعده'), R = await project(C), Q = await rejectedQuote(R, X);
-    const end = await refileFirst(X, Q, C, REFUSED);
-    assert.equal(end.ok, true, `the deletion did not finish at once: ${JSON.stringify(end)}`);
-    assert.deepEqual((await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [R])).rows, [{ s: 'closed' }]);
-    assert.equal(await statusOf(Q), 'rejected', 'a refused re-file moved the quote');
-  });
-
-  test('a stranger re-filing a leaver\'s quote is answered «no such quote», not the leaver\'s state', async () => {
-    const X = await contractor('مقاول غادر'), S = await contractor('غريب'), C = await mk('عميل'), R = await project(C), Q = await rejectedQuote(R, X);
-    await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [X]);
-    const c = await connect(APP_URL);
-    try {
-      await begin(c, 'app', S);
-      const end = await settle(requote(c, Q));
-      assert.deepEqual({ code: end.code, constraint: end.constraint }, { code: '23503', constraint: 'quote_is_yours' }, JSON.stringify(end));
-    } finally { await closeAll(c); }
+describe('W9 the re-file door is gone', () => {
+  test('application_requote is not installed (0528): there is no door left that locks a quote before an account', async () => {
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0);
   });
 });
 
@@ -590,9 +494,10 @@ ${REFILABLE}`;
   const FUNCTIONS = [
     ['trg_set_owner_visible', '0175_account_deletion.sql', [[SELECT + READ, () => visible()]], '', false],
     ['trg_applications_gate', '0341_a_hidden_customers_project_takes_no_quote.sql', [[PARENT, lockFirst], [ETL, refusal]], '', false],
-    ['application_requote', '0257_a_quote_answers_one_thing.sql', [[REFILABLE, requoteRefusal], [PROJECT, projectShared]], 'uuid', true],
+    // 0528 dropped the re-file door: the file-against-file pin of this file's text stays (history), the installed-text checks do not apply to a function that is gone.
+    ['application_requote', '0257_a_quote_answers_one_thing.sql', [[REFILABLE, requoteRefusal], [PROJECT, projectShared]], 'uuid', true, true],
   ];
-  for (const [name, earlierFile, changes] of FUNCTIONS) {
+  for (const [name, earlierFile, changes, , , gone] of FUNCTIONS) {
     test(`${name}: the migration's body is ${earlierFile.slice(0, 4)}'s with the change${changes.length > 1 ? 's' : ''}; the database holds the last migration's`, async () => {
       const earlier = lastDefinition(name, FILES.filter((f) => f < FILE));
       assert.equal(earlier?.file, earlierFile);
@@ -604,8 +509,9 @@ ${REFILABLE}`;
       const mine = bodies(FILE, name);
       assert.equal(mine.length, 1);
       assert.equal(mine[0], expected, `${FILE} is not ${earlierFile.slice(0, 4)}'s body plus the counted changes — the restatement changed something else`);
-      const last = lastDefinition(name, FILES);
       const { rows } = await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, [name]);
+      if (gone) { assert.equal(rows.length, 0, `${name} was dropped (0528) and is still installed`); return; }
+      const last = lastDefinition(name, FILES);
       assert.equal(rows.length, 1, `exactly one ${name} is installed`);
       assert.equal(rows[0].prosrc, last.body, `the installed text is not the last migration's (${last.file})`);
     });
@@ -648,7 +554,8 @@ ${REFILABLE}`;
   });
 
   test('the grants are as installed: security definers of the owner, search_path = public; the two triggers nobody\'s, the re-file the app\'s', async () => {
-    for (const [name, , , args, app] of FUNCTIONS) {
+    for (const [name, , , args, app, gone] of FUNCTIONS) {
+      if (gone) continue;                                   // 0528: the re-file door is dropped
       const { rows: [r] } = await db.query(
         `SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS config,
                 has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,

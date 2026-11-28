@@ -67,7 +67,7 @@ describe('0257 the oracle, on both doors this batch uses', () => {
     // answered the same" is also what two missing rows produce.
     assert.equal(await statusOf(theirs), 'pending');
 
-    for (const door of ['application_withdraw', 'application_requote']) {
+    for (const door of ['application_withdraw']) {
       const exists = await refusalOf(stranger, `SELECT ${door}($1)`, [theirs]);
       const missing = await refusalOf(stranger, `SELECT ${door}($1)`,
         ['01890a5d-ac96-774b-bcce-b30209a00999']);
@@ -85,21 +85,13 @@ describe('0257 the oracle, on both doors this batch uses', () => {
     await asApp(contractor, 'SELECT application_withdraw($1)', [mine]);
     const twice = await refusalOf(contractor, 'SELECT application_withdraw($1)', [mine]);
     assert.deepEqual([twice.code, twice.constraint], ['23514', 'quote_undecided']);
-    // requote: a pending quote is not refilable
+    // 0528: the re-file door (`application_requote`) is gone: a refused or withdrawn quote stays closed through D13 and the closed-terms trigger (0510), and a block-closed one through
+    // `applications_block_closed_stays`; nothing here asks the dead door.
+    await db.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [p]);
+    assert.equal(await statusOf(mine), 'withdrawn');
     const p2 = await project();
     const fresh = await quote(contractor, p2);
-    const notRefilable = await refusalOf(contractor, 'SELECT application_requote($1)', [fresh]);
-    assert.deepEqual([notRefilable.code, notRefilable.constraint], ['23514', 'quote_refilable']);
-    // requote (0510): a withdrawn quote stays closed, and a refused one too. Each is answered by its own name, about the
-    // quote, even on a closed project (0510 no longer reads the project), and nothing moves.
-    await db.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [p]);
-    const withdrawn = await refusalOf(contractor, 'SELECT application_requote($1)', [mine]);
-    assert.deepEqual([withdrawn.code, withdrawn.constraint], ['23514', 'quote_withdrawn']);
-    assert.equal(await statusOf(mine), 'withdrawn');
     await asApp(customer, `SELECT application_decide($1, 'rejected')`, [fresh]);
-    await db.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [p2]);
-    const refused = await refusalOf(contractor, 'SELECT application_requote($1)', [fresh]);
-    assert.deepEqual([refused.code, refused.constraint], ['23514', 'quote_refused']);
     assert.equal(await statusOf(fresh), 'rejected');
     // and a NULL id
     const nul = await refusalOf(contractor, 'SELECT application_withdraw(NULL)');
@@ -120,9 +112,9 @@ describe('0257 the oracle, on both doors this batch uses', () => {
               count(*) FILTER (WHERE line LIKE '%CONSTRAINT = %') AS named
          FROM pg_proc, regexp_split_to_table(
                 regexp_replace(prosrc, '--[^' || chr(10) || ']*', '', 'g'), chr(10)) AS line
-        WHERE proname IN ('application_withdraw', 'application_requote')
+        WHERE proname IN ('application_withdraw')
         GROUP BY proname ORDER BY proname`);
-    assert.equal(rows.length, 2, 'a door is missing, so this passes over nothing');
+    assert.equal(rows.length, 1, 'a door is missing, so this passes over nothing');
     for (const r of rows) {
       assert.ok(Number(r.raises) >= 4, `${r.proname} raises ${r.raises}; the query is wrong`);
       assert.equal(Number(r.raises), Number(r.named),
@@ -143,9 +135,9 @@ describe('0257 the oracle, on both doors this batch uses', () => {
               has_function_privilege('mokawlon_worker', oid, 'EXECUTE') AS worker,
               has_function_privilege('mokawlon_ro', oid, 'EXECUTE') AS ro,
               coalesce(array_to_string(proacl, ' '), '') LIKE '%=X/%' AS has_acl
-         FROM pg_proc WHERE proname IN ('application_withdraw', 'application_requote')
+         FROM pg_proc WHERE proname IN ('application_withdraw')
         ORDER BY proname`);
-    assert.equal(rows.length, 2, 'a door is missing, so this passes over nothing');
+    assert.equal(rows.length, 1, 'a door is missing, so this passes over nothing');
     for (const r of rows) {
       assert.ok(r.app, `${r.proname}: the API cannot execute it, so nothing can`);
       assert.ok(!r.worker, `${r.proname} is executable by the worker. It derives its caller `

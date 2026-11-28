@@ -239,17 +239,25 @@ describe('0489 a price talk carries a message each way', () => {
     for (const [who, price] of [[closed.customer, 180000], [closed.contractor, 190000]])
       assert.deepEqual(await refused(who, closed.q, 'counter', price, 'سعر جديد'), named('23514', 'project_open'));
     assert.equal(await count(closed.q), 0);
+    // 0528: a block made through the app now ENDS the offer (the customer's: rejected; the contractor's: withdrawn), so the door answers the closed offer (`quote_negotiable`), and `round_blocked` is what a
+    // pair the LOADER blocked answers (a zombie: history keeps its state, 0261). Both are asked here, the loader's block for the old answer.
     for (const [blocker, blocked] of [['customer', 'contractor'], ['contractor', 'customer']]) {
       const t = await talk();
       assert.equal(await round(t.customer, t.q, 'counter', 180000, 'ميزانيتي ١٨٠ ألف'), 'countered');
-      // As the blocker, through the app's own write (a block belongs to the person who set it).
-      await asApp(t[blocker], 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[blocked]]);
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[blocked]]);
       const told = [(await inbox(t.customer)).length, (await inbox(t.contractor)).length];
       assert.deepEqual(await refused(t.contractor, t.q, 'counter', 190000, 'سعر جديد'), named('23514', 'round_blocked'), `${blocker} blocked`);
       assert.deepEqual(await refused(t.contractor, t.q, 'accepted'), named('23514', 'round_blocked'), `${blocker} blocked`);
       assert.deepEqual(await refused(t.contractor, t.q, 'declined'), named('23514', 'round_blocked'), `${blocker} blocked`);
       assert.equal(await count(t.q), 1);
       assert.deepEqual([(await inbox(t.customer)).length, (await inbox(t.contractor)).length], told);
+    }
+    for (const [blocker, blocked] of [['customer', 'contractor'], ['contractor', 'customer']]) {
+      const t = await talk();
+      assert.equal(await round(t.customer, t.q, 'counter', 180000, 'ميزانيتي ١٨٠ ألف'), 'countered');
+      await asApp(t[blocker], 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[blocked]]);
+      assert.deepEqual(await refused(t.contractor, t.q, 'counter', 190000, 'سعر جديد'), named('23514', 'quote_negotiable'), `${blocker} blocked through the door: the offer is closed`);
+      assert.equal(await count(t.q), 1);
     }
   });
 
@@ -315,7 +323,6 @@ describe('0489 a price talk carries a message each way', () => {
     assert.deepEqual(await refusal(() => tell(t.customer)), named('23503', 'quote_is_yours'));
     // A withdrawn quote is not filed again (0510), and the door does not announce it either.
     await asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]);
-    assert.deepEqual(await refusal(() => asApp(t.contractor, 'SELECT application_requote($1)', [t.q])), named('23514', 'quote_withdrawn'));
     assert.deepEqual(await refusal(() => tell(t.contractor)), named('23514', 'quote_undecided'));
     assert.equal((await news()).length, 2, 'a withdrawn quote was announced as a new offer');
     const { rows } = await db.query(`SELECT r AS role, has_function_privilege(r, 'quote_reoffered_tells_customer(uuid)', 'EXECUTE') AS can
@@ -324,14 +331,13 @@ describe('0489 a price talk carries a message each way', () => {
     assert.equal((await db.query("SELECT has_function_privilege('public', 'quote_reoffered_tells_customer(uuid)', 'EXECUTE') AS p")).rows[0].p, false);
   });
 
-  test('R as production makes it since 0510: filed and told, withdrawn and told, the re-file refused — no re-offer is told', async () => {
+  test('R as production makes it since 0510: filed and told, withdrawn and told, no re-offer is told', async () => {
     // The order core's fileQuote ran before 0510: the first filing tells the customer (quote_filed_tells_customer), the
     // withdrawal tells them the offer went (application_withdraw), and a re-offer told them it was back. Since 0510 the
     // withdrawn quote stays closed (the owner, 23 Nov 2026), so the customer's inbox ends at the withdrawal.
     const t = await talk(200000);
     assert.equal((await asApp(t.contractor, 'SELECT quote_filed_tells_customer($1) AS told', [t.q])).rows[0].told, 1);
     await asApp(t.contractor, 'SELECT application_withdraw($1)', [t.q]);
-    assert.deepEqual(await refusal(() => asApp(t.contractor, 'SELECT application_requote($1)', [t.q])), named('23514', 'quote_withdrawn'));
     assert.deepEqual((await inbox(t.customer)).map((x) => x.title), ['عرض جديد على طلبك', 'تم سحب أحد العروض'],
       'the customer was not told of the filing and the withdrawal, or was told of something after them');
   });

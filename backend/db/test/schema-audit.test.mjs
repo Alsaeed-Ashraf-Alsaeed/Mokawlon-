@@ -320,7 +320,6 @@ const APP_DEFINERS = [
   { sig: 'application_decide(uuid,application_status,integer)',
     call: "application_decide($1, 'approved'::application_status)", open: null },
   { sig: 'application_withdraw(uuid)', call: 'application_withdraw($1)', open: null },
-  { sig: 'application_requote(uuid)', call: 'application_requote($1)', open: null },
   // 35 (0262): a round in the negotiation, and a site visit — each refuses a caller who is
   // not a party with the same «no such quote» a missing quote gets.
   // 0512: the door grew three optional arguments (the amounts by key, the rounds the page read): ONE function, the 8-argument one.
@@ -3135,11 +3134,12 @@ describe('nothing is declared and then forgotten', () => {
       // Per-domain triggers. Each is named so a function that appears without
       // a migration behind it fails rather than accumulating.
       'trg_rounds_frozen', 'trg_applications_count', 'trg_applications_gate',
-      'application_decide', 'application_withdraw', 'application_requote',
+      'application_decide', 'application_withdraw',
       'application_round', 'application_visit', 'visit_moment_label',  // 35: rounds, visits, the label (0262)
       'trg_applications_hired_terms', 'trg_proposed_stages_offer',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval', 'trg_applications_answer_first',   // 0515: «answer first», asked at the move to approved
+      'trg_applications_block_closed_stays',              // 0528: an offer a block ended keeps its status (block_closed), outside the loader
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
@@ -4191,7 +4191,7 @@ describe('a grant cannot be talked into anything', () => {
         // quote-response timing, so a new body must not recompute either.
         'application_withdraw',
         // 30: the undo of a decision, `application_requote`, was declared here while core called it (0257). Since 0510 it
-        // moves nothing (a refused or withdrawn quote stays closed) and core no longer calls it, so no writer does.
+        // moved nothing (a refused or withdrawn quote stays closed) and core no longer called it; 0528 dropped it.
         // 35: a round writes its own row AND the quote's summary (`negotiation`, and the
         // contractor's number) — the summary is a DERIVATION of the rounds, maintained by the
         // door, so a new body must not recompute it from the rows (0262). A visit writes the

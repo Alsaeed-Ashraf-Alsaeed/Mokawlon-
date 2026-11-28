@@ -190,9 +190,7 @@ describe('0479 a hire tells every other offer it was not picked', () => {
     // The un-hire reopens the project and moves nobody else: the mark stays with the quote it describes.
     await decide(customer, qa, 'pending');
     assert.deepEqual(await mark(qb), ['rejected', true]);
-    // b cannot file again (0485, the owner, 18 Nov 2026: a quote another was picked over stays closed), and keeps its mark.
-    assert.deepEqual(await refusal(() => asApp(b, 'SELECT application_requote($1)', [qb])),
-      { code: '23514', constraint: 'quote_not_picked' });
+    // b keeps its mark (0485, the owner, 18 Nov 2026: a quote another was picked over stays closed; D13 answers `not_picked`, tested in api/test/quote-write.db.test.ts; the re-file door is dropped, 0528).
     assert.deepEqual(await mark(qb), ['rejected', true]);
     // The customer brings b back themselves: unmarked. Hired again, b turned out again.
     await decide(customer, qb, 'pending');

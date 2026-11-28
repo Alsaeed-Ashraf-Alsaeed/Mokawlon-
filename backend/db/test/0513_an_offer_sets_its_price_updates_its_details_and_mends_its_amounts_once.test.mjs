@@ -359,8 +359,10 @@ describe('0513 PS «حدد السعر»', () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk(0);
       const other = blocker === 'customer' ? 'contractor' : 'customer';
-      await asApp(t[blocker], 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[other]]);
-      const told0 = await told(t);                                    // the block tells the person it blocks (0467): that notice is the block's
+      // 0528: a block through the app now ENDS the offer, and the door then answers the closed offer (`quote_negotiable`, said by its state); `blocked` is what a pair the LOADER blocked answers (a zombie: history
+      // keeps its state, 0261), which is the pair this test keeps. The closed offer's own answers are tested in 0528's file and api/test/offer-block-bl1.db.test.ts.
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[other]]);
+      const told0 = await told(t);                                    // a loaded block tells nobody
       assert.deepEqual(await priceRefused(t.contractor, t, { price: 1000, start: d, end: e }), BLOCKED, `${blocker} blocked`);
       assert.deepEqual(await detailsRefused(t, { message: A_MESSAGE(1) }), BLOCKED, `${blocker} blocked, details`);
       assert.equal((await changesOf(t.q)).length, 0);

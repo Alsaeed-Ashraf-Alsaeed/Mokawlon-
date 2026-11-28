@@ -87,7 +87,6 @@ const file = (who, p, price) => asApp(id[who], async (c) => {
 });
 const tellFiled = async (who, a) => (await call(id[who], 'SELECT quote_filed_tells_customer($1) AS told', [a])).rows[0].told;
 const withdraw = (who, a) => call(id[who], 'SELECT application_withdraw($1)', [a]);
-const requote = (who, a) => call(id[who], 'SELECT application_requote($1)', [a]);
 const decide = (who, a, status) => call(id[who], 'SELECT application_decide($1, $2::application_status)', [a, status]);
 const statusOf = async (a) => (await db.query('SELECT status::text AS s FROM applications WHERE id = $1', [a])).rows[0].s;
 /** 0510: a withdrawn quote is never filed again by any door, so where a test needs it pending again to withdraw it again,
@@ -115,9 +114,8 @@ describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
     // back to pending there is) is not told of it as a new quote.
     await decide('customer', a, 'rejected'); await decide('customer', a, 'pending');
     assert.equal(await tellFiled('first', a), 0, 'a quote back after its customer reconsidered was announced as new');
-    // A withdrawn one does not come back at all (0510): the re-file is refused by name, and the door then refuses it as taken back.
+    // A withdrawn one does not come back at all (0510; the re-file door `application_requote` is gone since 0528): the door then refuses it as taken back.
     await withdraw('first', a);
-    assert.deepEqual(await refusalOf(() => requote('first', a)), { code: '23514', constraint: 'quote_withdrawn' });
     assert.equal(await statusOf(a), 'withdrawn');
     assert.deepEqual(await refusalOf(() => tellFiled('first', a)), { code: '23514', constraint: 'quote_undecided' });
     assert.equal((await titled('customer', p, FILED)).length, 1);
@@ -177,7 +175,7 @@ describe('a withdrawal tells the customer, every time, within a budget (applicat
       type: 'applicationUpdate', title: TAKEN, body: 'تم سحب عرض مقاول أول على طلبك',   // 0521: «عرض X», no verb for a name
       target_type: 'request', target_id: p, actor_id: id.first, by_system: false,
     }]);
-    assert.deepEqual(await refusalOf(() => requote('first', a)), { code: '23514', constraint: 'quote_withdrawn' });
+    assert.equal(await statusOf(a), 'withdrawn');
     await withdraw('second', b);
     assert.deepEqual((await titled('customer', p, TAKEN)).map((n) => [n.actor_id, n.body]), [
       [id.first, 'تم سحب عرض مقاول أول على طلبك'],
