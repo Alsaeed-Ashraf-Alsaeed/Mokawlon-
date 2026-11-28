@@ -401,7 +401,7 @@ void main() {
       ], <int>[1, 1, 0, 1, 0], reason: 'in review: no files counted, the clock running, no deadlock, no second start');
     });
 
-    testWidgets('THE FILE: one Q8 read on the tap — the text, the email, the advert, the source, the timeline with its internal stage marked, the files; the box starts from the note on record', (WidgetTester tester) async {
+    testWidgets('THE FILE: one Q8 read on the tap — the text, the email, the advert, the source, the timeline with its internal stage marked, the files; the box stays empty, for the note on record is the last move\'s words and not the next move\'s (pwR5-B4)', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
       await pump(tester, s);
       await openFile(tester);
@@ -414,7 +414,8 @@ void main() {
         expect(find.text(text), findsOneWidget, reason: text);
       }
       expect(find.text(kComplaintQueueOpenFile), findsNothing);
-      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'نراجع الإعلان');
+      expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '',
+          reason: 'the file\'s note on record (نراجع الإعلان) filled the next move\'s box, and a closing pressed beside it sent the last move\'s words');
       expect(find.byType(Image), findsNothing, reason: 'no picture is fetched until it is asked for');
       expect(s.said.any((String l) => l.contains('/evidence/')), isFalse);
     });
@@ -565,6 +566,103 @@ void main() {
       await tapButton(tester, 'تمت المعالجة');
       expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
       expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length, find.text('تم حفظ القرار').evaluate().length], <int>[0, 1, 1]);
+      await _drainToasts(tester);
+    });
+
+    String boxOf(WidgetTester tester, int i) =>
+        tester.widget<TextField>(find.byType(TextField, skipOffstage: false).at(i)).controller!.text;
+
+    // pwR5-B4. A moderator asked the complainant for a clarification, the door accepted, and the box still held the request:
+    // the next move (a closing, or a second ask) sent it to the complainant as its own words. A move the door ACCEPTED spends
+    // its note; one it refused keeps it, for the moderator to correct and send again.
+    for (final (String, String, bool) move in <(String, String, bool)>[
+      ('start', 'بدء المعالجة', false),
+      ('clarification', 'طلب إيضاح', false),
+      ('resolve', 'تمت المعالجة', true),
+      ('close without action', 'إغلاق دون إجراء', true),
+    ]) {
+      testWidgets('AN ACCEPTED MOVE (${move.$1}) EMPTIES THE CASE\'S NOTE: the words typed were sent, the box is empty after, and the '
+          'case coming back to the open half never shows them again', (WidgetTester tester) async {
+        final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
+        await pump(tester, s);
+        await tester.enterText(find.byType(TextField), 'يرجى توضيح تاريخ الواقعة');
+        await tapButton(tester, move.$2);
+        expect(s.said.last, 'POST /admin/complaints/$_c1/decision', reason: 'the move went through');
+        expect((jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'], 'يرجى توضيح تاريخ الواقعة');
+        await _drainToasts(tester);
+        if (move.$3) {
+          // A closing move takes the case out of the open half: it is read again as an appeal reopened it.
+          expect(find.text(_c1), findsNothing, reason: 'the closing move left the open half');
+          s.rows = _items(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
+          await tapText(tester, 'المغلقة');
+          await tapText(tester, 'المفتوحة');
+          expect(find.text(_c1), findsOneWidget, reason: 'the case is back in the open half');
+        }
+        expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '',
+            reason: 'the note of the move the door accepted stayed in the box, to be sent with the next');
+      });
+    }
+
+    testWidgets('A REFUSED MOVE KEEPS THE NOTE, whatever the refusal — the page\'s rule, routed, no network, any other failure — and the '
+        'move sent again with it goes through and then empties the box', (WidgetTester tester) async {
+      const String typed = 'يرجى توضيح تاريخ الواقعة';
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField), typed);
+      // The page's own rule (no action named) refuses before anything is sent.
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(_needsAction), findsOneWidget);
+      expect(boxOf(tester, 0), typed, reason: 'a rule refusal');
+      expect(s.said, <String>[_open], reason: 'a refused move sends nothing');
+      await tester.tap(find.text('لا يوجد إجراء'));
+      await _settle(tester);
+      await tester.tap(find.text('بدء دراسة الشكوى').last);
+      await _settle(tester);
+      s.decision = (_) => _refusal(409, 'conflict', 'routed');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(kComplaintQueueRouted), findsOneWidget);
+      expect(boxOf(tester, 0), typed, reason: 'routed');
+      s.decision = (_) => throw http.ClientException('offline');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(_offline), findsOneWidget);
+      expect(boxOf(tester, 0), typed, reason: 'no network');
+      s.decision = (_) => _refusal(500, 'internal');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(_failed), findsOneWidget);
+      expect(boxOf(tester, 0), typed, reason: 'any other failure');
+      final int sent = s.said.where((String l) => l.startsWith('POST')).length;
+
+      s.decision = (Map<String, dynamic> body) => http.Response(
+          jsonEncode(<String, dynamic>{'complaint': _case(_c1, status: 'inReview', action: body['action'] as String, note: (body['note'] as String?) ?? '')}),
+          200,
+          headers: _json);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(s.said.where((String l) => l.startsWith('POST')).length, sent + 1);
+      expect((jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'], typed, reason: 'the words kept were the words sent again');
+      expect(boxOf(tester, 0), '', reason: 'accepted at last: the box is empty');
+      await _drainToasts(tester);
+    });
+
+    testWidgets('ANOTHER CASE\'S UNSENT DRAFT SURVIVES a move made on this one — one that keeps the case open and one that closes it — '
+        'and so does its keyboard focus', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected'), _row(_c2, subject: 'الثانية')]);
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'يرجى توضيح تاريخ الواقعة');
+      await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية');
+      EditableText second() => tester.widget<EditableText>(find.byType(EditableText, skipOffstage: false).at(1));
+      expect(second().focusNode.hasFocus, isTrue, reason: 'the draft being typed holds the keyboard');
+      await tapButton(tester, 'طلب إيضاح');
+      expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
+      expect(<String>[boxOf(tester, 0), boxOf(tester, 1)], <String>['', 'مسودة الثانية'], reason: 'the move was on the first case');
+      expect(second().focusNode.hasFocus, isTrue, reason: 'emptying one case\'s box took the keyboard from another\'s');
+      await _drainToasts(tester);
+
+      await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
+      await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية بعد التعديل');
+      await tapButton(tester, 'تمت المعالجة');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adCorrected', 'note': 'حُذف الإعلان المخالف'});
+      expect(<int>[find.text(_c1).evaluate().length, find.text(_c2).evaluate().length], <int>[0, 1], reason: 'the first case left');
+      expect(boxOf(tester, 0), 'مسودة الثانية بعد التعديل', reason: 'the closing of the first took the second\'s draft');
       await _drainToasts(tester);
     });
 

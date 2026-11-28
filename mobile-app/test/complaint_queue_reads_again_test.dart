@@ -114,6 +114,9 @@ class _Server {
   final Map<String, List<FutureOr<http.Response> Function()>> nexts = <String, List<FutureOr<http.Response> Function()>>{};
 
   FutureOr<http.Response> Function(String caseNumber, Map<String, dynamic> body) decision = _decided;
+
+  /// The note on record Q8's file carries: what the complainant is reading, the last move's words.
+  String fileNote = '';
   final List<String> said = <String>[];
 
   late final ApiClient client = ApiClient(
@@ -127,7 +130,7 @@ class _Server {
       }
       if (path.endsWith('/decision')) return decision(Uri.decodeComponent(path.split('/')[3]), jsonDecode(req.body) as Map<String, dynamic>);
       if (path.startsWith('/admin/complaints/')) {
-        return http.Response(jsonEncode(_case(Uri.decodeComponent(path.substring('/admin/complaints/'.length)))), 200, headers: _json);
+        return http.Response(jsonEncode(_case(Uri.decodeComponent(path.substring('/admin/complaints/'.length)), note: fileNote)), 200, headers: _json);
       }
       final String? cursor = req.url.queryParameters['cursor'];
       if (cursor != null) {
@@ -398,6 +401,62 @@ void main() {
         <int>[0, 1], reason: 'the pull was asked before the move landed: its answer brought the closed case back');
     await _drainToasts(tester);
   });
+
+  // pwR5-B4. The device walk: a moderator asked the complainant for a clarification and the door accepted; the complainant
+  // replied, a push read the register again, the moderator opened «ملف الشكوى», and the box showed the request again. A
+  // closing pressed then sent the request to the complainant as the closing words.
+  testWidgets('A CLARIFICATION ASKED, THE COMPLAINANT\'S REPLY HEARD, AND THE FILE OPENED: the box is empty throughout, and a closing '
+      'pressed on it is stopped by the rule for a closing without words, nothing sent', (WidgetTester tester) async {
+    const String asked = 'يرجى توضيح تاريخ الواقعة';
+    final _Server s = _Server(<FutureOr<http.Response> Function()>[
+      _page(<Object>[_row(_c1, status: 'inReview', action: 'adCorrected')]),
+      // The complainant replied: a stage more, and the case is in review again.
+      _page(<Object>[_row(_c1, status: 'inReview', action: 'clarificationRequested', stages: 3)]),
+    ]);
+    await _openRegister(tester, s);
+    await tester.enterText(find.byType(TextField), asked);
+    await _tapButton(tester, 'طلب إيضاح');
+    expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
+    await _drainToasts(tester);
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '', reason: 'the move was accepted');
+
+    s.fileNote = asked; // the door's record holds the request as the last note, as the complainant reads it
+    await _heard(tester);
+    expect(s.count(_open), 2, reason: 'the push read the register again');
+    await _tapText(tester, kComplaintQueueOpenFile);
+    expect(s.said.last, 'GET /admin/complaints/$_c1', reason: 'the file was opened');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '',
+        reason: 'the file of the case brought the request back into the box');
+
+    final int posts = s.said.where((String l) => l.startsWith('POST')).length;
+    await _tapButton(tester, 'تمت المعالجة');
+    expect(s.said.where((String l) => l.startsWith('POST')).length, posts, reason: 'the clarification request was sent as the closing words');
+    expect(find.textContaining('اكتب سبب الإغلاق'), findsOneWidget);
+  });
+
+  // pwR5-B4. A case that left the open half takes its draft with it: if it comes back (an appeal reopened it), the box is empty.
+  for (final String how in <String>['closed here', 'closed since the page was read (409)', 'no longer there (404)']) {
+    testWidgets('A CASE THAT LEFT THE OPEN HALF — $how — and came back with the next read shows an EMPTY box; the other case\'s '
+        'draft is where it was', (WidgetTester tester) async {
+      final List<Object> rows = <Object>[_row(_c1, action: 'adRemoved'), _row(_c2, subject: 'الثانية')];
+      final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(rows)]);
+      if (how.contains('409')) s.decision = (String n, Map<String, dynamic> body) => _refusal(409, 'conflict', 'closed');
+      if (how.contains('404')) s.decision = (String n, Map<String, dynamic> body) => _refusal(404, 'not_found');
+      await _openRegister(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'حُذف الإعلان المخالف');
+      await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودتي للثانية');
+      await _tapButton(tester, 'تمت المعالجة');
+      expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
+      expect(find.text(_c1, skipOffstage: false), findsNothing, reason: 'the case left at once');
+      await _drainToasts(tester);
+      await _heard(tester);
+      expect(s.count(_open), 2, reason: 'the register was read again');
+      expect(find.text(_c1, skipOffstage: false), findsOneWidget, reason: 'the case is back in the open half');
+      expect(<String>[
+        for (int i = 0; i < 2; i++) tester.widget<TextField>(find.byType(TextField, skipOffstage: false).at(i)).controller!.text,
+      ], <String>['', 'مسودتي للثانية'], reason: 'the first case\'s box held what it held when it left');
+    });
+  }
 
   for (final String how in <String>['a stage added', 'a file completed', 'the case gone from the list']) {
     testWidgets('AN OPENED FILE stays open where its case came back with the same counts — not read again, its picture kept; '
