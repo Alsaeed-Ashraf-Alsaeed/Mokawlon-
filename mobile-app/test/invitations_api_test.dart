@@ -197,16 +197,17 @@ void main() {
   });
 
   // offrw's block batch, BL0 (the owner approved the words, 27 Nov 2026): the customer who blocked the contractor cannot invite him (S8's first
-  // sentence; its second, built from the blocked list's path, is a later batch's), and an offer his block ended is closed for good (S9). The
+  // sentence; BL3 adds its second, built from the blocked list's path: «ألغِ الحظر أولًا من: حسابي ← الإعدادات ← الحسابات المحظورة»), and an offer his block ended is closed for good (S9). The
   // contractor who blocked the customer says the house's «blocked» (K8: this sheet said «حاول مرة أخرى» for ever). The server's names for them
   // are read both ways the plan spells them (`invitation_blocked`, `invitation_quote_blocked`, `blocked`, and the door's own `quote_blocked`).
   group('THE BLOCK\'S REFUSALS (BL0)', () {
     InviteRefusal of(int status, String code, [String? reason]) =>
         InviteRefusal.of(ApiException(status, code, extra: <String, dynamic>{if (reason != null) 'reason': reason}));
 
-    test('a contractor the customer blocked: S8\'s first sentence, in an alert, the row kept', () {
+    test('a contractor the customer blocked: S8 whole (its first sentence, then where to lift the block, no full stop at the end), in an alert, the row kept', () {
       final InviteRefusal r = of(409, 'conflict', 'invitation_blocked');
-      expect(<Object>[r.sentence, r.alert, r.dropsRow], <Object>['لا يمكنك دعوة حساب حظرته.', true, false]);
+      expect(<Object>[r.sentence, r.alert, r.dropsRow],
+          <Object>['لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي ← الإعدادات ← الحسابات المحظورة', true, false]);
     });
 
     test('an offer his block ended, after the block was lifted: S9, in an alert, the row kept; the door\'s own «quote_blocked» says the same', () {
@@ -355,8 +356,8 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
 
-    // offrw's block batch, BL0: the customer who blocked the contractor reads S8's first sentence in the alert, as he reads a refused offer's.
-    testWidgets('THE SHEET says «لا يمكنك دعوة حساب حظرته.» in an alert the customer closes, for a contractor he blocked; the row stays, not marked invited',
+    // offrw's block batch, BL0 and BL3: the customer who blocked the contractor reads S8 (its first sentence, then where to lift the block) in the alert, as he reads a refused offer's.
+    testWidgets('THE SHEET says S8, «لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: …», in an alert the customer closes, for a contractor he blocked; the row stays, not marked invited',
         (WidgetTester tester) async {
       WidgetController.hitTestWarningShouldBeFatal = true;
       addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
@@ -368,7 +369,7 @@ void main() {
         await tester.pump(const Duration(milliseconds: 100));
       }
       expect(find.byType(AlertDialog), findsOneWidget);
-      expect(find.text('لا يمكنك دعوة حساب حظرته.'), findsOneWidget);
+      expect(find.text('لا يمكنك دعوة حساب حظرته. ألغِ الحظر أولًا من: حسابي ← الإعدادات ← الحسابات المحظورة'), findsOneWidget);
       await tester.tap(find.text('حسنًا'));
       for (int i = 0; i < 5; i++) {
         await tester.pump(const Duration(milliseconds: 100));

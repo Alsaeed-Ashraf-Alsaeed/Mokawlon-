@@ -188,7 +188,11 @@ void main() {
       final int before = quotes.reads;
       await _fillAndSend(tester);
       expect(quotes.filed, 1, reason: '$reason: the door was asked once');
-      expect(find.text(kApiConflictMessages[reason]!), findsOneWidget, reason: '$reason: its sentence is on screen');
+      // BL3: for `apply_i_blocked` the app says S6 (the table's entry) and S7 after it, a space between: the owner's words, written out.
+      final String said = reason == 'apply_i_blocked'
+          ? 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.'
+          : kApiConflictMessages[reason]!;
+      expect(find.text(said), findsOneWidget, reason: '$reason: its sentence is on screen');
       expect(find.byType(QuoteFormSheet), findsNothing, reason: '$reason: the sheet is gone');
       expect(quotes.reads - before, 1, reason: '$reason: ONE read, by the page, after the sheet');
       await tester.pumpWidget(const SizedBox());
@@ -330,9 +334,14 @@ void main() {
   // offrw's block batch, BL0 (BL2; the owner approved the words 27 Nov 2026): a blocked contractor's first send is refused `apply_blocked` (the customer blocked
   // him) or `apply_i_blocked` (he blocked the customer). Each says its own sentence (S5, S6), and each is a fact of the PAIR, so an unblock lifts it and the kept
   // draft is sent again: the stuck memory does not hold it. An offer a block ended (`quote_blocked`) is a fact of the offer, closed for good: it stays remembered.
+  // BL3: S6 is said with S7 after it (a space between), where he lifts the block, built from the blocked list's path: «حسابي ← الإعدادات ← الحسابات المحظورة».
   for (final ({String reason, String sentence, bool stuck}) c in <({String reason, String sentence, bool stuck})>[
     (reason: 'apply_blocked', sentence: 'لا يمكنك تقديم عرض على هذا المشروع بسبب حظر صاحبه لك. يمكنك التقديم على مشاريع أخرى.', stuck: false),
-    (reason: 'apply_i_blocked', sentence: 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه.', stuck: false),
+    (
+      reason: 'apply_i_blocked',
+      sentence: 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.',
+      stuck: false,
+    ),
     (
       reason: 'quote_blocked',
       sentence: 'أُلغي عرضك بسبب حظر العميل لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع',

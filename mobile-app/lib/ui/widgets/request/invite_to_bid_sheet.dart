@@ -11,6 +11,7 @@ import '../../../data/models/company_model.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
+import '../../pages/profile_page.dart' show kBlockedListPath;
 import 'budget_chip.dart';
 import 'trade_picker.dart';
 
@@ -270,14 +271,19 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
   }
 }
 
+/// S8's second sentence (offrw's block batch, BL3; the owner approved the words on 27 and 28 Nov 2026), after the first («لا يمكنك دعوة حساب حظرته.»,
+/// the conflict table's `invitation_blocked`), a space between: where a customer lifts the block that stops his invitation. It ends with the path and no full
+/// stop, as the owner wrote it. The path is the one constant ([kBlockedListPath], item 44), and the sentence is the app's, not a table entry: the site's path is its own.
+const String kInviteBlockedListLine = 'ألغِ الحظر أولًا من: $kBlockedListPath';
+
 /// What the sheet says to an invitation that did not go — one set with the
 /// website's sheet (W-8l), word for word — and whether the project's row
 /// leaves the sheet: a project that is gone, not the customer's, or no longer
 /// open (W-8i2's 404 with no field, and its 409 `not_open`) is nothing to
 /// invite anyone to. A contractor whose offer on the project is closed (0510's 409 `quote_refused` and `quote_withdrawn`)
 /// is said in an alert ([alert]), and keeps the row: the project still takes everyone else. So are the three of offrw's block plan (BL2; the owner
-/// approved the words on 27 Nov 2026), whose sentences are the conflict table's: a contractor the customer blocked is not invited (S8's first sentence;
-/// its second, built from the blocked list's path, is a later batch's), an offer his block ended is closed for good after an unblock (S9), and a
+/// approved the words on 27 Nov 2026), whose sentences are the conflict table's: a contractor the customer blocked is not invited (S8: the table's first
+/// sentence, then [kInviteBlockedListLine], built from the blocked list's path), an offer his block ended is closed for good after an unblock (S9), and a
 /// customer the contractor blocked says the house's «blocked» (K8: the sheet said «حاول مرة أخرى» for ever), which is a toast, as before.
 @immutable
 class InviteRefusal {
@@ -322,7 +328,9 @@ class InviteRefusal {
       // The block's (BL2). The server names them `invitation_blocked` and `invitation_quote_blocked` (the plan's §3.2), or, as the other closed-offer
       // refusals say them on this door, `quote_blocked` (its §3.3), and `blocked` for the contractor's own block (also `invitation_blocked_them`):
       // the sheet reads each both ways, so it is the sentence that stands whichever name the server settles on.
-      if (error.status == 409 && error.reason == 'invitation_blocked') return InviteRefusal._(kApiConflictMessages['invitation_blocked']!, alert: true);
+      if (error.status == 409 && error.reason == 'invitation_blocked') {
+        return InviteRefusal._('${kApiConflictMessages['invitation_blocked']!} $kInviteBlockedListLine', alert: true);
+      }
       if (error.status == 409 && (error.reason == 'invitation_quote_blocked' || error.reason == 'quote_blocked')) {
         return InviteRefusal._(kApiConflictMessages['invitation_quote_blocked']!, alert: true);
       }

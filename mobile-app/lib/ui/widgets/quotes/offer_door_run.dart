@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 
 import '../../../data/api/quote_failure.dart';
 import '../../../data/models/service_application_model.dart';
+import '../../pages/profile_page.dart' show kBlockedListPath;
 
 /// What a door says when a send turns out to have landed although no answer came: a plain UI string, not an API message.
 const String kSentLine = 'تم الإرسال';
@@ -36,6 +37,15 @@ const Duration kMeterWait = Duration(seconds: 10);
 
 /// What a door says when it failed and nothing named why (no sentence from the wire).
 const String kOfferSendFailedLine = 'تعذر إرسال ردك، حاول مرة أخرى';
+
+/// S7 (offrw's block batch, BL3; the owner approved the words on 27 and 28 Nov 2026): said after the table's sentence for `apply_i_blocked` (S6: «لا يمكنك
+/// تقديم عرض على هذا المشروع لأنك حظرت صاحبه.», a contractor who blocked the customer presses «تقديم عرض»), a space between, so he is told where to lift it. The
+/// path is the three labels the person taps, from the one constant ([kBlockedListPath], item 44), never typed here. It is built by the app and is NOT a table
+/// entry: the site's table holds S6 alone and the site's path is its own.
+const String kApplyBlockedListLine = 'يمكنك إلغاء الحظر من: $kBlockedListPath.';
+
+/// The sentence a refusal is said in: the wire's own ([QuoteFailure.sentence]), and, for `apply_i_blocked`, S7 after it ([kApplyBlockedListLine]).
+String _refusalSentence(QuoteFailure f) => f.reason == 'apply_i_blocked' ? '${f.sentence} $kApplyBlockedListLine' : f.sentence;
 
 enum OfferDoorOutcome {
   /// The write landed (the door's own answer, or the fresh read after no answer showed it).
@@ -96,7 +106,7 @@ Future<OfferDoorResult> runOfferDoor({
     return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: f.sentence, failure: f);
   }
   if (f != null && f.readsAgain) {
-    return OfferDoorResult(OfferDoorOutcome.refusedReadAgain, sentence: f.sentence, failure: f);
+    return OfferDoorResult(OfferDoorOutcome.refusedReadAgain, sentence: _refusalSentence(f), failure: f);
   }
   if (f == null || f.mayHaveLanded) {
     // No answer: read BEFORE speaking. Only what the fresh offer shows is believed.
@@ -111,7 +121,7 @@ Future<OfferDoorResult> runOfferDoor({
     }
     return OfferDoorResult(OfferDoorOutcome.silentNotSent, sentence: f?.sentence ?? otherwise, failure: f, readDone: true);
   }
-  return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: f.sentence, failure: f);
+  return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: _refusalSentence(f), failure: f);
 }
 
 /// A sheet's State mixes this in to make its send wait after a 429 ([kMeterWait]); [metered] is part of the send's enabled test.
