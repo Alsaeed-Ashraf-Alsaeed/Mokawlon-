@@ -480,11 +480,12 @@ class _MyOffersPageState extends State<MyOffersPage> with ReadsAgainWhenShown<My
       child: Row(
         children: <Widget>[
           Expanded(
+            // No line cap and no ellipsis: the line is the owner's words and wraps (the BL3 review, L-1). With a cap of two lines, «ملغي»'s
+            // S19 (63 characters) was cut before «حظرك» at the largest text size, which left the contractor the old meaning and lost the block.
+            // The row is above an Expanded list, so a taller line only gives the list less room.
             child: Text(
               _filter.hint,
               key: const ValueKey<String>('offerChipHint'),
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.r, color: AppTheme.textSecondary),
             ),
           ),

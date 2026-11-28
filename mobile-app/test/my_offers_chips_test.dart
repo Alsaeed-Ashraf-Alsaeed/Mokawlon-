@@ -16,6 +16,7 @@
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -474,6 +475,36 @@ void main() {
       for (final String key in <String>['offersSort', 'offerChipHint']) {
         final Rect r = tester.getRect(find.byKey(ValueKey<String>(key)));
         expect(screen.contains(r.topLeft) && r.right <= screen.right + 0.01, isTrue, reason: '$key inside the screen at $scale');
+      }
+      // «ملغي» (BL3, S19) says both causes of the chip in 63 characters: at the largest text size it was cut before «حظرك» (the BL3 review, L-1), so
+      // the contractor read the old meaning and lost the block. The owner's sentence is read whole at every size, with no ellipsis.
+      await _tapChip(tester, 'cancelled');
+      expect(tester.takeException(), isNull, reason: 'text at $scale, «ملغي»');
+      final Finder hint = find.byKey(const ValueKey<String>('offerChipHint'));
+      expect(tester.widget<Text>(hint).data, 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك', reason: 'the chip says S19 at $scale');
+      expect(tester.renderObject<RenderParagraph>(hint).didExceedMaxLines, isFalse, reason: 'S19 is whole, no ellipsis, at text $scale');
+    }
+  });
+
+  // The test font is the app's own face, narrower than the phone's Noto Naskh Arabic UI: S19 wraps to a third line at 2.0x on the phone (the BL3 review's
+  // render, offrw-plan/block/review/bl3/render/chip-hint-cancelled-2.0.png) and at 2.5x here, so these sizes are where the two meet, and 3.0x and a small phone
+  // are past it. Whole means no ellipsis, whatever the size: the line is the owner's words, and a cut one says the old meaning.
+  testWidgets('AT THE LARGEST TEXT SIZES every chip\'s line under it is whole: nine hints, no ellipsis, nothing overflows (the BL3 review, L-1)',
+      (WidgetTester tester) async {
+    for (final (Size size, double scale) in <(Size, double)>[
+      (const Size(412, 915), 2),
+      (const Size(412, 915), 2.5),
+      (const Size(412, 915), 3),
+      (const Size(320, 568), 2.5),
+      (const Size(320, 568), 3),
+    ]) {
+      await _open(tester, size: size, scale: scale);
+      for (final String wire in _wires) {
+        await _tapChip(tester, wire);
+        final Finder hint = find.byKey(const ValueKey<String>('offerChipHint'));
+        expect(tester.takeException(), isNull, reason: '$wire at $scale on $size');
+        expect(tester.renderObject<RenderParagraph>(hint).didExceedMaxLines, isFalse,
+            reason: '«$wire» hint whole at $scale on $size: ${tester.widget<Text>(hint).data}');
       }
     }
   });
