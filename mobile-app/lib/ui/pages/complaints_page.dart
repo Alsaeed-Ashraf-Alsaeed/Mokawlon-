@@ -290,7 +290,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
         _error = noType ? null : problem;
       });
       // After the frame that draws the sentence, so it can be found and measured.
-      WidgetsBinding.instance.addPostFrameCallback((_) => noType ? _showPicker() : _bringIntoView(_errorKey, onlyIfHidden: true));
+      WidgetsBinding.instance.addPostFrameCallback((_) => noType ? _showPicker() : _bringIntoView(_errorKey));
       return;
     }
 
@@ -639,28 +639,21 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   /// aligned by its top, the sentence at its foot was under the keyboard).
   void _showPicker() => _bringIntoView(_categorySentenceKey, alignment: 0.7);
 
-  /// Brings the sentence under [key] into view. The form is one long lazy list: when what is wanted is far above the button it
-  /// is not built, so the page goes to the top first and then to it. [onlyIfHidden]: the sentence is moved only if it is not
-  /// already on screen, the nearest way (up if it is above, down if it is below), so what the person has in front of them does
-  /// not jump: the refusals above the button, which are usually right there (but a lazy list can move its content a little
-  /// when the sentence is inserted, and then it is under the bar).
-  void _bringIntoView(GlobalKey key, {double alignment = 1, bool onlyIfHidden = false}) {
+  /// Brings the sentence under [key] into view, at [alignment] of the room the person has (0.5: the middle). The form is one long
+  /// lazy list: when what is wanted is far above the button it is not built, so the page goes to the top first and then to it.
+  /// Always moved, even when it is already on screen: a lazy list moves its content a little when the sentence is inserted (the
+  /// name's, above the button, was left under the bar), and a page that decides by where the sentence is would have to measure
+  /// that after the move.
+  void _bringIntoView(GlobalKey key, {double alignment = 0.5}) {
     if (!mounted) return;
     void toIt() {
       final BuildContext? at = key.currentContext;
-      if (at == null || !at.mounted) return;
-      const Duration move = Duration(milliseconds: 250);
-      if (onlyIfHidden) {
-        Scrollable.ensureVisible(at, duration: move, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
-        Scrollable.ensureVisible(at, duration: move, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
-      } else {
-        Scrollable.ensureVisible(at, duration: move, alignment: alignment);
-      }
+      if (at != null && at.mounted) Scrollable.ensureVisible(at, duration: const Duration(milliseconds: 250), alignment: alignment);
     }
 
     if (key.currentContext != null) {
       toIt();
-    } else if (!onlyIfHidden && _scroll.hasClients) {
+    } else if (_scroll.hasClients) {
       _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut).then((_) {
         if (mounted) toIt();
       });
