@@ -14,6 +14,7 @@
 import 'dart:io' show File;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph, TextBox;
 import 'package:flutter/services.dart' show ByteData, FontLoader;
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -253,8 +254,17 @@ void main() {
           final Rect text = tester.getRect(name);
           expect(text.right, lessThanOrEqualTo(card.right + 0.5), reason: 'the name stays inside the card');
           expect(tester.getRect(_seal).overlaps(text.deflate(0.5)), isFalse, reason: 'the seal stands beside the name, not over it');
-          // BESIDE it: on its left (a right-to-left line), 3 away from the name's box, which is the name's own width for a short name and the room left for a long one.
-          expect(text.left - tester.getRect(_seal).right, closeTo(3.w, 0.6), reason: 'the seal follows the name, not parked at the card\'s far edge');
+          // BESIDE it: on its left (a right-to-left line), 3 away from the name's LAST GLYPH (the painted text, not its box: a box that is stretched to the card's
+          // width leaves a short name at the right edge and the seal parked a hand's width from it).
+          final RenderParagraph paragraph = tester.renderObject<RenderParagraph>(name);
+          final List<TextBox> glyphs = paragraph.getBoxesForSelection(TextSelection(baseOffset: 0, extentOffset: n.value.length));
+          final double glyphLeft = glyphs.map((TextBox b) => paragraph.localToGlobal(Offset(b.left, 0)).dx).reduce((double a, double b) => a < b ? a : b);
+          // A name of one line ends where its glyphs end; a name that wraps leaves slack at the end of its lines, so there the box's own edge is the measure.
+          if (n.key == 'short') {
+            expect(glyphLeft - tester.getRect(_seal).right, closeTo(3.w, 1.0), reason: 'the seal follows the name\'s last glyph (name ends at $glyphLeft, seal at ${tester.getRect(_seal)})');
+          } else {
+            expect(text.left - tester.getRect(_seal).right, closeTo(3.w, 0.6), reason: 'the seal follows the name\'s box, which fills the room the seal leaves');
+          }
           // Level with the name's FIRST line (12.5 at a line height of 1.25, at the text size in use), whatever the name's length.
           final double firstLine = 12.5.r * 1.25 * scale;
           expect(tester.getRect(_seal).center.dy, closeTo(text.top + firstLine / 2, 1.5), reason: 'level with the first line (painted ${tester.getRect(_seal)}, name $text)');
