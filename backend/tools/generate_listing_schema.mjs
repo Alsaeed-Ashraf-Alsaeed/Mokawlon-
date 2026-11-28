@@ -60,10 +60,10 @@ const src = readDart(DART);
 // ------------------------------------------------ resolved from the source
 
 // A question's form copy — `hint`, and `whenTrue` for a follow-up — is carried when the Dart declares one, as the
-// project generator does. Goods questions now declare hints (batch B5's two, and under every question a materials or an
-// equipment type declares itself and the machine block, batches B8a and B8b; the tools and spare-parts types, the other
-// shared blocks and the «أخرى» types are still to come), so the mirror this generator writes carries them once the site
-// lane regenerates it. The reference
+// project generator does. Goods questions now declare hints (batch B5's two, and under every question a materials, an
+// equipment, a tools or a spare-parts type declares itself and the machine block, batches B8a, B8b and B8c; the other
+// shared blocks and the «أخرى» types are B8d's, still to come), so the mirror this generator writes carries them once the
+// site lane regenerates it. The reference
 // seed (`seeds/listing-catalogue.mjs` runs this generator with `--out`) writes `spec_fields` rows with no hint, so a
 // hint changes no row of it. This file is not touched either way.
 const EXTRAS = {extras: true};
