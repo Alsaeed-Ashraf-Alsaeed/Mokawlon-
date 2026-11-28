@@ -20,10 +20,13 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/api/trades_api.dart';
 import 'package:real_state/data/models/sponsored_ad_model.dart';
 import 'package:real_state/ui/pages/ad_queue_api_page.dart';
+import 'package:real_state/ui/widgets/moderation/queue_person_line.dart';
 
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _ad1 = '01a0c1d2-0000-7000-8000-0000000ad001';
 const String _ad2 = '01a0c1d2-0000-7000-8000-0000000ad002';
+const String _ad3 = '01a0c1d2-0000-7000-8000-0000000ad003';
+const String _ad4 = '01a0c1d2-0000-7000-8000-0000000ad004';
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],
@@ -178,13 +181,36 @@ void main() {
       expect(find.text('إدارة الإعلانات'), findsOneWidget);
       expect(<int>[find.text('إعلان التجربة').evaluate().length, find.text('إعلان ثان').evaluate().length], <int>[1, 1]);
       expect(find.text('مؤسسة التجربة'), findsNWidgets(2), reason: 'the card names its publisher, and so does the row under it, as on the Firebase page');
-      expect(find.text('+966552160050'), findsWidgets, reason: 'a row whose publisher is unnamed shows the number it publishes');
+      expect(find.text('+966552160050'), findsNothing, reason: 'a row whose publisher is unnamed says «بدون اسم», never the number its advert publishes in the name\'s place (pathwalk 28 Nov, Q2 item 3)');
       // Two rows' badges and the «قيد المراجعة» tab (G5).
       expect(find.text('قيد المراجعة'), findsNWidgets(3));
       expect(<int>[find.text('اعتماد ونشر').evaluate().length, find.text('رفض').evaluate().length], <int>[2, 2]);
       // G5 (owner, 6 Nov): the old app's filters are back, as four tabs over the same queue; still no delete.
       expect(<int>[find.text('حذف').evaluate().length, find.byType(ChoiceChip).evaluate().length], <int>[0, 4]);
       expect(find.textContaining('يعرض هذا الجدول'), findsNothing, reason: 'two rows are not a full page');
+    });
+
+    /// The person line of every row, in row order: the text under each [QueuePersonLine].
+    List<String> personLines() => <String>[
+          for (final Element e in find.descendant(of: find.byType(QueuePersonLine), matching: find.byType(Text)).evaluate()) (e.widget as Text).data ?? '',
+        ];
+
+    testWidgets('A BLANK PUBLISHER NAME is «بدون اسم» on the person line (a waiting row and a history row), whatever blank means (none, empty, spaces), and never the dial number in its place (review of A1, L1; pathwalk 28 Nov, Q2 item 3)', (WidgetTester tester) async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        _row(_ad1),
+        _row(_ad2, title: 'إعلان ثان', publisherName: ''),
+        _row(_ad3, title: 'إعلان ثالث', publisherName: '   '),
+        _row(_ad4, title: 'إعلان رابع', publisherName: null),
+      ]));
+      await pump(tester, s);
+      // Every row carries the same public call number (`_row`'s contactPhone): the wrong pick is the one that draws it for a name.
+      expect(personLines(), <String>['مؤسسة التجربة', 'بدون اسم', 'بدون اسم', 'بدون اسم'], reason: 'the waiting rows');
+      expect(find.text('+966552160050'), findsNothing);
+      await tester.tap(find.widgetWithText(ChoiceChip, 'المنشورة'));
+      await _settle(tester);
+      expect(s.said.last, 'GET /admin/ads?status=published&limit=50', reason: 'CONTROL: the history tab was read');
+      expect(personLines(), <String>['مؤسسة التجربة', 'بدون اسم', 'بدون اسم', 'بدون اسم'], reason: 'the history rows');
+      expect(find.text('+966552160050'), findsNothing);
     });
 
     testWidgets('NOTHING WAITING: the Firebase page\'s words', (WidgetTester tester) async {

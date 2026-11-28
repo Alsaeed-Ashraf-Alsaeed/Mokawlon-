@@ -302,12 +302,14 @@ class _AdQueueApiPageState extends State<AdQueueApiPage> with ReadsAgainWhenShow
   }
 
   /// The publisher, with their picture: a tap opens their profile (S-C3b). The same line on a waiting row and on a
-  /// history row.
+  /// history row. No name is «بدون اسم», as the properties' and the projects' queues say (pathwalk, 28 Nov 2026, Q2 item 3; the A1 review's L1):
+  /// the advert's public call number is the number it publishes for callers, not the publisher's name, and it stood in the name's place here. The
+  /// number keeps its own place, the call button of the advert's page.
   Widget _who(SponsoredAd ad) => QueuePersonLine(
         row: ad,
         profiles: widget.profiles,
         child: Text(
-          ad.publisherName.trim().isNotEmpty ? ad.publisherName : ad.callablePhone,
+          ad.publisherName.trim().isNotEmpty ? ad.publisherName : 'بدون اسم',
           textAlign: TextAlign.right,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
