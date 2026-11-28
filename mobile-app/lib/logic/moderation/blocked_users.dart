@@ -27,6 +27,11 @@ import '../../data/api/saved_remote.dart' show isApiId;
 /// * It is mirrored to the server for signed-in users so it follows them to a
 ///   new device, but a failed mirror never costs the block on this device.
 ///
+/// One exception, offrw's block plan (0525): a signed-in caller's block of an account asks the server FIRST ([block]), because the server
+/// refuses a block over a hire under way ([BlockBarred]) and a block made here first would hide the contractor the customer hired, and send
+/// the refused block again at every sync. The refusal holds nothing here. The local-first path is what is left when the server cannot be
+/// reached, and for a guest.
+///
 /// The list is the server's: the boards leave a blocked person's rows out there,
 /// for whoever asks, and
 /// their rows carry nothing for this device's copy to match — every API reader
@@ -81,7 +86,7 @@ class BlockedUsers extends ChangeNotifier {
   ValueListenable<int> get serverListChanged => _serverListChanged;
   final ValueNotifier<int> _serverListChanged = ValueNotifier<int>(0);
 
-  /// A send the server took, told once the queue has answered ([_enqueue]).
+  /// The list changed under this device by a send the server took or refused for good, told once the queue has answered ([_inTurn]).
   bool _taken = false;
 
   /// How long a server sync is trusted before the list is read again. A block
@@ -272,25 +277,66 @@ class BlockedUsers extends ChangeNotifier {
 
   /// Blocks [id], the API's account id, for the user identified by
   /// [ownerPhone] (empty for guests). [name] is what «المحظورون» shows for it.
+  /// Answers the refusal when the server will not take the block ([BlockBarred]: a hire is under way between the two, 0525), or null.
   ///
-  /// The local list is updated and persisted first, so the UI can hide the
-  /// content immediately and the block survives even if the mirror write fails.
+  /// A signed-in caller asks the SERVER first, in its turn after the sends already queued: taken, the block is held here at once as one the
+  /// server has (nothing is still to send, and the lists read before it are read again, [serverListChanged]); refused for good ([BlockBarred],
+  /// [BlockRefused]), NOTHING is held, the second press asks again (a refused block leaves nothing for «already blocked» to stop on), and a
+  /// [BlockBarred] is the answer for the page to say; and if the server cannot be reached (no connection, its own fault, a meter) the block is
+  /// made here as it always was: listed at once, saved, and sent again at the next sync, which does not retry the one try just made.
+  ///
+  /// A guest has no server to ask: the block is held here and kept to send, as before.
   ///
   /// Only the API's ids are taken: anything else (a phone) names no account M2
   /// can block, and held here it would hide the person until the next read of
   /// the list dropped it, with no row in «المحظورون» to show or undo it.
-  Future<void> block(String id, {required String ownerPhone, String name = ''}) async {
-    if (id.isEmpty || _blocked.contains(id)) return;
-    if (!isApiId(id)) return;
+  Future<BlockBarred?> block(String id, {required String ownerPhone, String name = ''}) async {
+    if (id.isEmpty || _blocked.contains(id)) return null;
+    if (!isApiId(id)) return null;
 
+    if (ownerPhone.isEmpty) {
+      await _holdBlock(id, name);
+      return null;
+    }
+
+    final int generation = _generation;
+    BlockBarred? barred;
+    await _inTurn(generation, () async {
+      // Not for another account's list: the turn came after the list changed hands.
+      if (generation != _generation) return;
+      try {
+        await _remote.block(ownerPhone: ownerPhone, blockedId: id);
+      } on BlockBarred catch (refusal) {
+        barred = refusal;
+        return;
+      } on BlockRefused {
+        // Never to be taken (an account not there, one's own). Nothing was held.
+        return;
+      } catch (e, s) {
+        debugPrint('BlockedUsers.block could not ask the server, kept to send: $e');
+        debugPrintStack(stackTrace: s);
+        if (generation == _generation) await _holdBlock(id, name);
+        return;
+      }
+      if (generation != _generation) return;
+      _blocked.add(id);
+      if (name.isNotEmpty) _names[id] = name;
+      _pending.remove(id);
+      _editedAt[id] = ++_edits;
+      _taken = true;
+      await _persist();
+      notifyListeners();
+    });
+    return barred;
+  }
+
+  /// Holds a block made here that the server has not taken: listed, named, saved, and marked still to send.
+  Future<void> _holdBlock(String id, String name) async {
     _blocked.add(id);
     if (name.isNotEmpty) _names[id] = name;
     _mark(id, blocking: true);
     await _persist();
     notifyListeners();
-
-    if (ownerPhone.isEmpty) return;
-    return _enqueue(id, ownerPhone);
   }
 
   /// Blocks whoever posted [content] (M2b), from a page that names nobody, and answers the account blocked.
@@ -351,9 +397,15 @@ class BlockedUsers extends ChangeNotifier {
   /// lists twice, the first time between the two.
   Future<void> _enqueue(String id, String ownerPhone) {
     final int generation = _generation;
+    return _inTurn(generation, () => _send(id, ownerPhone, generation));
+  }
+
+  /// [work], in its turn after every send queued before it: one send at a time. The turn that is last in the queue tells [serverListChanged]
+  /// when any of them changed the list ([_taken]).
+  Future<void> _inTurn(int generation, Future<void> Function() work) {
     late final Future<void> turn;
     turn = (_sending ?? Future<void>.value()).then((_) async {
-      await _send(id, ownerPhone, generation);
+      await work();
       if (!identical(_sending, turn) || generation != _generation || !_taken) return;
       _taken = false;
       _serverListChanged.value++;
@@ -361,9 +413,9 @@ class BlockedUsers extends ChangeNotifier {
     return _sending = turn;
   }
 
-  /// Never throws. Taken, or refused for good ([BlockRefused]), the mark goes;
-  /// anything else keeps it for the next sync. Not when the list changed hands,
-  /// or the id was changed again meanwhile: that change is still to send.
+  /// Never throws. Taken, the mark goes; refused for good ([BlockRefused], or [BlockBarred]: a hire under way, 0525) the block is put back
+  /// COMPLETELY ([_putBack]) and says nothing: no page is waiting to say it, and the next list read leaves it out; anything else keeps the
+  /// mark for the next sync. Not when the list changed hands, or the id was changed again meanwhile: that change is still to send.
   Future<void> _send(String id, String ownerPhone, int generation) async {
     final bool? blocking = _pending[id];
     if (generation != _generation || blocking == null) return;
@@ -376,7 +428,13 @@ class BlockedUsers extends ChangeNotifier {
       }
       if (generation == _generation) _taken = true;
     } on BlockRefused {
-      // Never to be taken. The next read of the server's list leaves it out.
+      // Never to be taken: put back, as the server's list is.
+      await _putBack(id, generation, edit);
+      return;
+    } on BlockBarred {
+      // A hire is under way between the two (0525): the same, and it is not sent again.
+      await _putBack(id, generation, edit);
+      return;
     } on UnblockLimited catch (e) {
       // 0521: the lift is refused for now, and the block STANDS on the server: put it back here, with nothing to send again, and let the page say why. Not when the list
       // changed hands or the id was changed again meanwhile (that change is the one still to send).
@@ -400,6 +458,21 @@ class BlockedUsers extends ChangeNotifier {
     if (generation != _generation || _editedAt[id] != edit) return;
     _pending.remove(id);
     await _persist();
+  }
+
+  /// A block the server refused for good, made here while it could not be sent, undone COMPLETELY (K9): the id, its name and its mark go, it is
+  /// saved, the page showing the list is told, and the lists that hid the person are read again. Not when the list changed hands or the id was
+  /// changed again meanwhile (that change is the one still to send). A second press asks the server again: nothing is left for [block]'s
+  /// «already blocked» to stop on.
+  Future<void> _putBack(String id, int generation, int? edit) async {
+    if (generation != _generation || _editedAt[id] != edit) return;
+    _blocked.remove(id);
+    _names.remove(id);
+    _pending.remove(id);
+    _editedAt[id] = ++_edits;
+    _taken = true;
+    await _persist();
+    notifyListeners();
   }
 
   /// Drops the in-memory list on sign-out.
