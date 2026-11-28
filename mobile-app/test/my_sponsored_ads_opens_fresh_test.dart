@@ -944,5 +944,21 @@ void main() {
       expect(find.text(failed), findsNothing);
       expect(find.textContaining('لم تنشر أي إعلان بعد'), findsNothing);
     });
+
+    testWidgets('A NEXT PAGE failing (ads already on screen) keeps the ads: the whole-page sentence is for a list with nothing read', (WidgetTester tester) async {
+      final _Owner owner = _Owner()..total = 120;
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      expect(_pill('قيد المراجعة'), isTrue, reason: 'CONTROL: the first page is on screen');
+      owner.fail = true;
+      await cubit.loadMine(more: true);
+      await _settle(tester);
+      expect(cubit.mineFailed, isTrue, reason: 'CONTROL: the next page failed, and the cubit says so');
+      expect(_pill('قيد المراجعة'), isTrue, reason: 'the rows read are still drawn');
+      expect(find.text(failed), findsNothing);
+    });
   });
 }
