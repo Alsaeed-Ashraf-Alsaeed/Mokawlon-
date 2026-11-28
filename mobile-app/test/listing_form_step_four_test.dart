@@ -96,10 +96,18 @@ void main() {
       });
     }
 
-    testWidgets('a draft with NO city shows the picker\'s own prompt under the mode\'s label', (WidgetTester tester) async {
+    testWidgets('a form with NO city says «اختر الموقع» in the empty field, and the line above it already says the order (region, city, district)', (WidgetTester tester) async {
       await openGoodsForm(tester, existing: savedListing(type: 'excavator', offer: _rent, city: ''), openOnStep: 3);
-      expect(find.text('اختر المنطقة ثم المدينة ثم الحي'), findsOneWidget);
+      expect(find.text('اختر الموقع'), findsOneWidget);
+      expect(find.text('اختر المنطقة ثم المدينة ثم الحي', skipOffstage: false), findsNothing, reason: 'the order is said once, in the line over the field');
+      expect(find.text('اختر المنطقة والمدينة', skipOffstage: false), findsNothing, reason: 'and not the picker\'s own default either');
       _expectWords(_rentLabel, _rentHint);
+    });
+
+    testWidgets('a form WITH a city shows the city and not the prompt', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('cement', _sale), openOnStep: 3);
+      expect(find.text('الرياض'), findsOneWidget);
+      expect(find.text('اختر الموقع', skipOffstage: false), findsNothing);
     });
   });
 

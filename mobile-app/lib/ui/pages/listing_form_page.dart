@@ -77,7 +77,7 @@ class _Limits {
 /// package weight or engine hours. A single scroll of that is unreadable.
 ///
 /// The steps are the site's five sections — الصنف ونوع العرض,
-/// مواصفات X, الكمية والسعر, الموقع, العنوان والصور — because a
+/// مواصفات X, الكمية والسعر, الموقع, العنوان والصور (a wish, which has no photographs: العنوان والوصف) — because a
 /// seller who starts on the phone and finishes in the browser must be asked
 /// the same things in the same order (the site still calls the fourth «الموقع والتواصل» until it
 /// catches up). Steps 2 to 5 follow the mode: a sale, a hire, a wish.
@@ -134,8 +134,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
     'العنوان والصور',
   ];
 
-  /// The title of step [i], which follows the mode for step 3 (goods plan §3.3: «مدة الإيجار والسعر», «الكمية والميزانية», …).
-  String _titleOf(int i) => i == 2 ? listingStepThreeTitle(_mode) : _stepTitles[i];
+  /// The title of step [i], which follows the mode for step 3 (goods plan §3.3: «مدة الإيجار والسعر», «الكمية والميزانية», …) and, for step 5, whether the step draws photographs: a wish
+  /// has none, so it is «العنوان والوصف» (§3.5). The banner a send raises over a step says its number alone («الخطوة 5: »), so only the header carries the name.
+  String _titleOf(int i) => i == 2
+      ? listingStepThreeTitle(_mode)
+      : i == 4
+          ? listingStepFiveTitle(photos: _showsPhotos)
+          : _stepTitles[i];
 
   late final PageController _pager = PageController(initialPage: widget.openOnStep);
   late int _step = widget.openOnStep;
@@ -192,6 +197,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// model a good already holds under a type that does not ask it stays on screen so the seller sees it and may clear it, and it is sent while it is there (§10, [listingShowsModel]).
   String? _modelHeldFor;
   late List<PickedPhoto> _images;
+
+  /// Whether the wish this edit opened over holds photographs. The server takes photographs on a wish, so an older row can hold some; the section is then drawn (optional, with
+  /// the photographs it holds) and they are sent, so the seller sees them and may remove or add (§10, [listingShowsPhotos]). Never true for a new wish or a wish with none. It
+  /// ends when the seller picks another offer: a sale or a hire asks its own photographs, and coming back to «مطلوب» asks first and takes them off (§10.5).
+  bool _wishPhotosHeld = false;
 
   bool _busy = false;
 
@@ -257,6 +267,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   bool get _isWanted => _mode?.isWanted ?? false;
 
+  /// Whether step 5 draws the photographs now, and the send carries them: the offer asks them, or the wish being edited holds some.
+  bool get _showsPhotos => listingShowsPhotos(_mode, held: _wishPhotosHeld);
+
   /// Whether step 5 draws «الموديل» now: the type asks it, or the good holds one under this type.
   bool get _showsModel {
     final ListingTypeSpec? spec = _typeSpec;
@@ -316,6 +329,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       if (_typeKey != null && existing.model.trim().isNotEmpty) _modelHeldFor = _typeKey;
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
+    _wishPhotosHeld = existing != null && _isWanted && _images.isNotEmpty;
     _city = existing?.city ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.
@@ -432,6 +446,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     setState(() {
       _unmark(ListingFieldIds.offer);
       _unmark(ListingFieldIds.wantedKind);
+      _wishPhotosHeld = false;
       _choice = choice;
       _offer = offerForChoice(spec, choice);
       _clearAfterOffer();
@@ -961,8 +976,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       // which had a second control for the same fact and could contradict it.
       deliveryAvailable: deliveryAvailableFor(deliveryScope),
       deliveryScope: deliveryScope,
-      images: listingAsksPhotos(offerMode) ? _images.urls : <String>[],
-      uploadIds: listingAsksPhotos(offerMode) ? _images.uploadIds : const <String?>[],
+      images: listingShowsPhotos(offerMode, held: _wishPhotosHeld) ? _images.urls : <String>[],
+      uploadIds: listingShowsPhotos(offerMode, held: _wishPhotosHeld) ? _images.uploadIds : const <String?>[],
       specs: specs,
       // An edit keeps its original date — no queue jumping; the run restarts.
       date: existing?.date ?? now.toString(),
@@ -1143,7 +1158,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       case ListingFieldIds.period:
         return mode.isTimed;
       case ListingFieldIds.photos:
-        return listingAsksPhotos(mode);
+        return listingShowsPhotos(mode, held: _wishPhotosHeld);
       default:
         return true;
     }
@@ -1957,7 +1972,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
           enabled: !_busy,
           label: place.label,
           description: place.hint,
-          hint: 'اختر المنطقة ثم المدينة ثم الحي',
+          // The line over the field already says «المنطقة ثم المدينة ثم الحي…», so the empty field says only what to do.
+          hint: 'اختر الموقع',
           onChanged: (PlaceSelection picked) {
             // The picker never offers 'الكل' as a place, but the guard stays:
             // this is the value the marketplace filters compare by equality.
@@ -1980,11 +1996,14 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final ListingMode? mode = _mode;
     final ListingFieldWords brand = listingBrandWords(mode);
     final ListingFieldWords model = listingModelWords(mode);
+    final ListingFieldWords photos = listingPhotosWords(mode);
+    final ListingTypeSpec? spec = _typeSpec;
+    final String? modelExample = spec == null ? null : listingModelExample(spec);
     return _stepBody(<Widget>[
       _framed(
         ListingFieldIds.title,
         _question(
-          _label('عنوان العرض', kListingTitleHint),
+          _label(listingTitleLabel(mode), kListingTitleHint),
           CustomField(
             key: const ValueKey<String>('goods-title'),
             width: double.infinity,
@@ -1993,7 +2012,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
             controller: _title,
             focusNode: _focus[ListingFieldIds.title],
             enabled: !_busy,
-            hint: 'مثال: ${listingTitleExample(_typeSpec?.group.family ?? _family, mode)}',
+            hint: 'مثال: ${listingTitleExample(spec?.group.family ?? _family, mode, type: spec)}',
             onChanged: (_) => setState(() => _unmark(ListingFieldIds.title)),
             onTap: () => adjustCursor(_title, setState),
           ),
@@ -2059,20 +2078,20 @@ class _ListingFormPageState extends State<ListingFormPage> {
               controller: _model,
               focusNode: _focus[ListingFieldIds.model],
               enabled: !_busy,
-              hint: 'مثال: 320D',
+              hint: modelExample == null ? '' : 'مثال: $modelExample',
               onChanged: (_) => _edited(ListingFieldIds.model),
               onTap: () => adjustCursor(_model, setState),
             ),
           ),
         ),
       ],
-      // A sale and a hire carry photographs; a wish describes what is looked for and carries none (§3.5).
-      if (listingAsksPhotos(mode)) ...<Widget>[
+      // A sale and a hire carry photographs; a wish describes what is looked for and carries none (§3.5), unless the wish being edited already holds some (optional, then).
+      if (_showsPhotos) ...<Widget>[
         SizedBox(height: 12.h),
         _framed(
           ListingFieldIds.photos,
           _question(
-            _label('صور المعروض', listingPhotosHint()),
+            _label(photos.label, photos.hint),
             SitePhotoPicker(
               upload: context.read<UsersCubit>().uploadPublicPhoto,
               photos: _images,

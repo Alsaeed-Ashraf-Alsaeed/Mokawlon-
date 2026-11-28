@@ -10,6 +10,7 @@ import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart' show ListingMode;
 import 'package:real_state/data/models/listing_model.dart';
+import 'package:real_state/ui/widgets/request/site_photos.dart' show SitePhotoPicker;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'goods_form_harness.dart';
@@ -17,30 +18,41 @@ import 'goods_step_two_harness.dart';
 
 const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
 
-/// The three sentences of the description's line, the two of the brand's, and the four examples, written out from §3.5.
-const String _descSale = 'اشرح حالة المعروض ومصدره وما يميّزه';
-const String _descRent = 'اذكر حالة المعدة وشروط التأجير وما يشمله السعر';
-const String _descWant = 'اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم';
+/// The four sentences of the description's line (each says the box is optional), the two of the brand's, and the six examples, written out from §3.5 and the lead's words of the fix round.
+const String _descSale = 'اختياري — اشرح حالة المعروض ومصدره وما يميّزه';
+const String _descRent = 'اختياري — اذكر حالة المعدة وشروط التأجير وما يشمله السعر';
+const String _descWant = 'اختياري — اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم';
+const String _descWantRent = 'اختياري — اشرح ما تحتاجه بالتفصيل: المواصفات ومدة الاستئجار وموعد البدء';
 const String _brandSale = 'اختياري — المشترون يبحثون بها';
 const String _brandRent = 'اختياري — المستأجرون يبحثون بها';
 const String _egMaterials = 'أسمنت مقاوم للأملاح — 200 كيس، توصيل للرياض';
 const String _egEquipment = 'بوكلين كاتربيلر 320D موديل 2018';
 const String _egTools = 'مطرقة هيلتي TE 70 بحالة ممتازة';
 const String _egRent = 'بوبكات للإيجار بالساعة مع مشغّل';
+const String _egScaffold = 'سقالات معدنية للإيجار شهريًا';
 const String _egBuy = 'مطلوب 50 طن حديد تسليح 16 مم';
+const String _egBuyMachine = 'مطلوب بوكلين 20 طن موديل 2015 أو أحدث';
 const String _egWantRent = 'مطلوب كرين 50 طن للإيجار شهرًا';
 const String _photosHint = 'صورة واحدة على الأقل وحتى 10، صور واضحة تسرّع اعتماد العرض';
+const String _wishPhotosLabel = 'صور الطلب', _wishPhotosHint = 'اختياري — وحتى 10 صور';
 
 /// What step 5 said before the mode decided it: none of it may be on the screen.
 const List<String> _oldWords = <String>[
   'اختياري — لكنه ما يقنع المشتري بمراسلتك',
   'اشرح حالة المعروض، مصدره، وما يميّزه…',
+  // The B6 lines before the fix round: the same sentences without «اختياري — », and the wish to rent's with the quantity and the delivery day.
+  'اشرح حالة المعروض ومصدره وما يميّزه',
+  'اذكر حالة المعدة وشروط التأجير وما يشمله السعر',
+  'اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم',
   'اختياري — لكن المشترين يبحثون بها',
   'مثال: أسمنت مقاوم — أسمنت اليمامة، توصيل للرياض',
   'صورة واحدة على الأقل وحتى 10 — صور واضحة تسرّع اعتماد العرض',
 ];
 
 final Finder _header = find.text('الخطوة 5 من 5 — العنوان والصور');
+
+/// The header of a wish, which has no photographs.
+final Finder _headerWish = find.text('الخطوة 5 من 5 — العنوان والوصف');
 
 Future<String?> _savedDraft() async => (await SharedPreferences.getInstance()).getString('listingDraft|$kSeller');
 
@@ -58,7 +70,7 @@ Map<String, dynamic> _draft(String type, ListingOfferType offer, {String title =
 
 void _expectDescription(String line) {
   expect(find.text('الوصف'), findsOneWidget);
-  for (final String other in <String>[_descSale, _descRent, _descWant]) {
+  for (final String other in <String>[_descSale, _descRent, _descWant, _descWantRent]) {
     expect(find.text(other, skipOffstage: false), other == line ? findsOneWidget : findsNothing, reason: other);
   }
 }
@@ -74,8 +86,23 @@ void _expectBrand(String label, String? hint) {
 }
 
 void _expectExample(String example) {
-  for (final String other in <String>[_egMaterials, _egEquipment, _egTools, _egRent, _egBuy, _egWantRent]) {
+  for (final String other in <String>[_egMaterials, _egEquipment, _egTools, _egRent, _egScaffold, _egBuy, _egBuyMachine, _egWantRent]) {
     expect(find.text('مثال: $other', skipOffstage: false), other == example ? findsOneWidget : findsNothing, reason: other);
+  }
+}
+
+/// The label over the title box: «عنوان الطلب» of a wish, «عنوان العرض» of a sale and a hire, never both.
+void _expectTitleLabel(String label) {
+  expect(find.text(label), findsOneWidget, reason: 'the title\'s label «$label»');
+  for (final String other in <String>['عنوان العرض', 'عنوان الطلب']) {
+    if (other != label) expect(find.text(other, skipOffstage: false), findsNothing, reason: 'not «$other»');
+  }
+}
+
+/// The example in the «الموديل» box, «مثال: …», when it is empty: the one [example] says, and no other of the four, or none at all for null.
+void _expectModelHint(String? example) {
+  for (final String other in <String>['320D', 'TE 70', 'رقم القطعة المكتوب عليها', 'الرقم المكتوب على لوحة الجهاز']) {
+    expect(find.text('مثال: $other', skipOffstage: false), other == example ? findsOneWidget : findsNothing, reason: 'the model example «$other»');
   }
 }
 
@@ -102,6 +129,19 @@ void main() {
       expect(kListingTitleHint, 'سطر واحد يظهر على البطاقة');
     });
 
+    test('listingTitleLabel: «عنوان الطلب» for a wish (both ways of wanting), «عنوان العرض» for a sale, a hire and no offer yet', () {
+      expect(listingTitleLabel(ListingMode.wantedBuy), 'عنوان الطلب');
+      expect(listingTitleLabel(ListingMode.wantedRent), 'عنوان الطلب');
+      expect(listingTitleLabel(ListingMode.sale), 'عنوان العرض');
+      expect(listingTitleLabel(ListingMode.rent), 'عنوان العرض');
+      expect(listingTitleLabel(null), 'عنوان العرض');
+    });
+
+    test('listingStepFiveTitle: «العنوان والصور» where the step draws photographs, «العنوان والوصف» where it does not', () {
+      expect(listingStepFiveTitle(photos: true), 'العنوان والصور');
+      expect(listingStepFiveTitle(photos: false), 'العنوان والوصف');
+    });
+
     test('listingTitleExample: a sale gives the example of its family, in the plan\'s words', () {
       expect(listingTitleExample(ListingFamily.materials, ListingMode.sale), 'أسمنت مقاوم للأملاح — 200 كيس، توصيل للرياض');
       expect(listingTitleExample(ListingFamily.equipment, ListingMode.sale), 'بوكلين كاتربيلر 320D موديل 2018');
@@ -113,17 +153,53 @@ void main() {
       expect(listingTitleExample(ListingFamily.other, ListingMode.sale), 'مطرقة هيلتي TE 70 بحالة ممتازة');
     });
 
-    test('listingTitleExample: a hire has one example whatever the family', () {
+    test('listingTitleExample: a hire with no type yet is shown the machine\'s, whatever the family', () {
       for (final ListingFamily family in ListingFamily.values) {
         expect(listingTitleExample(family, ListingMode.rent), 'بوبكات للإيجار بالساعة مع مشغّل', reason: family.name);
       }
     });
 
-    test('listingTitleExample: a wish to buy and a wish to rent each have theirs, whatever the family', () {
-      for (final ListingFamily family in ListingFamily.values) {
+    test('listingTitleExample: a HIRE of a type WITH an engine keeps the bobcat\'s, of a type with NO engine it is scaffolding by the month', () {
+      // Written by hand from the catalogue: the types with an engine (the equipment family less scaffolding, formwork and shoring and the two without one, and the generator),
+      // and those without (shoring, a cabin, a survey instrument, a tool, a spare part, materials, the «أخرى» of the materials and of the general family).
+      for (final String key in <String>['excavator', 'mobileCrane', 'generatorSet', 'otherPlantEquipment']) {
+        final ListingTypeSpec t = kListingTypes[key]!;
+        expect(listingTitleExample(t.group.family, ListingMode.rent, type: t), 'بوبكات للإيجار بالساعة مع مشغّل', reason: key);
+      }
+      for (final String key in <String>['scaffoldFrame', 'steelFormwork', 'propJack', 'portableCabin', 'surveyEquipment', 'powerTool', 'tyresWheels', 'sand', 'otherMiscGeneral']) {
+        final ListingTypeSpec t = kListingTypes[key]!;
+        expect(listingTitleExample(t.group.family, ListingMode.rent, type: t), 'سقالات معدنية للإيجار شهريًا', reason: key);
+      }
+    });
+
+    test('listingTitleExample: a SALE of a type with an engine is the machine\'s, a generator of the electrical group included; the types without one keep their family\'s', () {
+      final ListingTypeSpec generator = kListingTypes['generatorSet']!;
+      expect(generator.group.family, ListingFamily.materials, reason: 'the one engine type outside the equipment family');
+      expect(listingTitleExample(generator.group.family, ListingMode.sale, type: generator), 'بوكلين كاتربيلر 320D موديل 2018');
+      expect(listingTitleExample(generator.group.family, null, type: generator), 'بوكلين كاتربيلر 320D موديل 2018');
+      final ListingTypeSpec excavator = kListingTypes['excavator']!;
+      expect(listingTitleExample(excavator.group.family, ListingMode.sale, type: excavator), 'بوكلين كاتربيلر 320D موديل 2018');
+      final ListingTypeSpec scaffold = kListingTypes['scaffoldFrame']!;
+      expect(listingTitleExample(scaffold.group.family, ListingMode.sale, type: scaffold), 'بوكلين كاتربيلر 320D موديل 2018', reason: 'no engine, but of the equipment family');
+      final ListingTypeSpec cement = kListingTypes['cement']!;
+      expect(listingTitleExample(cement.group.family, ListingMode.sale, type: cement), 'أسمنت مقاوم للأملاح — 200 كيس، توصيل للرياض');
+      final ListingTypeSpec hammer = kListingTypes['powerTool']!;
+      expect(listingTitleExample(hammer.group.family, ListingMode.sale, type: hammer), 'مطرقة هيلتي TE 70 بحالة ممتازة');
+    });
+
+    test('listingTitleExample: a WISH TO BUY of the equipment family asks for a machine, any other family keeps the rebar\'s', () {
+      expect(listingTitleExample(ListingFamily.equipment, ListingMode.wantedBuy), 'مطلوب بوكلين 20 طن موديل 2015 أو أحدث');
+      for (final ListingFamily family in <ListingFamily>[ListingFamily.materials, ListingFamily.tools, ListingFamily.spareParts, ListingFamily.other]) {
         expect(listingTitleExample(family, ListingMode.wantedBuy), 'مطلوب 50 طن حديد تسليح 16 مم', reason: family.name);
+      }
+    });
+
+    test('listingTitleExample: a wish to rent has its own, whatever the family and the type', () {
+      for (final ListingFamily family in ListingFamily.values) {
         expect(listingTitleExample(family, ListingMode.wantedRent), 'مطلوب كرين 50 طن للإيجار شهرًا', reason: family.name);
       }
+      final ListingTypeSpec scaffold = kListingTypes['scaffoldFrame']!;
+      expect(listingTitleExample(scaffold.group.family, ListingMode.wantedRent, type: scaffold), 'مطلوب كرين 50 طن للإيجار شهرًا');
     });
 
     test('listingTitleExample: with no offer picked yet it is the sale\'s of the family', () {
@@ -131,14 +207,15 @@ void main() {
       expect(listingTitleExample(ListingFamily.equipment, null), 'بوكلين كاتربيلر 320D موديل 2018');
     });
 
-    test('listingDescriptionHint: three sentences, one per kind of offer, and not the old «يقنع المشتري»', () {
-      expect(listingDescriptionHint(ListingMode.sale), 'اشرح حالة المعروض ومصدره وما يميّزه');
-      expect(listingDescriptionHint(ListingMode.rent), 'اذكر حالة المعدة وشروط التأجير وما يشمله السعر');
-      expect(listingDescriptionHint(ListingMode.wantedBuy), 'اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم');
-      expect(listingDescriptionHint(ListingMode.wantedRent), 'اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم');
-      expect(listingDescriptionHint(null), 'اشرح حالة المعروض ومصدره وما يميّزه');
+    test('listingDescriptionHint: four sentences, each starting «اختياري — », one per kind of offer (the wish to rent says how long and when it starts), and not the old «يقنع المشتري»', () {
+      expect(listingDescriptionHint(ListingMode.sale), 'اختياري — اشرح حالة المعروض ومصدره وما يميّزه');
+      expect(listingDescriptionHint(ListingMode.rent), 'اختياري — اذكر حالة المعدة وشروط التأجير وما يشمله السعر');
+      expect(listingDescriptionHint(ListingMode.wantedBuy), 'اختياري — اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم');
+      expect(listingDescriptionHint(ListingMode.wantedRent), 'اختياري — اشرح ما تحتاجه بالتفصيل: المواصفات ومدة الاستئجار وموعد البدء');
+      expect(listingDescriptionHint(null), 'اختياري — اشرح حالة المعروض ومصدره وما يميّزه');
       for (final ListingMode m in ListingMode.values) {
         expect(listingDescriptionHint(m), isNot(contains('يقنع')), reason: m.name);
+        expect(listingDescriptionHint(m), startsWith('اختياري — '), reason: m.name);
       }
     });
 
@@ -170,6 +247,49 @@ void main() {
       expect(kMinListingImages, 1);
       expect(kMaxListingImages, 10);
       expect(listingPhotosHint(), 'صورة واحدة على الأقل وحتى 10، صور واضحة تسرّع اعتماد العرض');
+    });
+
+    test('listingPhotosWords: «صور المعروض» with the least and the most for a sale and a hire; «صور الطلب» and «اختياري — وحتى 10 صور» for a wish', () {
+      expect(listingPhotosWords(ListingMode.sale), (label: 'صور المعروض', hint: 'صورة واحدة على الأقل وحتى 10، صور واضحة تسرّع اعتماد العرض'));
+      expect(listingPhotosWords(ListingMode.rent), (label: 'صور المعروض', hint: 'صورة واحدة على الأقل وحتى 10، صور واضحة تسرّع اعتماد العرض'));
+      expect(listingPhotosWords(null), (label: 'صور المعروض', hint: 'صورة واحدة على الأقل وحتى 10، صور واضحة تسرّع اعتماد العرض'));
+      expect(listingPhotosWords(ListingMode.wantedBuy), (label: 'صور الطلب', hint: 'اختياري — وحتى 10 صور'));
+      expect(listingPhotosWords(ListingMode.wantedRent), (label: 'صور الطلب', hint: 'اختياري — وحتى 10 صور'));
+    });
+
+    test('listingShowsPhotos: asked of a sale and a hire; of a wish only when the wish being edited holds some', () {
+      for (final ListingMode? m in <ListingMode?>[null, ListingMode.sale, ListingMode.rent]) {
+        expect(listingShowsPhotos(m, held: false), isTrue, reason: '$m');
+        expect(listingShowsPhotos(m, held: true), isTrue, reason: '$m');
+      }
+      for (final ListingMode m in <ListingMode>[ListingMode.wantedBuy, ListingMode.wantedRent]) {
+        expect(listingShowsPhotos(m, held: false), isFalse, reason: '${m.name}: a new wish, or a wish with none, has no section');
+        expect(listingShowsPhotos(m, held: true), isTrue, reason: '${m.name}: an old wish that holds some');
+        expect(listingAsksPhotos(m), isFalse, reason: '${m.name}: and none is required of it');
+      }
+    });
+
+    test('listingModelExample: a machine\'s, a tool\'s, a part\'s, and the plate of what is installed; none where no model is asked', () {
+      String? of(String key) => listingModelExample(kListingTypes[key]!);
+      expect(of('excavator'), '320D');
+      expect(of('scaffoldFrame'), '320D', reason: 'the whole equipment family');
+      expect(of('powerTool'), 'TE 70');
+      expect(of('tyresWheels'), 'رقم القطعة المكتوب عليها');
+      expect(of('generatorSet'), 'الرقم المكتوب على لوحة الجهاز', reason: 'electrical');
+      for (final ListingGroup g in <ListingGroup>[ListingGroup.electrical, ListingGroup.sanitary, ListingGroup.buildingSystems]) {
+        for (final ListingTypeSpec t in kListingTypes.values.where((ListingTypeSpec t) => t.group == g)) {
+          expect(listingModelExample(t), 'الرقم المكتوب على لوحة الجهاز', reason: '${t.key} (${g.name})');
+        }
+      }
+      for (final String key in <String>['sand', 'cement', 'rebar', 'otherMiscGeneral']) {
+        expect(of(key), isNull, reason: key);
+      }
+    });
+
+    test('listingModelExample is words exactly where listingAsksModel says yes: every type of the catalogue', () {
+      for (final ListingTypeSpec t in kListingTypes.values) {
+        expect(listingModelExample(t) != null, listingAsksModel(t), reason: t.key);
+      }
     });
   });
 
@@ -258,11 +378,11 @@ void main() {
     });
   });
 
-  group('THE STEP, drawn for each of the five cases through a draft (§3.5, §10.2)', () {
+  group('THE STEP, drawn for each case through a draft (§3.5, §10.2)', () {
     testWidgets('a SALE OF CEMENT: the materials\' example, the sale\'s lines, «الماركة» and NO «الموديل», the photographs', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _draft('cement', _sale), openOnStep: 4);
       expect(_header, findsOneWidget);
-      expect(find.text('عنوان العرض'), findsOneWidget);
+      _expectTitleLabel('عنوان العرض');
       expect(find.text('سطر واحد يظهر على البطاقة'), findsOneWidget);
       _expectExample(_egMaterials);
       _expectDescription(_descSale);
@@ -270,70 +390,113 @@ void main() {
       expect(find.text('الموديل', skipOffstage: false), findsNothing, reason: 'cement has no model');
       expect(find.text('الموديل المطلوب (اختياري)', skipOffstage: false), findsNothing);
       expect(find.byKey(const ValueKey<String>('goods-model')), findsNothing);
+      _expectModelHint(null);
       _expectPhotos(true);
       _expectNoOldWords();
     });
 
-    testWidgets('a HIRE OF AN EXCAVATOR: the hire\'s example, the hire\'s lines, «الماركة» for the hirers, «الموديل», the photographs', (WidgetTester tester) async {
+    testWidgets('a HIRE OF AN EXCAVATOR: the bobcat\'s example (it has an engine), the hire\'s lines, «الماركة» for the hirers, «الموديل» with «مثال: 320D», the photographs', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _draft('excavator', _rent), openOnStep: 4);
       expect(_header, findsOneWidget);
+      _expectTitleLabel('عنوان العرض');
       expect(find.text('سطر واحد يظهر على البطاقة'), findsOneWidget);
       _expectExample(_egRent);
       _expectDescription(_descRent);
       _expectBrand('الماركة', _brandRent);
       expect(find.text('الموديل'), findsOneWidget);
       expect(find.text('اختياري'), findsOneWidget, reason: 'the line under «الموديل»');
+      _expectModelHint('320D');
       _expectPhotos(true);
       _expectNoOldWords();
     });
 
-    testWidgets('a WISH TO BUY REBAR: the wish\'s example, «الماركة المطلوبة (اختياري)» with no line, no «الموديل» (steel has none), NO photographs', (WidgetTester tester) async {
-      await openGoodsForm(tester, draft: _draft('rebar', _buy), openOnStep: 4);
+    testWidgets('a HIRE OF SCAFFOLDING (no engine): the scaffolding\'s example by the month, not the bobcat\'s; the hire\'s lines and photographs', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('scaffoldFrame', _rent), openOnStep: 4);
       expect(_header, findsOneWidget);
+      _expectTitleLabel('عنوان العرض');
+      _expectExample(_egScaffold);
+      _expectDescription(_descRent);
+      _expectBrand('الماركة', _brandRent);
+      _expectModelHint('320D');
+      _expectPhotos(true);
+      _expectNoOldWords();
+    });
+
+    testWidgets('a WISH TO BUY REBAR: «عنوان الطلب», the wish\'s example, «الماركة المطلوبة (اختياري)» with no line, no «الموديل» (steel has none), NO photographs, «العنوان والوصف»', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('rebar', _buy), openOnStep: 4);
+      expect(_headerWish, findsOneWidget);
+      expect(_header, findsNothing);
+      _expectTitleLabel('عنوان الطلب');
       expect(find.text('سطر واحد يظهر على البطاقة'), findsOneWidget);
       _expectExample(_egBuy);
       _expectDescription(_descWant);
       _expectBrand('الماركة المطلوبة (اختياري)', null);
       expect(find.text('الموديل', skipOffstage: false), findsNothing);
       expect(find.text('الموديل المطلوب (اختياري)', skipOffstage: false), findsNothing, reason: 'rebar has no model, even asked as a wish');
+      _expectModelHint(null);
       _expectPhotos(false);
       _expectNoOldWords();
     });
 
-    testWidgets('a WISH TO RENT A CRANE: the other wish\'s example, «الموديل المطلوب (اختياري)» with no line, no photographs', (WidgetTester tester) async {
-      await openGoodsForm(tester, draft: _draft('mobileCrane', _wantRent), openOnStep: 4);
-      expect(_header, findsOneWidget);
-      _expectExample(_egWantRent);
+    testWidgets('a WISH TO BUY AN EXCAVATOR (equipment): the machine\'s wish example, not the rebar\'s', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('excavator', _buy), openOnStep: 4);
+      expect(_headerWish, findsOneWidget);
+      _expectTitleLabel('عنوان الطلب');
+      _expectExample(_egBuyMachine);
       _expectDescription(_descWant);
+      _expectModelHint('320D');
+      _expectPhotos(false);
+    });
+
+    testWidgets('a WISH TO RENT A CRANE: «عنوان الطلب», the other wish\'s example, the description that says how long and when it starts, «الموديل المطلوب (اختياري)» with no line, no photographs, «العنوان والوصف»', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('mobileCrane', _wantRent), openOnStep: 4);
+      expect(_headerWish, findsOneWidget);
+      expect(_header, findsNothing);
+      _expectTitleLabel('عنوان الطلب');
+      _expectExample(_egWantRent);
+      _expectDescription(_descWantRent);
       _expectBrand('الماركة المطلوبة (اختياري)', null);
       expect(find.text('الموديل المطلوب (اختياري)'), findsOneWidget);
       expect(find.text('الموديل', skipOffstage: false), findsNothing);
       expect(find.text('اختياري', skipOffstage: false), findsNothing, reason: 'a wish says it in its labels and draws no line under them');
+      _expectModelHint('320D');
       _expectPhotos(false);
       _expectNoOldWords();
     });
 
-    testWidgets('a SALE OF A GENERATOR (electrical): «الموديل» IS asked, and the example is its family\'s (materials), as the plan gives them by family', (WidgetTester tester) async {
+    testWidgets('a SALE OF A GENERATOR (electrical, with an engine): «الموديل» IS asked with the plate\'s example, and the title\'s example is the machine\'s', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _draft('generatorSet', _sale), openOnStep: 4);
       expect(_header, findsOneWidget);
-      // A generator of the electrical group is of the materials family: the materials\' example, and «الموديل» because electrical goods have models.
-      _expectExample(_egMaterials);
+      _expectExample(_egEquipment);
       _expectDescription(_descSale);
       _expectBrand('الماركة', _brandSale);
       expect(find.text('الموديل'), findsOneWidget);
+      _expectModelHint('الرقم المكتوب على لوحة الجهاز');
       _expectPhotos(true);
       _expectNoOldWords();
     });
 
-    for (final (String type, String example, String what) in <(String, String, String)>[
-      ('excavator', _egEquipment, 'equipment'),
-      ('powerTool', _egTools, 'a tool'),
-      ('tyresWheels', _egTools, 'a spare part'),
+    testWidgets('a SALE OF «أخرى» OF THE GENERAL FAMILY: the tool\'s example, NO «الموديل» box at all, and none sent', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, draft: _draft('otherMiscGeneral', _sale, title: 'عنوان واضح للعرض', extra: <String, dynamic>{'model': ''}), openOnStep: 4);
+      expect(find.byKey(const ValueKey<String>('goods-model')), findsNothing);
+      expect(find.text('الموديل', skipOffstage: false), findsNothing);
+      _expectModelHint(null);
+      await sendForm(tester);
+      expect(sentOne(api).model, '');
+      expect(wireBodyOf(sentOne(api))['model'], '');
+    });
+
+    for (final (String type, String example, String modelHint, String what) in <(String, String, String, String)>[
+      ('excavator', _egEquipment, '320D', 'equipment'),
+      ('powerTool', _egTools, 'TE 70', 'a tool'),
+      ('tyresWheels', _egTools, 'رقم القطعة المكتوب عليها', 'a spare part'),
+      ('lighting', _egMaterials, 'الرقم المكتوب على لوحة الجهاز', 'electrical goods'),
     ]) {
-      testWidgets('a SALE of $what: the example of its family', (WidgetTester tester) async {
+      testWidgets('a SALE of $what: the example of its family, and «مثال: $modelHint» in the «الموديل» box', (WidgetTester tester) async {
         await openGoodsForm(tester, draft: _draft(type, _sale), openOnStep: 4);
         _expectExample(example);
-        expect(find.text('الموديل'), findsOneWidget, reason: 'equipment, tools and spare parts are asked their model');
+        expect(find.text('الموديل'), findsOneWidget, reason: 'equipment, tools, spare parts and electrical goods are asked their model');
+        _expectModelHint(modelHint);
       });
     }
   });
@@ -371,11 +534,18 @@ void main() {
       expect(sentOne(api).uploadIds, isEmpty);
     });
 
-    testWidgets('A WISH WITHOUT PHOTOGRAPHS IS SENT (nothing is required of it)', (WidgetTester tester) async {
-      final ApiWrites api = await openGoodsForm(tester, draft: _draft('rebar', _buy, title: 'مطلوب حديد للمشروع', photo: false), openOnStep: 4);
-      await sendForm(tester);
-      expect(sentOne(api).images, isEmpty);
-    });
+    for (final (String type, ListingOfferType offer, String what) in <(String, ListingOfferType, String)>[
+      ('rebar', _buy, 'a wish to buy'),
+      ('mobileCrane', _wantRent, 'a wish to rent'),
+    ]) {
+      testWidgets('A WISH WITHOUT PHOTOGRAPHS IS SENT (nothing is required of it): $what', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, draft: _draft(type, offer, title: 'مطلوب حديد للمشروع', photo: false), openOnStep: 4);
+        await sendForm(tester);
+        expect(api.published, hasLength(1), reason: 'sent, not refused on the photographs');
+        expect(sentOne(api).images, isEmpty);
+        expect(sentOne(api).uploadIds, isEmpty);
+      });
+    }
 
     for (final (String type, ListingOfferType offer, String what) in <(String, ListingOfferType, String)>[
       ('cement', _sale, 'a sale'),
@@ -588,9 +758,10 @@ void main() {
       await nextStep(tester);
       await answerStepTwo(tester, 'excavator', _buy);
       await nextStep(tester, 3);
-      expect(_header, findsOneWidget);
+      expect(_headerWish, findsOneWidget);
+      _expectTitleLabel('عنوان الطلب');
       await typeInto(tester, 'goods-title', '');
-      _expectExample(_egBuy);
+      _expectExample(_egBuyMachine);
       _expectDescription(_descWant);
       _expectBrand('الماركة المطلوبة (اختياري)', null);
       expect(find.text('الموديل المطلوب (اختياري)'), findsOneWidget);
@@ -601,10 +772,11 @@ void main() {
       await nextStep(tester, 2);
       await tapChip(tester, 'بالشهر');
       await nextStep(tester, 2);
-      expect(_header, findsOneWidget);
+      expect(_headerWish, findsOneWidget);
+      _expectTitleLabel('عنوان الطلب');
       await typeInto(tester, 'goods-title', '');
       _expectExample(_egWantRent);
-      _expectDescription(_descWant);
+      _expectDescription(_descWantRent);
       _expectPhotos(false);
 
       // Back to a sale: the photographs the seller added before are still there to be sent.
@@ -634,9 +806,105 @@ void main() {
       });
     }
 
-    testWidgets('AN EDIT of a wish (saved with the photograph every saved row of the harness has) draws none and sends none', (WidgetTester tester) async {
-      final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5), openOnStep: 4);
+    testWidgets('AN EDIT of a wish that holds NO photograph draws none and sends none', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: const <String>[]), openOnStep: 4);
       _expectPhotos(false);
+      expect(find.text(_wishPhotosLabel, skipOffstage: false), findsNothing);
+      expect(_headerWish, findsOneWidget);
+      await sendForm(tester, edit: true);
+      expect(sentOne(api, edit: true).images, isEmpty);
+      expect(sentOne(api, edit: true).uploadIds, isEmpty);
+    });
+  });
+
+  group('AN EDIT OF AN OLD WISH THAT HOLDS PHOTOGRAPHS shows them, optional, and sends what it holds (the held rule of the model, for the photographs; plan §10)', () {
+    const List<String> two = <String>['https://files.test/one.webp', 'https://files.test/two.webp'];
+    Finder removeButtons() => find.descendant(of: find.byType(SitePhotoPicker), matching: find.byIcon(Icons.close), skipOffstage: false);
+
+    for (final (String type, ListingOfferType offer, String what) in <(String, ListingOfferType, String)>[
+      ('rebar', _buy, 'a wish to buy'),
+      ('mobileCrane', _wantRent, 'a wish to rent'),
+    ]) {
+      testWidgets('$what with 2 photographs: the section is drawn as «صور الطلب», optional, with both, and the send carries both', (WidgetTester tester) async {
+        final Listing held = offer == _buy
+            ? savedListing(type: type, offer: offer, unit: 'طن', quantity: 5, images: two)
+            : savedListing(type: type, offer: offer, priceUnit: ListingPriceUnit.perMonth, price: 30000, images: two);
+        final ApiWrites api = await openGoodsForm(tester, existing: held, openOnStep: 4);
+        expect(_header, findsOneWidget, reason: 'the step draws photographs, so its header says so');
+        expect(_headerWish, findsNothing);
+        expect(find.text(_wishPhotosLabel), findsOneWidget);
+        expect(find.text(_wishPhotosHint), findsOneWidget);
+        expect(find.text('صور المعروض', skipOffstage: false), findsNothing, reason: 'a wish asks for something, it does not put it on offer');
+        expect(find.text(_photosHint, skipOffstage: false), findsNothing, reason: 'and none is required of it');
+        expect(removeButtons(), findsNWidgets(2), reason: 'the two photographs it holds, each with its remove button');
+        expect(tester.widget<SitePhotoPicker>(find.byType(SitePhotoPicker)).maxImages, 10, reason: 'the seller may add up to ten');
+        await sendForm(tester, edit: true);
+        final Listing sent = sentOne(api, edit: true);
+        expect(sent.offerType, offer);
+        expect(sent.images, two);
+        expect(sent.uploadIds, hasLength(2));
+        expect(wireBodyOf(sent, edit: true)['photos'], <Map<String, String>>[
+          <String, String>{'uploadId': '01a0c1d2-0000-7000-8000-000000000001'},
+          <String, String>{'uploadId': '01a0c1d2-0000-7000-8000-000000000002'},
+        ]);
+      });
+    }
+
+    testWidgets('removing one of the two sends the other', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: two), openOnStep: 4);
+      await bringIntoView(tester, removeButtons().first);
+      await tester.tap(removeButtons().first);
+      await tester.pump();
+      expect(removeButtons(), findsNWidgets(1));
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(sent.images, hasLength(1));
+      expect(sent.uploadIds, hasLength(1));
+      expect(two, contains(sent.images.single));
+    });
+
+    testWidgets('removing both: the section stays under the seller\'s hand, nothing is required, and the wish is sent with none', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: two), openOnStep: 4);
+      for (int i = 0; i < 2; i++) {
+        await bringIntoView(tester, removeButtons().first);
+        await tester.tap(removeButtons().first);
+        await tester.pump();
+      }
+      expect(removeButtons(), findsNothing);
+      expect(find.text(_wishPhotosLabel, skipOffstage: false), findsOneWidget, reason: 'an emptied section does not vanish under the hand that emptied it');
+      await sendForm(tester, edit: true);
+      expect(api.updated, hasLength(1), reason: 'sent, not refused on the photographs');
+      expect(sentOne(api, edit: true).images, isEmpty);
+      expect(sentOne(api, edit: true).uploadIds, isEmpty);
+    });
+
+    testWidgets('A NEW WISH draws none and sends none, even with photographs in its draft', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, draft: _draft('rebar', _buy, title: 'مطلوب حديد للمشروع'), openOnStep: 4);
+      _expectPhotos(false);
+      expect(find.text(_wishPhotosLabel, skipOffstage: false), findsNothing);
+      expect(find.byType(SitePhotoPicker, skipOffstage: false), findsNothing);
+      expect(_headerWish, findsOneWidget);
+      await sendForm(tester);
+      expect(sentOne(api).images, isEmpty);
+    });
+
+    testWidgets('picking another offer ends the hold: back to «مطلوب» asks first, takes the photographs off, and step 5 has no section', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: two));
+      await tapKey(tester, 'offer-choice-sale');
+      await tapKey(tester, 'offer-choice-wanted');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text('إعلان «مطلوب» لا يحمل صورًا، وستُزال صور هذا الإعلان. متابعة؟'), findsOneWidget);
+      await tester.tap(find.text('متابعة'));
+      await tester.pumpAndSettle();
+      await nextStep(tester);
+      await answerStepTwo(tester, 'rebar', _buy);
+      await nextStep(tester);
+      await tapKey(tester, 'unit-طن');
+      await typeInto(tester, 'goods-quantity', '5');
+      await nextStep(tester, 2);
+      expect(_headerWish, findsOneWidget, reason: 'no photographs held any more, no section, «العنوان والوصف»');
+      expect(find.text(_wishPhotosLabel, skipOffstage: false), findsNothing);
+      expect(find.byType(SitePhotoPicker, skipOffstage: false), findsNothing);
       await sendForm(tester, edit: true);
       expect(sentOne(api, edit: true).images, isEmpty);
     });

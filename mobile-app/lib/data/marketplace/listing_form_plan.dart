@@ -418,22 +418,29 @@ ListingFieldWords listingPlaceWords(ListingMode? mode) {
 
 // ---------------------------------------------------------------- step 5: title and photographs (§3.5)
 
-/// The line under «عنوان العرض», the same in every mode.
+/// The line under the title's label, the same in every mode.
 const String kListingTitleHint = 'سطر واحد يظهر على البطاقة';
 
-/// The example a title box shows (§3.5), without the «مثال: » the form puts before it. A sale is shown the example of its family: building materials, a machine, a tool or a part. A hire
-/// and a wish have one each: a hire is of a machine whatever its family, and a wish says what it wants (to buy, to hire). The «أخرى» family, which names no kind of thing, is
-/// shown the example of a tool: one item with its condition, not a quantity of material. With no offer picked yet the sale's.
-String listingTitleExample(ListingFamily family, ListingMode? mode) {
+/// The label over the title box (§3.5): a sale and a hire put something on offer, a wish asks for it, so it is «عنوان الطلب».
+String listingTitleLabel(ListingMode? mode) => mode != null && mode.isWanted ? 'عنوان الطلب' : 'عنوان العرض';
+
+/// The example a title box shows (§3.5), without the «مثال: » the form puts before it. A sale is shown the example of its family: building materials, a machine, a tool or a part, and
+/// of a type with an engine ([typeHasEngine]) the machine's, which is how a generator of the electrical group is sold. The «أخرى» family, which names no kind of thing, is shown the
+/// example of a tool: one item with its condition, not a quantity of material. A hire is shown the bobcat's, a machine by the hour with its operator, unless [type] is one that has
+/// no engine (scaffolding, formwork, a cabin, a tool): that is hired by the month, with nobody driving it. A wish says what it wants: to buy, a machine of the equipment family or
+/// a quantity of material; to hire, a crane. With no offer picked yet the sale's, and with no [type] yet a hire's is the machine's.
+String listingTitleExample(ListingFamily family, ListingMode? mode, {ListingTypeSpec? type}) {
+  final bool engine = type != null && typeHasEngine(type);
   switch (mode) {
     case ListingMode.rent:
-      return 'بوبكات للإيجار بالساعة مع مشغّل';
+      return type != null && !engine ? 'سقالات معدنية للإيجار شهريًا' : 'بوبكات للإيجار بالساعة مع مشغّل';
     case ListingMode.wantedBuy:
-      return 'مطلوب 50 طن حديد تسليح 16 مم';
+      return family == ListingFamily.equipment ? 'مطلوب بوكلين 20 طن موديل 2015 أو أحدث' : 'مطلوب 50 طن حديد تسليح 16 مم';
     case ListingMode.wantedRent:
       return 'مطلوب كرين 50 طن للإيجار شهرًا';
     case null:
     case ListingMode.sale:
+      if (engine) return 'بوكلين كاتربيلر 320D موديل 2018';
       switch (family) {
         case ListingFamily.materials:
           return 'أسمنت مقاوم للأملاح — 200 كيس، توصيل للرياض';
@@ -447,18 +454,20 @@ String listingTitleExample(ListingFamily family, ListingMode? mode) {
   }
 }
 
-/// The line under «الوصف» (§3.5): what to write, for what is being offered, what is being hired out and what is wanted. The old line promised the BUYER a reason to write, which a hire
-/// and a wish have none to say; none of them says the box is optional (the box has no star, and the send never refuses it empty).
+/// The line under «الوصف» (§3.5): that the box is optional, and what to write, for what is being offered, what is being hired out and what is wanted. The old line promised the BUYER a
+/// reason to write, which a hire and a wish have none to say. The box has no star and the send never refuses it empty, so every mode says «اختياري». A wish to rent has no quantity
+/// and no delivery day: it says how long it is hired for and when it starts.
 String listingDescriptionHint(ListingMode? mode) {
   switch (mode) {
     case null:
     case ListingMode.sale:
-      return 'اشرح حالة المعروض ومصدره وما يميّزه';
+      return 'اختياري — اشرح حالة المعروض ومصدره وما يميّزه';
     case ListingMode.rent:
-      return 'اذكر حالة المعدة وشروط التأجير وما يشمله السعر';
+      return 'اختياري — اذكر حالة المعدة وشروط التأجير وما يشمله السعر';
     case ListingMode.wantedBuy:
+      return 'اختياري — اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم';
     case ListingMode.wantedRent:
-      return 'اشرح ما تحتاجه بالتفصيل: المواصفات والكمية وموعد التسليم';
+      return 'اختياري — اشرح ما تحتاجه بالتفصيل: المواصفات ومدة الاستئجار وموعد البدء';
   }
 }
 
@@ -516,11 +525,43 @@ bool listingShowsModel(ListingTypeSpec spec, {required bool held}) => listingAsk
 /// The model that is sent: what the box holds when the form draws the box, and nothing when it does not (a type that does not ask it, whatever was typed before the type changed).
 String listingModelSent(ListingTypeSpec spec, String typed, {required bool held}) => listingShowsModel(spec, held: held) ? typed.trim() : '';
 
-/// Whether step 5 draws the photographs (§3.5): a sale and a hire, never a wish: «مطلوب» describes what is looked for, and carries none (b5).
+/// Whether step 5 REQUIRES the photographs (§3.5): a sale and a hire, never a wish: «مطلوب» describes what is looked for, and carries none (b5).
 bool listingAsksPhotos(ListingMode? mode) => mode == null || !mode.isWanted;
+
+/// Whether step 5 draws the photographs, and the send carries them: when the form asks them, and also for an edit of an old wish that already holds some. The server accepts photographs
+/// on a wish and an older row can hold them; hiding the section would send the wish back with none, and the seller would never see them go (a new wish, and a wish with no photographs,
+/// still has no section). Optional there: [listingAsksPhotos] says whether one is needed. [held] is that «the wish this edit opened over holds photographs».
+bool listingShowsPhotos(ListingMode? mode, {required bool held}) => listingAsksPhotos(mode) || held;
 
 /// The line under «صور المعروض» (§3.5), with the least and the most the catalogue says.
 String listingPhotosHint() => '${kMinListingImages == 1 ? 'صورة واحدة' : '$kMinListingImages صور'} على الأقل وحتى $kMaxListingImages، صور واضحة تسرّع اعتماد العرض';
+
+/// The label and line over the photographs: a sale and a hire say «صور المعروض» and ask at least one; a wish that holds some says «صور الطلب» and that they are optional (the house's
+/// own «اختياري — وحتى N» of the request form).
+ListingFieldWords listingPhotosWords(ListingMode? mode) => mode != null && mode.isWanted
+    ? (label: 'صور الطلب', hint: 'اختياري — وحتى $kMaxListingImages صور')
+    : (label: 'صور المعروض', hint: listingPhotosHint());
+
+/// The example a «الموديل» box shows (§3.5), without the «مثال: » the form puts before it: what a model looks like on this kind of thing. A machine's is a name and a letter, a power tool's
+/// a code, a spare part's the number it wears, and what is wired, plumbed or installed in a building has its number on the plate of the device. Null for a type that is not asked a model
+/// ([listingAsksModel]): the box a good already holds a model under is then drawn with no example.
+String? listingModelExample(ListingTypeSpec spec) {
+  switch (spec.group.family) {
+    case ListingFamily.equipment:
+      return '320D';
+    case ListingFamily.tools:
+      return 'TE 70';
+    case ListingFamily.spareParts:
+      return 'رقم القطعة المكتوب عليها';
+    case ListingFamily.materials:
+      return kModelAskedMaterialGroups.contains(spec.group) ? 'الرقم المكتوب على لوحة الجهاز' : null;
+    case ListingFamily.other:
+      return null;
+  }
+}
+
+/// The title of step 5 (§3.5): «العنوان والصور» where the step draws the photographs, «العنوان والوصف» where it does not (a wish has none). [photos] is [listingShowsPhotos].
+String listingStepFiveTitle({required bool photos}) => photos ? 'العنوان والصور' : 'العنوان والوصف';
 
 // ---------------------------------------------------------------- days
 
