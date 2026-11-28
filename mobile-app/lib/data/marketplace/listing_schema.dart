@@ -566,7 +566,7 @@ const SpecField _colourTraffic = SpecField(
     key: 'colour', label: 'اللون', kind: SpecKind.text,
     hint: 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
 // «مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer (two of the hammer's own kinds) is neither, so the seller of one is told to pick «أخرى». The same key, label, kind and options as
-// `_powerSource` (the power tool, and the machine block's types, keep it), so the seed is unchanged; only the hint differs.
+// `_powerSource` (the power tool, the machine block's types, generatorSet, waterPump and solarSystem keep it), so the seed is unchanged; only the hint differs.
 const SpecField _powerSourceHammer = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
     options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
