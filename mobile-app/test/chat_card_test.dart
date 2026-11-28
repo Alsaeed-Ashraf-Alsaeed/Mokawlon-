@@ -310,8 +310,12 @@ void main() {
       expect(_in('f', 'chatCardNafath'), findsOneWidget, reason: 'CONTROL: the other mark stays');
     });
 
-    testWidgets('THE THREE SEALS in one order, the platform\'s, «نفاذ», «فال» (right to left), each 16, with the name and the role chip on a 360-wide line: nothing overflows, '
-        'at text ×1, ×1.3 and ×2', (WidgetTester tester) async {
+    // THE CAP, in the TEST FACE (REVIEW S2). This font draws every glyph a full em wide, so the marks' cap engages here at text ×1.3, where it never does on
+    // the phone's font (chat_card_seals_phone_face_test.dart holds that face). Measured as PAINTED (`getRect` applies the FittedBox's scale): the layout size
+    // (`getSize`) is 16 whatever the scale and cannot tell a seal that shrank from one that did not, nor one that GREW to fill its cap (`BoxFit.contain`).
+    testWidgets('THE CAP where it engages (the test face): the three seals are never painted larger than 16, are 16 while the row has room, shrink inside the row when it has none, '
+        'in the order the platform\'s, «نفاذ», «فال» (right to left), and nothing overflows at text ×1, ×1.3 and ×2', (WidgetTester tester) async {
+      final List<double> widths = <double>[];
       for (final double scale in <double>[1.0, 1.3, 2.0]) {
         tester.view.physicalSize = const Size(360 * 3, 800 * 3);
         tester.view.devicePixelRatio = 3;
@@ -337,21 +341,28 @@ void main() {
         final List<Finder> seals = <Finder>[_in('all', 'chatCardVerified'), _in('all', 'chatCardNafath'), _in('all', 'chatCardFal')];
         for (final Finder seal in seals) {
           expect(seal, findsOneWidget, reason: 'text ×$scale');
-          expect(tester.getSize(seal).width, closeTo(16.r, 0.01), reason: 'each seal is 16');
+          final Rect painted = tester.getRect(seal);
+          expect(painted.width, lessThanOrEqualTo(16.r + 0.01), reason: 'text ×$scale: never painted larger than its 16 (painted $painted)');
+          expect(painted.width, greaterThan(0), reason: 'text ×$scale: painted $painted');
+          expect(painted.left, greaterThanOrEqualTo(0), reason: 'text ×$scale: painted $painted');
+          expect(painted.right, lessThanOrEqualTo(360), reason: 'text ×$scale: painted $painted');
         }
-        final List<double> x = <double>[for (final Finder s in seals) tester.getCenter(s).dx];
-        expect(x[0] > x[1] && x[1] > x[2], isTrue, reason: 'platform, «نفاذ», «فال»: right to left (x: $x)');
+        final List<Rect> rects = <Rect>[for (final Finder s in seals) tester.getRect(s)];
+        widths.add(rects.first.width);
+        expect(rects[0].center.dx > rects[1].center.dx && rects[1].center.dx > rects[2].center.dx, isTrue,
+            reason: 'platform, «نفاذ», «فال»: right to left (x: ${rects.map((Rect r) => r.center.dx).toList()})');
         expect(_in('all', 'chatCardRole'), findsOneWidget, reason: 'CONTROL: the role chip shares the line');
         expect(_in('all', 'chatCardName'), findsOneWidget, reason: 'CONTROL: and the name');
-        // On one line, the three after the chip: none wraps under the name, and none runs past the card's edge.
+        // On one line, the three after the chip: none wraps under the name.
         final double line = tester.getCenter(_in('all', 'chatCardName')).dy;
-        for (final Finder seal in seals) {
-          expect((tester.getCenter(seal).dy - line).abs(), lessThan(8), reason: 'a seal on the name\'s line');
-          expect(tester.getRect(seal).left, greaterThanOrEqualTo(0));
-          expect(tester.getRect(seal).right, lessThanOrEqualTo(360));
+        for (final Rect r in rects) {
+          expect((r.center.dy - line).abs(), lessThan(8), reason: 'a seal on the name\'s line');
         }
         expect(tester.takeException(), isNull, reason: 'text ×$scale: no overflow');
       }
+      expect(widths.first, closeTo(16.r, 0.01), reason: 'while the row has room (×1) the seal is its own 16: not grown to fill the cap');
+      expect(widths[1], lessThan(widths.first), reason: 'at ×1.3 this face leaves no room: the seals shrink inside the row, they do not run past it');
+      expect(widths[2], lessThan(widths[1]), reason: 'and at ×2 further still');
     });
 
     testWidgets('a sponsored ad\'s chat: «بخصوص الإعلان: ‹title›» and its status; the caller\'s own: «بخصوص إعلانك: ‹title›»; nothing else',
