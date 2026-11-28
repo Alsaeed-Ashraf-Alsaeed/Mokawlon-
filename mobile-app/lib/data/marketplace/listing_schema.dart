@@ -631,7 +631,7 @@ const SpecField _bucketCapacityM3 = SpecField(
 const SpecField _driveType = SpecField(
     key: 'driveType', label: 'نوع الجر', kind: SpecKind.choice,
     options: <String>['عجل', 'جنزير', 'ثابت', 'مقطورة', 'أخرى'],
-    hint: 'ما تتحرك عليه المعدة، أو ثابتة لا تتحرك، أو مقطورة بغيرها');
+    hint: 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير');
 const SpecField _cabinAc = SpecField(
     key: 'cabinAc', label: 'كابينة مكيفة', kind: SpecKind.boolean,
     hint: 'نعم إذا كان في كابينة المشغّل مكيّف');
@@ -2450,7 +2450,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'plantMobility', label: 'قابلية النقل',
           kind: SpecKind.choice,
           options: <String>['ثابتة', 'متنقلة', 'شبه متنقلة', 'أخرى'],
-          hint: 'هل تبقى المحطة في موضعها أو تُنقل بين المواقع'),
+          hint: 'ثابتة تبقى في موضعها، ومتنقلة تُنقل بين المواقع'),
       _enginePowerHp,
     ],
     units: <String>['وحدة'],

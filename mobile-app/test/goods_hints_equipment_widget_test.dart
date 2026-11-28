@@ -46,7 +46,7 @@ void main() {
       expect(hintDrawn('enginePowerHp'), 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط');
       expect(hintDrawn('operatingWeightTon'), 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20');
       expect(hintDrawn('bucketCapacityM3'), 'حجم البكت بالمتر المكعب كما في الكتالوج، إن وُجد، مثل 1.2');
-      expect(hintDrawn('driveType'), 'ما تتحرك عليه المعدة، أو ثابتة لا تتحرك، أو مقطورة بغيرها');
+      expect(hintDrawn('driveType'), 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير');
       expect(hintDrawn('cabinAc'), 'نعم إذا كان في كابينة المشغّل مكيّف');
       expect(hintDrawn('attachmentsIncluded'), 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق');
       expect(hintDrawn('digDepthM'), 'أقصى عمق يصل إليه الحفار، من كتالوجه، مثل 6.5');
@@ -90,7 +90,7 @@ void main() {
       expect(hintDrawn('outriggers'), 'نعم إذا كان لها أرجل تمتد لتثبيتها أثناء الرفع');
       expect(hintDrawn('loadChart'), 'نعم إذا كان معها جدول يبيّن الحمولة عند كل ارتفاع ومدى');
       expect(hintDrawn('indoorUse'), 'نعم إذا كانت مصممة للعمل داخل المباني، كالكهربائية');
-      expect(hintDrawn('driveType'), 'ما تتحرك عليه المعدة، أو ثابتة لا تتحرك، أو مقطورة بغيرها');
+      expect(hintDrawn('driveType'), 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير');
       expect(hintDrawn('manufactureYear'), _year);
       expect(hintDrawn('operatingHours'), _hours);
       expect(hintDrawn('serialNumber'), _serial);

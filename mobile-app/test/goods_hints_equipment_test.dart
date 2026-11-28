@@ -141,7 +141,7 @@ void main() {
 
     test('«أقصى ارتفاع أو وصول», «نوع الجر» and «كابينة مكيفة»: the lifting types, the earthmoving types and the piling rig, the paver and the gantry crane say what the const says', () {
       same('reachMeters', 'ارتفاع الرفع أو مدى الذراع بالمتر، كما في كتالوج المعدة', <String>[...lifting, 'gantryCrane']);
-      same('driveType', 'ما تتحرك عليه المعدة، أو ثابتة لا تتحرك، أو مقطورة بغيرها', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
+      same('driveType', 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
       same('cabinAc', 'نعم إذا كان في كابينة المشغّل مكيّف', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
     });
 
