@@ -383,7 +383,7 @@ class _IdeaPhotoPageState extends State<IdeaPhotoPage> {
                       ),
                       if (_photo.contractorVerified) ...<Widget>[
                         SizedBox(width: 4.w),
-                        OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('ideaPhotoMokawlon'), size: 16.r, labelled: false),
+                        OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('ideaPhotoMokawlon'), size: 15.r, labelled: false),
                       ],
                     ],
                   ),

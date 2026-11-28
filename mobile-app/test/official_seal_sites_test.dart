@@ -209,7 +209,7 @@ void main() {
 
   group('the photograph\'s page (idea_photo_page.dart)', () {
     for (final bool verified in <bool>[true, false]) {
-      testWidgets('contractorVerified $verified: ${verified ? 'the seal, 16, beside the contractor\'s name' : 'no seal'}', (WidgetTester tester) async {
+      testWidgets('contractorVerified $verified: ${verified ? 'the seal, 15, beside the contractor\'s name' : 'no seal'}', (WidgetTester tester) async {
         await _phone(tester);
         final UsersCubit users = UsersCubit();
         addTearDown(users.close);
@@ -224,7 +224,7 @@ void main() {
           await tester.pump(const Duration(milliseconds: 100));
         }
         expect(find.text('مقاول الاختبار'), findsWidgets, reason: 'CONTROL: the name is drawn');
-        _expectSeal(tester, shows: verified, side: 16.r, why: 'photo page, $verified');
+        _expectSeal(tester, shows: verified, side: 15.r, why: 'photo page, $verified');
         await tester.pump(const Duration(seconds: 6));
       });
     }
