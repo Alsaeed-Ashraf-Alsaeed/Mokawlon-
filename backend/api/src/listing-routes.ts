@@ -125,11 +125,14 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       sellerId: { type: 'string' }, sellerName: { type: 'string' }, sellerImageUrl: { type: ['string', 'null'] },
       // The seller's «نفاذ», a mark and never a number: the property queue's `checks.nafathVerified`, for a good's seller.
       sellerNafathVerified: { type: 'boolean' },
+      // The seller's platform badge («موثق»), a mark and never a document: the page a moderator opens for a good still waiting cannot read the
+      // seller's profile (live goods only), so the seal rides on the row (pathwalk item 50, REVIEW A-50-2).
+      publisherVerified: { type: 'boolean' },
       // What the seller answered (filterListingSpecs, the page's own filter): a moderator reads it before the page publishes it.
       specs: { type: 'object', additionalProperties: true },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
-    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'sellerNafathVerified', 'specs', 'postedAt', 'updatedAt'],
+    required: ['id', 'slug', 'title', 'status', 'photos', 'sellerId', 'sellerNafathVerified', 'publisherVerified', 'specs', 'postedAt', 'updatedAt'],
   } as const;
 
   app.get('/api/v1/admin/listings', {

@@ -426,12 +426,15 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       hasDisputes: { type: 'boolean' }, rightsNotes: { type: 'string' },
       adLicenseNumber: { type: 'string' }, adLicenseExpiry: { type: ['string', 'null'] },
       licenceLapsed: { type: 'boolean' }, checks: { type: 'object', additionalProperties: false, required: ['adLicenceChecked', 'falVerified', 'nafathVerified', 'falHidden'], properties: { adLicenceChecked: { type: 'boolean' }, falVerified: { type: 'boolean' }, nafathVerified: { type: 'boolean' }, falHidden: { type: 'boolean' } } }, advertiserRole: { type: 'string' },
+      // The publisher's platform badge (`verification_status = 'verified'`), a mark and never a document: the page a moderator opens for an
+      // advert still waiting cannot ask the profile door (live adverts only), so the seal rides on the row (pathwalk item 50, REVIEW A-50-2).
+      publisherVerified: { type: 'boolean' },
       falLicenseNumber: { type: 'string' },
       photos: { type: 'array', items: { type: 'string' } },
       ownerId: { type: 'string' }, ownerName: { type: 'string' }, ownerImageUrl: { type: ['string', 'null'] },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
-    required: ['id', 'slug', 'title', 'status', 'photos', 'ownerId', 'licenceLapsed',
+    required: ['id', 'slug', 'title', 'status', 'photos', 'ownerId', 'licenceLapsed', 'publisherVerified',
                'postedAt', 'updatedAt'],
   } as const;
 

@@ -897,6 +897,14 @@ export interface QueuedProperty {
   licenceLapsed: boolean;
   /** 0484: what the publisher checks say of this advert and its owner (see {@link LicenceChecks}). */
   checks: LicenceChecks;
+  /**
+   * The publisher holds the platform's own badge («موثق», `accounts.verification_status = 'verified'`: the status a moderator's
+   * verdict gives, never «pending»). A mark only, on the MODERATORS' queue row alone: the page a moderator opens from a row for an
+   * advert still waiting cannot ask the profile door, which answers a live advert only, so without this the seal the other
+   * viewers see was missing exactly where the moderator decides (the owner, 21 Nov 2026: every viewer sees every badge, the review
+   * queue too; pathwalk item 50, REVIEW A-50-2). Nothing new is disclosed: the badge is public on a live advert's profile.
+   */
+  publisherVerified: boolean;
   advertiserRole: string;
   falLicenseNumber: string;
   photos: string[];
@@ -918,6 +926,7 @@ const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.pr
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             p.advertiser_role::text AS advertiser_role, p.fal_license_number,
             p.posted_at, p.updated_at, a.id AS owner_id, a.name AS owner_name, nullif(app_trim(a.image_url), '') AS owner_image,
+            a.verification_status = 'verified' AS publisher_verified,
             to_char(p.ad_license_expiry, 'YYYY-MM-DD') AS ad_license_expiry,
             ${LICENCE_LAPSED_SQL} AS licence_lapsed, ${LICENCE_CHECKS_SQL},
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
@@ -954,6 +963,7 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
       ? null : String(r.ad_license_expiry),
     licenceLapsed: r.licence_lapsed === true,
     ...licenceChecksOf(r),
+    publisherVerified: r.publisher_verified === true,
     advertiserRole: String(r.advertiser_role),
     falLicenseNumber: String(r.fal_license_number ?? ''),
     photos: (r.photos as string[] | null) ?? [],

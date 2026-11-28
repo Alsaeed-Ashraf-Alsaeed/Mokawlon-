@@ -234,7 +234,7 @@ describe('G1: the queue row carries everything the page publishes', () => {
   const ROW_KEYS = [
     'brand', 'categoryKey', 'cityId', 'condition', 'deliveryAvailable', 'deliveryScope', 'dealStatus', 'description', 'districtId', 'districtRaw',
     'id', 'locationUrl', 'minOrder', 'model', 'offerGroup', 'offerType', 'photos', 'postedAt', 'price', 'priceNegotiable', 'priceText', 'priceUnit',
-    'quantity', 'regionId', 'reviewNote', 'sellerId', 'sellerImageUrl', 'sellerName', 'sellerNafathVerified', 'slug', 'specs', 'status', 'title',
+    'publisherVerified', 'quantity', 'regionId', 'reviewNote', 'sellerId', 'sellerImageUrl', 'sellerName', 'sellerNafathVerified', 'slug', 'specs', 'status', 'title',
     'unitKey', 'unitRaw', 'updatedAt', 'vatIncluded',
   ].sort();
   // The page's keys the row leaves out, and why: `images` is the row's `photos`; `views` and `sellerRatings` are the page's counters (the

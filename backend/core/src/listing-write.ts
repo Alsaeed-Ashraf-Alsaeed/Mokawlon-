@@ -732,6 +732,14 @@ export interface QueuedListing {
    */
   sellerNafathVerified: boolean;
   /**
+   * The seller holds the platform's own badge («موثق», `accounts.verification_status = 'verified'`), on the account row this query
+   * already joins. A mark only, on the MODERATORS' queue row alone: the page opened from a row for a good still waiting cannot read
+   * the seller's profile (the profile door answers a live good only), so without it the seal every other viewer sees was missing
+   * where the moderator decides (the owner, 21 Nov 2026; pathwalk item 50, REVIEW A-50-2). Nothing new is disclosed: the badge is
+   * public on a live good's seller profile.
+   */
+  publisherVerified: boolean;
+  /**
    * What the seller ANSWERED, through the page's own filter (`filterListingSpecs`: the catalogue's keys for this type and offer,
    * each value of its kind, a written «أخرى: …» well-formed), so a moderator reads every answer, a written «أخرى» and every text
    * answer included, BEFORE approving: the page publishes them the moment he does. Without it a pending good was approved
@@ -750,7 +758,7 @@ const LISTING_QUEUE_SELECT = `SELECT l.id, l.slug, l.title, l.description, l.cat
             l.brand, l.model, l.min_order, l.price_negotiable, l.vat_included, l.region_id, l.district_id, l.district_raw,
             l.location_url, l.delivery_scope::text AS delivery_scope, l.delivery_available,
             l.offer_group, l.specs, l.posted_at, l.updated_at, a.id AS seller_id, a.name AS seller_name, nullif(app_trim(a.image_url), '') AS seller_image,
-            a.nafath_verified_at IS NOT NULL AS seller_nafath_verified,
+            a.nafath_verified_at IS NOT NULL AS seller_nafath_verified, a.verification_status = 'verified' AS publisher_verified,
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM listing_images i WHERE i.listing_id = l.id), '{}') AS photos
        FROM listings l JOIN accounts a ON a.id = l.owner_id`;
@@ -797,6 +805,7 @@ const queuedListing = (r: Record<string, unknown>, specs: Record<string, unknown
     sellerName: String(r.seller_name ?? ''),
     sellerImageUrl: r.seller_image === null || r.seller_image === undefined ? null : String(r.seller_image),
     sellerNafathVerified: r.seller_nafath_verified === true,
+    publisherVerified: r.publisher_verified === true,
     specs,
     postedAt: new Date(r.posted_at as string).toISOString(),
     updatedAt: new Date(r.updated_at as string).toISOString(),
