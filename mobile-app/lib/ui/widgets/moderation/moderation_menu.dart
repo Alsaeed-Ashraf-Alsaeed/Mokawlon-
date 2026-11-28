@@ -187,6 +187,14 @@ class ModerationMenu extends StatelessWidget {
     }
   }
 
+  /// Who is pressing block, for the block confirmation's paragraph about offers (S3 for a customer, S4 for a contractor): the signed-in account's own
+  /// role, `wasCustomer`. Null with nobody signed in ([_me]), where the dialog says nothing about offers (a guest is offered no block at all).
+  static BlockerRole? _role(BuildContext context) {
+    final UserModel? me = _me(context);
+    if (me == null) return null;
+    return me.wasCustomer ? BlockerRole.customer : BlockerRole.contractor;
+  }
+
   /// Whether [account] is the signed-in user's own, by the account B1 named.
   /// With nobody to compare with, the server refuses a report of yourself (409
   /// self) all the same.
@@ -346,6 +354,7 @@ class ModerationMenu extends StatelessWidget {
       context,
       phone: authorPhone,
       displayName: authorName,
+      role: _role(context),
     );
     if (!alsoBlock || !context.mounted) return;
     // A refusal now (a hire under way) is said as «your report is in»: the person has just reported this account (S28b), on BOTH doors.
@@ -358,6 +367,7 @@ class ModerationMenu extends StatelessWidget {
       context,
       phone: authorPhone,
       displayName: authorName,
+      role: _role(context),
     );
     if (!confirmed || !context.mounted) return;
     if (content case final ContentRef content?) return _applyBlockByContent(context, content);

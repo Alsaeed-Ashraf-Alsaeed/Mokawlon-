@@ -340,33 +340,64 @@ class _ReportSheetState extends State<_ReportSheet> {
   }
 }
 
+/// Who is pressing block, for the paragraph that says what a block does to an offer (offrw's block batch, BL3): the signed-in account's own role
+/// (`UserModel.wasCustomer`), which the menu reads. A caller that cannot tell passes null and the dialog says nothing about offers.
+enum BlockerRole { customer, contractor }
+
+/// S3 (the owner approved the words, 28 Nov 2026), the block dialog's second paragraph for a customer: a block ends the offer of the account he blocks on
+/// one of his projects that he has not decided, tells its owner, and does not bring it back when the block is lifted. A SECOND `Text` under the sentence
+/// that says where the list is, never part of it (`report_block_by_content_test.dart` finds that sentence by «يمكنك إلغاء الحظر»).
+const String kBlockOffersCustomerLine = 'وإن كان لهذا الحساب عرض على أحد مشاريعك لم تقرر فيه بعد، فسيُلغى العرض ويُبلَّغ صاحبه بذلك، ولن يعود إن ألغيت الحظر.';
+
+/// S4, the same paragraph for a contractor: his own offer on a project of the account he blocks, not decided yet, is withdrawn.
+const String kBlockOffersContractorLine = 'وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب.';
+
 /// Confirms a block, applies it, and tells the user it took effect.
 ///
 /// Separate from the report flow because Guideline 1.2 lists blocking and
 /// reporting as two distinct obligations: a user must be able to block someone
 /// without having to accuse them of anything first.
+///
+/// [role] is who is blocking: it decides which paragraph says what the block does to an offer (S3 for a customer, S4 for a contractor).
 Future<bool> confirmBlock(
   BuildContext context, {
   required String phone,
   required String displayName,
+  BlockerRole? role,
 }) async {
   final bool? confirmed = await showDialog<bool>(
     context: context,
     builder: (BuildContext dialogContext) => Directionality(
       textDirection: TextDirection.rtl,
       child: AlertDialog(
+        // Two paragraphs now (S3, S4 under the path sentence): at a large text size they scroll above the buttons instead of overflowing.
+        scrollable: true,
         title: Text(
           // A page that names nobody (an advert, a request) has no name to give.
           displayName.trim().isEmpty ? 'حظر هذا الحساب' : 'حظر $displayName',
           style:
               MyStyles.textsmall.copyWith(color: Colors.black, fontSize: 18.r),
         ),
-        content: Text(
-          // The path is the three labels the person taps, from one constant, not words of this dialog's own (item 44).
-          'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر '
-          'في أي وقت من: $kBlockedListPath.',
-          style: MyStyles.textsmall
-              .copyWith(color: Colors.black87, fontSize: 14.r),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Text(
+              // The path is the three labels the person taps, from one constant, not words of this dialog's own (item 44).
+              'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر '
+              'في أي وقت من: $kBlockedListPath.',
+              style: MyStyles.textsmall
+                  .copyWith(color: Colors.black87, fontSize: 14.r),
+            ),
+            if (role != null) ...<Widget>[
+              SizedBox(height: 8.h),
+              Text(
+                role == BlockerRole.customer ? kBlockOffersCustomerLine : kBlockOffersContractorLine,
+                style: MyStyles.textsmall
+                    .copyWith(color: Colors.black87, fontSize: 14.r),
+              ),
+            ],
+          ],
         ),
         actions: <Widget>[
           TextButton(
