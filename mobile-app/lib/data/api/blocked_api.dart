@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'api_client.dart';
-import 'api_messages.dart' show apiMessage;
+import 'api_messages.dart' show apiMessage, kApiConflictMessages;
 import 'blocked_remote.dart';
 import 'content_ref.dart';
 import 'saved_remote.dart' show isApiId;
@@ -41,18 +41,27 @@ class BlockedApi implements BlockedRemote {
     );
   }
 
-  /// M2b: by the content's id, one field of four ([ContentRef.body]); the 200 names the account.
+  /// M2b: by the content's id, one field of four ([ContentRef.body]); the 200 names the account. A hire under way between the two (409
+  /// `block_hired`, `block_working`) is a [BlockBarred]; every other refusal is the plain [ApiException] the page reads.
   @override
   Future<String> blockByContent(ContentRef content) async {
     if (!isApiId(content.id)) throw const ApiException(0, 'not_found');
-    final Map<String, dynamic> json = await _client.postJson('/me/blocked/by-content', content.body, auth: true);
+    final Map<String, dynamic> json;
+    try {
+      json = await _client.postJson('/me/blocked/by-content', content.body, auth: true);
+    } on ApiException catch (e) {
+      final BlockBarred? barred = _barred(e, '');
+      if (barred != null) throw barred;
+      rethrow;
+    }
     final Object? id = json['id'];
     if (id is! String || !isApiId(id)) throw const ApiException(0, 'malformed');
     return id;
   }
 
   /// M2, twice the same as once. An account that is not there (404) or is the caller (409) throws
-  /// [BlockRefused]; anything else is the store's to keep and send again.
+  /// [BlockRefused]; a hire under way between the two (409 `block_hired`, `block_working`: offrw's block plan, 0525) throws [BlockBarred],
+  /// FINAL as well; anything else is the store's to keep and send again.
   @override
   Future<void> block({required String ownerPhone, required String blockedId}) async {
     if (!isApiId(blockedId)) throw BlockRefused(blockedId);
@@ -60,8 +69,24 @@ class BlockedApi implements BlockedRemote {
       await _client.sendJson('PUT', '/me/blocked/$blockedId', const <String, dynamic>{}, auth: true, noContent: true);
     } on ApiException catch (e) {
       if (e.status == 404 || (e.status == 409 && e.reason == 'self')) throw BlockRefused(blockedId);
+      final BlockBarred? barred = _barred(e, blockedId);
+      if (barred != null) throw barred;
       rethrow;
     }
+  }
+
+  /// The refusal a 409 `block_hired` or `block_working` is, with the project it names and its text (the server cuts it at 40 and leaves it empty
+  /// for a project the caller may not read), or null for any other answer. An old server sends neither reason, so nothing here ever fires against one.
+  static BlockBarred? _barred(ApiException e, String blockedId) {
+    if (e.status != 409) return null;
+    final Object? project = e.extra['projectId'], label = e.extra['label'];
+    final String projectId = project is String ? project : '';
+    final String text = label is String ? label.trim() : '';
+    return switch (e.reason) {
+      'block_hired' => BlockHired(blockedId: blockedId, projectId: projectId, label: text, sentence: kApiConflictMessages['block_hired']!),
+      'block_working' => BlockWorking(blockedId: blockedId, projectId: projectId, label: text, sentence: kApiConflictMessages['block_working']!),
+      _ => null,
+    };
   }
 
   /// M3, which answers 204 whether or not the account was blocked. The fifth lift of one pair in an hour is a 429 `unblock_limit` (0521): [UnblockLimited], for the store to put the

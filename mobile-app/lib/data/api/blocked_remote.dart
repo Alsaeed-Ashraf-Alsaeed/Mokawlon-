@@ -17,8 +17,8 @@ abstract class BlockedRemote {
 
   /// Blocks whoever posted [content] (M2b), from a page that names nobody, and answers the account it blocked,
   /// which M3 lifts. A refusal throws as the API said it — content the caller cannot open (404, a hidden advert's
-  /// as no advert's), the caller's own (409 `self`), the meter (429) — for the page to say: nothing is kept to send
-  /// again, as nothing was held.
+  /// as no advert's), the caller's own (409 `self`), the meter (429), or a hire under way between the two
+  /// ([BlockBarred]) — for the page to say: nothing is kept to send again, as nothing was held.
   Future<String> blockByContent(ContentRef content);
 }
 
@@ -54,4 +54,45 @@ class BlockRefused implements Exception {
 
   @override
   String toString() => 'BlockRefused($blockedId)';
+}
+
+/// The server will not take this block while a hire is under way between the two (409 `block_hired` or `block_working`, 0525; offrw's block
+/// plan; the owner, 27 and 28 Nov 2026, first-hand: «1b-the contractor can't block a user if they are in a hired job , so tell them you can't
+/// block but report the»). It is FINAL, as [BlockRefused] is: the block is not made, nothing is kept to send again, and sending it again would be
+/// refused the same way until the project is cancelled or finished. The store holds nothing for one ([BlockedUsers.block]) and puts a queued block
+/// back COMPLETELY; the page that pressed block says why, in the dialog of [showBlockRefusalDialog] (S1, S28, S28b).
+///
+/// The server's refusal carries the hire's project (`projectId`) and its text as the caller may read it (`label`, empty where it has none or may
+/// not be read): a customer's own project is his to read, and so is the project of the customer who hired a contractor.
+sealed class BlockBarred implements Exception {
+  const BlockBarred({required this.blockedId, required this.projectId, required this.label, required this.sentence});
+
+  /// The account the block named, or '' for a block by content (M2b names nobody until it takes the block).
+  final String blockedId;
+
+  /// The hire's project on the API, '' where the wire named none.
+  final String projectId;
+
+  /// The project's text, or '' (the dialog then says «أحد مشاريعك» or «أحد مشاريعه»).
+  final String label;
+
+  /// The TABLE's sentence for the refusal (`kApiConflictMessages`, with no project named): what a snackbar says where a dialog cannot.
+  final String sentence;
+}
+
+/// 409 `block_hired`: the CUSTOMER pressed block on the contractor he hired, on a project that is still under way. He cancels the project first
+/// (it is not cancelled for him), then blocks.
+final class BlockHired extends BlockBarred {
+  const BlockHired({required super.blockedId, required super.projectId, required super.label, required super.sentence});
+
+  @override
+  String toString() => 'BlockHired($blockedId, $projectId)';
+}
+
+/// 409 `block_working`: the hired CONTRACTOR pressed block on the customer who hired him, on a project that is still under way. He reports instead.
+final class BlockWorking extends BlockBarred {
+  const BlockWorking({required super.blockedId, required super.projectId, required super.label, required super.sentence});
+
+  @override
+  String toString() => 'BlockWorking($blockedId, $projectId)';
 }
