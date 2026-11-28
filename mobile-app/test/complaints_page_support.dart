@@ -77,14 +77,23 @@ class RegisterStub {
   /// The body of the LAST request to [path].
   Map<String, dynamic> lastBody(String path) => body(paths.lastIndexOf(path));
 
-  ComplaintsApi client() => ComplaintsApi(ApiClient(
-        baseUrl: 'http://api.test/api/v1',
-        client: MockClient((http.Request r) async {
-          api.add(r);
-          final FutureOr<http.Response> Function(http.Request)? answer = routes[r.url.path.replaceFirst('/api/v1', '')];
-          return answer == null ? refusedBody(404, 'not_found') : answer(r);
+  /// The object store's requests (an evidence PUT), answered with an empty 200.
+  final List<http.Request> store = <http.Request>[];
+
+  ComplaintsApi client() => ComplaintsApi(
+        ApiClient(
+          baseUrl: 'http://api.test/api/v1',
+          client: MockClient((http.Request r) async {
+            api.add(r);
+            final FutureOr<http.Response> Function(http.Request)? answer = routes[r.url.path.replaceFirst('/api/v1', '')];
+            return answer == null ? refusedBody(404, 'not_found') : answer(r);
+          }),
+        ),
+        store: MockClient((http.Request r) async {
+          store.add(r);
+          return http.Response('', 200);
         }),
-      ));
+      );
 }
 
 /// A signed-in account's cubit: [name] is what its profile says (the model is not built when [name] is null).

@@ -124,12 +124,13 @@ void main() {
       await pumpPage(tester, ComplaintsPage(phone: kPhone, api: _register().client()), users: users);
       await tester.enterText(fieldUnder('الاسم'), 'اسم كتبه صاحبه');
       users.profileLoads(_accountName);
-      await tester.pumpAndSettle();
+      // The page is built again (a tap on a type): a name read in build would be laid over the field now.
+      await tapIt(tester, categoryCard('ad'));
       expect(textOf(tester, fieldUnder('الاسم')), 'اسم كتبه صاحبه');
 
       await tester.enterText(fieldUnder('الاسم'), '');
       users.profileLoads('اسم آخر للحساب');
-      await tester.pumpAndSettle();
+      await tapIt(tester, categoryCard('service'));
       expect(textOf(tester, fieldUnder('الاسم')), '', reason: 'derived once, at construction: never synced');
     });
 

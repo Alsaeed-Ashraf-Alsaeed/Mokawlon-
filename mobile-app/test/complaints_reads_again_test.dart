@@ -13,8 +13,10 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
@@ -273,11 +275,83 @@ void main() {
     await toastsOut(tester);
   });
 
-  testWidgets('CLOSING THE PAGE INSIDE THE GAP leaves no timer behind', (WidgetTester tester) async {
+  testWidgets('A READ OUT WHEN THE PERSON PRESSES «عرض حالة الشكوى» AGAIN is dropped too: the lookup\'s answer is the newer, and a read the '
+      'lookup just made owes nothing more when the gap ends', (WidgetTester tester) async {
+    final _Case c = _Case();
+    final Completer<http.Response> oldRead = Completer<http.Response>();
+    final RegisterStub s = await _lookedUp(tester, c);
+    c.trackOverride = (_) => oldRead.future;
+    await tester.pump(_justPast);
+    await _push(tester);
+    expect(s.count('/complaints/track'), 2, reason: 'the quiet read is out');
+
+    c.trackOverride = (_) => okBody(<String, dynamic>{'complaint': trackedCase(status: 'resolved', canRespond: false)});
+    await tapIt(tester, find.text('عرض حالة الشكوى'));
+    expect(s.count('/complaints/track'), 3);
+    expect(_statusChip(tester), 'تمت المعالجة');
+
+    oldRead.complete(okBody(<String, dynamic>{'complaint': trackedCase(status: 'inReview')}));
+    await tester.pumpAndSettle();
+    expect(_statusChip(tester), 'تمت المعالجة', reason: 'the older read was laid over the lookup');
+
+    // A push heard inside the new gap is owed, then the lookup itself is made again: nothing is owed after it.
+    await tester.pump(const Duration(seconds: 5));
+    await _push(tester);
+    await tapIt(tester, find.text('عرض حالة الشكوى'));
+    expect(s.count('/complaints/track'), 4);
+    await tester.pump(_justPast);
+    await tester.pumpAndSettle();
+    expect(s.count('/complaints/track'), 4, reason: 'the lookup was the read the push was owed');
+    await toastsOut(tester);
+  });
+
+  testWidgets('A READ OUT WHEN AN UPLOAD BEGINS is dropped: the case the upload answers (its document listed) is not covered by an older one',
+      (WidgetTester tester) async {
+    final _Case c = _Case();
+    final Completer<http.Response> oldRead = Completer<http.Response>();
+    final RegisterStub s = RegisterStub(<String, FutureOr<http.Response> Function(http.Request)>{
+      '/complaints/track': (http.Request r) =>
+          c.trackOverride != null ? c.trackOverride!(r) : okBody(<String, dynamic>{'complaint': trackedCase()}),
+      '/complaints/evidence': (_) => okBody(<String, dynamic>{
+            'ordinal': 1,
+            'upload': <String, dynamic>{
+              'url': 'https://store.test/complaints/$kCaseNumber/1.jpg?sig=abc',
+              'headers': <String, String>{'Content-Type': 'image/jpeg'},
+              'expiresInSeconds': 300,
+            },
+          }),
+      '/complaints/evidence/complete': (_) => okBody(<String, dynamic>{
+            'complaint': <String, dynamic>{
+              ...trackedCase(),
+              'evidence': <Map<String, dynamic>>[<String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}],
+              'slotsLeft': 4,
+            },
+          }),
+    });
+    final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
+    await pumpPage(tester, ComplaintsPage(phone: kPhone, track: true, api: s.client(), pickImage: () async => XFile.fromData(jpeg, path: '/picked/عقد.jpg')));
+    await tester.enterText(fieldUnder('رقم قيد الشكوى'), kCaseNumber);
+    await tapIt(tester, find.text('عرض حالة الشكوى'));
+    expect(find.text('عقد.jpg'), findsNothing);
+
+    c.trackOverride = (_) => oldRead.future;
+    await tester.pump(_justPast);
+    await _push(tester);
+    expect(s.count('/complaints/track'), 2, reason: 'the quiet read is out, and knows no document');
+
+    await tapIt(tester, find.text('إرفاق صورة مستند'));
+    expect(find.text('عقد.jpg'), findsOneWidget, reason: 'the upload\'s answer lists the document');
+    oldRead.complete(okBody(<String, dynamic>{'complaint': trackedCase()}));
+    await tester.pumpAndSettle();
+    expect(find.text('عقد.jpg'), findsOneWidget, reason: 'the older read took the document off the page');
+    await toastsOut(tester);
+  });
+
+  testWidgets('CLOSING THE PAGE INSIDE THE GAP leaves no timer behind: the framework\'s own check at the end of the test finds none pending',
+      (WidgetTester tester) async {
     final _Case c = _Case();
     await _lookedUp(tester, c);
+    // Not pumped past the gap: a timer left behind would fire harmlessly then, and only the end-of-test check sees it.
     await tester.pumpWidget(const SizedBox());
-    await tester.pump(_gap * 2);
-    expect(tester.takeException(), isNull);
   });
 }

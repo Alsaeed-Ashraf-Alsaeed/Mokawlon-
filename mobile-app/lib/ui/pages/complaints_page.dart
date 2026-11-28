@@ -438,7 +438,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     final int write = _writes;
     final ComplaintApiResult result = await _api.track(caseNumber: held.caseNumber, phone: _foundPhone);
     final TrackedComplaint? fresh = result.complaint;
-    if (!mounted || !result.success || fresh == null || write != _writes || fresh.caseNumber != held.caseNumber) return;
+    if (!mounted || !result.success || fresh == null || write != _writes) return;
     setState(() {
       _found = fresh;
       final _CaseAction? open = _openAction;
