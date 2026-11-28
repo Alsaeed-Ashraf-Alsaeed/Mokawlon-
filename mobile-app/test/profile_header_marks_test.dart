@@ -15,8 +15,8 @@ import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 
 /// `/me`'s body as the server sends it (me.ts), with the two marks chosen.
-Map<String, dynamic> _me({required bool nafath, required bool fal}) => <String, dynamic>{
-      'id': 'a-1', 'name': 'سلطان', 'imageUrl': null, 'kind': 'customer', 'city': 'الرياض', 'verified': false,
+Map<String, dynamic> _me({required bool nafath, required bool fal, String status = 'unverified'}) => <String, dynamic>{
+      'id': 'a-1', 'name': 'سلطان', 'imageUrl': null, 'kind': 'customer', 'city': 'الرياض', 'verificationStatus': status,
       'verifiedAt': null, 'nafathVerified': nafath, 'falVerified': fal, 'emailVerified': false, 'isModerator': false,
     };
 
@@ -77,6 +77,33 @@ void main() {
     await _pump(tester, userModelFromMe(_me(nafath: false, fal: false)));
     expect(_key('profileHeaderMarks'), findsNothing);
     expect(find.byType(OfficialBadge), findsNothing);
+  });
+
+  // THE PLATFORM'S OWN SEAL (the owner, 27 Nov 2026: every viewer sees every badge, the own profile too): first of the header's marks once a moderator
+  // confirmed the documents, and for that status alone.
+  testWidgets('verified: the platform\'s seal first, then «نفاذ», then «فال» (right to left), with its word «موثّق»; pending, rejected and unverified draw none',
+      (WidgetTester tester) async {
+    await _pump(tester, userModelFromMe(_me(nafath: true, fal: true, status: 'verified')));
+    final Finder marks = _key('profileHeaderMarks');
+    expect(find.descendant(of: marks, matching: _key('officialBadge-mokawlon')), findsOneWidget);
+    expect(find.descendant(of: marks, matching: find.text(OfficialMark.mokawlon.label)), findsOneWidget);
+    expect(find.bySemanticsLabel(OfficialMark.mokawlon.meaning), findsOneWidget);
+    final List<double> x = <double>[for (final String k in <String>['profileHeaderMokawlon', 'profileHeaderNafath', 'profileHeaderFal']) tester.getCenter(_key(k)).dx];
+    expect(x[0] > x[1] && x[1] > x[2], isTrue, reason: 'platform, «نفاذ», «فال»: right to left (x: $x)');
+
+    // The seal alone: the marks row is there for it.
+    await _pump(tester, userModelFromMe(_me(nafath: false, fal: false, status: 'verified')));
+    expect(<int>[_key('profileHeaderMokawlon').evaluate().length, _key('profileHeaderNafath').evaluate().length, _key('profileHeaderFal').evaluate().length], <int>[1, 0, 0]);
+    expect(_key('profileHeaderMarks'), findsOneWidget);
+
+    for (final String status in <String>['unverified', 'pending', 'rejected', 'platinum']) {
+      await _pump(tester, userModelFromMe(_me(nafath: false, fal: false, status: status)));
+      expect(_key('profileHeaderMokawlon'), findsNothing, reason: status);
+      expect(_key('profileHeaderMarks'), findsNothing, reason: '$status: nothing to show');
+      // «نفاذ» beside a status that is not verified: its own seal, and no platform seal.
+      await _pump(tester, userModelFromMe(_me(nafath: true, fal: false, status: status)));
+      expect(<int>[_key('profileHeaderMokawlon').evaluate().length, _key('profileHeaderNafath').evaluate().length], <int>[0, 1], reason: status);
+    }
   });
 
   // ONE RULE FOR TWO PLACES (item 50): the header draws a seal exactly when the verification card, under it on the same page,

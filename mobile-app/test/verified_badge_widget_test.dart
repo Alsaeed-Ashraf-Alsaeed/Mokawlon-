@@ -4,10 +4,12 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/ui/widgets/request/verified_badge.dart';
 
-// The badge is the user-visible end of the whole verification feature. These
-// assert the one property that matters: it appears for exactly one status and
-// nothing else. The app previously drew this mark in two places for anyone who
-// typed a non-empty string into a signup field.
+// The verification card is the owner's own view of where the check stands, in every state. What OTHER people see of a verified
+// account is the platform's seal, `OfficialBadge(OfficialMark.mokawlon)`, drawn for exactly one status and nothing else: that
+// property is held where the seal stands, in official_seal_sites_test.dart (the directory card, the contractor's page, the home
+// strip, the gallery), and beside the screens that have their own suites (the public profile, the property and goods pages, the chat
+// card, «حسابي»'s header). The app previously drew a plain tick in two places for anyone who typed a non-empty string into a signup
+// field; that widget, `VerifiedBadge`, is gone.
 
 UserModel _user(String? status, {bool wasCustomer = false, bool nafath = false, bool fal = false}) {
   return UserModel.fromJson(<String, dynamic>{
@@ -35,39 +37,6 @@ Future<void> _pump(WidgetTester tester, Widget child) {
 }
 
 void main() {
-  group('VerifiedBadge', () {
-    testWidgets('shows for a verified contractor', (WidgetTester tester) async {
-      await _pump(tester, VerifiedBadge(user: _user('verified')));
-      expect(find.byIcon(Icons.verified), findsOneWidget);
-    });
-
-    testWidgets('shows nothing for every other status',
-        (WidgetTester tester) async {
-      for (final String? status in <String?>[
-        null, 'unverified', 'pending', 'rejected', 'platinum',
-      ]) {
-        await _pump(tester, VerifiedBadge(user: _user(status)));
-        expect(find.byIcon(Icons.verified), findsNothing,
-            reason: 'status "$status" must not draw a badge');
-      }
-    });
-
-    testWidgets('pending never leaks a half-badge to other people',
-        (WidgetTester tester) async {
-      // Otherwise a contractor buys credibility by submitting something that
-      // never passes.
-      await _pump(tester, VerifiedBadge(user: _user('pending')));
-      expect(find.byType(Icon), findsNothing);
-      expect(find.textContaining('قيد'), findsNothing);
-    });
-
-    testWidgets('the labelled form says موثق', (WidgetTester tester) async {
-      await _pump(tester,
-          VerifiedBadge(user: _user('verified'), showLabel: true));
-      expect(find.text('موثق'), findsOneWidget);
-    });
-  });
-
   group('VerificationStatusCard', () {
     testWidgets('offers submission when unverified', (WidgetTester tester) async {
       await _pump(tester, VerificationStatusCard(

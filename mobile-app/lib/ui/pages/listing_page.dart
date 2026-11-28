@@ -680,7 +680,11 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
                       ),
                     ),
                     // The profile's word (a live good), or the queue's flag on the row a moderator opened (a good waiting for review is not asked of the
-                    // profile door): every viewer sees every badge, the moderators too (the owner, 21 Nov 2026).
+                    // profile door): every viewer sees every badge, the moderators too (the owner, 21 Nov 2026). The platform's own seal first (27 Nov 2026).
+                    if ((_sellerProfile?.verified ?? false) || widget.listing.publisherVerified) ...<Widget>[
+                      SizedBox(width: 6.w),
+                      OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('listingPublisherVerified'), size: 16.r),
+                    ],
                     if ((_sellerProfile?.nafathVerified ?? false) || (widget.listing.nafathVerified ?? false)) ...<Widget>[
                       SizedBox(width: 6.w),
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('listingPublisherNafath'), size: 16.r),

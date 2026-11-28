@@ -12,6 +12,7 @@ import '../../logic/users_cubit/user_cubit.dart';
 import '../../main.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/badges/official_badge.dart';
 import '../widgets/empty_state.dart';
 import '../widgets/home/animations.dart';
 import '../widgets/home/home_style.dart';
@@ -428,7 +429,7 @@ class _ItemCard extends StatelessWidget {
                 Row(
                   children: <Widget>[
                     if (item.photo.contractorVerified) ...<Widget>[
-                      Icon(Icons.verified, size: 12.r, color: AppTheme.accent),
+                      OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('ideabookMokawlon'), size: 14.r, labelled: false),
                       SizedBox(width: 3.w),
                     ],
                     Expanded(

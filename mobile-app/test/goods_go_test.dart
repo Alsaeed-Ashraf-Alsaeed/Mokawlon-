@@ -45,7 +45,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 const String _viewer = '+966552160053';
 const String _id = '01a0c1d2-0000-7000-8000-00000000cc01';
 
-Listing _good({String id = _id, String status = 'approved', String dealStatus = 'available', num quantity = 0, String unit = '', num minOrder = 0, bool? nafath}) =>
+Listing _good({String id = _id, String status = 'approved', String dealStatus = 'available', num quantity = 0, String unit = '', num minOrder = 0, bool? nafath,
+        bool? publisher}) =>
     Listing.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': _viewer, 'title': 'سلعة للاختبار', 'description': 'وصف كافٍ للاختبار', 'category': 'cement',
       'offerType': 'sale', 'condition': 'new', 'city': 'الرياض', 'images': <String>[], 'price': 900, 'priceUnit': 'perUnit', 'unit': unit,
@@ -54,6 +55,7 @@ Listing _good({String id = _id, String status = 'approved', String dealStatus = 
       // which has nothing to do with these cases).
       'date': status == 'pending' ? '' : '2026-09-01 10:00:00.000000', 'expiresAt': '2099-01-01 00:00:00.000000', 'status': status, 'isActive': true,
       if (nafath != null) 'nafathVerified': nafath,
+      if (publisher != null) 'publisherVerified': publisher,
     }, id: id);
 
 Future<void> _pumpApp(WidgetTester tester, Widget home) async {
@@ -143,8 +145,8 @@ class _Profiles implements PublicProfileStore {
   Future<ProfileItems<AskedService>> projects(ProfileDoor door, String key, {String? cursor}) => throw UnimplementedError();
 }
 
-PublicProfile _profile({required bool nafath}) => PublicProfile(
-      name: 'مورد', imageUrl: null, isContractor: false, city: null, joinedAt: '2026-01-01', verified: false, nafathVerified: nafath,
+PublicProfile _profile({required bool nafath, bool verified = false}) => PublicProfile(
+      name: 'مورد', imageUrl: null, isContractor: false, city: null, joinedAt: '2026-01-01', verified: verified, nafathVerified: nafath,
       contractorSlug: null, ratings: RatingsSummary.empty,
     );
 
@@ -234,6 +236,39 @@ void main() {
         await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', nafath: flag), reviewBar: bar, profiles: profiles));
         expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget);
         expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsNothing, reason: 'flag $flag: not verified, or not told');
+      }
+    });
+
+    // Pathwalk item 50 (the owner, 27 Nov 2026): the platform's own seal beside the seller's name, first of the marks, from the profile when the good is live and from the
+    // queue's row (REVIEW A-50-2) on the page a moderator opens for a good still waiting, which the profile door does not answer.
+    testWidgets('THE PLATFORM\'S SEAL beside the seller: from the profile of a live good, from the queue\'s row on a good waiting for review, first of the marks, and never from «نفاذ»',
+        (WidgetTester tester) async {
+      Finder seal() => find.byKey(const ValueKey<String>('listingPublisherVerified'));
+      final _Profiles live = _Profiles(answer: _profile(nafath: true, verified: true));
+      await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: live));
+      expect(seal(), findsOneWidget, reason: 'a live good, a verified seller');
+      expect(find.descendant(of: seal(), matching: find.byKey(const ValueKey<String>('officialBadge-mokawlon'))), findsOneWidget);
+      expect(find.text('موثّق'), findsOneWidget, reason: 'the word beside it, as «نفاذ» has its word beside it');
+      expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsOneWidget);
+      expect(tester.getCenter(seal()).dx, greaterThan(tester.getCenter(find.byKey(const ValueKey<String>('listingPublisherNafath'))).dx),
+          reason: 'right to left: the platform\'s seal comes before «نفاذ»');
+
+      // «نفاذ» alone gives no platform seal; an unverified seller draws none.
+      await _pumpWithCubits(tester, ListingPage(listing: _good(), profiles: _Profiles(answer: _profile(nafath: true))));
+      expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» is drawn');
+      expect(seal(), findsNothing);
+
+      // A MODERATOR OPENS A GOOD WAITING FOR REVIEW: the profile is not asked, so the row's own flag draws the seal.
+      const Widget bar = SizedBox(key: ValueKey<String>('reviewBar'));
+      final _Profiles none = _Profiles(answer: _profile(nafath: false, verified: true));
+      await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', publisher: true), reviewBar: bar, profiles: none));
+      expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget, reason: 'CONTROL: this is the review page');
+      expect(none.loads, isEmpty, reason: 'CONTROL: the profile was not asked, so the seal is the queue\'s');
+      expect(seal(), findsOneWidget);
+      for (final bool? flag in <bool?>[false, null]) {
+        await _pumpWithCubits(tester, ListingPage(listing: _good(status: 'pending', publisher: flag, nafath: true), reviewBar: bar, profiles: none));
+        expect(find.byKey(const ValueKey<String>('listingPublisherNafath')), findsOneWidget, reason: 'CONTROL: «نفاذ» from the row, as before');
+        expect(seal(), findsNothing, reason: 'flag $flag: not verified, or not told (an older server)');
       }
     });
 

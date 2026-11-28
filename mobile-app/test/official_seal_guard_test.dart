@@ -1,0 +1,73 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// ONE SEAL, ONE WIDGET (pathwalk item 50, the owner, 27 Nov 2026: the app's own badge is the Mokawlon icon inside a verification seal
+// like Nafath's). The rosette `Icons.verified` is what every account badge is drawn on, and `OfficialBadge` is the only widget that
+// draws it as one (`OfficialMark.mokawlon`, `.nafath`, `.fal`, `.rega`). A plain tick drawn anywhere else beside a name is a second,
+// weaker badge that says «verified» for nothing: the contractor card once drew one for anyone who typed a number into a signup
+// field. So `Icons.verified` is named in lib/ only where it is NOT an account badge, each place by file and how many times, and a
+// new use anywhere else fails here until its place is decided and written down below.
+//
+// The scan reads the code lines (a comment may name the icon) and `Icons.verified` as a whole word: `verified_user`, `verified_outlined`
+// and `verified_rounded` are other icons (a filter's, a warranty's) and are not a seal.
+import 'dart:io';
+
+import 'package:flutter_test/flutter_test.dart';
+
+/// Where `Icons.verified` stands, and why it is not an account badge. Counts are exact: a second use in an allowed file is a new use.
+const Map<String, int> _allowed = <String, int>{
+  // The seal itself: the rosette every mark is drawn on.
+  'lib/ui/widgets/badges/official_badge.dart': 1,
+  // The status card's own icon for «موثق» on the OWNER's page (not drawn to other people).
+  'lib/ui/widgets/request/verified_badge.dart': 1,
+  // REGA's advert mark «إعلان موثّق» (the ad licence checked, an ADVERT's mark, never a person's).
+  'lib/ui/pages/property_page.dart': 1,
+  'lib/ui/widgets/properties/property_card.dart': 1,
+  'lib/ui/widgets/properties/my_property_card.dart': 1,
+  // The Saudi Business Center's store seal on a store, not on a person.
+  'lib/ui/widgets/sbc_seal_strip.dart': 1,
+  // Green «done» ticks in forms and sheets: a step that was completed, not a badge.
+  'lib/ui/widgets/nafath/nafath_verify_sheet.dart': 1,
+  'lib/ui/widgets/rega/fal_check_card.dart': 1,
+  'lib/ui/pages/property_form_page.dart': 2,
+};
+
+final RegExp _icon = RegExp(r'Icons\.verified\b');
+
+/// The number of code lines of [file] that name the icon.
+int _uses(File file) {
+  int n = 0;
+  for (final String line in file.readAsLinesSync()) {
+    final int comment = line.indexOf('//');
+    final String code = comment < 0 ? line : line.substring(0, comment);
+    n += _icon.allMatches(code).length;
+  }
+  return n;
+}
+
+void main() {
+  test('`Icons.verified` is drawn only by the seal and by the places that are not an account badge, each exactly as often as written here', () {
+    final Map<String, int> found = <String, int>{};
+    for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      final int n = _uses(f);
+      if (n > 0) found[f.path.replaceAll('\\', '/')] = n;
+    }
+    expect(found, _allowed,
+        reason: 'a plain tick beside a name is a second badge: draw OfficialBadge(OfficialMark.mokawlon) for the platform\'s own, or add the place to _allowed with its reason');
+  });
+
+  test('the scan reads code and whole words: a comment, `verified_user`, `verified_outlined` and `verified_rounded` do not count, `Icons.verified,` and `Icons.verified)` do', () {
+    final Directory dir = Directory.systemTemp.createTempSync('seal_guard');
+    addTearDown(() => dir.deleteSync(recursive: true));
+    final File f = File('${dir.path}/probe.dart')
+      ..writeAsStringSync(<String>[
+        '// Icons.verified in a comment',
+        'final a = Icons.verified_user; final b = Icons.verified_outlined; final c = Icons.verified_rounded;',
+        'final d = Icon(Icons.verified, size: 4); final e = Icons.verified; // Icons.verified',
+        'final g = checked ? Icons.verified : Icons.info;',
+      ].join('\n'));
+    expect(_uses(f), 3);
+  });
+}

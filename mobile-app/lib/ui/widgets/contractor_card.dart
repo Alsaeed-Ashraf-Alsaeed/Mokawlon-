@@ -11,7 +11,7 @@ import 'notifications/arabic_relative_time.dart' show arabicCounted;
 import 'request/reputation_badge.dart' show CardStars, cardStarsOf, kRatingCountForms;
 import 'request/save_contractor_button.dart';
 import 'request/response_badge.dart';
-import 'request/verified_badge.dart';
+import 'badges/official_badge.dart';
 import 'home/animations.dart';
 import 'home/remote_image.dart';
 
@@ -122,15 +122,13 @@ class ContractorCard extends StatelessWidget {
                               ),
                             ),
                           ),
+                          // The platform's own seal (the owner, 27 Nov 2026), for `verificationStatus == verified` only, which no client can write.
+                          // It replaced a plain tick drawn for anyone whose commercial-registration field was non-empty at signup, which sat beside
+                          // the real one, so a card could show two checkmarks with only one of them meaning anything.
                           if (worker.isVerified) ...[
                             SizedBox(width: 4.w),
-                            VerifiedBadge(user: worker, size: 14.r),
+                            OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('contractorCardMokawlon'), size: 16.r, labelled: false),
                           ],
-                          // Was `Icons.verified` — a second fake trust badge,
-                          // drawn for anyone whose commercial-registration
-                          // field was non-empty at signup. It sat beside the
-                          // real one, so a card could show two checkmarks with
-                          // only one of them meaning anything.
                           //
                           // Company-vs-individual is genuinely useful, so it
                           // stays — as a business icon, which describes the

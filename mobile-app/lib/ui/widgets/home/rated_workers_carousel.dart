@@ -17,7 +17,7 @@ import 'package:real_state/ui/widgets/home/remote_image.dart';
 import 'package:real_state/ui/widgets/home/section_header.dart';
 import 'package:real_state/ui/widgets/request/reputation_badge.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
-import 'package:real_state/ui/widgets/request/verified_badge.dart';
+import 'package:real_state/ui/widgets/badges/official_badge.dart';
 
 
 /// The whole "الأفضل تقييمًا" block — divider, heading and carousel.
@@ -463,7 +463,8 @@ class _RatedWorkerCard extends StatelessWidget {
                 alignment: PlaceholderAlignment.middle,
                 child: Padding(
                   padding: EdgeInsetsDirectional.only(start: 3.w),
-                  child: VerifiedBadge(user: worker, size: 12.r),
+                  // 14.r, not the tick's 12: the logo is 0.58 of the side, and below 14.r the handshake blurs.
+                  child: OfficialBadge(OfficialMark.mokawlon, size: 14.r, labelled: false),
                 ),
               ),
           ],

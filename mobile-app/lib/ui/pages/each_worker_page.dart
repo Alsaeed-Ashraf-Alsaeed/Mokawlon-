@@ -42,7 +42,6 @@ import 'package:real_state/data/api/page.dart' show PageCursor;
 import 'package:real_state/ui/widgets/request/invite_to_bid_sheet.dart';
 import 'package:real_state/ui/widgets/request/response_badge.dart';
 import 'package:real_state/ui/widgets/request/save_contractor_button.dart';
-import 'package:real_state/ui/widgets/request/verified_badge.dart';
 import 'package:real_state/ui/widgets/reviews/review_widgets.dart';
 import 'package:real_state/ui/widgets/home/animations.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
@@ -479,10 +478,10 @@ class _EachWorkerPageState extends State<EachWorkerPage> with ReadsAgainWhenShow
               // Was drawn for any contractor whose commercial-registration
               // field was merely non-empty at signup — typing `1` earned a
               // checkmark, and customers were choosing on it. Now driven by
-              // `verificationStatus`, which no client SDK can write.
+              // `verificationStatus`, which no client SDK can write, and drawn as the platform's own seal (the owner, 27 Nov 2026).
               if (eachWorker!.isVerified) ...[
                 SizedBox(width: 6.w),
-                VerifiedBadge(user: eachWorker!, size: 19.r),
+                OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('workerMokawlon'), size: 20.r, labelled: false),
               ],
             ],
           ),

@@ -52,7 +52,6 @@ const String kPublicContractor = 'مقاول';
 /// The account kind as the signup and the account's own profile name it (signup_wall_page.dart, profile_shell.dart); this
 /// page alone said «عميل» (phone's crop, 12 Nov 2026).
 const String kPublicCustomer = 'صاحب مشروع أو عقار';
-const String kPublicVerified = 'حساب موثق';
 const String kPublicNafath = 'موثق عبر النفاذ الوطني';
 const String kPublicRatingsOpen = 'عرض كل التقييمات';
 
@@ -236,9 +235,10 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
                     textAlign: TextAlign.center,
                     style: TextStyle(fontSize: 20.r, fontWeight: FontWeight.bold, color: AppTheme.textPrimary),
                   ),
-                  // Under the name, the official marks (the owner, 19 Nov 2026): «نفاذ» for an account verified through
-                  // النفاذ الوطني, «فال» for a broker whose FAL is current.
-                  if (p.nafathVerified || p.falVerified) ...<Widget>[
+                  // Under the name, the marks (the owner, 19 Nov 2026): «نفاذ» for an account verified through النفاذ الوطني, «فال» for
+                  // a broker whose FAL is current, and, first, the platform's own «موثّق» (the owner, 27 Nov 2026), which replaced the chip
+                  // «حساب موثق» that stood below: one mark, one place.
+                  if (p.verified || p.nafathVerified || p.falVerified) ...<Widget>[
                     SizedBox(height: 6.h),
                     Wrap(
                       key: const ValueKey<String>('publicProfileMarks'),
@@ -246,6 +246,7 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
                       spacing: 12.w,
                       runSpacing: 6.h,
                       children: <Widget>[
+                        if (p.verified) const OfficialBadge(OfficialMark.mokawlon, key: ValueKey<String>('publicProfileMokawlon')),
                         if (p.nafathVerified) const OfficialBadge(OfficialMark.nafath),
                         if (p.falVerified) const OfficialBadge(OfficialMark.fal),
                       ],
@@ -258,7 +259,6 @@ class _PublicProfilePageState extends State<PublicProfilePage> with ReadsAgainWh
                     runSpacing: 6.h,
                     children: <Widget>[
                       AppChip(label: p.isContractor ? kPublicContractor : kPublicCustomer),
-                      if (p.verified) const AppChip(label: kPublicVerified, icon: Icons.verified),
                     ],
                   ),
                   SizedBox(height: 10.h),

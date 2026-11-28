@@ -605,8 +605,6 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           label: licence.value,
           icon: Icons.workspace_premium_outlined,
         ),
-      if (_publisherVerified)
-        const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
     ];
     // The viewer, on their own advert only: the «المعلن» row below names them from their account.
     final bool mine = _own;
@@ -659,6 +657,9 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   // Beside the name, the official marks (the owner, 19 Nov 2026): «نفاذ» from the publisher's profile, «فال»
                   // for a broker's advert whose account FAL is current. Never a number.
                   after: <Widget>[
+                    // The platform's own seal first (the owner, 27 Nov 2026): it replaced the chip «حساب موثق» that stood among the licence badges.
+                    if (_publisherVerified)
+                      OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('propertyPublisherVerified'), size: 16.r),
                     if (_publisherNafath)
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('propertyPublisherNafath'), size: 16.r),
                     if (property.falVerified)

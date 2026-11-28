@@ -8,78 +8,15 @@ import '../../../data/models/company_model.dart';
 import '../../../data/models/verification.dart';
 import '../../../styles/app_theme.dart';
 
-/// The verification mark shown to *other people*.
-///
-/// Drawn only for [VerificationStatus.verified] — a status no client can
-/// write: `PATCH /me` answers 400 to it (me-routes.ts). That restriction is what the badge
-/// means; without it this is decoration.
-///
-/// It replaces a badge that was drawn for any contractor whose commercial
-/// registration field was merely non-empty at signup. Typing `1` earned a
-/// checkmark, and customers were choosing contractors on it.
-///
-/// "Pending" deliberately shows nothing here. A half-badge for an unreviewed
-/// claim would let a contractor buy credibility by submitting something that
-/// never passes.
-class VerifiedBadge extends StatelessWidget {
-  const VerifiedBadge({
-    Key? key,
-    required this.user,
-    this.size,
-    this.showLabel = false,
-  }) : super(key: key);
-
-  final UserModel user;
-  final double? size;
-
-  /// Adds the word "موثق" beside the mark, for surfaces with room for it.
-  final bool showLabel;
-
-  @override
-  Widget build(BuildContext context) {
-    if (!user.isVerified) return const SizedBox.shrink();
-
-    final double dimension = size ?? 18.r;
-    final Widget mark = Icon(Icons.verified,
-        size: dimension, color: AppTheme.accent);
-
-    if (!showLabel) {
-      return Tooltip(
-        message: 'موثق — تم التحقق من وثائق هذا المقاول',
-        child: mark,
-      );
-    }
-
-    return Container(
-      padding: EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
-      decoration: BoxDecoration(
-        color: AppTheme.tint,
-        borderRadius: BorderRadius.circular(20.r),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: <Widget>[
-          Icon(Icons.verified, size: dimension * 0.75, color: AppTheme.accent),
-          SizedBox(width: 4.w),
-          Text(
-            'موثق',
-            style: TextStyle(
-              fontSize: 10.r,
-              color: AppTheme.accent,
-              fontWeight: FontWeight.bold,
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-}
-
 /// The contractor's own view of where their verification stands.
 ///
-/// Shown only on their own profile. Unlike [VerifiedBadge] this renders every
-/// state, including the ones that are nobody else's business — a rejection has
-/// to be visible and say why, or it is a dead end the contractor cannot act on.
+/// Shown only on their own profile. It renders every state, including the ones that are nobody else's business — a
+/// rejection has to be visible and say why, or it is a dead end the contractor cannot act on. What OTHER people see of a
+/// verified account is the platform's seal, `OfficialBadge(OfficialMark.mokawlon)`: drawn only for
+/// [VerificationStatus.verified], a status no client can write (`PATCH /me` answers 400 to it, me-routes.ts), which is what
+/// the seal means; and never for «pending», because a half-badge for an unreviewed claim would let a contractor buy credibility
+/// by submitting something that never passes. (This file once held `VerifiedBadge`, the plain tick; the seal replaced it at
+/// every call site, and the widget with them.)
 class VerificationStatusCard extends StatelessWidget {
   const VerificationStatusCard({
     Key? key,
