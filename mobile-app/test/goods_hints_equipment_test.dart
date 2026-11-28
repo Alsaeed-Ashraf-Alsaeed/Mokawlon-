@@ -1,0 +1,228 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE HINTS OF THE EQUIPMENT FAMILY (goods plan §9, G6, batch B8b; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are descriptive»). The family's 41 types (the 7 «أخرى»
+// ones are batch B8d's) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question outside the five shared blocks still B8d's, the rules (not the label, no full stop, 60 characters,
+// Latin digits, no duty, no «المعروض», no «الآن»), every hint carried is a pinned one. THIS file holds what is the family's alone: (1) every word, as (type, mode, question) -> exact hint (`kEquipmentPins`, written out by hand in
+// `goods_hints_equipment_pins.dart`) and each of them is a question the type is asked in that mode; (2) THE MACHINE BLOCK, the eight questions only a machine is asked, with the words of each written out and the types that ask each of them;
+// (3) THE SHARED CONSTS the family uses, one declaration and one hint for every type that does, each user listed here by hand; (4) the places where one key means another thing.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_form_plan.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+
+import 'goods_hints_equipment_pins.dart';
+
+const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
+
+SpecField _asked(String type, ListingOfferType offer, String key) => askedFor(kListingTypes[type]!, offer).firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('$type / ${offer.name} does not ask $key'));
+
+String _hintOf(String type, String key) => kListingTypes[type]!.fields.firstWhere((SpecField f) => f.key == key).hint ?? '(no hint)';
+
+/// The eight questions of the machine block and their words, written out. The equipment family asks them of every type (a wish only the year); «مصدر الطاقة» is also declared by types of other families, and says the same there.
+const Map<String, String> _machineWords = <String, String>{
+  'manufactureYear': 'السنة المكتوبة على لوحة المعدة أو في استمارتها، مثل 2018',
+  'operatingHours': 'من عداد الساعات في المعدة لا الكيلومترات، مثل 4500 ساعة',
+  'powerSource': 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع',
+  'serialNumber': 'مختوم على هيكل المعدة أو لوحتها، وفي الاستمارة إن وُجدت',
+  'hercRegistered': 'نعم إن كان للمعدة ما يثبت تسجيلها في المركز',
+  'inspectionValidTo': 'التاريخ المكتوب على الشهادة كتاريخ انتهاء، لا تاريخ إصدارها',
+  'maintenanceStatus': 'بالوكالة تعني عند الموزّع المعتمد للماركة، وبورشة عند غيره',
+  'ownershipDoc': 'وثيقة باسم المالك، أو البيان الجمركي إن كانت مستوردة',
+};
+
+/// The seven equipment types that have no engine of their own (a scaffold is put up, a cabin is lifted, a survey instrument is carried): the machine block does not ask them its four engine questions.
+const List<String> _withoutEngine = <String>['portableCabin', 'surveyEquipment', 'scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring'];
+
+void main() {
+  group('THE WORDS: every pin of the equipment family, type · mode · question → the exact hint', () {
+    test('there are pins across every group of the family, and every one is a question the type is asked in that mode', () {
+      expect(kEquipmentPins.length, greaterThan(80));
+      final Set<ListingGroup> groups = <ListingGroup>{for (final p in kEquipmentPins) kListingTypes[p.type]!.group};
+      expect(groups, <ListingGroup>{ListingGroup.heavyEquipment, ListingGroup.plantEquipment, ListingGroup.liftingEquipment, ListingGroup.siteEquipment, ListingGroup.transport, ListingGroup.shoring});
+      for (final p in kEquipmentPins) {
+        expect(kEquipmentTypes, contains(p.type));
+        expect(kListingTypes[p.type]!.group.family, ListingFamily.equipment, reason: p.type);
+        expect(p.hint.length, lessThanOrEqualTo(60), reason: '${p.type} / ${p.key}');
+      }
+      // All four modes are pinned: a hint is not a seller's alone.
+      expect(<ListingOfferType>{for (final p in kEquipmentPins) p.offer}, <ListingOfferType>{_sale, _rent, _buy, _wantRent});
+    });
+
+    test('each pin', () {
+      for (final p in kEquipmentPins) {
+        expect(_asked(p.type, p.offer, p.key).hint, p.hint, reason: '${p.type} / ${p.offer.name} / ${p.key}');
+      }
+    });
+
+    test('every question an equipment type (not «أخرى») declares itself, a shared const or a spread block\'s included, has a pin of its key, and each key pinned is one an equipment type declares or the machine block holds', () {
+      final Set<String> pinnedKeys = <String>{for (final p in kEquipmentPins) p.key};
+      final Set<String> declared = <String>{
+        for (final String t in kEquipmentTypes)
+          for (final SpecField f in kListingTypes[t]!.fields) f.key,
+      };
+      // «السماكة» and «الطول» are pinned under the type that carries them; «الحمولة», «السعة», «المقاس», «البحر» and «السعر شامل التركيب» are B8a's words and pinned in `goods_hints_materials_test.dart` (read against the equipment users below).
+      const Set<String> pinnedByB8a = <String>{'capacityTons', 'tankCapacityL', 'dimensions', 'thicknessMm', 'spanM'};
+      expect(declared.difference(pinnedKeys).difference(pinnedByB8a), isEmpty, reason: 'a question an equipment type declares itself, with no pin of its words');
+      final Set<String> machine = <String>{for (final SpecField f in kMachineFields) f.key};
+      expect(pinnedKeys.difference(declared).difference(machine), isEmpty, reason: 'a pin of a question no equipment type declares and the machine block does not hold');
+      expect(declared.length, greaterThan(45));
+    });
+  });
+
+  group('THE MACHINE BLOCK: the eight questions only a machine is asked, worded for every type that asks them', () {
+    test('every equipment type is asked the questions of the block it is asked, with the words written out, in every mode', () {
+      for (final String t in kEquipmentTypes) {
+        final ListingTypeSpec spec = kListingTypes[t]!;
+        final bool engine = !_withoutEngine.contains(t);
+        for (final ListingOfferType offer in spec.offerTypes) {
+          final Map<String, SpecField> asked = <String, SpecField>{
+            for (final SpecField f in askedFor(spec, offer))
+              if (_machineWords.containsKey(f.key)) f.key: f,
+          };
+          // What a machine is asked: a sale and a hire the whole block (a thing with no engine, four of the eight), a wish the year alone.
+          final Set<String> expected = offer == _buy || offer == _wantRent
+              ? <String>{'manufactureYear'}
+              : engine
+                  ? _machineWords.keys.toSet()
+                  : <String>{'manufactureYear', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'};
+          expect(asked.keys.toSet(), expected, reason: '$t / ${offer.name}');
+          for (final MapEntry<String, SpecField> e in asked.entries) {
+            expect(e.value.hint, _machineWords[e.key], reason: '$t / ${offer.name} / ${e.key}');
+          }
+        }
+      }
+    });
+
+    test('«سنة الصنع» of a wish is «سنة الصنع (من)» and says the words of the sale\'s, which read right under either label', () {
+      for (final String t in <String>['bulldozer', 'mobileCrane', 'portableCabin', 'scaffoldFrame']) {
+        for (final ListingOfferType wish in <ListingOfferType>[_buy, _wantRent]) {
+          final SpecField year = _asked(t, wish, 'manufactureYear');
+          expect(year.label, 'سنة الصنع (من)', reason: '$t / ${wish.name}');
+          expect(year.hint, _machineWords['manufactureYear'], reason: '$t / ${wish.name}');
+          expect(year.required, isFalse, reason: '$t / ${wish.name}: a wish requires no year');
+        }
+        expect(_asked(t, _sale, 'manufactureYear').label, 'سنة الصنع', reason: t);
+      }
+    });
+
+    test('«مصدر الطاقة» says the same under the types of the materials family that declare it themselves (a generator set, a water pump, a solar system): the machine block\'s words read right there', () {
+      for (final String t in <String>['generatorSet', 'waterPump', 'solarSystem']) {
+        expect(kListingTypes[t]!.group.family, ListingFamily.materials, reason: t);
+        expect(_hintOf(t, 'powerSource'), _machineWords['powerSource'], reason: t);
+      }
+      // A generator set is HIRED: its own «مصدر الطاقة» is drawn under a hire and a wish to hire with those words.
+      expect(_asked('generatorSet', _rent, 'powerSource').hint, _machineWords['powerSource']);
+      expect(_asked('generatorSet', _wantRent, 'powerSource').hint, _machineWords['powerSource']);
+      // The machine block is declared once: the hint of its «مصدر الطاقة» is the one the types declare (one const).
+      expect(kMachineFields.firstWhere((SpecField f) => f.key == 'powerSource').hint, _machineWords['powerSource']);
+    });
+
+    test('the types with no engine are the seven written here, and no other equipment type is asked fewer questions of the block', () {
+      for (final String t in kEquipmentTypes) {
+        expect(typeHasEngine(kListingTypes[t]!), !_withoutEngine.contains(t), reason: t);
+      }
+    });
+  });
+
+  group('THE SHARED CONSTS the equipment family uses: one declaration, one hint, for every type that uses it', () {
+    void same(String key, String words, List<String> users) {
+      for (final String t in users) {
+        expect(_hintOf(t, key), words, reason: '$t / $key');
+      }
+    }
+
+    const List<String> earthmoving = <String>['excavator', 'wheelLoader', 'backhoeLoader', 'skidSteer', 'bulldozer', 'grader', 'roller', 'crusherScreen'];
+    const List<String> lifting = <String>['mobileCrane', 'towerCrane', 'forklift', 'manLift', 'scissorLift', 'telehandler', 'hoistWinch'];
+
+    test('«قدرة المحرك»: by the horse, as the machine\'s catalogue gives it, and not by the kilowatt a plate may give: every machine with an engine of its own, and a water pump', () {
+      same('enginePowerHp', 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط', <String>[...earthmoving, 'batchPlant', 'dumpTruck', 'airCompressor', 'pilingRig', 'asphaltPlant', 'asphaltPaver', 'waterPump']);
+    });
+
+    test('«أقصى ارتفاع أو وصول», «نوع الجر» and «كابينة مكيفة»: the lifting types, the earthmoving types and the piling rig, the paver and the gantry crane say what the const says', () {
+      same('reachMeters', 'ارتفاع الرفع أو مدى الذراع بالمتر، كما في كتالوج المعدة', <String>[...lifting, 'gantryCrane']);
+      same('driveType', 'ما تتحرك عليه المعدة، أو ثابتة لا تتحرك، أو مقطورة بغيرها', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
+      same('cabinAc', 'نعم إذا كان في كابينة المشغّل مكيّف', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
+    });
+
+    test('«وزن التشغيل», «سعة البكت» and «الملحقات المرفقة»: the earthmoving types (and, for the weight, the piling rig and the paver)', () {
+      same('operatingWeightTon', 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20', <String>[...earthmoving, 'pilingRig', 'asphaltPaver']);
+      same('bucketCapacityM3', 'حجم البكت بالمتر المكعب كما في الكتالوج، إن وُجد، مثل 1.2', earthmoving);
+      same('attachmentsIncluded', 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق', earthmoving);
+    });
+
+    test('«الحمولة» (B8a\'s words, read against every equipment type that uses them: a crane lifts, a truck carries) and «السعة» of a tanker', () {
+      same('capacityTons', 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته', <String>[...lifting, 'gantryCrane', 'dumpTruck', 'mixerTruck', 'waterTanker', 'lowbedTrailer', 'flatbedTruck', 'fuelTanker', 'vacuumTruck', 'elevator']);
+      same('tankCapacityL', 'حجم الخزان من الداخل كما في بيانات المصنع', <String>['fuelTanker', 'vacuumTruck']);
+    });
+
+    test('«الطول» is a prop jack\'s and a ladder\'s (a tool, B8c\'s): the same words read right under both', () {
+      same('lengthM', 'طول القطعة الواحدة بالمتر كما في بيانات المصنع، مثل 3', <String>['propJack', 'ladder']);
+    });
+
+    test('«التركيب والفك» of a HIRE is every shoring type\'s: 48 characters, and the same for all', () {
+      const String words = 'من يركّبها ويفكّها عند المستأجر، وهل في ذلك رسوم';
+      same('installDismantle', words, <String>['scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring']);
+      expect(words.length, 48);
+      for (final String t in <String>['scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring']) {
+        expect(_asked(t, _rent, 'installDismantle').hint, words, reason: t);
+        for (final ListingOfferType other in <ListingOfferType>[_sale, _buy, _wantRent]) {
+          expect(askedFor(kListingTypes[t]!, other).any((SpecField f) => f.key == 'installDismantle'), isFalse, reason: '$t / ${other.name}: a hire\'s question alone');
+        }
+      }
+    });
+
+    test('«المقاس», «السماكة», «البحر» and «السعر شامل التركيب» (B8a\'s words) reach the equipment types that use them, and read right there', () {
+      same('dimensions', 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م', <String>['portableCabin', 'steelFormwork', 'timberFormwork', 'trenchShoring']);
+      same('thicknessMm', 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12', <String>['timberFormwork']);
+      same('spanM', 'المسافة بين الركيزتين الرئيسيتين على جانبي الهيكل، مثل 24', <String>['gantryCrane']);
+      same('installationIncluded', 'نعم إذا كان السعر يشمل تركيبه في الموقع', <String>['gantryCrane']);
+    });
+  });
+
+  group('ONE KEY, ANOTHER THING: a type whose key means something else has its own words', () {
+    test('«التركيب والفك مشمول» is a scaffold\'s, a formwork\'s and a tower crane\'s (three keys, one label, three things put up), and the gantry crane\'s «السعر شامل التركيب» is a fourth', () {
+      expect(_hintOf('scaffoldFrame', 'installationIncluded'), 'نعم إذا كان السعر يشمل تركيب السقالة وفكها في الموقع');
+      expect(_hintOf('steelFormwork', 'installationIncluded'), 'نعم إذا كان السعر يشمل تركيب الشدة وفكها في الموقع');
+      expect(_hintOf('towerCrane', 'erectionIncluded'), 'نعم إذا كان تركيب الكرين وفكه في الموقع ضمن الاتفاق');
+      expect(_hintOf('gantryCrane', 'installationIncluded'), 'نعم إذا كان السعر يشمل تركيبه في الموقع');
+      // A scaffold and a formwork are SOLD with their erection in the price: asked of a sale alone, as the wish and the hire never ask it (a hire asks «التركيب والفك»).
+      for (final String t in <String>['scaffoldFrame', 'steelFormwork']) {
+        expect(askedFor(kListingTypes[t]!, _sale).any((SpecField f) => f.key == 'installationIncluded'), isTrue, reason: t);
+        for (final ListingOfferType other in <ListingOfferType>[_rent, _buy, _wantRent]) {
+          expect(askedFor(kListingTypes[t]!, other).any((SpecField f) => f.key == 'installationIncluded'), isFalse, reason: '$t / ${other.name}');
+        }
+      }
+    });
+
+    test('«طول الذراع» of a tower crane and of a concrete pump, «أقصى عمق» of a piling rig and of a trench shoring, «النوع» of twelve types: each says its own thing', () {
+      expect(_hintOf('towerCrane', 'jibLengthM'), isNot(_hintOf('concretePumpTruck', 'boomLengthM')));
+      expect(_hintOf('towerCrane', 'jibLengthM'), 'بالمتر كما في كتالوج الكرين، مثل 50');
+      expect(_hintOf('concretePumpTruck', 'boomLengthM'), 'بالمتر والذراع ممتد بالكامل، كما في كتالوج المضخة، مثل 36');
+      expect(_hintOf('pilingRig', 'maxPileDepthM'), isNot(_hintOf('trenchShoring', 'maxDepthM')));
+      expect(_hintOf('pilingRig', 'maxPileDepthM'), 'أعمق وتد تحفره المعدة بالمتر كما في كتالوجها، مثل 40');
+      expect(_hintOf('trenchShoring', 'maxDepthM'), 'أعمق حفرية يغطيها النظام بالمتر بحسب المصنع، مثل 6');
+      // The «النوع» questions (the choice of what the thing is) are told apart by their hints, never by the label that is the same.
+      const Map<String, String> kinds = <String, String>{
+        'towerCrane|craneKind': 'بحسب شكل الذراع وطريقة تركيب البرج',
+        'concreteMixer|siteMixerKind': 'بحسب شكل الجهاز وما يخلطه أو يضخه في الموقع',
+        'weldingMachine|weldingMachineKind': 'بحسب طريقة اللحام أو القطع التي تعمل بها الماكينة',
+        'portableCabin|cabinKind': 'بحسب ما يُستخدم فيه الكرفان في الموقع',
+        'surveyEquipment|surveyKind': 'بحسب ما يقيسه الجهاز، كالمسافات والمناسيب والحرارة',
+        'pilingRig|pilingKind': 'بحسب طريقة حفر الوتد أو دقّه التي تعمل بها المعدة',
+        'asphaltPaver|paverKind': 'بحسب ما تؤديه المعدة من فرش أو كشط أو رش',
+        'gantryCrane|gantryKind': 'بحسب شكل الهيكل الذي تسير عليه الرافعة',
+        'rebarMachine|rebarMachineKind': 'بحسب ما تؤديه الماكينة من قص أو ثني أو لحام',
+        'vacuumTruck|vacuumKind': 'بحسب ما تؤديه الشاحنة من شفط أو تسليك أو كنس',
+        'timberFormwork|timberFormKind': 'بحسب شكل القطع الخشبية وما تُستخدم فيه',
+        'trenchShoring|shoringKind': 'بحسب طريقة تدعيم جوانب الحفرية',
+      };
+      for (final MapEntry<String, String> e in kinds.entries) {
+        final List<String> k = e.key.split('|');
+        expect(_hintOf(k[0], k[1]), e.value, reason: e.key);
+        expect(_asked(k[0], _wantRent, k[1]).label, anyOf('النوع', isNotEmpty), reason: e.key);
+      }
+      expect(kinds.values.toSet().length, kinds.length, reason: 'no two of them say the same words');
+    });
+  });
+}

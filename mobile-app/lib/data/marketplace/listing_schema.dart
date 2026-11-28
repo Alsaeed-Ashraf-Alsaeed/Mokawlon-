@@ -482,10 +482,12 @@ const SpecField _origin = SpecField(
     key: 'origin', label: 'بلد المنشأ', kind: SpecKind.text);
 const SpecField _manufactureYear = SpecField(
     key: 'manufactureYear', label: 'سنة الصنع', kind: SpecKind.integer,
-    min: 1950, max: 2100);
+    min: 1950, max: 2100,
+    hint: 'السنة المكتوبة على لوحة المعدة أو في استمارتها، مثل 2018');
 const SpecField _operatingHours = SpecField(
     key: 'operatingHours', label: 'ساعات التشغيل', kind: SpecKind.integer,
-    unit: 'ساعة', min: 0, max: 200000);
+    unit: 'ساعة', min: 0, max: 200000,
+    hint: 'من عداد الساعات في المعدة لا الكيلومترات، مثل 4500 ساعة');
 const SpecField _powerSource = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
     options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
@@ -496,7 +498,8 @@ const SpecField _capacityTons = SpecField(
     hint: 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته');
 const SpecField _reachMeters = SpecField(
     key: 'reachMeters', label: 'أقصى ارتفاع أو وصول', kind: SpecKind.decimal,
-    unit: 'م', min: 0, max: 500);
+    unit: 'م', min: 0, max: 500,
+    hint: 'ارتفاع الرفع أو مدى الذراع بالمتر، كما في كتالوج المعدة');
 const SpecField _warrantyMonths = SpecField(
     key: 'warrantyMonths', label: 'مدة الضمان', kind: SpecKind.integer,
     unit: 'شهر', min: 0, max: 240);
@@ -589,7 +592,7 @@ const SpecField _spanM = SpecField(
 const SpecField _installDismantle = SpecField(
     key: 'installDismantle', label: 'التركيب والفك', kind: SpecKind.choice,
     options: <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى'],
-    hint: 'من يركّبها في موقع المستأجر ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم',
+    hint: 'من يركّبها ويفكّها عند المستأجر، وهل في ذلك رسوم',
     offers: <String>['rent']);
 const SpecField _installIncluded = SpecField(
     key: 'installationIncluded', label: 'السعر شامل التركيب',
@@ -598,7 +601,8 @@ const SpecField _installIncluded = SpecField(
 
 const SpecField _lengthMeters = SpecField(
     key: 'lengthM', label: 'الطول', kind: SpecKind.decimal,
-    unit: 'م', min: 0, max: 1000);
+    unit: 'م', min: 0, max: 1000,
+    hint: 'طول القطعة الواحدة بالمتر كما في بيانات المصنع، مثل 3');
 const SpecField _compressiveStrength = SpecField(
     key: 'compressiveStrength', label: 'مقاومة الضغط', kind: SpecKind.decimal,
     unit: 'كجم/سم²', min: 0, max: 2000,
@@ -615,23 +619,28 @@ const SpecField _saberCert = SpecField(
 const SpecField _enginePowerHp = SpecField(
     key: 'enginePowerHp', label: 'قدرة المحرك', kind: SpecKind.decimal,
     unit: 'حصان', min: 0, max: 10000,
-    hint: 'بالحصان كما في كتالوج المعدة أو لوحة محركها');
+    hint: 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط');
 const SpecField _operatingWeightTon = SpecField(
     key: 'operatingWeightTon', label: 'وزن التشغيل', kind: SpecKind.decimal,
-    unit: 'طن', min: 0, max: 2000);
+    unit: 'طن', min: 0, max: 2000,
+    hint: 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20');
 const SpecField _bucketCapacityM3 = SpecField(
     key: 'bucketCapacityM3', label: 'سعة البكت', kind: SpecKind.decimal,
-    unit: 'م³', min: 0, max: 100);
+    unit: 'م³', min: 0, max: 100,
+    hint: 'حجم البكت بالمتر المكعب كما في الكتالوج، إن وُجد، مثل 1.2');
 const SpecField _driveType = SpecField(
     key: 'driveType', label: 'نوع الجر', kind: SpecKind.choice,
-    options: <String>['عجل', 'جنزير', 'ثابت', 'مقطورة', 'أخرى']);
+    options: <String>['عجل', 'جنزير', 'ثابت', 'مقطورة', 'أخرى'],
+    hint: 'ما تتحرك عليه المعدة، أو ثابتة لا تتحرك، أو مقطورة بغيرها');
 const SpecField _cabinAc = SpecField(
-    key: 'cabinAc', label: 'كابينة مكيفة', kind: SpecKind.boolean);
+    key: 'cabinAc', label: 'كابينة مكيفة', kind: SpecKind.boolean,
+    hint: 'نعم إذا كان في كابينة المشغّل مكيّف');
 const SpecField _attachmentsIncluded = SpecField(
     key: 'attachmentsIncluded', label: 'الملحقات المرفقة',
     kind: SpecKind.multiChoice,
     options: <String>['بكت حفر', 'بكت تسوية', 'مطرقة هدم (بريكر)', 'كسارة',
-      'شوكة', 'ريبر', 'قاطع', 'مثقاب أوجر', 'لا يوجد', 'أخرى']);
+      'شوكة', 'ريبر', 'قاطع', 'مثقاب أوجر', 'لا يوجد', 'أخرى'],
+    hint: 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق');
 
 /// Asked of every listing, in every family, under every deal type.
 ///
@@ -730,15 +739,18 @@ const List<SpecField> kMachineFields = <SpecField>[
   SpecField(
       key: 'serialNumber',
       label: 'الرقم التسلسلي (الشاصي)',
-      kind: SpecKind.text),
+      kind: SpecKind.text,
+      hint: 'مختوم على هيكل المعدة أو لوحتها، وفي الاستمارة إن وُجدت'),
   SpecField(
       key: 'hercRegistered',
       label: 'مسجّلة في مركز تنظيم المعدات الثقيلة',
-      kind: SpecKind.boolean),
+      kind: SpecKind.boolean,
+      hint: 'نعم إن كان للمعدة ما يثبت تسجيلها في المركز'),
   SpecField(
       key: 'inspectionValidTo',
       label: 'صلاحية شهادة الفحص الدوري',
-      kind: SpecKind.text),
+      kind: SpecKind.text,
+      hint: 'التاريخ المكتوب على الشهادة كتاريخ انتهاء، لا تاريخ إصدارها'),
   SpecField(
       key: 'maintenanceStatus',
       label: 'حالة الصيانة',
@@ -749,7 +761,8 @@ const List<SpecField> kMachineFields = <SpecField>[
         'تحتاج صيانة',
         'غير معروف',
         'أخرى',
-      ]),
+      ],
+      hint: 'بالوكالة تعني عند الموزّع المعتمد للماركة، وبورشة عند غيره'),
   SpecField(
       key: 'ownershipDoc',
       label: 'إثبات الملكية',
@@ -761,7 +774,8 @@ const List<SpecField> kMachineFields = <SpecField>[
         'عقد',
         'لا يوجد',
         'أخرى',
-      ]),
+      ],
+      hint: 'وثيقة باسم المالك، أو البيان الجمركي إن كانت مستوردة'),
 ];
 
 /// Asked when the listing OFFERS something — sale and rent, never مطلوب.
@@ -1111,12 +1125,15 @@ const List<SpecField> _liftingFields = <SpecField>[
   _driveType,
   _cabinAc,
   SpecField(
-      key: 'outriggers', label: 'أرجل استناد (جكات)', kind: SpecKind.boolean),
+      key: 'outriggers', label: 'أرجل استناد (جكات)', kind: SpecKind.boolean,
+      hint: 'نعم إذا كان لها أرجل تمتد لتثبيتها أثناء الرفع'),
   SpecField(
-      key: 'loadChart', label: 'جدول أحمال متوفر', kind: SpecKind.boolean),
+      key: 'loadChart', label: 'جدول أحمال متوفر', kind: SpecKind.boolean,
+      hint: 'نعم إذا كان معها جدول يبيّن الحمولة عند كل ارتفاع ومدى'),
   SpecField(
       key: 'indoorUse', label: 'صالحة للاستخدام الداخلي',
-      kind: SpecKind.boolean),
+      kind: SpecKind.boolean,
+      hint: 'نعم إذا كانت مصممة للعمل داخل المباني، كالكهربائية'),
 ];
 
 /// Spare parts and attachments.
@@ -1677,12 +1694,15 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['ميني (أقل من 6 طن)', 'صغير (6-15 طن)',
             'متوسط (15-30 طن)', 'كبير (30-50 طن)', 'ثقيل (أكثر من 50 طن)',
             'ذراع طويل (Long Reach)', 'هدم عالي (High Reach)', 'عجل', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'أقرب فئة لوزن التشغيل، أو نوع خاص كالعجل والذراع الطويل'),
       ..._earthmovingFields,
       SpecField(key: 'digDepthM', label: 'عمق الحفر', kind: SpecKind.decimal,
-          unit: 'م', min: 0, max: 100),
+          unit: 'م', min: 0, max: 100,
+          hint: 'أقصى عمق يصل إليه الحفار، من كتالوجه، مثل 6.5'),
       SpecField(key: 'hammerLine', label: 'خط هيدروليك للمطرقة',
-          kind: SpecKind.boolean),
+          kind: SpecKind.boolean,
+          hint: 'نعم إذا كان في الحفار خط هيدروليك جاهز لمطرقة الهدم'),
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
@@ -1749,13 +1769,17 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'craneKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['أفقي الذراع (Hammerhead)',
             'مائل الذراع (Luffing)', 'ذاتي التركيب', 'داخلي التسلق', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب شكل الذراع وطريقة تركيب البرج'),
       SpecField(key: 'jibLengthM', label: 'طول الذراع', kind: SpecKind.decimal,
-          unit: 'م', min: 0, max: 120),
+          unit: 'م', min: 0, max: 120,
+          hint: 'بالمتر كما في كتالوج الكرين، مثل 50'),
       SpecField(key: 'freeStandingHeightM', label: 'ارتفاع الوقوف الحر',
-          kind: SpecKind.decimal, unit: 'م', min: 0, max: 300),
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 300,
+          hint: 'ارتفاع البرج دون تثبيته بالمبنى بالمتر، مثل 40'),
       SpecField(key: 'erectionIncluded', label: 'التركيب والفك مشمول',
-          kind: SpecKind.boolean),
+          kind: SpecKind.boolean,
+          hint: 'نعم إذا كان تركيب الكرين وفكه في الموقع ضمن الاتفاق'),
       ..._liftingFields,
     ],
     units: <String>['وحدة'],
@@ -1808,11 +1832,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'pumpKind', label: 'نوع المضخة', kind: SpecKind.choice,
           options: <String>['بوم (ذراع)', 'ثابتة (لاين)', 'مدمجة مع خلاطة',
-            'مضخة أرضية', 'أخرى'], required: true),
+            'مضخة أرضية', 'أخرى'], required: true,
+          hint: 'البوم بذراع مفصلي على الشاحنة، واللاين بأنابيب على الأرض'),
       SpecField(key: 'boomLengthM', label: 'طول الذراع',
-          kind: SpecKind.decimal, unit: 'م', min: 0, max: 80),
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 80,
+          hint: 'بالمتر والذراع ممتد بالكامل، كما في كتالوج المضخة، مثل 36'),
       SpecField(key: 'outputM3PerHour', label: 'معدل الضخ',
-          kind: SpecKind.decimal, unit: 'م³/ساعة', min: 0, max: 300),
+          kind: SpecKind.decimal, unit: 'م³/ساعة', min: 0, max: 300,
+          hint: 'أقصى كمية خرسانة تضخها في الساعة بالمتر المكعب، مثل 100'),
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
@@ -1846,7 +1873,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'siteMixerKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['خلاطة كفة', 'خلاطة طبلة', 'خلاطة مونة ولياسة',
-            'مضخة لياسة', 'مضخة خرسانة أرضية', 'أخرى']),
+            'مضخة لياسة', 'مضخة خرسانة أرضية', 'أخرى'],
+          hint: 'بحسب شكل الجهاز وما يخلطه أو يضخه في الموقع'),
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
@@ -1858,7 +1886,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.choice,
           options: <String>['ماكينة قوس كهربائي (آرك)', 'MIG', 'TIG',
             'لحام نقطي', 'لحام أنابيب', 'قطع بلازما', 'قطع أكسي أسيتيلين',
-            'ماكينة لحام بمولد', 'أخرى']),
+            'ماكينة لحام بمولد', 'أخرى'],
+          hint: 'بحسب طريقة اللحام أو القطع التي تعمل بها الماكينة'),
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
@@ -1881,7 +1910,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'cabinKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['مكتب موقع', 'سكن عمال', 'دورات مياه متنقلة',
             'مستودع متنقل', 'حاوية مجهزة', 'عيادة أو مطبخ ميداني',
-            'برج حراسة', 'أخرى']),_dimensions],
+            'برج حراسة', 'أخرى'],
+          hint: 'بحسب ما يُستخدم فيه الكرفان في الموقع'),_dimensions],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
   ),
@@ -1891,7 +1921,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'surveyKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['محطة رصد متكاملة (توتال ستيشن)', 'ميزان أوتوماتيكي',
             'ليزر خطوط', 'ليزر دوّار', 'جهاز GPS مساحي', 'أجهزة فحص خرسانة',
-            'كاميرا حرارية', 'أخرى']),
+            'كاميرا حرارية', 'أخرى'],
+          hint: 'بحسب ما يقيسه الجهاز، كالمسافات والمناسيب والحرارة'),
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
@@ -1901,12 +1932,16 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'systemType', label: 'النظام', kind: SpecKind.choice,
           options: <String>['فريم', 'كابلوك (Cuplock)', 'رينجلوك',
-            'أنبوب وكلبس', 'ألمنيوم', 'أخرى'], required: true),
+            'أنبوب وكلبس', 'ألمنيوم', 'أخرى'], required: true,
+          hint: 'بحسب طريقة ربط الأعمدة والعوارض ببعضها'),
       SpecField(key: 'maxHeightM', label: 'أقصى ارتفاع',
-          kind: SpecKind.decimal, unit: 'م', min: 0, max: 200),
-      SpecField(key: 'galvanized', label: 'مجلفنة', kind: SpecKind.boolean),
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 200,
+          hint: 'أعلى ارتفاع للسقالة بحسب بيانات المصنع بالمتر، مثل 12'),
+      SpecField(key: 'galvanized', label: 'مجلفنة', kind: SpecKind.boolean,
+          hint: 'نعم إذا كانت القطع مغطاة بطبقة زنك ضد الصدأ'),
       SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
-          kind: SpecKind.boolean),
+          kind: SpecKind.boolean,
+          hint: 'نعم إذا كان السعر يشمل تركيب السقالة وفكها في الموقع'),
       _installDismantle,
     ],
     units: <String>['قطعة', 'متر مربع', 'طقم'],
@@ -1917,9 +1952,11 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'formworkKind', label: 'نوع الشدة', kind: SpecKind.choice,
           options: <String>['شدة أسقف (طبالي)', 'شدة أعمدة', 'شدة جدران',
-            'شدة قواعد', 'شدة درج', 'أخرى'], required: true),
+            'شدة قواعد', 'شدة درج', 'أخرى'], required: true,
+          hint: 'بحسب العنصر الإنشائي الذي تُصبّ فيه الخرسانة'),
       SpecField(key: 'installationIncluded', label: 'التركيب والفك مشمول',
-          kind: SpecKind.boolean),
+          kind: SpecKind.boolean,
+          hint: 'نعم إذا كان السعر يشمل تركيب الشدة وفكها في الموقع'),
       _dimensions,
       _installDismantle,
     ],
@@ -2387,11 +2424,14 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['حفر دوراني (روتاري)', 'دق (إمباكت)',
             'اهتزازي (فايبرو)', 'ميكرو بايل', 'جدران استنادية (دياف رام)',
             'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب طريقة حفر الوتد أو دقّه التي تعمل بها المعدة'),
       SpecField(key: 'maxPileDiameterMm', label: 'أقصى قطر وتد',
-          kind: SpecKind.decimal, unit: 'مم', min: 0, max: 5000),
+          kind: SpecKind.decimal, unit: 'مم', min: 0, max: 5000,
+          hint: 'أكبر قطر وتد تحفره المعدة بالمليمتر، مثل 1200'),
       SpecField(key: 'maxPileDepthM', label: 'أقصى عمق',
-          kind: SpecKind.decimal, unit: 'م', min: 0, max: 200),
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 200,
+          hint: 'أعمق وتد تحفره المعدة بالمتر كما في كتالوجها، مثل 40'),
       _enginePowerHp,
       _operatingWeightTon,
       _driveType,
@@ -2405,10 +2445,12 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     group: ListingGroup.plantEquipment,
     fields: <SpecField>[
       SpecField(key: 'plantOutputTph', label: 'الإنتاجية',
-          kind: SpecKind.decimal, unit: 'طن/ساعة', min: 0, max: 2000),
+          kind: SpecKind.decimal, unit: 'طن/ساعة', min: 0, max: 2000,
+          hint: 'كمية الأسفلت التي تنتجها المحطة في الساعة، مثل 120'),
       SpecField(key: 'plantMobility', label: 'قابلية النقل',
           kind: SpecKind.choice,
-          options: <String>['ثابتة', 'متنقلة', 'شبه متنقلة', 'أخرى']),
+          options: <String>['ثابتة', 'متنقلة', 'شبه متنقلة', 'أخرى'],
+          hint: 'هل تبقى المحطة في موضعها أو تُنقل بين المواقع'),
       _enginePowerHp,
     ],
     units: <String>['وحدة'],
@@ -2421,9 +2463,11 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'paverKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['فرادة أسفلت', 'كاشطة (ميلنج)', 'فرادة خرسانة',
             'موزع بيتومين', 'رشاشة تاك كوت', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب ما تؤديه المعدة من فرش أو كشط أو رش'),
       SpecField(key: 'pavingWidthM', label: 'عرض الفرش',
-          kind: SpecKind.decimal, unit: 'م', min: 0, max: 30),
+          kind: SpecKind.decimal, unit: 'م', min: 0, max: 30,
+          hint: 'أقصى عرض تفرشه المعدة بالمتر كما في كتالوجها، مثل 9'),
       _enginePowerHp,
       _operatingWeightTon,
       _driveType,
@@ -2439,7 +2483,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'gantryKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['كرين جسري (أوفرهيد)', 'كرين بوابي (جانتري)',
             'نصف بوابي', 'ذراع دوّار (جِب)', 'ونش سلسلة', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب شكل الهيكل الذي تسير عليه الرافعة'),
       _spanM,
       _capacityTons,
       _reachMeters,
@@ -2456,9 +2501,11 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.choice,
           options: <String>['قصافة حديد', 'ثنّاية حديد', 'قص وثني مدمج',
             'ماكينة كانات أوتوماتيكية', 'ماكينة لحام شبك', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب ما تؤديه الماكينة من قص أو ثني أو لحام'),
       SpecField(key: 'maxBarDiameterMm', label: 'أقصى قطر سيخ',
-          kind: SpecKind.decimal, unit: 'مم', min: 0, max: 100),
+          kind: SpecKind.decimal, unit: 'مم', min: 0, max: 100,
+          hint: 'أكبر قطر سيخ تعمل عليه الماكينة بالمليمتر، مثل 32'),
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
@@ -2469,9 +2516,11 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'fuelKind', label: 'المحمول', kind: SpecKind.choice,
           options: <String>['ديزل', 'بنزين', 'زيوت', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'ما يحمله الصهريج من وقود أو زيوت'),
       SpecField(key: 'hasPumpMeter', label: 'مزوّد بمضخة وعداد',
-          kind: SpecKind.boolean),
+          kind: SpecKind.boolean,
+          hint: 'نعم إذا كان للصهريج مضخة تعبئة وعداد يقيس الكمية'),
       _tankCapacityL,
       _capacityTons,
     ],
@@ -2486,7 +2535,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['شفط بيارات', 'شفط ومياه (كومبو)',
             'تسليك بضغط الماء (جيتنق)', 'شفط صناعي', 'كاسحة شوارع',
             'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب ما تؤديه الشاحنة من شفط أو تسليك أو كنس'),
       _tankCapacityL,
       _capacityTons,
     ],
@@ -2501,9 +2551,11 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['طبالي جاهزة', 'ألواح كونتر',
             'عوارض خشبية (H20)', 'مربعات ولوايح', 'شدة أسقف خشبية',
             'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب شكل القطع الخشبية وما تُستخدم فيه'),
       SpecField(key: 'reuseCycles', label: 'عدد مرات الاستخدام المتوقعة',
-          kind: SpecKind.integer, min: 0, max: 500),
+          kind: SpecKind.integer, min: 0, max: 500,
+          hint: 'كم صبّة يُتوقع أن تصلح لها القطع قبل استبدالها، مثل 10'),
       _dimensions,
       _thicknessMm,
       _installDismantle,
@@ -2519,9 +2571,11 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['صناديق تدعيم (تريش بوكس)', 'ألواح شيت بايل',
             'دعامات هيدروليكية', 'أنظمة كتف (سولدير بايل)',
             'شدة جدران حفر', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب طريقة تدعيم جوانب الحفرية'),
       SpecField(key: 'maxDepthM', label: 'أقصى عمق', kind: SpecKind.decimal,
-          unit: 'م', min: 0, max: 100),
+          unit: 'م', min: 0, max: 100,
+          hint: 'أعمق حفرية يغطيها النظام بالمتر بحسب المصنع، مثل 6'),
       _dimensions,
       _installDismantle,
     ],

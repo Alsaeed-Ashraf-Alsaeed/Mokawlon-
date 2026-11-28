@@ -75,7 +75,7 @@ const String _addGoods = 'أضف عرضًا للسوق';
 /// The market's strip with nothing in it: the home strip's empty row is the one that draws the call to add a good.
 class _EmptyMarket implements ListingsReads {
   @override
-  Future<ListingsPage> fetchStrip({int? limit}) async => ListingsPage(listings: <Listing>[], cursor: null, exhausted: true);
+  Future<ListingsPage> fetchStrip({int? limit}) async => const ListingsPage(listings: <Listing>[], cursor: null, exhausted: true);
 
   @override
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);

@@ -29,7 +29,7 @@ void main() {
       expect(find.text('أسئلة عن سقالات معدنية. المعلَّم بـ * مطلوب، والباقي يزيد وضوح إعلانك'), findsOneWidget);
       expect(find.text('التركيب والفك'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('spec-hint-installDismantle')), findsOneWidget);
-      expect(find.text('من يركّبها في موقع المستأجر ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم'), findsOneWidget);
+      expect(find.text('من يركّبها ويفكّها عند المستأجر، وهل في ذلك رسوم'), findsOneWidget);
       expect(chipsOf(tester, scopeOf('scaffoldFrame', ListingOfferType.rent, 'installDismantle')), <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى']);
       for (final String never in <String>['التأجير مع مشغّل', 'ساعات الوردية', 'الوقود على', 'مدة الضمان', 'مدة التوريد', 'التنزيل والتفريغ', 'التركيب والفك مشمول', 'السعر شامل التوصيل', 'نطاق التوصيل']) {
         expect(find.text(never, skipOffstage: false), findsNothing, reason: never);

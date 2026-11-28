@@ -2,32 +2,35 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A HINT UNDER EVERY QUESTION OF A MATERIALS TYPE (goods plan §9, G6, batch B8a; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are
-// descriptive»). Form copy only: never stored, never sent, no validation reads it. The hint is declared inline on the question in `listing_schema.dart`, as the property catalogue does.
+// A HINT UNDER EVERY QUESTION OF A MATERIALS OR AN EQUIPMENT TYPE (goods plan §9, G6, batches B8a and B8b; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure
+// they are descriptive»). Form copy only: never stored, never sent, no validation reads it. The hint is declared inline on the question in `listing_schema.dart`, as the property catalogue does.
 //
-// WHAT IS PINNED HERE. (1) COVERAGE: every question a materials type is asked in every mode it is offered in (`askedFor`) has a hint, except the questions a type takes from one of the six shared blocks (by origin: a type's own `powerSource` is walked) and the «أخرى» types
-// (batch B8d). (2) THE RULES a hint keeps: it is not the label, ends in no full stop, is short, holds no digit but a Latin one, promises nothing, and holds none of the characters the catalogue
-// generator's reader of this file is not told about. (3) THE WORDS: every word the catalogue declares for a materials question, as (type, mode, question) -> exact hint, written out by hand here and never read from the catalogue,
-// across every group, so a changed word is a red test and not a silent edit. (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions carry it under the label
-// they are reworded to. (5) THE SHARED CONSTS: one declaration, one hint, for every type that uses it, the types of other families included.
+// WHAT IS PINNED HERE. (1) COVERAGE: every question a materials or an equipment type is asked in every mode it is offered in (`askedFor`) has a hint, except the questions a type takes from one of the five shared blocks that are
+// still B8d's (by origin: a type's own `powerSource` is walked) and the «أخرى» types (batch B8d). The sixth block, the machine block, is the equipment family's own and is walked. (2) THE RULES a hint keeps: it is not the label, ends
+// in no full stop, is short, holds no digit but a Latin one, promises nothing, says nothing of «المعروض» or of «الآن» (a wish reads it too), and holds none of the characters the catalogue generator's reader of this file is not told about.
+// (3) THE WORDS: every word the catalogue declares for a materials question, as (type, mode, question) -> exact hint, written out by hand here and never read from the catalogue, across every group, so a changed word is a red test and not a
+// silent edit (the equipment family's are in `goods_hints_equipment_pins.dart`, held by `goods_hints_equipment_test.dart`). (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions
+// carry it under the label they are reworded to. (5) THE SHARED CONSTS: one declaration, one hint, for every type that uses it, the types of other families included.
 //
-// B8b (equipment), B8c (tools and spare parts) and B8d («أخرى» and the six shared blocks) each ADD their family to [kHintedFamilies]; B8d also DELETES [kSharedBlockKeys] and the «أخرى» skip.
+// B8c (tools and spare parts) and B8d («أخرى» and the five shared blocks) each ADD their family to [kHintedFamilies]; B8d also DELETES [kSharedBlockKeys] and the «أخرى» skip.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 
-/// The families whose questions have their hints (written out, not derived).
-const Set<ListingFamily> kHintedFamilies = <ListingFamily>{ListingFamily.materials};
+import 'goods_hints_equipment_pins.dart';
 
-/// The keys of the six shared blocks (`kCommonFields`, `kUnitFields`, `kMachineFields`, `kSupplyFields`, `kRentFields`, `kWantedFields`), written out. Their hints are batch B8d's, so a question a type takes from the
+/// The families whose questions have their hints (written out, not derived).
+const Set<ListingFamily> kHintedFamilies = <ListingFamily>{ListingFamily.materials, ListingFamily.equipment};
+
+/// The keys of the five shared blocks that are still B8d's (`kCommonFields`, `kUnitFields`, `kSupplyFields`, `kRentFields`, `kWantedFields`), written out. Their hints are batch B8d's, so a question a type takes from the
 /// block under one of these keys is not required to have one yet (a type that declares the key itself is, see `_fromSharedBlock`); a test below holds this list to the blocks, so a key added to a block cannot slip under the exemption unseen.
+/// The machine block (`kMachineFields`: «سنة الصنع», «ساعات التشغيل», «مصدر الطاقة», the serial number, the registration, the inspection, the maintenance, the proof of ownership) is NOT here since B8b: it is asked of the equipment family alone
+/// (and its «مصدر الطاقة» by types of the materials and tools families that declare it themselves), so its hints are that family's.
 const Set<String> kSharedBlockKeys = <String>{
   // kCommonFields
   'condition', 'origin', 'sellerKind', 'paymentTerms',
   // kUnitFields
   'piecesPerUnit', 'packageWeight',
-  // kMachineFields
-  'manufactureYear', 'operatingHours', 'powerSource', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc',
   // kSupplyFields
   'availability', 'leadTimeDays', 'deliveryScope', 'deliveryIncluded', 'offloading', 'warrantyMonths',
   // kRentFields
@@ -38,11 +41,11 @@ const Set<String> kSharedBlockKeys = <String>{
 
 typedef _Question = ({ListingTypeSpec spec, ListingOfferType offer, SpecField field});
 
-/// Whether [f] is a question of one of the six shared blocks that [spec] takes from the block (batch B8d words it), and not one the type declares itself: the exemption is by ORIGIN and not by key alone, so a
+/// Whether [f] is a question of one of the five shared blocks that [spec] takes from the block (batch B8d words it), and not one the type declares itself: the exemption is by ORIGIN and not by key alone, so a
 /// type's own `powerSource` (a water pump's, a solar system's) has to carry its hint, and a type's own declaration of a block key with no hint is a red test.
 bool _fromSharedBlock(ListingTypeSpec spec, SpecField f) => kSharedBlockKeys.contains(f.key) && !spec.fields.any((SpecField d) => d.key == f.key);
 
-/// Every question a hinted type is asked in every mode it is offered in, less the shared blocks' keys and the «أخرى» types.
+/// Every question a hinted type is asked in every mode it is offered in, less the five shared blocks' keys and the «أخرى» types.
 Iterable<_Question> _hintedQuestions() sync* {
   for (final ListingTypeSpec spec in kListingTypes.values) {
     if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
@@ -109,7 +112,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'generatorSet', offer: ListingOfferType.rent, key: 'powerKva', hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'),
   (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'soundProof', hint: 'نعم إذا كان المولد داخل غطاء عازل للصوت'),
   (type: 'waterPump', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع'),
-  (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان كما في كتالوج المعدة أو لوحة محركها'),
+  (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'ipRating', hint: 'رمز IP على القطعة، يبيّن حمايتها من الغبار والماء'),
   (type: 'window', offer: ListingOfferType.sale, key: 'glazing', hint: 'طبقات الزجاج المركّب في الفتحة ومعالجته'),
   (type: 'doorWood', offer: ListingOfferType.sale, key: 'installationIncluded', hint: 'نعم إذا كان السعر يشمل تركيبه في الموقع'),
@@ -202,20 +205,36 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
 SpecField _asked(String type, ListingOfferType offer, String key) => askedFor(kListingTypes[type]!, offer).firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('$type / ${offer.name} does not ask $key'));
 
 void main() {
-  group('COVERAGE: a hint under every question of a materials type', () {
-    test('the set walked is the 60 materials types (the 14 «أخرى» left to B8d), each in the modes it is offered in', () {
+  group('COVERAGE: a hint under every question of a materials or an equipment type', () {
+    test('the set walked is the 60 materials types and the 41 equipment types (the 14 and the 7 «أخرى» left to B8d), each in the modes it is offered in', () {
       final Set<String> types = <String>{for (final _Question q in _hintedQuestions()) q.spec.key};
-      expect(types.length, 60);
+      expect(types.length, 101);
       expect(types, containsAll(<String>['cement', 'rebar', 'paint', 'generatorSet', 'elevator', 'fireSystem']));
+      expect(types, containsAll(kEquipmentTypes), reason: 'every equipment type, written out in the pins file');
+      expect(kEquipmentTypes.length, 41);
       expect(types.where((String t) => kListingTypes[t]!.label == 'أخرى'), isEmpty);
       // The generator set is the one materials type that is hired: four modes; every other is sold and wanted to buy.
       final Set<String> modes = <String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == 'generatorSet') q.offer.name};
       expect(modes, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'});
       expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == 'cement') q.offer.name}, <String>{'sale', 'wantedBuy'});
-      expect(_hintedQuestions().length, greaterThan(600), reason: 'the walk is not vacuous');
+      // Every equipment type is sold, hired and wanted to buy or to hire.
+      for (final String t in kEquipmentTypes) {
+        expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == t) q.offer.name}, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'}, reason: t);
+      }
+      expect(_hintedQuestions().length, greaterThan(1900), reason: 'the walk is not vacuous');
       // The exemption is by origin: a shared-block key a type DECLARES ITSELF is walked (a water pump's, a solar system's and a generator set's own «مصدر الطاقة»), one it takes from the block is not.
-      expect(<String>{for (final _Question q in _hintedQuestions()) if (q.field.key == 'powerSource') q.spec.key}, <String>{'waterPump', 'solarSystem', 'generatorSet'});
+      // The machine block is not exempt at all since B8b: its «مصدر الطاقة» is walked under every equipment type with an engine, and under none without one.
+      final Set<String> powerSource = <String>{for (final _Question q in _hintedQuestions()) if (q.field.key == 'powerSource') q.spec.key};
+      expect(powerSource, containsAll(<String>['waterPump', 'solarSystem', 'generatorSet', 'excavator', 'mobileCrane', 'dumpTruck', 'lowbedTrailer', 'batchPlant', 'lightingTower']));
+      expect(powerSource.intersection(<String>{'portableCabin', 'surveyEquipment', 'scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring'}), isEmpty);
+      // The five blocks still B8d's are not walked under their own keys.
       expect(_hintedQuestions().where((_Question q) => q.field.key == 'condition' || q.field.key == 'paymentTerms'), isEmpty);
+      // The machine block's other questions are walked: the year in every mode (a wish asks only that), the serial number only of a sale and a hire.
+      for (final String key in <String>['manufactureYear', 'operatingHours', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc']) {
+        expect(_hintedQuestions().where((_Question q) => q.field.key == key && q.spec.key == 'excavator'), isNotEmpty, reason: key);
+      }
+      expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == 'excavator' && q.field.key == 'manufactureYear') q.offer.name}, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'});
+      expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == 'excavator' && q.field.key == 'serialNumber') q.offer.name}, <String>{'sale', 'rent'});
     });
 
     test('EVERY question has a hint, in every mode', () {
@@ -223,18 +242,22 @@ void main() {
       expect(bare, isEmpty, reason: 'questions without a hint');
     });
 
-    test('the keys exempt as the shared blocks\' are exactly the six blocks\' keys (a key added to a block must be decided, not slip under the exemption)', () {
+    test('the keys exempt as the shared blocks\' are exactly the five blocks\' keys that are still B8d\'s (a key added to a block must be decided, not slip under the exemption); the machine block is not one of them', () {
       final Set<String> blocks = <String>{
-        for (final List<SpecField> block in <List<SpecField>>[kCommonFields, kUnitFields, kMachineFields, kSupplyFields, kRentFields, kWantedFields])
+        for (final List<SpecField> block in <List<SpecField>>[kCommonFields, kUnitFields, kSupplyFields, kRentFields, kWantedFields])
           for (final SpecField f in block) f.key,
       };
       expect(kSharedBlockKeys, blocks);
-      expect(kSharedBlockKeys.length, 32);
+      expect(kSharedBlockKeys.length, 24);
+      expect(kSharedBlockKeys.intersection(<String>{for (final SpecField f in kMachineFields) f.key}), isEmpty, reason: 'the machine block is walked (B8b)');
+      expect(<String>{for (final SpecField f in kMachineFields) f.key}, <String>{'manufactureYear', 'operatingHours', 'powerSource', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'});
     });
 
-    test('the «أخرى» types are the 14 of the materials groups, and none of them is in the walk', () {
+    test('the «أخرى» types are the 14 of the materials groups and the 7 of the equipment groups, and none of them is in the walk', () {
       final List<String> others = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.materials && s.label == 'أخرى') s.key];
       expect(others.length, 14);
+      final List<String> equipmentOthers = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.equipment && s.label == 'أخرى') s.key];
+      expect(equipmentOthers.length, 7);
     });
   });
 
@@ -261,7 +284,8 @@ void main() {
     });
 
     test('it is never an order alone, promises nothing and states no duty', () {
-      const List<String> never = <String>['إلزامي', 'مطابق', 'مضمون', 'يجب', 'ملزم', 'يلزم', 'ممنوع', 'قانون'];
+      // A duty or a promise («إلزامي» …), and the words that read right to a seller only: «المعروض» and «المعروضة» (a wish is not offered anything), «الآن» (a wish and a hire say nothing of the stock).
+      const List<String> never = <String>['إلزامي', 'مطابق', 'مضمون', 'يجب', 'ملزم', 'يلزم', 'ممنوع', 'قانون', 'المعروض', 'المعروضة', 'الآن'];
       for (final _Question q in all) {
         final String hint = q.field.hint!;
         for (final String word in never) {
@@ -306,29 +330,42 @@ void main() {
     });
 
     test('EVERY hint a hinted question carries is a pinned one: no word of the catalogue can change without a test changing', () {
-      final Set<String> pinned = <String>{for (final p in _pins) '${p.key}|${p.hint}'};
+      // The materials' words here, the equipment's in the pins file (`kEquipmentPins`): one set, so a hint of either family that no pin holds is a red test.
+      final Set<String> pinned = <String>{for (final p in _pins) '${p.key}|${p.hint}', for (final p in kEquipmentPins) '${p.key}|${p.hint}'};
       final List<String> loose = <String>[for (final _Question q in _hintedQuestions()) if (q.field.hint != null && !pinned.contains('${q.field.key}|${q.field.hint}')) '${_where(q)}: ${q.field.hint}'];
       expect(loose, isEmpty);
     });
 
-    test('a wish and a sale of one type read the same words (the hints describe the thing, they do not address a seller)', () {
+    test('a wish, a hire and a sale of one type read the same words (the hints describe the thing, they do not address a seller, a hirer or a buyer)', () {
       for (final ListingTypeSpec spec in kListingTypes.values) {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         final Map<String, String?> sale = <String, String?>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f.hint};
-        for (final SpecField f in askedFor(spec, ListingOfferType.wantedBuy)) {
-          if (sale.containsKey(f.key) && !_fromSharedBlock(spec, f)) expect(f.hint, sale[f.key], reason: '${spec.key} / ${f.key}');
+        for (final ListingOfferType other in spec.offerTypes) {
+          if (other == ListingOfferType.sale) continue;
+          for (final SpecField f in askedFor(spec, other)) {
+            if (sale.containsKey(f.key) && !_fromSharedBlock(spec, f)) expect(f.hint, sale[f.key], reason: '${spec.key} / ${other.name} / ${f.key}');
+          }
         }
       }
     });
 
-    test('no question was made to say a word per mode: the questions of a materials type whose label is reworded by a mode are the shared blocks\', which B8d words', () {
-      // For every hinted question, the label of a wish is the label of the sale (a mode rewords «الحالة» and «سنة الصنع» only, both of a shared block).
+    test('no question was made to say a word per mode: the questions of a hinted type whose label is reworded by a mode are «سنة الصنع» (the machine block, whose hint reads right under both labels) and «الحالة» (a shared block, which B8d words)', () {
+      // For every hinted question, the label of a wish is the label of the sale (a mode rewords «الحالة» and «سنة الصنع» only). «سنة الصنع» is the one that is walked: «سنة الصنع (من)» in a wish, with the sale's hint.
       for (final ListingTypeSpec spec in kListingTypes.values) {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
-        final Map<String, String> sale = <String, String>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f.label};
-        for (final SpecField f in askedFor(spec, ListingOfferType.wantedBuy)) {
-          if (_fromSharedBlock(spec, f) || !sale.containsKey(f.key)) continue;
-          expect(f.label, sale[f.key], reason: '${spec.key} / ${f.key}');
+        final Map<String, SpecField> sale = <String, SpecField>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f};
+        for (final ListingOfferType wish in <ListingOfferType>[ListingOfferType.wantedBuy, ListingOfferType.wantedRent]) {
+          if (!spec.offerTypes.contains(wish)) continue;
+          for (final SpecField f in askedFor(spec, wish)) {
+            if (_fromSharedBlock(spec, f) || !sale.containsKey(f.key)) continue;
+            if (f.key == 'manufactureYear') {
+              expect(sale[f.key]!.label, 'سنة الصنع', reason: spec.key);
+              expect(f.label, 'سنة الصنع (من)', reason: '${spec.key} / ${wish.name}');
+              expect(f.hint, sale[f.key]!.hint, reason: '${spec.key} / ${wish.name}: the wish says the sale\'s words under its own label');
+              continue;
+            }
+            expect(f.label, sale[f.key]!.label, reason: '${spec.key} / ${wish.name} / ${f.key}');
+          }
         }
       }
     });
@@ -337,7 +374,8 @@ void main() {
   group('THE WORDING OF A MODE keeps the hint', () {
     test('a question reworded by `_worded` (required off in a wish, the label of step 3) keeps the declaration\'s hint in every mode', () {
       for (final _Question q in _hintedQuestions()) {
-        final SpecField declared = q.spec.fields.firstWhere((SpecField f) => f.key == q.field.key, orElse: () => throw StateError(_where(q)));
+        // The type's own declaration, or the machine block's (the equipment family asks it of every type, and a type declares none of it).
+        final SpecField declared = <SpecField>[...q.spec.fields, ...kMachineFields].firstWhere((SpecField f) => f.key == q.field.key, orElse: () => throw StateError(_where(q)));
         expect(q.field.hint, declared.hint, reason: _where(q));
       }
     });
@@ -423,7 +461,7 @@ void main() {
     });
 
     test('«قدرة المحرك», «الحمولة», «السعة», «البحر», «السعر شامل التركيب»: the equipment types that share a const with a materials type say what it says', () {
-      expect(hintOf('batchPlant', 'enginePowerHp'), 'بالحصان كما في كتالوج المعدة أو لوحة محركها');
+      expect(hintOf('batchPlant', 'enginePowerHp'), 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط');
       expect(hintOf('dumpTruck', 'capacityTons'), 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته');
       expect(hintOf('fuelTanker', 'tankCapacityL'), 'حجم الخزان من الداخل كما في بيانات المصنع');
       expect(hintOf('gantryCrane', 'spanM'), 'المسافة بين الركيزتين الرئيسيتين على جانبي الهيكل، مثل 24');

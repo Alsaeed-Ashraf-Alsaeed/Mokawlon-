@@ -346,7 +346,7 @@ void main() {
         expect(f.kind, SpecKind.choice, reason: t.key);
         expect(f.required, isFalse, reason: t.key);
         expect(f.options, <String>['مشمول', 'على المستأجر', 'برسوم إضافية', 'أخرى'], reason: t.key);
-        expect(f.hint, 'من يركّبها في موقع المستأجر ويفكّها بعد انتهاء الإيجار، وهل لذلك رسوم', reason: t.key);
+        expect(f.hint, 'من يركّبها ويفكّها عند المستأجر، وهل في ذلك رسوم', reason: t.key);
         for (final ListingOfferType o in <ListingOfferType>[_sale, _buy, _wantRent]) {
           expect(_asks(t.key, o, 'installDismantle'), isFalse, reason: '${t.key} under ${o.name}');
         }
