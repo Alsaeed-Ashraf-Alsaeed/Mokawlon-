@@ -196,6 +196,42 @@ void main() {
     });
   });
 
+  // offrw's block batch, BL0 (the owner approved the words, 27 Nov 2026): the customer who blocked the contractor cannot invite him (S8's first
+  // sentence; its second, built from the blocked list's path, is a later batch's), and an offer his block ended is closed for good (S9). The
+  // contractor who blocked the customer says the house's «blocked» (K8: this sheet said «حاول مرة أخرى» for ever). The server's names for them
+  // are read both ways the plan spells them (`invitation_blocked`, `invitation_quote_blocked`, `blocked`, and the door's own `quote_blocked`).
+  group('THE BLOCK\'S REFUSALS (BL0)', () {
+    InviteRefusal of(int status, String code, [String? reason]) =>
+        InviteRefusal.of(ApiException(status, code, extra: <String, dynamic>{if (reason != null) 'reason': reason}));
+
+    test('a contractor the customer blocked: S8\'s first sentence, in an alert, the row kept', () {
+      final InviteRefusal r = of(409, 'conflict', 'invitation_blocked');
+      expect(<Object>[r.sentence, r.alert, r.dropsRow], <Object>['لا يمكنك دعوة حساب حظرته.', true, false]);
+    });
+
+    test('an offer his block ended, after the block was lifted: S9, in an alert, the row kept; the door\'s own «quote_blocked» says the same', () {
+      for (final String reason in <String>['invitation_quote_blocked', 'quote_blocked']) {
+        final InviteRefusal r = of(409, 'conflict', reason);
+        expect(<Object>[r.sentence, r.alert, r.dropsRow],
+            <Object>['أُلغي عرض هذا المقاول على هذا المشروع لأنك حظرته، فلا يمكنك دعوته إليه مرة أخرى', true, false], reason: reason);
+      }
+    });
+
+    test('a customer the CONTRACTOR blocked (the house\'s «blocked»): «لا يمكن التواصل مع هذا الحساب», no alert, the row kept (K8)', () {
+      for (final String reason in <String>['blocked', 'invitation_blocked_them']) {
+        final InviteRefusal r = of(409, 'conflict', reason);
+        expect(<Object>[r.sentence, r.alert, r.dropsRow], <Object>['لا يمكن التواصل مع هذا الحساب', false, false], reason: reason);
+      }
+    });
+
+    test('the sheet\'s seven sentences and the two closed-quote ones are untouched, and another new reason is still «حاول مرة أخرى»', () {
+      expect(InviteRefusal.sentences, hasLength(7));
+      expect(InviteRefusal.closedQuote, hasLength(2));
+      expect(of(409, 'conflict', 'something_new').sentence, 'تعذر إرسال الدعوة، حاول مرة أخرى');
+      expect(of(409, 'conflict', 'quote_refused').sentence, 'رفضت عرض هذا المقاول على هذا المشروع، فلا يمكنك دعوته إليه مرة أخرى');
+    });
+  });
+
   group('THE CUBIT on an API build', () {
     test('invites through the store by the accounts — the server writes the notice — and notes it on the device', () async {
       final _ApiStore store = _ApiStore();
@@ -316,6 +352,44 @@ void main() {
       }
       expect(find.text('المشروع الأول'), findsOneWidget);
       expect(find.text('ادعُ للتقديم'), findsOneWidget, reason: 'not marked invited, and not busy');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    // offrw's block batch, BL0: the customer who blocked the contractor reads S8's first sentence in the alert, as he reads a refused offer's.
+    testWidgets('THE SHEET says «لا يمكنك دعوة حساب حظرته.» in an alert the customer closes, for a contractor he blocked; the row stays, not marked invited',
+        (WidgetTester tester) async {
+      final _ApiStore refused = _ApiStore(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'invitation_blocked'}));
+      final _Customer cubit = _Customer(writes: refused)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
+      await pumpSheet(tester, cubit);
+      await tester.tap(find.text('ادعُ للتقديم'));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AlertDialog), findsOneWidget);
+      expect(find.text('لا يمكنك دعوة حساب حظرته.'), findsOneWidget);
+      await tester.tap(find.text('حسنًا'));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('ادعُ للتقديم'), findsOneWidget, reason: 'the project still takes everyone else');
+      await tester.pump(const Duration(seconds: 5));
+    });
+
+    // K8: the contractor blocked the customer. The sheet said «تعذر إرسال الدعوة، حاول مرة أخرى» for ever; now it says the house's «blocked», in a toast.
+    testWidgets('a customer the contractor blocked: the house\'s «لا يمكن التواصل مع هذا الحساب» in a toast, no alert, the row kept (K8)',
+        (WidgetTester tester) async {
+      final _ApiStore refused = _ApiStore(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'blocked'}));
+      final _Customer cubit = _Customer(writes: refused)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
+      await pumpSheet(tester, cubit);
+      await tester.tap(find.text('ادعُ للتقديم'));
+      for (int i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text('لا يمكن التواصل مع هذا الحساب'), findsOneWidget);
+      expect(find.text('تعذر إرسال الدعوة، حاول مرة أخرى'), findsNothing);
+      expect(find.text('ادعُ للتقديم'), findsOneWidget);
       await tester.pump(const Duration(seconds: 5));
     });
   });
