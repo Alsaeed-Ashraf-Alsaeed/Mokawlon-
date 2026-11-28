@@ -6,10 +6,14 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../styles/app_theme.dart';
 
-/// The three marks an official check gives a person or an advert (the owner, 19 Nov 2026, first-hand): «نفاذ» for an
+/// The four marks a check gives a person or an advert (the owner, 19 Nov 2026, first-hand): «نفاذ» for an
 /// account verified through النفاذ الوطني, «فال» for a broker whose FAL licence is current, and الهيئة العامة للعقار's
-/// mark beside an advert's ad licence number.
+/// mark beside an advert's ad licence number; and the platform's own (the owner, 27 Nov 2026: «the app's own badge = the
+/// Mokawlon icon inside a verification seal like Nafath's»): «موثّق» for an account whose documents a moderator checked and
+/// confirmed (`verificationStatus == verified`, which no client can write). Where a person carries several, the order is the
+/// platform's, then «نفاذ», then «فال».
 enum OfficialMark {
+  mokawlon('موثّق', 'موثّق من منصة مقاولون', 'assets/images/official/mokawlon.png', Icons.verified_user),
   nafath('نفاذ', 'موثّق عبر النفاذ الوطني', 'assets/images/official/nafath.png', Icons.fingerprint),
   fal('فال', 'مرخّص من فال', 'assets/images/official/fal.png', Icons.badge_outlined),
   rega('الهيئة العامة للعقار', 'ترخيص إعلان من الهيئة العامة للعقار', 'assets/images/official/rega.png', Icons.apartment);
@@ -24,8 +28,9 @@ enum OfficialMark {
 
   /// The organisation's own mark, as the owner supplied it (19 Nov 2026): Nafath's square, the F of «فال السعودية»'s
   /// logo redrawn as clean shapes from the sent 229x51 logo (the owner, 19 Nov 2026: «read the image I sent, make a
-  /// better version and use it»; its frame left out, the badge's circle is the frame), and REGA's emblem cut from its vector logo, each 128 px (the badge draws it at most about 35 px). None is
-  /// drawn here by hand. [stand] holds its place only if the file cannot be read.
+  /// better version and use it»; its frame left out, the badge's circle is the frame), and REGA's emblem cut from its vector logo, each 128 px (the badge draws it at most about 35 px). The
+  /// platform's is the owner's own logo (`assets/images/icon_logo.png`, the white handshake «M» on the brand green) WHOLE, resampled to 128 px RGB like Nafath's: whole, because the
+  /// figures reach 63 % of the square and a tighter crop clips their feet in the badge's circle. None is drawn here by hand. [stand] holds its place only if the file cannot be read.
   final String asset;
   final IconData stand;
 }
