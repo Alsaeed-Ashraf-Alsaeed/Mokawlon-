@@ -483,7 +483,7 @@ const SpecField _origin = SpecField(
 const SpecField _manufactureYear = SpecField(
     key: 'manufactureYear', label: 'سنة الصنع', kind: SpecKind.integer,
     min: 1950, max: 2100,
-    hint: 'السنة المكتوبة على لوحة المعدة أو في استمارتها، مثل 2018');
+    hint: 'من لوحة الصانع أو الاستمارة إن وُجدت، مثل 2018');
 const SpecField _operatingHours = SpecField(
     key: 'operatingHours', label: 'ساعات التشغيل', kind: SpecKind.integer,
     unit: 'ساعة', min: 0, max: 200000,
@@ -602,7 +602,7 @@ const SpecField _installIncluded = SpecField(
 const SpecField _lengthMeters = SpecField(
     key: 'lengthM', label: 'الطول', kind: SpecKind.decimal,
     unit: 'م', min: 0, max: 1000,
-    hint: 'طول القطعة الواحدة بالمتر كما في بيانات المصنع، مثل 3');
+    hint: 'طول القطعة بالمتر، وأقصى طول لها إن كانت تُمدّ، مثل 3');
 const SpecField _compressiveStrength = SpecField(
     key: 'compressiveStrength', label: 'مقاومة الضغط', kind: SpecKind.decimal,
     unit: 'كجم/سم²', min: 0, max: 2000,
@@ -619,7 +619,7 @@ const SpecField _saberCert = SpecField(
 const SpecField _enginePowerHp = SpecField(
     key: 'enginePowerHp', label: 'قدرة المحرك', kind: SpecKind.decimal,
     unit: 'حصان', min: 0, max: 10000,
-    hint: 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط');
+    hint: 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا');
 const SpecField _operatingWeightTon = SpecField(
     key: 'operatingWeightTon', label: 'وزن التشغيل', kind: SpecKind.decimal,
     unit: 'طن', min: 0, max: 2000,
@@ -634,7 +634,7 @@ const SpecField _driveType = SpecField(
     hint: 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير');
 const SpecField _cabinAc = SpecField(
     key: 'cabinAc', label: 'كابينة مكيفة', kind: SpecKind.boolean,
-    hint: 'نعم إذا كان في كابينة المشغّل مكيّف');
+    hint: 'نعم إذا كانت الكابينة مغلقة ومكيّفة، لا إن كانت مكشوفة');
 const SpecField _attachmentsIncluded = SpecField(
     key: 'attachmentsIncluded', label: 'الملحقات المرفقة',
     kind: SpecKind.multiChoice,
@@ -745,12 +745,12 @@ const List<SpecField> kMachineFields = <SpecField>[
       key: 'hercRegistered',
       label: 'مسجّلة في مركز تنظيم المعدات الثقيلة',
       kind: SpecKind.boolean,
-      hint: 'نعم إن كان للمعدة ما يثبت تسجيلها في المركز'),
+      hint: 'نعم إن سُجّلت المعدة في المركز التابع لهيئة المواصفات'),
   SpecField(
       key: 'inspectionValidTo',
       label: 'صلاحية شهادة الفحص الدوري',
       kind: SpecKind.text,
-      hint: 'التاريخ المكتوب على الشهادة كتاريخ انتهاء، لا تاريخ إصدارها'),
+      hint: 'تاريخ انتهاء الشهادة كما هو مكتوب عليها، لا تاريخ إصدارها'),
   SpecField(
       key: 'maintenanceStatus',
       label: 'حالة الصيانة',
@@ -762,7 +762,7 @@ const List<SpecField> kMachineFields = <SpecField>[
         'غير معروف',
         'أخرى',
       ],
-      hint: 'بالوكالة تعني عند الموزّع المعتمد للماركة، وبورشة عند غيره'),
+      hint: 'بالوكالة عند وكيل الماركة المعتمد، وبورشة عند ورشة أخرى'),
   SpecField(
       key: 'ownershipDoc',
       label: 'إثبات الملكية',
@@ -1773,7 +1773,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           hint: 'بحسب شكل الذراع وطريقة تركيب البرج'),
       SpecField(key: 'jibLengthM', label: 'طول الذراع', kind: SpecKind.decimal,
           unit: 'م', min: 0, max: 120,
-          hint: 'بالمتر كما في كتالوج الكرين، مثل 50'),
+          hint: 'من محور البرج إلى طرف الذراع، كما في الكتالوج، مثل 50'),
       SpecField(key: 'freeStandingHeightM', label: 'ارتفاع الوقوف الحر',
           kind: SpecKind.decimal, unit: 'م', min: 0, max: 300,
           hint: 'ارتفاع البرج دون تثبيته بالمبنى بالمتر، مثل 40'),
@@ -2428,10 +2428,10 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           hint: 'بحسب طريقة حفر الوتد أو دقّه التي تعمل بها المعدة'),
       SpecField(key: 'maxPileDiameterMm', label: 'أقصى قطر وتد',
           kind: SpecKind.decimal, unit: 'مم', min: 0, max: 5000,
-          hint: 'أكبر قطر وتد تحفره المعدة بالمليمتر، مثل 1200'),
+          hint: 'أكبر قطر وتد تنفّذه المعدة بالمليمتر، مثل 1200'),
       SpecField(key: 'maxPileDepthM', label: 'أقصى عمق',
           kind: SpecKind.decimal, unit: 'م', min: 0, max: 200,
-          hint: 'أعمق وتد تحفره المعدة بالمتر كما في كتالوجها، مثل 40'),
+          hint: 'أعمق وتد تنفّذه المعدة بالمتر كما في كتالوجها، مثل 40'),
       _enginePowerHp,
       _operatingWeightTon,
       _driveType,
@@ -2484,7 +2484,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['كرين جسري (أوفرهيد)', 'كرين بوابي (جانتري)',
             'نصف بوابي', 'ذراع دوّار (جِب)', 'ونش سلسلة', 'أخرى'],
           required: true,
-          hint: 'بحسب شكل الهيكل الذي تسير عليه الرافعة'),
+          hint: 'بحسب ما تُعلّق عليه الرافعة من جسر أو بوابة أو ذراع'),
       _spanM,
       _capacityTons,
       _reachMeters,

@@ -19,15 +19,18 @@ SpecField _asked(String type, ListingOfferType offer, String key) => askedFor(kL
 
 String _hintOf(String type, String key) => kListingTypes[type]!.fields.firstWhere((SpecField f) => f.key == key).hint ?? '(no hint)';
 
-/// The eight questions of the machine block and their words, written out. The equipment family asks them of every type (a wish only the year); «مصدر الطاقة» is also declared by types of other families, and says the same there.
+/// The words of «سنة الصنع (من)» in a WISH (a wish has no plate to read, so it says what the number is: the oldest model it accepts). A sale and a hire say `_machineWords['manufactureYear']`.
+const String _wishYear = 'أقدم سنة صنع تقبلها، مثل 2018';
+
+/// The eight questions of the machine block and their words, written out. The equipment family asks them of every type (a wish only the year, and says `_wishYear` under it); «مصدر الطاقة» is also declared by types of other families, and says the same there.
 const Map<String, String> _machineWords = <String, String>{
-  'manufactureYear': 'السنة المكتوبة على لوحة المعدة أو في استمارتها، مثل 2018',
+  'manufactureYear': 'من لوحة الصانع أو الاستمارة إن وُجدت، مثل 2018',
   'operatingHours': 'من عداد الساعات في المعدة لا الكيلومترات، مثل 4500 ساعة',
   'powerSource': 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع',
   'serialNumber': 'مختوم على هيكل المعدة أو لوحتها، وفي الاستمارة إن وُجدت',
-  'hercRegistered': 'نعم إن كان للمعدة ما يثبت تسجيلها في المركز',
-  'inspectionValidTo': 'التاريخ المكتوب على الشهادة كتاريخ انتهاء، لا تاريخ إصدارها',
-  'maintenanceStatus': 'بالوكالة تعني عند الموزّع المعتمد للماركة، وبورشة عند غيره',
+  'hercRegistered': 'نعم إن سُجّلت المعدة في المركز التابع لهيئة المواصفات',
+  'inspectionValidTo': 'تاريخ انتهاء الشهادة كما هو مكتوب عليها، لا تاريخ إصدارها',
+  'maintenanceStatus': 'بالوكالة عند وكيل الماركة المعتمد، وبورشة عند ورشة أخرى',
   'ownershipDoc': 'وثيقة باسم المالك، أو البيان الجمركي إن كانت مستوردة',
 };
 
@@ -88,21 +91,28 @@ void main() {
                   : <String>{'manufactureYear', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'};
           expect(asked.keys.toSet(), expected, reason: '$t / ${offer.name}');
           for (final MapEntry<String, SpecField> e in asked.entries) {
-            expect(e.value.hint, _machineWords[e.key], reason: '$t / ${offer.name} / ${e.key}');
+            // The one question a wish is asked of the block says its own words (it is the oldest model it accepts, not a plate to read).
+            final String words = e.key == 'manufactureYear' && (offer == _buy || offer == _wantRent) ? _wishYear : _machineWords[e.key]!;
+            expect(e.value.hint, words, reason: '$t / ${offer.name} / ${e.key}');
           }
         }
       }
     });
 
-    test('«سنة الصنع» of a wish is «سنة الصنع (من)» and says the words of the sale\'s, which read right under either label', () {
-      for (final String t in <String>['bulldozer', 'mobileCrane', 'portableCabin', 'scaffoldFrame']) {
+    test('«سنة الصنع» of a wish is «سنة الصنع (من)» and says its OWN words (the oldest model it accepts: a buyer has no plate to read); a sale and a hire say the seller\'s, from the maker\'s plate or the registration', () {
+      for (final String t in kEquipmentTypes) {
         for (final ListingOfferType wish in <ListingOfferType>[_buy, _wantRent]) {
           final SpecField year = _asked(t, wish, 'manufactureYear');
           expect(year.label, 'سنة الصنع (من)', reason: '$t / ${wish.name}');
-          expect(year.hint, _machineWords['manufactureYear'], reason: '$t / ${wish.name}');
+          expect(year.hint, _wishYear, reason: '$t / ${wish.name}');
+          expect(year.hint, isNot(_machineWords['manufactureYear']), reason: '$t / ${wish.name}: not the seller\'s words');
           expect(year.required, isFalse, reason: '$t / ${wish.name}: a wish requires no year');
         }
-        expect(_asked(t, _sale, 'manufactureYear').label, 'سنة الصنع', reason: t);
+        for (final ListingOfferType seller in <ListingOfferType>[_sale, _rent]) {
+          final SpecField year = _asked(t, seller, 'manufactureYear');
+          expect(year.label, 'سنة الصنع', reason: '$t / ${seller.name}');
+          expect(year.hint, _machineWords['manufactureYear'], reason: '$t / ${seller.name}');
+        }
       }
     });
 
@@ -136,13 +146,13 @@ void main() {
     const List<String> lifting = <String>['mobileCrane', 'towerCrane', 'forklift', 'manLift', 'scissorLift', 'telehandler', 'hoistWinch'];
 
     test('«قدرة المحرك»: by the horse, as the machine\'s catalogue gives it, and not by the kilowatt a plate may give: every machine with an engine of its own, and a water pump', () {
-      same('enginePowerHp', 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط', <String>[...earthmoving, 'batchPlant', 'dumpTruck', 'airCompressor', 'pilingRig', 'asphaltPlant', 'asphaltPaver', 'waterPump']);
+      same('enginePowerHp', 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا', <String>[...earthmoving, 'batchPlant', 'dumpTruck', 'airCompressor', 'pilingRig', 'asphaltPlant', 'asphaltPaver', 'waterPump']);
     });
 
     test('«أقصى ارتفاع أو وصول», «نوع الجر» and «كابينة مكيفة»: the lifting types, the earthmoving types and the piling rig, the paver and the gantry crane say what the const says', () {
       same('reachMeters', 'ارتفاع الرفع أو مدى الذراع بالمتر، كما في كتالوج المعدة', <String>[...lifting, 'gantryCrane']);
       same('driveType', 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
-      same('cabinAc', 'نعم إذا كان في كابينة المشغّل مكيّف', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
+      same('cabinAc', 'نعم إذا كانت الكابينة مغلقة ومكيّفة، لا إن كانت مكشوفة', <String>[...earthmoving, ...lifting, 'pilingRig', 'asphaltPaver']);
     });
 
     test('«وزن التشغيل», «سعة البكت» and «الملحقات المرفقة»: the earthmoving types (and, for the weight, the piling rig and the paver)', () {
@@ -157,7 +167,7 @@ void main() {
     });
 
     test('«الطول» is a prop jack\'s and a ladder\'s (a tool, B8c\'s): the same words read right under both', () {
-      same('lengthM', 'طول القطعة الواحدة بالمتر كما في بيانات المصنع، مثل 3', <String>['propJack', 'ladder']);
+      same('lengthM', 'طول القطعة بالمتر، وأقصى طول لها إن كانت تُمدّ، مثل 3', <String>['propJack', 'ladder']);
     });
 
     test('«التركيب والفك» of a HIRE is every shoring type\'s: 48 characters, and the same for all', () {
@@ -197,10 +207,10 @@ void main() {
 
     test('«طول الذراع» of a tower crane and of a concrete pump, «أقصى عمق» of a piling rig and of a trench shoring, «النوع» of twelve types: each says its own thing', () {
       expect(_hintOf('towerCrane', 'jibLengthM'), isNot(_hintOf('concretePumpTruck', 'boomLengthM')));
-      expect(_hintOf('towerCrane', 'jibLengthM'), 'بالمتر كما في كتالوج الكرين، مثل 50');
+      expect(_hintOf('towerCrane', 'jibLengthM'), 'من محور البرج إلى طرف الذراع، كما في الكتالوج، مثل 50');
       expect(_hintOf('concretePumpTruck', 'boomLengthM'), 'بالمتر والذراع ممتد بالكامل، كما في كتالوج المضخة، مثل 36');
       expect(_hintOf('pilingRig', 'maxPileDepthM'), isNot(_hintOf('trenchShoring', 'maxDepthM')));
-      expect(_hintOf('pilingRig', 'maxPileDepthM'), 'أعمق وتد تحفره المعدة بالمتر كما في كتالوجها، مثل 40');
+      expect(_hintOf('pilingRig', 'maxPileDepthM'), 'أعمق وتد تنفّذه المعدة بالمتر كما في كتالوجها، مثل 40');
       expect(_hintOf('trenchShoring', 'maxDepthM'), 'أعمق حفرية يغطيها النظام بالمتر بحسب المصنع، مثل 6');
       // The «النوع» questions (the choice of what the thing is) are told apart by their hints, never by the label that is the same.
       const Map<String, String> kinds = <String, String>{
@@ -211,16 +221,34 @@ void main() {
         'surveyEquipment|surveyKind': 'بحسب ما يقيسه الجهاز، كالمسافات والمناسيب والحرارة',
         'pilingRig|pilingKind': 'بحسب طريقة حفر الوتد أو دقّه التي تعمل بها المعدة',
         'asphaltPaver|paverKind': 'بحسب ما تؤديه المعدة من فرش أو كشط أو رش',
-        'gantryCrane|gantryKind': 'بحسب شكل الهيكل الذي تسير عليه الرافعة',
+        'gantryCrane|gantryKind': 'بحسب ما تُعلّق عليه الرافعة من جسر أو بوابة أو ذراع',
         'rebarMachine|rebarMachineKind': 'بحسب ما تؤديه الماكينة من قص أو ثني أو لحام',
         'vacuumTruck|vacuumKind': 'بحسب ما تؤديه الشاحنة من شفط أو تسليك أو كنس',
         'timberFormwork|timberFormKind': 'بحسب شكل القطع الخشبية وما تُستخدم فيه',
         'trenchShoring|shoringKind': 'بحسب طريقة تدعيم جوانب الحفرية',
       };
+      // The label each of the twelve is asked under, written out (all twelve are «النوع»: that is why the hints are what tells them apart). A label changed in the catalogue is a red line here.
+      const Map<String, String> labels = <String, String>{
+        'towerCrane': 'النوع',
+        'concreteMixer': 'النوع',
+        'weldingMachine': 'النوع',
+        'portableCabin': 'النوع',
+        'surveyEquipment': 'النوع',
+        'pilingRig': 'النوع',
+        'asphaltPaver': 'النوع',
+        'gantryCrane': 'النوع',
+        'rebarMachine': 'النوع',
+        'vacuumTruck': 'النوع',
+        'timberFormwork': 'النوع',
+        'trenchShoring': 'النوع',
+      };
+      expect(labels.keys.toSet(), <String>{for (final String key in kinds.keys) key.split('|')[0]}, reason: 'a label for each type of the twelve, and no other');
       for (final MapEntry<String, String> e in kinds.entries) {
         final List<String> k = e.key.split('|');
         expect(_hintOf(k[0], k[1]), e.value, reason: e.key);
-        expect(_asked(k[0], _wantRent, k[1]).label, anyOf('النوع', isNotEmpty), reason: e.key);
+        for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+          expect(_asked(k[0], offer, k[1]).label, labels[k[0]], reason: '${e.key} / ${offer.name}');
+        }
       }
       expect(kinds.values.toSet().length, kinds.length, reason: 'no two of them say the same words');
     });

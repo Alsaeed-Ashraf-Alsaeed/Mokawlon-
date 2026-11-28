@@ -535,7 +535,7 @@ class _ProfilePageState extends State<ProfilePage> with ReadsAgainWhenShown<Prof
 
   /// «نشاطي», in the owner's order (14 Nov 2026, first-hand): a customer's «the ask for a project then ads then the
   /// properties then the goods», a contractor's «the ads then the properties then the goods», then the rest as they
-  /// were. The two goods rows, «عروضي في السوق» and «أضف عرضاً للسوق», are one: «the only listtile should be my goods
+  /// were. The two goods rows, «عروضي في السوق» and «أضف عرضًا للسوق», are one: «the only listtile should be my goods
   /// with a button add more», so the row opens the list of one's goods, whose «إضافة عرض» adds another. And «add a
   /// descriptive hint below each»: every row says under its name what it is for; a row that counts something says the
   /// count after the hint, never instead of it. A contractor's «عروضي» is above all of them (16 Nov, below).

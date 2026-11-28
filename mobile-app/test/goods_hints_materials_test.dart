@@ -16,6 +16,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/marketplace/listing_words.dart';
 
 import 'goods_hints_equipment_pins.dart';
 
@@ -112,7 +113,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'generatorSet', offer: ListingOfferType.rent, key: 'powerKva', hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'),
   (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'soundProof', hint: 'نعم إذا كان المولد داخل غطاء عازل للصوت'),
   (type: 'waterPump', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع'),
-  (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط'),
+  (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'ipRating', hint: 'رمز IP على القطعة، يبيّن حمايتها من الغبار والماء'),
   (type: 'window', offer: ListingOfferType.sale, key: 'glazing', hint: 'طبقات الزجاج المركّب في الفتحة ومعالجته'),
   (type: 'doorWood', offer: ListingOfferType.sale, key: 'installationIncluded', hint: 'نعم إذا كان السعر يشمل تركيبه في الموقع'),
@@ -343,14 +344,17 @@ void main() {
         for (final ListingOfferType other in spec.offerTypes) {
           if (other == ListingOfferType.sale) continue;
           for (final SpecField f in askedFor(spec, other)) {
+            // The ONE exemption, by name: «سنة الصنع (من)» of a WISH says «أقدم سنة صنع تقبلها، مثل 2018» (the oldest model it accepts), because a buyer or a hirer has no plate to read; the sale's words
+            // send a seller to the maker's plate. It is pinned by its own test below (and by the equipment pins), a hire still says the sale's words, and every other question reads the same in every mode.
+            if (f.key == 'manufactureYear' && listingModeOf(other).isWanted) continue;
             if (sale.containsKey(f.key) && !_fromSharedBlock(spec, f)) expect(f.hint, sale[f.key], reason: '${spec.key} / ${other.name} / ${f.key}');
           }
         }
       }
     });
 
-    test('no question was made to say a word per mode: the questions of a hinted type whose label is reworded by a mode are «سنة الصنع» (the machine block, whose hint reads right under both labels) and «الحالة» (a shared block, which B8d words)', () {
-      // For every hinted question, the label of a wish is the label of the sale (a mode rewords «الحالة» and «سنة الصنع» only). «سنة الصنع» is the one that is walked: «سنة الصنع (من)» in a wish, with the sale's hint.
+    test('no question was made to say a word per mode but one: the questions of a hinted type whose label is reworded by a mode are «سنة الصنع» (the machine block, whose WISH says its own words) and «الحالة» (a shared block, which B8d words)', () {
+      // For every hinted question, the label of a wish is the label of the sale (a mode rewords «الحالة» and «سنة الصنع» only). «سنة الصنع» is the one that is walked: «سنة الصنع (من)» in a wish, with the wish's own hint.
       for (final ListingTypeSpec spec in kListingTypes.values) {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         final Map<String, SpecField> sale = <String, SpecField>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f};
@@ -361,7 +365,8 @@ void main() {
             if (f.key == 'manufactureYear') {
               expect(sale[f.key]!.label, 'سنة الصنع', reason: spec.key);
               expect(f.label, 'سنة الصنع (من)', reason: '${spec.key} / ${wish.name}');
-              expect(f.hint, sale[f.key]!.hint, reason: '${spec.key} / ${wish.name}: the wish says the sale\'s words under its own label');
+              expect(f.hint, 'أقدم سنة صنع تقبلها، مثل 2018', reason: '${spec.key} / ${wish.name}: the wish says the oldest model it accepts');
+              expect(f.hint, isNot(sale[f.key]!.hint), reason: '${spec.key} / ${wish.name}: not the seller\'s words');
               continue;
             }
             expect(f.label, sale[f.key]!.label, reason: '${spec.key} / ${wish.name} / ${f.key}');
@@ -376,6 +381,11 @@ void main() {
       for (final _Question q in _hintedQuestions()) {
         // The type's own declaration, or the machine block's (the equipment family asks it of every type, and a type declares none of it).
         final SpecField declared = <SpecField>[...q.spec.fields, ...kMachineFields].firstWhere((SpecField f) => f.key == q.field.key, orElse: () => throw StateError(_where(q)));
+        // The one question a mode gives words of its own: «سنة الصنع (من)» of a WISH (the oldest model it accepts, not where a seller reads the year). Every other keeps the declaration's.
+        if (q.field.key == 'manufactureYear' && listingModeOf(q.offer).isWanted) {
+          expect(q.field.hint, 'أقدم سنة صنع تقبلها، مثل 2018', reason: _where(q));
+          continue;
+        }
         expect(q.field.hint, declared.hint, reason: _where(q));
       }
     });
@@ -461,7 +471,7 @@ void main() {
     });
 
     test('«قدرة المحرك», «الحمولة», «السعة», «البحر», «السعر شامل التركيب»: the equipment types that share a const with a materials type say what it says', () {
-      expect(hintOf('batchPlant', 'enginePowerHp'), 'بالحصان كما في كتالوج المعدة، لا بالكيلوواط');
+      expect(hintOf('batchPlant', 'enginePowerHp'), 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا');
       expect(hintOf('dumpTruck', 'capacityTons'), 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته');
       expect(hintOf('fuelTanker', 'tankCapacityL'), 'حجم الخزان من الداخل كما في بيانات المصنع');
       expect(hintOf('gantryCrane', 'spanM'), 'المسافة بين الركيزتين الرئيسيتين على جانبي الهيكل، مثل 24');

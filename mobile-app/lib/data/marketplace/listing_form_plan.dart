@@ -200,6 +200,8 @@ const String kWantedConditionLabel = 'الحالة المقبولة';
 
 /// «سنة الصنع» of a wish: the oldest model it accepts.
 const String kWantedYearLabel = 'سنة الصنع (من)';
+/// The sentence under it: a wish has no plate to read, so it says what the number is. A sale and a hire keep the catalogue's hint, which tells the seller where to read it.
+const String kWantedYearHint = 'أقدم سنة صنع تقبلها، مثل 2018';
 
 /// «نطاق الطلب» of a wish to hire: who drives it. «مطلوب التوصيل للموقع» of the same wish: who brings it.
 const String kWantedOperatorLabel = 'المشغّل';
@@ -218,7 +220,7 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
   void add(SpecField? f) {
     if (f == null) return;
     // «سنة الصنع» goes up to next year in every mode; a wish says «(من)» and asks it of nobody.
-    asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, required: mode.isWanted ? false : null) : f);
+    asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, hint: mode.isWanted ? kWantedYearHint : null, required: mode.isWanted ? false : null) : f);
   }
 
   for (final SpecField f in spec.fields) {
