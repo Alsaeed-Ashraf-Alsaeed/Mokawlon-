@@ -142,26 +142,35 @@ class ModerationMenu extends StatelessWidget {
   static String _accountKey(String account) => 'account:$account';
   static String _contentKey(ContentRef content) => 'content:${content.viaKind}:${content.id}';
 
-  /// The key this menu's own block goes out under where the screen names it before any lookup, else null (a menu that looks the account up
-  /// names it only once it has: it has no progress to show, and its second press is ignored all the same).
+  /// The key a menu that names the account only by a LOOKUP holds (a gallery photograph names only its maker's profile address, and the account is
+  /// asked for when a block needs it, [lookUpAuthorId]), `lookup:<kind>:<content>`; null for every other menu, and for a lookup menu whose screen names no
+  /// content (nothing to tell its menu from another's). It has no account key until the lookup answers, so without it the ⋮ stayed pressable while the
+  /// block was out, a second confirmation could open, and the first answer's `onBlocked` (a photo page pops its own route) closed THAT instead of the page
+  /// of the person just blocked (the delta review of BL0, D-1). It is taken when the block is confirmed and held through the lookup and the server's
+  /// answer, so the ⋮ draws its progress like any other menu's.
+  String? get _lookupKey =>
+      content == null && lookUpAuthorId != null && !isApiId(authorId) && contentId.isNotEmpty ? 'lookup:${kind.name}:$contentId' : null;
+
+  /// The key this menu's own block goes out under where the screen names it up front, else its lookup key, else null.
   String? get _ownKey {
     final ContentRef? named = content;
     if (named != null) return _contentKey(named);
-    return isApiId(authorId) ? _accountKey(authorId) : null;
+    return isApiId(authorId) ? _accountKey(authorId) : _lookupKey;
   }
 
   /// Runs [out], a block going out to the server, as the only one for [key]: false, with nothing run, where one is out already. [tracked] false for a
-  /// block that never leaves the phone (a guest's): no guard and no progress. The key is cleared when [out] ends, whatever it ends in: a refusal, a
-  /// failure and an answer all leave the menu pressable again.
-  static Future<bool> _guarded(String key, {required bool tracked, required Future<void> Function() out}) async {
-    if (tracked) {
+  /// block that never leaves the phone (a guest's): no guard and no progress; a null [key] is no guard either. The key is cleared when [out] ends,
+  /// whatever it ends in: a refusal, a failure, a lookup that found nobody and an answer all leave the menu pressable again.
+  static Future<bool> _guarded(String? key, {required bool tracked, required Future<void> Function() out}) async {
+    final bool holds = tracked && key != null;
+    if (holds) {
       if (_blocksOut.value.contains(key)) return false;
       _blocksOut.value = <String>{..._blocksOut.value, key};
     }
     try {
       await out();
     } finally {
-      if (tracked) _blocksOut.value = <String>{..._blocksOut.value}..remove(key);
+      if (holds) _blocksOut.value = <String>{..._blocksOut.value}..remove(key);
     }
     return true;
   }
@@ -207,9 +216,10 @@ class ModerationMenu extends StatelessWidget {
       builder: (BuildContext ctx, Set<String> outNow, Widget? _) {
         // A block of this one is out to the server: its progress, in the house's busy shape, where the dots were.
         if (out != null && outNow.contains(out)) {
-          return Padding(
+          // The dots' own footprint (a menu's ⋮ is a button of the minimum touch size), so the buttons beside it do not move while it turns.
+          return SizedBox.square(
             key: const ValueKey<String>('blockBusy'),
-            padding: EdgeInsets.symmetric(horizontal: 14.w),
+            dimension: kMinInteractiveDimension,
             child: Center(
               child: SizedBox(
                 width: 16.r,
@@ -340,7 +350,7 @@ class ModerationMenu extends StatelessWidget {
     if (!alsoBlock || !context.mounted) return;
     // A refusal now (a hire under way) is said as «your report is in»: the person has just reported this account (S28b), on BOTH doors.
     if (content != null) return _applyBlockByContent(context, content, afterReport: true);
-    await _applyBlock(context, subject, afterReport: true);
+    await _applyBlock(context, subject: subject, afterReport: true);
   }
 
   Future<void> _block(BuildContext context) async {
@@ -351,29 +361,38 @@ class ModerationMenu extends StatelessWidget {
     );
     if (!confirmed || !context.mounted) return;
     if (content case final ContentRef content?) return _applyBlockByContent(context, content);
-    final String subject = await _subject(context);
-    if (subject.isEmpty || !context.mounted) return;
-    await _applyBlock(context, subject);
+    // The account is named inside [_applyBlock], under the menu's lookup key where it has one, so the lookup is held too.
+    await _applyBlock(context);
   }
 
-  /// Blocks [subject], the account, with the name «المحظورون» will show for it.
+  /// Blocks the account, with the name «المحظورون» will show for it: [subject] where the caller has it already (the report's «also block»), else
+  /// the account is named now ([_subject], a lookup for a gallery photograph).
   /// Lists loaded before the block still hold this author's cards: they are
   /// read again once the server has taken it ([BlockedUsers.serverListChanged]).
   ///
   /// The server is asked first ([BlockedUsers.block]): over a hire under way it refuses, and the refusal is said ([_tellRefusal]) with nothing
   /// announced, held, or told to the host. [afterReport]: the person reported this account a moment ago and pressed «also block».
   ///
-  /// Only one block of [subject] is out at a time ([_guarded]); a second is ignored. A guest's is local and instant, and is not tracked.
-  Future<void> _applyBlock(BuildContext context, String subject, {bool afterReport = false}) async {
+  /// Only one block of the account is out at a time ([_guarded]); a second is ignored. A menu that names the account only by a lookup also holds its
+  /// lookup key ([_lookupKey]) from here, through the lookup AND the block, and frees it with the account's key, before the refusal or the toast is shown.
+  /// A guest's block is local and instant, and is not tracked.
+  Future<void> _applyBlock(BuildContext context, {String subject = '', bool afterReport = false}) async {
+    final bool tracked = (userPhone ?? '').isNotEmpty;
+    String named = subject;
     BlockBarred? refusal;
-    final bool ran = await _guarded(
-      _accountKey(subject),
-      tracked: (userPhone ?? '').isNotEmpty,
-      out: () async => refusal = await BlockedUsers.instance.block(subject, ownerPhone: userPhone ?? '', name: authorName),
-    );
-    if (!ran || !context.mounted) return;
+    bool asked = false;
+    final bool ran = await _guarded(_lookupKey, tracked: tracked, out: () async {
+      if (named.isEmpty) named = await _subject(context);
+      if (named.isEmpty || !context.mounted) return;
+      asked = await _guarded(
+        _accountKey(named),
+        tracked: tracked,
+        out: () async => refusal = await BlockedUsers.instance.block(named, ownerPhone: userPhone ?? '', name: authorName),
+      );
+    });
+    if (!ran || !asked || !context.mounted) return;
     final BlockBarred? barred = refusal;
-    if (barred != null) return _tellRefusal(context, barred, subject: subject, afterReport: afterReport);
+    if (barred != null) return _tellRefusal(context, barred, subject: named, afterReport: afterReport);
     showDoneToast('تم حظر $authorName', context);
     onBlocked?.call();
   }
