@@ -3,33 +3,34 @@
 -- المؤلف: السيد بدير
 --
 -- THE FAULT (the reviewer of pwR5-B1, a three-way race of 40 rounds on one case: 4 refusals on a moderator's decision, 2 on the complainant's reply).
--- `complaint_decide`, `complaint_respond`, `complaint_withdraw` and `complaint_appeal` took `v_now := now()` in their DECLARE section and only then waited
+-- `complaint_decide`, `complaint_respond` and `complaint_withdraw` took `v_now := now()` in their DECLARE section and only then waited
 -- on the case's `FOR UPDATE`. `now()` is the START of the transaction, so a request that queued behind another's lock read a clock older than whatever
 -- the winner committed. When the winner had paused the case (a request for a clarification sets `sla_paused_since`), the loser computed
 -- `v_now - sla_paused_since`, a NEGATIVE interval, and `CHECK (sla_paused >= '00:00:00')` refused it: 23514 `complaints_sla_paused_check`, which core
 -- maps to nothing. The moderator got a 500, and the complainant's reply failed although it was the answer the case was waiting for.
 --
--- THE CHANGE. Each of the four reads `v_now := clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case, and nowhere before it. Whoever holds the
+-- THE CHANGE. Each of the three reads `v_now := clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case, and nowhere before it. Whoever holds the
 -- row lock reads a clock later than anything a transaction that committed before it wrote: the pause's start (stamped by the transaction that held the
 -- lock first), the closure, the registration. So an interval taken from a stored time is not negative, and every stamp is ordered by the lock, not by when
 -- the request began. Everything else in each body is the previous migration's, character for character (the test applies the counted changes to the
 -- previous text and compares). The grants are restated: a replaced definer loses them to the event trigger `mokawlon_functions_not_public`.
 --
--- WHICH FUNCTION, AND WHY (the sweep: every function that UPDATEs `complaints` is one of these four, and the test pins that set):
+-- WHICH FUNCTION, AND WHY (the sweep: every function that UPDATEs `complaints` is one of these three or `complaint_appeal`, which is left alone below, and the test pins that set):
 --   complaint_decide    the fault itself: banks `v_now - sla_paused_since` when a case leaves `awaitingComplainant`, starts a pause at `v_now`, stamps `resolved_at`
 --                       and `closed_at` on a closure, and measures the clock of a closed case with `complaint_processing(c, v_now)`.
 --   complaint_respond   the fault itself: banks `v_now - sla_paused_since` when the answer resumes the case.
 --   complaint_withdraw  cannot be refused by the race (it clears the pause without banking it, and `complaint_processing` takes `greatest(0, …)`), but it stamped
 --                       `closed_at` with the transaction's start: earlier than the pause it had queued behind. Read after the lock like the others.
---   complaint_appeal    cannot be refused either (a negative `v_now - closed_at` is «not past the window»), but it measured the window and stamped `due_at` with the
---                       transaction's start. Read after the lock, the window is measured when the case is held: an appeal pressed in time that waited for the lock past
---                       the window's end is refused `appeal_closed` (409 `appeal_closed`, mapped), where it was accepted a few seconds late. That is the one behaviour this
---                       migration changes besides the fault, and only at the window's edge.
--- WHAT IS LEFT ALONE, ON PURPOSE: `complaint_register` (it inserts a row and subtracts no stored time), `complaint_attach`, `complaint_evidence_complete` and
+-- WHAT IS LEFT ALONE, ON PURPOSE: `complaint_appeal` (the lead's decision, pathwalk, 29 Nov): it subtracts no pause, so a negative interval is not
+-- possible there (`v_now - c.closed_at` negative is only «not past the window»), and the race has no fault in it to fix. Read after the lock it would instead
+-- REFUSE an appeal pressed inside its 15-day window that waited for the case's lock past the window's end (`appeal_closed`), where `now()` answers it as it was
+-- pressed. We do not refuse a press that was in time. Its stamp `due_at = add_business_days(now(), …)` stays the request's start, the few seconds the request
+-- waited for the lock at most, as it always was. The test pins that this migration does not define it, and that the installed text is the last earlier migration's.
+-- Also left alone: `complaint_register` (it inserts a row and subtracts no stored time), `complaint_attach`, `complaint_evidence_complete` and
 -- `complaint_takes_evidence` (they write no clock onto the case, and `now() - closed_at <= window` only ever reads a negative as «inside», the complainant's side),
 -- `complaint_processing` (pure: it is handed the time to measure at, and clamps its elapsed at zero) and the loader (ETL stamps recorded times, not the clock).
 --
--- CORE NEEDS NO NEW MAPPING. After this, none of the four can raise `complaints_sla_paused_check`; every refusal each names is already mapped (the test reads
+-- CORE NEEDS NO NEW MAPPING. After this, none of the three can raise `complaints_sla_paused_check`; every refusal each names is already mapped (the test reads
 -- the names out of the installed bodies and finds each in `backend/core/src/complaints.ts` or `complaints-admin.ts`): a case closed since the page was read is
 -- 409 `conflict` `closed` for the moderator and 409 `case_closed` for the complainant, and neither is a 500.
 --
@@ -258,40 +259,3 @@ END $function$;
 
 REVOKE ALL ON FUNCTION complaint_withdraw(text, text, text) FROM PUBLIC, mokawlon_ro, mokawlon_worker;
 GRANT EXECUTE ON FUNCTION complaint_withdraw(text, text, text) TO mokawlon_app;
-
-CREATE OR REPLACE FUNCTION public.complaint_appeal(p_case text, p_phone text, p_reason text)
- RETURNS boolean
- LANGUAGE plpgsql
- SECURITY DEFINER
- SET search_path TO 'public'
-AS $function$
-DECLARE c complaints%ROWTYPE; v_now timestamptz; v_id uuid;
-BEGIN
-  v_id := complaint_open(p_case, p_phone);
-  IF v_id IS NULL THEN RETURN false; END IF;
-  IF length(btrim(coalesce(p_reason, ''))) < 10 THEN
-    RAISE EXCEPTION 'a grievance states its reason in ten characters at least' USING ERRCODE = '23514', CONSTRAINT = 'invalid_reason';
-  END IF;
-  SELECT * INTO c FROM complaints WHERE id = v_id FOR UPDATE;
-  -- 0525: the clock is read after the case is locked, as complaint_decide reads it: the window is measured when the case is held.
-  v_now := clock_timestamp();
-  IF (SELECT is_open FROM complaint_statuses WHERE status = c.status)
-     OR c.status = 'withdrawn' OR c.closed_at IS NULL
-     OR v_now - c.closed_at > complaint_appeal_window() THEN
-    RAISE EXCEPTION 'the window for a grievance on this case has passed, or it has nothing to appeal against' USING ERRCODE = '23514', CONSTRAINT = 'appeal_closed';
-  END IF;
-
-  UPDATE complaints SET
-    status = 'appealed',
-    due_at = add_business_days(v_now, complaint_sla_days()),
-    closed_at = NULL, met_sla = NULL, last_action = 'none',
-    appeal_count = c.appeal_count + 1
-  WHERE id = c.id;
-
-  PERFORM complaint_stage(c.id, 'appealed', 'none', 'complainant',
-                          'تظلم من نتيجة الشكوى: ' || left(btrim(p_reason), 1478), true);
-  RETURN true;
-END $function$;
-
-REVOKE ALL ON FUNCTION complaint_appeal(text, text, text) FROM PUBLIC, mokawlon_ro, mokawlon_worker;
-GRANT EXECUTE ON FUNCTION complaint_appeal(text, text, text) TO mokawlon_app;

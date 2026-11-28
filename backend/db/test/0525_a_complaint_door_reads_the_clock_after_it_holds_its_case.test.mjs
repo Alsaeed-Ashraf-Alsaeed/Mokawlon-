@@ -3,25 +3,26 @@
 // المؤلف: السيد بدير
 //
 // THE FAULT (the reviewer of pwR5-B1, 40 rounds of a three-way race: 4 refusals on a decision, 2 on a reply). `complaint_decide`,
-// `complaint_respond`, `complaint_withdraw` and `complaint_appeal` took `v_now := now()` in their DECLARE section and only then waited on
-// the case's `FOR UPDATE`. `now()` is the START of the transaction, so a request that queued behind another's lock read a clock older than
+// `complaint_respond` and `complaint_withdraw` took `v_now := now()` in their DECLARE section and only then waited on the case's
+// `FOR UPDATE`. `now()` is the START of the transaction, so a request that queued behind another's lock read a clock older than
 // whatever the winner committed. When the winner had paused the case (a request for a clarification sets `sla_paused_since`), the loser
 // computed `v_now - sla_paused_since`, a NEGATIVE interval, and `CHECK (sla_paused >= '00:00:00')` refused it: 23514
 // `complaints_sla_paused_check`, which core maps to nothing, so the moderator got a 500 and the complainant's reply failed.
 //
-// THE CHANGE (0525): each of the four reads `clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case. Whoever holds the lock
+// THE CHANGE (0525): each of the three reads `clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case. Whoever holds the lock
 // reads a clock later than anything a transaction that committed before it wrote, so an interval taken from a stored time is never
 // negative, and every stamp is ordered by the lock rather than by when the request began.
 //
 // WHAT THIS FILE HOLDS
 //   F  file against file: each door is the previous migration's last body with the counted changes below, and the installed text is
 //      this migration's; the grants are as every earlier version left them (a replaced definer loses them to the event trigger); the
-//      set of functions that write `complaints` is these four and nobody else; each refusal the doors name is mapped by core
+//      set of functions that write `complaints` is these three and `complaint_appeal`, which this migration leaves alone (the lead's
+//      decision: it can hit no CHECK, and reading its clock after the lock would refuse an appeal that was pressed in time); each
+//      refusal the doors name is mapped by core
 //   R  the race, made deterministic: W's transaction BEGINS first (its `now()` is fixed there), H then takes the case's lock and writes,
 //      W calls the door and is seen queued behind H in pg_locks, H holds the lock a moment longer and commits. W's door then runs.
 //      Red at the base: the decision and the reply answer 23514 `complaints_sla_paused_check`. Green: they answer, the pause is banked from
 //      its start to the moment W held the case, and every stamp W wrote is later than H's last statement.
-//   A  the appeal's window is measured when the case is held; a control arm well inside the window is accepted either way
 //
 // The racing call is passed as a QUERY OBJECT: the suite's null-probe hook runs a definer with one argument NULL first, on the same
 // connection, and that probe would be the call that queued (docs/LESSONS.md, 14 Nov: «a race test's waiter can be the null probe's call»).
@@ -110,14 +111,13 @@ const DOORS = {
     ['DECLARE c complaints%ROWTYPE; clock complaint_clock; v_now timestamptz := now(); v_id uuid;',
      'DECLARE c complaints%ROWTYPE; clock complaint_clock; v_now timestamptz; v_id uuid;', 1],
     [LOCKED, LOCKED + READ_AFTER_THE_LOCK('the clock is read after the case is locked, as complaint_decide reads it: the closure is stamped when the case is held.'), 1]] },
-  complaint_appeal: { file: 'appeal', args: 'text, text, text', subs: [
-    ['DECLARE c complaints%ROWTYPE; v_now timestamptz := now(); v_id uuid;', 'DECLARE c complaints%ROWTYPE; v_now timestamptz; v_id uuid;', 1],
-    [LOCKED, LOCKED + READ_AFTER_THE_LOCK('the clock is read after the case is locked, as complaint_decide reads it: the window is measured when the case is held.'), 1]] },
 };
 const NAMES = Object.keys(DOORS);
+// Writes `complaints` too, and is left as it was: see the F test that pins it, and the migration's header.
+const LEFT_ALONE = 'complaint_appeal';
 
 // ---- the database ---------------------------------------------------------------------------------------------------------------
-let db, H, W, HO, moderator, session;
+let db, H, W, moderator, session;
 
 async function etl(work) {
   await db.query('BEGIN');
@@ -135,25 +135,23 @@ async function cleanup() {
   });
 }
 
-/** One complaint, as loaded: filed `age` ago, in `status`; `pausedAgo` set when it waits on its complainant; `closedAgo` when closed. */
-async function load(seq, { status = 'inReview', pausedAgo = null, closed = null } = {}) {
+/** One complaint, as loaded: filed 40 days ago, in `status`; `pausedAgo` set when it waits on its complainant. */
+async function load(seq, { status = 'inReview', pausedAgo = null } = {}) {
   return etl(async () => (await db.query(
     `INSERT INTO complaints (reg_year, reg_seq, complainant_name, complainant_phone, category, subject, details,
-                             source_digest, registered_at, due_at, status, sla_paused_since, closed_at)
+                             source_digest, registered_at, due_at, status, sla_paused_since)
      VALUES ($1, $2, 'مشتكٍ للاختبار', $3, 'ad', 'شكوى للاختبار', 'تفاصيل الشكوى للاختبار',
              sha256(convert_to($4, 'UTF8')), now() - interval '40 days', now() + interval '4 days', $5::complaint_status,
-             CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() - $6::interval END,
-             CASE WHEN $7::text IS NULL THEN NULL ELSE clock_timestamp() - complaint_appeal_window() + $7::interval END)
+             CASE WHEN $6::text IS NULL THEN NULL ELSE clock_timestamp() - $6::interval END)
      RETURNING case_number`,
-    [YEAR, seq, phone(seq), `${TAG}${seq}`, status, pausedAgo, closed])).rows[0].case_number);
+    [YEAR, seq, phone(seq), `${TAG}${seq}`, status, pausedAgo])).rows[0].case_number);
 }
 
 before(async () => {
   db = new pg.Client({ connectionString: OWNER_URL });
   H = new pg.Client({ connectionString: APP_URL });
   W = new pg.Client({ connectionString: APP_URL });
-  HO = new pg.Client({ connectionString: OWNER_URL });
-  await Promise.all([db.connect(), H.connect(), W.connect(), HO.connect()]);
+  await Promise.all([db.connect(), H.connect(), W.connect()]);
   assert.equal((await H.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
   await cleanup();
   await etl(async () => {
@@ -170,7 +168,7 @@ before(async () => {
   });
 });
 after(async () => {
-  try { if (db) await cleanup(); } finally { await Promise.all([db?.end(), H?.end(), W?.end(), HO?.end()]); }
+  try { if (db) await cleanup(); } finally { await Promise.all([db?.end(), H?.end(), W?.end()]); }
 });
 
 /** BEGIN, and the request's context: a moderator with a session, or nobody (the complainant's doors are called as `anon`). */
@@ -186,7 +184,6 @@ async function begin(client, who) {
 const DECIDE = 'SELECT complaint_decide($1, $2::complaint_status, $3::complaint_action, $4)';
 const RESPOND = 'SELECT complaint_respond($1, $2, $3) AS ok';
 const WITHDRAW = 'SELECT complaint_withdraw($1, $2, $3) AS ok';
-const APPEAL = 'SELECT complaint_appeal($1, $2, $3) AS ok';
 
 /** Waits until the backend is seen queued on a lock: the racing call is at the case's `FOR UPDATE`, not anywhere earlier. */
 async function queuedBehindALock(pid, waiting) {
@@ -237,7 +234,7 @@ const pause = (n) => async (c) => {
 };
 const row = async (n) => (await db.query(
   `SELECT status::text, sla_paused_since::text AS paused_since, round(extract(epoch FROM sla_paused) * 1000)::int AS paused_ms,
-          closed_at::text AS closed_at, resolved_at::text AS resolved_at, processing_minutes, appeal_count,
+          closed_at::text AS closed_at, resolved_at::text AS resolved_at, processing_minutes,
           (SELECT count(*)::int FROM complaint_timeline t WHERE t.complaint_id = c.id) AS stages
      FROM complaints c WHERE c.case_number = $1`, [n])).rows[0];
 /** `a >= b` for two timestamps, asked of the database so no microsecond is lost to a JavaScript Date. */
@@ -283,18 +280,30 @@ describe('0525 a complaint door reads the clock after it holds its case', () => 
       });
     }
 
-    test('the functions that UPDATE the register are these four, and nobody else is a door whose clock this fixes', async () => {
+    test('the functions that UPDATE the register are these three and complaint_appeal, which is left alone on purpose', async () => {
       const { rows } = await db.query(
         `SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prokind = 'f' AND prosrc ~* 'update +(public\\.)?complaints' ORDER BY 1`);
-      assert.deepEqual(rows.map((r) => r.proname), [...NAMES].sort(),
-        'a new function writes the register: it reads its clock after the case is locked too, and joins this list');
+      assert.deepEqual(rows.map((r) => r.proname), [...NAMES, LEFT_ALONE].sort(),
+        'a new function writes the register: it reads its clock after the case is locked too, and joins this list, or is named as left alone with the reason');
       // The function that names the pause is one of them, or the pure arithmetic that is handed a time to measure against.
       const { rows: named } = await db.query(
         `SELECT DISTINCT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'sla_paused' ORDER BY 1`);
       assert.deepEqual(named.map((r) => r.proname), ['complaint_decide', 'complaint_processing', 'complaint_respond', 'complaint_withdraw']);
     });
 
-    test('every refusal the four doors name is one core maps, so none is a 500', async () => {
+    test('complaint_appeal is left alone: this migration does not define it, and the last earlier definition still reads the clock when the call begins', async () => {
+      assert.ok(FILE, 'the migration is not in the migrations directory under its name');
+      // The lead's decision: `now() - closed_at` negative is only «not past the window», so no CHECK can refuse it, and reading the clock after the
+      // lock would REFUSE an appeal pressed inside its window that waited for the case past the window's end (`appeal_closed`). Do not add it.
+      const sql = readFileSync(join(MIGRATIONS, FILE), 'utf8');
+      assert.equal(bodies(FILE, LEFT_ALONE).length, 0, `${FILE} defines ${LEFT_ALONE}: an appeal pressed in time that waited for the lock would be refused`);
+      assert.doesNotMatch(sql.replace(/^--.*$/gm, ''), new RegExp(`\\b${LEFT_ALONE}\\b`), `${FILE} still names ${LEFT_ALONE} outside its comments (a GRANT for a function it does not define?)`);
+      const previous = lastDefinition(LEFT_ALONE, BEFORE);
+      assert.ok(previous, `${LEFT_ALONE} has no earlier definition`);
+      assert.match(previous.body, /v_now timestamptz := now\(\)/, `${previous.file}'s ${LEFT_ALONE} does not read now() when the call begins`);
+    });
+
+    test('every refusal the three doors name is one core maps, so none is a 500', async () => {
       const { rows } = await db.query(`SELECT proname, prosrc FROM pg_proc WHERE proname = ANY($1) ORDER BY 1`, [NAMES]);
       const core = { complaint_decide: 'complaints-admin.ts' };
       for (const { proname, prosrc } of rows) {
@@ -371,31 +380,6 @@ describe('0525 a complaint door reads the clock after it holds its case', () => 
       assert.equal(r.paused_since, null);
       assert.ok(await notBefore(r.closed_at, released), 'closed_at is older than the moment the lock was released');
       assert.ok(r.processing_minutes >= 0);
-    });
-  });
-
-  describe('A: the appeal window is measured when the case is held', () => {
-    // A case closed 1.5 s before its window ends. The appeal is pressed in time, then queues behind a held lock for 3 s: by the time it
-    // holds the case, the window is over. A control arm well inside the window is accepted after the same wait.
-    const holdTheCase = (n) => async (c) => { await c.query({ text: 'SELECT id FROM complaints WHERE case_number = $1 FOR UPDATE', values: [n] }); };
-    test('an appeal whose window ended while it waited for the case is refused: `appeal_closed`', async () => {
-      const n = await load(6, { status: 'resolved', closed: '1500 milliseconds' });
-      const { out } = await overlap({ waiterAs: 'anon', wait: { text: APPEAL, values: [n, phone(6), 'أطلب إعادة النظر في القرار.'] }, holder: HO, holderAs: null, hold: holdTheCase(n), holdMs: 3000 });
-      assert.equal(out.error?.code, '23514', refusal(out) ?? 'the appeal was accepted although its window ended while it waited for the case');
-      assert.equal(out.error?.constraint, 'appeal_closed');
-      const r = await row(n);
-      assert.equal(r.status, 'resolved', 'a refused appeal reopened the case');
-      assert.equal(r.appeal_count, 0);
-    });
-    test('control: an appeal well inside its window is accepted after the same wait', async () => {
-      const n = await load(7, { status: 'resolved', closed: '1 hour' });
-      const { out } = await overlap({ waiterAs: 'anon', wait: { text: APPEAL, values: [n, phone(7), 'أطلب إعادة النظر في القرار.'] }, holder: HO, holderAs: null, hold: holdTheCase(n), holdMs: 3000 });
-      assert.equal(refusal(out), null);
-      assert.equal(out.rows[0].ok, true);
-      const r = await row(n);
-      assert.equal(r.status, 'appealed');
-      assert.equal(r.appeal_count, 1);
-      assert.equal(r.closed_at, null);
     });
   });
 });
