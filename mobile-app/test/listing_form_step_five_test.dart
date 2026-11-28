@@ -1132,6 +1132,19 @@ void main() {
       });
     }
 
+    // V3 of the review of B8a: a wish its type no longer offers is folded to another offer when an edit opens, and the title reads the STORED offer, not the folded one.
+    for (final (String what, Listing Function() existing, String page) in <(String, Listing Function(), String)>[
+      ('an edit of a stored cement wish to RENT (a mode cement is no longer offered)', () => savedListing(type: 'cement', offer: _wantRent, priceUnit: ListingPriceUnit.perMonth, price: 30000), 'تعديل الطلب'),
+      ('an edit of a stored cement hire (a mode cement is no longer offered)', () => savedListing(type: 'cement', offer: _rent, priceUnit: ListingPriceUnit.perDay, price: 450), 'تعديل العرض'),
+    ]) {
+      testWidgets('$what is titled «$page»', (WidgetTester tester) async {
+        expect(kListingTypes['cement']!.offerTypes, isNot(contains(ListingOfferType.wantedRent)), reason: 'the premise: cement is not offered a wish to rent');
+        expect(kListingTypes['cement']!.offerTypes, isNot(contains(ListingOfferType.rent)), reason: 'the premise: cement is not offered a hire');
+        await openGoodsForm(tester, existing: existing());
+        expectPageTitle(page);
+      });
+    }
+
     testWidgets('a NEW form says «أضف عرضًا للسوق» before any choice and for a sale and a hire, «أضف طلبًا للسوق» once «مطلوب» is chosen, and follows each change of offer in step 1', (WidgetTester tester) async {
       await openGoodsForm(tester);
       expectPageTitle('أضف عرضًا للسوق');

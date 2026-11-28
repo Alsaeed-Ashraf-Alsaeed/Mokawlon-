@@ -110,7 +110,7 @@ void main() {
       await openStepTwo(tester, stepTwoDraft('cablesWires', ListingOfferType.sale));
       expect(hintDrawn('conductorSize'), 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4×16');
       expect(hintDrawn('coresCount'), 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4×16');
-      expect(hintDrawn('voltageRating'), 'جهد الشبكة الذي صُمم له الكابل، كما في بيانات المصنع');
+      expect(hintDrawn('voltageRating'), 'جهد الشبكة التي يُمدّ عليها الكابل، مثل 380 فولت');
       expect(hintDrawn('conductorMaterial'), 'المعدن الذي يمرّ به التيار داخل الكابل');
     });
   });

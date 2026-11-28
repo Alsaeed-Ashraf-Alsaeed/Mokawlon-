@@ -21,9 +21,11 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/ideabooks_remote.dart';
+import 'package:real_state/data/api/listings_reads.dart';
 import 'package:real_state/data/api/me_api.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/idea_model.dart';
+import 'package:real_state/data/models/listing_model.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:real_state/logic/ideas/ideabooks_store.dart';
 import 'package:real_state/logic/listings_cubit/listings_cubit.dart';
@@ -35,6 +37,7 @@ import 'package:real_state/ui/pages/my_listings_page.dart';
 import 'package:real_state/ui/pages/my_requests_page.dart';
 import 'package:real_state/ui/pages/profile_page.dart';
 import 'package:real_state/ui/pages/request_form_page.dart';
+import 'package:real_state/ui/widgets/marketplace/listings_carousel.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -67,7 +70,16 @@ const Map<String, String> _hint = <String, String>{
 };
 
 /// The goods row that went: its form is opened from the list's own button now.
-const String _addGoods = 'أضف عرضاً للسوق';
+const String _addGoods = 'أضف عرضًا للسوق';
+
+/// The market's strip with nothing in it: the home strip's empty row is the one that draws the call to add a good.
+class _EmptyMarket implements ListingsReads {
+  @override
+  Future<ListingsPage> fetchStrip({int? limit}) async => ListingsPage(listings: <Listing>[], cursor: null, exhausted: true);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
 
 /// The account as B1 answers it, in the server's words.
 Map<String, dynamic> _me(String role) => <String, dynamic>{
@@ -205,6 +217,30 @@ void main() {
     expect(find.text(_addGoods), findsNothing, reason: 'the two goods rows are one');
     expect(find.text(_ask), findsNothing, reason: 'a customer\'s row');
     expect(find.text(_projects), findsNothing, reason: 'a customer\'s row (16 Nov: «for the normal user»)');
+  });
+
+  // The two absences above hold a string that «حسابي» does not draw. They are not vacuous only while the string is DRAWN somewhere, in the words the owner reads: the home strip's empty row, spelled as the form's
+  // page spells it («ًا», B8a). Read the other way, the old spelling is drawn by nothing.
+  testWidgets('THE BUTTON THAT LEFT «حسابي» IS THE HOME STRIP\'S EMPTY ROW\'S: «أضف عرضًا للسوق», in the form\'s spelling', (WidgetTester tester) async {
+    final ListingsCubit cubit = ListingsCubit(listingsReads: _EmptyMarket())..bind('');
+    addTearDown(cubit.close);
+    await cubit.loadStrip();
+    await tester.pumpWidget(
+      ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          locale: const Locale('ar'),
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: BlocProvider<ListingsCubit>.value(value: cubit, child: Scaffold(body: SingleChildScrollView(child: ListingsCarousel(onAddListing: () {})))),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(seconds: 2));
+    expect(find.text('لا توجد عروض في السوق حاليًا'), findsOneWidget, reason: 'CONTROL: the strip is read and empty');
+    expect(find.text(_addGoods), findsOneWidget);
+    expect(find.text('أضف عرضاً للسوق'), findsNothing, reason: 'the old spelling (tanween on the alef)');
   });
 
   testWidgets('«عروضي» IS THE FIRST ROW OF «حسابي» for a contractor: above every other row on the page, whatever its group',

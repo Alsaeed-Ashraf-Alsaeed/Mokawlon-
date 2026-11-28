@@ -333,7 +333,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _wishPhotosHeld = existing != null && _isWanted && _images.isNotEmpty;
-    _openedWanted = existing != null && _isWanted;
+    // The STORED offer, not the folded one: a wish its type no longer offers (a cement wishing to rent) is folded to another offer above, and the title still says «تعديل الطلب».
+    _openedWanted = existing != null && listingModeOf(existing.offerType).isWanted;
     _city = existing?.city ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.

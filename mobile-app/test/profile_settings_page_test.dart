@@ -57,7 +57,12 @@ void main() {
     }
     // The two goods rows are one, the list of one's goods with its own «إضافة عرض» (owner, 14 Nov 2026); the order
     // and the hints are held where they are drawn (profile_activity_rows_test.dart).
-    expect(code, isNot(contains(title('أضف عرضاً للسوق'))));
+    expect(code, isNot(contains(title('أضف عرضًا للسوق'))));
+    // The words are drawn by the home strip's empty row, and by nothing on «حسابي»: a check that the profile page lacks a string that no screen draws would pass whatever the page held, so the row that
+    // DOES draw it is read here (the owner's spelling, «ًا», as the form's page says it; the widget test of that row is in profile_activity_rows_test.dart).
+    final String strip = File('lib/ui/widgets/marketplace/listings_carousel.dart').readAsLinesSync().where((String l) => !l.trimLeft().startsWith('//')).join('\n');
+    expect(strip, contains("actionText: onAddListing == null ? null : 'أضف عرضًا للسوق'"));
+    expect(strip, isNot(contains('أضف عرضاً للسوق')), reason: 'the old spelling');
     expect(code, isNot(contains('ListingFormPage(')));
   });
 

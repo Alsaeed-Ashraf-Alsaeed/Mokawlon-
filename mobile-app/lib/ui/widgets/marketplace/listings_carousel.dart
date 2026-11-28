@@ -53,7 +53,7 @@ class ListingsCarousel extends StatelessWidget {
             height: _cardHeight(context),
             message: 'لا توجد عروض في السوق حاليًا',
             icon: Icons.inventory_2_outlined,
-            actionText: onAddListing == null ? null : 'أضف عرضاً للسوق',
+            actionText: onAddListing == null ? null : 'أضف عرضًا للسوق',
             onAction: onAddListing,
           );
         }
