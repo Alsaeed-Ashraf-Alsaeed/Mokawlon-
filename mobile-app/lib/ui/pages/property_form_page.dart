@@ -553,6 +553,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
 
   Map<String, dynamic> _draftJson() => <String, dynamic>{
         'savedAt': DateTime.now().toString(),
+        // This build's drafts: the `role` in one is only ever a choice ([kPropertyDraftVersion]).
+        'draftVersion': kPropertyDraftVersion,
         'typeKey': _typeKey,
         'offer': _offer?.name,
         'title': _title.text,
@@ -671,8 +673,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         _images = PickedPhoto.listFromDraft(d['images'], max: kMaxPropertyImages);
       }
       // The draft's own role; none when it had none or a name that is no role. A draft is a NEW advertisement's, and «مفوّض» is not offered on one
-      // (0484): it comes back with none, never as the owner, which nobody chose.
-      _role = _roleFromName((d['role'] ?? '').toString());
+      // (0484): it comes back with none, never as the owner, which nobody chose. A draft WITHOUT this build's marker is an earlier build's, whose
+      // `role` was `owner` unless the person picked another, so its «owner» cannot be told from a pick: it comes back with none, and the person
+      // chooses (the Q2 review's D-2, the lead's call, 28 Nov).
+      final Object? version = d['draftVersion'];
+      final bool ours = version is num && version >= kPropertyDraftVersion;
+      _role = ours ? _roleFromName((d['role'] ?? '').toString()) : null;
       if (_role == AdvertiserRole.agent) _role = null;
       // No 'contact': the form asks no number now (a draft saved before that held what the owner typed there).
       _adLicense.text = (d['adLicense'] ?? '').toString();
@@ -1848,6 +1854,11 @@ abstract final class PropertyFormPageRole {
 
 /// How long after the last change the form keeps its draft ([_PropertyFormPageState._saveSoon]).
 const Duration kDraftSaveAfter = Duration(milliseconds: 600);
+
+/// Written as `draftVersion` in every draft this build saves. Version 2 is the first whose `role` is only ever a choice (null while none is picked):
+/// every draft before it saved `owner` for a form nobody had picked a role on, so a draft without this number, or under it, comes back with no role
+/// chosen ([_PropertyFormPageState._restoreDraft]). The site's `propertyDraft.ts` writes and reads the same key.
+const int kPropertyDraftVersion = 2;
 
 /// How long a draft keeps a valid ad-licence check: the server's window for a check to stand at send (0484, 24 h).
 const Duration kAdCheckKeptFor = Duration(hours: 24);

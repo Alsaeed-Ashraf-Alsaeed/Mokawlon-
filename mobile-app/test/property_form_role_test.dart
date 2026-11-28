@@ -83,9 +83,11 @@ UserModel _user() => UserModel.fromJson(
     <String, dynamic>{'phone': _phone, 'name': 'السعيد', 'location': 'الرياض', 'nafathVerified': true});
 
 /// A new advertisement's draft that passes every step: a flat for sale, its licence check kept (A9). [role] is what the draft says of «صفة
-/// المعلن»; null leaves the key out, as a draft that never had one.
-Map<String, Object?> _draft({Object? role}) => <String, Object?>{
+/// المعلن»; null leaves the key out, as a draft that never had one. [marked] is whether it carries `draftVersion: 2`, which this build writes in
+/// every draft and without which a draft is an earlier build's, whose `role` cannot be told from a pick (it was `owner` unless another was).
+Map<String, Object?> _draft({Object? role, bool marked = true}) => <String, Object?>{
       'savedAt': DateTime.now().toString(),
+      if (marked) 'draftVersion': 2,
       'typeKey': 'apartment',
       'offer': PropertyOfferType.sale.name,
       'title': 'إعلان للاختبار في حي النرجس',
@@ -248,6 +250,7 @@ void main() {
       final Map<String, dynamic> kept = jsonDecode(prefs.getString(_draftKey)!) as Map<String, dynamic>;
       expect(kept['typeKey'], 'apartment', reason: 'CONTROL: the form did save its draft as the steps went on');
       expect(kept['role'], isNull, reason: 'a draft saved with a role nobody picked');
+      expect(kept['draftVersion'], 2, reason: 'every draft this build saves says so: a role in it is only ever a choice');
     });
 
     testWidgets('a role picked is the one sent (the broker, so «مالك العقار» cannot be the default that passes), and the refusal goes when it is picked',
@@ -344,6 +347,44 @@ void main() {
       final _Writes writes = await open(tester, draft: _draft(role: 'owner'), steps: 4);
       await send(tester);
       expect(writes.published.single.advertiserRole, AdvertiserRole.owner);
+    });
+
+    // The review of Q2, D-2 (b), the lead's call: every draft saved before this build wrote `role: 'owner'` unless the person picked another, so an
+    // old draft's «owner» cannot be told from a pick. This build writes `draftVersion: 2` in every draft; a draft WITHOUT it (or under an older number)
+    // comes back with no role chosen, whatever its role says, and the person chooses.
+    for (final (String why, Map<String, Object?> Function() draft) in <(String, Map<String, Object?> Function())>[
+      ('says «owner» and carries no version (every draft an earlier build saved)', () => _draft(role: 'owner', marked: false)),
+      ('says «broker» and carries no version (a pick cannot be told from the silent default, so it is asked again)', () => _draft(role: 'broker', marked: false)),
+      ('says «owner» under an older version (1)', () => _draft(role: 'owner')..['draftVersion'] = 1),
+    ]) {
+      testWidgets('a draft that $why: none chosen, a send refused with the sentence, and the rest of the draft kept', (WidgetTester tester) async {
+        final _Writes writes = await open(tester, draft: draft(), steps: 4);
+        expect(_chip(AdvertiserRole.owner), findsOneWidget, reason: 'CONTROL: the draft restored, and the chips are drawn');
+        expect(_chosen(tester), isEmpty, reason: 'an earlier build\'s silent «مالك العقار» was brought back as a pick');
+        expect(tester.widget<EditableText>(find.byType(EditableText).at(0)).controller.text, 'إعلان للاختبار في حي النرجس',
+            reason: 'CONTROL: the rest of the draft came back');
+        await send(tester);
+        expect(find.text(_missing), findsOneWidget);
+        expect(writes.published, isEmpty);
+        await pick(tester, AdvertiserRole.owner);
+        await send(tester);
+        expect(writes.published.single.advertiserRole, AdvertiserRole.owner, reason: 'CONTROL: and picked, it sends');
+      });
+    }
+
+    testWidgets('A DRAFT THIS BUILD SAVED comes back as it was saved: the marker is written and is read, and the pick is kept',
+        (WidgetTester tester) async {
+      await walkFresh(tester);
+      await pick(tester, AdvertiserRole.broker);
+      await tester.pump(const Duration(seconds: 3));
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      final Map<String, dynamic> saved = jsonDecode(prefs.getString(_draftKey)!) as Map<String, dynamic>;
+      expect(saved['role'], 'broker', reason: 'CONTROL: the pick was saved');
+      expect(saved['draftVersion'], 2);
+
+      await tester.pumpWidget(const SizedBox());
+      await open(tester, draft: Map<String, Object?>.of(saved), steps: 4);
+      expect(_chosen(tester), <String>{'broker'}, reason: 'a draft this build saved lost its pick');
     });
   });
 

@@ -431,6 +431,7 @@ void main() {
       (WidgetTester tester) async {
     final Map<String, Object?> draft = <String, Object?>{
       'savedAt': DateTime.now().toString(),
+      'draftVersion': 2, // this build's draft, so the «مفوّض» below is what is being mapped (an unmarked draft comes back with none anyway)
       'typeKey': 'apartment',
       'offer': PropertyOfferType.sale.name,
       'city': 'الرياض',

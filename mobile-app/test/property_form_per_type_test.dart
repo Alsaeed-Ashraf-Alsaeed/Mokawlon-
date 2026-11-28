@@ -89,6 +89,8 @@ UserModel _user() => UserModel.fromJson(
 Map<String, Object?> _draft(String type, PropertyOfferType offer, Map<String, dynamic> specs, {String area = ''}) =>
     <String, Object?>{
       'savedAt': DateTime.now().toString(),
+      // This build's draft: a role in one is a choice. Without the marker a draft is an earlier build's and comes back with no role chosen.
+      'draftVersion': 2,
       'typeKey': type,
       'offer': offer.name,
       'title': 'إعلان للاختبار في حي النرجس',

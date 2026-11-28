@@ -94,6 +94,8 @@ UserModel _user({bool nafath = false}) => UserModel.fromJson(
 /// A new advertisement's draft that passes steps 1–4.
 Map<String, Object?> _draft({String role = 'owner'}) => <String, Object?>{
       'savedAt': DateTime.now().toString(),
+      // This build's draft: a role in one is a choice. Without the marker a draft is an earlier build's and comes back with no role chosen.
+      'draftVersion': 2,
       'typeKey': 'apartment',
       'offer': PropertyOfferType.sale.name,
       'title': 'شقة 3 غرف حي النرجس',
