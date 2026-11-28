@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -121,6 +122,50 @@ class ModerationMenu extends StatelessWidget {
   static Future<Widget?> projectPage(BuildContext context, String projectId) =>
       resolveNotificationTarget(context, NotificationTarget.request, projectId);
 
+  /// The blocks that are out to the server now, by what they name: `account:<id>` for a block by account, `content:<kind>:<id>` for one by content
+  /// (which names nobody until the server answers). The server is asked first ([BlockedUsers.block]), which can take up to the client's timeout, and
+  /// nothing on screen had changed meanwhile, so a second press was natural: it sent a second request and told the host twice (a page whose
+  /// `onBlocked` pops lost the page under it too; the BL0 review, L-1). So a second block of the SAME one while one is out is ignored — nothing sent,
+  /// no [onBlocked], no toast, no dialog — in one place ([_guarded]) for both doors, and the ⋮ of a menu that names it shows its progress in place of the
+  /// dots (the house's busy shape, `myProjectBusy` on «طلباتي») until the answer. One set for every menu in the app, so two menus agree. A guest's block
+  /// is local and instant: it is never in the set, and shows no progress.
+  static final ValueNotifier<Set<String>> _blocksOut = ValueNotifier<Set<String>>(const <String>{});
+
+  /// The keys of the blocks out now, for a test to read.
+  @visibleForTesting
+  static ValueListenable<Set<String>> get blocksOut => _blocksOut;
+
+  /// Forgets every block out, for a test that ends with one still held.
+  @visibleForTesting
+  static void forgetBlocksOut() => _blocksOut.value = const <String>{};
+
+  static String _accountKey(String account) => 'account:$account';
+  static String _contentKey(ContentRef content) => 'content:${content.viaKind}:${content.id}';
+
+  /// The key this menu's own block goes out under where the screen names it before any lookup, else null (a menu that looks the account up
+  /// names it only once it has: it has no progress to show, and its second press is ignored all the same).
+  String? get _ownKey {
+    final ContentRef? named = content;
+    if (named != null) return _contentKey(named);
+    return isApiId(authorId) ? _accountKey(authorId) : null;
+  }
+
+  /// Runs [out], a block going out to the server, as the only one for [key]: false, with nothing run, where one is out already. [tracked] false for a
+  /// block that never leaves the phone (a guest's): no guard and no progress. The key is cleared when [out] ends, whatever it ends in: a refusal, a
+  /// failure and an answer all leave the menu pressable again.
+  static Future<bool> _guarded(String key, {required bool tracked, required Future<void> Function() out}) async {
+    if (tracked) {
+      if (_blocksOut.value.contains(key)) return false;
+      _blocksOut.value = <String>{..._blocksOut.value, key};
+    }
+    try {
+      await out();
+    } finally {
+      if (tracked) _blocksOut.value = <String>{..._blocksOut.value}..remove(key);
+    }
+    return true;
+  }
+
   bool get _named => isApiId(authorId) || lookUpAuthorId != null || content != null;
 
   /// The signed-in user as B1 named them, or null: a guest, or no cubit above
@@ -156,6 +201,30 @@ class ModerationMenu extends StatelessWidget {
       return const SizedBox.shrink();
     }
 
+    final String? out = _ownKey;
+    return ValueListenableBuilder<Set<String>>(
+      valueListenable: _blocksOut,
+      builder: (BuildContext ctx, Set<String> outNow, Widget? _) {
+        // A block of this one is out to the server: its progress, in the house's busy shape, where the dots were.
+        if (out != null && outNow.contains(out)) {
+          return Padding(
+            key: const ValueKey<String>('blockBusy'),
+            padding: EdgeInsets.symmetric(horizontal: 14.w),
+            child: Center(
+              child: SizedBox(
+                width: 16.r,
+                height: 16.r,
+                child: CircularProgressIndicator(strokeWidth: 2, color: iconColor ?? AppTheme.textPrimary),
+              ),
+            ),
+          );
+        }
+        return _menu(ctx);
+      },
+    );
+  }
+
+  Widget _menu(BuildContext context) {
     return PopupMenuButton<_ModerationAction>(
       icon: Icon(Icons.more_vert, color: iconColor ?? AppTheme.textPrimary, size: 22.r),
       tooltip: 'خيارات',
@@ -293,12 +362,18 @@ class ModerationMenu extends StatelessWidget {
   ///
   /// The server is asked first ([BlockedUsers.block]): over a hire under way it refuses, and the refusal is said ([_tellRefusal]) with nothing
   /// announced, held, or told to the host. [afterReport]: the person reported this account a moment ago and pressed «also block».
+  ///
+  /// Only one block of [subject] is out at a time ([_guarded]); a second is ignored. A guest's is local and instant, and is not tracked.
   Future<void> _applyBlock(BuildContext context, String subject, {bool afterReport = false}) async {
-    final BlockBarred? refusal =
-        await BlockedUsers.instance.block(subject, ownerPhone: userPhone ?? '', name: authorName);
-
-    if (!context.mounted) return;
-    if (refusal != null) return _tellRefusal(context, refusal, subject: subject, afterReport: afterReport);
+    BlockBarred? refusal;
+    final bool ran = await _guarded(
+      _accountKey(subject),
+      tracked: (userPhone ?? '').isNotEmpty,
+      out: () async => refusal = await BlockedUsers.instance.block(subject, ownerPhone: userPhone ?? '', name: authorName),
+    );
+    if (!ran || !context.mounted) return;
+    final BlockBarred? barred = refusal;
+    if (barred != null) return _tellRefusal(context, barred, subject: subject, afterReport: afterReport);
     showDoneToast('تم حظر $authorName', context);
     onBlocked?.call();
   }
@@ -307,19 +382,33 @@ class ModerationMenu extends StatelessWidget {
   /// said here — the content gone or hidden, one's own, the meter — and nothing is announced that did not happen.
   /// «المحظورون» shows the row by what it was made from until M1 says it ([blockedLabel]).
   /// A hire under way between the two (409 `block_hired`, `block_working`) is said in its dialog, [afterReport] as in [_applyBlock].
+  /// Only one block of [content] is out at a time ([_guarded]); a second is ignored.
   Future<void> _applyBlockByContent(BuildContext context, ContentRef content, {bool afterReport = false}) async {
-    try {
-      await BlockedUsers.instance.blockByContent(
-        content,
-        ownerPhone: userPhone ?? '',
-        label: blockedLabel('', viaKind: content.viaKind, viaTitle: cutText(contentSummary.trim(), viaTitleMax)),
-      );
-    } on BlockBarred catch (refusal) {
-      if (context.mounted) await _tellRefusal(context, refusal, subject: '', afterReport: afterReport);
+    BlockBarred? refusal;
+    Object? failure;
+    final bool ran = await _guarded(_contentKey(content), tracked: true, out: () async {
+      try {
+        await BlockedUsers.instance.blockByContent(
+          content,
+          ownerPhone: userPhone ?? '',
+          label: blockedLabel('', viaKind: content.viaKind, viaTitle: cutText(contentSummary.trim(), viaTitleMax)),
+        );
+      } on BlockBarred catch (e) {
+        refusal = e;
+      } catch (e) {
+        failure = e;
+      }
+    });
+    if (!ran) return;
+    final BlockBarred? barred = refusal;
+    if (barred != null) {
+      if (context.mounted) await _tellRefusal(context, barred, subject: '', afterReport: afterReport);
       return;
-    } catch (e) {
-      if (context.mounted) showAlertToast(byContentRefusal(e), context);
-      if (isOwnContentRefusal(e)) onOwnContent?.call();
+    }
+    final Object? failed = failure;
+    if (failed != null) {
+      if (context.mounted) showAlertToast(byContentRefusal(failed), context);
+      if (isOwnContentRefusal(failed)) onOwnContent?.call();
       return;
     }
     if (!context.mounted) return;
