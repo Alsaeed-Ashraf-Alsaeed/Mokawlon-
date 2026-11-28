@@ -36,6 +36,7 @@ const String _egBuyMachine = 'مطلوب بوكلين 20 طن موديل 2015 أ
 const String _egWantRent = 'مطلوب كرين 50 طن للإيجار شهرًا';
 const String _photosHint = 'صورة واحدة على الأقل وحتى 10، صور واضحة تسرّع اعتماد العرض';
 const String _wishPhotosLabel = 'صور الطلب', _wishPhotosHint = 'اختياري — وحتى 10 صور';
+const String _dropsPhotos = 'إعلان «مطلوب» لا يحمل صورًا، وستُزال صور هذا الإعلان. متابعة؟';
 
 /// What step 5 said before the mode decided it: none of it may be on the screen.
 const List<String> _oldWords = <String>[
@@ -136,6 +137,22 @@ void main() {
       expect(listingTitleLabel(ListingMode.sale), 'عنوان العرض');
       expect(listingTitleLabel(ListingMode.rent), 'عنوان العرض');
       expect(listingTitleLabel(null), 'عنوان العرض');
+    });
+
+    test('listingTitleTooShort: «للطلب» for a wish (both ways of wanting), «للعرض» for a sale, a hire and no offer yet; the number is the one given', () {
+      expect(listingTitleTooShort(ListingMode.wantedBuy, 5), 'اكتب عنواناً واضحاً للطلب — 5 أحرف على الأقل');
+      expect(listingTitleTooShort(ListingMode.wantedRent, 5), 'اكتب عنواناً واضحاً للطلب — 5 أحرف على الأقل');
+      expect(listingTitleTooShort(ListingMode.sale, 5), 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل');
+      expect(listingTitleTooShort(ListingMode.rent, 5), 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل');
+      expect(listingTitleTooShort(null, 5), 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل');
+      expect(listingTitleTooShort(ListingMode.wantedBuy, 7), 'اكتب عنواناً واضحاً للطلب — 7 أحرف على الأقل');
+    });
+
+    test('listingPageTitle: a wish is «أضف طلباً للسوق» and «تعديل الطلب», a sale, a hire and no choice yet are «أضف عرضاً للسوق» and «تعديل العرض»', () {
+      expect(listingPageTitle(editing: false, wanted: true), 'أضف طلباً للسوق');
+      expect(listingPageTitle(editing: false, wanted: false), 'أضف عرضاً للسوق');
+      expect(listingPageTitle(editing: true, wanted: true), 'تعديل الطلب');
+      expect(listingPageTitle(editing: true, wanted: false), 'تعديل العرض');
     });
 
     test('listingStepFiveTitle: «العنوان والصور» where the step draws photographs, «العنوان والوصف» where it does not', () {
@@ -923,6 +940,187 @@ void main() {
       expect(find.byType(SitePhotoPicker, skipOffstage: false), findsNothing);
       await sendForm(tester, edit: true);
       expect(sentOne(api, edit: true).images, isEmpty);
+    });
+
+    // W1 of the second fix round: changing the way of wanting is not picking another offer, so the hold is not ended and nothing is asked.
+    testWidgets('a held wish to BUY an excavator, its way of wanting changed to «للإيجار» in step 1: no question, step 5 still draws «صور الطلب» with both, and the send carries both', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester,
+          existing: savedListing(type: 'excavator', offer: _buy, unit: kListingTypes['excavator']!.units.first, quantity: 1, images: two));
+      await tapKey(tester, 'wanted-kind-wantedRent');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.text(_dropsPhotos), findsNothing);
+      await nextStep(tester);
+      await answerStepTwo(tester, 'excavator', _wantRent);
+      await nextStep(tester);
+      await tapChip(tester, 'بالشهر');
+      await nextStep(tester, 2);
+      expect(_header, findsOneWidget, reason: 'the step draws photographs, so its header says so');
+      expect(find.text(_wishPhotosLabel), findsOneWidget, reason: 'under «صور الطلب»');
+      expect(find.text(_wishPhotosHint), findsOneWidget);
+      expect(removeButtons(), findsNWidgets(2), reason: 'both photographs are on the screen');
+      await sendForm(tester, edit: true);
+      final Listing sent = sentOne(api, edit: true);
+      expect(sent.offerType, _wantRent);
+      expect(sent.images, two);
+      expect(wireBodyOf(sent, edit: true)['photos'], <Map<String, String>>[
+        <String, String>{'uploadId': '01a0c1d2-0000-7000-8000-000000000001'},
+        <String, String>{'uploadId': '01a0c1d2-0000-7000-8000-000000000002'},
+      ]);
+    });
+
+    // W2: a change of the family or the group clears the choice; «مطلوب» again is the same wish, and it still holds its photographs.
+    for (final (String what, String type, ListingOfferType offer) in <(String, String, ListingOfferType)>[
+      ('the FAMILY changed (materials to equipment), then «مطلوب» and the way of buying', 'excavator', _buy),
+      ('the GROUP changed (metals to binders), then «مطلوب»', 'cement', _buy),
+    ]) {
+      testWidgets('a held wish, $what: no question, the hold stays, step 5 draws «صور الطلب» with both and the send carries both', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: two));
+        final ListingTypeSpec to = kListingTypes[type]!;
+        if (to.group.family != ListingFamily.materials) await tapChip(tester, to.group.family.label);
+        await tapChip(tester, to.group.label);
+        await tapChip(tester, to.label);
+        await tapKey(tester, 'offer-choice-wanted');
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.byType(AlertDialog), findsNothing, reason: 'it is still a wish, with its photographs on screen');
+        expect(find.text(_dropsPhotos), findsNothing);
+        if (type == 'excavator') await tapKey(tester, 'wanted-kind-wantedBuy');
+        await nextStep(tester);
+        await answerStepTwo(tester, type, offer);
+        await nextStep(tester);
+        if (type == 'cement') {
+          await tapKey(tester, 'unit-طن');
+          await typeInto(tester, 'goods-quantity', '5');
+        }
+        await nextStep(tester, 2);
+        expect(_header, findsOneWidget);
+        expect(find.text(_wishPhotosLabel), findsOneWidget);
+        expect(removeButtons(), findsNWidgets(2));
+        await sendForm(tester, edit: true);
+        final Listing sent = sentOne(api, edit: true);
+        expect(<Object>[sent.category, sent.offerType, sent.images], <Object>[type, offer, two]);
+        expect(wireBodyOf(sent, edit: true)['photos'], hasLength(2));
+      });
+    }
+
+    testWidgets('a held wish, the family changed, then «للبيع» and back to «مطلوب»: the hold ended at the sale, so it asks, and «متابعة» takes the photographs off', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: two));
+      await tapChip(tester, ListingFamily.equipment.label);
+      await tapChip(tester, kListingTypes['excavator']!.group.label);
+      await tapChip(tester, kListingTypes['excavator']!.label);
+      await tapKey(tester, 'offer-choice-sale');
+      await tapKey(tester, 'offer-choice-wanted');
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(find.text(_dropsPhotos), findsOneWidget);
+      await tester.tap(find.text('متابعة'));
+      await tester.pumpAndSettle();
+      await tapKey(tester, 'wanted-kind-wantedBuy');
+      await nextStep(tester);
+      await answerStepTwo(tester, 'excavator', _buy);
+      await nextStep(tester, 3);
+      expect(_headerWish, findsOneWidget);
+      expect(find.text(_wishPhotosLabel, skipOffstage: false), findsNothing);
+      await sendForm(tester, edit: true);
+      expect(sentOne(api, edit: true).images, isEmpty);
+    });
+
+    // What does not change: an edit of a SALE or a HIRE going to «مطلوب» after the family changed is asked, as it always was.
+    for (final (String what, ListingOfferType offer) in <(String, ListingOfferType)>[('a sale', _sale), ('a hire', _rent)]) {
+      testWidgets('an edit of $what that holds photographs, the family changed, then «مطلوب»: it asks, and «متابعة» takes them off', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester,
+            existing: offer == _sale
+                ? savedListing(type: 'cement', offer: offer, priceUnit: ListingPriceUnit.perUnit, unit: 'طن', quantity: 50, price: 900, images: two)
+                : savedListing(type: 'excavator', offer: offer, priceUnit: ListingPriceUnit.perDay, price: 450, images: two));
+        await tapChip(tester, ListingFamily.tools.label);
+        await tapChip(tester, kListingTypes['powerTool']!.group.label);
+        await tapChip(tester, kListingTypes['powerTool']!.label);
+        await tapKey(tester, 'offer-choice-wanted');
+        await tester.pump(const Duration(milliseconds: 300));
+        expect(find.text(_dropsPhotos), findsOneWidget);
+        await tester.tap(find.text('متابعة'));
+        await tester.pumpAndSettle();
+        await tapKey(tester, 'wanted-kind-wantedBuy');
+        await nextStep(tester);
+        await answerStepTwo(tester, 'powerTool', _buy);
+        await nextStep(tester);
+        await tapKey(tester, 'unit-${kListingTypes['powerTool']!.units.first}');
+        await typeInto(tester, 'goods-quantity', '1');
+        await nextStep(tester, 2);
+        expect(_headerWish, findsOneWidget, reason: 'no hold, no photographs: «العنوان والوصف»');
+        expect(find.text(_wishPhotosLabel, skipOffstage: false), findsNothing);
+        await sendForm(tester, edit: true);
+        expect(<Object>[sentOne(api, edit: true).offerType, sentOne(api, edit: true).images], <Object>[_buy, <String>[]]);
+      });
+    }
+  });
+
+  group('THE WORDS A WISH IS TOLD: its title is refused «للطلب» and the page is «طلب», where a sale and a hire say «عرض» (the second fix round)', () {
+    Finder title(String t) => find.text(t);
+    void expectPageTitle(String t) {
+      for (final String other in <String>['أضف عرضاً للسوق', 'أضف طلباً للسوق', 'تعديل العرض', 'تعديل الطلب']) {
+        expect(title(other), other == t ? findsOneWidget : findsNothing, reason: other);
+      }
+    }
+
+    for (final (ListingOfferType offer, String type, String refusal) in <(ListingOfferType, String, String)>[
+      (_buy, 'rebar', 'اكتب عنواناً واضحاً للطلب — 5 أحرف على الأقل'),
+      (_wantRent, 'mobileCrane', 'اكتب عنواناً واضحاً للطلب — 5 أحرف على الأقل'),
+      (_sale, 'rebar', 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل'),
+      (_rent, 'mobileCrane', 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل'),
+    ]) {
+      testWidgets('a ${offer.name} with a title of two letters is told «${refusal.contains('للطلب') ? 'للطلب' : 'للعرض'}», in the mark and in the banner', (WidgetTester tester) async {
+        await openGoodsForm(tester, draft: _draft(type, offer, title: 'ab', photo: !offer.name.startsWith('wanted')), openOnStep: 4);
+        await tester.tap(find.text('إرسال للمراجعة'));
+        for (int i = 0; i < 12; i++) {
+          await tester.pump(const Duration(milliseconds: 100));
+        }
+        expectMarked(tester, 'title', refusal, banner: false);
+        expect(bannerText(tester), refusal);
+        expect(find.text(refusal.contains('للطلب') ? 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل' : 'اكتب عنواناً واضحاً للطلب — 5 أحرف على الأقل', skipOffstage: false), findsNothing);
+      });
+    }
+
+    for (final (String what, Listing Function() existing, String page) in <(String, Listing Function(), String)>[
+      ('an edit of a wish to buy', () => savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5), 'تعديل الطلب'),
+      ('an edit of a wish to rent', () => savedListing(type: 'mobileCrane', offer: _wantRent, priceUnit: ListingPriceUnit.perMonth, price: 30000), 'تعديل الطلب'),
+      ('an edit of a sale', () => savedListing(type: 'rebar', offer: _sale, unit: 'طن', quantity: 5), 'تعديل العرض'),
+      ('an edit of a hire', () => savedListing(type: 'mobileCrane', offer: _rent, priceUnit: ListingPriceUnit.perDay, price: 450), 'تعديل العرض'),
+    ]) {
+      testWidgets('$what is titled «$page»', (WidgetTester tester) async {
+        await openGoodsForm(tester, existing: existing());
+        expectPageTitle(page);
+      });
+    }
+
+    testWidgets('a NEW form says «أضف عرضاً للسوق» before any choice and for a sale and a hire, «أضف طلباً للسوق» once «مطلوب» is chosen, and follows each change of offer in step 1', (WidgetTester tester) async {
+      await openGoodsForm(tester);
+      expectPageTitle('أضف عرضاً للسوق');
+      final ListingTypeSpec excavator = kListingTypes['excavator']!;
+      await tapChip(tester, excavator.group.family.label);
+      await tapChip(tester, excavator.group.label);
+      await tapChip(tester, excavator.label);
+      expectPageTitle('أضف عرضاً للسوق');
+      await tapKey(tester, 'offer-choice-wanted');
+      expectPageTitle('أضف طلباً للسوق');
+      await tapKey(tester, 'wanted-kind-wantedBuy');
+      expectPageTitle('أضف طلباً للسوق');
+      await tapKey(tester, 'wanted-kind-wantedRent');
+      expectPageTitle('أضف طلباً للسوق');
+      await tapKey(tester, 'offer-choice-sale');
+      expectPageTitle('أضف عرضاً للسوق');
+      await tapKey(tester, 'offer-choice-rent');
+      expectPageTitle('أضف عرضاً للسوق');
+      await tapKey(tester, 'offer-choice-wanted');
+      expectPageTitle('أضف طلباً للسوق');
+    });
+
+    testWidgets('an EDIT follows the choice too: a wish taken to a sale is «تعديل العرض», and back to «مطلوب» «تعديل الطلب»', (WidgetTester tester) async {
+      await openGoodsForm(tester, existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: const <String>[]));
+      expectPageTitle('تعديل الطلب');
+      await tapKey(tester, 'offer-choice-sale');
+      expectPageTitle('تعديل العرض');
+      await tapKey(tester, 'offer-choice-wanted');
+      expectPageTitle('تعديل الطلب');
     });
   });
 }

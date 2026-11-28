@@ -424,6 +424,13 @@ const String kListingTitleHint = 'سطر واحد يظهر على البطاقة
 /// The label over the title box (§3.5): a sale and a hire put something on offer, a wish asks for it, so it is «عنوان الطلب».
 String listingTitleLabel(ListingMode? mode) => mode != null && mode.isWanted ? 'عنوان الطلب' : 'عنوان العرض';
 
+/// The sentence under the title box when it is shorter than [min] characters (§3.5): a sale and a hire put something on offer («للعرض»), a wish asks for it («للطلب»), as the label over the box does.
+String listingTitleTooShort(ListingMode? mode, int min) => 'اكتب عنواناً واضحاً ${mode != null && mode.isWanted ? 'للطلب' : 'للعرض'} — $min أحرف على الأقل';
+
+/// The title of the page (§3.5): a sale and a hire are «أضف عرضاً للسوق» (new) and «تعديل العرض» (an edit), a wish «أضف طلباً للسوق» and «تعديل الطلب». [wanted] is «the seller has chosen
+/// «مطلوب»», the way of wanting picked or not yet; before any choice, and for a sale and a hire, it is false. It follows the choice when the seller changes it in step 1.
+String listingPageTitle({required bool editing, required bool wanted}) => editing ? (wanted ? 'تعديل الطلب' : 'تعديل العرض') : (wanted ? 'أضف طلباً للسوق' : 'أضف عرضاً للسوق');
+
 /// The example a title box shows (§3.5), without the «مثال: » the form puts before it. A sale is shown the example of its family: building materials, a machine, a tool or a part, and
 /// of a type with an engine ([typeHasEngine]) the machine's, which is how a generator of the electrical group is sold. The «أخرى» family, which names no kind of thing, is shown the
 /// example of a tool: one item with its condition, not a quantity of material. A hire is shown the bobcat's, a machine by the hour with its operator, unless [type] is one that has

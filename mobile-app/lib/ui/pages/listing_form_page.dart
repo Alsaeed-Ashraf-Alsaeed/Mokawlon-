@@ -426,10 +426,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _applyOnlyUnit();
   }
 
-  /// A chip of step 1. Taking an edited good to «مطلوب» takes its photographs off it (a wish carries none), so that is asked first (§10.5).
+  /// A chip of step 1. Taking an edited good to «مطلوب» takes its photographs off it (a wish carries none), so that is asked first (§10.5). A wish that HOLDS photographs ([_wishPhotosHeld])
+  /// is not asked: it is already a wish, and the seller who changed the family or the group (which clears the choice) and taps «مطلوب» again is still on it, with its photographs on
+  /// screen. The hold stays through «مطلوب» and ends when a sale or a hire is picked.
   Future<void> _pickChoice(ListingTypeSpec spec, ListingOfferChoice choice) async {
     if (_choice == choice) return;
-    if (choice == ListingOfferChoice.wanted && _isEditing && !_isWanted && _images.isNotEmpty) {
+    if (choice == ListingOfferChoice.wanted && _isEditing && !_isWanted && _images.isNotEmpty && !_wishPhotosHeld) {
       final bool? go = await showDialog<bool>(
         context: context,
         builder: (BuildContext context) => AlertDialog(
@@ -446,7 +448,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     setState(() {
       _unmark(ListingFieldIds.offer);
       _unmark(ListingFieldIds.wantedKind);
-      _wishPhotosHeld = false;
+      _wishPhotosHeld = choice == ListingOfferChoice.wanted && _wishPhotosHeld;
       _choice = choice;
       _offer = offerForChoice(spec, choice);
       _clearAfterOffer();
@@ -688,7 +690,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         if (title.length < _Limits.titleMin) {
           problems.add((
             field: ListingFieldIds.title,
-            message: 'اكتب عنواناً واضحاً للعرض — ${_Limits.titleMin} أحرف على الأقل',
+            message: listingTitleTooShort(_mode, _Limits.titleMin),
           ));
         } else if (filtered(_title) != null) {
           problems.add((field: ListingFieldIds.title, message: filtered(_title)!));
@@ -1172,7 +1174,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(
         context,
-        _isEditing ? 'تعديل العرض' : 'أضف عرضاً للسوق',
+        listingPageTitle(editing: _isEditing, wanted: _choice == ListingOfferChoice.wanted),
       ),
       body: SafeArea(
         child: GestureDetector(
