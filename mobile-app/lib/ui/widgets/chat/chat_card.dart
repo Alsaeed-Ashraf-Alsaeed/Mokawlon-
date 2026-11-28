@@ -16,10 +16,11 @@ import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
 import '../../pages/public_profile_page.dart' show kPublicContractor, kPublicCustomer;
 import '../asked_service_status.dart' show askedServiceStatusColor;
+import '../badges/official_badge.dart';
 import '../home/animations.dart';
 import '../home/remote_image.dart';
 import '../notifications/arabic_relative_time.dart';
-import '../properties/property_card.dart' show closedAdWord, kFalLicensed, propertyPriceLabel;
+import '../properties/property_card.dart' show closedAdWord, propertyPriceLabel;
 import '../request/budget_chip.dart';
 import '../sponsored/sponsored_card.dart' show SponsoredPalette;
 import 'chat_about.dart';
@@ -382,18 +383,34 @@ class ChatCard extends StatelessWidget {
                             ),
                           ),
                         ],
-                        if (person?.verified ?? false) ...<Widget>[
+                        // The three seals, the platform's first, then «نفاذ», then «فال» (pathwalk item 50): the same seal every other screen draws, one
+                        // line, no word beside it (the name and the role chip share this line), read aloud as its meaning. They take at most what the
+                        // role chip (six tenths of the row) leaves, and shrink to fit it rather than run off the card: all three beside the role at a
+                        // large text size, on a 360-wide phone, overflowed by 4 px before this.
+                        if ((person?.verified ?? false) || (person?.nafathVerified ?? false) || (person?.falVerified ?? false)) ...<Widget>[
                           SizedBox(width: 4.w),
-                          Icon(Icons.verified_rounded, key: ValueKey<String>('chatCardVerified-$_id'), size: 14.r, color: AppTheme.accent),
-                        ],
-                        if (person?.nafathVerified ?? false) ...<Widget>[
-                          SizedBox(width: 3.w),
-                          Icon(Icons.shield_outlined, key: ValueKey<String>('chatCardNafath-$_id'), size: 14.r, color: AppTheme.accent),
-                        ],
-                        if (person?.falVerified ?? false) ...<Widget>[
-                          SizedBox(width: 3.w),
-                          Icon(Icons.badge_outlined,
-                              key: ValueKey<String>('chatCardFal-$_id'), size: 14.r, color: AppTheme.accent, semanticLabel: kFalLicensed),
+                          ConstrainedBox(
+                            constraints: BoxConstraints(maxWidth: (row.maxWidth * 0.4 - 10.w).clamp(0.0, double.infinity).toDouble()),
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              alignment: AlignmentDirectional.centerStart,
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: <Widget>[
+                                  if (person?.verified ?? false)
+                                    OfficialBadge(OfficialMark.mokawlon, key: ValueKey<String>('chatCardVerified-$_id'), size: 16.r, labelled: false),
+                                  if (person?.nafathVerified ?? false) ...<Widget>[
+                                    if (person?.verified ?? false) SizedBox(width: 3.w),
+                                    OfficialBadge(OfficialMark.nafath, key: ValueKey<String>('chatCardNafath-$_id'), size: 16.r, labelled: false),
+                                  ],
+                                  if (person?.falVerified ?? false) ...<Widget>[
+                                    if ((person?.verified ?? false) || (person?.nafathVerified ?? false)) SizedBox(width: 3.w),
+                                    OfficialBadge(OfficialMark.fal, key: ValueKey<String>('chatCardFal-$_id'), size: 16.r, labelled: false),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ),
                         ],
                       ],
                     ),

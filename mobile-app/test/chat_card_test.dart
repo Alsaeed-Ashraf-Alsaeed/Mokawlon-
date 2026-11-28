@@ -267,18 +267,22 @@ void main() {
   });
 
   group('A PEOPLE CARD', () {
-    testWidgets('a contractor: «مقاول», the verified tick, city · ★ rating (count) · three trades; no panel, no status',
+    testWidgets('a contractor: «مقاول», the platform\'s seal, city · ★ rating (count) · three trades; no panel, no status',
         (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[_t('g', name: 'نورة القحطاني', person: _contractor, unread: 1)]);
       expect(<String?>[_text(tester, 'g', 'chatCardRole'), _text(tester, 'g', 'chatCardPerson')],
           <String?>['مقاول', 'الرياض · ￼ 4.6 (12) · سباكة · كهرباء · دهانات']);
       expect(<int>[_in('g', 'chatCardVerified').evaluate().length, _in('g', 'chatCardNafath').evaluate().length], <int>[1, 0]);
+      // The seal itself (item 50), not a plain tick: the Mokawlon logo in the rosette, no word, read aloud as its meaning.
+      expect(find.descendant(of: _in('g', 'chatCardVerified'), matching: find.byKey(const ValueKey<String>('officialBadgeLogo-mokawlon'))), findsOneWidget);
+      expect(find.bySemanticsLabel('موثّق من منصة مقاولون'), findsOneWidget);
+      expect(find.byIcon(Icons.verified_rounded), findsNothing, reason: 'the plain tick is gone');
       for (final String key in <String>['chatCardPanel', 'chatCardStatus', 'chatCardPrice', 'chatCardAd', 'chatCardLabel']) {
         expect(_in('g', key), findsNothing, reason: key);
       }
     });
 
-    testWidgets('a customer with the Nafath shield; each missing part of the line dropped with its dot; no line with nothing to say',
+    testWidgets('a customer with the Nafath seal; each missing part of the line dropped with its dot; no line with nothing to say',
         (WidgetTester tester) async {
       await _pump(tester, <ChatThreadModel>[
         _t('c', person: const ChatPerson(contractor: false, city: 'الرياض', nafathVerified: true, ratingAvg: 5, ratingCount: 2)),
@@ -287,6 +291,9 @@ void main() {
       ]);
       expect(<String?>[_text(tester, 'c', 'chatCardRole'), _text(tester, 'c', 'chatCardPerson')], <String?>['صاحب مشروع أو عقار', 'الرياض · ￼ 5.0 (2)']);
       expect(<int>[_in('c', 'chatCardVerified').evaluate().length, _in('c', 'chatCardNafath').evaluate().length], <int>[0, 1]);
+      expect(find.descendant(of: _in('c', 'chatCardNafath'), matching: find.byKey(const ValueKey<String>('officialBadgeLogo-nafath'))), findsOneWidget,
+          reason: '«نفاذ»\'s own seal, not the shield icon');
+      expect(find.byIcon(Icons.shield_outlined), findsNothing);
       expect(_in('c', 'chatCardFal'), findsNothing, reason: 'no FAL, no «مرخّص من فال»');
       expect(_text(tester, 't', 'chatCardPerson'), 'عزل');
       expect(_in('n', 'chatCardPerson'), findsNothing);
@@ -297,8 +304,54 @@ void main() {
         _t('f', person: ChatPerson.fromWire(const <String, Object?>{'kind': 'customer', 'nafathVerified': true, 'falVerified': true})),
       ]);
       expect(_in('f', 'chatCardFal'), findsOneWidget);
-      expect(tester.widget<Icon>(_in('f', 'chatCardFal')).semanticLabel, 'مرخّص من فال');
+      expect(find.descendant(of: _in('f', 'chatCardFal'), matching: find.byKey(const ValueKey<String>('officialBadgeLogo-fal'))), findsOneWidget);
+      expect(find.bySemanticsLabel('مرخّص من فال'), findsOneWidget, reason: 'read aloud in the seal\'s own words');
+      expect(find.byIcon(Icons.badge_outlined), findsNothing, reason: 'not the badge icon');
       expect(_in('f', 'chatCardNafath'), findsOneWidget, reason: 'CONTROL: the other mark stays');
+    });
+
+    testWidgets('THE THREE SEALS in one order, the platform\'s, «نفاذ», «فال» (right to left), each 16, with the name and the role chip on a 360-wide line: nothing overflows, '
+        'at text ×1, ×1.3 and ×2', (WidgetTester tester) async {
+      for (final double scale in <double>[1.0, 1.3, 2.0]) {
+        tester.view.physicalSize = const Size(360 * 3, 800 * 3);
+        tester.view.devicePixelRatio = 3;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(ScreenUtilInit(
+          designSize: const Size(400, 800),
+          builder: (BuildContext context, Widget? _) => MaterialApp(
+            builder: (BuildContext context, Widget? child) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(textScaler: TextScaler.linear(scale)),
+              child: Directionality(textDirection: TextDirection.rtl, child: child!),
+            ),
+            home: Scaffold(
+              body: ListView(children: <Widget>[
+                ChatCard(
+                  thread: _t('all', name: 'مؤسسة قمم الحديثة للمقاولات العامة والتجارة',
+                      person: const ChatPerson(contractor: true, verified: true, nafathVerified: true, falVerified: true, city: 'الرياض')),
+                  myPhone: _me, onTap: () {}),
+              ]),
+            ),
+          ),
+        ));
+        await tester.pump();
+        final List<Finder> seals = <Finder>[_in('all', 'chatCardVerified'), _in('all', 'chatCardNafath'), _in('all', 'chatCardFal')];
+        for (final Finder seal in seals) {
+          expect(seal, findsOneWidget, reason: 'text ×$scale');
+          expect(tester.getSize(seal).width, closeTo(16.r, 0.01), reason: 'each seal is 16');
+        }
+        final List<double> x = <double>[for (final Finder s in seals) tester.getCenter(s).dx];
+        expect(x[0] > x[1] && x[1] > x[2], isTrue, reason: 'platform, «نفاذ», «فال»: right to left (x: $x)');
+        expect(_in('all', 'chatCardRole'), findsOneWidget, reason: 'CONTROL: the role chip shares the line');
+        expect(_in('all', 'chatCardName'), findsOneWidget, reason: 'CONTROL: and the name');
+        // On one line, the three after the chip: none wraps under the name, and none runs past the card's edge.
+        final double line = tester.getCenter(_in('all', 'chatCardName')).dy;
+        for (final Finder seal in seals) {
+          expect((tester.getCenter(seal).dy - line).abs(), lessThan(8), reason: 'a seal on the name\'s line');
+          expect(tester.getRect(seal).left, greaterThanOrEqualTo(0));
+          expect(tester.getRect(seal).right, lessThanOrEqualTo(360));
+        }
+        expect(tester.takeException(), isNull, reason: 'text ×$scale: no overflow');
+      }
     });
 
     testWidgets('a sponsored ad\'s chat: «بخصوص الإعلان: ‹title›» and its status; the caller\'s own: «بخصوص إعلانك: ‹title›»; nothing else',
