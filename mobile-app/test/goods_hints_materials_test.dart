@@ -80,7 +80,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م'),
-  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockSize', hint: 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 20×20×40'),
+  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockSize', hint: 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 40×20×20'),
   (type: 'redBrick', offer: ListingOfferType.sale, key: 'compressiveStrength', hint: 'كما في تقرير فحص القطعة بالمختبر، مثل 70'),
   (type: 'interlockPavers', offer: ListingOfferType.wantedBuy, key: 'solidHollow', hint: 'عدد الفتحات الداخلية في القطعة، والمصمت بلا فتحات'),
   (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarGrade', hint: 'مختومة على السيخ نفسه وفي شهادة المصنع'),

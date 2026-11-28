@@ -98,7 +98,7 @@ void main() {
       final Finder piece = scopeOf('concreteBlock', ListingOfferType.sale, 'dimensions');
       expect(inside(block, find.text('المقاس')), findsOneWidget);
       expect(inside(piece, find.text('المقاس')), findsOneWidget);
-      expect(hintDrawn('blockSize'), 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 20×20×40');
+      expect(hintDrawn('blockSize'), 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 40×20×20');
       expect(hintDrawn('dimensions'), 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم');
       expect(inside(block, find.byKey(const ValueKey<String>('spec-hint-blockSize'))), findsOneWidget);
       expect(inside(piece, find.byKey(const ValueKey<String>('spec-hint-dimensions'))), findsOneWidget);
