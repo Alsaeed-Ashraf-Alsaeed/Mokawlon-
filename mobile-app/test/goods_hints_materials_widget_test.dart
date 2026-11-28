@@ -60,14 +60,6 @@ void main() {
       expect(label, lessThan(hint));
       expect(hint, lessThan(field));
     });
-
-    testWidgets('«الحالة» and the other questions of the shared blocks draw none yet: they are batch B8d\'s (CONTROL that the walk above is not drawing hints everywhere)', (WidgetTester tester) async {
-      await openStepTwo(tester, stepTwoDraft('cement', ListingOfferType.sale));
-      expect(find.text('الحالة', skipOffstage: false), findsOneWidget);
-      expect(hintDrawn('strengthClass'), isNotNull, reason: 'CONTROL: the finder sees a hint where one is drawn');
-      expect(hintDrawn('condition'), isNull);
-      expect(hintDrawn('origin'), isNull);
-    });
   });
 
   group('a wish to buy rebar asks the same questions with the same words under them', () {

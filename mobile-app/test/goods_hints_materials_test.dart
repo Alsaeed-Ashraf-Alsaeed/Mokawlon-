@@ -7,8 +7,8 @@
 //
 // WHAT IS PINNED HERE. (1) COVERAGE: every question a materials type is asked in every mode it is offered in (`askedFor`) has a hint, except the keys of the six shared blocks and the «أخرى» types
 // (batch B8d). (2) THE RULES a hint keeps: it is not the label, ends in no full stop, is short, holds no digit but a Latin one, promises nothing, and holds none of the characters the catalogue
-// generator's reader of this file is not told about. (3) THE WORDS: 60 (type, mode, question) -> exact hint, written out by hand here and never read from the catalogue, across every group,
-// so a changed word is a red test and not a silent edit. (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions carry it under the label
+// generator's reader of this file is not told about. (3) THE WORDS: every word the catalogue declares for a materials question, as (type, mode, question) -> exact hint, written out by hand here and never read from the catalogue,
+// across every group, so a changed word is a red test and not a silent edit. (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions carry it under the label
 // they are reworded to. (5) THE SHARED CONSTS: one declaration, one hint, for every type that uses it, the types of other families included.
 //
 // B8b (equipment), B8c (tools and spare parts) and B8d («أخرى» and the six shared blocks) each ADD their family to [kHintedFamilies]; B8d also DELETES [kSharedBlockKeys] and the «أخرى» skip.
@@ -118,6 +118,79 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'thermalInsulation', offer: ListingOfferType.wantedBuy, key: 'density', hint: 'وزن المتر المكعب من المادة في بيانات المنتج، مثل 30'),
   (type: 'fireSystem', offer: ListingOfferType.sale, key: 'approvalBody', hint: 'الجهة التي اعتمدت المنتج، وتجدها على الشهادة أو العلبة'),
   (type: 'securitySystem', offer: ListingOfferType.sale, key: 'cameraResolution', hint: 'دقة صورة الكاميرا بالميجابكسل، تظهر على علبتها'),
+  // The rest of the words, one pin for each declaration not pinned above (a sale: every materials type is sold).
+  (type: 'cement', offer: ListingOfferType.sale, key: 'saberCert', hint: 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر'),
+  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12'),
+  (type: 'rebar', offer: ListingOfferType.sale, key: 'diameterMm', hint: 'القياس الاسمي المكتوب على المنتج، مثل 25'),
+  (type: 'lighting', offer: ListingOfferType.sale, key: 'powerWatt', hint: 'مكتوبة بالواط على القطعة أو العبوة'),
+  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'waterAbsorption', hint: 'نسبة وزن الماء الذي تمتصه القطعة إلى وزنها، من تقرير الفحص'),
+  (type: 'sand', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات المادة، مثل 20 للبحص'),
+  (type: 'sand', offer: ListingOfferType.sale, key: 'washed', hint: 'نعم إذا غُسلت المادة من الطين والأتربة قبل البيع'),
+  (type: 'sand', offer: ListingOfferType.sale, key: 'sourceQuarry', hint: 'اسم الكسارة أو المنطقة التي جُلبت منها المادة'),
+  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'insulated', hint: 'نعم إذا كانت القطعة تحوي مادة عزل داخلها'),
+  (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'surfaceFinish', hint: 'ملمس وجه القطعة ولمعانه'),
+  (type: 'waterproofing', offer: ListingOfferType.sale, key: 'baseType', hint: 'المادة التي يقوم عليها المنتج، مكتوبة على العبوة'),
+  (type: 'rebar', offer: ListingOfferType.sale, key: 'coating', hint: 'ما يغطي سطح المعدن لحمايته من الصدأ أو للتزيين'),
+  (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'slumpCm', hint: 'ليونة الخرسانة عند الصب بالسنتيمتر، مثل 10'),
+  (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'admixtures', hint: 'مواد تُضاف للخلطة لتحسين خصائصها، اختر كل ما ينطبق'),
+  (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'pumpIncluded', hint: 'نعم إذا كان السعر يشمل مضخة ترفع الخرسانة للصب'),
+  (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'cubeTestIncluded', hint: 'نعم إذا سُلّمت معها مكعبات لفحص المقاومة بالمختبر'),
+  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockKind', hint: 'يميّز البلوك بحسب خامته وطريقة تصنيعه'),
+  (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'precastKind', hint: 'يحدد استخدام القطعة في الموقع'),
+  (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarDiameter', hint: 'مقاس السيخ الاسمي كما في شهادة المصنع'),
+  (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarForm', hint: 'شكل الحديد عند التسليم، وليس قطره أو درجته'),
+  (type: 'sandwichPanel', offer: ListingOfferType.sale, key: 'coreMaterial', hint: 'المادة العازلة بين وجهي اللوح المعدنيين'),
+  (type: 'scrapMetal', offer: ListingOfferType.sale, key: 'scrapKind', hint: 'المعدن الغالب في الكمية المعروضة'),
+  (type: 'steelStructure', offer: ListingOfferType.sale, key: 'structureKind', hint: 'ما يُستخدم فيه الهيكل أو شكله العام'),
+  (type: 'steelStructure', offer: ListingOfferType.sale, key: 'eaveHeightM', hint: 'من الأرض إلى التقاء الجدار بالسقف، مثل 8'),
+  (type: 'shadesCanopies', offer: ListingOfferType.sale, key: 'shadeKind', hint: 'بحسب مكان الاستخدام أو شكل المظلة'),
+  (type: 'shadesCanopies', offer: ListingOfferType.sale, key: 'shadeMaterial', hint: 'المادة الأساسية للمظلة أو الساتر'),
+  (type: 'waterproofing', offer: ListingOfferType.sale, key: 'waterproofKind', hint: 'شكل مادة العزل وطريقة تنفيذها'),
+  (type: 'waterproofing', offer: ListingOfferType.sale, key: 'uvResistant', hint: 'نعم إذا كان العزل يتحمل التعرض المباشر للشمس'),
+  (type: 'thermalInsulation', offer: ListingOfferType.sale, key: 'insulationKind', hint: 'المادة التي يُصنع منها العزل'),
+  (type: 'acousticInsulation', offer: ListingOfferType.sale, key: 'acousticKind', hint: 'المنتج المستخدم لامتصاص الصوت أو عزله'),
+  (type: 'acousticInsulation', offer: ListingOfferType.sale, key: 'nrcRating', hint: 'رقم بين 0 و1 من بيانات المنتج، والأعلى يمتص صوتًا أكثر'),
+  (type: 'fireproofing', offer: ListingOfferType.sale, key: 'fireproofKind', hint: 'طريقة حماية العنصر من الحريق'),
+  (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'tileBody', hint: 'مادة جسم البلاطة وطريقة تصنيعها'),
+  (type: 'timber', offer: ListingOfferType.sale, key: 'timberKind', hint: 'نوع الخشب أو الألواح المصنّعة المعروضة'),
+  (type: 'paint', offer: ListingOfferType.sale, key: 'paintKind', hint: 'بحسب مكان الاستخدام أو السطح الذي يُدهن'),
+  (type: 'kitchenCabinet', offer: ListingOfferType.sale, key: 'cabinetKind', hint: 'بحسب الخامة أو نوع الوحدة المعروضة'),
+  (type: 'floorCovering', offer: ListingOfferType.sale, key: 'floorCoverKind', hint: 'مادة الأرضية التي تُفرش'),
+  (type: 'sanitaryWare', offer: ListingOfferType.sale, key: 'sanitaryKind', hint: 'القطعة الصحية الرئيسية المعروضة'),
+  (type: 'mixersTaps', offer: ListingOfferType.sale, key: 'mixerKind', hint: 'القطعة المعروضة من الخلاطات والإكسسوارات'),
+  (type: 'waterTank', offer: ListingOfferType.sale, key: 'tankMaterial', hint: 'المادة المصنوع منها جسم الخزان'),
+  (type: 'waterHeater', offer: ListingOfferType.sale, key: 'heaterKind', hint: 'طريقة تسخين الماء في الجهاز'),
+  (type: 'pipesFittings', offer: ListingOfferType.sale, key: 'pipeMaterial', hint: 'المادة المصنوعة منها الماسورة'),
+  (type: 'valves', offer: ListingOfferType.sale, key: 'valveKind', hint: 'ما يؤديه المحبس في الشبكة'),
+  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'conductorMaterial', hint: 'المعدن الذي يمرّ به التيار داخل الكابل'),
+  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'coresCount', hint: 'عدد الأسلاك المعزولة داخل الكابل، مثل 4'),
+  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'voltageRating', hint: 'أقصى جهد يتحمله الكابل، مكتوب على غلافه'),
+  (type: 'distributionBoard', offer: ListingOfferType.sale, key: 'boardKind', hint: 'القطعة الكهربائية المعروضة من لوحات وقواطع'),
+  (type: 'lighting', offer: ListingOfferType.sale, key: 'lightingKind', hint: 'شكل الإنارة أو مكان استخدامها'),
+  (type: 'airConditioner', offer: ListingOfferType.sale, key: 'acKind', hint: 'نوع المكيّف بحسب طريقة التركيب'),
+  (type: 'solarSystem', offer: ListingOfferType.sale, key: 'solarKind', hint: 'القطعة أو النظام الشمسي المعروض'),
+  (type: 'electricalConduit', offer: ListingOfferType.sale, key: 'conduitKind', hint: 'المنتج الأساسي المعروض من مستلزمات التمديد'),
+  (type: 'window', offer: ListingOfferType.sale, key: 'frameMaterial', hint: 'مادة إطار النافذة، لا زجاجها'),
+  (type: 'glass', offer: ListingOfferType.sale, key: 'glassKind', hint: 'معالجة الزجاج أو استخدامه'),
+  (type: 'curtainWall', offer: ListingOfferType.sale, key: 'facadeSystem', hint: 'طريقة تركيب الواجهة الزجاجية على المبنى'),
+  (type: 'automaticDoor', offer: ListingOfferType.sale, key: 'autoDoorKind', hint: 'شكل حركة الباب أو البوابة'),
+  (type: 'automaticDoor', offer: ListingOfferType.sale, key: 'motorBrand', hint: 'الشركة المكتوب اسمها على موتور الفتح والإغلاق'),
+  (type: 'wallCovering', offer: ListingOfferType.sale, key: 'wallCoverKind', hint: 'المادة التي يُكسى بها الجدار'),
+  (type: 'wallCovering', offer: ListingOfferType.sale, key: 'rollWidthCm', hint: 'مكتوب على اللفة بالسنتيمتر، مثل 53'),
+  (type: 'suspendedCeiling', offer: ListingOfferType.sale, key: 'ceilingKind', hint: 'مادة السقف المستعار وشكل ألواحه'),
+  (type: 'suspendedCeiling', offer: ListingOfferType.sale, key: 'gridIncluded', hint: 'نعم إذا كان السعر يشمل هيكل التعليق الذي يحمل الألواح'),
+  (type: 'elevator', offer: ListingOfferType.sale, key: 'elevatorKind', hint: 'بحسب ما يحمله أو يخدمه'),
+  (type: 'elevator', offer: ListingOfferType.sale, key: 'personCapacity', hint: 'أقصى عدد ركاب مكتوب في لوحة المصعد، مثل 8'),
+  (type: 'elevator', offer: ListingOfferType.sale, key: 'stopsCount', hint: 'عدد الأدوار التي يقف عندها المصعد، مثل 5'),
+  (type: 'elevator', offer: ListingOfferType.sale, key: 'driveSystem', hint: 'طريقة تشغيل المصعد وموضع ماكينته'),
+  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'ductKind', hint: 'شكل أو خامة مجاري الهواء المعروضة'),
+  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'gaugeMm', hint: 'قياس الصفيحة المعدنية بالمليمتر، مثل 0.8'),
+  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'ductInsulated', hint: 'نعم إذا كان الدكت مغطى بمادة عزل حراري'),
+  (type: 'securitySystem', offer: ListingOfferType.sale, key: 'securityKind', hint: 'الجهاز أو النظام الأمني المعروض'),
+  (type: 'fireSystem', offer: ListingOfferType.sale, key: 'fireSystemKind', hint: 'مكوّن نظام الإنذار أو الإطفاء المعروض'),
+  (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'asphaltLayer', hint: 'موضع الخلطة في طبقات الطريق'),
+  (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'bitumenGrade', hint: 'الدرجة المكتوبة في مواصفة الخلطة أو شهادة المصنع'),
+  (type: 'constructionChemicals', offer: ListingOfferType.sale, key: 'chemicalKind', hint: 'وظيفة المادة داخل الخرسانة أو في الإصلاح'),
 ];
 
 SpecField _asked(String type, ListingOfferType offer, String key) => askedFor(kListingTypes[type]!, offer).firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('$type / ${offer.name} does not ask $key'));
@@ -157,7 +230,8 @@ void main() {
   });
 
   group('THE RULES a hint keeps', () {
-    final List<_Question> all = _hintedQuestions().toList();
+    // A question with no hint is the finding of the coverage test above, once: here it is skipped, so each rule fails for its own reason and not by a null.
+    final List<_Question> all = <_Question>[for (final _Question q in _hintedQuestions()) if ((q.field.hint ?? '').isNotEmpty) q];
 
     test('it is not the label and does not start with it, ends in no full stop, has no stray space', () {
       for (final _Question q in all) {
@@ -203,16 +277,16 @@ void main() {
       for (final ListingTypeSpec spec in kListingTypes.values) {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         for (final ListingOfferType offer in spec.offerTypes) {
-          final List<String> hints = <String>[for (final SpecField f in askedFor(spec, offer)) if (!kSharedBlockKeys.contains(f.key)) f.hint!];
+          final List<String> hints = <String>[for (final SpecField f in askedFor(spec, offer)) if (!kSharedBlockKeys.contains(f.key) && f.hint != null) f.hint!];
           expect(hints.toSet().length, hints.length, reason: '${spec.key} / ${offer.name}');
         }
       }
     });
   });
 
-  group('THE WORDS: 60 pins, type · mode · question → the exact hint', () {
-    test('there are at least 20 pins across at least 8 groups, and every one is a question the type is asked in that mode', () {
-      expect(_pins.length, 60);
+  group('THE WORDS: every pin, type · mode · question → the exact hint', () {
+    test('there are pins across every group of the family, and every one is a question the type is asked in that mode', () {
+      expect(_pins.length, greaterThan(120));
       final Set<ListingGroup> groups = <ListingGroup>{for (final p in _pins) kListingTypes[p.type]!.group};
       expect(groups.length, greaterThanOrEqualTo(8));
       expect(groups, containsAll(<ListingGroup>[ListingGroup.binders, ListingGroup.aggregates, ListingGroup.masonry, ListingGroup.metals, ListingGroup.insulation, ListingGroup.tiles, ListingGroup.sanitary, ListingGroup.pipes, ListingGroup.electrical, ListingGroup.openings, ListingGroup.finishes, ListingGroup.wood, ListingGroup.buildingSystems]));
@@ -222,6 +296,12 @@ void main() {
       for (final p in _pins) {
         expect(_asked(p.type, p.offer, p.key).hint, p.hint, reason: '${p.type} / ${p.offer.name} / ${p.key}');
       }
+    });
+
+    test('EVERY hint a hinted question carries is a pinned one: no word of the catalogue can change without a test changing', () {
+      final Set<String> pinned = <String>{for (final p in _pins) '${p.key}|${p.hint}'};
+      final List<String> loose = <String>[for (final _Question q in _hintedQuestions()) if (q.field.hint != null && !pinned.contains('${q.field.key}|${q.field.hint}')) '${_where(q)}: ${q.field.hint}'];
+      expect(loose, isEmpty);
     });
 
     test('a wish and a sale of one type read the same words (the hints describe the thing, they do not address a seller)', () {
@@ -317,7 +397,7 @@ void main() {
   });
 
   group('THE SHARED CONSTS: one declaration, one hint, for every type that uses it (other families included)', () {
-    String hintOf(String type, String key) => kListingTypes[type]!.fields.firstWhere((SpecField f) => f.key == key).hint!;
+    String hintOf(String type, String key) => kListingTypes[type]!.fields.firstWhere((SpecField f) => f.key == key).hint ?? '(no hint)';
 
     test('«مطابق للمواصفة السعودية (SASO)»: the same words under a bag of cement and under a hard hat of the tools family', () {
       const String saso = 'نعم إن كانت له شهادة من الهيئة السعودية للمواصفات والمقاييس والجودة';
