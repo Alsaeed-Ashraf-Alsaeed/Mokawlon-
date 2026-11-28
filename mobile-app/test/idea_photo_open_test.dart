@@ -254,6 +254,9 @@ void main() {
       await _settle(tester);
       await tester.tap(find.textContaining('الإبلاغ عن'));
       await _settle(tester);
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await _settle(tester);
       expect(filer.filed, <String>['ideaPhoto|$_c1|$row']);

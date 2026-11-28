@@ -1,0 +1,114 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// PATHWALK ROUND 5, ITEM 45's TWIN: the report sheet started with «محتوى مسيء أو غير لائق» chosen, so «إرسال البلاغ» pressed on a
+// list nobody had looked at filed an accusation of offensive content, and a moderator read it as the reporter's. The sheet now starts
+// with NO reason, and pressing the button with none says «برجاء اختيار سبب البلاغ» under the list and sends nothing. (The verification
+// page's document type is paired with a number and a photograph, and is left as it is.)
+import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/content_ref.dart';
+import 'package:real_state/data/api/reports_api.dart';
+import 'package:real_state/data/models/content_report_model.dart';
+import 'package:real_state/ui/widgets/moderation/report_sheet.dart';
+
+class _Filer implements ReportFiler {
+  final List<ReportReason> filed = <ReportReason>[];
+
+  @override
+  Future<void> file(ContentReport report, {String reportedId = ''}) async => filed.add(report.reason);
+
+  @override
+  Future<void> fileByContent(ContentRef content, {required ReportReason reason, required String details}) async => filed.add(reason);
+}
+
+Future<_Filer> _open(WidgetTester tester) async {
+  final _Filer filer = _Filer();
+  tester.view.physicalSize = const Size(400 * 3, 800 * 3);
+  tester.view.devicePixelRatio = 3;
+  addTearDown(tester.view.reset);
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Builder(
+        builder: (BuildContext context) => Scaffold(
+          body: TextButton(
+            onPressed: () => showReportSheet(
+              context,
+              reportedPhone: '',
+              reportedId: 'a-reported-account',
+              kind: ReportedContentKind.profile,
+              filer: filer,
+            ),
+            child: const Text('افتح'),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.tap(find.text('افتح'));
+  await tester.pumpAndSettle();
+  return filer;
+}
+
+Future<void> _send(WidgetTester tester) async {
+  await tester.tap(find.text('إرسال البلاغ'));
+  await tester.pumpAndSettle();
+}
+
+void main() {
+  setUp(() => WidgetController.hitTestWarningShouldBeFatal = true);
+  tearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+
+  /// The reason the list holds as chosen: what its group says, which is what a tile draws as selected.
+  ReportReason? chosenIn(WidgetTester tester) => tester.widget<RadioGroup<ReportReason>>(find.byType(RadioGroup<ReportReason>)).groupValue;
+
+  testWidgets('THE SHEET STARTS WITH NO REASON: the list holds none, and the six are all there to choose', (WidgetTester tester) async {
+    await _open(tester);
+    expect(find.byType(RadioListTile<ReportReason>), findsNWidgets(ReportReason.values.length));
+    expect(chosenIn(tester), isNull, reason: 'the old sheet started on «offensive»');
+    expect(find.text(kReportReasonMissing), findsNothing, reason: 'the sentence waits for a send');
+  });
+
+  testWidgets('SENDING WITH NO REASON files nothing and says «برجاء اختيار سبب البلاغ» under the list; choosing one takes it away',
+      (WidgetTester tester) async {
+    final _Filer filer = await _open(tester);
+    await _send(tester);
+
+    expect(filer.filed, isEmpty, reason: 'the old sheet filed this as «offensive»');
+    expect(kReportReasonMissing, 'برجاء اختيار سبب البلاغ');
+    expect(find.text('برجاء اختيار سبب البلاغ'), findsOneWidget);
+    expect(find.text('إرسال البلاغ'), findsOneWidget, reason: 'the sheet stays open');
+    final double said = tester.getTopLeft(find.text(kReportReasonMissing)).dy;
+    expect(said, greaterThan(tester.getBottomLeft(find.text(ReportReason.other.label)).dy), reason: 'under the last reason');
+    expect(said, lessThan(tester.getTopLeft(find.text('إرسال البلاغ')).dy), reason: 'above the button');
+
+    await tester.tap(find.text(ReportReason.scam.label));
+    await tester.pumpAndSettle();
+    expect(find.text(kReportReasonMissing), findsNothing);
+  });
+
+  for (final ReportReason reason in ReportReason.values) {
+    testWidgets('CHOOSING «${reason.label}» files ${reason.name}: what is sent is what was tapped, and the old default is never it',
+        (WidgetTester tester) async {
+      final _Filer filer = await _open(tester);
+      await tester.tap(find.text(reason.label));
+      await tester.pumpAndSettle();
+      await _send(tester);
+      expect(filer.filed, <ReportReason>[reason]);
+    });
+  }
+
+  testWidgets('A SECOND CHOICE replaces the first: exactly one is selected and it is the one sent', (WidgetTester tester) async {
+    final _Filer filer = await _open(tester);
+    await tester.tap(find.text(ReportReason.spam.label));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(ReportReason.impersonation.label));
+    await tester.pumpAndSettle();
+    expect(chosenIn(tester), ReportReason.impersonation);
+    await _send(tester);
+    expect(filer.filed, <ReportReason>[ReportReason.impersonation]);
+  });
+}

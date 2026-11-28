@@ -481,6 +481,9 @@ void main() {
     testWidgets('A REPORT goes to O1b by the content, with nothing looked up; the block then offered goes to M2b', (WidgetTester tester) async {
       await menu(tester, content: const ContentRef(ContentRefKind.listing, _advert));
       await choose(tester, 'الإبلاغ عن');
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['O1b {"listingId":"$_advert"} offensive ']);
@@ -502,6 +505,9 @@ void main() {
         ownCalls = 0;
         await menu(tester, content: const ContentRef(ContentRefKind.property, _advert));
         await choose(tester, 'الإبلاغ عن');
+        // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+        await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+        await tester.pump();
         await tester.tap(find.text('إرسال البلاغ'));
         await tester.pumpAndSettle();
         expect(find.text(said), findsOneWidget, reason: '$refusal');
@@ -521,6 +527,9 @@ void main() {
       expect(find.text('حظر هذا الحساب'), findsNothing);
       await tester.tap(find.textContaining('الإبلاغ عن'));
       await tester.pumpAndSettle();
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['O1b {"requestId":"$_advert"} offensive ']);

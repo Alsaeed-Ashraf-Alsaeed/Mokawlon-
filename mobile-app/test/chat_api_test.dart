@@ -1487,6 +1487,9 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.textContaining('الإبلاغ عن'));
       await tester.pumpAndSettle();
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['chatMessage||$_other|$_t1']);

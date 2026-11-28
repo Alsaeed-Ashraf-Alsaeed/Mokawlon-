@@ -66,6 +66,10 @@ ReportFiler reportFilerForBuild() => debugReportFiler ?? ReportsApi.fromEnvironm
 @visibleForTesting
 ReportFiler? debugReportFiler;
 
+/// Said under the reasons when «إرسال البلاغ» is pressed with none chosen, in the shape of the complaint form's «برجاء اختيار نوع
+/// الشكوى». Nothing is sent.
+const String kReportReasonMissing = 'برجاء اختيار سبب البلاغ';
+
 /// Published alongside the report form and repeated in the App Store listing's
 /// support page. Apple reads this as the developer's stated SLA.
 const String kModerationResponseTime =
@@ -104,7 +108,13 @@ class _ReportSheetState extends State<_ReportSheet> {
 
   final TextEditingController _details = TextEditingController();
 
-  ReportReason _reason = ReportReason.offensive;
+  /// The reason chosen: NOTHING until one is tapped (item 45's twin). A reason already drawn as chosen sent a report as
+  /// «محتوى مسيء» for a person who had not looked at the list.
+  ReportReason? _reason;
+
+  /// Sending with no reason chosen: the sentence stands under the list.
+  bool _reasonMissing = false;
+  final GlobalKey _reasonsKey = GlobalKey();
   bool _sending = false;
   String? _error;
 
@@ -116,6 +126,15 @@ class _ReportSheetState extends State<_ReportSheet> {
 
   Future<void> _submit() async {
     if (_sending) return;
+    final ReportReason? reason = _reason;
+    if (reason == null) {
+      setState(() => _reasonMissing = true);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        final BuildContext? at = _reasonsKey.currentContext;
+        if (mounted && at != null && at.mounted) Scrollable.ensureVisible(at, duration: const Duration(milliseconds: 200));
+      });
+      return;
+    }
     setState(() {
       _sending = true;
       _error = null;
@@ -125,7 +144,7 @@ class _ReportSheetState extends State<_ReportSheet> {
       reporterPhone: userPhone ?? '',
       reportedPhone: widget.reportedPhone,
       kind: widget.kind,
-      reason: _reason,
+      reason: reason,
       details: _details.text.trim(),
       contentId: widget.contentId,
       // Captured now: the author can delete the content the moment it is
@@ -220,9 +239,13 @@ class _ReportSheetState extends State<_ReportSheet> {
                     // and `enabled` on each tile keeps the greyed-out appearance.
                     onChanged: (ReportReason? picked) {
                       if (_sending || picked == null) return;
-                      setState(() => _reason = picked);
+                      setState(() {
+                        _reason = picked;
+                        _reasonMissing = false;
+                      });
                     },
                     child: Column(
+                      key: _reasonsKey,
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: ReportReason.values
@@ -243,6 +266,14 @@ class _ReportSheetState extends State<_ReportSheet> {
                           .toList(),
                     ),
                   ),
+                  if (_reasonMissing) ...<Widget>[
+                    SizedBox(height: 4.h),
+                    Text(
+                      kReportReasonMissing,
+                      key: const ValueKey<String>('report-reason-missing'),
+                      style: MyStyles.textsmall.copyWith(color: Colors.red, fontSize: 13.r),
+                    ),
+                  ],
                   SizedBox(height: 8.h),
                   TextField(
                     controller: _details,

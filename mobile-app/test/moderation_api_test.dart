@@ -265,6 +265,9 @@ void main() {
     testWidgets('A REPORT is filed against the account (O1), with the quote as its content; the block then offered names it too', (WidgetTester tester) async {
       await _menu(tester, authorId: _a);
       await _choose(tester, 'الإبلاغ عن');
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['offer||$_a|$_quote']);
@@ -288,6 +291,9 @@ void main() {
       expect(asked, 1);
       expect(server.calls, <String>['PUT $_a']);
       await _choose(tester, 'الإبلاغ عن');
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(asked, 2);
@@ -337,6 +343,9 @@ void main() {
       expect(find.text('حظر هذا الحساب'), findsNothing);
       await tester.tap(find.textContaining('الإبلاغ عن'));
       await tester.pumpAndSettle();
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['offer||$_a|$_quote']);
@@ -349,6 +358,9 @@ void main() {
       filer.refuse = const ApiException(429, 'rate_limited');
       await _menu(tester, authorId: _a);
       await _choose(tester, 'الإبلاغ عن');
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(find.text(kApiMessages['rate_limited']!), findsOneWidget);
@@ -373,6 +385,9 @@ void main() {
       ));
       await tester.pump(const Duration(milliseconds: 300));
       await _choose(tester, 'الإبلاغ عن');
+      // No reason is chosen for the person: «إرسال البلاغ» sends nothing until one is tapped (pathwalk round 5, item 45).
+      await tester.tap(find.text('محتوى مسيء أو غير لائق'));
+      await tester.pump();
       await tester.tap(find.text('إرسال البلاغ'));
       await tester.pumpAndSettle();
       expect(filer.filed, <String>['chatMessage||$_a|${_me}_$_a']);
