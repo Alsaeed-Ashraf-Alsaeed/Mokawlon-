@@ -250,10 +250,10 @@ describe('the decision answers by name (Q9)', () => {
   });
 });
 
-// 0525 (pwR5-B3): the two doors the reviewer saw refused with a raw 23514, answered over HTTP. The request's transaction BEGINS first,
-// the case is then paused behind its back, and the request is let through: before 0525 `now()` (the request's start) was older than the
+// 0527 (pwR5-B3): the two doors the reviewer saw refused with a raw 23514, answered over HTTP. The request's transaction BEGINS first,
+// the case is then paused behind its back, and the request is let through: before 0527 `now()` (the request's start) was older than the
 // pause, `v_now - sla_paused_since` was negative and `complaints_sla_paused_check` made it a 500; now it is answered.
-describe('a request that waited behind a pause is answered, never a 500 (0525)', () => {
+describe('a request that waited behind a pause is answered, never a 500 (0527)', () => {
   /** Holds the case's lock, sends the request, sees it queued, pauses the case, holds a moment, releases. Answers what the request got. */
   async function sentBehindAPause<T>(caseNumber: string, send: () => Promise<T>): Promise<T> {
     const holder = new pg.Client({ connectionString: CONN });

@@ -1,4 +1,4 @@
-// منصة مقاولون — 0525 (pathwalk round 5, batch B3): a complaint door stamps its case with the clock it reads AFTER it holds the case.
+// منصة مقاولون — 0527 (pathwalk round 5, batch B3): a complaint door stamps its case with the clock it reads AFTER it holds the case.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
@@ -9,7 +9,7 @@
 // computed `v_now - sla_paused_since`, a NEGATIVE interval, and `CHECK (sla_paused >= '00:00:00')` refused it: 23514
 // `complaints_sla_paused_check`, which core maps to nothing, so the moderator got a 500 and the complainant's reply failed.
 //
-// THE CHANGE (0525): each of the three reads `clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case. Whoever holds the lock
+// THE CHANGE (0527): each of the three reads `clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case. Whoever holds the lock
 // reads a clock later than anything a transaction that committed before it wrote, so an interval taken from a stored time is never
 // negative, and every stamp is ordered by the lock rather than by when the request began.
 //
@@ -44,7 +44,7 @@ const FILES = readdirSync(MIGRATIONS).filter((f) => /^\d{4}_.+\.sql$/.test(f)).s
 const FILE = FILES.find((f) => f.endsWith('_a_complaint_door_reads_the_clock_after_it_holds_its_case.sql'));
 const BEFORE = FILE ? FILES.filter((f) => f < FILE) : FILES;
 
-const TAG = 'r5b3-0525-';
+const TAG = 'r5b3-0527-';
 const YEAR = 2105;   // a register year no other test writes
 // Built, never typed, in the invented `+96650000…` range the ETL's fixtures use (known-numbers.txt).
 const phone = (n) => '+9665' + String(7300 + n).padStart(8, '0');
@@ -98,7 +98,7 @@ const apply = (body, subs) => {
 };
 
 const LOCKED = 'SELECT * INTO c FROM complaints WHERE id = v_id FOR UPDATE;\n';
-const READ_AFTER_THE_LOCK = (why) => `  -- 0525: ${why}\n  v_now := clock_timestamp();\n`;
+const READ_AFTER_THE_LOCK = (why) => `  -- 0527: ${why}\n  v_now := clock_timestamp();\n`;
 // The counted changes. Written here and applied to the PREVIOUS MIGRATION'S TEXT, not to the installed function it was made from, so a
 // body that changed in any other place, or a change that hit twice, shows as a difference (0407's test, 0301's method).
 const DOORS = {
@@ -111,7 +111,7 @@ const DOORS = {
      `    RAISE EXCEPTION 'no case is registered under that number' USING ERRCODE = '23503', CONSTRAINT = 'case_missing';
   END IF;
 
-  -- 0525: THE CLOCK IS READ HERE, AFTER THE LOCK, NEVER AT THE TOP. \`now()\` is the start of the transaction, and a request that queued
+  -- 0527: THE CLOCK IS READ HERE, AFTER THE LOCK, NEVER AT THE TOP. \`now()\` is the start of the transaction, and a request that queued
   -- for this row has been waiting since then: whoever held the lock may have paused the case meanwhile, and \`v_now - sla_paused_since\`
   -- was then negative, which \`complaints_sla_paused_check\` refused (23514, a 500 to the moderator). Read now, the clock is later than
   -- anything the winner of the lock committed: no interval taken from a stored time is negative, and every stamp below is ordered by
@@ -258,7 +258,7 @@ const row = async (n) => (await db.query(
 const notBefore = async (a, b) => (await db.query('SELECT $1::timestamptz >= $2::timestamptz AS ok', [a, b])).rows[0].ok;
 const refusal = (out) => (out.error ? `${out.error.code} ${out.error.constraint ?? ''} ${out.error.message}` : null);
 
-describe('0525 a complaint door reads the clock after it holds its case', { timeout: 60000 }, () => {
+describe('0527 a complaint door reads the clock after it holds its case', { timeout: 60000 }, () => {
   describe('F: the text, the grants, the set of writers and the refusals core maps', () => {
     for (const name of NAMES) {
       test(`${name} is the previous body with the counted changes, and the installed text is this migration's`, async () => {

@@ -1,4 +1,4 @@
--- منصة مقاولون — 0525 (pathwalk round 5, batch B3): a complaint door reads the clock after it holds its case, so a request that waited for the lock is never refused by a pause that began meanwhile.
+-- منصة مقاولون — 0527 (pathwalk round 5, batch B3): a complaint door reads the clock after it holds its case, so a request that waited for the lock is never refused by a pause that began meanwhile.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -67,7 +67,7 @@ BEGIN
     RAISE EXCEPTION 'no case is registered under that number' USING ERRCODE = '23503', CONSTRAINT = 'case_missing';
   END IF;
 
-  -- 0525: THE CLOCK IS READ HERE, AFTER THE LOCK, NEVER AT THE TOP. `now()` is the start of the transaction, and a request that queued
+  -- 0527: THE CLOCK IS READ HERE, AFTER THE LOCK, NEVER AT THE TOP. `now()` is the start of the transaction, and a request that queued
   -- for this row has been waiting since then: whoever held the lock may have paused the case meanwhile, and `v_now - sla_paused_since`
   -- was then negative, which `complaints_sla_paused_check` refused (23514, a 500 to the moderator). Read now, the clock is later than
   -- anything the winner of the lock committed: no interval taken from a stored time is negative, and every stamp below is ordered by
@@ -200,7 +200,7 @@ BEGIN
     RAISE EXCEPTION 'a response has two characters at least' USING ERRCODE = '23514', CONSTRAINT = 'invalid_message';
   END IF;
   SELECT * INTO c FROM complaints WHERE id = v_id FOR UPDATE;
-  -- 0525: the clock is read after the case is locked, as complaint_decide reads it: the pause banked below runs from its start to now.
+  -- 0527: the clock is read after the case is locked, as complaint_decide reads it: the pause banked below runs from its start to now.
   v_now := clock_timestamp();
   IF NOT (SELECT is_open FROM complaint_statuses WHERE status = c.status) THEN
     RAISE EXCEPTION 'this case is closed' USING ERRCODE = '23514', CONSTRAINT = 'case_closed';
@@ -236,7 +236,7 @@ BEGIN
   v_id := complaint_open(p_case, p_phone);
   IF v_id IS NULL THEN RETURN false; END IF;
   SELECT * INTO c FROM complaints WHERE id = v_id FOR UPDATE;
-  -- 0525: the clock is read after the case is locked, as complaint_decide reads it: the closure is stamped when the case is held.
+  -- 0527: the clock is read after the case is locked, as complaint_decide reads it: the closure is stamped when the case is held.
   v_now := clock_timestamp();
   IF NOT (SELECT is_open FROM complaint_statuses WHERE status = c.status) THEN
     RAISE EXCEPTION 'this case is closed' USING ERRCODE = '23514', CONSTRAINT = 'case_closed';
