@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/blocked_remote.dart' show BlockBarred;
 import '../../logic/moderation/blocked_users.dart';
 import '../../main.dart' show userPhone;
 import '../../styles/app_theme.dart';
@@ -115,11 +116,32 @@ class _BlockedAccountsPageState extends State<BlockedAccountsPage> with ReadsAga
           action: SnackBarAction(
             label: 'تراجع',
             textColor: AppTheme.tint,
-            onPressed: () =>
-                BlockedUsers.instance.block(id, ownerPhone: owner, name: name),
+            onPressed: () async {
+              final BlockBarred? refusal = await BlockedUsers.instance.block(id, ownerPhone: owner, name: name);
+              if (refusal != null) _sayBlockRefused(messenger, refusal.sentence);
+            },
           ),
         ),
       );
+  }
+
+  /// «تراجع» met a hire made meanwhile (409 `block_hired`, `block_working`, offrw's block plan): the account stays unblocked and the TABLE's
+  /// sentence is said in its own snackbar, with no button. It wraps, whole: S1 is 143 characters and S28 is 152, so no line cap and no ellipsis,
+  /// and it stays eight seconds, where the lift's own stays five (v2.4, R3-3; rendered in the phone's face, offrw-plan/block/bl0/render).
+  static void _sayBlockRefused(ScaffoldMessengerState messenger, String sentence) {
+    messenger
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(
+        key: const ValueKey<String>('blockRefused'),
+        behavior: SnackBarBehavior.floating,
+        backgroundColor: AppTheme.textPrimary,
+        duration: const Duration(seconds: 8),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12.r)),
+        content: Directionality(
+          textDirection: TextDirection.rtl,
+          child: Text(sentence, style: TextStyle(fontSize: 13.r, color: Colors.white, height: 1.5)),
+        ),
+      ));
   }
 
   @override

@@ -7,10 +7,12 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/api/api_client.dart';
 import '../../../data/api/api_messages.dart';
+import '../../../data/api/blocked_remote.dart' show BlockBarred;
 import '../../../data/api/content_ref.dart';
 import '../../../data/api/saved_remote.dart' show isApiId;
 import '../../../data/models/company_model.dart';
 import '../../../data/models/content_report_model.dart';
+import '../../../data/models/notification_model.dart' show NotificationTarget;
 import '../../../data/text_cut.dart';
 import '../../../logic/moderation/blocked_users.dart';
 import '../../../logic/users_cubit/user_cubit.dart';
@@ -18,6 +20,8 @@ import '../../../main.dart' show userPhone;
 import '../../../shared.dart';
 import '../../../styles/app_theme.dart';
 import '../../../styles/my_style.dart';
+import '../../pages/notifications_page.dart' show notificationGoneMessage, resolveNotificationTarget;
+import 'block_refusal_dialog.dart';
 import 'report_sheet.dart';
 
 /// The "⋮" overflow that carries the two Guideline 1.2 user actions — report
@@ -45,6 +49,11 @@ import 'report_sheet.dart';
 /// its own content, which it alone can tell; the server refuses one's own all
 /// the same (409 `self`), and that refusal is the page's to hear ([onOwnContent]):
 /// where its own check failed, the server's word is the one it has.
+///
+/// A block the server refuses over a hire under way (409 `block_hired`, `block_working`; offrw's block plan, the owner's words of 27 and 28 Nov
+/// 2026) is said in a dialog, never announced, and [onBlocked] is not called: the chat stays open. The customer who hired the contractor is
+/// offered «فتح المشروع» (the page that holds «إلغاء المشروع»: he cancels there, then blocks again); the contractor who is hired by the customer
+/// is offered «إبلاغ», which opens the report sheet of this very menu and nothing after it. See [showBlockRefusalDialog].
 class ModerationMenu extends StatelessWidget {
   const ModerationMenu({
     super.key,
@@ -101,6 +110,16 @@ class ModerationMenu extends StatelessWidget {
   /// 29 Oct, and four light hosts took it — the chat room's app bar, a project's,
   /// a quote card and a review card — each drawing a ⋮ nobody could see.
   final Color? iconColor;
+
+  /// For a widget test of the refusal dialog's «فتح المشروع»: the page it opens in place of the project's own. Null outside a test.
+  @visibleForTesting
+  static Future<Widget?> Function(BuildContext context, String projectId)? projectPageForTesting;
+
+  /// The page «فتح المشروع» opens: the project as a notice about it opens it ([resolveNotificationTarget]), the customer's own project, whose
+  /// page holds «إلغاء المشروع». Null where it is gone or cannot be read.
+  @visibleForTesting
+  static Future<Widget?> projectPage(BuildContext context, String projectId) =>
+      resolveNotificationTarget(context, NotificationTarget.request, projectId);
 
   bool get _named => isApiId(authorId) || lookUpAuthorId != null || content != null;
 
@@ -250,8 +269,9 @@ class ModerationMenu extends StatelessWidget {
       displayName: authorName,
     );
     if (!alsoBlock || !context.mounted) return;
-    if (content != null) return _applyBlockByContent(context, content);
-    await _applyBlock(context, subject);
+    // A refusal now (a hire under way) is said as «your report is in»: the person has just reported this account (S28b), on BOTH doors.
+    if (content != null) return _applyBlockByContent(context, content, afterReport: true);
+    await _applyBlock(context, subject, afterReport: true);
   }
 
   Future<void> _block(BuildContext context) async {
@@ -270,11 +290,15 @@ class ModerationMenu extends StatelessWidget {
   /// Blocks [subject], the account, with the name «المحظورون» will show for it.
   /// Lists loaded before the block still hold this author's cards: they are
   /// read again once the server has taken it ([BlockedUsers.serverListChanged]).
-  Future<void> _applyBlock(BuildContext context, String subject) async {
-    await BlockedUsers.instance
-        .block(subject, ownerPhone: userPhone ?? '', name: authorName);
+  ///
+  /// The server is asked first ([BlockedUsers.block]): over a hire under way it refuses, and the refusal is said ([_tellRefusal]) with nothing
+  /// announced, held, or told to the host. [afterReport]: the person reported this account a moment ago and pressed «also block».
+  Future<void> _applyBlock(BuildContext context, String subject, {bool afterReport = false}) async {
+    final BlockBarred? refusal =
+        await BlockedUsers.instance.block(subject, ownerPhone: userPhone ?? '', name: authorName);
 
     if (!context.mounted) return;
+    if (refusal != null) return _tellRefusal(context, refusal, subject: subject, afterReport: afterReport);
     showDoneToast('تم حظر $authorName', context);
     onBlocked?.call();
   }
@@ -282,13 +306,17 @@ class ModerationMenu extends StatelessWidget {
   /// Blocks whoever posted [content] (M2b): the server first, since this page holds no account, so a refusal is
   /// said here — the content gone or hidden, one's own, the meter — and nothing is announced that did not happen.
   /// «المحظورون» shows the row by what it was made from until M1 says it ([blockedLabel]).
-  Future<void> _applyBlockByContent(BuildContext context, ContentRef content) async {
+  /// A hire under way between the two (409 `block_hired`, `block_working`) is said in its dialog, [afterReport] as in [_applyBlock].
+  Future<void> _applyBlockByContent(BuildContext context, ContentRef content, {bool afterReport = false}) async {
     try {
       await BlockedUsers.instance.blockByContent(
         content,
         ownerPhone: userPhone ?? '',
         label: blockedLabel('', viaKind: content.viaKind, viaTitle: cutText(contentSummary.trim(), viaTitleMax)),
       );
+    } on BlockBarred catch (refusal) {
+      if (context.mounted) await _tellRefusal(context, refusal, subject: '', afterReport: afterReport);
+      return;
     } catch (e) {
       if (context.mounted) showAlertToast(byContentRefusal(e), context);
       if (isOwnContentRefusal(e)) onOwnContent?.call();
@@ -297,6 +325,48 @@ class ModerationMenu extends StatelessWidget {
     if (!context.mounted) return;
     showDoneToast(authorName.trim().isEmpty ? 'تم حظر هذا الحساب' : 'تم حظر $authorName', context);
     onBlocked?.call();
+  }
+
+  /// Says why the block was refused, and does what the person chooses: opens the project (the customer who hired), reports (the contractor who
+  /// was hired), or nothing. [subject] is the account a block by account named, '' for one by content (which reports by [content]).
+  Future<void> _tellRefusal(BuildContext context, BlockBarred refusal, {required String subject, required bool afterReport}) async {
+    final BlockRefusalChoice choice = await showBlockRefusalDialog(context, refusal, afterReport: afterReport);
+    if (!context.mounted) return;
+    switch (choice) {
+      case BlockRefusalChoice.openProject:
+        await _openProject(context, refusal.projectId);
+      case BlockRefusalChoice.report:
+        await _reportOnly(context, subject);
+      case BlockRefusalChoice.close:
+        return;
+    }
+  }
+
+  /// «فتح المشروع»: the project's page, read as a notice's tap reads it; a project that is gone says so.
+  Future<void> _openProject(BuildContext context, String projectId) async {
+    final Widget? page = await (projectPageForTesting ?? projectPage)(context, projectId);
+    if (!context.mounted) return;
+    if (page == null) {
+      showAlertToast(notificationGoneMessage, context);
+      return;
+    }
+    await Navigator.of(context).push(MaterialPageRoute<void>(builder: (BuildContext _) => page));
+  }
+
+  /// «إبلاغ» in a refusal's dialog: the report sheet of THIS menu's kind and target, and nothing after it. It is NOT [_report], which offers
+  /// «also block» once a report is in: that would chain straight back into the block that was just refused (the plan's v2.3, M1).
+  Future<void> _reportOnly(BuildContext context, String subject) async {
+    final bool sent = await showReportSheet(
+      context,
+      reportedPhone: authorPhone,
+      reportedId: subject,
+      kind: kind,
+      contentId: contentId,
+      contentSummary: contentSummary,
+      content: content,
+      onOwnContent: onOwnContent,
+    );
+    if (sent && context.mounted) showReportSentToast(context);
   }
 
   /// What a block by content that did not reach the server says: the site's `MODERATION_COPY.blockFailed`.
