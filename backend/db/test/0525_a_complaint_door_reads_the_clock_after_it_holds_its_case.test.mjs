@@ -50,6 +50,20 @@ const YEAR = 2105;   // a register year no other test writes
 const phone = (n) => '+9665' + String(7300 + n).padStart(8, '0');
 const HOLD_MS = 150;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// THIS FILE CANNOT HANG A GATE. It takes locks on purpose, and a red test used to be able to leave a transaction open on a case it had locked:
+// the teardown below then DELETEd that case and waited for the lock for ever (a mutant that revoked the appeal's GRANT sat at 0% CPU for
+// 7 h 22 min, and the pre-push hook runs this file for every lane). So no connection here may wait for ever: a statement gives up in 20 s,
+// a lock wait in 10 s, a transaction left idle is ended by the server in 20 s, the teardown puts the two request connections away first, and
+// the suite and its hooks carry a deadline of their own (the whole file takes about a second).
+const GUARD = { statement_timeout: 20000, idle_in_transaction_session_timeout: 20000, lock_timeout: 10000 };
+/** `p`, or `undefined` when it has not settled in `ms`: the caller moves on and the connection is destroyed instead. */
+const within = (p, ms) => { let t; return Promise.race([p, new Promise((r) => { t = setTimeout(r, ms); })]).finally(() => clearTimeout(t)); };
+/** Ends a connection without waiting on a query it may still have pending (behind a lock, say): `end()` would wait for it as well. */
+async function close(c) {
+  if (!c) return;
+  await within(c.end().catch(() => {}), 3000);
+  c.connection?.stream?.destroy();   // the server rolls back what is open on a connection that is gone, and its locks go with it
+}
 
 // ---- file against file ----------------------------------------------------------------------------------------------------------
 const bodies = (file, name) => {
@@ -148,9 +162,9 @@ async function load(seq, { status = 'inReview', pausedAgo = null } = {}) {
 }
 
 before(async () => {
-  db = new pg.Client({ connectionString: OWNER_URL });
-  H = new pg.Client({ connectionString: APP_URL });
-  W = new pg.Client({ connectionString: APP_URL });
+  db = new pg.Client({ connectionString: OWNER_URL, ...GUARD });
+  H = new pg.Client({ connectionString: APP_URL, ...GUARD });
+  W = new pg.Client({ connectionString: APP_URL, ...GUARD });
   await Promise.all([db.connect(), H.connect(), W.connect()]);
   assert.equal((await H.query('SELECT current_user AS u')).rows[0].u, 'mokawlon_app');
   await cleanup();
@@ -166,10 +180,13 @@ before(async () => {
       `INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '1 hour')`,
       [moderator, session]);
   });
-});
+}, { timeout: 60000 });
 after(async () => {
-  try { if (db) await cleanup(); } finally { await Promise.all([db?.end(), H?.end(), W?.end()]); }
-});
+  // The request connections go FIRST: a transaction a failed test left open on one of them holds a case's lock, and the cleanup below deletes
+  // those cases. Whatever is still open on a connection that is gone is rolled back by the server, so the cleanup finds nothing locked.
+  for (const c of [H, W]) await close(c);
+  try { if (db) await cleanup(); } finally { await close(db); }
+}, { timeout: 60000 });
 
 /** BEGIN, and the request's context: a moderator with a session, or nobody (the complainant's doors are called as `anon`). */
 async function begin(client, who) {
@@ -241,7 +258,7 @@ const row = async (n) => (await db.query(
 const notBefore = async (a, b) => (await db.query('SELECT $1::timestamptz >= $2::timestamptz AS ok', [a, b])).rows[0].ok;
 const refusal = (out) => (out.error ? `${out.error.code} ${out.error.constraint ?? ''} ${out.error.message}` : null);
 
-describe('0525 a complaint door reads the clock after it holds its case', () => {
+describe('0525 a complaint door reads the clock after it holds its case', { timeout: 60000 }, () => {
   describe('F: the text, the grants, the set of writers and the refusals core maps', () => {
     for (const name of NAMES) {
       test(`${name} is the previous body with the counted changes, and the installed text is this migration's`, async () => {
