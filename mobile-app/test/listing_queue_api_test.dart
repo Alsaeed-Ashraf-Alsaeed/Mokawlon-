@@ -139,6 +139,14 @@ void main() {
           reason: 'the history tabs read the same row');
     });
 
+    test('item 50: the model reads the platform badge as the literal true and nothing else, whichever door built the JSON; a row no queue sent has none', () {
+      Listing read(Object? sent) => Listing.fromJson(<String, dynamic>{'title': 't', 'publisherVerified': sent}, id: 'l');
+      for (final (Object? sent, bool want) in <(Object?, bool)>[(true, true), (false, false), (null, false), ('true', false), (1, false), ('', false)]) {
+        expect(read(sent).publisherVerified, want, reason: 'sent $sent');
+      }
+      expect(Listing.fromJson(<String, dynamic>{'title': 't'}, id: 'l').publisherVerified, isFalse, reason: 'the public page and «عروضي» carry no such key');
+    });
+
     test('H11: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       await s.api.decide(_l1, approve: true, runDays: 30);

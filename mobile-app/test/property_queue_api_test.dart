@@ -179,6 +179,13 @@ void main() {
           reason: 'the history tabs read the same row');
     });
 
+    test('item 50: the model reads the platform badge as the literal true and nothing else, whichever door built the JSON; a row no queue sent has none', () {
+      for (final (Object? sent, bool read) in <(Object?, bool)>[(true, true), (false, false), (null, false), ('true', false), (1, false), ('', false)]) {
+        expect(Property.fromJson(<String, dynamic>{'publisherVerified': sent}, id: 'p').publisherVerified, read, reason: 'sent $sent');
+      }
+      expect(Property.fromJson(<String, dynamic>{}, id: 'p').publisherVerified, isFalse, reason: 'a public detail or the owner\'s list carries no such key');
+    });
+
     test('G14: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       await s.api.decide(_p1, approve: true, runDays: 14);
