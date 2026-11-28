@@ -728,7 +728,6 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// Whether the form asks [id] now: a fixed field always is, a question of the catalogue only while it is drawn (the unit picked decides which of the
   /// questions bound to it are, «نطاق التوصيل» whether «السعر شامل التوصيل» is). A mark on a question that has since gone is not shown.
   bool _asked(String id) {
-    if (id == ListingFieldIds.model) return _showsModel;
     if (!id.startsWith('spec:')) return true;
     final ListingTypeSpec? spec = _typeSpec;
     final ListingOfferType? offer = _offer;
