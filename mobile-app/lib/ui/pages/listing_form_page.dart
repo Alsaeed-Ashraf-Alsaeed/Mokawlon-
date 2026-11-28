@@ -1945,7 +1945,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ..add(SizedBox(height: 10.h))
         ..add(_aligned(Row(
           children: <Widget>[
-            Expanded(child: _label(kFormNegotiableLabel, kFormNegotiableHint)),
+            Expanded(child: _label(kFormNegotiableLabel, mode == ListingMode.rent ? kFormNegotiableHintRent : kFormNegotiableHint)),
             Switch(
               value: _negotiable,
               activeThumbColor: AppTheme.accent,

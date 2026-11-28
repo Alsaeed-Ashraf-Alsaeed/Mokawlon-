@@ -602,7 +602,9 @@ String listingOldBudgetPeriodNote(num total) =>
     'كانت ميزانيتك محفوظة كمبلغ إجمالي (${listingMoney(total)} ريال)، والإعلان يعرض الميزانية الآن لكل مدة. اختر مدة الاستئجار، ثم اكتب ميزانيتك لها';
 
 const String kFormNegotiableLabel = 'السعر قابل للتفاوض';
+/// Under the switch of a SALE: the person who sees it is a buyer. A hire's is read by a hirer (`kFormNegotiableHintRent`); a wish draws no switch.
 const String kFormNegotiableHint = 'يظهر للمشتري أنك تقبل التفاوض على السعر';
+const String kFormNegotiableHintRent = 'يظهر للمستأجر أنك تقبل التفاوض على السعر';
 
 // Step 3's errors (§3.3). The unit is said in the word its chip carries.
 String listingErrorUnit(ListingMode mode) => mode == ListingMode.wantedBuy ? 'اختر الوحدة' : 'اختر وحدة البيع';

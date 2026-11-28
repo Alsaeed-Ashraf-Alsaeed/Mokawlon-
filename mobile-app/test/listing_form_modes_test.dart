@@ -284,6 +284,7 @@ void main() {
       expect(find.text('اكتب سعر الطن الواحد بالريال، لا سعر الكمية كلها. اتركه فارغًا ليظهر «السعر عند الطلب»'), findsOneWidget);
       expect(find.text('السعر قابل للتفاوض'), findsOneWidget);
       expect(find.text('يظهر للمشتري أنك تقبل التفاوض على السعر'), findsOneWidget);
+      expect(find.text('يظهر للمستأجر أنك تقبل التفاوض على السعر'), findsNothing, reason: 'the one who sees a sale\'s switch is a buyer');
       // The preview says what the card will: with no price, «السعر عند الطلب».
       expect(find.text('سيظهر في إعلانك: السعر عند الطلب'), findsOneWidget);
     });
@@ -596,6 +597,19 @@ void main() {
       await tester.pump();
       await nextStep(tester);
       expect(find.text('السعر شامل النقل إلى الموقع'), findsOneWidget);
+    });
+
+    testWidgets('S26: THE SWITCH «السعر قابل للتفاوض» OF A HIRE tells the HIRER («يظهر للمستأجر…»), not a buyer, and sits beside its switch', (WidgetTester tester) async {
+      await _toStepThree(tester, 'powerTool', 'للإيجار');
+      expect(_header('مدة الإيجار والسعر'), findsOneWidget);
+      expect(find.text('السعر قابل للتفاوض'), findsOneWidget);
+      expect(find.text('يظهر للمستأجر أنك تقبل التفاوض على السعر'), findsOneWidget);
+      expect(find.text('يظهر للمشتري أنك تقبل التفاوض على السعر'), findsNothing, reason: 'the one who sees a hire\'s switch is a hirer');
+      // Under its label, beside the switch.
+      final double label = tester.getTopLeft(find.text('السعر قابل للتفاوض')).dy;
+      final double hint = tester.getTopLeft(find.text('يظهر للمستأجر أنك تقبل التفاوض على السعر')).dy;
+      expect(label, lessThan(hint));
+      expect(find.byType(Switch), findsOneWidget);
     });
   });
 
