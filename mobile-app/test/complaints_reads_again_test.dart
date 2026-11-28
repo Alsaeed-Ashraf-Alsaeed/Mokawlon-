@@ -400,6 +400,28 @@ void main() {
       expect(s.count('/complaints/track'), 2, reason: 'back in front: the page reads, as for a push');
       await toastsOut(tester);
     });
+
+    // The review of B2, N-4 (its probe R2, mutant MUT-I): `inactive` is the app still in front of the person, with a system sheet over it (a
+    // permission dialog, the notification shade, an incoming call's banner), and it counts as looked at. Excluded, the owed read was not
+    // delayed but LOST: nothing read it at the gap's end, and nothing at the return to `resumed` either, since a return from `inactive` is
+    // no signal. Nothing pinned the choice (MUT-I left the whole suite green).
+    testWidgets('AN OWED READ WHILE THE APP IS INACTIVE (a system sheet over it) IS made when the gap ends, and the return to resumed makes no second one',
+        (WidgetTester tester) async {
+      final _Case c = _Case();
+      final RegisterStub s = await _lookedUp(tester, c);
+      await tester.pump(const Duration(seconds: 5));
+      await _push(tester);
+      expect(s.count('/complaints/track'), 1, reason: 'CONTROL: the push was inside the gap, so it is owed and not made');
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump(_justPast);
+      await tester.pump();
+      expect(s.count('/complaints/track'), 2, reason: 'the gap ended with the app inactive, and the owed read was made (the app is still in front)');
+
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 2, reason: 'the return to resumed is no signal, and nothing is owed: no second read');
+      await toastsOut(tester);
+    });
   });
 
   testWidgets('A READ OF A CASE THAT WAITS ON THE PERSON does not open a reply box they closed: the box opens when the case BECOMES '
