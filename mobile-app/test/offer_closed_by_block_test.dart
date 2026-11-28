@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// offrw's block batch, BL0: an offer the customer's BLOCK ended (0525: `rejected` plus `closed_by_block_at`, on the wire
+// offrw's block batch, BL0: an offer the customer's BLOCK ended (BL1: `rejected` plus `closed_by_block_at`, on the wire
 // `closedByBlock`). It is closed for good, and every place that words a rejected offer words this one first:
 //   * the model: `blockClosed` is `closedByBlock` held to a rejected offer; a server that sends none (an old one) reads false and
 //     nothing changes;
@@ -105,7 +105,7 @@ void main() {
       expect(on['closedByBlock'], isTrue);
       expect(ServiceApplication.fromJson(on).blockClosed, isTrue);
       final Map<String, dynamic> old = quoteJsonFromApi(<String, dynamic>{'id': 'q', 'status': 'rejected'});
-      expect(old['closedByBlock'], isFalse, reason: 'a server before 0525');
+      expect(old['closedByBlock'], isFalse, reason: 'a server before BL1');
       expect(ServiceApplication.fromJson(old).blockClosed, isFalse);
       expect(quoteJsonFromApi(<String, dynamic>{'id': 'q', 'closedByBlock': 'true'})['closedByBlock'], isFalse);
     });

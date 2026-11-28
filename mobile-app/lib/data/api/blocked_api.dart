@@ -60,7 +60,7 @@ class BlockedApi implements BlockedRemote {
   }
 
   /// M2, twice the same as once. An account that is not there (404) or is the caller (409) throws
-  /// [BlockRefused]; a hire under way between the two (409 `block_hired`, `block_working`: offrw's block plan, 0525) throws [BlockBarred],
+  /// [BlockRefused]; a hire under way between the two (409 `block_hired`, `block_working`: offrw's block plan, BL1) throws [BlockBarred],
   /// FINAL as well; anything else is the store's to keep and send again.
   @override
   Future<void> block({required String ownerPhone, required String blockedId}) async {

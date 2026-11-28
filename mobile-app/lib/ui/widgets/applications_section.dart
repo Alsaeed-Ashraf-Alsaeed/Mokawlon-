@@ -282,7 +282,7 @@ const String kRefusedLockLine = 'رفض العميل هذا العرض، فأُ�
 const String kWithdrawnClosedLine = 'لم يعد العميل يستطيع قبول هذا العرض، ولا يمكنك التقديم على هذا المشروع مرة أخرى';
 const String kWithdrawnLockLine = 'سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى';
 
-/// A quote the customer's BLOCK ended is closed for good too (offrw's block plan, 0525; the owner approved every word on 27 and 28 Nov 2026): it is
+/// A quote the customer's BLOCK ended is closed for good too (offrw's block plan, BL1; the owner approved every word on 27 and 28 Nov 2026): it is
 /// `rejected`, flagged `closedByBlock` ([ServiceApplication.blockClosed]), and nothing about it changes, an unblock included. S18: the title of the last
 /// step of «مسار عرضك» and the line under it, and how the offer stands at the path's head; S21: the lock under the contractor's offer, on its card in
 /// «عروضي» and where the server's `quote_blocked` is said; S20: the customer's own last step and the line under it.

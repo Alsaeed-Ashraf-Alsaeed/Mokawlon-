@@ -275,7 +275,7 @@ class _InviteToBidSheetState extends State<InviteToBidSheet> {
 /// leaves the sheet: a project that is gone, not the customer's, or no longer
 /// open (W-8i2's 404 with no field, and its 409 `not_open`) is nothing to
 /// invite anyone to. A contractor whose offer on the project is closed (0510's 409 `quote_refused` and `quote_withdrawn`)
-/// is said in an alert ([alert]), and keeps the row: the project still takes everyone else. So are the three of offrw's block plan (0526; the owner
+/// is said in an alert ([alert]), and keeps the row: the project still takes everyone else. So are the three of offrw's block plan (BL2; the owner
 /// approved the words on 27 Nov 2026), whose sentences are the conflict table's: a contractor the customer blocked is not invited (S8's first sentence;
 /// its second, built from the blocked list's path, is a later batch's), an offer his block ended is closed for good after an unblock (S9), and a
 /// customer the contractor blocked says the house's «blocked» (K8: the sheet said «حاول مرة أخرى» for ever), which is a toast, as before.
@@ -319,7 +319,7 @@ class InviteRefusal {
       if (error.status == 409 && error.reason == 'self') return InviteRefusal._(sentences[4]);
       if (error.status == 409 && error.reason == 'quote_refused') return InviteRefusal._(closedQuote[0], alert: true);
       if (error.status == 409 && error.reason == 'quote_withdrawn') return InviteRefusal._(closedQuote[1], alert: true);
-      // The block's (0526). The server names them `invitation_blocked` and `invitation_quote_blocked` (the plan's §3.2), or, as the other closed-offer
+      // The block's (BL2). The server names them `invitation_blocked` and `invitation_quote_blocked` (the plan's §3.2), or, as the other closed-offer
       // refusals say them on this door, `quote_blocked` (its §3.3), and `blocked` for the contractor's own block (also `invitation_blocked_them`):
       // the sheet reads each both ways, so it is the sentence that stands whichever name the server settles on.
       if (error.status == 409 && error.reason == 'invitation_blocked') return InviteRefusal._(kApiConflictMessages['invitation_blocked']!, alert: true);

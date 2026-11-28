@@ -56,7 +56,7 @@ class BlockRefused implements Exception {
   String toString() => 'BlockRefused($blockedId)';
 }
 
-/// The server will not take this block while a hire is under way between the two (409 `block_hired` or `block_working`, 0525; offrw's block
+/// The server will not take this block while a hire is under way between the two (409 `block_hired` or `block_working`, BL1; offrw's block
 /// plan; the owner, 27 and 28 Nov 2026, first-hand: «1b-the contractor can't block a user if they are in a hired job , so tell them you can't
 /// block but report the»). It is FINAL, as [BlockRefused] is: the block is not made, nothing is kept to send again, and sending it again would be
 /// refused the same way until the project is cancelled or finished. The store holds nothing for one ([BlockedUsers.block]) and puts a queued block

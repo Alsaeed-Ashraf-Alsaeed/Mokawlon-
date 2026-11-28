@@ -298,6 +298,47 @@ void main() {
     });
   });
 
+  // The BL0 review's L-2 (its probe P4): the put-back's GENERATION guard is the only thing that stops a refusal of ACCOUNT A's queued block from undoing
+  // ACCOUNT B's own block of the same person. The edit check beside it cannot: a mark read from disk after a restart has no edit count, and once
+  // `load()` clears the counts the check reads «null is null».
+  group('A REFUSAL THAT ARRIVES AFTER THE LIST CHANGED HANDS touches nothing of the new account\'s (the put-back\'s generation guard)', () {
+    const String accountB = '+966552160054';
+
+    test('A\'s queued block, read from disk, refused while B\'s list is loaded, leaves B\'s own block of the same person alone', () async {
+      // B blocks the person, and the server takes it.
+      final BlockedUsers first = BlockedUsers(remote: server);
+      await first.load(owner: accountB);
+      expect(await first.block(_a, ownerPhone: accountB), isNull);
+      expect(first.all, <String>[_a]);
+      // A blocks the same person while the phone cannot send: held and marked.
+      await first.load(owner: _me);
+      server.down = true;
+      await first.block(_a, ownerPhone: _me);
+      server.down = false;
+      // A restart: A's mark comes back from disk, with no edit count.
+      final BlockedUsers restarted = BlockedUsers(remote: server);
+      await restarted.load(owner: _me);
+      expect(restarted.all, <String>[_a]);
+      // A's sync sends the queued block; it is out when B signs in; then the server refuses it (a hire under way).
+      final Completer<void> out = server.hold = Completer<void>();
+      server.barred[_a] = _hired(_a);
+      final Future<void> sync = restarted.syncFromServer(_me, force: true);
+      await pumpEventQueue();
+      expect(server.calls.last, 'PUT $_a');
+      await restarted.load(owner: accountB);
+      expect(restarted.all, <String>[_a], reason: 'B\'s own block, from disk');
+      out.complete();
+      server.hold = null;
+      await sync;
+      await pumpEventQueue();
+      expect(restarted.all, <String>[_a], reason: 'A\'s refusal must not undo B\'s block of the same person');
+      expect(restarted.contains(_a), isTrue);
+      final BlockedUsers again = BlockedUsers(remote: server);
+      await again.load(owner: accountB);
+      expect(again.all, <String>[_a], reason: 'and B\'s saved list keeps it');
+    });
+  });
+
   group('AGAINST A SERVER THAT REFUSES NOTHING (an old one) nothing changes', () {
     test('a block, a lift and a «تراجع» behave as they did', () async {
       expect(await store.block(_a, ownerPhone: _me, name: 'مقاول'), isNull);

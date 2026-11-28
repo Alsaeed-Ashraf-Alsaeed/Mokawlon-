@@ -373,7 +373,7 @@ const Map<String, String> kApiConflictMessages = <String, String>{
   // words, by the advert's kind, and keeps what was typed; this is the line for anywhere else the refusal is said. The site's
   // copy is owed (app first, site afterwards).
   'advert_closed': 'أُغلقت هذه المحادثة، ولا يمكن إرسال رسائل فيها',
-  // offrw's block plan (0525, 0526; BL0 is the app half that ships FIRST, so the app can say each before the server sends it): the owner approved every
+  // offrw's block plan (BL1 and BL2; BL0 is the app half that ships FIRST, so the app can say each before the server sends it): the owner approved every
   // word on 27 and 28 Nov 2026. `block_hired` and `block_working` are M2's and M2b's refusals of a block over a hire under way; the dialog names the
   // project (S1, S28), and these are the sentences with none named, which a snackbar says. The two other `apply_*` are D13's: the customer blocked the
   // contractor (S5), or the contractor blocked the customer (S6). `quote_blocked` is the contractor's sentence for an offer the customer's block ended

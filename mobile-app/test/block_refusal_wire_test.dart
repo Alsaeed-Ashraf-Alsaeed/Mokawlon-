@@ -181,7 +181,7 @@ void main() {
       expect(failure('apply_i_blocked').explainedByTheOffer, isFalse);
     });
 
-    test('«quote_blocked» is a fact of the OFFER (closed for good, 0525): it stays remembered, like «quote_refused»', () {
+    test('«quote_blocked» is a fact of the OFFER (closed for good, BL1): it stays remembered, like «quote_refused»', () {
       expect(kRefusalsFromOutsideTheOffer, isNot(contains('quote_blocked')));
       expect(failure('quote_blocked').explainedByTheOffer, isTrue);
       expect(failure('quote_refused').explainedByTheOffer, isTrue, reason: 'the control');

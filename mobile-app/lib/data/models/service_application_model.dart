@@ -566,9 +566,9 @@ class ServiceApplication {
   /// Whether this quote was not picked: rejected by a hire of another one, not refused on its own.
   bool get notPicked => isRejected && lostToHire;
 
-  /// Whether the customer's BLOCK ended this offer (0525's `closed_by_block_at`, the API's `closedByBlock`; offrw's block plan, the owner's rule 2 of
+  /// Whether the customer's BLOCK ended this offer (BL1's `closed_by_block_at`, the API's `closedByBlock`; offrw's block plan, the owner's rule 2 of
   /// 27 Nov 2026: a block ends the blocked contractor's waiting offers and tells both): the offer is `rejected` and closed for good, and an unblock brings nothing
-  /// back. A boolean or nothing: anything else, and a server before 0525, is an offer no block ended. Asked through [blockClosed], which holds it
+  /// back. A boolean or nothing: anything else, and a server before BL1, is an offer no block ended. Asked through [blockClosed], which holds it
   /// to a rejected offer. Read by `fromJson`, never written by [toJson].
   final bool closedByBlock;
 

@@ -403,7 +403,7 @@ Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, 
 
 /// D12's quote → the document shape `ServiceApplication.fromJson` reads. One table:
 ///   message, price, durationDays, validDays, materials, vat, vatRate, the four cost lines, status,
-///   negotiation, visitStatus by name, lostToHire (0479: a hire of another quote turned it out), closedByBlock (0525: the customer's block ended it) · filedAt → date · visitAt,
+///   negotiation, visitStatus by name, lostToHire (0479: a hire of another quote turned it out), closedByBlock (BL1's `closed_by_block_at`: the customer's block ended it) · filedAt → date · visitAt,
 ///   `null` → '' · proposedStages,
 ///   each `stageKey` → id · contractorPhone: the caller's own, which the API does not send —
 ///   the quote IS the caller's · rounds: none, which D12 does not carry (the negotiation is D18's) · changes: as sent (0513),
@@ -418,7 +418,7 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'status': q['status'] ?? 'pending',
       // «لم يُختر» rather than «مرفوض» (D11, D12, D18 and D19 since 076ed50e); a server before them sends none: refused.
       'lostToHire': q['lostToHire'] == true,
-      // 0525: the customer's block ended this offer (`rejected` too), closed for good; a server before it sends none: an offer no block ended.
+      // BL1's `closed_by_block_at`: the customer's block ended this offer (`rejected` too), closed for good; a server before it sends none: an offer no block ended.
       'closedByBlock': q['closedByBlock'] == true,
       'price': q['price'] ?? 0,
       'durationDays': q['durationDays'] ?? 0,

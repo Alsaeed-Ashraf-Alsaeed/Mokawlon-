@@ -27,7 +27,7 @@ import '../../data/api/saved_remote.dart' show isApiId;
 /// * It is mirrored to the server for signed-in users so it follows them to a
 ///   new device, but a failed mirror never costs the block on this device.
 ///
-/// One exception, offrw's block plan (0525): a signed-in caller's block of an account asks the server FIRST ([block]), because the server
+/// One exception, offrw's block plan (BL1): a signed-in caller's block of an account asks the server FIRST ([block]), because the server
 /// refuses a block over a hire under way ([BlockBarred]) and a block made here first would hide the contractor the customer hired, and send
 /// the refused block again at every sync. The refusal holds nothing here. The local-first path is what is left when the server cannot be
 /// reached, and for a guest.
@@ -277,13 +277,13 @@ class BlockedUsers extends ChangeNotifier {
 
   /// Blocks [id], the API's account id, for the user identified by
   /// [ownerPhone] (empty for guests). [name] is what «المحظورون» shows for it.
-  /// Answers the refusal when the server will not take the block ([BlockBarred]: a hire is under way between the two, 0525), or null.
+  /// Answers the refusal when the server will not take the block ([BlockBarred]: a hire is under way between the two, BL1), or null.
   ///
   /// A signed-in caller asks the SERVER first, in its turn after the sends already queued: taken, the block is held here at once as one the
   /// server has (nothing is still to send, and the lists read before it are read again, [serverListChanged]); refused for good ([BlockBarred],
   /// [BlockRefused]), NOTHING is held, the second press asks again (a refused block leaves nothing for «already blocked» to stop on), and a
   /// [BlockBarred] is the answer for the page to say; and if the server cannot be reached (no connection, its own fault, a meter) the block is
-  /// made here as it always was: listed at once, saved, and sent again at the next sync, which does not retry the one try just made.
+  /// made here as it always was: listed once the try has failed (which can take up to the client's 20 seconds, not at once), saved, and sent again at the next sync, which does not retry the one try just made.
   ///
   /// A guest has no server to ask: the block is held here and kept to send, as before.
   ///
@@ -413,7 +413,7 @@ class BlockedUsers extends ChangeNotifier {
     return _sending = turn;
   }
 
-  /// Never throws. Taken, the mark goes; refused for good ([BlockRefused], or [BlockBarred]: a hire under way, 0525) the block is put back
+  /// Never throws. Taken, the mark goes; refused for good ([BlockRefused], or [BlockBarred]: a hire under way, BL1) the block is put back
   /// COMPLETELY ([_putBack]) and says nothing: no page is waiting to say it, and the next list read leaves it out; anything else keeps the
   /// mark for the next sync. Not when the list changed hands, or the id was changed again meanwhile: that change is still to send.
   Future<void> _send(String id, String ownerPhone, int generation) async {
@@ -432,7 +432,7 @@ class BlockedUsers extends ChangeNotifier {
       await _putBack(id, generation, edit);
       return;
     } on BlockBarred {
-      // A hire is under way between the two (0525): the same, and it is not sent again.
+      // A hire is under way between the two (BL1): the same, and it is not sent again.
       await _putBack(id, generation, edit);
       return;
     } on UnblockLimited catch (e) {

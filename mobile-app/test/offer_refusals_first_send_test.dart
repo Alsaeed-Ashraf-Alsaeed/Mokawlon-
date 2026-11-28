@@ -327,7 +327,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  // offrw's block batch, BL0 (0526; the owner approved the words 27 Nov 2026): a blocked contractor's first send is refused `apply_blocked` (the customer blocked
+  // offrw's block batch, BL0 (BL2; the owner approved the words 27 Nov 2026): a blocked contractor's first send is refused `apply_blocked` (the customer blocked
   // him) or `apply_i_blocked` (he blocked the customer). Each says its own sentence (S5, S6), and each is a fact of the PAIR, so an unblock lifts it and the kept
   // draft is sent again: the stuck memory does not hold it. An offer a block ended (`quote_blocked`) is a fact of the offer, closed for good: it stays remembered.
   for (final ({String reason, String sentence, bool stuck}) c in <({String reason, String sentence, bool stuck})>[

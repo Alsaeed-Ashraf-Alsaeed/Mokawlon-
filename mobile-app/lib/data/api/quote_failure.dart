@@ -58,7 +58,7 @@ class QuoteFailure {
 ///  * `not_open` — the PROJECT is closed or hidden; the customer reopens it, or a moderator restores it. Not remembered at the first
 ///    send either: its state is the page's project as the page had it, which reads «open» again once the project reopens (A-R2).
 ///  * `blocked` — a block between the two ACCOUNTS; either side lifts it.
-///  * `apply_blocked`, `apply_i_blocked` — the same block, said at the first send (D13, 0526): the customer blocked the contractor, or the
+///  * `apply_blocked`, `apply_i_blocked` — the same block, said at the first send (D13, BL2): the customer blocked the contractor, or the
 ///    contractor blocked the customer; either side lifts it, so the same body is sent again when it is lifted. (An offer a block ENDED,
 ///    `quote_blocked`, is a fact of the offer: closed for good, an unblock brings nothing back; it stays remembered.)
 ///  * `contractor_away` — the contractor's ACCOUNT is suspended (Q14a); it ends by itself.

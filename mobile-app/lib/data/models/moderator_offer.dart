@@ -106,8 +106,8 @@ class ModeratorOffer {
   /// The offer's own status on the wire (`pending`, `approved`, `rejected`, `withdrawn`).
   final String status;
 
-  /// Whether the customer's block ended the offer (0525's `closedByBlock`, on the quote the moderator reads as every reader carries it): a moderator
-  /// reads that a block closed it, where the parties read it in their own words. False from a server before 0525.
+  /// Whether the customer's block ended the offer (BL1's `closedByBlock`, on the quote the moderator reads as every reader carries it): a moderator
+  /// reads that a block closed it, where the parties read it in their own words. False from a server before BL1.
   final bool closedByBlock;
   final num price;
   final String filedAt;
