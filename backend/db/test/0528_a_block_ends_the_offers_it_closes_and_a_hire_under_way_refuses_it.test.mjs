@@ -222,6 +222,16 @@ describe('0528 R3 rule 3: a customer cannot block the contractor of a project un
     const p8 = await talk(); await hire(p8);
     await inEtl("UPDATE requests SET status = 'closed' WHERE id = $1", [p8.req]);
     assert.equal(await blockRefused(p8.customer, p8.contractor), null, 'P8');
+    // the engagement's own liveness is part of the predicate: a cancelled or a completed engagement on a project the loader left `inProgress` is no hire under way, in either direction (the doors close the project with the engagement,
+    // so only a loaded shape can tell the two apart)
+    for (const [what, set] of [['cancelled', 'cancelled_at'], ['completed', 'completed_at']]) {
+      const odd = await talk(); await hire(odd);
+      await inEtl(`UPDATE engagements SET ${set} = now() WHERE request_id = $1`, [odd.req]);
+      assert.equal(await blockRefused(odd.customer, odd.contractor), null, `rule 3: a ${what} engagement is not a hire under way`);
+      const oddM = await talk(); await hire(oddM);
+      await inEtl(`UPDATE engagements SET ${set} = now() WHERE request_id = $1`, [oddM.req]);
+      assert.equal(await blockRefused(oddM.contractor, oddM.customer), null, `the mirror: a ${what} engagement is not a hire under way`);
+    }
     // the loader: a live hire in place, and the loader's own insert is neither refused nor does it end or tell anything
     const etl = await talk(); await hire(etl);
     const mark = [await countOf(etl.customer), await countOf(etl.contractor)];
