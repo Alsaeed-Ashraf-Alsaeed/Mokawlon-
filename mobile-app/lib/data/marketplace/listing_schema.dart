@@ -602,7 +602,7 @@ const SpecField _installIncluded = SpecField(
 const SpecField _lengthMeters = SpecField(
     key: 'lengthM', label: 'الطول', kind: SpecKind.decimal,
     unit: 'م', min: 0, max: 1000,
-    hint: 'طول القطعة بالمتر، وأقصى طول لها إن كانت تُمدّ، مثل 3');
+    hint: 'طول القطعة بالمتر، أو أقصى طول لها إن كانت تُمدّ، مثل 3');
 const SpecField _compressiveStrength = SpecField(
     key: 'compressiveStrength', label: 'مقاومة الضغط', kind: SpecKind.decimal,
     unit: 'كجم/سم²', min: 0, max: 2000,

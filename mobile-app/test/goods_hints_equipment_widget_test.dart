@@ -170,7 +170,7 @@ void main() {
     testWidgets('a HIRE of a prop jack: «الطول» says the piece\'s length and the longest it extends to', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('propJack', ListingOfferType.rent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('lengthM'), 'طول القطعة بالمتر، وأقصى طول لها إن كانت تُمدّ، مثل 3');
+      expect(hintDrawn('lengthM'), 'طول القطعة بالمتر، أو أقصى طول لها إن كانت تُمدّ، مثل 3');
     });
 
     testWidgets('a SALE of a piling rig: «أقصى قطر وتد» and «أقصى عمق» say what the rig carries out, and the machine block\'s registration its new words', (WidgetTester tester) async {

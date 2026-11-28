@@ -337,7 +337,7 @@ void main() {
       expect(loose, isEmpty);
     });
 
-    test('a wish, a hire and a sale of one type read the same words (the hints describe the thing, they do not address a seller, a hirer or a buyer)', () {
+    test('a wish, a hire and a sale of one type read the same words (the hints describe the thing, they do not address a seller, a hirer or a buyer), except a wish\'s «سنة الصنع (من)», which names the oldest year the buyer accepts', () {
       for (final ListingTypeSpec spec in kListingTypes.values) {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         final Map<String, String?> sale = <String, String?>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f.hint};

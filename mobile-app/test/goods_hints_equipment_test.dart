@@ -167,7 +167,7 @@ void main() {
     });
 
     test('«الطول» is a prop jack\'s and a ladder\'s (a tool, B8c\'s): the same words read right under both', () {
-      same('lengthM', 'طول القطعة بالمتر، وأقصى طول لها إن كانت تُمدّ، مثل 3', <String>['propJack', 'ladder']);
+      same('lengthM', 'طول القطعة بالمتر، أو أقصى طول لها إن كانت تُمدّ، مثل 3', <String>['propJack', 'ladder']);
     });
 
     test('«التركيب والفك» of a HIRE is every shoring type\'s: 48 characters, and the same for all', () {
