@@ -129,10 +129,9 @@ describe('W-8i: a customer invites a contractor to quote', () => {
     } finally { await app.close(); }
   });
 
-  test('a contractor who blocked the customer: 409 `invitation_blocked_them` (0529; before, he was invited as anybody is), nothing written, and his inbox and badge show nothing of it', async (t) => {
+  test('a contractor who blocked the customer: 409 `invitation_blocked_them` (0529; before, he was invited as anybody is), and nothing is written', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      const before = (await app.inject({ method: 'GET', url: '/api/v1/notifications/unread', headers: who.k.headers })).json();
       const stored0 = Number((await owner!.query(
         "SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND title = 'دعوة لتقديم عرض'", [who.k.id])).rows[0].n);
       const res = await invite(app, project.b, { contractorId: who.k.id }, who.b.headers);
@@ -140,8 +139,8 @@ describe('W-8i: a customer invites a contractor to quote', () => {
       const stored = Number((await owner!.query(
         "SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND title = 'دعوة لتقديم عرض'", [who.k.id])).rows[0].n);
       assert.equal(stored, stored0, 'nothing was written');
-      assert.deepEqual((await inbox(app, who.k)).map((n) => n.targetId), [project.open]);
-      assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/notifications/unread', headers: who.k.headers })).json(), before);
+      // The inbox and badge checks this test used to hold (a notice whose actor the reader blocked is left out, 0337) are GONE from here, on purpose: with no invitation notice ever written they pass whatever the filter does, so they
+      // pinned nothing. That behaviour is pinned on its own by backend/db/test/0337_a_blocked_persons_notifications_are_not_shown.test.mjs.
     } finally { await app.close(); }
   });
 

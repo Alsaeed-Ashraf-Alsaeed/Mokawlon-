@@ -209,11 +209,8 @@ describe('0345 a customer invites a contractor', () => {
       assert.deepEqual(await rows(id.k), [], 'no notice');
       assert.deepEqual(await pairs(), [], 'no row');
       assert.equal(await meter(), had, 'no meter spent');
-      await db.query('BEGIN');
-      try {
-        await db.query("SELECT set_config('app.account_id', $1, true)", [id.k]);
-        assert.deepEqual((await db.query('SELECT count, capped FROM notifications_unread_count()')).rows[0], { count: 0, capped: false });
-      } finally { await db.query('COMMIT'); }
+      // The badge and inbox checks this test used to hold (a notice whose actor the reader blocked is left out, 0337) are GONE from here, on purpose: with no invitation notice ever written they pass whatever the badge's filter does, so
+      // they pinned nothing. That behaviour is pinned on its own by backend/db/test/0337_a_blocked_persons_notifications_are_not_shown.test.mjs.
     } finally { await asEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [id.k, id.c]); }
     await clear();
   });
