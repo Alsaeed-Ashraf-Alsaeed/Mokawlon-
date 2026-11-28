@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // THE HINTS OF THE TOOLS AND SPARE-PARTS FAMILIES (goods plan §9, G6, batch B8c; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are descriptive»). The 10 tools types and the 8 spare-parts
-// types (the 5 «أخرى» ones are batch B8d's) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question outside the five shared blocks still B8d's, the rules (not the label, no full stop, 60
+// types (the 5 «أخرى» ones are walked too, and their words are in `goods_hints_shared_test.dart`) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question, the five shared blocks' included (B8d), the rules (not the label, no full stop, 60
 // characters, Latin digits, no duty, no «المعروض», no «الآن»), every hint carried is a pinned one. THIS file holds what is these two families' alone: (1) every word, as (type, mode, question) -> exact hint (`kToolsPins`, written out in
 // `goods_hints_tools_pins.dart`), each of them a question the type is asked in that mode, and every question pinned; (2) THE SHARED DECLARATIONS they use (the spare-part block, the safety certificate, the power source, the length, the size) and the six
 // own declarations a tools type has where the shared one reads wrong; (3) the places where one key means another thing («النوع» of ten types); (4) that a tool or a part is asked nothing of the machine block.
@@ -30,7 +30,7 @@ const Map<String, String> _partWords = <String, String>{
   'testedWorking': 'نعم إذا جُرّبت القطعة على معدة وثبت أنها تعمل',
 };
 
-/// What each of the five shared blocks' questions is; none of them is a tool's or a part's own, and none is walked yet (batch B8d).
+/// The seven questions of the machine block that only a machine is asked (not one of the five shared blocks): a tool or a part is asked none of them.
 const Set<String> _machineBlockKeys = <String>{'manufactureYear', 'operatingHours', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'};
 
 void main() {

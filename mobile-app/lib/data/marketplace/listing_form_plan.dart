@@ -197,6 +197,11 @@ const String kRentServiceScopeHint = 'إلى أين تنقل المعدة للم
 
 /// «الحالة» of a wish (§5.2): what the person would take.
 const String kWantedConditionLabel = 'الحالة المقبولة';
+/// The sentence under it (B8d): the catalogue's one for «الحالة» says what «جديد» and «مجدّد» are, to a person who describes what he HAS; a wish describes what it would take, so it says that, and that «أي حالة» is the answer when it makes no difference.
+const String kWantedConditionHint = 'الحالة التي تقبلها، واختر أي حالة إن كانت لا تهمك';
+
+/// The sentence under «التوفر» of a HIRE (B8d): the catalogue's one for a sale names the shipment on its way, which a hire has no answer for (it offers «متوفر الآن», «متوفر حسب الطلب» and «أخرى»), and the hand-over of a sale.
+const String kRentAvailabilityHint = 'جاهزة عندك للتأجير، أو تجهّزها للمستأجر بعد الطلب';
 
 /// «سنة الصنع» of a wish: the oldest model it accepts.
 const String kWantedYearLabel = 'سنة الصنع (من)';
@@ -206,6 +211,9 @@ const String kWantedYearHint = 'أقدم سنة صنع تقبلها، مثل 201
 /// «نطاق الطلب» of a wish to hire: who drives it. «مطلوب التوصيل للموقع» of the same wish: who brings it.
 const String kWantedOperatorLabel = 'المشغّل';
 const String kWantedBringLabel = 'مطلوب نقلها للموقع';
+/// The sentences under those two (B8d): «نطاق الطلب» of a buy asks whether the supplier also fits it, which a hire has no answer for (its own question is who drives the machine), and «مطلوب التوصيل للموقع» says the order reaches the person in the site, where a hire's says the machine does and the person need not carry it.
+const String kWantedOperatorHint = 'هل تريدها مع مشغّل من المؤجّر، أم تشغّلها بنفسك';
+const String kWantedBringHint = 'نعم إذا كنت لا تريد نقل المعدة بنفسك إلى موقعك';
 
 /// EVERYTHING the form asks of a type under an offer, in the order the catalogue declares it (§5.2). The catalogue's declarations are the SUPERSET (the server keeps its
 /// per-group composition, and a reader that labels a stored answer reads it too); this is the narrower thing a person is asked, worded for the mode: a hire is not asked its
@@ -283,10 +291,10 @@ SpecField _commonFor(ListingMode mode, SpecField f) {
       case ListingMode.rent:
         return _worded(f, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع', 'أي حالة']);
       case ListingMode.wantedBuy:
-        return _worded(f, label: kWantedConditionLabel, required: false);
+        return _worded(f, label: kWantedConditionLabel, required: false, hint: kWantedConditionHint);
       case ListingMode.wantedRent:
         // No hire offers «سكراب» or «فائض مشروع», so a wish to rent that accepted one could never be matched.
-        return _worded(f, label: kWantedConditionLabel, required: false, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع']);
+        return _worded(f, label: kWantedConditionLabel, required: false, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع'], hint: kWantedConditionHint);
     }
   }
   return mode.isWanted && f.required ? _worded(f, required: false) : f;
@@ -298,7 +306,7 @@ SpecField? _supplyFor(ListingMode mode, SpecField f) {
   if (mode != ListingMode.rent) return f;
   switch (f.key) {
     case 'availability':
-      return _worded(f, retired: <String>[...f.retired, 'دفعة قادمة', 'كمية محدودة']);
+      return _worded(f, retired: <String>[...f.retired, 'دفعة قادمة', 'كمية محدودة'], hint: kRentAvailabilityHint);
     case 'deliveryScope':
       return _worded(f, label: kRentServiceScopeLabel, hint: kRentServiceScopeHint);
     default:
@@ -312,11 +320,11 @@ SpecField? _wantedFor(ListingMode mode, bool engine, SpecField f) {
   switch (f.key) {
     case 'requestScope':
       if (mode == ListingMode.wantedBuy) return _worded(f, retired: <String>[...f.retired, 'تأجير بدون مشغل', 'تأجير مع مشغل']);
-      return engine ? _worded(f, label: kWantedOperatorLabel, required: false, retired: <String>[...f.retired, 'توريد فقط', 'توريد وتركيب']) : null;
+      return engine ? _worded(f, label: kWantedOperatorLabel, required: false, retired: <String>[...f.retired, 'توريد فقط', 'توريد وتركيب'], hint: kWantedOperatorHint) : null;
     case 'neededDuration':
       return mode == ListingMode.wantedRent ? f : null;
     case 'deliveryToSite':
-      return mode == ListingMode.wantedRent ? _worded(f, label: kWantedBringLabel) : f;
+      return mode == ListingMode.wantedRent ? _worded(f, label: kWantedBringLabel, hint: kWantedBringHint) : f;
     default:
       return f;
   }

@@ -479,7 +479,8 @@ const List<String> _otherPartUnits = <String>['قطعة', 'طقم', 'كرتون'
 // thing with different keys.
 
 const SpecField _origin = SpecField(
-    key: 'origin', label: 'بلد المنشأ', kind: SpecKind.text);
+    key: 'origin', label: 'بلد المنشأ', kind: SpecKind.text,
+    hint: 'بلد التصنيع لا بلد الاستيراد، مثل تركيا أو اليابان');
 const SpecField _manufactureYear = SpecField(
     key: 'manufactureYear', label: 'سنة الصنع', kind: SpecKind.integer,
     min: 1950, max: 2100,
@@ -502,7 +503,8 @@ const SpecField _reachMeters = SpecField(
     hint: 'ارتفاع الرفع أو مدى الذراع بالمتر، كما في كتالوج المعدة');
 const SpecField _warrantyMonths = SpecField(
     key: 'warrantyMonths', label: 'مدة الضمان', kind: SpecKind.integer,
-    unit: 'شهر', min: 0, max: 240);
+    unit: 'شهر', min: 0, max: 240,
+    hint: 'مدة ضمانك للعيوب بعد البيع، واتركها فارغة إن لم يكن ضمان');
 const SpecField _sasoCertified = SpecField(
     key: 'sasoCertified', label: 'مطابق للمواصفة السعودية (SASO)',
     kind: SpecKind.boolean,
@@ -578,7 +580,8 @@ const SpecField _powerSourceHammer = SpecField(
 /// the page knows what it is. Required, on every one of them.
 const SpecField _otherKind = SpecField(
     key: 'otherKind', label: 'حدد الصنف', kind: SpecKind.text,
-    required: true);
+    required: true,
+    hint: 'اسمه الشائع عند التجار، مع نوعه أو مقاسه أو موديله');
 
 /// Shared because more than one type asks them, and a second inline copy is
 /// how one list of options quietly becomes two lists that disagree.
@@ -698,7 +701,8 @@ const List<SpecField> kCommonFields = <SpecField>[
         'سكراب',
         'أي حالة',
       ],
-      required: true),
+      required: true,
+      hint: 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال'),
   _origin,
   SpecField(
       key: 'sellerKind',
@@ -706,7 +710,8 @@ const List<SpecField> kCommonFields = <SpecField>[
       kind: SpecKind.choice,
       options: <String>['مصنع', 'موزّع / وكيل', 'تاجر تجزئة', 'مقاول', 'فرد',
           'أخرى'],
-      required: true),
+      required: true,
+      hint: 'صفتك أنت كصاحب الإعلان، لا صفة الشركة المصنّعة'),
   SpecField(
       key: 'paymentTerms',
       label: 'طريقة السداد',
@@ -719,7 +724,8 @@ const List<SpecField> kCommonFields = <SpecField>[
         'آجل 60 يوم',
         'حسب الاتفاق',
         'أخرى',
-      ]),
+      ],
+      hint: 'دفعة ومتبقي: جزء مقدّم ثم الباقي، وآجل: الدفع بعد التسليم'),
 ];
 
 /// Things counted in units — every family except equipment.
@@ -740,14 +746,16 @@ const List<SpecField> kUnitFields = <SpecField>[
       label: 'عدد القطع في الوحدة',
       kind: SpecKind.integer,
       min: 1,
-      max: 100000),
+      max: 100000,
+      hint: 'عدد القطع نفسها لا العبوات التي تحويها، مثل 12'),
   SpecField(
       key: 'packageWeight',
       label: 'وزن العبوة',
       kind: SpecKind.decimal,
       unit: 'كجم',
       min: 0,
-      max: 5000),
+      max: 5000,
+      hint: 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50'),
 ];
 
 /// Things described as machines — the equipment family only.
@@ -821,14 +829,16 @@ const List<SpecField> kSupplyFields = <SpecField>[
         'كمية محدودة',
         'أخرى',
       ],
-      required: true),
+      required: true,
+      hint: 'جاهزة عندك للتسليم، أو تجلبها بعد الطلب، أو في شحنة قادمة'),
   SpecField(
       key: 'leadTimeDays',
       label: 'مدة التوريد',
       kind: SpecKind.integer,
       unit: 'يوم',
       min: 0,
-      max: 365),
+      max: 365,
+      hint: 'من تأكيد الطلب حتى تصل البضاعة إلى المشتري، مثل 3'),
   SpecField(
       key: 'deliveryScope',
       label: 'نطاق التوصيل',
@@ -839,17 +849,20 @@ const List<SpecField> kSupplyFields = <SpecField>[
         'داخل المنطقة',
         'جميع مناطق المملكة',
       ],
-      required: true),
+      required: true,
+      hint: 'أبعد مكان توصّل إليه، وبدون توصيل إن كان الاستلام من عندك'),
   SpecField(
       key: 'deliveryIncluded',
       label: 'السعر شامل التوصيل',
-      kind: SpecKind.boolean),
+      kind: SpecKind.boolean,
+      hint: 'نعم إذا لم يدفع المشتري أجرة إضافية للتوصيل إلى موقعه'),
   SpecField(
       key: 'offloading',
       label: 'التنزيل والتفريغ',
       kind: SpecKind.choice,
       options: <String>['على المشتري', 'مشمول في السعر', 'مقابل رسوم إضافية',
-          'أخرى']),
+          'أخرى'],
+      hint: 'من ينزّل الحمولة من الشاحنة عند المشتري، وهل في ذلك رسوم'),
   _warrantyMonths,
 ];
 
@@ -860,7 +873,8 @@ const List<SpecField> kRentFields = <SpecField>[
       label: 'التأجير مع مشغّل',
       kind: SpecKind.choice,
       options: <String>['بدون مشغل', 'مع مشغل', 'الخياران متاحان', 'أخرى'],
-      required: true),
+      required: true,
+      hint: 'هل يرافقها مشغّل من عندك، أم يشغّلها المستأجر بنفسه'),
   SpecField(
       key: 'minRentalPeriod',
       label: 'أقل مدة إيجار',
@@ -878,41 +892,48 @@ const List<SpecField> kRentFields = <SpecField>[
         'أخرى',
       ],
       required: true,
-      retired: <String>['نصف يوم', '3 أشهر']),
+      retired: <String>['نصف يوم', '3 أشهر'],
+      hint: 'أقصر مدة تؤجّر بها، ومدة المشروع إلى أن ينتهي العمل'),
   SpecField(
       key: 'shiftHours',
       label: 'ساعات الوردية',
       kind: SpecKind.integer,
       unit: 'ساعة',
       min: 1,
-      max: 24),
+      max: 24,
+      hint: 'ساعات العمل في اليوم التي يغطيها السعر، مثل 8 أو 10'),
   SpecField(
       key: 'transportIncluded',
       label: 'النقل إلى الموقع مشمول',
-      kind: SpecKind.boolean),
+      kind: SpecKind.boolean,
+      hint: 'نعم إذا لم يدفع المستأجر أجرة نقل المعدة إلى موقعه'),
   SpecField(
       key: 'fuelResponsibility',
       label: 'الوقود على',
       kind: SpecKind.choice,
-      options: <String>['المؤجر', 'المستأجر', 'مشمول في السعر', 'أخرى']),
+      options: <String>['المؤجر', 'المستأجر', 'مشمول في السعر', 'أخرى'],
+      hint: 'من يتحمل ثمن الوقود، ومشمول يعني أنه داخل سعر الإيجار'),
   SpecField(
       key: 'maintenanceResponsibility',
       label: 'الصيانة والأعطال على',
       kind: SpecKind.choice,
-      options: <String>['المؤجر', 'المستأجر', 'أخرى']),
+      options: <String>['المؤجر', 'المستأجر', 'أخرى'],
+      hint: 'على من تقع الصيانة الدورية وإصلاح الأعطال أثناء الإيجار'),
   SpecField(
       key: 'insuranceCover',
       label: 'التأمين',
       kind: SpecKind.choice,
       options: <String>['على المؤجر (مشمول)', 'على المستأجر', 'لا يوجد',
-          'أخرى']),
+          'أخرى'],
+      hint: 'وثيقة تأمين على المعدة لدى شركة تأمين، لا مبلغ الضمان'),
   SpecField(
       key: 'rentDeposit',
       label: 'مبلغ التأمين (الضمان)',
       kind: SpecKind.decimal,
       unit: 'ريال',
       min: 0,
-      max: 10000000),
+      max: 10000000,
+      hint: 'مبلغ تأخذه من المستأجر ضمانًا لسلامة المعدة وإعادتها'),
 ];
 
 /// The extra questions a مطلوب adds.
@@ -930,15 +951,23 @@ const List<SpecField> kWantedFields = <SpecField>[
         'أخرى',
       ],
       required: true,
-      retired: <String>['تأجير']),
+      retired: <String>['تأجير'],
+      hint: 'هل تريد التوريد وحده، أم معه التركيب في موقعك'),
   SpecField(
-      key: 'neededByDate', label: 'مطلوب قبل تاريخ', kind: SpecKind.text),
+      key: 'neededByDate',
+      label: 'مطلوب قبل تاريخ',
+      kind: SpecKind.text,
+      hint: 'آخر موعد تحتاج فيه التسليم في موقعك'),
   SpecField(
-      key: 'neededDuration', label: 'المدة المطلوبة', kind: SpecKind.text),
+      key: 'neededDuration',
+      label: 'المدة المطلوبة',
+      kind: SpecKind.text,
+      hint: 'كم تحتاج المعدة في الموقع، مثل 10 أيام أو 3 أشهر'),
   SpecField(
       key: 'deliveryToSite',
       label: 'مطلوب التوصيل للموقع',
-      kind: SpecKind.boolean),
+      kind: SpecKind.boolean,
+      hint: 'نعم إذا كنت لا تريد استلام الطلب بنفسك من المورّد'),
 ];
 
 // -------------------------------------------------------------- the types

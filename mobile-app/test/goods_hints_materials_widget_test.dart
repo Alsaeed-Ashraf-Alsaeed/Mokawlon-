@@ -95,7 +95,7 @@ void main() {
       await openStepTwo(tester, stepTwoDraft('rebar', ListingOfferType.wantedBuy));
       expect(starCount(), 1, reason: 'a wish to buy requires «نطاق الطلب» and nothing else: the rebar\'s own «درجة الحديد», «القطر» and «الشكل» are optional');
       expect(inside(scopeOf('rebar', ListingOfferType.wantedBuy, 'requestScope'), find.text(' *')), findsOneWidget);
-      expect(find.text('الحالة المقبولة'), findsOneWidget, reason: 'the label of a wish is reworded: «الحالة» is of a shared block, B8d\'s hint');
+      expect(find.text('الحالة المقبولة'), findsOneWidget, reason: 'the label of a wish is reworded: «الحالة» is of a shared block, whose hint is B8d\'s (`goods_hints_shared_widget_test.dart`)');
       expect(hintDrawn('rebarGrade'), 'مختومة على السيخ نفسه وفي شهادة المصنع');
       expect(hintDrawn('rebarDiameter'), 'مقاس السيخ الاسمي كما في شهادة المصنع');
       expect(hintDrawn('rebarForm'), 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا');

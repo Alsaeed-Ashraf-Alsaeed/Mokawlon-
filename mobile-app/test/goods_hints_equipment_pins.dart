@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE WORDS OF THE EQUIPMENT FAMILY'S HINTS (goods plan §9, batch B8b): every equipment type (not the «أخرى» ones, which are batch B8d's) and every question of it that is not one of the five shared blocks still B8d's,
+// THE WORDS OF THE EQUIPMENT FAMILY'S HINTS (goods plan §9, batch B8b): every equipment type (not the «أخرى» ones, whose one question of their own is in `goods_hints_shared_pins.dart`) and every question of it that is not one of the five shared blocks (those are B8d's, in the same file),
 // as (type, mode, question) -> the exact hint. WRITTEN OUT BY HAND, never read from the catalogue under test: a hint changed in `listing_schema.dart` is a red test here, not a silent edit. Data only, read by
 // `goods_hints_materials_test.dart` (every hint a hinted question carries is a pinned one, of either family) and by `goods_hints_equipment_test.dart` (each pin is a question the type is asked in that mode).
 import 'package:real_state/data/marketplace/listing_schema.dart';

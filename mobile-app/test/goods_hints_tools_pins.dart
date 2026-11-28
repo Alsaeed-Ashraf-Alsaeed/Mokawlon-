@@ -2,8 +2,8 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE WORDS OF THE TOOLS AND SPARE-PARTS FAMILIES' HINTS (goods plan §9, batch B8c): every tools type (hand tools, power tools, ladders, safety) and every spare-parts type that is not «أخرى» (those are batch B8d's), and every question of it
-// that is not one of the five shared blocks still B8d's, as (type, mode, question) -> the exact hint. WRITTEN OUT AS LITERALS, never read from the catalogue under test: a hint changed in `listing_schema.dart` is a red test here, not a silent edit.
+// THE WORDS OF THE TOOLS AND SPARE-PARTS FAMILIES' HINTS (goods plan §9, batch B8c): every tools type (hand tools, power tools, ladders, safety) and every spare-parts type that is not «أخرى» (those are batch B8d's, in `goods_hints_shared_pins.dart`), and every question of it
+// that is not one of the five shared blocks (B8d's too), as (type, mode, question) -> the exact hint. WRITTEN OUT AS LITERALS, never read from the catalogue under test: a hint changed in `listing_schema.dart` is a red test here, not a silent edit.
 // Data only, read by `goods_hints_materials_test.dart` (every hint a hinted question carries is a pinned one, of any family) and by `goods_hints_tools_test.dart` (each pin is a question the type is asked in that mode, and every question is pinned).
 import 'package:real_state/data/marketplace/listing_schema.dart';
 

@@ -3,7 +3,7 @@
 // المؤلف: السيد بدير
 //
 // THE HINTS OF THE EQUIPMENT FAMILY (goods plan §9, G6, batch B8b; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are descriptive»). The family's 41 types (the 7 «أخرى»
-// ones are batch B8d's) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question outside the five shared blocks still B8d's, the rules (not the label, no full stop, 60 characters,
+// ones are walked too, and their words are in `goods_hints_shared_test.dart`) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question, the five shared blocks' included (B8d), the rules (not the label, no full stop, 60 characters,
 // Latin digits, no duty, no «المعروض», no «الآن»), every hint carried is a pinned one. THIS file holds what is the family's alone: (1) every word, as (type, mode, question) -> exact hint (`kEquipmentPins`, written out by hand in
 // `goods_hints_equipment_pins.dart`) and each of them is a question the type is asked in that mode; (2) THE MACHINE BLOCK, the eight questions only a machine is asked, with the words of each written out and the types that ask each of them;
 // (3) THE SHARED CONSTS the family uses, one declaration and one hint for every type that does, each user listed here by hand; (4) the places where one key means another thing.
