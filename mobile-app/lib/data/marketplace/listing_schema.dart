@@ -544,6 +544,27 @@ const SpecField _diameterMm = SpecField(
     key: 'diameterMm', label: 'القطر', kind: SpecKind.decimal,
     unit: 'مم', min: 0, max: 5000,
     hint: 'القياس الاسمي المكتوب على المنتج، مثل 25');
+// «القطر», «الدرجة أو الرتبة», «السماكة» and «اللون» of the tools types whose things are not what the shared ones above were worded for (goods plan §9, B8c): a welding rod is 2.5 to 5 mm (the shared example, 25, is a bar's or a pipe's)
+// and a wire 0.8 to 1.6, a cutting disc is 1 to 3 mm thick and 115 to 230 across (a bit is a few mm), a rod's grade is a class printed on its box (not a mill certificate), and a traffic cone has no paint number. The same key, label,
+// kind, unit and range as the shared declaration, so the seed is unchanged; only the hint differs (as with `_dimensionsMasonry`).
+const SpecField _diameterWeldMm = SpecField(
+    key: 'diameterMm', label: 'القطر', kind: SpecKind.decimal,
+    unit: 'مم', min: 0, max: 5000,
+    hint: 'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2');
+const SpecField _gradeWeldText = SpecField(
+    key: 'gradeText', label: 'الدرجة أو الرتبة', kind: SpecKind.text,
+    hint: 'مكتوبة على العلبة أو الأسطوانة، مثل E7018');
+const SpecField _diameterAbrasiveMm = SpecField(
+    key: 'diameterMm', label: 'القطر', kind: SpecKind.decimal,
+    unit: 'مم', min: 0, max: 5000,
+    hint: 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 125');
+const SpecField _thicknessAbrasiveMm = SpecField(
+    key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
+    unit: 'مم', min: 0, max: 5000,
+    hint: 'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6');
+const SpecField _colourTraffic = SpecField(
+    key: 'colour', label: 'اللون', kind: SpecKind.text,
+    hint: 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
 
 /// The one question every «أخرى» type asks, and the reason the escape hatch
 /// is not a hole in the catalogue: the seller names the thing in their own
@@ -1138,15 +1159,20 @@ const List<SpecField> _liftingFields = <SpecField>[
 
 /// Spare parts and attachments.
 const List<SpecField> _partFields = <SpecField>[
-  SpecField(key: 'partNumber', label: 'رقم القطعة', kind: SpecKind.text),
-  SpecField(key: 'fitsBrand', label: 'تناسب ماركة', kind: SpecKind.text),
-  SpecField(key: 'fitsModel', label: 'تناسب موديل', kind: SpecKind.text),
+  SpecField(key: 'partNumber', label: 'رقم القطعة', kind: SpecKind.text,
+      hint: 'مختوم على القطعة أو علبتها، أو في كتالوج قطع المعدة'),
+  SpecField(key: 'fitsBrand', label: 'تناسب ماركة', kind: SpecKind.text,
+      hint: 'ماركة المعدة التي تناسبها لا ماركة القطعة، مثل كوماتسو'),
+  SpecField(key: 'fitsModel', label: 'تناسب موديل', kind: SpecKind.text,
+      hint: 'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200'),
   SpecField(
       key: 'partGrade', label: 'نوع القطعة', kind: SpecKind.choice,
       options: <String>['أصلية (وكالة)', 'تجارية', 'مستعملة', 'مجدّدة',
-          'أخرى']),
+          'أخرى'],
+      hint: 'الأصلية من وكيل الماركة، والتجارية بديل جديد غير أصلي'),
   SpecField(
-      key: 'testedWorking', label: 'مفحوصة وتعمل', kind: SpecKind.boolean),
+      key: 'testedWorking', label: 'مفحوصة وتعمل', kind: SpecKind.boolean,
+      hint: 'نعم إذا جُرّبت القطعة على معدة وثبت أنها تعمل'),
 ];
 
 // -------------------------------------------------------------- the map
@@ -1975,7 +2001,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'powerToolKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['شنيور / دريل', 'مفك كهربائي', 'صاروخ قص وتجليخ',
             'منشار دائري', 'منشار أركت', 'راوتر', 'مسدس مسامير',
-            'خلاط دهان ومونة', 'مكنسة ورشة', 'هزاز خرسانة', 'أخرى']),_powerSource],
+            'خلاط دهان ومونة', 'مكنسة ورشة', 'هزاز خرسانة', 'أخرى'],
+          hint: 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط'),_powerSource],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,
   ),
@@ -1984,7 +2011,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'hammerKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)',
-            'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'], required: true), _powerSource,
+            'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'], required: true,
+          hint: 'بحسب حجم الأداة، أو الهواء أو الزيت الذي يشغّلها'), _powerSource,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,
@@ -1996,7 +2024,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['عدد قياس', 'مفكات ومفاتيح', 'كماشات وزرديات',
             'مطارق وأزاميل', 'عدد بناء ولياسة', 'عدد سباكة',
             'عدد كهرباء', 'عدد نجارة', 'عدد دهان', 'صناديق وحقائب عدة',
-            'سلالم ومناشير يدوية', 'أخرى']),
+            'سلالم ومناشير يدوية', 'أخرى'],
+          hint: 'بحسب نوع الأداة، أو الحرفة التي تُستعمل فيها'),
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _sellOffers,
@@ -2012,7 +2041,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'ppeKind', label: 'النوع', kind: SpecKind.multiChoice,
           options: <String>['خوذة', 'نظارات', 'قفازات', 'أحذية سلامة',
-            'سترة عاكسة', 'كمامة', 'واقي سمع', 'أخرى']),
+            'سترة عاكسة', 'كمامة', 'واقي سمع', 'أخرى'],
+          hint: 'المهمات التي يشملها الإعلان، واختر كل ما ينطبق'),
       _sasoCertified,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
@@ -2020,7 +2050,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
   ),
   'trafficSafety': ListingTypeSpec(
     key: 'trafficSafety', label: 'حواجز وأقماع وتنظيم مرور', group: ListingGroup.safety,
-    fields: <SpecField>[_dimensions, _colour],
+    fields: <SpecField>[_dimensions, _colourTraffic],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,
   ),
@@ -2040,12 +2070,15 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     key: 'tyresWheels', label: 'إطارات وجنوط', group: ListingGroup.spareParts,
     fields: <SpecField>[
       SpecField(key: 'tyreSize', label: 'مقاس الإطار', kind: SpecKind.text,
-          required: true),
+          required: true,
+          hint: 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5'),
       SpecField(key: 'tyreKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['هوائي', 'مصمت (Solid)', 'شبه مصمت', 'جنزير',
-            'جنط فقط', 'أخرى'], required: true),
+            'جنط فقط', 'أخرى'], required: true,
+          hint: 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير'),
       SpecField(key: 'treadRemaining', label: 'نسبة النقشة المتبقية',
-          kind: SpecKind.decimal, unit: '٪', min: 0, max: 100),
+          kind: SpecKind.decimal, unit: '٪', min: 0, max: 100,
+          hint: 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60'),
       ..._partFields,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
@@ -2591,11 +2624,13 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['إلكترود (بواري)', 'سلك لحام MIG',
             'سلك لحام TIG', 'فلكس', 'أسطوانة أكسجين', 'أسطوانة أسيتيلين',
             'أسطوانة أرجون', 'أسطوانة ثاني أكسيد الكربون', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز'),
       SpecField(key: 'cylinderFilled', label: 'الأسطوانة معبأة',
-          kind: SpecKind.boolean),
-      _diameterMm,
-      _gradeText,
+          kind: SpecKind.boolean,
+          hint: 'نعم إذا كانت الأسطوانة ممتلئة بالغاز عند التسليم'),
+      _diameterWeldMm,
+      _gradeWeldText,
     ],
     units: <String>['كيلوجرام', 'علبة', 'كرتون', 'قطعة'],
     offerTypes: _sellOffers,
@@ -2608,11 +2643,13 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['قرص قص حديد', 'قرص قص رخام وبلاط',
             'قرص تجليخ', 'قرص ألماس', 'لقمة خرسانة (شنيور)',
             'لقمة حديد وخشب', 'ريش منشار', 'ورق صنفرة', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'بحسب المادة التي تعمل عليها القطعة، كالحديد أو الرخام'),
       SpecField(key: 'fitsMachine', label: 'تناسب ماكينة',
-          kind: SpecKind.text),
-      _diameterMm,
-      _thicknessMm,
+          kind: SpecKind.text,
+          hint: 'الماكينة التي تُستعمل بها القطعة، مثل صاروخ 4.5 بوصة'),
+      _diameterAbrasiveMm,
+      _thicknessAbrasiveMm,
     ],
     units: <String>['قطعة', 'علبة', 'كرتون', 'طقم'],
     offerTypes: _sellOffers,
@@ -2626,11 +2663,13 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['حزام أمان كامل', 'حبل صدمة (لانيارد)',
             'خط حياة أفقي', 'خط حياة رأسي', 'نقاط تثبيت', 'شبك حماية',
             'حواجز حافة', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'القطعة الرئيسية في الإعلان، كالحزام أو الحبل أو خط الحياة'),
       SpecField(key: 'safetyStandard', label: 'المواصفة',
           kind: SpecKind.choice,
           options: <String>['EN 361', 'EN 354', 'ANSI Z359', 'OSHA',
-            'أخرى']),
+            'أخرى'],
+          hint: 'المطبوعة على بطاقة القطعة أو في دليل المنتج'),
       _sasoCertified,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
@@ -2643,7 +2682,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'elecPartKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['بطارية', 'دينمو (ألترنيتر)', 'مارش (سلف)',
             'كمبيوتر (ECU)', 'حساسات', 'ضفيرة أسلاك', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'القطعة الكهربائية أو الإلكترونية الرئيسية في الإعلان'),
       ..._partFields,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
@@ -2656,7 +2696,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'drivePartKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['جيربوكس', 'دفرنس', 'عكس (كلتش)', 'كردان',
             'محاور (أكسل)', 'فرامل', 'أخرى'],
-          required: true),
+          required: true,
+          hint: 'القطعة الرئيسية في الإعلان من نقل الحركة أو الفرامل'),
       ..._partFields,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],

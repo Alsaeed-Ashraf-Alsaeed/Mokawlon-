@@ -65,9 +65,8 @@ class SpecField {
   /// hints below each field to describe what the field does»). Form copy only — never stored, never sent, and no
   /// validation reads it. Every question of the property catalogue has one (`property_field_hints_test.dart`); the
   /// marketplace (goods) catalogue has them where its batches have written them: B5's two, and under every question a
-  /// materials or an equipment type declares itself and the machine block (B8a, B8b). The questions of the tools and
-  /// spare-parts types (B8c), the other shared blocks and the «أخرى» types (B8d) are still to come, and a question
-  /// without one is drawn as before.
+  /// materials, an equipment, a tools or a spare-parts type declares itself and the machine block (B8a, B8b, B8c). The
+  /// other shared blocks and the «أخرى» types (B8d) are still to come, and a question without one is drawn as before.
   final String? hint;
 
   // WHEN A QUESTION IS ASKED (owner, 19 Nov 2026: «the details we ask should be precisely details that are only

@@ -2,31 +2,32 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// A HINT UNDER EVERY QUESTION OF A MATERIALS OR AN EQUIPMENT TYPE (goods plan §9, G6, batches B8a and B8b; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure
+// A HINT UNDER EVERY QUESTION OF A MATERIALS, EQUIPMENT, TOOLS OR SPARE-PARTS TYPE (goods plan §9, G6, batches B8a, B8b and B8c; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure
 // they are descriptive»). Form copy only: never stored, never sent, no validation reads it. The hint is declared inline on the question in `listing_schema.dart`, as the property catalogue does.
 //
-// WHAT IS PINNED HERE. (1) COVERAGE: every question a materials or an equipment type is asked in every mode it is offered in (`askedFor`) has a hint, except the questions a type takes from one of the five shared blocks that are
+// WHAT IS PINNED HERE. (1) COVERAGE: every question a materials, equipment, tools or spare-parts type is asked in every mode it is offered in (`askedFor`) has a hint, except the questions a type takes from one of the five shared blocks that are
 // still B8d's (by origin: a type's own `powerSource` is walked) and the «أخرى» types (batch B8d). The sixth block, the machine block, is the equipment family's own and is walked. (2) THE RULES a hint keeps: it is not the label, ends
 // in no full stop, is short, holds no digit but a Latin one, promises nothing, says nothing of «المعروض» or of «الآن» (a wish reads it too), and holds none of the characters the catalogue generator's reader of this file is not told about.
 // (3) THE WORDS: every word the catalogue declares for a materials question, as (type, mode, question) -> exact hint, written out by hand here and never read from the catalogue, across every group, so a changed word is a red test and not a
-// silent edit (the equipment family's are in `goods_hints_equipment_pins.dart`, held by `goods_hints_equipment_test.dart`). (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions
+// silent edit (the equipment family's are in `goods_hints_equipment_pins.dart`, held by `goods_hints_equipment_test.dart`, and the tools and spare-parts families' in `goods_hints_tools_pins.dart`, held by `goods_hints_tools_test.dart`). (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions
 // carry it under the label they are reworded to. (5) THE SHARED CONSTS: one declaration, one hint, for every type that uses it, the types of other families included.
 //
-// B8c (tools and spare parts) and B8d («أخرى» and the five shared blocks) each ADD their family to [kHintedFamilies]; B8d also DELETES [kSharedBlockKeys] and the «أخرى» skip.
+// B8c (tools and spare parts) ADDED its two families to [kHintedFamilies]; B8d («أخرى» and the five shared blocks) also DELETES [kSharedBlockKeys] and the «أخرى» skip.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart';
 
 import 'goods_hints_equipment_pins.dart';
+import 'goods_hints_tools_pins.dart';
 
 /// The families whose questions have their hints (written out, not derived).
-const Set<ListingFamily> kHintedFamilies = <ListingFamily>{ListingFamily.materials, ListingFamily.equipment};
+const Set<ListingFamily> kHintedFamilies = <ListingFamily>{ListingFamily.materials, ListingFamily.equipment, ListingFamily.tools, ListingFamily.spareParts};
 
 /// The keys of the five shared blocks that are still B8d's (`kCommonFields`, `kUnitFields`, `kSupplyFields`, `kRentFields`, `kWantedFields`), written out. Their hints are batch B8d's, so a question a type takes from the
 /// block under one of these keys is not required to have one yet (a type that declares the key itself is, see `_fromSharedBlock`); a test below holds this list to the blocks, so a key added to a block cannot slip under the exemption unseen.
 /// The machine block (`kMachineFields`: «سنة الصنع», «ساعات التشغيل», «مصدر الطاقة», the serial number, the registration, the inspection, the maintenance, the proof of ownership) is NOT here since B8b: it is asked of the equipment family alone
-/// (and its «مصدر الطاقة» by types of the materials and tools families that declare it themselves), so its hints are that family's.
+/// (and its «مصدر الطاقة» by types of the materials and tools families that declare it themselves), so its hints are that family's. The spare-part block (`_partFields`) is a type's own, not one of the five, and is walked since B8c.
 const Set<String> kSharedBlockKeys = <String>{
   // kCommonFields
   'condition', 'origin', 'sellerKind', 'paymentTerms',
@@ -206,10 +207,19 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
 SpecField _asked(String type, ListingOfferType offer, String key) => askedFor(kListingTypes[type]!, offer).firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('$type / ${offer.name} does not ask $key'));
 
 void main() {
-  group('COVERAGE: a hint under every question of a materials or an equipment type', () {
-    test('the set walked is the 60 materials types and the 41 equipment types (the 14 and the 7 «أخرى» left to B8d), each in the modes it is offered in', () {
+  group('COVERAGE: a hint under every question of a materials, an equipment, a tools or a spare-parts type', () {
+    test('the set walked is the 60 materials types, the 41 equipment types, the 10 tools types and the 8 spare-parts types (the 14, 7, 3 and 2 «أخرى» left to B8d), each in the modes it is offered in', () {
       final Set<String> types = <String>{for (final _Question q in _hintedQuestions()) q.spec.key};
-      expect(types.length, 101);
+      expect(types.length, 119);
+      expect(types, containsAll(kToolsTypes), reason: 'every tools type, written out in the pins file');
+      expect(types, containsAll(kSparePartsTypes), reason: 'every spare-parts type, written out in the pins file');
+      expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.group.family == ListingFamily.tools) q.spec.key}.length, 10);
+      expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.group.family == ListingFamily.spareParts) q.spec.key}.length, 8);
+      // A tool or a part is sold and wanted to buy; the five that are hired are hired and wanted to hire as well (power tools, hammers, traffic safety, fall protection, attachments).
+      for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes]) {
+        final Set<String> modes = <String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == t) q.offer.name};
+        expect(modes, const <String>{'powerTool', 'demolitionHammer', 'trafficSafety', 'fallProtection', 'equipmentAttachment'}.contains(t) ? <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'} : <String>{'sale', 'wantedBuy'}, reason: t);
+      }
       expect(types, containsAll(<String>['cement', 'rebar', 'paint', 'generatorSet', 'elevator', 'fireSystem']));
       expect(types, containsAll(kEquipmentTypes), reason: 'every equipment type, written out in the pins file');
       expect(kEquipmentTypes.length, 41);
@@ -222,7 +232,8 @@ void main() {
       for (final String t in kEquipmentTypes) {
         expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == t) q.offer.name}, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'}, reason: t);
       }
-      expect(_hintedQuestions().length, greaterThan(1900), reason: 'the walk is not vacuous');
+      expect(_hintedQuestions().length, greaterThan(2100), reason: 'the walk is not vacuous');
+      expect(_hintedQuestions().where((_Question q) => q.spec.group.family == ListingFamily.tools || q.spec.group.family == ListingFamily.spareParts).length, 162, reason: 'the tools and spare-parts questions walked are the 162 pinned in `kToolsPins`');
       // The exemption is by origin: a shared-block key a type DECLARES ITSELF is walked (a water pump's, a solar system's and a generator set's own «مصدر الطاقة»), one it takes from the block is not.
       // The machine block is not exempt at all since B8b: its «مصدر الطاقة» is walked under every equipment type with an engine, and under none without one.
       final Set<String> powerSource = <String>{for (final _Question q in _hintedQuestions()) if (q.field.key == 'powerSource') q.spec.key};
@@ -254,11 +265,15 @@ void main() {
       expect(<String>{for (final SpecField f in kMachineFields) f.key}, <String>{'manufactureYear', 'operatingHours', 'powerSource', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'});
     });
 
-    test('the «أخرى» types are the 14 of the materials groups and the 7 of the equipment groups, and none of them is in the walk', () {
+    test('the «أخرى» types are the 14 of the materials groups, the 7 of the equipment groups, the 3 of the tools groups and the 2 of the spare-parts groups, and none of them is in the walk', () {
       final List<String> others = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.materials && s.label == 'أخرى') s.key];
       expect(others.length, 14);
       final List<String> equipmentOthers = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.equipment && s.label == 'أخرى') s.key];
       expect(equipmentOthers.length, 7);
+      final List<String> toolsOthers = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.tools && s.label == 'أخرى') s.key];
+      expect(toolsOthers.toSet(), <String>{'otherTools', 'otherSafety', 'otherMiscTools'});
+      final List<String> partsOthers = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.spareParts && s.label == 'أخرى') s.key];
+      expect(partsOthers.toSet(), <String>{'otherSpareParts', 'otherMiscSpareParts'});
     });
   });
 
@@ -331,8 +346,8 @@ void main() {
     });
 
     test('EVERY hint a hinted question carries is a pinned one: no word of the catalogue can change without a test changing', () {
-      // The materials' words here, the equipment's in the pins file (`kEquipmentPins`): one set, so a hint of either family that no pin holds is a red test.
-      final Set<String> pinned = <String>{for (final p in _pins) '${p.key}|${p.hint}', for (final p in kEquipmentPins) '${p.key}|${p.hint}'};
+      // The materials' words here, the equipment's in the pins file (`kEquipmentPins`), the tools' and the spare parts' in theirs (`kToolsPins`): one set, so a hint of any family that no pin holds is a red test.
+      final Set<String> pinned = <String>{for (final p in _pins) '${p.key}|${p.hint}', for (final p in kEquipmentPins) '${p.key}|${p.hint}', for (final p in kToolsPins) '${p.key}|${p.hint}'};
       final List<String> loose = <String>[for (final _Question q in _hintedQuestions()) if (q.field.hint != null && !pinned.contains('${q.field.key}|${q.field.hint}')) '${_where(q)}: ${q.field.hint}'];
       expect(loose, isEmpty);
     });
@@ -465,9 +480,12 @@ void main() {
       for (final String t in <String>['timber', 'doorWood', 'portableCabin', 'steelFormwork', 'trenchShoring']) {
         expect(hintOf(t, 'dimensions'), 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م', reason: t);
       }
-      expect(hintOf('trafficSafety', 'colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
+      // A traffic cone has no paint number: its «اللون» is its own (B8c), and the shared one stays the paint's and the rest of the materials'.
+      expect(hintOf('trafficSafety', 'colour'), 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
+      expect(hintOf('paint', 'colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
       expect(hintOf('timberFormwork', 'thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
-      expect(hintOf('abrasivesBits', 'thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
+      // A cutting disc is 1 to 3 mm thick: its «السماكة» is its own (B8c), where the shared example, 12, would be ten times too thick.
+      expect(hintOf('abrasivesBits', 'thicknessMm'), 'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6');
     });
 
     test('«قدرة المحرك», «الحمولة», «السعة», «البحر», «السعر شامل التركيب»: the equipment types that share a const with a materials type say what it says', () {
@@ -477,8 +495,11 @@ void main() {
       expect(hintOf('gantryCrane', 'spanM'), 'المسافة بين الركيزتين الرئيسيتين على جانبي الهيكل، مثل 24');
       expect(hintOf('gantryCrane', 'installationIncluded'), 'نعم إذا كان السعر يشمل تركيبه في الموقع');
       expect(hintOf('powerTool', 'powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع');
-      expect(hintOf('weldingConsumables', 'diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
-      expect(hintOf('weldingConsumables', 'gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
+      // A welding rod is 2.5 to 5 mm and its grade is a class on its box: «القطر» and «الدرجة أو الرتبة» are the type's own (B8c); the shared ones stay a bar's.
+      expect(hintOf('weldingConsumables', 'diameterMm'), 'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2');
+      expect(hintOf('weldingConsumables', 'gradeText'), 'مكتوبة على العلبة أو الأسطوانة، مثل E7018');
+      expect(hintOf('rebar', 'diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
+      expect(hintOf('rebar', 'gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
     });
 
     test('«المقاس» of a unit of masonry (a block, a brick, a precast piece, an interlock) is three-dimensional and has its own hint; the one shared with a tile, a cabin and a door is not, and the two are told apart', () {

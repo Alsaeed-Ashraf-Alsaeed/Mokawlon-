@@ -1,0 +1,199 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE HINTS OF A TOOLS OR A SPARE-PARTS TYPE, DRAWN (goods plan §9, batch B8c): the form is opened on step 2 over a draft of a power tool (a sale and a hire), welding consumables (a sale: its own «القطر» and «الدرجة أو الرتبة»), a ladder (a sale),
+// a spare part (a wish to buy one, and a hire of an attachment), the spare-parts type with the most questions (tyres and wheels), and the safety types, and the line under each question is read off the screen by its key `spec-hint-<key>` and by the words
+// it holds. A choice, several choices, a yes or a no, a number and a text are each drawn. The words are written out here, never read from the catalogue.
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+
+import 'goods_form_harness.dart';
+import 'goods_step_two_harness.dart';
+
+/// The words of the hint under the question [key], or null while none is drawn.
+String? hintDrawn(String key) {
+  final Finder found = find.byKey(ValueKey<String>('spec-hint-$key'), skipOffstage: false);
+  if (found.evaluate().isEmpty) return null;
+  return (found.evaluate().single.widget as Text).data;
+}
+
+const String _powerSource = 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
+const String _saso = 'نعم إن كانت له شهادة من هيئة المواصفات السعودية';
+/// The five questions of the spare-part block, as they are drawn under every spare-parts type.
+const Map<String, String> _part = <String, String>{
+  'partNumber': 'مختوم على القطعة أو علبتها، أو في كتالوج قطع المعدة',
+  'fitsBrand': 'ماركة المعدة التي تناسبها لا ماركة القطعة، مثل كوماتسو',
+  'fitsModel': 'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200',
+  'partGrade': 'الأصلية من وكيل الماركة، والتجارية بديل جديد غير أصلي',
+  'testedWorking': 'نعم إذا جُرّبت القطعة على معدة وثبت أنها تعمل',
+};
+
+void main() {
+  final GoodsFormSession session = GoodsFormSession();
+  setUpAll(() {
+    WidgetController.hitTestWarningShouldBeFatal = true;
+  });
+  tearDown(() {
+    session.restore();
+  });
+
+  group('a sale and a hire of a power tool: «النوع» and «مصدر الطاقة» are drawn under each mode, in their own frames', () {
+    testWidgets('a SALE: «النوع» says what the tool does, «مصدر الطاقة» says what the machine block says, each under its own label and above its chips', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('powerTool', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('powerToolKind'), 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط');
+      expect(hintDrawn('powerSource'), _powerSource);
+      final Finder scope = scopeOf('powerTool', ListingOfferType.sale, 'powerToolKind');
+      expect(scope, findsOneWidget);
+      expect(inside(scope, find.text('النوع')), findsOneWidget);
+      expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-powerToolKind'))), findsOneWidget, reason: 'the hint is in the question\'s own frame, not another\'s');
+      final double label = tester.getTopLeft(inside(scope, find.text('النوع'))).dy;
+      final double hint = tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-powerToolKind'))).dy;
+      final double chip = tester.getTopLeft(inside(scope, find.widgetWithText(ChoiceChip, 'شنيور / دريل'))).dy;
+      expect(label, lessThan(hint));
+      expect(hint, lessThan(chip));
+      // A tool is asked nothing of the machine block: no year, no hours, no serial number (CONTROL: the two hints above are drawn, so these absences are not a finder that cannot see).
+      for (final String key in <String>['manufactureYear', 'operatingHours', 'serialNumber', 'hercRegistered']) {
+        expect(hintDrawn(key), isNull, reason: key);
+        expect(find.byKey(ValueKey<String>('powerTool|sale|$key'), skipOffstage: false), findsNothing, reason: key);
+      }
+    });
+
+    testWidgets('a HIRE: the same two questions with the same words under a hire', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('powerTool', ListingOfferType.rent));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('powerToolKind'), 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط');
+      expect(hintDrawn('powerSource'), _powerSource);
+      expect(find.byKey(const ValueKey<String>('powerTool|rent|powerToolKind'), skipOffstage: false), findsOneWidget);
+    });
+
+    testWidgets('a WISH TO RENT a hammer: «النوع» and «مصدر الطاقة» say the same words, and the hammer\'s kind says what tells its chips apart', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('demolitionHammer', ListingOfferType.wantedRent));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('hammerKind'), 'بحسب حجم الأداة، أو الهواء أو الزيت الذي يشغّلها');
+      expect(hintDrawn('powerSource'), _powerSource);
+    });
+  });
+
+  group('a sale of welding consumables draws its OWN «القطر» and «الدرجة أو الرتبة»: a rod is 3.2 mm, not 25', () {
+    testWidgets('«النوع», «الأسطوانة معبأة» (a yes or a no), «القطر» (3.2 or 1.2) and «الدرجة أو الرتبة» (E7018)', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('weldingConsumables', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('weldConsumableKind'), 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز');
+      expect(hintDrawn('cylinderFilled'), 'نعم إذا كانت الأسطوانة ممتلئة بالغاز عند التسليم');
+      expect(hintDrawn('diameterMm'), 'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2');
+      expect(hintDrawn('gradeText'), 'مكتوبة على العلبة أو الأسطوانة، مثل E7018');
+      final Finder scope = scopeOf('weldingConsumables', ListingOfferType.sale, 'diameterMm');
+      expect(inside(scope, find.text('القطر')), findsOneWidget);
+      expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-diameterMm'))), findsOneWidget, reason: 'the hint is in «القطر»\'s own frame');
+    });
+
+    testWidgets('CONTROL: the shared «القطر» is still drawn, with «مثل 25», under a sale of rebar, which it was worded for', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('rebar', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
+    });
+
+    testWidgets('a sale of cutting discs and bits: «القطر» and «السماكة» are a disc\'s (125 across, 1.6 thick), and «تناسب ماكينة» names the machine', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('abrasivesBits', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('abrasiveKind'), 'بحسب المادة التي تعمل عليها القطعة، كالحديد أو الرخام');
+      expect(hintDrawn('fitsMachine'), 'الماكينة التي تُستعمل بها القطعة، مثل صاروخ 4.5 بوصة');
+      expect(hintDrawn('diameterMm'), 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 125');
+      expect(hintDrawn('thicknessMm'), 'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6');
+    });
+  });
+
+  group('a sale of a ladder', () {
+    testWidgets('«الطول» says the piece\'s length or the longest it extends to: one number', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('ladder', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('lengthM'), 'طول القطعة بالمتر، أو أقصى طول لها إن كانت تُمدّ، مثل 3');
+      final Finder scope = scopeOf('ladder', ListingOfferType.sale, 'lengthM');
+      expect(inside(scope, find.text('الطول')), findsOneWidget);
+      expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-lengthM'))), findsOneWidget);
+    });
+  });
+
+  group('a wish to buy a spare part draws the five questions of the block with the words a seller reads', () {
+    testWidgets('engine parts, a WISH TO BUY: «رقم القطعة», «تناسب ماركة», «تناسب موديل», «نوع القطعة» (a choice) and «مفحوصة وتعمل» (a yes or a no), and no machine block', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('engineParts', ListingOfferType.wantedBuy));
+      expect(stepTwoTitle, findsOneWidget);
+      for (final MapEntry<String, String> e in _part.entries) {
+        expect(hintDrawn(e.key), e.value, reason: e.key);
+        expect(find.byKey(ValueKey<String>('engineParts|wantedBuy|${e.key}'), skipOffstage: false), findsOneWidget, reason: '${e.key}: the question is drawn in its own frame (CONTROL)');
+      }
+      // A wish asks the year of nobody but a machine: a part has none, and no hint is drawn without its question.
+      expect(hintDrawn('manufactureYear'), isNull);
+      expect(find.byKey(const ValueKey<String>('engineParts|wantedBuy|manufactureYear'), skipOffstage: false), findsNothing);
+      final Finder scope = scopeOf('engineParts', ListingOfferType.wantedBuy, 'partGrade');
+      final double label = tester.getTopLeft(inside(scope, find.text('نوع القطعة'))).dy;
+      final double hint = tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-partGrade'))).dy;
+      final double chip = tester.getTopLeft(inside(scope, find.widgetWithText(ChoiceChip, 'تجارية'))).dy;
+      expect(label, lessThan(hint));
+      expect(hint, lessThan(chip));
+    });
+
+    testWidgets('an attachment is HIRED too: a hire asks the same five, with the same words', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('equipmentAttachment', ListingOfferType.rent));
+      expect(stepTwoTitle, findsOneWidget);
+      for (final MapEntry<String, String> e in _part.entries) {
+        expect(hintDrawn(e.key), e.value, reason: e.key);
+      }
+    });
+  });
+
+  group('tyres and wheels, the spare-parts type with the most questions: eight, and each draws its hint', () {
+    testWidgets('«مقاس الإطار» (a text), «النوع» (a choice), «نسبة النقشة المتبقية» (a number) and the five of the block, in a sale', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5');
+      expect(hintDrawn('tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
+      expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
+      for (final MapEntry<String, String> e in _part.entries) {
+        expect(hintDrawn(e.key), e.value, reason: e.key);
+      }
+      for (final String key in <String>['tyreSize', 'tyreKind', 'treadRemaining', ..._part.keys]) {
+        expect(find.byKey(ValueKey<String>('tyresWheels|sale|$key'), skipOffstage: false), findsOneWidget, reason: '$key: eight questions in eight frames');
+      }
+      final Finder scope = scopeOf('tyresWheels', ListingOfferType.sale, 'tyreSize');
+      expect(inside(scope, find.text('مقاس الإطار')), findsOneWidget);
+      expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-tyreSize'))), findsOneWidget);
+    });
+
+    testWidgets('a WISH TO BUY tyres draws the same eight', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.wantedBuy));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5');
+      expect(hintDrawn('tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
+      expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
+      expect(hintDrawn('partNumber'), _part['partNumber']);
+    });
+  });
+
+  group('the safety types', () {
+    testWidgets('a SALE of personal protection: «النوع» (several choices) and «مطابق للمواصفة السعودية (SASO)» (a yes or a no)', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('ppe', ListingOfferType.sale));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('ppeKind'), 'المهمات التي يشملها الإعلان، واختر كل ما ينطبق');
+      expect(hintDrawn('sasoCertified'), _saso);
+    });
+
+    testWidgets('a HIRE of fall protection: «النوع», «المواصفة» (a choice) and the certificate', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('fallProtection', ListingOfferType.rent));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('fallProtectionKind'), 'القطعة الرئيسية في الإعلان، كالحزام أو الحبل أو خط الحياة');
+      expect(hintDrawn('safetyStandard'), 'المطبوعة على بطاقة القطعة أو في دليل المنتج');
+      expect(hintDrawn('sasoCertified'), _saso);
+    });
+
+    testWidgets('a HIRE of barriers and cones: «المقاس» is the shared one, «اللون» is its OWN (a cone is orange, with no paint number)', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('trafficSafety', ListingOfferType.rent));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('dimensions'), 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م');
+      expect(hintDrawn('colour'), 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
+    });
+  });
+}

@@ -1,0 +1,261 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// THE HINTS OF THE TOOLS AND SPARE-PARTS FAMILIES (goods plan §9, G6, batch B8c; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are descriptive»). The 10 tools types and the 8 spare-parts
+// types (the 5 «أخرى» ones are batch B8d's) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question outside the five shared blocks still B8d's, the rules (not the label, no full stop, 60
+// characters, Latin digits, no duty, no «المعروض», no «الآن»), every hint carried is a pinned one. THIS file holds what is these two families' alone: (1) every word, as (type, mode, question) -> exact hint (`kToolsPins`, written out in
+// `goods_hints_tools_pins.dart`), each of them a question the type is asked in that mode, and every question pinned; (2) THE SHARED DECLARATIONS they use (the spare-part block, the safety certificate, the power source, the length, the size) and the five
+// own declarations a tools type has where the shared one reads wrong; (3) the places where one key means another thing («النوع» of ten types); (4) that a tool or a part is asked nothing of the machine block.
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_form_plan.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+
+import 'goods_hints_tools_pins.dart';
+
+const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
+
+SpecField _asked(String type, ListingOfferType offer, String key) => askedFor(kListingTypes[type]!, offer).firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('$type / ${offer.name} does not ask $key'));
+
+SpecField _declared(String type, String key) => kListingTypes[type]!.fields.firstWhere((SpecField f) => f.key == key);
+
+String _hintOf(String type, String key) => _declared(type, key).hint ?? '(no hint)';
+
+/// The words of the spare-part block (`_partFields`): one declaration, five questions, said the same under all eight spare-parts types (the attachment type is hired too, and says them in a hire).
+const Map<String, String> _partWords = <String, String>{
+  'partNumber': 'مختوم على القطعة أو علبتها، أو في كتالوج قطع المعدة',
+  'fitsBrand': 'ماركة المعدة التي تناسبها لا ماركة القطعة، مثل كوماتسو',
+  'fitsModel': 'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200',
+  'partGrade': 'الأصلية من وكيل الماركة، والتجارية بديل جديد غير أصلي',
+  'testedWorking': 'نعم إذا جُرّبت القطعة على معدة وثبت أنها تعمل',
+};
+
+/// What each of the five shared blocks' questions is; none of them is a tool's or a part's own, and none is walked yet (batch B8d).
+const Set<String> _machineBlockKeys = <String>{'manufactureYear', 'operatingHours', 'serialNumber', 'hercRegistered', 'inspectionValidTo', 'maintenanceStatus', 'ownershipDoc'};
+
+void main() {
+  group('THE WORDS: every pin of the tools and spare-parts families, type · mode · question → the exact hint', () {
+    test('the two lists are the families\' types that are not «أخرى», across the three groups, and the pins reach all four modes', () {
+      expect(kToolsTypes.length, 10);
+      expect(kSparePartsTypes.length, 8);
+      final List<String> tools = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.tools && s.label != 'أخرى') s.key];
+      final List<String> parts = <String>[for (final ListingTypeSpec s in kListingTypes.values) if (s.group.family == ListingFamily.spareParts && s.label != 'أخرى') s.key];
+      expect(tools.toSet(), kToolsTypes.toSet(), reason: 'the tools types, written out');
+      expect(parts.toSet(), kSparePartsTypes.toSet(), reason: 'the spare-parts types, written out');
+      expect(<ListingGroup>{for (final String t in kToolsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.tools, ListingGroup.safety});
+      expect(<ListingGroup>{for (final String t in kSparePartsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.spareParts});
+      expect(kToolsPins.length, 162);
+      expect(<String>{for (final p in kToolsPins) p.type}, <String>{...kToolsTypes, ...kSparePartsTypes}, reason: 'every type is pinned');
+      expect(<ListingOfferType>{for (final p in kToolsPins) p.offer}, <ListingOfferType>{_sale, _rent, _buy, _wantRent});
+      for (final p in kToolsPins) {
+        expect(p.hint.length, lessThanOrEqualTo(60), reason: '${p.type} / ${p.key}');
+        expect(p.hint, isNotEmpty, reason: '${p.type} / ${p.key}');
+      }
+      // No question is pinned twice in one mode.
+      expect(<String>{for (final p in kToolsPins) '${p.type}|${p.offer.name}|${p.key}'}.length, kToolsPins.length);
+    });
+
+    test('each pin', () {
+      for (final p in kToolsPins) {
+        expect(_asked(p.type, p.offer, p.key).hint, p.hint, reason: '${p.type} / ${p.offer.name} / ${p.key}');
+      }
+    });
+
+    test('EVERY question a tools or a spare-parts type declares itself and is asked in a mode has a pin of that type, mode and key (a question with no pin, or a pin of a question no longer asked, is a red test)', () {
+      final Set<String> pinned = <String>{for (final p in kToolsPins) '${p.type}|${p.offer.name}|${p.key}'};
+      final Set<String> own = <String>{
+        for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes])
+          for (final ListingOfferType offer in kListingTypes[t]!.offerTypes)
+            for (final SpecField f in askedFor(kListingTypes[t]!, offer))
+              if (kListingTypes[t]!.fields.any((SpecField d) => d.key == f.key)) '$t|${offer.name}|${f.key}',
+      };
+      expect(own.difference(pinned), isEmpty, reason: 'a question of a tools or a spare-parts type with no pin');
+      expect(pinned.difference(own), isEmpty, reason: 'a pin of a question the type is not asked in that mode');
+    });
+
+    test('the modes each type is offered in: a wish is pinned wherever the type takes one, a hire only of the six types that are hired', () {
+      final Map<String, Set<String>> modes = <String, Set<String>>{};
+      for (final p in kToolsPins) {
+        modes.putIfAbsent(p.type, () => <String>{}).add(p.offer.name);
+      }
+      const Set<String> hired = <String>{'powerTool', 'demolitionHammer', 'trafficSafety', 'fallProtection', 'equipmentAttachment'};
+      for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes]) {
+        expect(modes[t], hired.contains(t) ? <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'} : <String>{'sale', 'wantedBuy'}, reason: t);
+      }
+      expect(hired.length, 5);
+    });
+  });
+
+  group('THE SPARE-PART BLOCK: five questions, one declaration, the same words under every type that asks them', () {
+    const List<String> users = <String>['equipmentAttachment', 'tyresWheels', 'filtersOils', 'engineParts', 'hydraulicParts', 'undercarriage', 'electricalParts', 'transmissionParts'];
+
+    test('all eight spare-parts types declare the five and say the same words under each', () {
+      expect(users.toSet(), kSparePartsTypes.toSet());
+      for (final String t in users) {
+        for (final MapEntry<String, String> e in _partWords.entries) {
+          expect(_hintOf(t, e.key), e.value, reason: '$t / ${e.key}');
+        }
+        expect(<String>{for (final SpecField f in kListingTypes[t]!.fields) f.key}.containsAll(_partWords.keys), isTrue, reason: t);
+      }
+      // The words do not repeat the label, and each one is told apart from the others.
+      expect(_partWords.values.toSet().length, _partWords.length);
+    });
+
+    test('a hire of an attachment, and a wish to buy or to rent one, are asked the five and say them: the words read right for a hirer and for a buyer as for a seller', () {
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        for (final MapEntry<String, String> e in _partWords.entries) {
+          expect(_asked('equipmentAttachment', offer, e.key).hint, e.value, reason: '${offer.name} / ${e.key}');
+        }
+      }
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+        for (final MapEntry<String, String> e in _partWords.entries) {
+          expect(_asked('engineParts', offer, e.key).hint, e.value, reason: '${offer.name} / ${e.key}');
+        }
+      }
+    });
+
+    test('the tyre type asks three questions of its own before the block\'s five, and says its own words', () {
+      expect(_hintOf('tyresWheels', 'tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5');
+      expect(_hintOf('tyresWheels', 'tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
+      expect(_hintOf('tyresWheels', 'treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
+      expect(kListingTypes['tyresWheels']!.fields.map((SpecField f) => f.key).toList(), <String>['tyreSize', 'tyreKind', 'treadRemaining', 'partNumber', 'fitsBrand', 'fitsModel', 'partGrade', 'testedWorking']);
+      // The most questions of any tools or spare-parts type: eight in step 2.
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+        final int own = askedFor(kListingTypes['tyresWheels']!, offer).where((SpecField f) => kListingTypes['tyresWheels']!.fields.any((SpecField d) => d.key == f.key)).length;
+        expect(own, 8, reason: offer.name);
+        for (final String other in <String>[...kToolsTypes, ...kSparePartsTypes]) {
+          if (other == 'tyresWheels') continue;
+          final int n = askedFor(kListingTypes[other]!, offer).where((SpecField f) => kListingTypes[other]!.fields.any((SpecField d) => d.key == f.key)).length;
+          expect(n, lessThanOrEqualTo(8), reason: '$other / ${offer.name}');
+        }
+      }
+    });
+  });
+
+  group('THE FIVE OWN DECLARATIONS: where the shared one reads wrong under a tools type, the type has its own, with the same key, label, kind, unit and range', () {
+    String shared(String type, String key) => _hintOf(type, key);
+
+    void sameButHint(String type, String key, String ofType) {
+      final SpecField a = _declared(type, key), b = _declared(ofType, key);
+      expect((a.key, a.label, a.kind, a.unit, a.min, a.max, a.options, a.required), (b.key, b.label, b.kind, b.unit, b.min, b.max, b.options, b.required), reason: '$type / $key is the shared question of $ofType, only its hint differs');
+      expect(a.hint, isNot(b.hint), reason: '$type / $key has its own words');
+    }
+
+    test('«القطر» of welding consumables: a rod is 2.5 to 5 mm and a wire 0.8 to 1.6, so the shared «مثل 25» is not its example', () {
+      expect(_hintOf('weldingConsumables', 'diameterMm'), 'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2');
+      sameButHint('weldingConsumables', 'diameterMm', 'rebar');
+      // The shared one is still B8a's, under the types it was worded for.
+      expect(shared('rebar', 'diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
+      expect(_hintOf('weldingConsumables', 'diameterMm'), isNot('القياس الاسمي المكتوب على المنتج، مثل 25'));
+    });
+
+    test('«الدرجة أو الرتبة» of welding consumables: the class printed on the box or the cylinder, not the mill certificate or the invoice a bar\'s grade is read from', () {
+      expect(_hintOf('weldingConsumables', 'gradeText'), 'مكتوبة على العلبة أو الأسطوانة، مثل E7018');
+      sameButHint('weldingConsumables', 'gradeText', 'rebar');
+      expect(shared('rebar', 'gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
+    });
+
+    test('«القطر» and «السماكة» of cutting discs and bits: 115 to 230 mm across and 1 to 3 mm thick (not «مثل 25», not «مثل 12»), and two different things from welding\'s', () {
+      expect(_hintOf('abrasivesBits', 'diameterMm'), 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 125');
+      expect(_hintOf('abrasivesBits', 'thicknessMm'), 'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6');
+      sameButHint('abrasivesBits', 'diameterMm', 'rebar');
+      sameButHint('abrasivesBits', 'thicknessMm', 'timberFormwork');
+      expect(_hintOf('abrasivesBits', 'diameterMm'), isNot(_hintOf('weldingConsumables', 'diameterMm')));
+      expect(shared('timberFormwork', 'thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
+    });
+
+    test('«اللون» of traffic safety: a cone is orange and a barrier red and white, with no paint number; the shared one is the paint\'s', () {
+      expect(_hintOf('trafficSafety', 'colour'), 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
+      sameButHint('trafficSafety', 'colour', 'paint');
+      expect(shared('paint', 'colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
+    });
+
+    test('the shared declarations these two families still use read right under them, and are the very words of the other families', () {
+      // «مصدر الطاقة»: a power tool and a demolition hammer say what the machine block says.
+      for (final String t in <String>['powerTool', 'demolitionHammer']) {
+        expect(_hintOf(t, 'powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: t);
+      }
+      // «مطابق للمواصفة السعودية (SASO)»: a helmet, an extinguisher and a harness say what a bag of cement says.
+      for (final String t in <String>['ppe', 'fireExtinguisher', 'fallProtection', 'cement']) {
+        expect(_hintOf(t, 'sasoCertified'), 'نعم إن كانت له شهادة من هيئة المواصفات السعودية', reason: t);
+      }
+      // «الطول»: a ladder and a prop jack say the piece\'s length or the longest it extends to (one number).
+      for (final String t in <String>['ladder', 'propJack']) {
+        expect(_hintOf(t, 'lengthM'), 'طول القطعة بالمتر، أو أقصى طول لها إن كانت تُمدّ، مثل 3', reason: t);
+      }
+      // «المقاس»: a barrier says what a cabin and a door say (a metre or a centimetre).
+      for (final String t in <String>['trafficSafety', 'portableCabin', 'doorWood']) {
+        expect(_hintOf(t, 'dimensions'), 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م', reason: t);
+      }
+    });
+  });
+
+  group('ONE KEY, ANOTHER THING: «النوع» of ten types says its own thing', () {
+    test('each of the ten «النوع» questions is asked under that label, and each says words of its own', () {
+      const Map<String, String> kinds = <String, String>{
+        'powerTool|powerToolKind': 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط',
+        'demolitionHammer|hammerKind': 'بحسب حجم الأداة، أو الهواء أو الزيت الذي يشغّلها',
+        'handTool|handToolKind': 'بحسب نوع الأداة، أو الحرفة التي تُستعمل فيها',
+        'ppe|ppeKind': 'المهمات التي يشملها الإعلان، واختر كل ما ينطبق',
+        'weldingConsumables|weldConsumableKind': 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز',
+        'abrasivesBits|abrasiveKind': 'بحسب المادة التي تعمل عليها القطعة، كالحديد أو الرخام',
+        'fallProtection|fallProtectionKind': 'القطعة الرئيسية في الإعلان، كالحزام أو الحبل أو خط الحياة',
+        'tyresWheels|tyreKind': 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير',
+        'electricalParts|elecPartKind': 'القطعة الكهربائية أو الإلكترونية الرئيسية في الإعلان',
+        'transmissionParts|drivePartKind': 'القطعة الرئيسية في الإعلان من نقل الحركة أو الفرامل',
+      };
+      // The label each is asked under, written out: all ten are «النوع», which is why the hints are what tells them apart. A label changed in the catalogue is a red line here.
+      for (final MapEntry<String, String> e in kinds.entries) {
+        final List<String> k = e.key.split('|');
+        expect(_hintOf(k[0], k[1]), e.value, reason: e.key);
+        for (final ListingOfferType offer in kListingTypes[k[0]]!.offerTypes) {
+          expect(_asked(k[0], offer, k[1]).label, 'النوع', reason: '${e.key} / ${offer.name}');
+        }
+      }
+      expect(kinds.values.toSet().length, kinds.length, reason: 'no two of them say the same words');
+      // A hammer\'s, a rod\'s and a harness\'s kind are asked of a seller and a hirer alike: the words describe the thing, not the person.
+      expect(kinds.keys.length, 10);
+    });
+
+    test('«مقاس الإطار», «نسبة النقشة المتبقية», «تناسب ماكينة», «المواصفة» and «الأسطوانة معبأة» are each asked under their own label, with words of their own', () {
+      const Map<String, (String, String, String)> own = <String, (String, String, String)>{
+        'tyresWheels|tyreSize': ('مقاس الإطار', 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5', 'sale'),
+        'tyresWheels|treadRemaining': ('نسبة النقشة المتبقية', 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60', 'sale'),
+        'abrasivesBits|fitsMachine': ('تناسب ماكينة', 'الماكينة التي تُستعمل بها القطعة، مثل صاروخ 4.5 بوصة', 'sale'),
+        'fallProtection|safetyStandard': ('المواصفة', 'المطبوعة على بطاقة القطعة أو في دليل المنتج', 'rent'),
+        'weldingConsumables|cylinderFilled': ('الأسطوانة معبأة', 'نعم إذا كانت الأسطوانة ممتلئة بالغاز عند التسليم', 'wantedBuy'),
+      };
+      for (final MapEntry<String, (String, String, String)> e in own.entries) {
+        final List<String> k = e.key.split('|');
+        final ListingOfferType offer = ListingOfferType.values.firstWhere((ListingOfferType o) => o.name == e.value.$3);
+        final SpecField f = _asked(k[0], offer, k[1]);
+        expect(f.label, e.value.$1, reason: e.key);
+        expect(f.hint, e.value.$2, reason: e.key);
+      }
+    });
+  });
+
+  group('A TOOL OR A PART IS ASKED NOTHING OF THE MACHINE BLOCK', () {
+    test('no tools or spare-parts type is asked the year, the hours, the serial number, the registration, the inspection, the maintenance or the proof of ownership, in any mode', () {
+      for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes]) {
+        for (final ListingOfferType offer in kListingTypes[t]!.offerTypes) {
+          final Set<String> asked = <String>{for (final SpecField f in askedFor(kListingTypes[t]!, offer)) f.key};
+          expect(asked.intersection(_machineBlockKeys), isEmpty, reason: '$t / ${offer.name}');
+        }
+      }
+    });
+
+    test('«مصدر الطاقة» is asked of the power tool and the demolition hammer alone, in the four modes each is offered in, and the words are the machine block\'s', () {
+      final Set<String> users = <String>{
+        for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes])
+          if (kListingTypes[t]!.fields.any((SpecField f) => f.key == 'powerSource')) t,
+      };
+      expect(users, <String>{'powerTool', 'demolitionHammer'});
+      for (final String t in users) {
+        for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+          expect(_asked(t, offer, 'powerSource').hint, 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: '$t / ${offer.name}');
+        }
+      }
+    });
+  });
+}
