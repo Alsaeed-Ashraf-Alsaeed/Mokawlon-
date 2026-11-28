@@ -1,19 +1,19 @@
 -- Up Migration
--- منصة مقاولون — 0529 (offrw, the block batch, BL2): the doors where a pair that blocks each other is let in again are shut: a contractor whom the customer blocked files no offer on his projects (`apply_blocked`), nor does one who blocked the customer (`apply_i_blocked`); a customer invites no contractor he blocked (`invitation_blocked`), nor one who blocked him (`invitation_blocked_them`), nor one whose offer his block ended (`invitation_quote_blocked`); and the invite door takes the contractor's account first, so it queues behind a block in flight.
+-- منصة مقاولون — 0526 (offrw, the block batch, BL2): the doors where a pair that blocks each other is let in again are shut: a contractor whom the customer blocked files no offer on his projects (`apply_blocked`), nor does one who blocked the customer (`apply_i_blocked`); a customer invites no contractor he blocked (`invitation_blocked`), nor one who blocked him (`invitation_blocked_them`), nor one whose offer his block ended (`invitation_quote_blocked`); and the invite door takes the contractor's account first, so it queues behind a block in flight.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
 -- THE OWNER, 27 and 28 Nov 2026, first-hand (the plan: .git/mokawlon-2a/offrw-plan/block/PLAN.md, v2.4; rule 1 and Q2 = a): «a blocked contractor cannot apply», and what he reads is the sentence that names the block (S5), the
--- contractor's own block another (S6). BL1 (migration 0528) made a block end the offers that were waiting and closed them for good; this is the other half: no NEW offer, no new invitation, between the pair, and nothing
+-- contractor's own block another (S6). BL1 (migration 0525) made a block end the offers that were waiting and closed them for good; this is the other half: no NEW offer, no new invitation, between the pair, and nothing
 -- comes back by an unblock for the offer a block ended (`quote_blocked`, a fact of the offer) while the two refusals of the PAIR (`apply_*`, `invitation_blocked*`) are lifted by it (a fact of the pair).
--- Both functions are RESTATED FROM THEIR LIVE TEXT (`pg_get_functiondef` on a database built from every migration up to and including 0528): `trg_applications_gate` (0444's text) and `request_invite` (0521's text).
+-- Both functions are RESTATED FROM THEIR LIVE TEXT (`pg_get_functiondef` on a database built from every migration up to and including 0525): `trg_applications_gate` (0444's text) and `request_invite` (0521's text).
 --
 -- 1. THE GATE, `trg_applications_gate` (BEFORE INSERT on `applications`: where every offer is born, holding the contractor's account and the project, 0444). TWO REFUSALS, each a 23514 with a CONSTRAINT of its own name, asked
 --    LAST: after the loader's return (a loaded pair keeps its history, 0261), and after `quote_project_shown`, so a project that is closed or not shown answers as it always did (core asks `not_open` before the insert too).
 --      * `apply_blocked`: the project's customer blocked the contractor (`blocks (customer, contractor)`);
 --      * `apply_i_blocked`: the contractor blocked the project's customer (`blocks (contractor, customer)`).
 --    A pair that blocks each other is told the first (the customer's block): the plan's order. `blocks` is read directly: the definer's owner is not bound by `blocks_own` (a policy for the app role).
---    The lock order is unchanged and is what makes this race-free: the gate takes the contractor's account FOR SHARE and the project FOR SHARE, and `trg_blocks_tell` (0528) takes both accounts FOR NO KEY UPDATE first, so an offer in
+--    The lock order is unchanged and is what makes this race-free: the gate takes the contractor's account FOR SHARE and the project FOR SHARE, and `trg_blocks_tell` (0525) takes both accounts FOR NO KEY UPDATE first, so an offer in
 --    flight is waited for by the block (which then ends it), and an offer started while a block is in flight waits for it and reads it committed (F2, both orders, tested).
 --
 -- 2. THE INVITATION, `request_invite`. The invitation row is written by this door alone. Changes, each one counted:
@@ -90,7 +90,7 @@ BEGIN
   IF parent.owner_visible IS NOT TRUE THEN
     RAISE EXCEPTION 'that project is not shown' USING ERRCODE = '23514', CONSTRAINT = 'quote_project_shown';
   END IF;
-  -- 0529 (the owner, 27 and 28 Nov 2026: a blocked contractor cannot apply): A BLOCK BETWEEN THE PAIR TAKES NO NEW OFFER. Asked last, so a project that is closed or not shown answers as it always did, and after the loader's
+  -- 0526 (the owner, 27 and 28 Nov 2026: a blocked contractor cannot apply): A BLOCK BETWEEN THE PAIR TAKES NO NEW OFFER. Asked last, so a project that is closed or not shown answers as it always did, and after the loader's
   -- return, so a pair the loader blocked keeps its history (0261). The customer's block first (`apply_blocked`), then the contractor's own (`apply_i_blocked`): each its own CONSTRAINT, which core maps to a 409 by that name.
   -- The contractor's account and the project are held (above), and `trg_blocks_tell` takes both accounts FOR NO KEY UPDATE before it writes, so a block that is in flight is waited for and a block that committed is read here.
   IF EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = parent.customer_id AND b.blocked_id = NEW.contractor_id) THEN
@@ -130,17 +130,17 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM contractor_directory d WHERE d.id = p_contractor AND d.owner_visible) THEN
     RAISE EXCEPTION 'no such contractor' USING ERRCODE = '23503', CONSTRAINT = 'invitation_contractor_shown';
   END IF;
-  -- 0529 (K10): THE CONTRACTOR'S ACCOUNT FOR SHARE FIRST, before the pair's lock, the project's and the quote's (the house order: account, project, quote). `trg_blocks_tell` takes both accounts of the pair FOR NO KEY UPDATE before
+  -- 0526 (K10): THE CONTRACTOR'S ACCOUNT FOR SHARE FIRST, before the pair's lock, the project's and the quote's (the house order: account, project, quote). `trg_blocks_tell` takes both accounts of the pair FOR NO KEY UPDATE before
   -- it writes, which conflicts with this: an invitation that is in flight is waited for by the block, and one started while a block is in flight waits for it and reads it committed, below. After `invitation_contractor_shown`, so
   -- a stranger or an unknown id is answered without a lock on anybody's account.
   PERFORM 1 FROM accounts WHERE id = p_contractor FOR SHARE;
-  -- 0529 (the review's K10-1): THE DIRECTORY AGAIN, once the account is held. The check above is read before any lock, so an invitation that arrived while the contractor's deletion or suspension was still open passed it, waited here,
+  -- 0526 (the review's K10-1): THE DIRECTORY AGAIN, once the account is held. The check above is read before any lock, so an invitation that arrived while the contractor's deletion or suspension was still open passed it, waited here,
   -- and would invite an account that had left or been suspended by the time it was let through. The house's rule (0440, 0444) is «the account row FOR SHARE before the person is read as live»: held, the account is as its last
   -- writer left it. The same constraint and answer as the first check, which stays where it is so that a stranger or an unknown id is still answered without a lock on anybody's account.
   IF NOT EXISTS (SELECT 1 FROM contractor_directory d WHERE d.id = p_contractor AND d.owner_visible) THEN
     RAISE EXCEPTION 'no such contractor' USING ERRCODE = '23503', CONSTRAINT = 'invitation_contractor_shown';
   END IF;
-  -- 0529: A BLOCK BETWEEN THE TWO TAKES NO INVITATION, in either direction, each its own name for the sheet to say: the customer blocked him (`invitation_blocked`), he blocked the customer (`invitation_blocked_them`). A pair that
+  -- 0526: A BLOCK BETWEEN THE TWO TAKES NO INVITATION, in either direction, each its own name for the sheet to say: the customer blocked him (`invitation_blocked`), he blocked the customer (`invitation_blocked_them`). A pair that
   -- blocks each other is told the first. Never `quote_blocked`: that is the contractor's sentence (S21), which the customer would read here. Nothing is metered, written or told for either.
   IF EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = me AND b.blocked_id = p_contractor) THEN
     RAISE EXCEPTION 'you blocked this contractor, and do not invite a contractor you blocked'
@@ -168,7 +168,7 @@ BEGIN
       RAISE EXCEPTION 'this contractor withdrew their quote on this project, and is not invited to it again'
         USING ERRCODE = '23514', CONSTRAINT = 'invitation_quote_withdrawn';
     END IF;
-    -- 0529: the offer a BLOCK ended is `rejected` too, and has its own name, asked first: it stays closed when the block is lifted, which a refusal of the pair would not (S9).
+    -- 0526: the offer a BLOCK ended is `rejected` too, and has its own name, asked first: it stays closed when the block is lifted, which a refusal of the pair would not (S9).
     IF q_blocked IS TRUE THEN
       RAISE EXCEPTION 'this contractor''s quote on this project was ended by a block, and they are not invited to it again'
         USING ERRCODE = '23514', CONSTRAINT = 'invitation_quote_blocked';

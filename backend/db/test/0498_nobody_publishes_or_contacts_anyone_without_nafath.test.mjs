@@ -349,7 +349,7 @@ describe('0498 nobody publishes anything or contacts anyone without Nafath', () 
     for (const [t, id] of [['listings', liveGoodS], ['properties', liveAdvertS], ['sponsored_ads', liveAdS]]) {
       assert.equal((await db.query(`SELECT status::text AS s FROM ${t} WHERE id = $1`, [id])).rows[0].s, 'pending', `${t}: the edit`);
     }
-    // A quote its contractor withdrew. The re-file door that once moved it back is DROPPED (0510 made it move nothing, 0528 removed it): a withdrawn quote stays closed (the owner, 23 Nov 2026).
+    // A quote its contractor withdrew. The re-file door that once moved it back is DROPPED (0510 made it move nothing, 0525 removed it): a withdrawn quote stays closed (the owner, 23 Nov 2026).
     // The guard under the door is still armed: the row put back to pending as its contractor, written as the table writes
     // above are, is asked.
     const back = (whom, id) => asActor(whom, "UPDATE applications SET status = 'pending' WHERE id = $1", [id]);

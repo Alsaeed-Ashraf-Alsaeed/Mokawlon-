@@ -462,8 +462,8 @@ describe('0512 BLOCK a block ends the talk, and the two ways out stay open', () 
   test('BLOCK-EXITS (the cases review\'s 1.5): with a block between the pair, either way round, the customer may refuse the offer and the contractor may withdraw it; a counter, an answer and the hire are refused by name', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const other = blocker === 'customer' ? 'contractor' : 'customer';
-      // 0528: a block made through the app now ENDS the offer (the customer's rejects it, the contractor's withdraws it), so the zombie this test keeps alive, with its two ways out, is a pair the LOADER
-      // blocked (history keeps its state, 0261). What a block through the app does is tested in 0528's own file.
+      // 0525: a block made through the app now ENDS the offer (the customer's rejects it, the contractor's withdraws it), so the zombie this test keeps alive, with its two ways out, is a pair the LOADER
+      // blocked (history keeps its state, 0261). What a block through the app does is tested in 0525's own file.
       const block = (t) => inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [t[blocker], t[other]]);
       // The doors that go on with the talk are refused, from both sides, whatever the kind, and nothing is written or told.
       const t = await talk(200000);

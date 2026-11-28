@@ -78,8 +78,8 @@ const REFUSES = 'it writes nothing, and only refuses an update or a delete it ju
 const ANSWERS_FIRST = 'it writes nothing, and only refuses a hire (a quote\'s status becoming approved) while a contractor\'s price or schedule waits '
   + 'for the customer\'s answer (0515). It opens with the load\'s bypass: a loaded hire is history, not a customer\'s decision, so the '
   + 'loader is never asked. An insert is not a hire by the door, and a row inserted at its final state skips nothing it does.';
-// 0528: an offer a block ended stays closed.
-const BLOCK_CLOSED_STAYS = 'it writes nothing, and only refuses a status change of an offer a block ended (`closed_by_block_at`, 0528). It opens with the load\'s '
+// 0525: an offer a block ended stays closed.
+const BLOCK_CLOSED_STAYS = 'it writes nothing, and only refuses a status change of an offer a block ended (`closed_by_block_at`, 0525). It opens with the load\'s '
   + 'bypass, and the loader never writes the mark (only `trg_blocks_tell` does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
 // 0479: a quote's hire mark goes with its state.
 const LOST_MARK_FOLLOWS = 'it clears a quote\'s mark of a hire that turned it out (`lost_to_hire_at`, 0479) when its status '

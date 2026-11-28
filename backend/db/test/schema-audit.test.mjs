@@ -3139,7 +3139,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_applications_hired_terms', 'trg_proposed_stages_offer',
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval', 'trg_applications_answer_first',   // 0515: «answer first», asked at the move to approved
-      'trg_applications_block_closed_stays',              // 0528: an offer a block ended keeps its status (block_closed), outside the loader
+      'trg_applications_block_closed_stays',              // 0525: an offer a block ended keeps its status (block_closed), outside the loader
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
@@ -4191,7 +4191,7 @@ describe('a grant cannot be talked into anything', () => {
         // quote-response timing, so a new body must not recompute either.
         'application_withdraw',
         // 30: the undo of a decision, `application_requote`, was declared here while core called it (0257). Since 0510 it
-        // moved nothing (a refused or withdrawn quote stays closed) and core no longer called it; 0528 dropped it.
+        // moved nothing (a refused or withdrawn quote stays closed) and core no longer called it; 0525 dropped it.
         // 35: a round writes its own row AND the quote's summary (`negotiation`, and the
         // contractor's number) — the summary is a DERIVATION of the rounds, maintained by the
         // door, so a new body must not recompute it from the rows (0262). A visit writes the

@@ -356,7 +356,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.equal(fresh.length, 1); assert.ok(!fresh[0].body.includes(CLAUSE), fresh[0].body);
   });
 
-  test('VE-BLOCK: a block ends every live visit between the pair, either direction, WITH the pending offer it was on (0528: the customer\'s block rejects the blocked contractor\'s offer and the contractor\'s block withdraws his own); the ended offer\'s notice says «وأُلغيت المعاينة»; other pairs and closed offers are left alone; a lift tells', async () => {
+  test('VE-BLOCK: a block ends every live visit between the pair, either direction, WITH the pending offer it was on (0525: the customer\'s block rejects the blocked contractor\'s offer and the contractor\'s block withdraws his own); the ended offer\'s notice says «وأُلغيت المعاينة»; other pairs and closed offers are left alone; a lift tells', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       // a second project of the same customer with the same contractor, and the reverse pair: the contractor ALSO has a project, on which the customer made an offer
@@ -376,7 +376,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       await asApp(who, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES (app_account_id(), $1)', [blocked]);
       for (const q of [t.q, q2, qR]) assert.equal((await visitOf(q)).s, 'none', `${blocker} blocks: the live visit of ${q} ended`);
       assert.equal((await visitOf(strangerT.q)).s, 'confirmed', 'another pair is left alone');
-      // 0528: the offers the live visits were on are ended with them, by whoever the blocker is on that project
+      // 0525: the offers the live visits were on are ended with them, by whoever the blocker is on that project
       const status = async (q) => (await db.query('SELECT status::text AS s, closed_by_block_at IS NOT NULL AS blocked FROM applications WHERE id = $1', [q])).rows[0];
       if (blocker === 'customer') {
         assert.deepEqual([(await status(t.q)).s, (await status(q2)).s, (await status(qR)).s], ['rejected', 'rejected', 'withdrawn'], 'the customer\'s block rejects the contractor\'s two offers and withdraws his own offer on the contractor\'s project');
@@ -415,7 +415,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     }
   });
 
-  test('VE-BLOCK (hired): while the hire is under way a block of the pair is REFUSED either way (0528: `block_hired`, `block_working`) and the hired offer\'s live visit stands; once the project is over the block is not refused and ends that visit (a hired offer holds an APPROVED offer, not a pending one); the notice is the anonymous one', async () => {
+  test('VE-BLOCK (hired): while the hire is under way a block of the pair is REFUSED either way (0525: `block_hired`, `block_working`) and the hired offer\'s live visit stands; once the project is over the block is not refused and ends that visit (a hired offer holds an APPROVED offer, not a pending one); the notice is the anonymous one', async () => {
     for (const blocker of ['customer', 'contractor']) {
       const t = await talk();
       await hire(t);
@@ -447,7 +447,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     assert.equal((await visitOf(t.q)).s, 'confirmed'); assert.equal(await countOf(t.contractor), mark);
   });
 
-  test('VE-RACE: a visit being proposed while the pair is blocked: the block waits for the visit\'s project lock and ends the visit it wrote WITH the offer (0528); block first, the visit door is refused `visit_quote_live`; whichever commits first, no live visit stands', async () => {
+  test('VE-RACE: a visit being proposed while the pair is blocked: the block waits for the visit\'s project lock and ends the visit it wrote WITH the offer (0525); block first, the visit door is refused `visit_quote_live`; whichever commits first, no live visit stands', async () => {
     for (const order of ['visit first', 'block first']) {
       const t = await talk();
       const a = new pg.Client({ connectionString: APP_URL }), b = new pg.Client({ connectionString: APP_URL });
@@ -475,7 +475,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
           await new Promise((r) => setTimeout(r, 300));
           await b.query('COMMIT');
           const out = await going; await a.query(out === 'proposed' ? 'COMMIT' : 'ROLLBACK');
-          assert.deepEqual(out, named('23514', 'visit_quote_live'), 'the visit door, queued behind the block, reads the offer the block ended (0528; the block pending-ended it, so «visit_blocked» is the loader\'s zombie)');
+          assert.deepEqual(out, named('23514', 'visit_quote_live'), 'the visit door, queued behind the block, reads the offer the block ended (0525; the block pending-ended it, so «visit_blocked» is the loader\'s zombie)');
         }
       } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }
       assert.equal((await visitOf(t.q)).s, 'none', `${order}: no live visit stands on a blocked pair`);
@@ -487,7 +487,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
     }
   });
 
-  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE, by the first of them: withdrawal first, the block skips the offer and the contractor reads only the anonymous notice; block first (0528), the block ends the offer and the withdrawal is refused `quote_undecided`', async () => {
+  test('VE-RACE (withdrawal): a withdrawal and a block of the same pair queue on the offer row (a withdrawal does not lock the project); the visit ends ONCE, by the first of them: withdrawal first, the block skips the offer and the contractor reads only the anonymous notice; block first (0525), the block ends the offer and the withdrawal is refused `quote_undecided`', async () => {
     for (const order of ['withdrawal first', 'block first']) {
       const t = await talk(); await plant(t, 'confirmed', t.contractor);
       const haveCustomer = await countOf(t.customer), haveContractor = await countOf(t.contractor);
@@ -520,7 +520,7 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
           assert.ok(await queued(aPid), 'the withdrawal is queued behind the block');
           await b.query('COMMIT');
           const out = await withdrawing;
-          assert.equal(out.constraint, 'quote_undecided', 'the withdrawal reads the offer the block ended (0528)');
+          assert.equal(out.constraint, 'quote_undecided', 'the withdrawal reads the offer the block ended (0525)');
           await a.query('ROLLBACK');
         }
       } finally { await a.query('ROLLBACK').catch(() => {}); await b.query('ROLLBACK').catch(() => {}); await a.end(); await b.end(); }

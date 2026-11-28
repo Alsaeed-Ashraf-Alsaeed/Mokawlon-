@@ -1,6 +1,6 @@
-// منصة مقاولون — the block batch (offrw BL2, migration 0529) over HTTP, against the database: D13's two refusals of a pair that blocks each other (409 `apply_blocked`, `apply_i_blocked`, asked after `not_open`, leaving nothing behind),
+// منصة مقاولون — the block batch (offrw BL2, migration 0526) over HTTP, against the database: D13's two refusals of a pair that blocks each other (409 `apply_blocked`, `apply_i_blocked`, asked after `not_open`, leaving nothing behind),
 // what an unblock lifts (those two: a fact of the pair) and what it does not (`quote_blocked`, a fact of the offer), and the invitation's three (409 `invitation_blocked`, `invitation_blocked_them`, `invitation_quote_blocked`: never `quote_blocked`).
-// The reasons are exactly the ones the app's BL0 reads (`api_messages.dart`, `quote_failure.dart`'s `kRefusalsFromOutsideTheOffer`, `invite_to_bid_sheet.dart`). What the gate and the door do is proved in backend/db/test/0529_*.test.mjs.
+// The reasons are exactly the ones the app's BL0 reads (`api_messages.dart`, `quote_failure.dart`'s `kRefusalsFromOutsideTheOffer`, `invite_to_bid_sheet.dart`). What the gate and the door do is proved in backend/db/test/0526_*.test.mjs.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { test, describe, before, after } from 'node:test';
@@ -106,7 +106,7 @@ const invitedCount = async (req: string) => Number((await owner!.query('SELECT c
 const sessionOf = async (who: Who) => (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [who.id])).rows[0].id as string;
 const stagedBody = { ...SENT, proposedStages: [{ stageKey: 'a', title: 'المرحلة الأولى', amount: 150000, durationDays: 10 }] };
 
-describe('D13 — a pair that blocks each other files no new offer (0529, rule 1)', () => {
+describe('D13 — a pair that blocks each other files no new offer (0526, rule 1)', () => {
   test('API-APPLY-BLOCKED: the customer blocked him: 409 `apply_blocked`; he blocked the customer: 409 `apply_i_blocked`; the customer\'s block is told first; the whole send leaves NOTHING behind (no offer, no stages, no count, nobody told)', async (t) => {
     if (needDb(t)) return; await reset(); const app = serve();
     try {
@@ -175,7 +175,7 @@ describe('D13 — a pair that blocks each other files no new offer (0529, rule 1
   });
 });
 
-describe('W-8i — a pair that blocks each other sends no invitation (0529)', () => {
+describe('W-8i — a pair that blocks each other sends no invitation (0526)', () => {
   test('API-INVITE-BLOCKED: the customer blocked him: 409 `invitation_blocked`; he blocked the customer: 409 `invitation_blocked_them`; both: the first; nothing written, nobody told; an unblock lifts both', async (t) => {
     if (needDb(t)) return; await reset(); const app = serve();
     try {

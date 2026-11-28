@@ -330,7 +330,7 @@ const BODIES = {
   trg_applications_closed_terms: 'cb339efea0de428f44e76af247c540f1',
   // 0515: refuses a hire while a contractor's price or schedule waits for the customer, and writes nothing; it opens with the load's bypass.
   trg_applications_answer_first: '9431a8807d2148da417ac9a37e239385',
-  // 0528: refuses a status change of an offer a block ended, and writes nothing; it opens with the load's bypass, and the loader never writes the mark.
+  // 0525: refuses a status change of an offer a block ended, and writes nothing; it opens with the load's bypass, and the loader never writes the mark.
   trg_applications_block_closed_stays: 'e5d8e099cb2270fbc63389cac84b5ec4',
   // 0503: clears a milestone's offered end when its dates move; the load writes no milestone.
   trg_milestones_offered_end_follows: '749958070b24efdcc522fd6146ecedfa',

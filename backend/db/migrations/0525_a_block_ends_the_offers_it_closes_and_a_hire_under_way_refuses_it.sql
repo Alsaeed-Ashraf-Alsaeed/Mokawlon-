@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0528 (offrw, the block batch, BL1): a block between a customer and a contractor ENDS the contractor's waiting offers and tells both, is REFUSED in either direction while a hire is under way between the two, and voids the property or goods question «تم الاتفاق؟» between the pair; a block-ended offer is closed for good; `application_requote` is dropped.
+-- منصة مقاولون — 0525 (offrw, the block batch, BL1): a block between a customer and a contractor ENDS the contractor's waiting offers and tells both, is REFUSED in either direction while a hire is under way between the two, and voids the property or goods question «تم الاتفاق؟» between the pair; a block-ended offer is closed for good; `application_requote` is dropped.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -55,7 +55,7 @@ ALTER TABLE applications ADD COLUMN closed_by_block_at timestamptz;
 ALTER TABLE applications
   ADD CONSTRAINT applications_closed_by_block_rejected CHECK (closed_by_block_at IS NULL OR (status = 'rejected' AND lost_to_hire_at IS NULL));
 COMMENT ON COLUMN applications.closed_by_block_at IS
-  '0528: when the customer''s block ended this offer (trg_blocks_tell). Only ever on a rejected offer no hire turned out (the CHECK); closed for good: its status never moves again outside the loader (applications_block_closed_stays). NULL for every other offer.';
+  '0525: when the customer''s block ended this offer (trg_blocks_tell). Only ever on a rejected offer no hire turned out (the CHECK); closed for good: its status never moves again outside the loader (applications_block_closed_stays). NULL for every other offer.';
 
 CREATE FUNCTION trg_applications_block_closed_stays() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -65,7 +65,7 @@ BEGIN
     USING ERRCODE = '23514', CONSTRAINT = 'block_closed';
 END $$;
 COMMENT ON FUNCTION trg_applications_block_closed_stays() IS
-  '0528: an offer the customer''s block ended (closed_by_block_at) keeps its status for good, outside the loader (the owner, 28 Nov 2026, Q4: a lift restores nothing). Fired by applications_block_closed_stays.';
+  '0525: an offer the customer''s block ended (closed_by_block_at) keeps its status for good, outside the loader (the owner, 28 Nov 2026, Q4: a lift restores nothing). Fired by applications_block_closed_stays.';
 REVOKE ALL ON FUNCTION trg_applications_block_closed_stays() FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 CREATE TRIGGER applications_block_closed_stays BEFORE UPDATE OF status ON applications
   FOR EACH ROW WHEN (OLD.closed_by_block_at IS NOT NULL AND NEW.status IS DISTINCT FROM OLD.status) EXECUTE FUNCTION trg_applications_block_closed_stays();

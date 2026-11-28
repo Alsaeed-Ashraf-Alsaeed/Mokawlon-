@@ -426,7 +426,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not refused on its own.
       lostToHire: { type: 'boolean' },
-      // Ended by the customer's BLOCK (0528): `rejected` too and closed for good, «ملغي», not «مرفوض».
+      // Ended by the customer's BLOCK (0525): `rejected` too and closed for good, «ملغي», not «مرفوض».
       closedByBlock: { type: 'boolean' },
       proposedStages: PROPOSED_STAGES_OUT,
       // 0501: how it is priced, the period, the contractor's own lines, the price as sent, the warranty.
@@ -458,9 +458,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // other quote is sent on the project, whatever its state.
       case 'quote_refused': return fail(reply, 409, 'conflict', { reason: 'quote_refused' });
       case 'quote_withdrawn': return fail(reply, 409, 'conflict', { reason: 'quote_withdrawn' });
-      // 0528 (the block batch): the customer's block ended this quote, closed for good (the owner, 28 Nov 2026: a lift restores nothing): to its CONTRACTOR, at D13, D14, D15, D17 and the offer card's doors.
+      // 0525 (the block batch): the customer's block ended this quote, closed for good (the owner, 28 Nov 2026: a lift restores nothing): to its CONTRACTOR, at D13, D14, D15, D17 and the offer card's doors.
       case 'quote_blocked': return fail(reply, 409, 'conflict', { reason: 'quote_blocked' });
-      // 0529 (the block batch, rule 1): a block between the pair takes no NEW offer: the customer blocked the contractor (`apply_blocked`, S5) or the contractor blocked the customer (`apply_i_blocked`, S6). Facts of the PAIR: the
+      // 0526 (the block batch, rule 1): a block between the pair takes no NEW offer: the customer blocked the contractor (`apply_blocked`, S5) or the contractor blocked the customer (`apply_i_blocked`, S6). Facts of the PAIR: the
       // unblock lifts them (the app does not remember them: `kRefusalsFromOutsideTheOffer`), where `quote_blocked` stays.
       case 'apply_blocked': return fail(reply, 409, 'conflict', { reason: 'apply_blocked' });
       case 'apply_i_blocked': return fail(reply, 409, 'conflict', { reason: 'apply_i_blocked' });
@@ -893,7 +893,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // W-8i — «دعوة لتقديم عرض»: the customer invites a named contractor to quote on their open project (0345). The
   // contractor is told in the server's copy, once per project and contractor for ever; `invited: false` is the app's
   // «سبق أن دعوت هذا المقاول لهذا المشروع». "Not yours" and "not there" are one 404; a contractor the directory does not
-  // show is a 404 naming the field, which says only what the directory says to everybody. A block between the two (0529) is a 409
+  // show is a 404 naming the field, which says only what the directory says to everybody. A block between the two (0526) is a 409
   // by its own name, `invitation_blocked` (the customer blocked the contractor) or `invitation_blocked_them` (he blocked the customer), and an offer
   // a block ended `invitation_quote_blocked`; never `quote_blocked`, the contractor's sentence. The meter is the caller's own: a 429 by its name.
   app.post('/api/v1/requests/:id/invitations', {

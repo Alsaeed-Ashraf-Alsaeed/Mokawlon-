@@ -149,7 +149,7 @@ describe('0491 while the contractor can answer, the customer does not finish alo
   test('a blocked pair: the finish is refused all the same, the close request is refused blocked, and cancelling still works',
     async () => {
       const h = await hire();
-      // 0528: the block through the app is refused while the hire is under way, so this pair is blocked by the loader (history keeps its state, 0261).
+      // 0525: the block through the app is refused while the hire is under way, so this pair is blocked by the loader (history keeps its state, 0261).
       await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [h.c, h.k]);
       assert.deepEqual(await refusal(() => asApp(h.c, 'SELECT request_complete($1)', [h.req])), REFUSED);
       assert.equal((await closeAsk(h.c, h.chat)).outcome, 'blocked');

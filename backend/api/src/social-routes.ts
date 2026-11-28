@@ -17,7 +17,7 @@ const ERROR_ONLY = {
   required: ['error'],
 } as const;
 
-// 0528: the block doors' 409 `conflict` reasons `block_hired` and `block_working` carry the hire's project and its text, which a schema that names neither would strip (fast-json-stringify drops what a
+// 0525: the block doors' 409 `conflict` reasons `block_hired` and `block_working` carry the hire's project and its text, which a schema that names neither would strip (fast-json-stringify drops what a
 // schema does not declare): `projectId` and `label`, both always sent ('' for a text that may not be read or that is blank).
 const ERROR_WITH_PROJECT = {
   type: 'object',
@@ -117,7 +117,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     const out = await withActor(r.tx, r.actor, (tx) => block(tx, userId));
     if (out === 'unknown') return fail(reply, 404, 'not_found');
     if (out === 'self') return fail(reply, 409, 'conflict', { reason: 'self' });
-    // 0528: a hire under way between the two (the customer's block of his contractor, or the hired contractor's block of his customer) is refused, naming the project.
+    // 0525: a hire under way between the two (the customer's block of his contractor, or the hired contractor's block of his customer) is refused, naming the project.
     if (typeof out === 'object') return hireRefusal(reply, out);
     return reply.code(204).send();
   });
@@ -138,7 +138,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'blocked': return reply.code(200).send({ id: out.id });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
-      // 0528: the same refusal as M2's, and the meter taken first stays spent.
+      // 0525: the same refusal as M2's, and the meter taken first stays spent.
       case 'hired': case 'working': return hireRefusal(reply, out);
       case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
     }

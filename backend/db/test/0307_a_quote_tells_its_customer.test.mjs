@@ -114,7 +114,7 @@ describe('a new quote tells the customer (quote_filed_tells_customer)', () => {
     // back to pending there is) is not told of it as a new quote.
     await decide('customer', a, 'rejected'); await decide('customer', a, 'pending');
     assert.equal(await tellFiled('first', a), 0, 'a quote back after its customer reconsidered was announced as new');
-    // A withdrawn one does not come back at all (0510; the re-file door `application_requote` is gone since 0528): the door then refuses it as taken back.
+    // A withdrawn one does not come back at all (0510; the re-file door `application_requote` is gone since 0525): the door then refuses it as taken back.
     await withdraw('first', a);
     assert.equal(await statusOf(a), 'withdrawn');
     assert.deepEqual(await refusalOf(() => tellFiled('first', a)), { code: '23514', constraint: 'quote_undecided' });

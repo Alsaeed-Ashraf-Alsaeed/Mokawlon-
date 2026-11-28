@@ -85,7 +85,7 @@ describe('0257 the oracle, on both doors this batch uses', () => {
     await asApp(contractor, 'SELECT application_withdraw($1)', [mine]);
     const twice = await refusalOf(contractor, 'SELECT application_withdraw($1)', [mine]);
     assert.deepEqual([twice.code, twice.constraint], ['23514', 'quote_undecided']);
-    // 0528: the re-file door (`application_requote`) is gone: a refused or withdrawn quote stays closed through D13 and the closed-terms trigger (0510), and a block-closed one through
+    // 0525: the re-file door (`application_requote`) is gone: a refused or withdrawn quote stays closed through D13 and the closed-terms trigger (0510), and a block-closed one through
     // `applications_block_closed_stays`; nothing here asks the dead door.
     await db.query(`UPDATE requests SET status = 'closed' WHERE id = $1`, [p]);
     assert.equal(await statusOf(mine), 'withdrawn');

@@ -129,7 +129,7 @@ describe('W-8i: a customer invites a contractor to quote', () => {
     } finally { await app.close(); }
   });
 
-  test('a contractor who blocked the customer: 409 `invitation_blocked_them` (0529; before, he was invited as anybody is), and nothing is written', async (t) => {
+  test('a contractor who blocked the customer: 409 `invitation_blocked_them` (0526; before, he was invited as anybody is), and nothing is written', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const stored0 = Number((await owner!.query(

@@ -1175,7 +1175,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     // Locking `status` made `rejected` and `withdrawn` terminal for the contractor's own UPDATE,
     // which `firestore.rules` never was (`mokawlon-3a`, by value), and the re-file door was the
     // way back. Since 0510 (the owner, 23 Nov 2026) a refused or a withdrawn quote is closed for
-    // good, and since 0528 the re-file door is DROPPED: the contractor's own UPDATE of `status` is refused
+    // good, and since 0525 the re-file door is DROPPED: the contractor's own UPDATE of `status` is refused
     // (no grant on the column), and the row keeps its standing and its moment.
     await asApp(fixture.stranger, 'user', async (q) => {
       await assert.rejects(() => q("UPDATE applications SET status = 'pending' WHERE id = $1", [rivalApp]),
@@ -1204,7 +1204,7 @@ describe('a quote is decided by the customer who asked, through one door', () =>
     });
   });
 
-  test('and nobody re-files for anyone: the door is gone (0528), for the customer, for the contractor and for a hired project\'s stranger alike', async () => {
+  test('and nobody re-files for anyone: the door is gone (0525), for the customer, for the contractor and for a hired project\'s stranger alike', async () => {
     await asApp(fixture.customer, 'user', async (q) => {
       await assert.rejects(() => q('SELECT application_requote($1)', [rivalApp]), (e) => e.code === '42883');
     });

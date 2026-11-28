@@ -19,7 +19,7 @@
 //       written at once, and so is another write of the same owner (SHARE beside SHARE); the CONTROL, an edit of the account, waits.
 //   W8  the gate's order, and the loader: the quote waits at the contractor's row and not at the project's while both are held
 //       (accounts first); the loader files a quote of an account that has left (history), and writes such an account's row hidden.
-//   W9  the re-file door (application_requote) WAS tested here in all four orders. It is DROPPED (0528: nothing called it, and it was the one function that took a quote's lock before an
+//   W9  the re-file door (application_requote) WAS tested here in all four orders. It is DROPPED (0525: nothing called it, and it was the one function that took a quote's lock before an
 //       account's), so what is left is the one test that says it is gone; the file-against-file pins of its history stay under M.
 //   M   the three functions are their last migration's text with the counted changes (0301's method, file against file); the
 //       installed texts are the last migration's; the triggers that call two of them are the set; the file says nothing else; the
@@ -429,7 +429,7 @@ describe('W8 the gate\'s order, and the loader', () => {
 // Since 0452 the tap opens the contractor's «عروضي» (`myOffers`), where the quote is still listed.
 const CLOSED = { type: 'requestUpdate', title: 'تم إغلاق الطلب', body: 'أُغلق الطلب الذي قدّمت عليه', opens: 'myOffers', target_type: null, target_id: null, actor_id: null, by_system: true };
 describe('W9 the re-file door is gone', () => {
-  test('application_requote is not installed (0528): there is no door left that locks a quote before an account', async () => {
+  test('application_requote is not installed (0525): there is no door left that locks a quote before an account', async () => {
     assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0);
   });
 });
@@ -494,7 +494,7 @@ ${REFILABLE}`;
   const FUNCTIONS = [
     ['trg_set_owner_visible', '0175_account_deletion.sql', [[SELECT + READ, () => visible()]], '', false],
     ['trg_applications_gate', '0341_a_hidden_customers_project_takes_no_quote.sql', [[PARENT, lockFirst], [ETL, refusal]], '', false],
-    // 0528 dropped the re-file door: the file-against-file pin of this file's text stays (history), the installed-text checks do not apply to a function that is gone.
+    // 0525 dropped the re-file door: the file-against-file pin of this file's text stays (history), the installed-text checks do not apply to a function that is gone.
     ['application_requote', '0257_a_quote_answers_one_thing.sql', [[REFILABLE, requoteRefusal], [PROJECT, projectShared]], 'uuid', true, true],
   ];
   for (const [name, earlierFile, changes, , , gone] of FUNCTIONS) {
@@ -510,7 +510,7 @@ ${REFILABLE}`;
       assert.equal(mine.length, 1);
       assert.equal(mine[0], expected, `${FILE} is not ${earlierFile.slice(0, 4)}'s body plus the counted changes — the restatement changed something else`);
       const { rows } = await db.query(`SELECT prosrc FROM pg_proc WHERE proname = $1 AND pronamespace = 'public'::regnamespace`, [name]);
-      if (gone) { assert.equal(rows.length, 0, `${name} was dropped (0528) and is still installed`); return; }
+      if (gone) { assert.equal(rows.length, 0, `${name} was dropped (0525) and is still installed`); return; }
       const last = lastDefinition(name, FILES);
       assert.equal(rows.length, 1, `exactly one ${name} is installed`);
       assert.equal(rows[0].prosrc, last.body, `the installed text is not the last migration's (${last.file})`);
@@ -555,7 +555,7 @@ ${REFILABLE}`;
 
   test('the grants are as installed: security definers of the owner, search_path = public; the two triggers nobody\'s, the re-file the app\'s', async () => {
     for (const [name, , , args, app, gone] of FUNCTIONS) {
-      if (gone) continue;                                   // 0528: the re-file door is dropped
+      if (gone) continue;                                   // 0525: the re-file door is dropped
       const { rows: [r] } = await db.query(
         `SELECT p.prosecdef AS definer, pg_get_userbyid(p.proowner) AS owner, p.proconfig AS config,
                 has_function_privilege('mokawlon_app', p.oid, 'EXECUTE') AS app, has_function_privilege('mokawlon_worker', p.oid, 'EXECUTE') AS worker,

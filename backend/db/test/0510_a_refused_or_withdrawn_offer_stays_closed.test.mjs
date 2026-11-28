@@ -102,7 +102,7 @@ const NOTICE = 'type::text AS type, title, body, target_type::text AS target_typ
 const inbox = async (who) => (await db.query(`SELECT ${NOTICE} FROM notifications WHERE account_id = $1 ORDER BY created_at, id`, [who])).rows;
 const inboxSizes = async (...who) => Promise.all(who.map(async (w) => (await inbox(w)).length));
 
-// 0528: the re-file door (`application_requote`) these tests asked is DROPPED, so each one reads what is left of it: the offer's state, which does not move whatever the project does (D13's own answers,
+// 0525: the re-file door (`application_requote`) these tests asked is DROPPED, so each one reads what is left of it: the offer's state, which does not move whatever the project does (D13's own answers,
 // `quote_refused`, `quote_withdrawn`, `not_picked`, are tested through core in api/test/quote-write.db.test.ts), and the closed-terms trigger.
 const CLOSED = { code: '23514', constraint: 'quote_closed' };
 
@@ -221,7 +221,7 @@ describe('0510 a refused or withdrawn offer stays closed', () => {
               has_function_privilege('mokawlon_ro', p.oid, 'EXECUTE') AS ro, has_function_privilege('public', p.oid, 'EXECUTE') AS public
          FROM pg_proc p
         WHERE p.oid IN ('trg_applications_closed_terms()'::regprocedure) ORDER BY 1`);
-    assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0, 'the re-file door is gone (0528)');
+    assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0, 'the re-file door is gone (0525)');
     assert.deepEqual(rows, [
       { sig: 'trg_applications_closed_terms()', definer: true, owner: 'mokawlon_owner', config: ['search_path=public'], app: false, worker: false, ro: false, public: false },
     ]);

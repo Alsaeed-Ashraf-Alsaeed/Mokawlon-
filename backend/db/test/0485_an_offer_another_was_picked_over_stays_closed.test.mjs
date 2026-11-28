@@ -75,7 +75,7 @@ const row = async (id) => {
   return [r.s, r.lost, Number(r.price)];
 };
 const projectState = async (id) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [id])).rows[0].s;
-// 0528: the re-file door (`application_requote`) these assertions asked is DROPPED; what is left is each quote's state, which D13 (core's fileQuote: `not_picked`, `quote_refused`, `quote_withdrawn`) and the
+// 0525: the re-file door (`application_requote`) these assertions asked is DROPPED; what is left is each quote's state, which D13 (core's fileQuote: `not_picked`, `quote_refused`, `quote_withdrawn`) and the
 // closed-terms trigger (0510) read, tested through D13 in api/test/quote-write.db.test.ts.
 
 describe('0485 an offer another was picked over stays closed', () => {
@@ -114,7 +114,7 @@ describe('0485 an offer another was picked over stays closed', () => {
     assert.deepEqual((await row(ql)).slice(0, 2), ['pending', false]);
   });
 
-  test('O: the re-file door is gone (0528): a stranger, a customer, a pending one and a turned-out one have no door to ask', async () => {
+  test('O: the re-file door is gone (0525): a stranger, a customer, a pending one and a turned-out one have no door to ask', async () => {
     assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0);
   });
 });

@@ -1,4 +1,4 @@
-// منصة مقاولون — 0528 (offrw, the block batch, BL1): a block ends the contractor's waiting offers and tells both, is refused in either direction while a hire is under way, voids the «تم الاتفاق؟»
+// منصة مقاولون — 0525 (offrw, the block batch, BL1): a block ends the contractor's waiting offers and tells both, is refused in either direction while a hire is under way, voids the «تم الاتفاق؟»
 // question between the pair, and a block-ended offer is closed for good; `application_requote` is gone.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
@@ -133,7 +133,7 @@ const ANON = ['تم حظرك', 'قام أحد المستخدمين بحظرك، 
 const WITHDREW = (name, visit) => `تم سحب عرض ${name} على طلبك${visit ? ' ' + CLAUSE : ''}`;
 
 // =====================================================================================================================================
-describe('0528 R3 rule 3: a customer cannot block the contractor of a project under way', () => {
+describe('0525 R3 rule 3: a customer cannot block the contractor of a project under way', () => {
   test('R3: refused, 23514 `block_hired`, the DETAIL names the project and its text; nothing moved and nobody told (the whole block is refused, nothing partial)', async () => {
     const t = await talk(); await hire(t);
     // The contractor's other offers: on the same customer's other projects, plain and with a live visit.
@@ -266,7 +266,7 @@ describe('0528 R3 rule 3: a customer cannot block the contractor of a project un
   });
 });
 
-describe('0528 RM the mirror: a hired contractor cannot block the customer who hired him', () => {
+describe('0525 RM the mirror: a hired contractor cannot block the customer who hired him', () => {
   test('RM: refused, 23514 `block_working`, with the project and its text; nothing moved', async () => {
     const t = await talk(); await hire(t);
     const before = await row(t.q), told = [await countOf(t.customer), await countOf(t.contractor)];
@@ -321,7 +321,7 @@ describe('0528 RM the mirror: a hired contractor cannot block the customer who h
 });
 
 // =====================================================================================================================================
-describe('0528 R2 rule 2: the customer\'s block ends the pending offers of the pair, closed for good', () => {
+describe('0525 R2 rule 2: the customer\'s block ends the pending offers of the pair, closed for good', () => {
   test('R2 (B3..B9, B19): every state in one project set: the pending ones are ended, rounds and counts kept; the settled, the rivals\' and another customer\'s are untouched', async () => {
     const customer = await mk('نورة الشمري', false), contractor = await mk('مؤسسة الإنشاءات'), rivalC = await mk('مقاول منافس'), strangerC = await mk('عميل آخر', false);
     const P = {};
@@ -385,7 +385,7 @@ describe('0528 R2 rule 2: the customer\'s block ends the pending offers of the p
   });
 });
 
-describe('0528 N the notices', () => {
+describe('0525 N the notices', () => {
   test('N: the contractor is told ONCE PER ENDED OFFER, with no actor, in the owner\'s words, opening that offer\'s project; no anonymous notice; the customer ONE notice, and his own inbox shows it', async () => {
     const customer = await mk('محمد القحطاني', false), contractor = await mk('مؤسسة البناء الحديث');
     const r1 = await project(customer, 'ترميم مطبخ وحمامين'), r2 = await project(customer, 'ترميم مطبخ وحمامين');
@@ -471,7 +471,7 @@ describe('0528 N the notices', () => {
   });
 });
 
-describe('0528 W8 the contractor\'s block withdraws his own pending offers (the owner, 28 Nov, 1a = a)', () => {
+describe('0525 W8 the contractor\'s block withdraws his own pending offers (the owner, 28 Nov, 1a = a)', () => {
   test('W8: pending offers on the blocked customer\'s projects become `withdrawn` (withdrawn_at, visit none, no meter); the customer is told in the withdrawal\'s words, once per offer, with no actor, AND with the anonymous notice; nothing else is touched', async () => {
     const customer = await mk('خالد المطيري', false), contractor = await mk('مؤسسة الحلول');
     const r1 = await project(customer, 'مشروع أول'), r2 = await project(customer, 'مشروع ثان'), r3 = await project(customer, 'مشروع ثالث');
@@ -529,7 +529,7 @@ describe('0528 W8 the contractor\'s block withdraws his own pending offers (the 
   });
 });
 
-describe('0528 S the schema', () => {
+describe('0525 S the schema', () => {
   test('S: the CHECK: a mark only ever stands on a rejected offer no hire turned out (a direct UPDATE of a pending, a withdrawn or a lost-to-hire offer is refused)', async () => {
     const t = await talk(), w = await talk(), l = await talk();
     await inEtl("UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE id = $1", [w.q]);
@@ -567,7 +567,7 @@ describe('0528 S the schema', () => {
   });
 });
 
-describe('0528 L the lift\'s notices (K7)', () => {
+describe('0525 L the lift\'s notices (K7)', () => {
   const lift = async (who, whom) => { const have = await countOf(whom); await unblock(who, whom); const got = (await inbox(whom)).slice(have); assert.equal(got.length, 1); return got[0]; };
   const S16 = 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد.', S17 = 'ألغى أحد المستخدمين حظرك.';
   const S16a = 'أما العرض الذي أُلغي بسبب الحظر فلا يعود.', S16b = 'أما العروض التي أُلغيت بسبب الحظر فلا تعود.';
@@ -608,7 +608,7 @@ describe('0528 L the lift\'s notices (K7)', () => {
   });
 });
 
-describe('0528 L1 (the review\'s P13): the lift names an offer only to a contractor who was TOLD of it (one «told» predicate, request_shown)', () => {
+describe('0525 L1 (the review\'s P13): the lift names an offer only to a contractor who was TOLD of it (one «told» predicate, request_shown)', () => {
   test('L1: C\'s project is taken down while K\'s offer waits on it; C blocks K (K is told only «تم حظرك», B9) and lifts: K\'s lift notice does NOT say an offer does not return; a second contractor whose offer is on a SHOWN project reads S16a', async () => {
     const customer = await mk('سالم الحربي', false), k = await mk('مؤسسة البناء الحديث'), k2 = await mk('مقاول آخر');
     const hidden = await project(customer, 'مشروع أنزله المشرف'), shown = await project(customer, 'مشروع ظاهر');
@@ -627,7 +627,7 @@ describe('0528 L1 (the review\'s P13): the lift names an offer only to a contrac
   });
 });
 
-describe('0528 ETL the loader\'s blocks', () => {
+describe('0525 ETL the loader\'s blocks', () => {
   test('ETL: a loaded block ends nothing, tells nobody and is never refused, even with a hire under way and a pending offer', async () => {
     const t = await talk(); const r2 = await project(t.customer, 'ثان'), q2 = await offer(r2, t.contractor);
     await hire(t);
@@ -640,7 +640,7 @@ describe('0528 ETL the loader\'s blocks', () => {
   });
 });
 
-describe('0528 G the dead door', () => {
+describe('0525 G the dead door', () => {
   test('G: `application_requote` is gone; the trigger function and its grants say what they mean', async () => {
     assert.equal((await db.query("SELECT count(*)::int AS n FROM pg_proc WHERE proname = 'application_requote'")).rows[0].n, 0, 'the function is gone');
     for (const fn of ['trg_blocks_tell', 'trg_applications_block_closed_stays']) {
@@ -698,7 +698,7 @@ const VOID_TITLE = 'أُلغي طلب التأكيد';
 
 for (const board of ['property', 'listing']) {
   const AD = board === 'property' ? 'عقار' : 'سلعة';
-  describe(`0528 Q3 a ${board} deal between a blocked pair`, () => {
+  describe(`0525 Q3 a ${board} deal between a blocked pair`, () => {
     for (const direction of ['the buyer blocks the owner', 'the owner blocks the buyer']) {
       test(`Q3: ${direction}: the open question is voided, the BLOCKED person is told once (neutral words), the other is told nothing, the proposal's notice is read, and the ad is free for another proposal`, async () => {
         await noRate();
@@ -788,7 +788,7 @@ async function race(first, second, { expectQueue = true } = {}) {
 const NO_DEADLOCK = (x) => assert.notEqual(`${x.outA?.code}${x.outB?.code}`.includes('40P01'), true, 'no deadlock');
 const HIRE = "SELECT application_decide($1, 'approved')";
 
-describe('0528 RACE the lock order holds against the doors\' in-flight writes (F1..F10)', () => {
+describe('0525 RACE the lock order holds against the doors\' in-flight writes (F1..F10)', () => {
   test('F1 a hire and a block of the same pair: hire first: the block waits, then is refused `block_hired`; block first: the hire waits, then is refused (hire_blocked), and the offer the block ended stays ended: never a hire and a block together', async () => {
     let t = await talk();
     let r = await race({ who: t.customer, sql: HIRE, params: [t.q] }, { who: t.customer, sql: BLOCK, params: [t.contractor] });
@@ -836,7 +836,7 @@ describe('0528 RACE the lock order holds against the doors\' in-flight writes (F
     }
   });
 
-  test('F2 (block first; finished by BL2, migration 0529): an offer sent after the block waits for it (the gate\'s own FOR SHARE on the contractor\'s account queues behind the trigger\'s lock) and is REFUSED `apply_blocked`, leaving no row; no deadlock, no 500', async () => {
+  test('F2 (block first; finished by BL2, migration 0526): an offer sent after the block waits for it (the gate\'s own FOR SHARE on the contractor\'s account queues behind the trigger\'s lock) and is REFUSED `apply_blocked`, leaving no row; no deadlock, no 500', async () => {
     const customer = await mk('عميل', false), contractor = await mk('مقاول'), req = await project(customer);
     const r = await race({ who: customer, sql: BLOCK, params: [contractor] },
       { who: contractor, sql: "INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, app_account_id(), 'عرض بعد الحظر', 1000)", params: [req] });

@@ -200,7 +200,7 @@ describe('0345 a customer invites a contractor', () => {
     assert.deepEqual(await pairs(), []);
   });
 
-  test('a contractor who blocked the customer: refused `invitation_blocked_them` (0529: a block between the two takes no invitation; before, he was invited as anybody is and his badge left it out, 0337), and nothing is written, metered or told', async () => {
+  test('a contractor who blocked the customer: refused `invitation_blocked_them` (0526: a block between the two takes no invitation; before, he was invited as anybody is and his badge left it out, 0337), and nothing is written, metered or told', async () => {
     await asEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [id.k, id.c]);
     try {
       const meter = async () => Number((await db.query("SELECT coalesce(max(day_count), 0) AS c FROM rate_limits WHERE scope = 'invitation' AND key = $1", [id.c])).rows[0].c);

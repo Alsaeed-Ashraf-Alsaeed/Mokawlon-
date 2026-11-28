@@ -239,7 +239,7 @@ describe('0489 a price talk carries a message each way', () => {
     for (const [who, price] of [[closed.customer, 180000], [closed.contractor, 190000]])
       assert.deepEqual(await refused(who, closed.q, 'counter', price, 'سعر جديد'), named('23514', 'project_open'));
     assert.equal(await count(closed.q), 0);
-    // 0528: a block made through the app now ENDS the offer (the customer's: rejected; the contractor's: withdrawn), so the door answers the closed offer (`quote_negotiable`), and `round_blocked` is what a
+    // 0525: a block made through the app now ENDS the offer (the customer's: rejected; the contractor's: withdrawn), so the door answers the closed offer (`quote_negotiable`), and `round_blocked` is what a
     // pair the LOADER blocked answers (a zombie: history keeps its state, 0261). Both are asked here, the loader's block for the old answer.
     for (const [blocker, blocked] of [['customer', 'contractor'], ['contractor', 'customer']]) {
       const t = await talk();

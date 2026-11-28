@@ -1,7 +1,7 @@
-// منصة مقاولون — the block batch (offrw BL1, migration 0528) over HTTP, against the database: the 409 `block_hired` and `block_working` of M2 and M2b with the project they name (the wire the app's BL0 reads: `reason`, `projectId`, `label`),
+// منصة مقاولون — the block batch (offrw BL1, migration 0525) over HTTP, against the database: the 409 `block_hired` and `block_working` of M2 and M2b with the project they name (the wire the app's BL0 reads: `reason`, `projectId`, `label`),
 // the meter M2b spent on a refusal, `closedByBlock` on every reader of an offer (D11, D12, D18, D19 and the moderator's), the chips' partition, `quote_blocked` at every closed door of the offer's contractor (D13, D14, D15, D17 and the
 // offer card's three) and the generic answer the customer keeps, the notices read in the receiver's inbox through core's reader, and the disclosure pin (the blocked contractor reads the same board as a stranger).
-// What the TRIGGER does is proved in backend/db/test/0528_*.test.mjs; this file proves the ROUTES and CORE.
+// What the TRIGGER does is proved in backend/db/test/0525_*.test.mjs; this file proves the ROUTES and CORE.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import { test, describe, before, after } from 'node:test';
@@ -136,7 +136,7 @@ async function listing(): Promise<string> {
   return id;
 }
 
-describe('M2 and M2b — a block over a hire under way is a 409 that names the project (0528, the wire the app\'s BL0 reads)', () => {
+describe('M2 and M2b — a block over a hire under way is a 409 that names the project (0525, the wire the app\'s BL0 reads)', () => {
   test('API-BLOCK-HIRED: the customer blocks the contractor he hired: 409 conflict reason `block_hired` with projectId and label; no row, nothing moved; after the cancel the block stands (204)', async (t) => {
     if (needDb(t)) return; await reset(); const app = serve();
     try {

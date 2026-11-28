@@ -1,9 +1,9 @@
-// منصة مقاولون — 0529 (offrw, the block batch, BL2): a pair that blocks each other files no new offer and sends no invitation; the two refusals of the PAIR are lifted by an unblock, and what a block ended stays closed.
+// منصة مقاولون — 0526 (offrw, the block batch, BL2): a pair that blocks each other files no new offer and sends no invitation; the two refusals of the PAIR are lifted by an unblock, and what a block ended stays closed.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
 // Every write goes through the doors as the app role, signed in, in a transaction of its own, the way core makes it (the offer's INSERT is the gate's; the invitation is `request_invite`); the blocks are made through the block's own
-// INSERT, so `trg_blocks_tell` (0528) runs; the loader is the control.
+// INSERT, so `trg_blocks_tell` (0525) runs; the loader is the control.
 //
 //   G     the gate (`trg_applications_gate`): `apply_blocked` (the customer blocked him), `apply_i_blocked` (he blocked the customer), the customer's first for a pair that blocks each other; asked last; a refused offer leaves nothing
 //         behind; the controls; the loader; an unblock lifts both, and brings nothing back of the offer a block ended.
@@ -91,7 +91,7 @@ const invitations = async (req) => (await db.query('SELECT contractor_id FROM re
 const meter = async (who) => Number((await db.query("SELECT coalesce(max(day_count), 0) AS c FROM rate_limits WHERE scope = 'invitation' AND key = $1", [who])).rows[0].c);
 
 // =====================================================================================================================================
-describe('0529 G the gate: a pair that blocks each other files no new offer', () => {
+describe('0526 G the gate: a pair that blocks each other files no new offer', () => {
   test('G: the customer blocked him: `apply_blocked`; he blocked the customer: `apply_i_blocked`; a pair that blocks each other is told the customer\'s block first; each refused offer leaves NOTHING behind', async () => {
     const t = await pair();
     const before = [await countOf(t.req), await inbox(t.customer), await inbox(t.contractor)];
@@ -153,7 +153,7 @@ describe('0529 G the gate: a pair that blocks each other files no new offer', ()
   });
 });
 
-describe('0529 I the invitation: a pair that blocks each other sends no invitation', () => {
+describe('0526 I the invitation: a pair that blocks each other sends no invitation', () => {
   test('I: the customer blocked him: `invitation_blocked`; he blocked the customer: `invitation_blocked_them`; both: the first; nothing written, metered or told', async () => {
     const t = await pair(true);
     // a refused invitation leaves nothing behind: no row, no meter, no notice to either side
@@ -216,7 +216,7 @@ describe('0529 I the invitation: a pair that blocks each other sends no invitati
 });
 
 // =====================================================================================================================================
-// The two-connection harness (as 0528's): `a` runs and stays open, `b` is started and must QUEUE behind it, then `a` commits and `b` settles.
+// The two-connection harness (as 0525's): `a` runs and stays open, `b` is started and must QUEUE behind it, then `a` commits and `b` settles.
 const begin = async (c, who) => { await c.query('BEGIN'); await c.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id','',true)", [who]); };
 const pidOf = async (c) => (await c.query('SELECT pg_backend_pid() AS p')).rows[0].p;
 const queued = async (pid) => {
@@ -274,7 +274,7 @@ async function raceSend(offerFirst, t, blocker, blocked) {
   } finally { await ca.query('ROLLBACK').catch(() => {}); await cb.query('ROLLBACK').catch(() => {}); await ca.end(); await cb.end(); }
 }
 
-describe('0529 RACE a block against an offer or an invitation, both orders, both directions', () => {
+describe('0526 RACE a block against an offer or an invitation, both orders, both directions', () => {
   test('F2: the customer\'s block and the contractor\'s offer, in BOTH id orders of the pair: offer first, the block waits and ENDS it; block first, the offer waits and is REFUSED `apply_blocked` (and leaves nothing behind)', async () => {
     for (const idOrder of ['contractor first', 'customer first']) {
       let customer, contractor;
@@ -373,7 +373,7 @@ describe('0529 RACE a block against an offer or an invitation, both orders, both
   });
 });
 
-describe('0529 G2 the two functions', () => {
+describe('0526 G2 the two functions', () => {
   test('G2: the gate\'s function is nobody\'s and the door is the app\'s alone; the gate is still a BEFORE INSERT trigger', async () => {
     const acl = (await db.query("SELECT proname, proacl::text AS a FROM pg_proc WHERE proname IN ('trg_applications_gate', 'request_invite') ORDER BY 1")).rows;
     assert.match(acl.find((r) => r.proname === 'trg_applications_gate').a, /^\{mokawlon_owner=X\/mokawlon_owner\}$/);
