@@ -208,9 +208,9 @@ void main() {
       await openGoodsForm(tester, draft: _wholeDraft(title: 'ab', photo: false), openOnStep: 4);
       await tester.tap(find.text('إرسال للمراجعة'));
       await frames(tester);
-      expectMarked(tester, 'title', 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل', banner: false);
+      expectMarked(tester, 'title', 'اكتب عنوانًا واضحًا للعرض — 5 أحرف على الأقل', banner: false);
       expectMarked(tester, 'photos', 'أضف صورة واحدة على الأقل توضح المعروض', banner: false);
-      expect(bannerText(tester), 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل', reason: 'no prefix: it is the step the seller is on');
+      expect(bannerText(tester), 'اكتب عنوانًا واضحًا للعرض — 5 أحرف على الأقل', reason: 'no prefix: it is the step the seller is on');
     });
 
     testWidgets('STEP 4 with a حي the city does not hold marks the place, and picking again clears it', (WidgetTester tester) async {
@@ -441,7 +441,7 @@ void main() {
       await openGoodsForm(tester, draft: _wholeDraft(title: 'ab'), openOnStep: 4);
       await tester.tap(find.text('إرسال للمراجعة'));
       await frames(tester);
-      expect(bannerText(tester), 'اكتب عنواناً واضحاً للعرض — 5 أحرف على الأقل');
+      expect(bannerText(tester), 'اكتب عنوانًا واضحًا للعرض — 5 أحرف على الأقل');
     });
   });
 

@@ -203,6 +203,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// ends when the seller picks another offer: a sale or a hire asks its own photographs, and coming back to «مطلوب» asks first and takes them off (§10.5).
   bool _wishPhotosHeld = false;
 
+  /// Whether the good this edit opened over is a wish. The page title keeps that mode while a change of the family or the group has cleared the step-1 choice ([listingPageTitle]).
+  bool _openedWanted = false;
+
   bool _busy = false;
 
   /// What the banner says when it is not about fields: a send refused as a whole, the session ended, photos still uploading, a refusal that names no field the
@@ -330,6 +333,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _wishPhotosHeld = existing != null && _isWanted && _images.isNotEmpty;
+    _openedWanted = existing != null && _isWanted;
     _city = existing?.city ?? widget.user.location;
     // The 'الكل' sentinel is a filter value, not a place — an account that
     // holds it must not leak it into the form.
@@ -1174,7 +1178,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(
         context,
-        listingPageTitle(editing: _isEditing, wanted: _choice == ListingOfferChoice.wanted),
+        listingPageTitle(editing: _isEditing, wanted: _choice == null ? null : _choice == ListingOfferChoice.wanted, openedWanted: _openedWanted),
       ),
       body: SafeArea(
         child: GestureDetector(
