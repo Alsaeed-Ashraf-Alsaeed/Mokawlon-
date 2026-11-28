@@ -216,11 +216,12 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
   TextEditingController _noteFor(String caseNumber) =>
       _notes.putIfAbsent(caseNumber, () => TextEditingController());
 
-  /// The case's note box, emptied: its words were sent with a move the door accepted (or the case left, closed or gone, and
-  /// its draft with it). The controller stays in [_notes], cleared and not dropped, so the field drawn keeps its place, and
-  /// no other case's draft or the keyboard's focus is touched. Not called when a move is refused and the case stays on the
-  /// card (the page's rule, routed, no network, any failure): the moderator corrects the words and sends them again
-  /// (pathwalk round 5, batch B4).
+  /// The case's note box, emptied: its words were sent with a move the door accepted (or this page closed the case, or the
+  /// door answered 409 closed or 404, and its draft goes with it). The controller stays in [_notes], cleared and not dropped:
+  /// the field drawn keeps the same controller, `dispose` still reaches it (a dropped one is never disposed), and no other
+  /// case's draft or the keyboard's focus is touched (a test holds the identity). Not called when a move is refused and the
+  /// case stays on the card (the page's rule, routed, no network, any failure): the moderator corrects the words and sends
+  /// them again (pathwalk round 5, batch B4).
   void _spendNote(String caseNumber) => _notes[caseNumber]?.clear();
 
   void _letGo() {
@@ -733,7 +734,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
             SizedBox(height: 12.h),
             _actionPicker(c),
             SizedBox(height: 10.h),
-            _noteBox(c),
+            _noteBox(c, busy),
           ],
           if (_rowErrorCase == c.caseNumber && _rowError != null) ...<Widget>[
             SizedBox(height: 8.h),
@@ -990,7 +991,9 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     );
   }
 
-  Widget _noteBox(QueuedComplaint c) {
+  /// [busy]: a move (or a file) of this case is out. The box takes no words then: they would be no draft for the next move, and
+  /// the accept empties the box (they were wiped without a sign; the site disables its box while busy).
+  Widget _noteBox(QueuedComplaint c, bool busy) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
@@ -1002,6 +1005,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         SizedBox(height: 6.h),
         TextField(
           controller: _noteFor(c.caseNumber),
+          readOnly: busy,
           maxLines: 3,
           maxLength: ComplaintQueueApi.noteMax,
           textAlign: TextAlign.right,

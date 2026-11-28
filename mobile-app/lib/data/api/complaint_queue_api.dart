@@ -164,7 +164,8 @@ class ComplaintFile {
   /// Filed from the app (otherwise from the site).
   final bool fromApp;
 
-  /// The text the complainant reads now, which the note box starts from.
+  /// The text the complainant reads now: drawn in a closed case's record. The note box never starts from it (it is the last
+  /// move's words, and the next move sends what the box holds); an open case's stage notes are in [timeline].
   final String resolutionNote;
   final List<ComplaintFileStage> timeline;
   final List<ComplaintEvidence> evidence;
