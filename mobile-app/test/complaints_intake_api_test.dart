@@ -179,8 +179,12 @@ Future<void> _tap(WidgetTester tester, Finder f) async {
   await tester.pumpAndSettle();
 }
 
-Future<void> _fillAndFile(WidgetTester tester) async {
+/// The type is chosen by a tap, as a person chooses it: the form starts with none (item 45), and this file used to file on
+/// the one it started with, which is how a tap that never arrived went unseen (test/complaints_category_pick_test.dart taps each).
+Future<void> _fillAndFile(WidgetTester tester, {ComplaintCategory category = ComplaintCategory.ad}) async {
   await tester.enterText(_fieldUnder('الاسم'), 'مشتكي التجربة');
+  // After the name: tapping the card scrolls it to the top of the page, and a lazy list unbuilds what is far above it.
+  await _tap(tester, find.byKey(ValueKey<String>('complaint-category-${category.key}')));
   await tester.enterText(_fieldUnder('الموضوع'), 'إعلان بسعر غير صحيح');
   await tester.enterText(_fieldUnder('تفاصيل الشكوى'), 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن');
   await _tap(tester, find.text('إرسال الشكوى وقيدها'));

@@ -125,7 +125,10 @@ class _MyComplaintCasePageState extends State<MyComplaintCasePage> with ReadsAga
                   child: ElevatedButton(
                     key: const ValueKey<String>('my-complaint-track'),
                     onPressed: () => Navigator.of(context).push(MaterialPageRoute<void>(
-                      builder: (_) => ComplaintsPage(phone: widget.phone, track: true),
+                      // The number on this page is put in the lookup: the one thing the complainant would otherwise copy by
+                      // hand, from a notice that says it, into a form that asks for it (item 48's twin, found 2). The page's own
+                      // words say the number is asked for, and they stay; only the field starts filled.
+                      builder: (_) => ComplaintsPage(phone: widget.phone, caseNumber: _case.caseNumber, track: true),
                     )),
                     child: Text(kMyComplaintCopy['track']!),
                   ),

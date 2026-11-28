@@ -2,8 +2,11 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:url_launcher/url_launcher.dart';
@@ -11,8 +14,11 @@ import 'package:url_launcher/url_launcher.dart';
 import '../../data/models/complaint.dart';
 import '../../data/api/complaints_api.dart';
 import '../../data/riyadh_time.dart';
+import '../../data/text_cut.dart';
+import '../../logic/users_cubit/user_cubit.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
+import '../widgets/reads_again_when_shown.dart';
 import 'complaints_policy_page.dart';
 
 /// "الشكاوى" — filing a complaint, and following one already filed.
@@ -38,10 +44,15 @@ import 'complaints_policy_page.dart';
 /// filter on it. A signed-in user gets their number prefilled; nothing else
 /// differs.
 class ComplaintsPage extends StatefulWidget {
-  const ComplaintsPage({Key? key, this.phone = '', this.api, this.pickImage, this.track = false}) : super(key: key);
+  const ComplaintsPage({Key? key, this.phone = '', this.caseNumber = '', this.api, this.pickImage, this.track = false})
+      : super(key: key);
 
   /// Opens on «متابعة شكوى» rather than the form: a party's case page sends the complainant here.
   final bool track;
+
+  /// The case the complainant came from, put in the lookup's number field so it is not typed again (their case page's
+  /// «متابعة الشكوى»). Only prefilled: nothing is looked up until the person presses «عرض حالة الشكوى».
+  final String caseNumber;
 
   /// The signed-in phone, when there is one. Prefills the contact field and
   /// the lookup; empty for a guest, which is a supported case, not a fallback.
@@ -99,18 +110,30 @@ class ComplaintsPage extends StatefulWidget {
   /// a guest's form starts empty (rev22, INTAKE O-1).
   static String _signedInPhone(String phone) => phone == 'guest' ? '' : phone;
 
+  /// The name the form starts with, from the signed-in account's own (item 48): trimmed, and cut to what the register keeps,
+  /// [ComplaintLimits.name] CODE POINTS (the server stores `left(btrim(name), 80)`, and a code point is what its `left`
+  /// counts), never inside a letter with its marks. Empty for a name that is empty or not there, and no stand-in is written.
+  @visibleForTesting
+  static String nameFor(String? accountName) => cutTextToCodePoints((accountName ?? '').trim(), ComplaintLimits.name);
+
   @override
   State<ComplaintsPage> createState() => _ComplaintsPageState();
 }
 
-class _ComplaintsPageState extends State<ComplaintsPage> {
+class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShown<ComplaintsPage> {
   /// Which half of the screen is showing. One page rather than two, because on
   /// a phone the two are the same errand a day apart.
   late bool _tracking = widget.track;
 
   late final ComplaintsApi _api = widget.api ?? ComplaintsApi.fromEnvironment();
 
+  /// Which way the page is scrolled: the filing form is one long lazy list, and a refusal that belongs to a card above the
+  /// button has to bring that card back into view ([_showPicker]).
+  final ScrollController _scroll = ScrollController();
+
   // ------------------------------------------------------------ filing state
+  /// Starts as the signed-in account's name, read once in [initState] ([_accountName]); never synced afterwards, so a
+  /// profile that finishes loading later cannot overwrite what the person is typing.
   final TextEditingController _name = TextEditingController();
   late final TextEditingController _phone =
       TextEditingController(text: ComplaintsPage._signedInPhone(widget.phone));
@@ -121,14 +144,20 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   final TextEditingController _againstPhone = TextEditingController();
   final TextEditingController _reference = TextEditingController();
 
-  ComplaintCategory _category = ComplaintCategory.ad;
+  /// The type the complainant chose: NOTHING until they tap one (item 45). A type already drawn as chosen made a tap that
+  /// missed look like a choice, and filed the complaint as «إعلان عقاري» under a person who had picked another.
+  ComplaintCategory? _category;
+
+  /// Sending with no type chosen: the sentence stands under the picker, which the page scrolls back to.
+  bool _categoryMissing = false;
+  final GlobalKey _pickerKey = GlobalKey();
 
   bool _sending = false;
   String? _error;
   _Receipt? _receipt;
 
   // --------------------------------------------------------- tracking state
-  late final TextEditingController _caseNumber = TextEditingController();
+  late final TextEditingController _caseNumber = TextEditingController(text: widget.caseNumber);
   late final TextEditingController _trackPhone =
       TextEditingController(text: ComplaintsPage._signedInPhone(widget.phone));
   final TextEditingController _message = TextEditingController();
@@ -148,6 +177,17 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
 
   bool _uploading = false;
 
+  /// Which write of [_found] the page is on: a lookup, an action and an upload each begin a new one, so a quiet read
+  /// ([readAgain]) that was out when one began cannot lay its older answer over it.
+  int _writes = 0;
+
+  /// Set for [_readGap] after each read of the case: a quiet read inside it is not made but owed, and made once when the
+  /// gap ends. `/complaints/track` shares ONE per-address meter with this complainant's reply, appeal, withdrawal and
+  /// attachments, and a push is heard for every notice on the phone, so reads that came as fast as pushes could spend the
+  /// meter the person's own action needs.
+  Timer? _cooling;
+  bool _owed = false;
+
   /// What is left of the five on the case just filed: all five until the
   /// register answers the case (Q6b, or Q2 after a refused upload).
   int _receiptLeft = ComplaintLimits.maxEvidenceFiles;
@@ -160,8 +200,30 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
   /// refuses only a withdrawn case or one past its appeal window, and neither opens again.
   final Set<String> _takesNoEvidence = <String>{};
 
+  static const Duration _readGap = Duration(seconds: 30);
+
+  @override
+  void initState() {
+    super.initState();
+    _name.text = _accountName();
+  }
+
+  /// The signed-in account's name, which BOTH ways in get (the profile's «الشكاوى» and the case page's «متابعة الشكوى»,
+  /// which can switch to «تقديم شكوى»): read here, from the user, not handed down by whoever opens the page. A guest, an
+  /// account whose name is empty, a profile not loaded yet, or a tree that holds no [UsersCubit] start empty.
+  String _accountName() {
+    if (widget.phone == 'guest') return '';
+    try {
+      return ComplaintsPage.nameFor(context.read<UsersCubit>().currentUserModel?.name);
+    } on ProviderNotFoundException {
+      return '';
+    }
+  }
+
   @override
   void dispose() {
+    _cooling?.cancel();
+    _scroll.dispose();
     for (final TextEditingController c in <TextEditingController>[
       _name, _phone, _email, _nationalId, _subject, _details,
       _againstPhone, _reference, _caseNumber, _trackPhone, _message,
@@ -190,6 +252,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     if (id.isNotEmpty && !RegExp(r'^[12]\d{9}$').hasMatch(id)) {
       return 'رقم الهوية غير صحيح — عشرة أرقام تبدأ بـ 1 أو 2';
     }
+    // The type is not chosen for the person: with none tapped the form says so under the picker ([_submit]).
+    if (_category == null) return _pickCategory;
     if (_subject.text.trim().length < 5) return 'برجاء كتابة موضوع الشكوى';
     if (_details.text.trim().length < ComplaintLimits.minDetails) {
       return 'برجاء شرح الشكوى في ${ComplaintLimits.minDetails} حرفاً على '
@@ -198,14 +262,27 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     return null;
   }
 
+  /// «برجاء اختيار نوع الشكوى»: the register's own sentence for a type it was not given.
+  static final String _pickCategory = const ComplaintApiResult(false, errorCode: 'invalid_category').message;
+
   Future<void> _submit() async {
     final String? problem = _localProblem();
-    if (problem != null) {
-      setState(() => _error = problem);
+    final ComplaintCategory? category = _category;
+    if (problem != null || category == null) {
+      // The missing type is said under the picker, where it is chosen, and the page goes back to it; every other
+      // refusal stands above the button as before.
+      final bool noType = category == null && problem == _pickCategory;
+      setState(() {
+        _categoryMissing = noType;
+        _error = noType ? null : problem;
+      });
+      // After the frame that draws the sentence, so the picker is measured with it.
+      if (noType) WidgetsBinding.instance.addPostFrameCallback((_) => _showPicker());
       return;
     }
 
     setState(() {
+      _categoryMissing = false;
       _sending = true;
       _error = null;
     });
@@ -216,7 +293,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       phone: phone,
       email: _email.text.trim(),
       nationalId: _nationalId.text.trim(),
-      category: _category,
+      category: category,
       subject: _subject.text.trim(),
       details: _details.text.trim(),
       againstPhone: _againstPhone.text.trim(),
@@ -251,6 +328,10 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       return;
     }
 
+    _writes++;
+    // The lookup is the read: one that was owed to the gap has nothing left to add.
+    _owed = false;
+    _cool();
     setState(() {
       _looking = true;
       _trackError = null;
@@ -293,6 +374,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       return;
     }
 
+    _writes++;
     setState(() {
       _acting = true;
       _trackError = null;
@@ -327,6 +409,72 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
       } else {
         _trackError = result.message;
       }
+    });
+  }
+
+  // ------------------------------------------------------- reading it again
+
+  /// The case on screen, read again QUIETLY (item 47, the complainant's half): a moderator's move, a request for a
+  /// clarification, the closing, shows here when a push is heard while the page is shown and when it is shown again, with no
+  /// second press of «عرض حالة الشكوى». Nothing is read for a page that holds no case, that is on the filing half, or that is
+  /// in the middle of a lookup, an action or an upload.
+  ///
+  /// It asks under the phone the case was FOUND under ([_foundPhone]), never the field's, so an edited field cannot lose the
+  /// case. What the person has typed ([_message], the action opened) is kept; an action the case no longer offers (closed
+  /// while they typed) is put away with its text. A failure, or a refusal for the meter, says nothing and keeps the page as
+  /// it was.
+  ///
+  /// At most once per [_readGap]: the signals come as fast as pushes do and share the address's meter with the person's own
+  /// reply ([_cooling]). One that comes inside the gap is made once, when it ends.
+  @override
+  Future<void> readAgain() async {
+    final TrackedComplaint? held = _found;
+    if (!_tracking || held == null || _looking || _acting || _uploading) return;
+    if (_cooling != null) {
+      _owed = true;
+      return;
+    }
+    _cool();
+    final int write = _writes;
+    final ComplaintApiResult result = await _api.track(caseNumber: held.caseNumber, phone: _foundPhone);
+    final TrackedComplaint? fresh = result.complaint;
+    if (!mounted || !result.success || fresh == null || write != _writes || fresh.caseNumber != held.caseNumber) return;
+    setState(() {
+      _found = fresh;
+      final _CaseAction? open = _openAction;
+      if (open != null && !_offers(fresh, open)) {
+        _openAction = null;
+        _message.clear();
+      }
+      // The case just became ours to answer and nothing is open: opened for them, as a lookup does.
+      if (_openAction == null &&
+          fresh.status == ComplaintStatus.awaitingComplainant &&
+          held.status != ComplaintStatus.awaitingComplainant) {
+        _openAction = _CaseAction.respond;
+      }
+    });
+  }
+
+  /// Whether [c] still lets the complainant do [action].
+  bool _offers(TrackedComplaint c, _CaseAction action) {
+    switch (action) {
+      case _CaseAction.respond:
+        return c.canRespond;
+      case _CaseAction.appeal:
+        return c.canAppeal;
+      case _CaseAction.withdraw:
+        return c.canWithdraw;
+    }
+  }
+
+  /// A read of the case was just made: the next quiet one waits [_readGap].
+  void _cool() {
+    _cooling?.cancel();
+    _cooling = Timer(_readGap, () {
+      _cooling = null;
+      if (!_owed) return;
+      _owed = false;
+      readAgainAtOnce();
     });
   }
 
@@ -392,6 +540,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
     final XFile? picked = await (widget.pickImage ?? _fromGallery)();
     if (picked == null || !mounted) return;
 
+    _writes++;
     setState(() => _uploading = true);
 
     final Uint8List bytes = await picked.readAsBytes();
@@ -461,6 +610,24 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
 
   // --------------------------------------------------------------------- ui
 
+  /// Back to the type picker, where its sentence stands. The form is one long lazy list: when the picker is far above the
+  /// button it is not built, so the page goes to the top first and then to the picker.
+  void _showPicker() {
+    if (!mounted) return;
+    void toPicker() {
+      final BuildContext? at = _pickerKey.currentContext;
+      if (at != null && at.mounted) Scrollable.ensureVisible(at, duration: const Duration(milliseconds: 250), alignment: 0.05);
+    }
+
+    if (_pickerKey.currentContext != null) {
+      toPicker();
+    } else if (_scroll.hasClients) {
+      _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut).then((_) {
+        if (mounted) toPicker();
+      });
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     return Directionality(
@@ -471,6 +638,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
         body: SafeArea(
           top: false,
           child: ListView(
+            controller: _scroll,
             padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 28.h),
             children: <Widget>[
               _modeSwitch(),
@@ -720,6 +888,9 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
             // number is friction with no purpose.
             setState(() {
               _receipt = null;
+              // A new complaint is a new choice of type; the person stays.
+              _category = null;
+              _categoryMissing = false;
               _subject.clear();
               _details.clear();
               _againstPhone.clear();
@@ -1442,6 +1613,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
 
   Widget _categoryPicker() {
     return Column(
+      key: _pickerKey,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
         Text(
@@ -1450,53 +1622,86 @@ class _ComplaintsPageState extends State<ComplaintsPage> {
           style: AppTheme.body.copyWith(fontWeight: FontWeight.bold),
         ),
         SizedBox(height: 8.h),
-        for (final ComplaintCategory option in ComplaintCategory.values)
-          GestureDetector(
-            onTap: () => setState(() {
-              _category = option;
-              _error = null;
-            }),
-            child: Container(
-              margin: EdgeInsets.only(bottom: 8.h),
-              padding: EdgeInsets.all(12.r),
-              decoration: BoxDecoration(
-                color: option == _category ? AppTheme.accent : AppTheme.tint,
-                borderRadius: BorderRadius.circular(10.r),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: <Widget>[
-                  Text(
-                    option.label,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 12.r,
-                      fontWeight: FontWeight.bold,
-                      color: option == _category
-                          ? Colors.white
-                          : AppTheme.textPrimary,
-                    ),
-                  ),
-                  SizedBox(height: 3.h),
-                  // The hint is what turns the picker into a decision. Without
-                  // it "أخرى" absorbs everything and the register cannot be
-                  // counted by category.
-                  Text(
-                    option.hint,
-                    textAlign: TextAlign.right,
-                    style: TextStyle(
-                      fontSize: 10.r,
-                      height: 1.5,
-                      color: option == _category
-                          ? Colors.white70
-                          : AppTheme.textSecondary,
-                    ),
-                  ),
-                ],
-              ),
+        for (final ComplaintCategory option in ComplaintCategory.values) _categoryCard(option),
+        if (_categoryMissing)
+          Padding(
+            key: const ValueKey<String>('complaint-category-missing'),
+            padding: EdgeInsets.only(bottom: 4.h),
+            child: Text(
+              _pickCategory,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
             ),
           ),
       ],
+    );
+  }
+
+  /// One type. The chosen one is told by its fill, its outline AND a check mark, never by colour alone, and its space
+  /// below is part of what answers a tap: a thumb that lands between two cards chooses the one above it, not nothing.
+  Widget _categoryCard(ComplaintCategory option) {
+    final bool chosen = option == _category;
+    return Semantics(
+      button: true,
+      selected: chosen,
+      child: GestureDetector(
+        key: ValueKey<String>('complaint-category-${option.key}'),
+        behavior: HitTestBehavior.opaque,
+        onTap: () => setState(() {
+          _category = option;
+          _categoryMissing = false;
+          _error = null;
+        }),
+        child: Padding(
+          padding: EdgeInsets.only(bottom: 8.h),
+          child: Container(
+            padding: EdgeInsets.all(12.r),
+            decoration: BoxDecoration(
+              color: chosen ? AppTheme.accent : AppTheme.tint,
+              borderRadius: BorderRadius.circular(10.r),
+              // Always there, so choosing moves nothing.
+              border: Border.all(color: chosen ? AppTheme.textPrimary : Colors.transparent, width: 2),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Row(
+                  children: <Widget>[
+                    Expanded(
+                      child: Text(
+                        option.label,
+                        textAlign: TextAlign.right,
+                        style: TextStyle(
+                          fontSize: 12.r,
+                          fontWeight: FontWeight.bold,
+                          color: chosen ? Colors.white : AppTheme.textPrimary,
+                        ),
+                      ),
+                    ),
+                    if (chosen) ...<Widget>[
+                      SizedBox(width: 8.w),
+                      Icon(Icons.check_circle, key: const ValueKey<String>('complaint-category-check'), size: 18.r, color: Colors.white),
+                    ],
+                  ],
+                ),
+                SizedBox(height: 3.h),
+                // The hint is what turns the picker into a decision. Without
+                // it "أخرى" absorbs everything and the register cannot be
+                // counted by category.
+                Text(
+                  option.hint,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    fontSize: 10.r,
+                    height: 1.5,
+                    color: chosen ? Colors.white70 : AppTheme.textSecondary,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
     );
   }
 
