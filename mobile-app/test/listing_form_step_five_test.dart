@@ -510,6 +510,22 @@ void main() {
       expect(textOf(tester, 'goods-model'), 'موديل قديم');
     });
 
+    testWidgets('«ابدأ من جديد» forgets the model a draft held: cement picked again draws no «الموديل»', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _draft('cement', _sale, title: 'عنوان واضح', extra: <String, dynamic>{'model': 'موديل قديم'}));
+      await tester.tap(find.text('ابدأ من جديد'));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 100));
+      await pickOffer(tester, 'cement', 'للبيع');
+      await nextStep(tester);
+      await answerStepTwo(tester, 'cement', _sale);
+      await nextStep(tester);
+      await tapChip(tester, 'بالكيس');
+      await typeInto(tester, 'goods-quantity', '10');
+      await nextStep(tester, 2);
+      expect(_header, findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('goods-model')), findsNothing, reason: 'cement asks no model, and the new form holds none');
+    });
+
     testWidgets('the model typed for a type that asks it is saved in the draft', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _draft('generatorSet', _sale, title: 'عنوان واضح'), openOnStep: 4);
       await typeInto(tester, 'goods-model', 'م-440');
