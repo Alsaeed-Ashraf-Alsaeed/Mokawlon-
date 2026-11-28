@@ -21,6 +21,57 @@ import '../../styles/app_theme.dart';
 import '../widgets/reads_again_when_shown.dart';
 import 'complaints_policy_page.dart';
 
+/// THE DAY'S BUDGET OF THE TRACKED COMPLAINT'S QUIET READS (pathwalk, 28 Nov 2026, Q2 item 5; the B2 review's N-5). The gap of 120 seconds
+/// between quiet reads ([_ComplaintsPageState._readGap]) bounds them by the HOUR (30), not by the day: `/complaints/track` shares ONE meter per
+/// address with the person's own reply, appeal, withdrawal and attachments (60 an hour, 200 a day), and about 6.7 hours of pushes with the
+/// screen on spent the day's 200 on quiet reads, after which the person's own reply was refused. So the quiet reads (a push heard, the page
+/// shown again, the read owed to a gap) are [perDay] per RIYADH day, and after that only what the person presses reads: the lookup, a move, an
+/// upload ([_ComplaintsPageState._look], `_act`, `_upload` never come here).
+///
+/// Counted for the whole app, not for a page: leaving «متابعة شكوى» and opening it again does not hand the budget back. It lives in memory, so
+/// an app restart does start the day's count again; that is accepted (a restart is a person's own act, and the gap still spaces the reads
+/// after it, so a day of restarts cannot spend more than the hour allows).
+abstract final class ComplaintQuietReads {
+  /// Quiet reads a Riyadh day allows: 60, which leaves the meter's 200 a day with 140 for the person's own presses.
+  static const int perDay = 60;
+
+  static String? _day;
+  static int _spent = 0;
+
+  /// The clock the day is read from: the phone's, unless a test sets its own.
+  @visibleForTesting
+  static DateTime Function() clock = DateTime.now;
+
+  /// The Riyadh day [clock] is in (`riyadh_time.dart`'s: the Kingdom's midnight, whatever zone the phone is set to), as one string.
+  static String _today() {
+    final DateTime d = riyadhDate(clock());
+    return '${d.year}-${d.month}-${d.day}';
+  }
+
+  /// A quiet read is about to be made: true, and it is counted, while today's budget lasts; false, and nothing is counted, once it is spent.
+  static bool spend() {
+    final String today = _today();
+    if (_day != today) {
+      _day = today;
+      _spent = 0;
+    }
+    if (_spent >= perDay) return false;
+    _spent++;
+    return true;
+  }
+
+  /// How many quiet reads today's budget has paid for.
+  @visibleForTesting
+  static int get spentToday => _day == _today() ? _spent : 0;
+
+  /// The app started again: nothing is spent.
+  @visibleForTesting
+  static void forget() {
+    _day = null;
+    _spent = 0;
+  }
+}
+
 /// "الشكاوى" — filing a complaint, and following one already filed.
 ///
 /// REGA refused this platform's FAL licence on eight points, five of which are
@@ -441,7 +492,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   /// as it was.
   ///
   /// At most once per [_readGap]: the signals come as fast as pushes do and share the address's meter with the person's own
-  /// reply ([_cooling]). One that comes inside the gap is made once, when it ends, and only if the page is shown then.
+  /// reply ([_cooling]). One that comes inside the gap is made once, when it ends, and only if the page is shown then. And at most
+  /// [ComplaintQuietReads.perDay] a Riyadh day, for the whole app: the gap bounds them by the hour, not by the day.
   @override
   Future<void> readAgain() async {
     final TrackedComplaint? held = _found;
@@ -451,6 +503,10 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       return;
     }
     _owed = false;
+    // The day's budget of quiet reads ([ComplaintQuietReads]): once it is spent nothing here reads until the next Riyadh day, and only the
+    // person's own presses do (the lookup, a move, an upload). Asked after the gap, so a signal that was only owed spends nothing, and counted
+    // only when the read is about to be made; a refused one starts no gap, since it asks the register nothing.
+    if (!ComplaintQuietReads.spend()) return;
     _cool();
     final int write = _writes;
     final ComplaintApiResult result = await _api.track(caseNumber: held.caseNumber, phone: _foundPhone);

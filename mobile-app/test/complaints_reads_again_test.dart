@@ -66,6 +66,10 @@ String _statusChip(WidgetTester tester) => tester
     .firstWhere((String t) => t == 'قيد المعالجة' || t == 'بانتظار إيضاح منك' || t == 'تمت المعالجة' || t == 'مسحوبة بطلبك', orElse: () => '');
 
 void main() {
+  // The day's budget of quiet reads belongs to the whole app ([ComplaintQuietReads]), so it would carry from one test of this file into the
+  // next: each starts with the day's count at zero (its own file, complaints_quiet_budget_test.dart, tests the budget).
+  setUp(ComplaintQuietReads.forget);
+
   testWidgets('A PUSH HEARD while the case is on screen reads it again, once the gap is past: the new status is drawn with no second press, '
       'and the register is asked under the number and phone it was found under', (WidgetTester tester) async {
     final _Case c = _Case();
