@@ -841,7 +841,7 @@ describe('0528 RACE the lock order holds against the doors\' in-flight writes (F
     assert.deepEqual([r.outA, r.outB], ['ok', 'ok']);
     assert.deepEqual([await hasBlock(A, B), await hasBlock(B, A)], [true, true]);
     for (let i = 0; i < 6; i++) {
-      const t = await talk(); const u = await mk('عميل مقابل', false); const up = await project(t.contractor, 'مشروع المقاول'); void u; void up;
+      const t = await talk();
       const ca = await connect(APP_URL), cb = await connect(APP_URL);
       try {
         await begin(ca, t.customer); await begin(cb, t.contractor);
