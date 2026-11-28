@@ -62,6 +62,8 @@ const String kComplaintQueueGone = 'لا توجد شكوى بهذا الرقم';
 /// Q9's 409 `closed`, in the site's words (CLOSED-DECIDE).
 const String kComplaintQueueClosed = 'أُغلقت هذه الشكوى قبل قرارك — لا يُتخذ قرار في شكوى مغلقة';
 const String kComplaintQueueOpenFile = 'ملف الشكوى';
+/// The picker's hint while no action is chosen for a case whose last action must be chosen afresh.
+const String kComplaintQueuePickAction = 'اختر الإجراء';
 const String kComplaintQueueFileFailed = 'تعذر تحميل ملف الشكوى، حاول مرة أخرى.';
 const String kComplaintQueueInternal = 'داخلي';
 
@@ -106,6 +108,14 @@ String? complaintMoveRefused(ComplaintStatus status, ComplaintAction action, Str
   }
   return null;
 }
+
+/// Whether [last] is an action that only says where the case WAS (a request for a clarification, a case taken up) and not what
+/// the move now being made did. The register keeps it as the case's last action across the complainant's reply, so a closure
+/// that took it over unseen filed «طلب إيضاح» as the action of the closing, in the record a regulator counts (pathwalk
+/// round 5, «found 1»). For these two the picker starts empty and a move names its own action.
+@visibleForTesting
+bool complaintActionNeedsFreshPick(ComplaintAction last) =>
+    last == ComplaintAction.clarificationRequested || last == ComplaintAction.underStudy;
 
 class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with ReadsAgainWhenShown<ComplaintQueueApiPage> {
   late final ComplaintQueueApi _queue = widget.queue ?? ComplaintQueueApi.fromEnvironment();
@@ -157,6 +167,12 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
 
   /// The action and note a moderator has picked, per case, before committing.
   final Map<String, ComplaintAction> _actions = <String, ComplaintAction>{};
+
+  /// The action the picker shows for [c], and so the one a move sends: the moderator's pick, else the case's last action,
+  /// else NOTHING for a last action that must be chosen afresh ([complaintActionNeedsFreshPick]). What is sent is always
+  /// what the picker shows.
+  ComplaintAction? _pickedFor(QueuedComplaint c) =>
+      _actions[c.caseNumber] ?? (complaintActionNeedsFreshPick(c.lastAction) ? null : c.lastAction);
   final Map<String, TextEditingController> _notes = <String, TextEditingController>{};
 
   /// Cases whose note the moderator has typed in: a file read later does not
@@ -423,7 +439,8 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
 
   Future<void> _decide(QueuedComplaint c, ComplaintStatus status) async {
     final String n = c.caseNumber;
-    final ComplaintAction action = _actions[n] ?? c.lastAction;
+    // Nothing shown is nothing sent: the refusal below is the one for «لا يوجد إجراء».
+    final ComplaintAction action = _pickedFor(c) ?? ComplaintAction.none;
     final String note = _noteFor(n).text;
     final String? refused = complaintMoveRefused(status, action, note);
     if (refused != null) return _say(n, refused);
@@ -941,7 +958,8 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
           child: DropdownButtonHideUnderline(
             child: DropdownButton<ComplaintAction>(
               isExpanded: true,
-              value: _actions[c.caseNumber] ?? c.lastAction,
+              value: _pickedFor(c),
+              hint: Text(kComplaintQueuePickAction, textAlign: TextAlign.right, style: AppTheme.caption.copyWith(fontSize: 12.r)),
               style: AppTheme.body.copyWith(fontSize: 12.r),
               items: ComplaintAction.values
                   .map((ComplaintAction a) => DropdownMenuItem<ComplaintAction>(

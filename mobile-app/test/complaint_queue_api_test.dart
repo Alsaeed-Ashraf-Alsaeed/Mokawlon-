@@ -388,7 +388,9 @@ void main() {
         find.text('طلب إيضاح', skipOffstage: false).evaluate().length,
         find.text('بدء المعالجة').evaluate().length,
       ], <int>[1, 0, 1, 0, 1], reason: 'waiting on the complainant: the clock stopped and not overdue, the deadlock said, no second ask');
-      expect(find.text('طلب إيضاح من مقدم الشكوى'), findsOneWidget, reason: 'the action picked last is the picker\'s');
+      // The ask is what the case WAS moved by, not what the next move does (found 1): the picker starts empty.
+      expect(<int>[find.text('طلب إيضاح من مقدم الشكوى').evaluate().length, find.text(kComplaintQueuePickAction).evaluate().length], <int>[0, 1],
+          reason: 'a request for a clarification is not taken over as the action of the next move');
       await pump(tester, _Server(<Map<String, dynamic>>[_row(_c2, status: 'inReview', evidence: 0, stages: 3, action: 'underStudy')]));
       expect(<int>[
         find.text('3 مراحل').evaluate().length,
@@ -465,6 +467,77 @@ void main() {
       expect(s.said, <String>[_open], reason: 'a refused move sends nothing');
     });
 
+    for (final String last in <String>['clarificationRequested', 'underStudy']) {
+      testWidgets('A CASE WHOSE LAST ACTION IS «$last»: the picker starts empty with «اختر الإجراء», and a close pressed without a pick '
+          'sends nothing and says the sentence for no action (found 1)', (WidgetTester tester) async {
+        final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, status: 'inReview', action: last)]);
+        await pump(tester, s);
+        expect(<int>[
+          find.text(kComplaintQueuePickAction).evaluate().length,
+          find.text(ComplaintAction.fromKey(last).label).evaluate().length,
+        ], <int>[1, 0], reason: 'the picker shows nothing chosen, not the move that brought the case here');
+
+        await tester.enterText(find.byType(TextField), 'حُذف الإعلان المخالف');
+        await tapButton(tester, 'تمت المعالجة');
+        expect(find.text(_needsAction), findsOneWidget);
+        await tapButton(tester, 'إغلاق دون إجراء');
+        expect(s.said, <String>[_open], reason: 'the old page recorded «${ComplaintAction.fromKey(last).label}» as the action of the closure');
+
+        // The moderator names the action of the closure: that is what is sent.
+        await tester.tap(find.byType(DropdownButton<ComplaintAction>));
+        await _settle(tester);
+        await tester.tap(find.text('إزالة الإعلان من المنصة').last);
+        await _settle(tester);
+        expect(find.text(kComplaintQueuePickAction), findsNothing);
+        await tapButton(tester, 'تمت المعالجة');
+        expect(s.said, <String>[_open, 'POST /admin/complaints/$_c1/decision']);
+        expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'resolved', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
+        await _drainToasts(tester);
+      });
+    }
+
+    testWidgets('EVERY OTHER LAST ACTION keeps today\'s: the picker shows it and a move sends it untouched; so does a case with no action yet, '
+        'which still says the sentence for none', (WidgetTester tester) async {
+      for (final ComplaintAction last in ComplaintAction.values) {
+        expect(complaintActionNeedsFreshPick(last),
+            last == ComplaintAction.clarificationRequested || last == ComplaintAction.underStudy, reason: last.name);
+      }
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adRemoved')]);
+      await pump(tester, s);
+      expect(<int>[find.text('إزالة الإعلان من المنصة').evaluate().length, find.text(kComplaintQueuePickAction).evaluate().length], <int>[1, 0]);
+      await tester.enterText(find.byType(TextField), 'حُذف الإعلان المخالف');
+      await tapButton(tester, 'إغلاق دون إجراء');
+      expect(jsonDecode(s.requests.last.body), <String, dynamic>{'status': 'rejected', 'action': 'adRemoved', 'note': 'حُذف الإعلان المخالف'});
+      await _drainToasts(tester);
+
+      final _Server fresh = _Server(<Map<String, dynamic>>[_row(_c2)]);
+      await pump(tester, fresh);
+      expect(<int>[find.text('لا يوجد إجراء').evaluate().length, find.text(kComplaintQueuePickAction).evaluate().length], <int>[1, 0]);
+      await tester.enterText(find.byType(TextField), 'حُذف الإعلان');
+      await tapButton(tester, 'إغلاق دون إجراء');
+      expect(find.text(_needsAction), findsOneWidget);
+    });
+
+    testWidgets('A MOVE THAT IS NOT A CLOSING ONE names its own action too: the picker is empty, so what is sent is what it shows (nothing), and a '
+        'move made and answered leaves the picker empty again for the next', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, status: 'inReview', action: 'underStudy')]);
+      await pump(tester, s);
+      await tapButton(tester, 'طلب إيضاح');
+      expect(find.text(_needsAction), findsOneWidget, reason: 'the old page asked for a clarification under the action «بدء دراسة الشكوى»');
+      expect(s.said, <String>[_open]);
+
+      await tester.enterText(find.byType(TextField), 'أرسل صورة الإعلان');
+      await tester.tap(find.byType(DropdownButton<ComplaintAction>));
+      await _settle(tester);
+      await tester.tap(find.text('طلب إيضاح من مقدم الشكوى').last);
+      await _settle(tester);
+      await tapButton(tester, 'طلب إيضاح');
+      expect(jsonDecode(s.requests.last.body),
+          <String, dynamic>{'status': 'awaitingComplainant', 'action': 'clarificationRequested', 'note': 'أرسل صورة الإعلان'});
+      expect(find.text(kComplaintQueuePickAction), findsOneWidget, reason: 'the case now stands on the ask: the next move picks again');
+      await _drainToasts(tester);
+    });
+
     testWidgets('A MOVE that keeps the case open: Q9 with the picked action and the note, the row as the door answers it, its file with it, and its toast', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
       await pump(tester, s);
@@ -496,7 +569,7 @@ void main() {
     });
 
     testWidgets('REFUSED MOVES: routed stays beside the case; gone leaves; no network and any other failure are said, and the buttons come back', (WidgetTester tester) async {
-      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'underStudy')]);
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
       await pump(tester, s);
       s.decision = (_) => _refusal(409, 'conflict', 'routed');
       await tapButton(tester, 'بدء المعالجة');
@@ -516,7 +589,7 @@ void main() {
     });
 
     testWidgets('A CASE CLOSED SINCE THE PAGE WAS READ (Q9 409 closed: withdrawn, or closed by another moderator) leaves the open half, said in the site\'s words — never the sign-in sentence; the other case stays', (WidgetTester tester) async {
-      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'underStudy'), _row(_c2, subject: 'الثانية')]);
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected'), _row(_c2, subject: 'الثانية')]);
       await pump(tester, s);
       s.decision = (_) => _refusal(409, 'conflict', 'closed');
       await tapButton(tester, 'بدء المعالجة');
@@ -531,7 +604,7 @@ void main() {
 
     testWidgets('THE STEP-UP LAPSED on a move (403): the elevation is forgotten and the page leaves', (WidgetTester tester) async {
       ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
-      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'underStudy')]);
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
       s.decision = (_) => _refusal(403, 'forbidden', 'not_elevated');
       await pump(tester, s);
       await tapButton(tester, 'بدء المعالجة');

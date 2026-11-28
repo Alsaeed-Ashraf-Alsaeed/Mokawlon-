@@ -352,7 +352,7 @@ void main() {
     final Completer<http.Response> again = Completer<http.Response>();
     final Completer<http.Response> later = Completer<http.Response>();
     final _Server s = _Server(<FutureOr<http.Response> Function()>[
-      _page(<Object>[_row(_c1, action: 'underStudy')]),
+      _page(<Object>[_row(_c1, action: 'adCorrected')]),
       () => again.future,
       () => later.future,
     ]);
@@ -361,7 +361,7 @@ void main() {
     await _tapButton(tester, 'بدء المعالجة');
     expect(s.said.last, 'POST /admin/complaints/$_c1/decision');
     expect(find.text('قيد المعالجة'), findsOneWidget, reason: 'the door\'s row, at once');
-    again.complete(_page(<Object>[_row(_c1, action: 'underStudy')])());
+    again.complete(_page(<Object>[_row(_c1, action: 'adCorrected')])());
     await _settle(tester);
     expect(<int>[find.text('قيد المعالجة').evaluate().length, find.text('مقيّدة ومستلمة').evaluate().length], <int>[1, 0],
         reason: 'the read was asked before the move landed: the door\'s row stands');
