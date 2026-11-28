@@ -2012,7 +2012,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'hammerKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)',
             'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'], required: true,
-          hint: 'بحسب حجم الأداة، أو الهواء أو الزيت الذي يشغّلها'), _powerSource,
+          hint: 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالزيت'), _powerSource,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,

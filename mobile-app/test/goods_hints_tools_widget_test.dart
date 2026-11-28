@@ -72,7 +72,7 @@ void main() {
     testWidgets('a WISH TO RENT a hammer: «النوع» and «مصدر الطاقة» say the same words, and the hammer\'s kind says what tells its chips apart', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('demolitionHammer', ListingOfferType.wantedRent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('hammerKind'), 'بحسب حجم الأداة، أو الهواء أو الزيت الذي يشغّلها');
+      expect(hintDrawn('hammerKind'), 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالزيت');
       expect(hintDrawn('powerSource'), _powerSource);
     });
   });

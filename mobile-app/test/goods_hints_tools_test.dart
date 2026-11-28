@@ -194,7 +194,7 @@ void main() {
     test('each of the ten «النوع» questions is asked under that label, and each says words of its own', () {
       const Map<String, String> kinds = <String, String>{
         'powerTool|powerToolKind': 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط',
-        'demolitionHammer|hammerKind': 'بحسب حجم الأداة، أو الهواء أو الزيت الذي يشغّلها',
+        'demolitionHammer|hammerKind': 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالزيت',
         'handTool|handToolKind': 'بحسب نوع الأداة، أو الحرفة التي تُستعمل فيها',
         'ppe|ppeKind': 'المهمات التي يشملها الإعلان، واختر كل ما ينطبق',
         'weldingConsumables|weldConsumableKind': 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز',
