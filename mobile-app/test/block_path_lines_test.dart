@@ -32,13 +32,16 @@ const String _s9 = 'أُلغي عرض هذا المقاول على هذا الم
 
 ApiException _conflict(String reason) => ApiException(409, 'conflict', extra: <String, dynamic>{'reason': reason});
 
-/// What `runOfferDoor` says for a door refused with [e], the failure being the cubit's own (`QuoteFailure.of`).
+/// What `runOfferDoor` answers for a door refused with [e], the failure being the cubit's own (`QuoteFailure.of`): every door's.
 Future<OfferDoorResult> _run(ApiException e) => runOfferDoor(
       door: () async => false,
       failure: () => QuoteFailure.of(e),
       readFresh: () async => null,
       sentEvidence: (ServiceApplication _) => false,
     );
+
+/// What the apply sheet's `onSend` throws for that refusal: the first send's own, [applyRefusalOf].
+Future<QuoteSendRefused> _apply(ApiException e) async => applyRefusalOf(await _run(e))!;
 
 void main() {
   group('THE PATH is pathwalk\'s constant, in the owner\'s words', () {
@@ -63,12 +66,19 @@ void main() {
   });
 
   group('S7: a contractor who blocked the customer presses «تقديم عرض»', () {
-    test('THE APPLY DOOR says S6, a space, then S7, whole', () async {
-      final OfferDoorResult r = await _run(_conflict('apply_i_blocked'));
-      expect(r.outcome, OfferDoorOutcome.refusedReadAgain, reason: 'a 409: the sheet closes after its sentence, the page reads again, as before');
+    test('THE APPLY SHEET says S6, a space, then S7, whole; the sheet closes after its sentence, as for every 409', () async {
+      final QuoteSendRefused r = await _apply(_conflict('apply_i_blocked'));
       expect(r.sentence, 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه. يمكنك إلغاء الحظر من: حسابي ← الإعدادات ← الحسابات المحظورة.');
       expect(r.sentence, '$_s6 $_s7');
-      expect(r.failure?.sentence, _s6, reason: 'the failure itself is the table\'s S6: only what is SAID has the path');
+      expect(<Object>[r.closeSheet, r.wait], <Object>[true, false], reason: 'a 409: the page reads again once, as before');
+    });
+
+    test('EVERY OTHER DOOR says the wire\'s own S6 with no path (the door\'s answer is unchanged): the path is the apply sheet\'s alone', () async {
+      final OfferDoorResult door = await _run(_conflict('apply_i_blocked'));
+      expect(door.outcome, OfferDoorOutcome.refusedReadAgain);
+      expect(door.sentence, _s6, reason: 'runOfferDoor, which every door (the withdrawal, the visit, the talk, the hire) uses, keeps the table\'s sentence');
+      expect(refusalOf(door)!.sentence, _s6);
+      expect(door.failure?.sentence, _s6);
     });
 
     test('THE TABLE keeps S6 alone (no path): the site\'s table holds the same word for word', () {
@@ -76,12 +86,16 @@ void main() {
       expect(apiMessage(_conflict('apply_i_blocked')), _s6);
     });
 
-    test('NOTHING ELSE gets the path: S5 (he was blocked: he cannot lift it), the offer\'s own closed sentence, another reason', () async {
-      expect((await _run(_conflict('apply_blocked'))).sentence, _s5);
-      expect((await _run(_conflict('quote_blocked'))).sentence, 'أُلغي عرضك بسبب حظر العميل لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع');
-      expect((await _run(_conflict('not_open'))).sentence, 'لم يعد هذا الطلب يستقبل عروضًا');
+    test('NOTHING ELSE gets the path on the apply sheet: S5 (he was blocked: he cannot lift it), the offer\'s own closed sentence, another reason', () async {
+      expect((await _apply(_conflict('apply_blocked'))).sentence, _s5);
+      expect((await _apply(_conflict('quote_blocked'))).sentence, 'أُلغي عرضك بسبب حظر العميل لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع');
+      expect((await _apply(_conflict('not_open'))).sentence, 'لم يعد هذا الطلب يستقبل عروضًا');
       expect(_s5, isNot(contains('←')));
       expect(_s6, isNot(contains('←')));
+    });
+
+    test('a send that landed throws nothing', () async {
+      expect(applyRefusalOf(const OfferDoorResult(OfferDoorOutcome.sent)), isNull);
     });
   });
 

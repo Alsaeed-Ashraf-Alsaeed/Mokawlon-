@@ -1158,7 +1158,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
               if (r.outcome == OfferDoorOutcome.refusedReadAgain) {
                 _usersCubit.offerRefusals.remember('send', project, body: _sendFingerprint(v), state: _sendState(), failure: r.failure);
               }
-              throw refusalOf(r)!;
+              // The first send says S7 after S6 where a contractor who blocked the customer is refused (BL3); no other door does.
+              throw applyRefusalOf(r)!;
             }
             _usersCubit.offerRefusals.forget('send', project);
             // Sent: no draft is kept of it.

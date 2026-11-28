@@ -44,9 +44,6 @@ const String kOfferSendFailedLine = 'تعذر إرسال ردك، حاول مر�
 /// entry: the site's table holds S6 alone and the site's path is its own.
 const String kApplyBlockedListLine = 'يمكنك إلغاء الحظر من: $kBlockedListPath.';
 
-/// The sentence a refusal is said in: the wire's own ([QuoteFailure.sentence]), and, for `apply_i_blocked`, S7 after it ([kApplyBlockedListLine]).
-String _refusalSentence(QuoteFailure f) => f.reason == 'apply_i_blocked' ? '${f.sentence} $kApplyBlockedListLine' : f.sentence;
-
 enum OfferDoorOutcome {
   /// The write landed (the door's own answer, or the fresh read after no answer showed it).
   sent,
@@ -106,7 +103,7 @@ Future<OfferDoorResult> runOfferDoor({
     return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: f.sentence, failure: f);
   }
   if (f != null && f.readsAgain) {
-    return OfferDoorResult(OfferDoorOutcome.refusedReadAgain, sentence: _refusalSentence(f), failure: f);
+    return OfferDoorResult(OfferDoorOutcome.refusedReadAgain, sentence: f.sentence, failure: f);
   }
   if (f == null || f.mayHaveLanded) {
     // No answer: read BEFORE speaking. Only what the fresh offer shows is believed.
@@ -121,7 +118,7 @@ Future<OfferDoorResult> runOfferDoor({
     }
     return OfferDoorResult(OfferDoorOutcome.silentNotSent, sentence: f?.sentence ?? otherwise, failure: f, readDone: true);
   }
-  return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: _refusalSentence(f), failure: f);
+  return OfferDoorResult(OfferDoorOutcome.refusedStay, sentence: f.sentence, failure: f);
 }
 
 /// A sheet's State mixes this in to make its send wait after a 429 ([kMeterWait]); [metered] is part of the send's enabled test.
@@ -216,6 +213,14 @@ class QuoteSendRefused implements Exception {
 QuoteSendRefused? refusalOf(OfferDoorResult r) => r.outcome == OfferDoorOutcome.sent
     ? null
     : QuoteSendRefused(r.sentence ?? kOfferSendFailedLine, closeSheet: r.outcome == OfferDoorOutcome.refusedReadAgain, wait: r.wait);
+
+/// What the FIRST SEND (the apply sheet's `onSend`, and no other door) throws when its door was refused: [refusalOf], and, for `apply_i_blocked`, S7 after S6, a space between
+/// ([kApplyBlockedListLine]). Only the apply sheet says it: D13 is the one door that answers that reason, and every other door says the wire's own sentence, whatever the reason.
+QuoteSendRefused? applyRefusalOf(OfferDoorResult r) {
+  final QuoteSendRefused? refused = refusalOf(r);
+  if (refused == null || r.failure?.reason != 'apply_i_blocked') return refused;
+  return QuoteSendRefused('${refused.sentence} $kApplyBlockedListLine', closeSheet: refused.closeSheet, wait: refused.wait);
+}
 
 /// The sentence a refused write is said in: a snack bar on the page's own messenger, which survives the sheet that closes
 /// beside it. A plain function so every door says a refusal the same way.
