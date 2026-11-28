@@ -173,11 +173,11 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
   /// what the picker shows.
   ComplaintAction? _pickedFor(QueuedComplaint c) =>
       _actions[c.caseNumber] ?? (complaintActionNeedsFreshPick(c.lastAction) ? null : c.lastAction);
-  final Map<String, TextEditingController> _notes = <String, TextEditingController>{};
 
-  /// Cases whose note the moderator has typed in: a file read later does not
-  /// overwrite it.
-  final Set<String> _typed = <String>{};
+  /// The note box of each case, kept while the moderator works: a draft stays through a re-read, a refused move and another
+  /// case's move. It holds only what the moderator typed for the NEXT move. A move the door accepted spends it ([_spendNote]),
+  /// and the file's note on record never fills it: that is the last move's words, and the next move sends whatever is here.
+  final Map<String, TextEditingController> _notes = <String, TextEditingController>{};
 
   /// Each case's file, once opened.
   final Map<String, ComplaintFile> _files = <String, ComplaintFile>{};
@@ -215,6 +215,12 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
 
   TextEditingController _noteFor(String caseNumber) =>
       _notes.putIfAbsent(caseNumber, () => TextEditingController());
+
+  /// The case's note box, emptied: its words were sent with a move the door accepted (or the case left, closed or gone, and
+  /// its draft with it). The controller stays in [_notes], cleared and not dropped, so the field drawn keeps its place, and
+  /// no other case's draft or the keyboard's focus is touched. Never called for a refused move: the moderator corrects the
+  /// words and sends them again (pathwalk round 5, batch B4).
+  void _spendNote(String caseNumber) => _notes[caseNumber]?.clear();
 
   void _letGo() {
     if (_drawn.isEmpty) return;
@@ -390,6 +396,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     }
     if (e is ApiException && e.code == 'not_found') {
       _changedHere.add((caseNumber, null));
+      _spendNote(caseNumber);
       setState(() => _rows = _without(caseNumber));
       showAlertToast(kComplaintQueueGone, context);
       return true;
@@ -397,8 +404,10 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     return false;
   }
 
-  /// Q8, the case's file. Its note becomes the box's text unless the moderator
-  /// has typed there, as the Firebase page's box started from the note on record.
+  /// Q8, the case's file: drawn in the card, with its timeline and the note of each stage. The note box is not touched: the
+  /// file's note on record is what the complainant is reading now, the last move's words, and a box that started from it sent
+  /// it again with the next move (a clarification request as the closing words, pathwalk round 5, batch B4). The Firebase
+  /// page's box did start from it; the register here appends a stage for every move, so the timeline already says it.
   Future<void> _openFile(QueuedComplaint c) async {
     final String n = c.caseNumber;
     if (_busy.contains(n)) return;
@@ -409,10 +418,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     try {
       final ComplaintCase got = await _queue.file(n);
       if (!mounted) return;
-      setState(() {
-        _files[n] = got.file;
-        if (!_typed.contains(n)) _noteFor(n).text = got.file.resolutionNote;
-      });
+      setState(() => _files[n] = got.file);
     } catch (e) {
       if (!mounted || _final(e, n)) return;
       _say(n, e is ApiException && e.isNetwork ? apiMessage(e) : kComplaintQueueFileFailed);
@@ -433,6 +439,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
       _rows = _without(n);
       _files.remove(n);
       _actions.remove(n);
+      _spendNote(n);
     });
     showAlertToast(kComplaintQueueClosed, context);
   }
@@ -474,6 +481,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
       _busy.remove(n);
       _files[n] = got.file;
       _actions.remove(n);
+      _spendNote(n);
       _rows = leaves ? _without(n) : <QueuedComplaint>[for (final QueuedComplaint x in _rows) x.caseNumber == n ? now : x];
     });
     showDoneToast('تم حفظ القرار', context);
@@ -998,7 +1006,6 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
           textAlign: TextAlign.right,
           style: AppTheme.body.copyWith(fontSize: 12.r),
           onChanged: (_) {
-            _typed.add(c.caseNumber);
             if (_rowError != null) setState(() => _rowError = null);
           },
           decoration: InputDecoration(
