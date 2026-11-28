@@ -434,6 +434,33 @@ void main() {
     expect(find.textContaining('اكتب سبب الإغلاق'), findsOneWidget);
   });
 
+  // pwR5-B4, review S1. The box is read-only while its case's move is out: words typed meanwhile are no draft for the next move and the
+  // accept empties the box (they were wiped without a sign). The site disables its box while busy (ComplaintQueueApi.tsx:285).
+  testWidgets('THE BOX IS READ-ONLY WHILE ITS CASE\'S MOVE IS OUT, nothing typed then is lost to the accept, and after it the box is empty '
+      'and takes words again', (WidgetTester tester) async {
+    final Completer<http.Response> held = Completer<http.Response>();
+    Map<String, dynamic>? sent;
+    final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(<Object>[_row(_c1, action: 'adCorrected')])]);
+    s.decision = (String n, Map<String, dynamic> body) {
+      sent = body;
+      return held.future;
+    };
+    await _openRegister(tester, s);
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isFalse, reason: 'a box with no move out takes words');
+    await tester.enterText(find.byType(TextField), 'بدأنا دراسة الشكوى');
+    await _tapButton(tester, 'بدء المعالجة');
+    expect(s.said.last, 'POST /admin/complaints/$_c1/decision', reason: 'the move is out');
+    expect(tester.widget<TextField>(find.byType(TextField)).readOnly, isTrue, reason: 'the box took words while its case\'s move was out');
+    held.complete(_decided(_c1, sent!));
+    await _settle(tester);
+    expect(sent!['note'], 'بدأنا دراسة الشكوى');
+    expect(<Object>[tester.widget<TextField>(find.byType(TextField)).readOnly, tester.widget<TextField>(find.byType(TextField)).controller!.text],
+        <Object>[false, ''], reason: 'accepted: the box is empty and editable again');
+    await _drainToasts(tester);
+    await tester.enterText(find.byType(TextField), 'ملاحظة التالية');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, 'ملاحظة التالية');
+  });
+
   // pwR5-B4. A case that left the open half takes its draft with it: if it comes back (an appeal reopened it), the box is empty.
   for (final String how in <String>['closed here', 'closed since the page was read (409)', 'no longer there (404)']) {
     testWidgets('A CASE THAT LEFT THE OPEN HALF — $how — and came back with the next read shows an EMPTY box; the other case\'s '

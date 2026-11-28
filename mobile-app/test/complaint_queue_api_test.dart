@@ -585,6 +585,7 @@ void main() {
           'case coming back to the open half never shows them again', (WidgetTester tester) async {
         final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
         await pump(tester, s);
+        final TextEditingController before = tester.widget<TextField>(find.byType(TextField)).controller!;
         await tester.enterText(find.byType(TextField), 'يرجى توضيح تاريخ الواقعة');
         await tapButton(tester, move.$2);
         expect(s.said.last, 'POST /admin/complaints/$_c1/decision', reason: 'the move went through');
@@ -600,6 +601,8 @@ void main() {
         }
         expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, '',
             reason: 'the note of the move the door accepted stayed in the box, to be sent with the next');
+        expect(identical(tester.widget<TextField>(find.byType(TextField)).controller, before), isTrue,
+            reason: 'the box was emptied by dropping its controller: the field drawn took another, and the page\'s dispose no longer reaches the old one');
       });
     }
 
