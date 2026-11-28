@@ -795,10 +795,12 @@ describe('0528 RACE the lock order holds against the doors\' in-flight writes (F
     }
   });
 
-  test('F2 (block first): a first offer sent after the block waits for it (no deadlock, no 500); what the gate then says is the next batch\'s (BL2, rule 1)', async () => {
-    const customer = await mk('عميل', false), contractor = await mk('مقاول'), req = await project(customer, 'مشروع');
-    const r = await race({ who: customer, sql: BLOCK, params: [contractor] }, { who: contractor, sql: 'SELECT quote_send_lock($1)', params: [req] });
-    assert.equal(r.outA, 'ok'); assert.equal(r.outB, 'ok');
+  test('F2 (block first; finished by BL2, migration 0529): an offer sent after the block waits for it (the gate\'s own FOR SHARE on the contractor\'s account queues behind the trigger\'s lock) and is REFUSED `apply_blocked`, leaving no row; no deadlock, no 500', async () => {
+    const customer = await mk('عميل', false), contractor = await mk('مقاول'), req = await project(customer);
+    const r = await race({ who: customer, sql: BLOCK, params: [contractor] },
+      { who: contractor, sql: "INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, app_account_id(), 'عرض بعد الحظر', 1000)", params: [req] });
+    assert.equal(r.outA, 'ok'); assert.deepEqual(r.outB, named('23514', 'apply_blocked'));
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM applications WHERE request_id = $1', [req])).rows[0].n, 0, 'no offer row');
   });
 
   test('F3 a project cancel and a block: cancel first: the block waits for the project, reads the cancel, and stands (ending the pending offers); a refused block lets the cancel through', async () => {

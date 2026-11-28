@@ -329,7 +329,8 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     const req = (await db.query(
       `INSERT INTO requests (customer_id, slug, details, status, published_at)
        VALUES ($1,$2,'تشطيب','open',now()) RETURNING id`, [s.me, `r-hired-${'e'}`])).rows[0].id;
-    const appn = (await db.query(
+    // 0529: the pair `subject()` makes blocks each other, and the gate refuses a new offer between them; this offer is history the loader wrote (a hire under a block, 0261).
+    const appn = (await asEtl(
       `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,50000) RETURNING id`,
       [req, s.other])).rows[0].id;
     await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [appn]);
@@ -392,7 +393,8 @@ describe('decision AA as answered on 17 September — deleting an account marks 
     const req = (await db.query(
       `INSERT INTO requests (customer_id, slug, details, status, published_at)
        VALUES ($1,'r-orphanplan','تشطيب','open',now()) RETURNING id`, [s.me])).rows[0].id;
-    const ap = (await db.query(
+    // 0529: as above, a loaded offer under the pair's block.
+    const ap = (await asEtl(
       `INSERT INTO applications (request_id, contractor_id, price) VALUES ($1,$2,50000) RETURNING id`,
       [req, s.other])).rows[0].id;
     await db.query("UPDATE applications SET status='approved', decided_at=now() WHERE id=$1", [ap]);

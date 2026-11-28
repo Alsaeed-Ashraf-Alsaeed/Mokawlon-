@@ -200,11 +200,15 @@ describe('0345 a customer invites a contractor', () => {
     assert.deepEqual(await pairs(), []);
   });
 
-  test('a contractor who blocked the customer: invited as anybody is, and their badge leaves it out (0337)', async () => {
+  test('a contractor who blocked the customer: refused `invitation_blocked_them` (0529: a block between the two takes no invitation; before, he was invited as anybody is and his badge left it out, 0337), and nothing is written, metered or told', async () => {
     await asEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [id.k, id.c]);
     try {
-      assert.deepEqual(await invite(id.c, id.p, id.k), { v: true });
-      assert.equal((await rows(id.k)).length, 1, 'CONTROL: the row is written');
+      const meter = async () => Number((await db.query("SELECT coalesce(max(day_count), 0) AS c FROM rate_limits WHERE scope = 'invitation' AND key = $1", [id.c])).rows[0].c);
+      const had = await meter();
+      assert.deepEqual(await invite(id.c, id.p, id.k), { refused: 'invitation_blocked_them' });
+      assert.deepEqual(await rows(id.k), [], 'no notice');
+      assert.deepEqual(await pairs(), [], 'no row');
+      assert.equal(await meter(), had, 'no meter spent');
       await db.query('BEGIN');
       try {
         await db.query("SELECT set_config('app.account_id', $1, true)", [id.k]);
