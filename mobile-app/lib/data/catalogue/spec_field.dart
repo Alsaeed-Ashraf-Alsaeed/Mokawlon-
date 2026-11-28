@@ -64,7 +64,8 @@ class SpecField {
   /// The one line drawn under the question: what to enter, and an example where one helps (owner, 19 Nov 2026: «add
   /// hints below each field to describe what the field does»). Form copy only — never stored, never sent, and no
   /// validation reads it. Every question of the property catalogue has one (`property_field_hints_test.dart`); the
-  /// project and marketplace catalogues have none yet, and a question without one is drawn as before.
+  /// marketplace (goods) catalogue has them where its batches have written them (B5's two, and B8a's under every
+  /// question of a materials type), and a question without one is drawn as before.
   final String? hint;
 
   // WHEN A QUESTION IS ASKED (owner, 19 Nov 2026: «the details we ask should be precisely details that are only
