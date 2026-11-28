@@ -1857,7 +1857,7 @@ const Duration kDraftSaveAfter = Duration(milliseconds: 600);
 
 /// Written as `draftVersion` in every draft this build saves. Version 2 is the first whose `role` is only ever a choice (null while none is picked):
 /// every draft before it saved `owner` for a form nobody had picked a role on, so a draft without this number, or under it, comes back with no role
-/// chosen ([_PropertyFormPageState._restoreDraft]). The site's `propertyDraft.ts` writes and reads the same key.
+/// chosen ([_PropertyFormPageState._restoreDraft]). The site's `propertyDraft.ts` is to write and read the same key when the site resumes (CATCH-UP).
 const int kPropertyDraftVersion = 2;
 
 /// How long a draft keeps a valid ad-licence check: the server's window for a check to stand at send (0484, 24 h).
