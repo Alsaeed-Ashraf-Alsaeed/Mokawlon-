@@ -203,7 +203,8 @@ void main() {
         _row(_ad4, title: 'إعلان رابع', publisherName: null),
       ]));
       await pump(tester, s);
-      // Every row carries the same public call number (`_row`'s contactPhone): the wrong pick is the one that draws it for a name.
+      // Every row carries the same contact number (`_row`'s contactPhone): the wrong pick is the one that draws it in a blank name's place. The app
+      // draws that number nowhere (contact is through the app only, 10 Nov), so it is on the page at no point.
       expect(personLines(), <String>['مؤسسة التجربة', 'بدون اسم', 'بدون اسم', 'بدون اسم'], reason: 'the waiting rows');
       expect(find.text('+966552160050'), findsNothing);
       await tester.tap(find.widgetWithText(ChoiceChip, 'المنشورة'));
