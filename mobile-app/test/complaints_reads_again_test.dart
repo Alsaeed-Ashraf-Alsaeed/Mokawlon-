@@ -22,7 +22,6 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 import 'complaints_page_support.dart';
 
-const Duration _gap = Duration(seconds: 30);
 const Duration _justPast = Duration(seconds: 31);
 
 /// The register as these tests move it: [status] is what the next lookup answers, [canRespond] whether the case still takes a reply.
