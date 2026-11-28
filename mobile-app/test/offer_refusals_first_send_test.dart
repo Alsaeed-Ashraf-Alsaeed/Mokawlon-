@@ -326,4 +326,36 @@ void main() {
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(seconds: 5));
   });
+
+  // offrw's block batch, BL0 (0526; the owner approved the words 27 Nov 2026): a blocked contractor's first send is refused `apply_blocked` (the customer blocked
+  // him) or `apply_i_blocked` (he blocked the customer). Each says its own sentence (S5, S6), and each is a fact of the PAIR, so an unblock lifts it and the kept
+  // draft is sent again: the stuck memory does not hold it. An offer a block ended (`quote_blocked`) is a fact of the offer, closed for good: it stays remembered.
+  for (final ({String reason, String sentence, bool stuck}) c in <({String reason, String sentence, bool stuck})>[
+    (reason: 'apply_blocked', sentence: 'لا يمكنك تقديم عرض على هذا المشروع بسبب حظر صاحبه لك. يمكنك التقديم على مشاريع أخرى.', stuck: false),
+    (reason: 'apply_i_blocked', sentence: 'لا يمكنك تقديم عرض على هذا المشروع لأنك حظرت صاحبه.', stuck: false),
+    (
+      reason: 'quote_blocked',
+      sentence: 'أُلغي عرضك بسبب حظر العميل لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع',
+      stuck: true,
+    ),
+  ]) {
+    testWidgets('THE BLOCK\'S REFUSAL «${c.reason}» at the first send says its sentence, and the kept draft ${c.stuck ? 'is NOT offered again' : 'CAN be sent again'}',
+        (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      final _Quotes quotes = _Quotes()..failWith = _conflict(c.reason);
+      await _pump(tester, quotes);
+      await _openSheet(tester);
+      await _fillAndSend(tester);
+      expect(find.text(c.sentence), findsOneWidget, reason: 'its sentence, the owner\'s words');
+      expect(find.byType(QuoteFormSheet), findsNothing);
+      await tester.pump(const Duration(seconds: 5));
+      await _openSheet(tester);
+      expect(find.text(_message), findsOneWidget, reason: 'the draft was kept');
+      expect(find.text(kStuckLine), c.stuck ? findsOneWidget : findsNothing);
+      expect(_pressable(tester), !c.stuck, reason: c.stuck ? 'the very send just refused, over an offer closed for good' : 'the pair\'s block can be lifted: the same send is a new send');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
 }

@@ -358,6 +358,8 @@ void main() {
     // offrw's block batch, BL0: the customer who blocked the contractor reads S8's first sentence in the alert, as he reads a refused offer's.
     testWidgets('THE SHEET says «لا يمكنك دعوة حساب حظرته.» in an alert the customer closes, for a contractor he blocked; the row stays, not marked invited',
         (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
       final _ApiStore refused = _ApiStore(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'invitation_blocked'}));
       final _Customer cubit = _Customer(writes: refused)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
       await pumpSheet(tester, cubit);
@@ -379,6 +381,8 @@ void main() {
     // K8: the contractor blocked the customer. The sheet said «تعذر إرسال الدعوة، حاول مرة أخرى» for ever; now it says the house's «blocked», in a toast.
     testWidgets('a customer the contractor blocked: the house\'s «لا يمكن التواصل مع هذا الحساب» in a toast, no alert, the row kept (K8)',
         (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
       final _ApiStore refused = _ApiStore(refuse: const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'blocked'}));
       final _Customer cubit = _Customer(writes: refused)..myAskedServices = <AskedService>[_project(details: 'المشروع الأول')];
       await pumpSheet(tester, cubit);

@@ -143,6 +143,19 @@ void main() {
       expect(server.calls, <String>['GET']);
     });
 
+    test('a block taken over a lift that was still to send drops that lift: the stale DELETE is not sent at the next sync', () async {
+      server.list.add(const BlockedAccount(_a));
+      await store.syncFromServer(_me, force: true);
+      server.down = true;
+      await store.unblock(_a, ownerPhone: _me);
+      server.down = false;
+      expect(await store.block(_a, ownerPhone: _me), isNull, reason: '«تراجع»: the server takes it first');
+      server.calls.clear();
+      await store.syncFromServer(_me, force: true);
+      expect(server.calls, <String>['GET'], reason: 'the lift it undid is not sent, or the server would lose the block the person just made');
+      expect(store.all, <String>[_a]);
+    });
+
     test('a block the phone could not send is kept as before: listed at once, sent again at the next sync, once', () async {
       server.down = true;
       expect(await store.block(_a, ownerPhone: _me, name: 'مؤسسة الاختبار'), isNull);
@@ -231,6 +244,32 @@ void main() {
         await restarted.syncFromServer(_me, force: true);
         await store.syncFromServer(_me, force: true);
         expect(server.calls, <String>['GET', 'GET'], reason: 'never retried');
+      });
+    }
+
+    for (final (String what, Object refusal) in <(String, Object)>[
+      ('block_hired', _hired(_a)),
+      ('refused for good', const BlockRefused(_a)),
+    ]) {
+      test('$what, INSIDE THE SYNC WINDOW, where the list is not read again, the put-back alone is the whole undo: the id, its name, saved', () async {
+        await store.syncFromServer(_me, force: true);
+        server.down = true;
+        await store.block(_a, ownerPhone: _me, name: 'مقاول');
+        server.down = false;
+        if (refusal is BlockBarred) server.barred[_a] = refusal;
+        if (refusal is BlockRefused) server.refused.add(_a);
+        server.calls.clear();
+        await store.syncFromServer(_me);
+        expect(server.calls, <String>['PUT $_a'], reason: 'sent, and the list not read: the window is open');
+        expect(store.all, isEmpty);
+        expect(store.nameOf(_a), '', reason: 'no read of the list drops the name for the put-back');
+        final BlockedUsers restarted = BlockedUsers(remote: server);
+        await restarted.load(owner: _me);
+        expect(restarted.all, isEmpty);
+        expect(restarted.nameOf(_a), '');
+        server.calls.clear();
+        await restarted.syncFromServer(_me);
+        expect(server.calls, isEmpty, reason: 'nothing is left to send, and the window is open');
       });
     }
 

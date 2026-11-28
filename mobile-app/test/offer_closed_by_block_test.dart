@@ -92,6 +92,14 @@ void main() {
       expect(_offer('rejected', closedByBlock: false).closedByBlock, isFalse);
     });
 
+    test('an offer built with no flag at all (the constructor\'s default, as every older caller builds one) is no block-closed offer', () {
+      final ServiceApplication plain = ServiceApplication(
+          contractorPhone: '', contractorName: 'مقاول', contractorImageUrl: '', message: 'عرض', date: '2026-11-28', status: ServiceApplicationStatus.rejected);
+      expect(plain.closedByBlock, isFalse);
+      expect(plain.blockClosed, isFalse);
+      expect(OfferFilter.fromStatus(plain), OfferFilter.notAccepted);
+    });
+
     test('the wire map reads `closedByBlock` as a boolean beside `lostToHire`, and writes nothing else new', () {
       final Map<String, dynamic> on = quoteJsonFromApi(<String, dynamic>{'id': 'q', 'status': 'rejected', 'closedByBlock': true});
       expect(on['closedByBlock'], isTrue);

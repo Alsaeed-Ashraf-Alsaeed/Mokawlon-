@@ -113,6 +113,15 @@ void main() {
           reason: "M2b's own-content refusal stays the plain exception the menu reads (isOwnContentRefusal)");
       expect(api((_) => http.Response('', 204)).block(ownerPhone: '', blockedId: _a), completes, reason: 'a 204 is a block taken');
     });
+    test('only a 409 is a block refusal: another status that happens to carry the reason is the plain exception', () async {
+      for (final int status in <int>[400, 403, 422, 500]) {
+        final http.Response odd = http.Response(
+            jsonEncode(<String, dynamic>{'error': <String, dynamic>{'code': 'forbidden', 'reason': 'block_hired', 'projectId': _project, 'label': 'x'}}), status,
+            headers: _json);
+        await expectLater(api((_) => odd).block(ownerPhone: '', blockedId: _a), throwsA(isA<ApiException>()), reason: 'M2, $status');
+        await expectLater(api((_) => odd).blockByContent(const ContentRef(ContentRefKind.request, _project)), throwsA(isA<ApiException>()), reason: 'M2b, $status');
+      }
+    });
   });
 
   group('THE TABLES say the approved sentences', () {
