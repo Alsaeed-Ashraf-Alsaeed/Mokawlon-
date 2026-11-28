@@ -39,6 +39,11 @@ mixin ReadsAgainWhenShown<T extends StatefulWidget> on State<T> {
   bool _readAgainAfter = false;
   StreamSubscription<void>? _nudged;
 
+  /// Whether the page is shown now: no opaque page covers it, and it is not a tab left behind. For a page that holds a read of its
+  /// own back (one owed to a gap, made by a timer) until it is shown, as the mixin's own signals do.
+  @protected
+  bool get shownNow => mounted && (_shown?.value.enabled ?? false);
+
   /// The page's own read, done again: the first page of its list, or the thing it shows read whole.
   /// A failure is the page's to show or to swallow; one thrown here is dropped, and the page keeps
   /// what it showed.

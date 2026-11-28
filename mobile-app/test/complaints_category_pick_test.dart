@@ -31,6 +31,10 @@ Future<void> _fillWithoutType(WidgetTester tester) async {
   await tester.enterText(fieldUnder('تفاصيل الشكوى'), 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن');
 }
 
+/// Whether a text field has the keyboard now.
+bool _focusedField(WidgetTester tester) =>
+    tester.widgetList<EditableText>(find.byType(EditableText)).any((EditableText e) => e.focusNode.hasFocus);
+
 /// The decoration of a card's coloured box (the one inside the tap).
 BoxDecoration _boxOf(WidgetTester tester, String key) => tester
     .widget<Container>(find.descendant(of: categoryCard(key), matching: find.byType(Container)).first)
@@ -165,6 +169,48 @@ void main() {
     expect(find.text(_pickSentence), findsOneWidget);
     final Rect at = tester.getRect(find.text(_pickSentence));
     expect(<bool>[at.top >= 0, at.bottom <= 800], <bool>[true, true], reason: 'the sentence is on screen, not above or below it: $at');
+  });
+
+  /// A phone (800 high) with the keyboard up (300 high), the details just typed, the send button pressed. [name] is what the name
+  /// field holds; [pickType] chooses a type first. Returns the page's list: the band the person can see.
+  Future<Rect> pressSendWithKeyboard(WidgetTester tester, RegisterStub s, {required String name, bool pickType = false}) async {
+    await pumpPage(tester, ComplaintsPage(phone: kPhone, api: s.client()), logicalHeight: 800);
+    final Finder page = find.byType(Scrollable).first;
+    await tester.enterText(fieldUnder('الاسم'), name);
+    if (pickType) await tapIt(tester, categoryCard('service'));
+    await tester.scrollUntilVisible(find.text('الموضوع *'), 300, scrollable: page);
+    await tester.enterText(fieldUnder('الموضوع'), 'إعلان بسعر غير صحيح');
+    await tester.scrollUntilVisible(find.text('تفاصيل الشكوى *'), 300, scrollable: page);
+    await tester.enterText(fieldUnder('تفاصيل الشكوى'), 'السعر المكتوب في الإعلان غير السعر الذي طلبه المعلن');
+    // The keyboard is up: 300 logical px at the bottom (900 physical at 3x), and the field being typed in has the focus.
+    tester.view.viewInsets = const FakeViewPadding(bottom: 900);
+    addTearDown(tester.view.resetViewInsets);
+    await tester.pumpAndSettle();
+    expect(_focusedField(tester), isTrue, reason: 'the person is typing');
+    await tester.scrollUntilVisible(find.text('إرسال الشكوى وقيدها'), 300, scrollable: page);
+    await tester.tap(find.text('إرسال الشكوى وقيدها'));
+    await tester.pumpAndSettle();
+    return tester.getRect(find.byType(ListView).first);
+  }
+
+  testWidgets('WITH THE KEYBOARD UP a send with no type puts the keyboard down and brings the SENTENCE into view, not the top of the picker '
+      '(whose foot it is, 430 px lower): the person sees why the button did nothing (review S-3, P4)', (WidgetTester tester) async {
+    final RegisterStub s = _register();
+    final Rect band = await pressSendWithKeyboard(tester, s, name: 'مشتكي التجربة');
+    expect(band.bottom, lessThan(560), reason: 'the keyboard took its 300: this is the room the person has');
+    expect(s.api, isEmpty);
+    expect(_focusedField(tester), isFalse, reason: 'the keyboard goes down');
+    final Rect at = tester.getRect(find.text(_pickSentence));
+    expect(<bool>[at.top >= band.top, at.bottom <= band.bottom], <bool>[true, true], reason: 'the sentence is in $band, and stands at $at');
+  });
+
+  testWidgets('WITH THE KEYBOARD UP any other refusal puts the keyboard down and stands in view the same way: the name, here', (WidgetTester tester) async {
+    final RegisterStub s = _register();
+    final Rect band = await pressSendWithKeyboard(tester, s, name: '', pickType: true);
+    expect(s.api, isEmpty);
+    expect(_focusedField(tester), isFalse);
+    final Rect at = tester.getRect(find.text('برجاء إدخال الاسم كاملاً'));
+    expect(<bool>[at.top >= band.top, at.bottom <= band.bottom], <bool>[true, true], reason: 'the sentence is in $band, and stands at $at');
   });
 
   testWidgets('«تقديم شكوى أخرى» STARTS WITH NO TYPE AGAIN: the name and number stay, the choice does not, and sending without one files nothing',

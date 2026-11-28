@@ -8,8 +8,9 @@
 //
 // It now reads the case again when a push is heard while it is shown and when it is shown again (ReadsAgainWhenShown), QUIETLY, under
 // the phone the case was found under, keeping what the person has typed. But `/complaints/track` shares ONE per-address meter with
-// this complainant's reply, appeal, withdrawal and attachments, and a push is heard for every notice, so the reads are spaced: at
-// most one per 30 seconds, the ones that come inside the gap made once when it ends, and never in the way of the person's own move.
+// this complainant's reply, appeal, withdrawal and attachments (60 an hour per address), and a push is heard for every notice, so the
+// reads are spaced: at most one per 120 seconds (30 an hour, half of the meter), the ones that come inside the gap made once when it
+// ends and only if the page is shown then, and never in the way of the person's own move.
 import 'dart:async';
 
 import 'package:flutter/material.dart';
@@ -22,18 +23,20 @@ import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 import 'complaints_page_support.dart';
 
-const Duration _justPast = Duration(seconds: 31);
+/// One second past the page's gap, which is 120 seconds.
+const Duration _justPast = Duration(seconds: 121);
 
 /// The register as these tests move it: [status] is what the next lookup answers, [canRespond] whether the case still takes a reply.
 class _Case {
   String status = 'inReview';
   bool canRespond = true;
+  bool canAppeal = false;
   FutureOr<http.Response> Function(http.Request)? trackOverride;
   FutureOr<http.Response> Function(http.Request)? respondOverride;
 
   RegisterStub stub() => RegisterStub(<String, FutureOr<http.Response> Function(http.Request)>{
         '/complaints/track': (http.Request r) =>
-            trackOverride != null ? trackOverride!(r) : okBody(<String, dynamic>{'complaint': trackedCase(status: status, canRespond: canRespond)}),
+            trackOverride != null ? trackOverride!(r) : okBody(<String, dynamic>{'complaint': trackedCase(status: status, canRespond: canRespond, canAppeal: canAppeal)}),
         '/complaints/respond': (http.Request r) =>
             respondOverride != null ? respondOverride!(r) : okBody(<String, dynamic>{'complaint': trackedCase(status: 'inReview')}),
       });
@@ -106,21 +109,26 @@ void main() {
     await toastsOut(tester);
   });
 
-  testWidgets('AN ACTION THE CASE NO LONGER OFFERS is put away with its text: a reply box left open on a case that closed under it sends nothing',
+  testWidgets('AN ACTION THE CASE NO LONGER OFFERS is put away and sends nothing, and the TEXT stays: a case that closed under a long '
+      'clarification does not erase it, and the box they open next (the appeal) shows it, as a hand switch does (review S-4)',
       (WidgetTester tester) async {
     final _Case c = _Case();
     final RegisterStub s = await _lookedUp(tester, c);
     await tapIt(tester, find.text('إضافة إيضاح'));
-    await tester.enterText(fieldUnder('ردك أو الإيضاح المطلوب'), 'رد على شكوى أُغلقت');
+    await tester.enterText(fieldUnder('ردك أو الإيضاح المطلوب'), 'رد طويل على شكوى أُغلقت قبل أن أُرسله');
 
     c.status = 'resolved';
     c.canRespond = false;
+    c.canAppeal = true;
     await tester.pump(_justPast);
     await _push(tester);
     expect(_statusChip(tester), 'تمت المعالجة');
     expect(find.text('ردك أو الإيضاح المطلوب'), findsNothing);
-    expect(find.text('إرسال'), findsNothing);
+    expect(find.text('إرسال'), findsNothing, reason: 'the box is put away: nothing can be sent from it');
     expect(s.count('/complaints/respond'), 0);
+
+    await tapIt(tester, find.text('تقديم تظلم'));
+    expect(textOf(tester, fieldUnder('سبب التظلم')), 'رد طويل على شكوى أُغلقت قبل أن أُرسله', reason: 'the text was kept');
     await toastsOut(tester);
   });
 
@@ -211,13 +219,13 @@ void main() {
     final RegisterStub s = await _lookedUp(tester, c);
     c.status = 'awaitingComplainant';
     for (int i = 0; i < 4; i++) {
-      await tester.pump(const Duration(seconds: 6));
+      await tester.pump(const Duration(seconds: 25));
       await _push(tester);
     }
-    expect(s.count('/complaints/track'), 1, reason: 'the lookup was 24 seconds ago: the gap is 30');
+    expect(s.count('/complaints/track'), 1, reason: 'the lookup was 100 seconds ago: the gap is 120');
     expect(_statusChip(tester), 'قيد المعالجة');
 
-    await tester.pump(const Duration(seconds: 7));
+    await tester.pump(const Duration(seconds: 21));
     await tester.pumpAndSettle();
     expect(s.count('/complaints/track'), 2, reason: 'owed, and made once when the gap ended');
     expect(_statusChip(tester), 'بانتظار إيضاح منك');
@@ -225,6 +233,187 @@ void main() {
     await tester.pump(_justPast);
     await tester.pumpAndSettle();
     expect(s.count('/complaints/track'), 2, reason: 'nothing more was owed');
+    await toastsOut(tester);
+  });
+
+  testWidgets('A STEADY STREAM OF PUSHES for an hour (one every ten seconds) makes at most 30 quiet reads, half of the meter\'s 60 an '
+      'hour, which the person\'s own reply shares (review S-2, P1)', (WidgetTester tester) async {
+    final _Case c = _Case();
+    final RegisterStub s = await _lookedUp(tester, c);
+    final int before = s.count('/complaints/track');
+    for (int i = 0; i < 360; i++) {
+      await tester.pump(const Duration(seconds: 10));
+      await _push(tester);
+    }
+    final int quiet = s.count('/complaints/track') - before;
+    expect(quiet, lessThanOrEqualTo(30), reason: 'a gap of 30 seconds made 120');
+    expect(quiet, greaterThanOrEqualTo(29), reason: 'and it still reads: once per gap');
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('A PUSH IN THE GAP, THEN THE PERSON\'S OWN REPLY: the reply answered the case, so no read is made when the gap ends '
+      '(review S-2, P2)', (WidgetTester tester) async {
+    final _Case c = _Case();
+    final RegisterStub s = await _lookedUp(tester, c);
+    await tester.pump(const Duration(seconds: 5));
+    await _push(tester);
+    await tapIt(tester, find.text('إضافة إيضاح'));
+    await tester.enterText(fieldUnder('ردك أو الإيضاح المطلوب'), 'هذا ردي على طلب الإيضاح');
+    await tapIt(tester, find.text('إرسال'));
+    expect(s.paths, <String>['/complaints/track', '/complaints/respond']);
+    await tester.pump(_justPast);
+    await tester.pumpAndSettle();
+    expect(s.paths, <String>['/complaints/track', '/complaints/respond'], reason: 'the owed read was cleared by the reply\'s answer');
+    await toastsOut(tester);
+  });
+
+  testWidgets('A REPLY THE REGISTER REFUSES answers no case, so what was owed to the gap is still owed and is made when it ends',
+      (WidgetTester tester) async {
+    final _Case c = _Case();
+    final RegisterStub s = await _lookedUp(tester, c);
+    c.respondOverride = (_) => refusedBody(429, 'rate_limited');
+    await tester.pump(const Duration(seconds: 5));
+    await _push(tester);
+    await tapIt(tester, find.text('إضافة إيضاح'));
+    await tester.enterText(fieldUnder('ردك أو الإيضاح المطلوب'), 'هذا ردي على طلب الإيضاح');
+    await tapIt(tester, find.text('إرسال'));
+    await tester.pump(_justPast);
+    await tester.pumpAndSettle();
+    expect(s.paths, <String>['/complaints/track', '/complaints/respond', '/complaints/track']);
+    await toastsOut(tester);
+  });
+
+  testWidgets('AN UPLOAD THAT ANSWERS THE CASE clears an owed read too', (WidgetTester tester) async {
+    final RegisterStub s = RegisterStub(<String, FutureOr<http.Response> Function(http.Request)>{
+      '/complaints/track': (http.Request r) => okBody(<String, dynamic>{'complaint': trackedCase()}),
+      '/complaints/evidence': (_) => okBody(<String, dynamic>{
+            'ordinal': 1,
+            'upload': <String, dynamic>{
+              'url': 'https://store.test/complaints/$kCaseNumber/1.jpg?sig=abc',
+              'headers': <String, String>{'Content-Type': 'image/jpeg'},
+              'expiresInSeconds': 300,
+            },
+          }),
+      '/complaints/evidence/complete': (_) => okBody(<String, dynamic>{
+            'complaint': <String, dynamic>{
+              ...trackedCase(),
+              'evidence': <Map<String, dynamic>>[<String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}],
+              'slotsLeft': 4,
+            },
+          }),
+    });
+    final Uint8List jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
+    await pumpPage(tester, ComplaintsPage(phone: kPhone, track: true, api: s.client(), pickImage: () async => XFile.fromData(jpeg, path: '/picked/عقد.jpg')));
+    await tester.enterText(fieldUnder('رقم قيد الشكوى'), kCaseNumber);
+    await tapIt(tester, find.text('عرض حالة الشكوى'));
+    await tester.pump(const Duration(seconds: 5));
+    await _push(tester);
+    await tapIt(tester, find.text('إرفاق صورة مستند'));
+    expect(find.text('عقد.jpg'), findsOneWidget);
+    final int afterUpload = s.count('/complaints/track');
+    await tester.pump(_justPast);
+    await tester.pumpAndSettle();
+    expect(s.count('/complaints/track'), afterUpload, reason: 'the upload\'s answer was the case; nothing was owed after it');
+    await toastsOut(tester);
+  });
+
+  group('a page nobody is looking at reads nothing', () {
+    testWidgets('AN OWED READ WHILE ANOTHER PAGE COVERS THIS ONE is not made then: it waits until the page is shown again, and that read '
+        'starts the next gap (review S-2, P3)', (WidgetTester tester) async {
+      final _Case c = _Case();
+      final RegisterStub s = await _lookedUp(tester, c);
+      await tester.pump(const Duration(seconds: 5));
+      await _push(tester);
+      final NavigatorState navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('صفحة فوقها')))));
+      await tester.pumpAndSettle();
+      await tester.pump(_justPast);
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 1, reason: 'the gap ended under a covered page: nobody saw a read');
+
+      c.status = 'awaitingComplainant';
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 2, reason: 'shown again: the owed read is made at once');
+      expect(_statusChip(tester), 'بانتظار إيضاح منك');
+      await tester.pump(const Duration(seconds: 30));
+      await _push(tester);
+      expect(s.count('/complaints/track'), 2, reason: 'and that read started the next gap: a push inside it is owed, not made');
+      await tester.pump(_justPast);
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 3, reason: 'made once, when that gap ends');
+      await toastsOut(tester);
+    });
+
+    testWidgets('A READ OWED WHILE COVERED is made once, when the page is shown, and is not owed AGAIN when the gap it started ends',
+        (WidgetTester tester) async {
+      final _Case c = _Case();
+      final RegisterStub s = await _lookedUp(tester, c);
+      await tester.pump(const Duration(seconds: 5));
+      await _push(tester);
+      final NavigatorState navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('صفحة فوقها')))));
+      await tester.pumpAndSettle();
+      await tester.pump(_justPast);
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 2);
+      await tester.pump(_justPast);
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 2, reason: 'the owed read was the one made on the return: a stale flag made a third');
+      await toastsOut(tester);
+    });
+
+    testWidgets('A PAGE SHOWN AGAIN BEFORE THE GAP ENDS reads when it ends, not before', (WidgetTester tester) async {
+      final _Case c = _Case();
+      final RegisterStub s = await _lookedUp(tester, c);
+      final NavigatorState navigator = tester.state<NavigatorState>(find.byType(Navigator));
+      unawaited(navigator.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('صفحة فوقها')))));
+      await tester.pumpAndSettle();
+      await tester.pump(const Duration(seconds: 60));
+      navigator.pop();
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 1, reason: 'shown again, but the lookup was 60 seconds ago');
+      await tester.pump(const Duration(seconds: 61));
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 2, reason: 'the gap ended with the page shown: the return was owed');
+      await toastsOut(tester);
+    });
+
+    testWidgets('AN OWED READ WHILE THE APP IS IN THE BACKGROUND is not made: it waits for the app to come back, which reads',
+        (WidgetTester tester) async {
+      final _Case c = _Case();
+      final RegisterStub s = await _lookedUp(tester, c);
+      await tester.pump(const Duration(seconds: 5));
+      await _push(tester);
+      for (final AppLifecycleState state in <AppLifecycleState>[AppLifecycleState.inactive, AppLifecycleState.hidden, AppLifecycleState.paused]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump(_justPast);
+      await tester.pump();
+      expect(s.count('/complaints/track'), 1, reason: 'the gap ended while the app was away');
+
+      for (final AppLifecycleState state in <AppLifecycleState>[AppLifecycleState.hidden, AppLifecycleState.inactive, AppLifecycleState.resumed]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(s.count('/complaints/track'), 2, reason: 'back in front: the page reads, as for a push');
+      await toastsOut(tester);
+    });
+  });
+
+  testWidgets('A READ OF A CASE THAT WAITS ON THE PERSON does not open a reply box they closed: the box opens when the case BECOMES '
+      'theirs to answer, once (review N-1, P6)', (WidgetTester tester) async {
+    final _Case c = _Case()..status = 'awaitingComplainant';
+    final RegisterStub s = await _lookedUp(tester, c);
+    expect(find.text('ردك أو الإيضاح المطلوب'), findsOneWidget, reason: 'the lookup opened it');
+    await tapIt(tester, find.text('الرد على طلب الإيضاح'));
+    expect(find.text('ردك أو الإيضاح المطلوب'), findsNothing, reason: 'the person closed it');
+
+    await tester.pump(_justPast);
+    await _push(tester);
+    expect(s.count('/complaints/track'), 2);
+    expect(find.text('ردك أو الإيضاح المطلوب'), findsNothing, reason: 'a read reopened a box the person closed');
     await toastsOut(tester);
   });
 

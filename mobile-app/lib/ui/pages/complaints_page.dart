@@ -152,6 +152,11 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   bool _categoryMissing = false;
   final GlobalKey _pickerKey = GlobalKey();
 
+  /// The two sentences a refused send says, so the page can bring the SENTENCE itself into view ([_bringIntoView]): the type's
+  /// under the picker, and every other refusal's above the button.
+  final GlobalKey _categorySentenceKey = GlobalKey();
+  final GlobalKey _errorKey = GlobalKey();
+
   bool _sending = false;
   String? _error;
   _Receipt? _receipt;
@@ -182,9 +187,13 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   int _writes = 0;
 
   /// Set for [_readGap] after each read of the case: a quiet read inside it is not made but owed, and made once when the
-  /// gap ends. `/complaints/track` shares ONE per-address meter with this complainant's reply, appeal, withdrawal and
-  /// attachments, and a push is heard for every notice on the phone, so reads that came as fast as pushes could spend the
-  /// meter the person's own action needs.
+  /// gap ends, if the page is shown then (one that is covered waits to be shown again, and that read starts the next gap).
+  /// `/complaints/track` shares ONE per-address meter with this complainant's reply, appeal, withdrawal and attachments (60 an
+  /// hour, 200 a day, per address), and a push is heard for every notice on the phone, so reads that came as fast as pushes
+  /// could spend the meter the person's own action needs.
+  ///
+  /// «A push about THIS case» is not built: the push nudge ([ShownPageNudge]) carries no case id, so every push on the phone
+  /// reads the page on screen, and the gap is the only bound on what that costs.
   Timer? _cooling;
   bool _owed = false;
 
@@ -200,7 +209,9 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   /// refuses only a withdrawn case or one past its appeal window, and neither opens again.
   final Set<String> _takesNoEvidence = <String>{};
 
-  static const Duration _readGap = Duration(seconds: 30);
+  /// 120 seconds: quiet reads are at most 30 an hour, half of the meter's 60, whatever comes in (one push every ten seconds
+  /// made 120 an hour with the first gap of 30, twice what the address is allowed; the review of 28 Nov).
+  static const Duration _readGap = Duration(seconds: 120);
 
   @override
   void initState() {
@@ -272,12 +283,14 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       // The missing type is said under the picker, where it is chosen, and the page goes back to it; every other
       // refusal stands above the button as before.
       final bool noType = category == null && problem == _pickCategory;
+      // The keyboard goes down: the person was typing, and what the refusal says stands where the keyboard would cover it.
+      FocusManager.instance.primaryFocus?.unfocus();
       setState(() {
         _categoryMissing = noType;
         _error = noType ? null : problem;
       });
-      // After the frame that draws the sentence, so the picker is measured with it.
-      if (noType) WidgetsBinding.instance.addPostFrameCallback((_) => _showPicker());
+      // After the frame that draws the sentence, so it can be found and measured.
+      WidgetsBinding.instance.addPostFrameCallback((_) => noType ? _showPicker() : _bringIntoView(_errorKey, onlyIfHidden: true));
       return;
     }
 
@@ -403,6 +416,8 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       _acting = false;
       if (result.success) {
         _found = result.complaint;
+        // The move's own answer is the case as it now stands: a read owed to the gap has nothing left to add.
+        _owed = false;
         _message.clear();
         _openAction = null;
         _actionDone = _doneMessage(action, wasPaused: wasPaused);
@@ -421,11 +436,12 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
   ///
   /// It asks under the phone the case was FOUND under ([_foundPhone]), never the field's, so an edited field cannot lose the
   /// case. What the person has typed ([_message], the action opened) is kept; an action the case no longer offers (closed
-  /// while they typed) is put away with its text. A failure, or a refusal for the meter, says nothing and keeps the page as
-  /// it was.
+  /// while they typed) is put away, and its TEXT stays, as when they switch boxes by hand (the three share it): a case that
+  /// moved under a long clarification must not erase it. A failure, or a refusal for the meter, says nothing and keeps the page
+  /// as it was.
   ///
   /// At most once per [_readGap]: the signals come as fast as pushes do and share the address's meter with the person's own
-  /// reply ([_cooling]). One that comes inside the gap is made once, when it ends.
+  /// reply ([_cooling]). One that comes inside the gap is made once, when it ends, and only if the page is shown then.
   @override
   Future<void> readAgain() async {
     final TrackedComplaint? held = _found;
@@ -434,6 +450,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       _owed = true;
       return;
     }
+    _owed = false;
     _cool();
     final int write = _writes;
     final ComplaintApiResult result = await _api.track(caseNumber: held.caseNumber, phone: _foundPhone);
@@ -442,10 +459,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     setState(() {
       _found = fresh;
       final _CaseAction? open = _openAction;
-      if (open != null && !_offers(fresh, open)) {
-        _openAction = null;
-        _message.clear();
-      }
+      if (open != null && !_offers(fresh, open)) _openAction = null;
       // The case just became ours to answer and nothing is open: opened for them, as a lookup does.
       if (_openAction == null &&
           fresh.status == ComplaintStatus.awaitingComplainant &&
@@ -472,10 +486,17 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
     _cooling?.cancel();
     _cooling = Timer(_readGap, () {
       _cooling = null;
-      if (!_owed) return;
-      _owed = false;
-      readAgainAtOnce();
+      // An owed read is made for a page somebody is looking at. One that is covered by another page, or in a background
+      // app, stays owed: it is made when the page is shown again (the mixin's own signal), and starts the next gap.
+      if (_owed && _lookedAt) readAgainAtOnce();
     });
+  }
+
+  /// Whether the page is on screen for a person now: shown (no page above it, not a tab left behind) and the app in front.
+  bool get _lookedAt {
+    if (!shownNow) return false;
+    final AppLifecycleState? app = WidgetsBinding.instance.lifecycleState;
+    return app == null || app == AppLifecycleState.resumed || app == AppLifecycleState.inactive;
   }
 
   /// What to tell the complainant once their action landed.
@@ -588,7 +609,10 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
       // Into the case it names only: the receipt and a tracked case may both
       // be on the page.
       if (now == null) return;
-      if (_found?.caseNumber == now.caseNumber) _found = now;
+      if (_found?.caseNumber == now.caseNumber) {
+        _found = now;
+        _owed = false; // the upload's answer is the case as it now stands, as a move's is
+      }
       if (_receipt?.caseNumber == now.caseNumber) _receiptLeft = now.evidenceLeft;
     });
 
@@ -610,20 +634,35 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
 
   // --------------------------------------------------------------------- ui
 
-  /// Back to the type picker, where its sentence stands. The form is one long lazy list: when the picker is far above the
-  /// button it is not built, so the page goes to the top first and then to the picker.
-  void _showPicker() {
+  /// Back to the type picker, where its sentence stands: the SENTENCE is brought into view, a little below the top, with the cards
+  /// above it as far as the room allows (with the keyboard up the room is half of a phone, and the picker is taller than that:
+  /// aligned by its top, the sentence at its foot was under the keyboard).
+  void _showPicker() => _bringIntoView(_categorySentenceKey, alignment: 0.7);
+
+  /// Brings the sentence under [key] into view. The form is one long lazy list: when what is wanted is far above the button it
+  /// is not built, so the page goes to the top first and then to it. [onlyIfHidden]: the sentence is moved only if it is not
+  /// already on screen, the nearest way (up if it is above, down if it is below), so what the person has in front of them does
+  /// not jump: the refusals above the button, which are usually right there (but a lazy list can move its content a little
+  /// when the sentence is inserted, and then it is under the bar).
+  void _bringIntoView(GlobalKey key, {double alignment = 1, bool onlyIfHidden = false}) {
     if (!mounted) return;
-    void toPicker() {
-      final BuildContext? at = _pickerKey.currentContext;
-      if (at != null && at.mounted) Scrollable.ensureVisible(at, duration: const Duration(milliseconds: 250), alignment: 0.05);
+    void toIt() {
+      final BuildContext? at = key.currentContext;
+      if (at == null || !at.mounted) return;
+      const Duration move = Duration(milliseconds: 250);
+      if (onlyIfHidden) {
+        Scrollable.ensureVisible(at, duration: move, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtStart);
+        Scrollable.ensureVisible(at, duration: move, alignmentPolicy: ScrollPositionAlignmentPolicy.keepVisibleAtEnd);
+      } else {
+        Scrollable.ensureVisible(at, duration: move, alignment: alignment);
+      }
     }
 
-    if (_pickerKey.currentContext != null) {
-      toPicker();
-    } else if (_scroll.hasClients) {
+    if (key.currentContext != null) {
+      toIt();
+    } else if (!onlyIfHidden && _scroll.hasClients) {
       _scroll.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut).then((_) {
-        if (mounted) toPicker();
+        if (mounted) toIt();
       });
     }
   }
@@ -774,6 +813,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
         SizedBox(height: 4.h),
         Text(
           _error!,
+          key: _errorKey,
           textAlign: TextAlign.right,
           style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
         ),
@@ -1629,6 +1669,7 @@ class _ComplaintsPageState extends State<ComplaintsPage> with ReadsAgainWhenShow
             padding: EdgeInsets.only(bottom: 4.h),
             child: Text(
               _pickCategory,
+              key: _categorySentenceKey,
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 12.r, color: Colors.red.shade700),
             ),
