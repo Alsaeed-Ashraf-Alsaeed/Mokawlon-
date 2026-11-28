@@ -229,7 +229,8 @@ const queued = async (pid) => {
 const failed = (e) => ({ code: e.code, constraint: e.constraint ?? null });
 /** Statements are `{ who, sql, params }` (the APPLY, INVITE and BLOCK above); a statement that failed rolls its transaction back. */
 async function race(first, second) {
-  const ca = await connect(APP_URL), cb = await connect(APP_URL);
+  // `owner: true` runs a statement as the owner's session signed in as `who` (account_delete is the owner's alone: the app reaches it through account_delete_confirm, 0224).
+  const ca = await connect(first.owner ? OWNER_URL : APP_URL), cb = await connect(second.owner ? OWNER_URL : APP_URL);
   try {
     await begin(ca, first.who);
     const outA = await ca.query(first.sql, first.params ?? []).then(() => 'ok', failed);
@@ -326,6 +327,34 @@ describe('0529 RACE a block against an offer or an invitation, both orders, both
     r = await race({ who: t.contractor, sql: BLOCK, params: [t.customer] }, { who: t.customer, sql: INVITE, params: [t.req, t.contractor] });
     assert.equal(r.outA, 'ok'); assert.deepEqual(r.outB, named('23514', 'invitation_blocked_them'));
     assert.deepEqual(await invitations(t.req), []);
+  });
+
+  test('K10-1 (the review): an invitation that queues behind the contractor\'s OPEN account deletion reads the directory AGAIN once it holds his account, so it does not invite a deleted account: refused `invitation_contractor_shown`, no row', async () => {
+    const t = await pair(true);
+    const r = await race({ who: t.contractor, owner: true, sql: 'SELECT account_delete($1)', params: [t.contractor] }, { who: t.customer, sql: INVITE, params: [t.req, t.contractor] });
+    assert.equal(r.outA, 'ok'); assert.deepEqual(r.outB, named('23503', 'invitation_contractor_shown'));
+    assert.ok((await db.query('SELECT deleted_at IS NOT NULL AS g FROM accounts WHERE id = $1', [t.contractor])).rows[0].g, 'CONTROL: the deletion committed');
+    assert.deepEqual(await invitations(t.req), [], 'no invitation row for a deleted account');
+  });
+
+  test('K10-1 (a suspension in flight, the same shape): an invitation that queues behind the contractor\'s open SUSPENSION is refused `invitation_contractor_shown` once it commits, no row', async () => {
+    const t = await pair(true);
+    const r = await race({ who: t.contractor, owner: true, sql: "UPDATE accounts SET suspended_at = now(), suspended_until = now() + interval '7 days' WHERE id = $1", params: [t.contractor] }, { who: t.customer, sql: INVITE, params: [t.req, t.contractor] });
+    assert.equal(r.outA, 'ok'); assert.deepEqual(r.outB, named('23503', 'invitation_contractor_shown'));
+    assert.deepEqual(await invitations(t.req), []);
+  });
+
+  test('K10 (where the lock sits): an invitation that names an account the directory does NOT show locks nobody: it is refused `invitation_contractor_shown` AT ONCE while another transaction holds that account\'s row, and does not queue behind it', async () => {
+    const t = await pair(true), hidden = await mk('حساب لا يظهر في الدليل', false);       // a customer-only account: no contractor profile, so not in the directory
+    const holder = await connect(OWNER_URL), cb = await connect(APP_URL);
+    try {
+      await holder.query('BEGIN'); await holder.query("UPDATE accounts SET about_me = 'تعديل مفتوح' WHERE id = $1", [hidden]);      // its row held FOR NO KEY UPDATE, uncommitted
+      await begin(cb, t.customer);
+      const going = cb.query(INVITE, [t.req, hidden]).then(() => 'ok', failed);
+      const settled = await Promise.race([going, sleep(1500).then(() => 'still waiting')]);
+      assert.notEqual(settled, 'still waiting', 'the invitation queued behind a lock on an account the directory does not show: the lock is taken before the directory is asked');
+      assert.deepEqual(settled, named('23503', 'invitation_contractor_shown'));
+    } finally { await holder.query('ROLLBACK').catch(() => {}); await cb.query('ROLLBACK').catch(() => {}); await holder.end(); await cb.end(); }
   });
 
   test('F2 (no deadlock, six rounds fired together): an offer, an invitation and a block of one pair started at once settle without a 40P01', async () => {

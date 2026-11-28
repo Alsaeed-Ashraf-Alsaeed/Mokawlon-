@@ -19,7 +19,8 @@
 -- 2. THE INVITATION, `request_invite`. The invitation row is written by this door alone. Changes, each one counted:
 --      * K10: THE CONTRACTOR'S ACCOUNT FOR SHARE FIRST, before the pair's advisory lock, the project's KEY SHARE and the offer's FOR SHARE (the house order: account, project, quote; 0511's `request_replace` does the same). It conflicts
 --        with the FOR NO KEY UPDATE `trg_blocks_tell` takes on BOTH accounts of the pair, so an invite and a block queue, in either order. It is taken only after `invitation_contractor_shown` (a contractor the directory shows,
---        which anyone may name), so the door still answers a stranger «no such project» and an unknown id «no such contractor» without locking anybody's account;
+--        which anyone may name), so the door still answers a stranger «no such project» and an unknown id «no such contractor» without locking anybody's account. It asks the directory AGAIN right after the lock (the review's K10-1,
+--        the same constraint and answer): the first check is read before any lock, so an invitation that waited behind the contractor's deletion or suspension would otherwise invite an account that had left by the time it was let through;
 --      * `invitation_blocked`: the caller (the customer) blocked the contractor; `invitation_blocked_them`: the contractor blocked the caller. Asked right after the lock, so they read a block that was in flight. A pair that blocks
 --        each other is told the first. NEVER `quote_blocked` on this door (the lead's decision of 28 Nov: that name is the CONTRACTOR's sentence, S21, and the customer would read it);
 --      * `invitation_quote_blocked`: the contractor's offer on this project is one a block ENDED (`closed_by_block_at`), asked before the generic refused one (`invitation_quote_refused`: a block-ended offer is `rejected` too), so it
@@ -133,6 +134,12 @@ BEGIN
   -- it writes, which conflicts with this: an invitation that is in flight is waited for by the block, and one started while a block is in flight waits for it and reads it committed, below. After `invitation_contractor_shown`, so
   -- a stranger or an unknown id is answered without a lock on anybody's account.
   PERFORM 1 FROM accounts WHERE id = p_contractor FOR SHARE;
+  -- 0529 (the review's K10-1): THE DIRECTORY AGAIN, once the account is held. The check above is read before any lock, so an invitation that arrived while the contractor's deletion or suspension was still open passed it, waited here,
+  -- and would invite an account that had left or been suspended by the time it was let through. The house's rule (0440, 0444) is «the account row FOR SHARE before the person is read as live»: held, the account is as its last
+  -- writer left it. The same constraint and answer as the first check, which stays where it is so that a stranger or an unknown id is still answered without a lock on anybody's account.
+  IF NOT EXISTS (SELECT 1 FROM contractor_directory d WHERE d.id = p_contractor AND d.owner_visible) THEN
+    RAISE EXCEPTION 'no such contractor' USING ERRCODE = '23503', CONSTRAINT = 'invitation_contractor_shown';
+  END IF;
   -- 0529: A BLOCK BETWEEN THE TWO TAKES NO INVITATION, in either direction, each its own name for the sheet to say: the customer blocked him (`invitation_blocked`), he blocked the customer (`invitation_blocked_them`). A pair that
   -- blocks each other is told the first. Never `quote_blocked`: that is the contractor's sentence (S21), which the customer would read here. Nothing is metered, written or told for either.
   IF EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = me AND b.blocked_id = p_contractor) THEN
