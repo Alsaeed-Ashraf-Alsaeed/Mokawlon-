@@ -193,7 +193,7 @@ void main() {
 
   /// A NEW «مطلوب» advertisement walked from the empty form (no draft at all) to step 5: a wanted ad asks no photo and no licence, so the
   /// whole walk is the person's own taps, and nothing but the role is left to choose.
-  Future<_Writes> walkFresh(WidgetTester tester) async {
+  Future<_Writes> walkFresh(WidgetTester tester, {bool words = true}) async {
     final _Writes writes = await open(tester);
     await tester.tap(find.text(kPropertyTypes['apartment']!.label));
     await _frames(tester);
@@ -205,9 +205,11 @@ void main() {
     await next(tester, 4);
     expect(find.textContaining('الخطوة 5 من 5'), findsOneWidget, reason: 'the walk reached the last step, or nothing below proves anything');
     // The ad's own words, the first two fields of the step: the title, then the description.
-    await tester.enterText(find.byType(EditableText).at(0), 'مطلوب شقة في حي النرجس');
-    await tester.enterText(find.byType(EditableText).at(1), 'أبحث عن شقة بثلاث غرف في شمال الرياض.');
-    await _frames(tester);
+    if (words) {
+      await tester.enterText(find.byType(EditableText).at(0), 'مطلوب شقة في حي النرجس');
+      await tester.enterText(find.byType(EditableText).at(1), 'أبحث عن شقة بثلاث غرف في شمال الرياض.');
+      await _frames(tester);
+    }
     return writes;
   }
 
@@ -269,6 +271,20 @@ void main() {
       expect(_chosen(tester), <String>{'owner'});
       await send(tester);
       expect(writes.published.single.advertiserRole, AdvertiserRole.owner);
+    });
+
+    testWidgets('THE ORDER THE STEP DRAWS: the title and the description are refused first, «صفة المعلن» when they are written',
+        (WidgetTester tester) async {
+      final _Writes writes = await walkFresh(tester, words: false);
+      await send(tester);
+      expect(find.text('اكتب عنوانًا واضحًا للإعلان — 5 أحرف على الأقل'), findsOneWidget, reason: 'the title is drawn above «صفة المعلن»');
+      expect(find.text(_missing), findsNothing);
+      await tester.enterText(find.byType(EditableText).at(0), 'مطلوب شقة في حي النرجس');
+      await tester.enterText(find.byType(EditableText).at(1), 'أبحث عن شقة بثلاث غرف في شمال الرياض.');
+      await _frames(tester);
+      await send(tester);
+      expect(find.text(_missing), findsOneWidget);
+      expect(writes.published, isEmpty);
     });
 
     testWidgets('a pick is saved in the draft', (WidgetTester tester) async {
