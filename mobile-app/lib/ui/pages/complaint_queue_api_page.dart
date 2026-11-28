@@ -218,8 +218,9 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
 
   /// The case's note box, emptied: its words were sent with a move the door accepted (or the case left, closed or gone, and
   /// its draft with it). The controller stays in [_notes], cleared and not dropped, so the field drawn keeps its place, and
-  /// no other case's draft or the keyboard's focus is touched. Never called for a refused move: the moderator corrects the
-  /// words and sends them again (pathwalk round 5, batch B4).
+  /// no other case's draft or the keyboard's focus is touched. Not called when a move is refused and the case stays on the
+  /// card (the page's rule, routed, no network, any failure): the moderator corrects the words and sends them again
+  /// (pathwalk round 5, batch B4).
   void _spendNote(String caseNumber) => _notes[caseNumber]?.clear();
 
   void _letGo() {
