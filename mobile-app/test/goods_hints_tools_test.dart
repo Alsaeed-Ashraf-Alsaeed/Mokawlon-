@@ -5,7 +5,7 @@
 // THE HINTS OF THE TOOLS AND SPARE-PARTS FAMILIES (goods plan §9, G6, batch B8c; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are descriptive»). The 10 tools types and the 8 spare-parts
 // types (the 5 «أخرى» ones are batch B8d's) are walked, in every mode each is offered in, by `goods_hints_materials_test.dart`: a hint under every question outside the five shared blocks still B8d's, the rules (not the label, no full stop, 60
 // characters, Latin digits, no duty, no «المعروض», no «الآن»), every hint carried is a pinned one. THIS file holds what is these two families' alone: (1) every word, as (type, mode, question) -> exact hint (`kToolsPins`, written out in
-// `goods_hints_tools_pins.dart`), each of them a question the type is asked in that mode, and every question pinned; (2) THE SHARED DECLARATIONS they use (the spare-part block, the safety certificate, the power source, the length, the size) and the five
+// `goods_hints_tools_pins.dart`), each of them a question the type is asked in that mode, and every question pinned; (2) THE SHARED DECLARATIONS they use (the spare-part block, the safety certificate, the power source, the length, the size) and the six
 // own declarations a tools type has where the shared one reads wrong; (3) the places where one key means another thing («النوع» of ten types); (4) that a tool or a part is asked nothing of the machine block.
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
@@ -23,7 +23,7 @@ String _hintOf(String type, String key) => _declared(type, key).hint ?? '(no hin
 
 /// The words of the spare-part block (`_partFields`): one declaration, five questions, said the same under all eight spare-parts types (the attachment type is hired too, and says them in a hire).
 const Map<String, String> _partWords = <String, String>{
-  'partNumber': 'مختوم على القطعة أو علبتها، أو في كتالوج قطع المعدة',
+  'partNumber': 'مكتوب على القطعة أو علبتها، أو في كتالوج قطع المعدة',
   'fitsBrand': 'ماركة المعدة التي تناسبها لا ماركة القطعة، مثل كوماتسو',
   'fitsModel': 'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200',
   'partGrade': 'الأصلية من وكيل الماركة، والتجارية بديل جديد غير أصلي',
@@ -73,7 +73,7 @@ void main() {
       expect(pinned.difference(own), isEmpty, reason: 'a pin of a question the type is not asked in that mode');
     });
 
-    test('the modes each type is offered in: a wish is pinned wherever the type takes one, a hire only of the six types that are hired', () {
+    test('the modes each type is offered in: a wish is pinned wherever the type takes one, a hire only of the five types that are hired', () {
       final Map<String, Set<String>> modes = <String, Set<String>>{};
       for (final p in kToolsPins) {
         modes.putIfAbsent(p.type, () => <String>{}).add(p.offer.name);
@@ -116,7 +116,7 @@ void main() {
 
     test('the tyre type asks three questions of its own before the block\'s five, and says its own words', () {
       expect(_hintOf('tyresWheels', 'tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
-      expect(_hintOf('tyresWheels', 'tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
+      expect(_hintOf('tyresWheels', 'tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(_hintOf('tyresWheels', 'treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(kListingTypes['tyresWheels']!.fields.map((SpecField f) => f.key).toList(), <String>['tyreSize', 'tyreKind', 'treadRemaining', 'partNumber', 'fitsBrand', 'fitsModel', 'partGrade', 'testedWorking']);
       // The most questions of any tools or spare-parts type: eight in step 2.
@@ -132,12 +132,17 @@ void main() {
     });
   });
 
-  group('THE FIVE OWN DECLARATIONS: where the shared one reads wrong under a tools type, the type has its own, with the same key, label, kind, unit and range', () {
+  group('THE SIX OWN DECLARATIONS: where the shared one reads wrong under a tools type, the type has its own, with every field of the shared one but the hint', () {
     String shared(String type, String key) => _hintOf(type, key);
+
+    /// EVERY field of a [SpecField] but its hint, in the order the class declares them (13 of its 14): a field the class gains is a line to add here, and until it is, a type's own declaration could differ from the shared one in it unseen. Lists are
+    /// compared by their items (`equals` goes into them), not by identity.
+    List<Object?> nonHint(SpecField f) => <Object?>[f.key, f.label, f.kind, f.options, f.unit, f.min, f.max, f.required, f.offers, f.whenTrue, f.forWanted, f.retired, f.missingSentence];
 
     void sameButHint(String type, String key, String ofType) {
       final SpecField a = _declared(type, key), b = _declared(ofType, key);
-      expect((a.key, a.label, a.kind, a.unit, a.min, a.max, a.options, a.required), (b.key, b.label, b.kind, b.unit, b.min, b.max, b.options, b.required), reason: '$type / $key is the shared question of $ofType, only its hint differs');
+      expect(nonHint(a).length, 13);
+      expect(nonHint(a), nonHint(b), reason: '$type / $key is the shared question of $ofType, only its hint differs');
       expect(a.hint, isNot(b.hint), reason: '$type / $key has its own words');
     }
 
@@ -156,7 +161,7 @@ void main() {
     });
 
     test('«القطر» and «السماكة» of cutting discs and bits: 115 to 230 mm across and 1 to 3 mm thick (not «مثل 25», not «مثل 12»), and two different things from welding\'s', () {
-      expect(_hintOf('abrasivesBits', 'diameterMm'), 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 125');
+      expect(_hintOf('abrasivesBits', 'diameterMm'), 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 115');
       expect(_hintOf('abrasivesBits', 'thicknessMm'), 'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6');
       sameButHint('abrasivesBits', 'diameterMm', 'rebar');
       sameButHint('abrasivesBits', 'thicknessMm', 'timberFormwork');
@@ -170,9 +175,22 @@ void main() {
       expect(shared('paint', 'colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
     });
 
+    test('«مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer is neither, so its hint says to pick «أخرى»; the power tool keeps the machine block\'s words', () {
+      expect(_hintOf('demolitionHammer', 'powerSource'), 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية');
+      sameButHint('demolitionHammer', 'powerSource', 'powerTool');
+      sameButHint('demolitionHammer', 'powerSource', 'waterPump');
+      // The hammer's own kinds include the two it says «أخرى» for, and the chips it picks from do not (so the words are true of THESE chips).
+      expect(_declared('demolitionHammer', 'hammerKind').options, containsAll(<String>['هوائية', 'هيدروليكية']));
+      expect(_declared('demolitionHammer', 'powerSource').options, <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']);
+      // The shared one is still the machine block's, under the power tool (a cordless tool is «كهرباء») and under the types it was worded for.
+      for (final String t in <String>['powerTool', 'waterPump']) {
+        expect(shared(t, 'powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: t);
+      }
+    });
+
     test('the shared declarations these two families still use read right under them, and are the very words of the other families', () {
-      // «مصدر الطاقة»: a power tool and a demolition hammer say what the machine block says.
-      for (final String t in <String>['powerTool', 'demolitionHammer']) {
+      // «مصدر الطاقة»: a power tool says what the machine block says (the demolition hammer has its own, above).
+      for (final String t in <String>['powerTool']) {
         expect(_hintOf(t, 'powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: t);
       }
       // «مطابق للمواصفة السعودية (SASO)»: a helmet, an extinguisher and a harness say what a bag of cement says.
@@ -193,14 +211,14 @@ void main() {
   group('ONE KEY, ANOTHER THING: «النوع» of ten types says its own thing', () {
     test('each of the ten «النوع» questions is asked under that label, and each says words of its own', () {
       const Map<String, String> kinds = <String, String>{
-        'powerTool|powerToolKind': 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط',
-        'demolitionHammer|hammerKind': 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالزيت',
-        'handTool|handToolKind': 'بحسب نوع الأداة، أو الحرفة التي تُستعمل فيها',
+        'powerTool|powerToolKind': 'بحسب عمل الأداة، كالحفر أو القص أو الربط أو الخلط',
+        'demolitionHammer|hammerKind': 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالهيدروليك',
+        'handTool|handToolKind': 'بحسب الأداة كالمفك والمطرقة، أو الحرفة التي تُستعمل فيها',
         'ppe|ppeKind': 'المهمات التي يشملها الإعلان، واختر كل ما ينطبق',
-        'weldingConsumables|weldConsumableKind': 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز',
-        'abrasivesBits|abrasiveKind': 'بحسب المادة التي تعمل عليها القطعة، كالحديد أو الرخام',
+        'weldingConsumables|weldConsumableKind': 'ما يُستهلك في اللحام والقطع: إلكترود أو سلك أو فلكس أو غاز',
+        'abrasivesBits|abrasiveKind': 'قرص أو لقمة أو ريشة أو صنفرة، بحسب المادة التي تعمل عليها',
         'fallProtection|fallProtectionKind': 'القطعة الرئيسية في الإعلان، كالحزام أو الحبل أو خط الحياة',
-        'tyresWheels|tyreKind': 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير',
+        'tyresWheels|tyreKind': 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير',
         'electricalParts|elecPartKind': 'القطعة الكهربائية أو الإلكترونية الرئيسية في الإعلان',
         'transmissionParts|drivePartKind': 'القطعة الرئيسية في الإعلان من نقل الحركة أو الفرامل',
       };
@@ -245,15 +263,16 @@ void main() {
       }
     });
 
-    test('«مصدر الطاقة» is asked of the power tool and the demolition hammer alone, in the four modes each is offered in, and the words are the machine block\'s', () {
+    test('«مصدر الطاقة» is asked of the power tool and the demolition hammer alone, in the four modes each is offered in: the power tool says the machine block\'s words, the hammer its own', () {
       final Set<String> users = <String>{
         for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes])
           if (kListingTypes[t]!.fields.any((SpecField f) => f.key == 'powerSource')) t,
       };
       expect(users, <String>{'powerTool', 'demolitionHammer'});
       for (final String t in users) {
+        final String words = t == 'demolitionHammer' ? 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية' : 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
         for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
-          expect(_asked(t, offer, 'powerSource').hint, 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: '$t / ${offer.name}');
+          expect(_asked(t, offer, 'powerSource').hint, words, reason: '$t / ${offer.name}');
         }
       }
     });

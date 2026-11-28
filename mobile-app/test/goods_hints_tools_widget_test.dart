@@ -20,10 +20,12 @@ String? hintDrawn(String key) {
 }
 
 const String _powerSource = 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
+/// «مصدر الطاقة» of a demolition hammer, which has its own (a pneumatic or a hydraulic hammer is neither a fuel nor electricity).
+const String _powerSourceHammer = 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية';
 const String _saso = 'نعم إن كانت له شهادة من هيئة المواصفات السعودية';
 /// The five questions of the spare-part block, as they are drawn under every spare-parts type.
 const Map<String, String> _part = <String, String>{
-  'partNumber': 'مختوم على القطعة أو علبتها، أو في كتالوج قطع المعدة',
+  'partNumber': 'مكتوب على القطعة أو علبتها، أو في كتالوج قطع المعدة',
   'fitsBrand': 'ماركة المعدة التي تناسبها لا ماركة القطعة، مثل كوماتسو',
   'fitsModel': 'موديل المعدة كما في لوحتها أو كتالوجها، مثل PC200',
   'partGrade': 'الأصلية من وكيل الماركة، والتجارية بديل جديد غير أصلي',
@@ -43,7 +45,7 @@ void main() {
     testWidgets('a SALE: «النوع» says what the tool does, «مصدر الطاقة» says what the machine block says, each under its own label and above its chips', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('powerTool', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('powerToolKind'), 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط');
+      expect(hintDrawn('powerToolKind'), 'بحسب عمل الأداة، كالحفر أو القص أو الربط أو الخلط');
       expect(hintDrawn('powerSource'), _powerSource);
       final Finder scope = scopeOf('powerTool', ListingOfferType.sale, 'powerToolKind');
       expect(scope, findsOneWidget);
@@ -64,24 +66,41 @@ void main() {
     testWidgets('a HIRE: the same two questions with the same words under a hire', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('powerTool', ListingOfferType.rent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('powerToolKind'), 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط');
+      expect(hintDrawn('powerToolKind'), 'بحسب عمل الأداة، كالحفر أو القص أو الربط أو الخلط');
       expect(hintDrawn('powerSource'), _powerSource);
       expect(find.byKey(const ValueKey<String>('powerTool|rent|powerToolKind'), skipOffstage: false), findsOneWidget);
     });
 
-    testWidgets('a WISH TO RENT a hammer: «النوع» and «مصدر الطاقة» say the same words, and the hammer\'s kind says what tells its chips apart', (WidgetTester tester) async {
+    testWidgets('a WISH TO RENT a hammer: «النوع» says what tells its chips apart, and «مصدر الطاقة» says its OWN words, not the power tool\'s', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('demolitionHammer', ListingOfferType.wantedRent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('hammerKind'), 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالزيت');
-      expect(hintDrawn('powerSource'), _powerSource);
+      expect(hintDrawn('hammerKind'), 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالهيدروليك');
+      expect(hintDrawn('powerSource'), _powerSourceHammer);
     });
+
+    for (final ListingOfferType offer in <ListingOfferType>[ListingOfferType.rent, ListingOfferType.sale]) {
+      testWidgets('a ${offer == ListingOfferType.rent ? 'HIRE' : 'SALE'} of a hammer: «مصدر الطاقة» says to pick «أخرى» for a pneumatic or a hydraulic one, under its own label and above its chips (the power tool\'s is the shared one, above)', (WidgetTester tester) async {
+        await openStepTwo(tester, stepTwoDraft('demolitionHammer', offer));
+        expect(stepTwoTitle, findsOneWidget);
+        expect(hintDrawn('powerSource'), _powerSourceHammer);
+        final Finder scope = scopeOf('demolitionHammer', offer, 'powerSource');
+        expect(scope, findsOneWidget);
+        expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-powerSource'))), findsOneWidget, reason: 'the hint is in the question\'s own frame, not another\'s');
+        expect(inside(scope, find.text('مصدر الطاقة')), findsOneWidget);
+        final double label = tester.getTopLeft(inside(scope, find.text('مصدر الطاقة'))).dy;
+        final double hint = tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-powerSource'))).dy;
+        final double chip = tester.getTopLeft(inside(scope, find.widgetWithText(ChoiceChip, 'أخرى'))).dy;
+        expect(label, lessThan(hint));
+        expect(hint, lessThan(chip));
+      });
+    }
   });
 
   group('a sale of welding consumables draws its OWN «القطر» and «الدرجة أو الرتبة»: a rod is 3.2 mm, not 25', () {
     testWidgets('«النوع», «الأسطوانة معبأة» (a yes or a no), «القطر» (3.2 or 1.2) and «الدرجة أو الرتبة» (E7018)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('weldingConsumables', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('weldConsumableKind'), 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز');
+      expect(hintDrawn('weldConsumableKind'), 'ما يُستهلك في اللحام والقطع: إلكترود أو سلك أو فلكس أو غاز');
       expect(hintDrawn('cylinderFilled'), 'نعم إذا كانت الأسطوانة ممتلئة بالغاز عند التسليم');
       expect(hintDrawn('diameterMm'), 'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2');
       expect(hintDrawn('gradeText'), 'مكتوبة على العلبة أو الأسطوانة، مثل E7018');
@@ -99,9 +118,9 @@ void main() {
     testWidgets('a sale of cutting discs and bits: «القطر» and «السماكة» are a disc\'s (125 across, 1.6 thick), and «تناسب ماكينة» names the machine', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('abrasivesBits', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('abrasiveKind'), 'بحسب المادة التي تعمل عليها القطعة، كالحديد أو الرخام');
+      expect(hintDrawn('abrasiveKind'), 'قرص أو لقمة أو ريشة أو صنفرة، بحسب المادة التي تعمل عليها');
       expect(hintDrawn('fitsMachine'), 'الماكينة التي تُستعمل بها القطعة، مثل صاروخ 4.5 بوصة');
-      expect(hintDrawn('diameterMm'), 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 125');
+      expect(hintDrawn('diameterMm'), 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 115');
       expect(hintDrawn('thicknessMm'), 'المطبوعة على القرص أو الريشة بالمليمتر، مثل 1.6');
     });
   });
@@ -150,7 +169,7 @@ void main() {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
-      expect(hintDrawn('tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
+      expect(hintDrawn('tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       for (final MapEntry<String, String> e in _part.entries) {
         expect(hintDrawn(e.key), e.value, reason: e.key);
@@ -167,7 +186,7 @@ void main() {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.wantedBuy));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
-      expect(hintDrawn('tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
+      expect(hintDrawn('tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(hintDrawn('partNumber'), _part['partNumber']);
     });

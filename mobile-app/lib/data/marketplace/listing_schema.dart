@@ -557,7 +557,7 @@ const SpecField _gradeWeldText = SpecField(
 const SpecField _diameterAbrasiveMm = SpecField(
     key: 'diameterMm', label: 'القطر', kind: SpecKind.decimal,
     unit: 'مم', min: 0, max: 5000,
-    hint: 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 125');
+    hint: 'المكتوب على القرص أو اللقمة أو الريشة بالمليمتر، مثل 115');
 const SpecField _thicknessAbrasiveMm = SpecField(
     key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
     unit: 'مم', min: 0, max: 5000,
@@ -565,6 +565,12 @@ const SpecField _thicknessAbrasiveMm = SpecField(
 const SpecField _colourTraffic = SpecField(
     key: 'colour', label: 'اللون', kind: SpecKind.text,
     hint: 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
+// «مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer (two of the hammer's own kinds) is neither, so the seller of one is told to pick «أخرى». The same key, label, kind and options as
+// `_powerSource` (the power tool, and the machine block's types, keep it), so the seed is unchanged; only the hint differs.
+const SpecField _powerSourceHammer = SpecField(
+    key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
+    options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
+    hint: 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية');
 
 /// The one question every «أخرى» type asks, and the reason the escape hatch
 /// is not a hole in the catalogue: the seller names the thing in their own
@@ -1160,7 +1166,7 @@ const List<SpecField> _liftingFields = <SpecField>[
 /// Spare parts and attachments.
 const List<SpecField> _partFields = <SpecField>[
   SpecField(key: 'partNumber', label: 'رقم القطعة', kind: SpecKind.text,
-      hint: 'مختوم على القطعة أو علبتها، أو في كتالوج قطع المعدة'),
+      hint: 'مكتوب على القطعة أو علبتها، أو في كتالوج قطع المعدة'),
   SpecField(key: 'fitsBrand', label: 'تناسب ماركة', kind: SpecKind.text,
       hint: 'ماركة المعدة التي تناسبها لا ماركة القطعة، مثل كوماتسو'),
   SpecField(key: 'fitsModel', label: 'تناسب موديل', kind: SpecKind.text,
@@ -1591,13 +1597,13 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'conductorSize', label: 'مقطع الموصل',
           kind: SpecKind.decimal, unit: 'مم²', min: 0, max: 2000,
           required: true,
-          hint: 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4×16'),
+          hint: 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4x16'),
       SpecField(key: 'conductorMaterial', label: 'مادة الموصل',
           kind: SpecKind.choice, options: <String>['نحاس', 'ألمنيوم', 'أخرى'],
           hint: 'المعدن الذي يمرّ به التيار داخل الكابل'),
       SpecField(key: 'coresCount', label: 'عدد العروق',
           kind: SpecKind.integer, min: 1, max: 100,
-          hint: 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4×16'),
+          hint: 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4x16'),
       SpecField(key: 'voltageRating', label: 'الجهد', kind: SpecKind.choice,
           options: <String>['220 فولت', '380 فولت', '11 ك.ف', '33 ك.ف',
               'أخرى'],
@@ -2002,7 +2008,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['شنيور / دريل', 'مفك كهربائي', 'صاروخ قص وتجليخ',
             'منشار دائري', 'منشار أركت', 'راوتر', 'مسدس مسامير',
             'خلاط دهان ومونة', 'مكنسة ورشة', 'هزاز خرسانة', 'أخرى'],
-          hint: 'بحسب ما تؤديه الأداة من حفر أو قص أو ربط أو خلط'),_powerSource],
+          hint: 'بحسب عمل الأداة، كالحفر أو القص أو الربط أو الخلط'),_powerSource],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,
   ),
@@ -2012,7 +2018,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'hammerKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)',
             'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'], required: true,
-          hint: 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالزيت'), _powerSource,
+          hint: 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالهيدروليك'), _powerSourceHammer,
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,
@@ -2025,7 +2031,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'مطارق وأزاميل', 'عدد بناء ولياسة', 'عدد سباكة',
             'عدد كهرباء', 'عدد نجارة', 'عدد دهان', 'صناديق وحقائب عدة',
             'سلالم ومناشير يدوية', 'أخرى'],
-          hint: 'بحسب نوع الأداة، أو الحرفة التي تُستعمل فيها'),
+          hint: 'بحسب الأداة كالمفك والمطرقة، أو الحرفة التي تُستعمل فيها'),
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _sellOffers,
@@ -2075,7 +2081,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'tyreKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['هوائي', 'مصمت (Solid)', 'شبه مصمت', 'جنزير',
             'جنط فقط', 'أخرى'], required: true,
-          hint: 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير'),
+          hint: 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير'),
       SpecField(key: 'treadRemaining', label: 'نسبة النقشة المتبقية',
           kind: SpecKind.decimal, unit: '٪', min: 0, max: 100,
           hint: 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60'),
@@ -2625,7 +2631,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'سلك لحام TIG', 'فلكس', 'أسطوانة أكسجين', 'أسطوانة أسيتيلين',
             'أسطوانة أرجون', 'أسطوانة ثاني أكسيد الكربون', 'أخرى'],
           required: true,
-          hint: 'بحسب ما يُستهلك في اللحام أو القطع، من سلك أو غاز'),
+          hint: 'ما يُستهلك في اللحام والقطع: إلكترود أو سلك أو فلكس أو غاز'),
       SpecField(key: 'cylinderFilled', label: 'الأسطوانة معبأة',
           kind: SpecKind.boolean,
           hint: 'نعم إذا كانت الأسطوانة ممتلئة بالغاز عند التسليم'),
@@ -2644,7 +2650,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'قرص تجليخ', 'قرص ألماس', 'لقمة خرسانة (شنيور)',
             'لقمة حديد وخشب', 'ريش منشار', 'ورق صنفرة', 'أخرى'],
           required: true,
-          hint: 'بحسب المادة التي تعمل عليها القطعة، كالحديد أو الرخام'),
+          hint: 'قرص أو لقمة أو ريشة أو صنفرة، بحسب المادة التي تعمل عليها'),
       SpecField(key: 'fitsMachine', label: 'تناسب ماكينة',
           kind: SpecKind.text,
           hint: 'الماكينة التي تُستعمل بها القطعة، مثل صاروخ 4.5 بوصة'),

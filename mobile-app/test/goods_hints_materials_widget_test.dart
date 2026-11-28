@@ -6,6 +6,7 @@
 // the line under each question is read off the screen by its key `spec-hint-<key>` and by the words it holds. A choice, several choices, a yes or a no, a number, a text and a day are each drawn.
 // The words are written out here, never read from the catalogue.
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 
@@ -17,6 +18,30 @@ String? hintDrawn(String key) {
   final Finder found = find.byKey(ValueKey<String>('spec-hint-$key'), skipOffstage: false);
   if (found.evaluate().isEmpty) return null;
   return (found.evaluate().single.widget as Text).data;
+}
+
+/// The characters of [p]'s text from [from] to [to], in the order they are DRAWN, left to right on the screen: each character's own glyph box is read off the laid-out paragraph and the characters are sorted by where the box sits. A code
+/// is read by the eye in this order, not in the order it is written in the string; a right-to-left paragraph lays a number run out right to left, so a code its characters split into two runs is drawn the other way round. The order is
+/// the bidirectional algorithm's, a property of the characters and not of the font, so it reads the same in the test's face and in the phone's.
+String drawnLeftToRight(RenderParagraph p, int from, int to) {
+  final List<(double, String)> glyphs = <(double, String)>[];
+  final String text = (p.text as TextSpan).toPlainText();
+  for (int i = from; i < to; i++) {
+    final List<TextBox> boxes = p.getBoxesForSelection(TextSelection(baseOffset: i, extentOffset: i + 1));
+    expect(boxes, isNotEmpty, reason: 'the character at $i («${text[i]}») has a glyph box');
+    glyphs.add((boxes.first.left, text[i]));
+  }
+  glyphs.sort(((double, String) a, (double, String) b) => a.$1.compareTo(b.$1));
+  return glyphs.map(((double, String) g) => g.$2).join();
+}
+
+/// [code] as the paragraph under [key] draws it, left to right.
+String drawnCode(WidgetTester tester, String key, String code) {
+  final RenderParagraph p = tester.renderObject<RenderParagraph>(find.byKey(ValueKey<String>('spec-hint-$key'), skipOffstage: false));
+  final String text = (p.text as TextSpan).toPlainText();
+  final int at = text.indexOf(code);
+  expect(at, greaterThanOrEqualTo(0), reason: '«$code» is in the hint of $key: «$text»');
+  return drawnLeftToRight(p, at, at + code.length);
 }
 
 void main() {
@@ -106,12 +131,33 @@ void main() {
   });
 
   group('a sale of cable: the number of the conductor, the number of the cores and the voltage of the network', () {
-    testWidgets('«مقطع الموصل» is told per core («مثل 16 لكابل 4×16»), «عدد العروق» counts the insulated conductors («مثل 4 لكابل 4×16») and «الجهد» is the network\'s, not read off the sheath', (WidgetTester tester) async {
+    testWidgets('«مقطع الموصل» is told per core («مثل 16 لكابل 4x16»), «عدد العروق» counts the insulated conductors («مثل 4 لكابل 4x16») and «الجهد» is the network\'s, not read off the sheath', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('cablesWires', ListingOfferType.sale));
-      expect(hintDrawn('conductorSize'), 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4×16');
-      expect(hintDrawn('coresCount'), 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4×16');
+      expect(hintDrawn('conductorSize'), 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4x16');
+      expect(hintDrawn('coresCount'), 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4x16');
       expect(hintDrawn('voltageRating'), 'جهد الشبكة التي يُمدّ عليها الكابل، مثل 380 فولت');
       expect(hintDrawn('conductorMaterial'), 'المعدن الذي يمرّ به التيار داخل الكابل');
+    });
+
+    // THE CODE ON THE SHEATH IS 4x16 (cores, then mm²), and an electrician reads the hint's example left to right, as he reads the sheath. In a right-to-left line, «×» (a neutral) splits «4×16» into two number runs that are laid out right to left,
+    // so it was DRAWN «16×4» (review of B8c, T1); a Latin «x» starts a left-to-right run and keeps the whole code as printed. Read from the glyph boxes, not from the string.
+    testWidgets('CONTROL: the reading is not blind: «4×16» (a multiplication sign) in a right-to-left line is drawn «16×4», and «4x16» (a Latin x) as written', (WidgetTester tester) async {
+      await tester.pumpWidget(const Directionality(
+        textDirection: TextDirection.rtl,
+        child: Column(children: <Widget>[
+          Text('مثل 16 لكابل 4×16', key: ValueKey<String>('spec-hint-times')),
+          Text('مثل 16 لكابل 4x16', key: ValueKey<String>('spec-hint-latin')),
+        ]),
+      ));
+      expect(drawnCode(tester, 'times', '4×16'), '16×4');
+      expect(drawnCode(tester, 'latin', '4x16'), '4x16');
+    });
+
+    testWidgets('the cable code is DRAWN as it is printed on the sheath, «4x16»: «4» left of «x» left of «16», in both hints that show it', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('cablesWires', ListingOfferType.sale));
+      expect(hintDrawn('conductorSize'), isNotNull);
+      expect(drawnCode(tester, 'conductorSize', '4x16'), '4x16');
+      expect(drawnCode(tester, 'coresCount', '4x16'), '4x16');
     });
   });
 
