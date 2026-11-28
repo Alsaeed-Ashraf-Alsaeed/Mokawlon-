@@ -5,7 +5,7 @@
 // A HINT UNDER EVERY QUESTION OF A MATERIALS TYPE (goods plan §9, G6, batch B8a; owner GO 25 Nov 2026, and on the form's Arabic, 26 Nov: «approve all of them but review and make sure they are
 // descriptive»). Form copy only: never stored, never sent, no validation reads it. The hint is declared inline on the question in `listing_schema.dart`, as the property catalogue does.
 //
-// WHAT IS PINNED HERE. (1) COVERAGE: every question a materials type is asked in every mode it is offered in (`askedFor`) has a hint, except the keys of the six shared blocks and the «أخرى» types
+// WHAT IS PINNED HERE. (1) COVERAGE: every question a materials type is asked in every mode it is offered in (`askedFor`) has a hint, except the questions a type takes from one of the six shared blocks (by origin: a type's own `powerSource` is walked) and the «أخرى» types
 // (batch B8d). (2) THE RULES a hint keeps: it is not the label, ends in no full stop, is short, holds no digit but a Latin one, promises nothing, and holds none of the characters the catalogue
 // generator's reader of this file is not told about. (3) THE WORDS: every word the catalogue declares for a materials question, as (type, mode, question) -> exact hint, written out by hand here and never read from the catalogue,
 // across every group, so a changed word is a red test and not a silent edit. (4) THE WORDING OF A MODE keeps a hint: `_worded` hands it on in every mode, and step 3's unit-bound questions carry it under the label
@@ -19,8 +19,8 @@ import 'package:real_state/data/marketplace/listing_schema.dart';
 /// The families whose questions have their hints (written out, not derived).
 const Set<ListingFamily> kHintedFamilies = <ListingFamily>{ListingFamily.materials};
 
-/// The keys of the six shared blocks (`kCommonFields`, `kUnitFields`, `kMachineFields`, `kSupplyFields`, `kRentFields`, `kWantedFields`), written out. Their hints are batch B8d's, so a question with one
-/// of these keys is not required to have one yet; a test below holds this list to the blocks, so a key added to a block cannot slip under the exemption unseen.
+/// The keys of the six shared blocks (`kCommonFields`, `kUnitFields`, `kMachineFields`, `kSupplyFields`, `kRentFields`, `kWantedFields`), written out. Their hints are batch B8d's, so a question a type takes from the
+/// block under one of these keys is not required to have one yet (a type that declares the key itself is, see `_fromSharedBlock`); a test below holds this list to the blocks, so a key added to a block cannot slip under the exemption unseen.
 const Set<String> kSharedBlockKeys = <String>{
   // kCommonFields
   'condition', 'origin', 'sellerKind', 'paymentTerms',
