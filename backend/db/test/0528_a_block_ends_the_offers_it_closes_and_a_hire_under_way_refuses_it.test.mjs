@@ -498,6 +498,28 @@ describe('0528 W8 the contractor\'s block withdraws his own pending offers (the 
     assert.equal(await countOf(contractor), 0, 'the contractor who acted is told nothing');
   });
 
+  test('W8 (L2, the review\'s RV1): a project the customer DELETED (`request_withdraw` leaves its offers pending, P14) is not told of the withdrawal: the offer is withdrawn all the same, and the customer reads only the anonymous notice', async () => {
+    const t = await talk();
+    await asApp(t.customer, 'SELECT request_withdraw($1)', [t.req]);                 // the customer deletes his project through his own door
+    assert.deepEqual([(await db.query('SELECT deleted_at IS NOT NULL AS gone FROM requests WHERE id = $1', [t.req])).rows[0].gone, (await row(t.q)).status], [true, 'pending'], 'CONTROL: the project is deleted and the offer still waits on it (P14)');
+    const have = await countOf(t.customer);
+    await block(t.contractor, t.customer);
+    assert.equal((await row(t.q)).status, 'withdrawn', 'the contractor\'s block withdrew his offer');
+    const got = (await inbox(t.customer)).slice(have);
+    assert.deepEqual(got.map((x) => [x.title, x.body]), [ANON], 'the customer is told nothing about an offer on a project he deleted: only «تم حظرك»');
+  });
+
+  test('W8 (L2, the review\'s RV3): the contractor withdraws from one device while he blocks from another: the block waits on the offer row, finds it no longer pending, and the customer is told «تم سحب أحد العروض» ONCE', async () => {
+    const t = await talk();
+    const have = await countOf(t.customer);
+    const r = await race({ who: t.contractor, sql: 'SELECT application_withdraw($1)', params: [t.q] }, { who: t.contractor, sql: BLOCK, params: [t.customer] });
+    assert.deepEqual([r.outA, r.outB], ['ok', 'ok']);
+    assert.equal((await row(t.q)).status, 'withdrawn');
+    const got = (await inbox(t.customer)).slice(have);
+    assert.equal(got.filter((x) => x.title === 'تم سحب أحد العروض').length, 1, `the withdrawal is told once, not twice: ${JSON.stringify(got.map((x) => x.title))}`);
+    assert.deepEqual(got.map((x) => x.title).sort(), ['تم حظرك', 'تم سحب أحد العروض'].sort(), 'and the anonymous notice beside it');
+  });
+
   test('W8: a hired offer of a COMPLETED project with a live visit: the block is not refused and the visit ends (0521); the offer stays hired', async () => {
     const t = await talk(); await hire(t); await plantVisit(t.q, t.contractor);
     await inEtl("UPDATE requests SET status = 'completed', completed_at = now() WHERE id = $1", [t.req]);
@@ -583,6 +605,25 @@ describe('0528 L the lift\'s notices (K7)', () => {
     // two blocks, no offers: S17 alone
     const A = await mk('أ'), B = await mk('ب'); await block(A, B); await block(B, A);
     assert.equal((await lift(A, B)).body, S17);
+  });
+});
+
+describe('0528 L1 (the review\'s P13): the lift names an offer only to a contractor who was TOLD of it (one «told» predicate, request_shown)', () => {
+  test('L1: C\'s project is taken down while K\'s offer waits on it; C blocks K (K is told only «تم حظرك», B9) and lifts: K\'s lift notice does NOT say an offer does not return; a second contractor whose offer is on a SHOWN project reads S16a', async () => {
+    const customer = await mk('سالم الحربي', false), k = await mk('مؤسسة البناء الحديث'), k2 = await mk('مقاول آخر');
+    const hidden = await project(customer, 'مشروع أنزله المشرف'), shown = await project(customer, 'مشروع ظاهر');
+    const q = await offer(hidden, k), q2 = await offer(shown, k2);
+    await inEtl("UPDATE requests SET status = 'rejected' WHERE id = $1", [hidden]);        // taken down: the contractor can no longer read it
+    assert.equal((await db.query('SELECT count(*)::int AS n FROM request_shown WHERE id = $1', [hidden])).rows[0].n, 0, 'CONTROL: K cannot read the project');
+    await block(customer, k); await block(customer, k2);
+    assert.equal((await row(q)).closed_by_block, true, 'the offer was ended');
+    assert.deepEqual((await inbox(k)).map((x) => [x.title, x.body]), [ANON], 'B9: K was told nothing of it, only the anonymous notice');
+    const S16 = 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد.', S16a = 'أما العرض الذي أُلغي بسبب الحظر فلا يعود.';
+    const have = await countOf(k), have2 = await countOf(k2);
+    await unblock(customer, k); await unblock(customer, k2);
+    assert.deepEqual((await inbox(k)).slice(have).map((x) => x.body), [S16], 'K is not told about an offer nobody told him of');
+    assert.deepEqual((await inbox(k2)).slice(have2).map((x) => x.body), [`${S16} ${S16a}`], 'CONTROL: K2, told of his offer on a shown project, reads that it does not return');
+    assert.equal((await row(q2)).closed_by_block, true);
   });
 });
 

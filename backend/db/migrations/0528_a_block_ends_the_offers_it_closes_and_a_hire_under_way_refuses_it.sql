@@ -242,9 +242,11 @@ BEGIN
     -- A LIFT writes ONE notice and updates nothing. «ويمكنكما التواصل من جديد» is false while the OTHER direction's block stands, so it is asked first; then, independently, the receiver
     -- who is the contractor of an offer a block ended on the lifter's projects is told that offer does not return (one, or several).
     reverse_ := EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = OLD.blocked_id AND b.blocked_id = OLD.blocker_id);
+    -- ONE «told» predicate (the plan's L3): an offer on a project the receiver may not read (taken down, deleted, its customer hidden) was ended and TOLD NOBODY by the block (B9), so the lift does not name it either (`request_shown`, as rule 2's notices).
     SELECT count(*)::int INTO closed_
       FROM (SELECT 1 FROM applications a JOIN requests r ON r.id = a.request_id
-             WHERE r.customer_id = OLD.blocker_id AND a.contractor_id = OLD.blocked_id AND a.closed_by_block_at IS NOT NULL LIMIT 2) x;
+             WHERE r.customer_id = OLD.blocker_id AND a.contractor_id = OLD.blocked_id AND a.closed_by_block_at IS NOT NULL
+               AND EXISTS (SELECT 1 FROM request_shown s WHERE s.id = r.id) LIMIT 2) x;
     INSERT INTO notifications (account_id, type, title, body, by_system)
     VALUES (OLD.blocked_id, 'system', 'أُلغي حظرك',
             CASE WHEN reverse_ THEN 'ألغى أحد المستخدمين حظرك.' ELSE 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد.' END
