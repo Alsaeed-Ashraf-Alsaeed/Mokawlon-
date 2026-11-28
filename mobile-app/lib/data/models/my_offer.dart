@@ -104,7 +104,8 @@ enum OfferFilter {
         OfferFilter.notPicked => 'اختار العميل عرضًا آخر',
         OfferFilter.notAccepted => 'رفض العميل عرضك',
         OfferFilter.withdrawn => 'سحبت عرضك',
-        OfferFilter.cancelled => 'قُبل عرضك ثم ألغى العميل المشروع',
+        // S19 (offrw's block batch, BL3; the owner approved the words 27 and 28 Nov 2026): an accepted offer whose project the customer cancelled, or an offer his block ended.
+        OfferFilter.cancelled => 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك',
         OfferFilter.closed => 'أُغلق المشروع قبل أن يختار العميل أحدًا، أو لم يعد متاحًا',
       };
 

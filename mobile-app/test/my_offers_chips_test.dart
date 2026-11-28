@@ -315,7 +315,7 @@ void main() {
         reason: 'work going on in the accent, a cancelled one in grey');
     await _tapChip(tester, 'cancelled');
     expect(quotes.asked.last, 'cancelled|latest|true');
-    expect(find.text('قُبل عرضك ثم ألغى العميل المشروع'), findsOneWidget);
+    expect(find.text('قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك'), findsOneWidget);
     expect(find.text('تركيب بلاط حمام'), findsOneWidget);
     expect(find.text('دهان واجهة فيلا'), findsNothing);
     await _tapChip(tester, 'accepted');

@@ -118,8 +118,8 @@ void main() {
       expect(OfferFilter.fromStatus(_offer('pending')), OfferFilter.open);
       expect(OfferFilter.fromStatus(_offer('approved')), OfferFilter.accepted);
       expect(OfferFilter.cancelled.label, 'ملغي');
-      // The chip's hint is NOT widened in this batch: it describes a state no offer can reach until the server ends offers by a block.
-      expect(OfferFilter.cancelled.hint, 'قُبل عرضك ثم ألغى العميل المشروع');
+      // BL3 widened the chip's hint (S19), now that the server ends offers by a block: both of the state's causes, in the owner's words.
+      expect(OfferFilter.cancelled.hint, 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك');
     });
   });
 
