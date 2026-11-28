@@ -13,9 +13,11 @@
 // boundaries are placed where Riyadh's midnight (21:00 UTC) and UTC's (00:00) differ.
 import 'dart:async';
 
+import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:real_state/ui/pages/complaints_page.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
@@ -30,7 +32,25 @@ DateTime _now = DateTime.utc(2026, 11, 28, 10);
 RegisterStub _register() => RegisterStub(<String, FutureOr<http.Response> Function(http.Request)>{
       '/complaints/track': (http.Request r) => okBody(<String, dynamic>{'complaint': trackedCase()}),
       '/complaints/respond': (http.Request r) => okBody(<String, dynamic>{'complaint': trackedCase()}),
+      '/complaints/evidence': (_) => okBody(<String, dynamic>{
+            'ordinal': 1,
+            'upload': <String, dynamic>{
+              'url': 'https://store.test/complaints/$kCaseNumber/1.jpg?sig=abc',
+              'headers': <String, String>{'Content-Type': 'image/jpeg'},
+              'expiresInSeconds': 300,
+            },
+          }),
+      '/complaints/evidence/complete': (_) => okBody(<String, dynamic>{
+            'complaint': <String, dynamic>{
+              ...trackedCase(),
+              'evidence': <Map<String, dynamic>>[<String, dynamic>{'name': 'عقد.jpg', 'at': kRegistered}],
+              'slotsLeft': 4,
+            },
+          }),
     });
+
+/// A small JPEG the upload's picker hands back.
+final Uint8List _jpeg = Uint8List.fromList(<int>[0xFF, 0xD8, 0xFF, 0xE1, ...List<int>.filled(60, 7)]);
 
 /// The page on «متابعة شكوى» with the case looked up once (a press, which no budget counts).
 Future<RegisterStub> _lookedUp(WidgetTester tester) async {
@@ -40,7 +60,10 @@ Future<RegisterStub> _lookedUp(WidgetTester tester) async {
 }
 
 Future<void> _pump(WidgetTester tester, RegisterStub s) async {
-  await pumpPage(tester, ComplaintsPage(phone: kPhone, track: true, api: s.client()));
+  await pumpPage(
+    tester,
+    ComplaintsPage(phone: kPhone, track: true, api: s.client(), pickImage: () async => XFile.fromData(_jpeg, path: '/picked/عقد.jpg')),
+  );
   await tester.enterText(fieldUnder('رقم قيد الشكوى'), kCaseNumber);
   await tapIt(tester, find.text('عرض حالة الشكوى'));
 }
@@ -81,14 +104,24 @@ void main() {
     ComplaintQuietReads.clock = DateTime.now;
   });
 
-  testWidgets('THE 60TH QUIET READ IS MADE AND THE 61ST IS NOT, though the person pressed the lookup three times first (presses spend nothing), '
-      'and a push heard inside a gap spends nothing until the read it owes is made', (WidgetTester tester) async {
+  testWidgets('THE 60TH QUIET READ IS MADE AND THE 61ST IS NOT, though the person pressed the lookup three times, replied and uploaded first '
+      '(presses spend nothing), and a push heard inside a gap spends nothing until the read it owes is made', (WidgetTester tester) async {
     final RegisterStub s = await _lookedUp(tester);
     for (int i = 0; i < 2; i++) {
       await tester.pump(_justPast);
       await tapIt(tester, find.text('عرض حالة الشكوى'));
     }
     expect(s.count('/complaints/track'), 3, reason: 'CONTROL: three lookups by hand');
+    // The person's own moves (the review of Q2, S-3, mutant R5-mine2): a reply and an upload are presses too, and no press spends the budget.
+    await tapIt(tester, find.text('إضافة إيضاح'));
+    await tester.enterText(fieldUnder('ردك أو الإيضاح المطلوب'), 'هذا ردي على طلب الإيضاح');
+    await tapIt(tester, find.text('إرسال'));
+    expect(s.count('/complaints/respond'), 1, reason: 'CONTROL: a reply by hand');
+    await tapIt(tester, find.text('إرفاق صورة مستند'));
+    expect(s.count('/complaints/evidence/complete'), 1, reason: 'CONTROL: an upload by hand');
+    expect(find.text('عقد.jpg'), findsOneWidget, reason: 'CONTROL: and it is on the case');
+    expect(ComplaintQuietReads.spentToday, 0, reason: 'three lookups, a reply and an upload: no quiet read yet');
+
     expect(await _quiet(tester, s, 60), 60, reason: 'the first sixty are all made');
     expect(await _quiet(tester, s, 3), 0, reason: 'the 61st, and the ones after it, are not');
     expect(s.count('/complaints/track'), 63, reason: 'three lookups and sixty quiet reads');
@@ -112,6 +145,27 @@ void main() {
 
     expect(await _quiet(tester, s, 2), 0, reason: 'and the quiet ones are still not made');
     await toastsOut(tester);
+  });
+
+  // The review of Q2, N-4 (mutant R5-mine, `_cool()` before the budget): a quiet read the budget refuses asks the register nothing, so it starts no gap.
+  // Seen where it costs something: a refusal is heard just before Riyadh's midnight, and a push heard a moment after it is read AT ONCE; had the refusal
+  // started a gap, that push would be owed until the gap ended.
+  testWidgets('A QUIET READ THE BUDGET REFUSES STARTS NO GAP: the first push of the next Riyadh day, seconds after the refused one, is read at once',
+      (WidgetTester tester) async {
+    final RegisterStub s = await _lookedUp(tester);
+    expect(await _quiet(tester, s, 60), 60, reason: 'CONTROL: the day\'s sixty');
+    await tester.pump(_justPast);
+    final int reads = s.count('/complaints/track');
+
+    _now = DateTime.utc(2026, 11, 28, 20, 59, 50);
+    await _push(tester);
+    expect(s.count('/complaints/track'), reads, reason: 'CONTROL: 23:59:50 in Riyadh, the day\'s budget is spent, and the push is refused');
+
+    await tester.pump(const Duration(seconds: 20));
+    _now = DateTime.utc(2026, 11, 28, 21, 0, 10);
+    await _push(tester);
+    expect(s.count('/complaints/track'), reads + 1, reason: '00:00:10 on the next Riyadh day: no gap is running, so the push reads at once');
+    await tester.pumpWidget(const SizedBox());
   });
 
   testWidgets('THE NEXT RIYADH DAY READS AGAIN, and its sixty are counted from zero (Riyadh\'s midnight is 21:00 UTC, not the machine\'s, not UTC\'s)',

@@ -287,6 +287,25 @@ void main() {
       expect(writes.published, isEmpty);
     });
 
+    // The review of Q2, S-2 (its probe PR2, mutant R2-mine): the order against the LICENCES. The test above uses a «مطلوب» ad, which asks no
+    // licence, so a role asked after the licences passed it.
+    testWidgets('THE ORDER AGAINST THE LICENCES: a for-sale ad with no role and no licence is refused for the role first; with the broker picked, for the licence',
+        (WidgetTester tester) async {
+      final Map<String, Object?> draft = _draft()..remove('adLicense')..remove('adCheck');
+      final _Writes writes = await open(tester, draft: draft, steps: 4);
+      const String licenceSaid = 'رقم ترخيص الإعلان العقاري مطلوب نظامًا';
+      await send(tester);
+      expect(find.text(_missing), findsOneWidget, reason: '«صفة المعلن» is drawn above the licences, so it is refused first');
+      expect(find.textContaining(licenceSaid), findsNothing, reason: 'the licence was refused before the role');
+
+      await pick(tester, AdvertiserRole.broker);
+      expect(find.text(_missing), findsNothing, reason: 'the refusal outlived the pick');
+      await send(tester);
+      expect(find.textContaining(licenceSaid), findsOneWidget, reason: 'with a role picked, the licence is what is missing');
+      expect(find.text(_missing), findsNothing);
+      expect(writes.published, isEmpty);
+    });
+
     testWidgets('a pick is saved in the draft', (WidgetTester tester) async {
       await walkFresh(tester);
       await pick(tester, AdvertiserRole.broker);
