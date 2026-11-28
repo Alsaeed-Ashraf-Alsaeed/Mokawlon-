@@ -720,6 +720,27 @@ void main() {
       expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsNothing);
     });
 
+    // REVIEW N1: the profile door answers a LIVE advert with the account as it stands now; the queue's row is a copy read earlier. When the profile has answered, it wins
+    // in both directions (a rename after the queue was read took the badge away, a verdict after it gave one); the row speaks only for a profile that did not answer.
+    testWidgets('THE LIVE PROFILE WINS OVER THE ROW\'S COPY: a profile that says «not verified» beats a row that says verified (both seals), one that says verified beats a row that says not; '
+        'no profile, the row speaks', (WidgetTester tester) async {
+      Finder seal(String key) => find.byKey(ValueKey<String>(key));
+      for (final (bool rowPlatform, bool rowNafath, bool profPlatform, bool profNafath) in <(bool, bool, bool, bool)>[
+        (true, true, false, false), (false, false, true, true), (true, false, false, true), (false, true, true, false),
+      ]) {
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(publisher: rowPlatform, nafath: rowNafath),
+            profiles: _Profiles(PublicProfile.tryParse(_who(verified: profPlatform, nafath: profNafath)))), const <Property>[]);
+        await tester.pump();
+        final String why = 'row $rowPlatform/$rowNafath, profile $profPlatform/$profNafath';
+        expect(seal('propertyPublisherVerified').evaluate().length, profPlatform ? 1 : 0, reason: 'the platform seal follows the profile: $why');
+        expect(seal('propertyPublisherNafath').evaluate().length, profNafath ? 1 : 0, reason: '«نفاذ» follows the profile: $why');
+      }
+      // No profile answered (a waiting advert, or the read failed): the row's copy is what there is.
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(publisher: true, nafath: true), profiles: _Profiles(null)), const <Property>[]);
+      await tester.pump();
+      expect(<int>[seal('propertyPublisherVerified').evaluate().length, seal('propertyPublisherNafath').evaluate().length], <int>[1, 1]);
+    });
+
     testWidgets('THE PUBLISHER\'S SEALS stand in one order beside the name: the platform\'s, «نفاذ», «فال» (right to left), and a seal is not a licence chip',
         (WidgetTester tester) async {
       await _pump(tester, PropertyPage(property: ad(falVerified: true), profiles: _Profiles(PublicProfile.tryParse(_who(verified: true, nafath: true)))),

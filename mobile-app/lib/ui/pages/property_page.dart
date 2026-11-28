@@ -112,14 +112,16 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// when it cannot be: the row then keeps the advert's copy, else its plain icon, and the tap reads the profile itself.
   PublicProfile? _publisherProfile;
 
-  /// The publisher's platform badge: the profile's word (a live advert), or the moderators' queue's flag on the row they opened (an advert
-  /// still waiting for review is not asked of the profile door, which answers a live advert only): every viewer sees every badge, the review
-  /// queue too (the owner, 21 Nov 2026; pathwalk item 50). [Property.publisherVerified] is false on every row that is not a queue's.
-  bool get _publisherVerified => (_publisherProfile?.verified ?? false) || widget.property.publisherVerified || property.publisherVerified;
+  /// The publisher's platform badge: the profile's word when it answered (a live advert: the account as it stands now), else the moderators'
+  /// queue's flag on the row they opened (an advert still waiting for review is not asked of the profile door, which answers a live advert only):
+  /// every viewer sees every badge, the review queue too (the owner, 21 Nov 2026; pathwalk item 50). The row is a copy read earlier, so it speaks
+  /// only for a profile that did not answer: «not verified» from the profile beats a stale «verified» on the row (REVIEW N1).
+  /// [Property.publisherVerified] is false on every row that is not a queue's.
+  bool get _publisherVerified => _publisherProfile?.verified ?? (widget.property.publisherVerified || property.publisherVerified);
 
   /// The publisher's «نفاذ», read the same two ways (S-C3b: the page named the mark only from the profile door, so a moderator reviewing a
   /// waiting advert never saw it on the page, only «✓ نفاذ» in the queue's checklist).
-  bool get _publisherNafath => (_publisherProfile?.nafathVerified ?? false) || widget.property.nafathVerified || property.nafathVerified;
+  bool get _publisherNafath => _publisherProfile?.nafathVerified ?? (widget.property.nafathVerified || property.nafathVerified);
 
   /// The advert as drawn: the one handed in, until the advert read whole
   /// replaces a board's card ([Property.isCard]).
@@ -580,11 +582,10 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     final String expiryLabel = expiry == null
         ? ''
         : '${expiry.year}-${expiry.month.toString().padLeft(2, '0')}-${expiry.day.toString().padLeft(2, '0')}';
-    // The badges, then the publisher's own from their profile, the same chips their profile page draws: [kVerifiedAd]
-    // while the ad's licence is live (the board's card's rule), [kFalLicensed] for a broker's FAL licence, an extra
-    // licence's issuer, each licence the specs hold. Every viewer reads them, a moderator too, who reads the numbers as
-    // well where the advert carries them ([_licenceNumbers], and the specs table): the owner, 21 Nov 2026, «every one who
-    // sees the listing should see the badges».
+    // The licence badges: [kVerifiedAd] while the ad's licence is live (the board's card's rule), an extra licence's issuer, each
+    // licence the specs hold. (The publisher's own marks, the platform's seal, «نفاذ» and «فال», are not chips: they stand beside the name,
+    // in the «المعلن» row below.) Every viewer reads them, a moderator too, who reads the numbers as well where the advert carries them
+    // ([_licenceNumbers], and the specs table): the owner, 21 Nov 2026, «every one who sees the listing should see the badges».
     final bool moderating = _moderating;
     // The owner's own rows carry the number; the public detail only the mark.
     final String? extraBadge = property.extraLicensed || property.extraLicenseNumber.trim().isNotEmpty
@@ -654,10 +655,11 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   Icons.person_outline,
                   'المعلن',
                   '$publisher — ${property.advertiserRole.label}',
-                  // Beside the name, the official marks (the owner, 19 Nov 2026): «نفاذ» from the publisher's profile, «فال»
-                  // for a broker's advert whose account FAL is current. Never a number.
+                  // Beside the name, the official marks, never a number, in the one order: the platform's seal first (the owner, 27 Nov 2026: it
+                  // replaced the chip «حساب موثق» that stood among the licence badges), «نفاذ» (19 Nov 2026), then «فال» for a broker's advert
+                  // whose account FAL is current. The first two come from the publisher's profile, or from the queue's row on the page a moderator
+                  // opened for an advert still waiting ([_publisherVerified], [_publisherNafath]).
                   after: <Widget>[
-                    // The platform's own seal first (the owner, 27 Nov 2026): it replaced the chip «حساب موثق» that stood among the licence badges.
                     if (_publisherVerified)
                       OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('propertyPublisherVerified'), size: 16.r),
                     if (_publisherNafath)

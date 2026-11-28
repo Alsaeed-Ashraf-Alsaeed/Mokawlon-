@@ -272,6 +272,18 @@ void main() {
       }
     });
 
+    // The same rule as the property page's (REVIEW N1): a profile that answered is the account as it stands now, the row is a copy read earlier.
+    testWidgets('THE LIVE PROFILE WINS OVER THE ROW\'S COPY on the goods page too: «not verified» from the profile beats a stale «verified» on the row, both seals; a profile that did not answer leaves the row',
+        (WidgetTester tester) async {
+      Finder seal(String key) => find.byKey(ValueKey<String>(key));
+      await _pumpWithCubits(tester, ListingPage(listing: _good(publisher: true, nafath: true), profiles: _Profiles(answer: _profile(nafath: false, verified: false))));
+      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[0, 0], reason: 'the profile says neither');
+      await _pumpWithCubits(tester, ListingPage(listing: _good(publisher: false, nafath: false), profiles: _Profiles(answer: _profile(nafath: true, verified: true))));
+      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[1, 1], reason: 'the profile says both');
+      await _pumpWithCubits(tester, ListingPage(listing: _good(publisher: true, nafath: true), profiles: _Profiles()));
+      expect(<int>[seal('listingPublisherVerified').evaluate().length, seal('listingPublisherNafath').evaluate().length], <int>[1, 1], reason: 'no profile answered: the row');
+    });
+
     testWidgets('TAPPING «المعلن» opens the seller\'s profile on a live good, and does nothing on a good that is sold or waiting for review (the door would refuse it)',
         (WidgetTester tester) async {
       final Finder line = find.byKey(const ValueKey<String>('listingPublisherProfile'));
