@@ -12,6 +12,7 @@ import 'package:real_state/data/api/me_api.dart' show userModelFromMe;
 import 'package:real_state/data/models/company_model.dart';
 import 'package:real_state/ui/widgets/badges/official_badge.dart';
 import 'package:real_state/ui/widgets/profile/profile_shell.dart';
+import 'package:real_state/ui/widgets/request/verified_badge.dart';
 
 /// `/me`'s body as the server sends it (me.ts), with the two marks chosen.
 Map<String, dynamic> _me({required bool nafath, required bool fal}) => <String, dynamic>{
@@ -76,6 +77,41 @@ void main() {
     await _pump(tester, userModelFromMe(_me(nafath: false, fal: false)));
     expect(_key('profileHeaderMarks'), findsNothing);
     expect(find.byType(OfficialBadge), findsNothing);
+  });
+
+  // ONE RULE FOR TWO PLACES (item 50): the header draws a seal exactly when the verification card, under it on the same page,
+  // stops saying «غير موثق». Written against the two drawn widgets, not against `showsOfficialMark`, so a getter both of them
+  // got wrong in the same way still fails here.
+  testWidgets('the header draws a seal exactly when the card above the status word drops «غير موثق»', (WidgetTester tester) async {
+    tester.view.physicalSize = const Size(1080, 4800);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    for (final (bool nafath, bool fal) in <(bool, bool)>[(false, false), (true, false), (false, true), (true, true)]) {
+      final UserModel u = userModelFromMe(_me(nafath: nafath, fal: fal))..wasCustomer = false;
+      expect(u.verificationStatus.label, 'غير موثق', reason: 'the fixture is an unverified contractor');
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          home: Directionality(
+            textDirection: TextDirection.rtl,
+            child: Scaffold(
+              body: SingleChildScrollView(
+                child: Column(children: <Widget>[
+                  ProfileHeaderCard(user: u, isGuest: false, uploadingAvatar: false),
+                  VerificationStatusCard(user: u, onSubmit: () {}),
+                ]),
+              ),
+            ),
+          ),
+        ),
+      ));
+      final bool headerSeal = find.byType(OfficialBadge).evaluate().isNotEmpty;
+      final bool cardBare = find.text('توثيق الحساب').evaluate().isNotEmpty;
+      final bool cardSaysNot = find.text('توثيق الحساب: غير موثق').evaluate().isNotEmpty;
+      expect(headerSeal, nafath || fal, reason: 'the header: nafath $nafath, fal $fal');
+      expect(cardBare, headerSeal, reason: 'the card drops the word exactly when the header shows a seal (nafath $nafath, fal $fal)');
+      expect(cardSaysNot, !headerSeal, reason: 'and says it exactly when the header shows none (nafath $nafath, fal $fal)');
+    }
   });
 
   testWidgets('a guest, and an account not yet read, show no mark', (WidgetTester tester) async {

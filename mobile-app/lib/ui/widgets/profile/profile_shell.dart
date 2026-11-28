@@ -290,7 +290,7 @@ class ProfileHeaderCard extends StatelessWidget {
           // The marks the state gave the account, under the name, as everyone else sees them on its public profile (the
           // owner, 19 Nov 2026: «verification badges should appear in the user profile page so if the current user pressed
           // profile they can see it»): «نفاذ» once verified through النفاذ الوطني, «فال» while a broker's FAL is current.
-          if (!isGuest && u != null && (u.nafathVerified || u.falVerified)) ...<Widget>[
+          if (!isGuest && u != null && u.showsOfficialMark) ...<Widget>[
             SizedBox(height: 6.h),
             Wrap(
               key: const ValueKey<String>('profileHeaderMarks'),

@@ -134,7 +134,7 @@ class VerificationStatusCard extends StatelessWidget {
               SizedBox(width: 8.w),
               Expanded(
                 child: Text(
-                  'توثيق الحساب: ${status.label}',
+                  _heading(status),
                   textAlign: TextAlign.right,
                   style: AppTheme.title.copyWith(fontSize: 14.r),
                 ),
@@ -191,6 +191,15 @@ class VerificationStatusCard extends StatelessWidget {
         ],
       ),
     );
+  }
+
+  /// «توثيق الحساب: <الحالة>». An account that is not verified but shows a «نفاذ» or «فال» seal under its name reads «توثيق الحساب»
+  /// with no status word: «غير موثق» beside a seal says two opposite things at once. Only the word goes. The text under it and
+  /// «وثّق حسابك» stay, because that is how the platform's own check is asked for; «قيد المراجعة» and «مرفوض» are true beside a
+  /// seal and stay too, and «موثق» needs no rule.
+  String _heading(VerificationStatus status) {
+    if (status == VerificationStatus.unverified && user.showsOfficialMark) return 'توثيق الحساب';
+    return 'توثيق الحساب: ${status.label}';
   }
 
   String _message(VerificationStatus status) {

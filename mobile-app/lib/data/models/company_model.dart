@@ -109,6 +109,11 @@ class UserModel {
   /// (the owner, 19 Nov 2026). The server's, like [nafathVerified]: never sent back in [toJson].
   bool falVerified;
 
+  /// Whether the account shows an official seal under its name on «حسابي»: «نفاذ» or «فال». ONE getter for the two places that
+  /// must agree, the header (`ProfileHeaderCard`) and the verification card's heading (`VerificationStatusCard`): an account that
+  /// shows a seal is not headed «غير موثق» (the owner's path walk, item 50). REGA's mark is an advert's, never an account's.
+  bool get showsOfficialMark => nafathVerified || falVerified;
+
   // ------------------------------------------------------ reputation, served
   //
   // All four are the server's: the review trigger keeps them on Postgres, and
