@@ -115,7 +115,7 @@ void main() {
     });
 
     test('the tyre type asks three questions of its own before the block\'s five, and says its own words', () {
-      expect(_hintOf('tyresWheels', 'tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5');
+      expect(_hintOf('tyresWheels', 'tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
       expect(_hintOf('tyresWheels', 'tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
       expect(_hintOf('tyresWheels', 'treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(kListingTypes['tyresWheels']!.fields.map((SpecField f) => f.key).toList(), <String>['tyreSize', 'tyreKind', 'treadRemaining', 'partNumber', 'fitsBrand', 'fitsModel', 'partGrade', 'testedWorking']);
@@ -219,7 +219,7 @@ void main() {
 
     test('«مقاس الإطار», «نسبة النقشة المتبقية», «تناسب ماكينة», «المواصفة» and «الأسطوانة معبأة» are each asked under their own label, with words of their own', () {
       const Map<String, (String, String, String)> own = <String, (String, String, String)>{
-        'tyresWheels|tyreSize': ('مقاس الإطار', 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5', 'sale'),
+        'tyresWheels|tyreSize': ('مقاس الإطار', 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5', 'sale'),
         'tyresWheels|treadRemaining': ('نسبة النقشة المتبقية', 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60', 'sale'),
         'abrasivesBits|fitsMachine': ('تناسب ماكينة', 'الماكينة التي تُستعمل بها القطعة، مثل صاروخ 4.5 بوصة', 'sale'),
         'fallProtection|safetyStandard': ('المواصفة', 'المطبوعة على بطاقة القطعة أو في دليل المنتج', 'rent'),

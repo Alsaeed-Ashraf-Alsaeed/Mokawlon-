@@ -2071,7 +2071,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'tyreSize', label: 'مقاس الإطار', kind: SpecKind.text,
           required: true,
-          hint: 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5'),
+          hint: 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5'),
       SpecField(key: 'tyreKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['هوائي', 'مصمت (Solid)', 'شبه مصمت', 'جنزير',
             'جنط فقط', 'أخرى'], required: true,

@@ -149,7 +149,7 @@ void main() {
     testWidgets('«مقاس الإطار» (a text), «النوع» (a choice), «نسبة النقشة المتبقية» (a number) and the five of the block, in a sale', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5');
+      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
       expect(hintDrawn('tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
       expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       for (final MapEntry<String, String> e in _part.entries) {
@@ -166,7 +166,7 @@ void main() {
     testWidgets('a WISH TO BUY tyres draws the same eight', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.wantedBuy));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5-25 أو 315/80R22.5');
+      expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
       expect(hintDrawn('tyreKind'), 'ما تقف عليه المعدة: إطار هوائي أو مصمت، أو جنط أو جنزير');
       expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(hintDrawn('partNumber'), _part['partNumber']);
