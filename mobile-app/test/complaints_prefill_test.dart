@@ -12,6 +12,8 @@
 // `left(btrim(name), 80)`), in whole letters: not UTF-16 units, and not the 80 «characters» a reader counts, which with their marks
 // are more than 80 code points. A guest, an account with no name, a profile not loaded yet: an empty field, never a stand-in.
 // The case number is prefilled on the way in from a case page, and nothing is looked up until the person asks.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -192,16 +194,28 @@ void main() {
   });
 
   group('the case number, on the way in from a case page (found 2)', () {
-    testWidgets('«متابعة الشكوى» opens the lookup with the case NUMBER and the phone in their fields, and looks nothing up',
-        (WidgetTester tester) async {
-      await pumpPage(tester, MyComplaintCasePage(complaint: _myCase(), phone: kPhone), users: SignedInUsers(_accountName));
+    testWidgets('«متابعة الشكوى» opens the lookup with the case NUMBER and the phone in their fields, and looks NOTHING up: the register is '
+        'asked once, when the person presses the button, with the number and phone that were filled (review S-1)', (WidgetTester tester) async {
+      final RegisterStub s = RegisterStub(<String, FutureOr<http.Response> Function(http.Request)>{
+        '/complaints/track': (_) => okBody(<String, dynamic>{'complaint': trackedCase(caseNumber: _caseNo)}),
+      });
+      await pumpPage(tester, MyComplaintCasePage(complaint: _myCase(), phone: kPhone, complaintsApi: s.client()),
+          users: SignedInUsers(_accountName));
       await tapIt(tester, find.byKey(const ValueKey<String>('my-complaint-track')));
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
 
       expect(find.text('رقم قيد الشكوى'), findsOneWidget);
       expect(textOf(tester, fieldUnder('رقم قيد الشكوى')), _caseNo);
       expect(textOf(tester, fieldUnder('رقم الجوال')), kPhone);
-      expect(find.text('سجل الإجراءات'), findsNothing, reason: 'no lookup is made for them: the button is theirs to press');
+      expect(s.count('/complaints/track'), 0, reason: 'an automatic lookup on the way in is not asked for (found 2)');
+      expect(find.text('سجل الإجراءات'), findsNothing);
       expect(find.text('عرض حالة الشكوى'), findsOneWidget);
+
+      await tapIt(tester, find.text('عرض حالة الشكوى'));
+      expect(s.paths, <String>['/complaints/track']);
+      expect(s.body(0), <String, dynamic>{'caseNumber': _caseNo, 'phone': kPhone});
+      await toastsOut(tester);
     });
 
     testWidgets('A PAGE OPENED WITHOUT A CASE has an empty number, as before: the profile\'s way in, and the page on its own',

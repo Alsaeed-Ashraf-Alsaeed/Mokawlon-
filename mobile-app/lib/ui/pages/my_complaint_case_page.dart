@@ -11,6 +11,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/api/complaints_api.dart';
 import '../../data/api/my_complaint_case_api.dart';
 import '../../data/riyadh_time.dart';
 import '../../styles/app_theme.dart';
@@ -46,7 +47,7 @@ List<CaseFact> caseFacts(MyComplaintCase c) => <CaseFact>[
     ];
 
 class MyComplaintCasePage extends StatefulWidget {
-  const MyComplaintCasePage({super.key, required this.complaint, this.caseId = '', this.phone = ''});
+  const MyComplaintCasePage({super.key, required this.complaint, this.caseId = '', this.phone = '', this.complaintsApi});
 
   /// The case as its notice's tap read it.
   final MyComplaintCase complaint;
@@ -56,6 +57,10 @@ class MyComplaintCasePage extends StatefulWidget {
 
   /// The reader's phone, handed on to «متابعة الشكوى» so the form starts filled.
   final String phone;
+
+  /// The register's client for the page «متابعة الشكوى» opens; the build's own when null. A test hands one in, to count the
+  /// requests that page makes on the way in (none: nothing is looked up until the person presses the button).
+  final ComplaintsApi? complaintsApi;
 
   @override
   State<MyComplaintCasePage> createState() => _MyComplaintCasePageState();
@@ -128,7 +133,7 @@ class _MyComplaintCasePageState extends State<MyComplaintCasePage> with ReadsAga
                       // The number on this page is put in the lookup: the one thing the complainant would otherwise copy by
                       // hand, from a notice that says it, into a form that asks for it (item 48's twin, found 2). The page's own
                       // words say the number is asked for, and they stay; only the field starts filled.
-                      builder: (_) => ComplaintsPage(phone: widget.phone, caseNumber: _case.caseNumber, track: true),
+                      builder: (_) => ComplaintsPage(phone: widget.phone, caseNumber: _case.caseNumber, track: true, api: widget.complaintsApi),
                     )),
                     child: Text(kMyComplaintCopy['track']!),
                   ),
