@@ -97,7 +97,8 @@ describe('the indexes', () => {
 
   test('one for each number the app\'s drawer filters by, whole, on (property_type, the number), and none else', async () => {
     // CONTROLS: the drawer was read, its counts were found and left out, and its number chips are there.
-    assert.deepEqual([...counts].sort(), ['bathrooms', 'floors', 'rooms', 'roomsCount']);
+    // `bedrooms` is a chalet's and a rest house's rooms, sent as `rooms` (pathwalk round 5, item 53), so it is a count too.
+    assert.deepEqual([...counts].sort(), ['bathrooms', 'bedrooms', 'floors', 'rooms', 'roomsCount']);
     assert.ok(drawer.includes('streetWidth') && drawer.includes('floorNumber') && drawer.length >= 9, drawer.join(', '));
     const got = await numberIndexes();
     const key = (def) => (def.match(/spec_number\(\(specs -> '([A-Za-z]+)'::text\)\)/) ?? [])[1];
