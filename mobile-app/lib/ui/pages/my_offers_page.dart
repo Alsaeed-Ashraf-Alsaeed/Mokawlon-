@@ -16,7 +16,7 @@ import '../../main.dart' show userPhone;
 import '../../logic/users_cubit/users_states.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
-import '../widgets/applications_section.dart' show kWithdrawConfirmLine;
+import '../widgets/applications_section.dart' show kBlockClosedLockLine, kWithdrawConfirmLine;
 import '../widgets/home/animations.dart';
 import '../widgets/list_footer.dart';
 import '../widgets/quotes/offer_door_run.dart';
@@ -633,6 +633,18 @@ class _OfferCard extends StatelessWidget {
                       size: 20.r, color: AppTheme.textFaint),
               ],
             ),
+            // An offer the customer's block ended says why under its pill (S21), where a refused or passed-over one says nothing more: it is
+            // closed for good, and the contractor reads that it was a block that closed it.
+            if (application.blockClosed) ...<Widget>[
+              SizedBox(height: 8.h),
+              Text(
+                kBlockClosedLockLine,
+                key: ValueKey<String>('offerBlockClosed:${offer.key}'),
+                textAlign: TextAlign.right,
+                textDirection: TextDirection.rtl,
+                style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary, height: 1.5),
+              ),
+            ],
             SizedBox(height: 8.h),
             Text(
               offer.title,

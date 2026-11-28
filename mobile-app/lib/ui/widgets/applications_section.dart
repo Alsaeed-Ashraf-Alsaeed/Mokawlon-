@@ -282,6 +282,16 @@ const String kRefusedLockLine = 'رفض العميل هذا العرض، فأُ�
 const String kWithdrawnClosedLine = 'لم يعد العميل يستطيع قبول هذا العرض، ولا يمكنك التقديم على هذا المشروع مرة أخرى';
 const String kWithdrawnLockLine = 'سحبت عرضك على هذا المشروع، ولا يمكنك التقديم عليه مرة أخرى';
 
+/// A quote the customer's BLOCK ended is closed for good too (offrw's block plan, 0525; the owner approved every word on 27 and 28 Nov 2026): it is
+/// `rejected`, flagged `closedByBlock` ([ServiceApplication.blockClosed]), and nothing about it changes, an unblock included. S18: the title of the last
+/// step of «مسار عرضك» and the line under it, and how the offer stands at the path's head; S21: the lock under the contractor's offer, on its card in
+/// «عروضي» and where the server's `quote_blocked` is said; S20: the customer's own last step and the line under it.
+const String kBlockClosedStepTitle = 'أُلغي عرضك بسبب الحظر';
+const String kBlockClosedClosedLine = 'أُغلق العرض بسبب حظر العميل لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع';
+const String kBlockClosedLockLine = 'أُلغي عرضك بسبب حظر العميل لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع';
+const String kCustomerBlockClosedTitle = 'أُلغي العرض لأنك حظرت المقاول';
+const String kCustomerBlockClosedLine = 'أُغلق العرض لأنك حظرت المقاول، ولن يعود إن ألغيت الحظر';
+
 /// «سحب العرض»'s question, on «عروضي» and on the quote's own page: what the customer sees, and that it cannot be undone.
 const String kWithdrawConfirmLine = 'سيظهر للعميل أنك سحبت عرضك، ولن يعود ضمن العروض المتاحة له. '
     'لن تتمكن من التقديم على هذا المشروع مرة أخرى بعد سحب عرضك.';
@@ -295,6 +305,7 @@ String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $cont
 /// The lock under the contractor's own quote where none may be filed or edited, or null where one may: a quote closed for good
 /// first (not picked, refused, withdrawn), whatever the project says, then a project off the market.
 String? myQuoteLockLine(ServiceApplication? mine, AskedService project) {
+  if (mine != null && mine.blockClosed) return kBlockClosedLockLine;
   if (mine != null && mine.notPicked) return kNotPickedLockLine;
   if (mine != null && mine.isRejected) return kRefusedLockLine;
   if (mine != null && mine.isWithdrawn) return kWithdrawnLockLine;
@@ -307,6 +318,7 @@ String? myQuoteLockLine(ServiceApplication? mine, AskedService project) {
 ({IconData icon, String label, Color colour}) myQuoteStatus(ServiceApplication mine) {
   if (mine.isApproved) return (icon: Icons.check_circle, label: 'تم قبول عرضك', colour: const Color(0xFF2E7D32));
   if (mine.isWithdrawn) return (icon: Icons.undo, label: 'سحبت هذا العرض', colour: Colors.blueGrey.shade600);
+  if (mine.blockClosed) return (icon: Icons.block, label: kBlockClosedStepTitle, colour: Colors.grey.shade700);
   if (mine.notPicked) {
     return (icon: Icons.do_not_disturb_on_outlined, label: 'لم يتم اختيار عرضك', colour: Colors.grey.shade700);
   }
@@ -326,6 +338,7 @@ String? offerStandingWord(ServiceApplication application, AskedService project) 
     if (project.isInProgress) return OfferFilter.accepted.label;
     return 'مقبول';
   }
+  if (application.blockClosed) return OfferFilter.cancelled.label;
   if (application.notPicked) return OfferFilter.notPicked.label;
   if (application.isRejected) return OfferFilter.notAccepted.label;
   if (application.isWithdrawn) return 'سحب المقاول عرضه';

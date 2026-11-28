@@ -509,6 +509,7 @@ class ServiceApplication {
     this.contractorRatingCount = 0,
     this.contractorFair,
     this.lostToHire = false,
+    this.closedByBlock = false,
     this.filedPrice = 0,
     this.filedDurationDays = 0,
     this.priceMode = QuotePriceMode.total,
@@ -564,6 +565,15 @@ class ServiceApplication {
 
   /// Whether this quote was not picked: rejected by a hire of another one, not refused on its own.
   bool get notPicked => isRejected && lostToHire;
+
+  /// Whether the customer's BLOCK ended this offer (0525's `closed_by_block_at`, the API's `closedByBlock`; offrw's block plan, the owner's rule 2 of
+  /// 27 Nov 2026: a block ends the blocked contractor's waiting offers and tells both): the offer is `rejected` and closed for good, and an unblock brings nothing
+  /// back. A boolean or nothing: anything else, and a server before 0525, is an offer no block ended. Asked through [blockClosed], which holds it
+  /// to a rejected offer. Read by `fromJson`, never written by [toJson].
+  final bool closedByBlock;
+
+  /// Whether a block ended this offer: rejected by the customer's block, not refused on its own and not turned out by a hire of another.
+  bool get blockClosed => isRejected && closedByBlock;
 
   /// The price and days the offer was FILED at, before any round moved them, where the server says so (`filedPrice`,
   /// `filedDurationDays`); 0 where it does not. Today's server (0489) keeps only the price that stands, so a talk that
@@ -1110,6 +1120,7 @@ class ServiceApplication {
           : _finite(json['contractorFair']),
       // A boolean or nothing: anything else, from a server before 0479 too, is a quote nobody's hire turned out.
       lostToHire: json['lostToHire'] == true,
+      closedByBlock: json['closedByBlock'] == true,
       filedPrice: asNum(json['filedPrice']) <= 0
           ? 0
           : (asNum(json['filedPrice']) > kMaxQuotePrice ? kMaxQuotePrice : asNum(json['filedPrice'])),

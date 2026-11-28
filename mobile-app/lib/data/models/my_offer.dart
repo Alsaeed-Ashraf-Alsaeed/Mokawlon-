@@ -146,9 +146,11 @@ enum OfferFilter {
 
   /// The nearest chip the offer's own status says, for a row with no `chip`: its project's state is unknown, so a
   /// waiting offer reads as «نشط» and an accepted one as «مقبول - جارٍ». A rejected one is «لم يُختر» when a hire of another
-  /// turned it out ([ServiceApplication.notPicked]), «مرفوض» when it was refused on its own.
+  /// turned it out ([ServiceApplication.notPicked]), «مرفوض» when it was refused on its own, and «ملغي» when the customer's block ended it
+  /// ([ServiceApplication.blockClosed], 0525: no new chip, the one a cancelled project's offer is under).
   static OfferFilter fromStatus(ServiceApplication application) {
     if (application.isApproved) return OfferFilter.accepted;
+    if (application.blockClosed) return OfferFilter.cancelled;
     if (application.notPicked) return OfferFilter.notPicked;
     if (application.isRejected) return OfferFilter.notAccepted;
     if (application.isWithdrawn) return OfferFilter.withdrawn;

@@ -8,7 +8,15 @@ import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../project_plan/plan_widgets.dart' show formatRiyals;
-import '../applications_section.dart' show kNotPickedClosedLine, kRefusedClosedLine, kWithdrawnClosedLine;
+import '../applications_section.dart'
+    show
+        kBlockClosedClosedLine,
+        kBlockClosedStepTitle,
+        kCustomerBlockClosedLine,
+        kCustomerBlockClosedTitle,
+        kNotPickedClosedLine,
+        kRefusedClosedLine,
+        kWithdrawnClosedLine;
 import 'minute_clock.dart';
 import 'offer_path.dart';
 import 'quote_terms.dart';
@@ -148,6 +156,12 @@ String talkAgo(String at, {DateTime? now}) {
           ? (title: 'قبلت هذا العرض', sub: 'تواصل مع المقاول في المحادثة لبدء التنفيذ', icon: Icons.check_circle, colour: _green, now: true)
           : (title: 'العميل قبل عرضك', sub: 'تواصل مع العميل في المحادثة لبدء التنفيذ', icon: Icons.check_circle, colour: _green, now: true);
     case ServiceApplicationStatus.rejected:
+      // The customer's block ended it (0525): closed for good, and said so to each side in its own words (S20, S18), before any other reason.
+      if (q.blockClosed) {
+        return viewerIsCustomer
+            ? (title: kCustomerBlockClosedTitle, sub: kCustomerBlockClosedLine, icon: Icons.block, colour: Colors.grey.shade700, now: true)
+            : (title: kBlockClosedStepTitle, sub: kBlockClosedClosedLine, icon: Icons.block, colour: Colors.grey.shade700, now: true);
+      }
       if (q.notPicked) {
         return viewerIsCustomer
             ? (title: 'اخترت عرضًا آخر', sub: kCustomerNotPickedLine, icon: Icons.do_not_disturb_on_outlined, colour: Colors.grey.shade700, now: true)

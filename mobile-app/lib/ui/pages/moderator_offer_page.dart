@@ -151,7 +151,7 @@ class _ModeratorOfferPageState extends State<ModeratorOfferPage> with ReadsAgain
           Text(
             <String>[
               o.price > 0 ? 'السعر الحالي ${formatRiyals(o.price)}' : 'لم يُحدَّد السعر',
-              moderatorOfferStatus(o.status),
+              moderatorOfferStatus(o.status, closedByBlock: o.closedByBlock),
               if (o.projectDeleted) kModeratorProjectGone,
             ].join(' · '),
             textAlign: TextAlign.right,
@@ -186,9 +186,11 @@ String _when(String at) {
   return t == null ? '' : riyadhDay(at);
 }
 
-/// The offer's own status, in a word.
-String moderatorOfferStatus(String status) => switch (status) {
+/// The offer's own status, in a word. A rejected offer the customer's block ended says so (S22, the owner's words of 27 and 28 Nov 2026): a moderator
+/// reads that a block closed it, where «رفضه العميل أو اختير غيره» would say a decision did.
+String moderatorOfferStatus(String status, {bool closedByBlock = false}) => switch (status) {
       'approved' => 'تم قبول العرض',
+      'rejected' when closedByBlock => 'أُلغي بسبب حظر العميل للمقاول',
       'rejected' => 'رفضه العميل أو اختير غيره',
       'withdrawn' => 'سحبه المقاول',
       // A pending offer waits for the CUSTOMER. «قيد المراجعة» read, to a moderator, as «waiting for moderation» (B-L-6).
