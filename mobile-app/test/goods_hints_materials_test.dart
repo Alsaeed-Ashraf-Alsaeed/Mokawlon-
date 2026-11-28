@@ -38,13 +38,17 @@ const Set<String> kSharedBlockKeys = <String>{
 
 typedef _Question = ({ListingTypeSpec spec, ListingOfferType offer, SpecField field});
 
+/// Whether [f] is a question of one of the six shared blocks that [spec] takes from the block (batch B8d words it), and not one the type declares itself: the exemption is by ORIGIN and not by key alone, so a
+/// type's own `powerSource` (a water pump's, a solar system's) has to carry its hint, and a type's own declaration of a block key with no hint is a red test.
+bool _fromSharedBlock(ListingTypeSpec spec, SpecField f) => kSharedBlockKeys.contains(f.key) && !spec.fields.any((SpecField d) => d.key == f.key);
+
 /// Every question a hinted type is asked in every mode it is offered in, less the shared blocks' keys and the «أخرى» types.
 Iterable<_Question> _hintedQuestions() sync* {
   for (final ListingTypeSpec spec in kListingTypes.values) {
     if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
     for (final ListingOfferType offer in spec.offerTypes) {
       for (final SpecField f in askedFor(spec, offer)) {
-        if (kSharedBlockKeys.contains(f.key)) continue;
+        if (_fromSharedBlock(spec, f)) continue;
         yield (spec: spec, offer: offer, field: f);
       }
     }
@@ -53,27 +57,29 @@ Iterable<_Question> _hintedQuestions() sync* {
 
 String _where(_Question q) => '${q.spec.key} / ${q.offer.name} / ${q.field.key}';
 
-/// The one hint longer than the usual 60: the full name of the Saudi standards body is part of it.
-const Map<String, int> _longer = <String, int>{'sasoCertified': 70};
-
 /// (type, mode, question) -> the exact hint. Written by hand.
 const List<({String type, ListingOfferType offer, String key, String hint})> _pins = <({String type, ListingOfferType offer, String key, String hint})>[
   (type: 'cement', offer: ListingOfferType.sale, key: 'strengthClass', hint: 'مكتوبة على الكيس، مثل 42.5N'),
   (type: 'cement', offer: ListingOfferType.wantedBuy, key: 'strengthClass', hint: 'مكتوبة على الكيس، مثل 42.5N'),
   (type: 'cement', offer: ListingOfferType.sale, key: 'cementType', hint: 'كما هو مكتوب على الكيس أو في بيانات المصنع'),
-  (type: 'cement', offer: ListingOfferType.sale, key: 'packaging', hint: 'كيف يُحمَّل الأسمنت ويُسلَّم عند الحساب بالطن'),
-  (type: 'cement', offer: ListingOfferType.sale, key: 'palletCount', hint: 'عدد الأكياس كما تُرصّ عند التحميل، مثل 40'),
-  (type: 'cement', offer: ListingOfferType.sale, key: 'storageCondition', hint: 'أين تُحفظ الأكياس الآن، فالرطوبة تضر بالمنتج'),
+  (type: 'cement', offer: ListingOfferType.sale, key: 'packaging', hint: 'كيف يُسلَّم الطن — سائبًا في صهريج أو معبّأً في أكياس'),
+  (type: 'cement', offer: ListingOfferType.sale, key: 'palletCount', hint: 'كما تصل من المصنع، مثل 40 كيسًا'),
+  (type: 'cement', offer: ListingOfferType.sale, key: 'storageCondition', hint: 'مكان حفظ الأكياس قبل التسليم، فالرطوبة تُفسد ما فيها'),
   (type: 'cement', offer: ListingOfferType.sale, key: 'batchDate', hint: 'التاريخ المطبوع على العبوة أو الكيس كتاريخ إنتاج'),
   (type: 'cement', offer: ListingOfferType.sale, key: 'shelfLifeMonths', hint: 'كم شهرًا بقي قبل انتهاء الصلاحية المطبوعة عليه، مثل 6'),
-  (type: 'cement', offer: ListingOfferType.wantedBuy, key: 'sasoCertified', hint: 'نعم إن كانت له شهادة من الهيئة السعودية للمواصفات والمقاييس والجودة'),
-  (type: 'readyMixConcrete', offer: ListingOfferType.wantedBuy, key: 'concreteStrength', hint: 'كما في مواصفة الخلطة، وتُقاس على مكعب بعد 28 يومًا'),
+  (type: 'cement', offer: ListingOfferType.wantedBuy, key: 'sasoCertified', hint: 'نعم إن كانت له شهادة من هيئة المواصفات السعودية'),
+  (type: 'readyMixConcrete', offer: ListingOfferType.wantedBuy, key: 'concreteStrength', hint: 'الرقم المطلوب في مخطط المشروع أو مواصفة الخلطة'),
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'minPourM3', hint: 'أقل كمية تُورَّد في الصبة الواحدة، مثل 3'),
   (type: 'sand', offer: ListingOfferType.sale, key: 'truckLoadM3', hint: 'حمولة الشاحنة الواحدة بالمتر المكعب، مثل 20'),
   (type: 'gravel', offer: ListingOfferType.wantedBuy, key: 'aggregateKind', hint: 'الاسم المتداول في السوق بحسب اللون أو المقاس'),
   (type: 'fillSoil', offer: ListingOfferType.sale, key: 'sulfateTested', hint: 'نعم إذا فُحص محتوى الأملاح والكبريتات بمختبر'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات الحصى في الخلطة، مثل 19'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'minLoadTon', hint: 'أقل حمولة تُقبل في الطلب الواحد، مثل 20'),
+  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
+  (type: 'redBrick', offer: ListingOfferType.wantedBuy, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
+  (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
+  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
+  (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockSize', hint: 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 20×20×40'),
   (type: 'redBrick', offer: ListingOfferType.sale, key: 'compressiveStrength', hint: 'كما في تقرير فحص القطعة بالمختبر، مثل 70'),
   (type: 'interlockPavers', offer: ListingOfferType.wantedBuy, key: 'solidHollow', hint: 'عدد الفتحات الداخلية في القطعة، والمصمت بلا فتحات'),
@@ -90,28 +96,28 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'waterproofing', offer: ListingOfferType.sale, key: 'application', hint: 'الأماكن التي يصلح لها العزل بحسب بيانات المنتج'),
   (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'application', hint: 'الأماكن التي تصلح لها القطعة بحسب بيانات المنتج'),
   (type: 'thermalInsulation', offer: ListingOfferType.sale, key: 'thermalConductivity', hint: 'من بيانات المنتج، وكلما قلّ الرقم زاد العزل، مثل 0.035'),
-  (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'peiRating', hint: 'تحمّل السطح للتآكل من 1 إلى 5، وليس مقاومة الانزلاق'),
+  (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'peiRating', hint: 'تحمّل السطح للتآكل من 1 إلى 5 والأعلى أقوى، لا الانزلاق'),
   (type: 'marbleGranite', offer: ListingOfferType.sale, key: 'areaPerBox', hint: 'مكتوبة على الكرتون أو الصندوق، مثل 1.44'),
   (type: 'gypsumBoard', offer: ListingOfferType.sale, key: 'moistureResistant', hint: 'نعم إذا كان اللوح مخصصًا للأماكن الرطبة كالحمامات'),
   (type: 'gypsumBoard', offer: ListingOfferType.sale, key: 'fireRating', hint: 'المدة التي يصمد فيها أمام الحريق، كما في شهادة الاختبار'),
   (type: 'paint', offer: ListingOfferType.wantedBuy, key: 'coveragePerUnit', hint: 'المساحة التي يغطيها بطبقة واحدة، من بيانات العبوة'),
-  (type: 'paint', offer: ListingOfferType.sale, key: 'packageVolumeL', hint: 'مكتوبة على العبوة، مثل 18'),
+  (type: 'paint', offer: ListingOfferType.sale, key: 'packageVolumeL', hint: 'مكتوب على العبوة باللتر، مثل 18'),
   (type: 'waterTank', offer: ListingOfferType.sale, key: 'tankCapacityL', hint: 'حجم الماء الذي يتسع له الخزان، مثل 1000'),
   (type: 'waterHeater', offer: ListingOfferType.sale, key: 'tankCapacityL', hint: 'حجم الخزان من الداخل كما في بيانات المصنع'),
-  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'conductorSize', hint: 'مساحة مقطع النحاس أو الألمنيوم داخل الكابل، مثل 4'),
+  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'conductorSize', hint: 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4×16'),
   (type: 'airConditioner', offer: ListingOfferType.sale, key: 'capacityBtu', hint: 'الرقم المكتوب على الجهاز بوحدة BTU، مثل 18000'),
   (type: 'generatorSet', offer: ListingOfferType.rent, key: 'powerKva', hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'),
   (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'soundProof', hint: 'نعم إذا كان المولد داخل غطاء عازل للصوت'),
-  (type: 'waterPump', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الجهاز'),
-  (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'مكتوبة بالحصان على لوحة بيانات المحرك'),
+  (type: 'waterPump', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع'),
+  (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان كما في كتالوج المعدة أو لوحة محركها'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'ipRating', hint: 'رمز IP على القطعة، يبيّن حمايتها من الغبار والماء'),
   (type: 'window', offer: ListingOfferType.sale, key: 'glazing', hint: 'طبقات الزجاج المركّب في الفتحة ومعالجته'),
   (type: 'doorWood', offer: ListingOfferType.sale, key: 'installationIncluded', hint: 'نعم إذا كان السعر يشمل تركيبه في الموقع'),
   (type: 'shadesCanopies', offer: ListingOfferType.sale, key: 'installationIncluded', hint: 'نعم إذا كان السعر يشمل تركيبه في الموقع'),
   (type: 'elevator', offer: ListingOfferType.sale, key: 'speedMps', hint: 'سرعة المصعد في بيانات المصنع، مثل 1'),
-  (type: 'elevator', offer: ListingOfferType.sale, key: 'capacityTons', hint: 'أقصى وزن يتحمله بالطن، كما في لوحة بياناته'),
+  (type: 'elevator', offer: ListingOfferType.sale, key: 'capacityTons', hint: 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته'),
   (type: 'wallCovering', offer: ListingOfferType.sale, key: 'areaPerRoll', hint: 'مكتوبة على اللفة، مثل 5.3'),
-  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد مع وحدتها، مثل 60×60 سم'),
+  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م'),
   (type: 'paint', offer: ListingOfferType.sale, key: 'colour', hint: 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع'),
   (type: 'curtainWall', offer: ListingOfferType.sale, key: 'areaM2', hint: 'إجمالي ما يغطيه المنتج بالمتر المربع، مثل 500'),
   (type: 'acousticInsulation', offer: ListingOfferType.sale, key: 'density', hint: 'وزن المتر المكعب من المادة في بيانات المنتج، مثل 30'),
@@ -120,11 +126,11 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'securitySystem', offer: ListingOfferType.sale, key: 'cameraResolution', hint: 'دقة صورة الكاميرا بالميجابكسل، تظهر على علبتها'),
   // The rest of the words, one pin for each declaration not pinned above (a sale: every materials type is sold).
   (type: 'cement', offer: ListingOfferType.sale, key: 'saberCert', hint: 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر'),
-  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12'),
+  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12'),
   (type: 'rebar', offer: ListingOfferType.sale, key: 'diameterMm', hint: 'القياس الاسمي المكتوب على المنتج، مثل 25'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'powerWatt', hint: 'مكتوبة بالواط على القطعة أو العبوة'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'waterAbsorption', hint: 'نسبة وزن الماء الذي تمتصه القطعة إلى وزنها، من تقرير الفحص'),
-  (type: 'sand', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات المادة، مثل 20 للبحص'),
+  (type: 'sand', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات المادة بالمليمتر، مثل 19 لبحص 3/4'),
   (type: 'sand', offer: ListingOfferType.sale, key: 'washed', hint: 'نعم إذا غُسلت المادة من الطين والأتربة قبل البيع'),
   (type: 'sand', offer: ListingOfferType.sale, key: 'sourceQuarry', hint: 'اسم الكسارة أو المنطقة التي جُلبت منها المادة'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'insulated', hint: 'نعم إذا كانت القطعة تحوي مادة عزل داخلها'),
@@ -134,13 +140,13 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'slumpCm', hint: 'ليونة الخرسانة عند الصب بالسنتيمتر، مثل 10'),
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'admixtures', hint: 'مواد تُضاف للخلطة لتحسين خصائصها، اختر كل ما ينطبق'),
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'pumpIncluded', hint: 'نعم إذا كان السعر يشمل مضخة ترفع الخرسانة للصب'),
-  (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'cubeTestIncluded', hint: 'نعم إذا سُلّمت معها مكعبات لفحص المقاومة بالمختبر'),
+  (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'cubeTestIncluded', hint: 'نعم إذا أخذ المورّد مكعبات من الصبة وفحصها بالمختبر'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockKind', hint: 'يميّز البلوك بحسب خامته وطريقة تصنيعه'),
   (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'precastKind', hint: 'يحدد استخدام القطعة في الموقع'),
   (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarDiameter', hint: 'مقاس السيخ الاسمي كما في شهادة المصنع'),
-  (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarForm', hint: 'شكل الحديد عند التسليم، وليس قطره أو درجته'),
+  (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarForm', hint: 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا'),
   (type: 'sandwichPanel', offer: ListingOfferType.sale, key: 'coreMaterial', hint: 'المادة العازلة بين وجهي اللوح المعدنيين'),
-  (type: 'scrapMetal', offer: ListingOfferType.sale, key: 'scrapKind', hint: 'المعدن الغالب في الكمية المعروضة'),
+  (type: 'scrapMetal', offer: ListingOfferType.sale, key: 'scrapKind', hint: 'المعدن الغالب في الكمية كلها'),
   (type: 'steelStructure', offer: ListingOfferType.sale, key: 'structureKind', hint: 'ما يُستخدم فيه الهيكل أو شكله العام'),
   (type: 'steelStructure', offer: ListingOfferType.sale, key: 'eaveHeightM', hint: 'من الأرض إلى التقاء الجدار بالسقف، مثل 8'),
   (type: 'shadesCanopies', offer: ListingOfferType.sale, key: 'shadeKind', hint: 'بحسب مكان الاستخدام أو شكل المظلة'),
@@ -152,24 +158,24 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'acousticInsulation', offer: ListingOfferType.sale, key: 'nrcRating', hint: 'رقم بين 0 و1 من بيانات المنتج، والأعلى يمتص صوتًا أكثر'),
   (type: 'fireproofing', offer: ListingOfferType.sale, key: 'fireproofKind', hint: 'طريقة حماية العنصر من الحريق'),
   (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'tileBody', hint: 'مادة جسم البلاطة وطريقة تصنيعها'),
-  (type: 'timber', offer: ListingOfferType.sale, key: 'timberKind', hint: 'نوع الخشب أو الألواح المصنّعة المعروضة'),
+  (type: 'timber', offer: ListingOfferType.sale, key: 'timberKind', hint: 'الخشب الطبيعي بنوعه، أو الألواح المصنّعة'),
   (type: 'paint', offer: ListingOfferType.sale, key: 'paintKind', hint: 'بحسب مكان الاستخدام أو السطح الذي يُدهن'),
-  (type: 'kitchenCabinet', offer: ListingOfferType.sale, key: 'cabinetKind', hint: 'بحسب الخامة أو نوع الوحدة المعروضة'),
+  (type: 'kitchenCabinet', offer: ListingOfferType.sale, key: 'cabinetKind', hint: 'بحسب خامة المطبخ أو نوع الوحدة'),
   (type: 'floorCovering', offer: ListingOfferType.sale, key: 'floorCoverKind', hint: 'مادة الأرضية التي تُفرش'),
-  (type: 'sanitaryWare', offer: ListingOfferType.sale, key: 'sanitaryKind', hint: 'القطعة الصحية الرئيسية المعروضة'),
-  (type: 'mixersTaps', offer: ListingOfferType.sale, key: 'mixerKind', hint: 'القطعة المعروضة من الخلاطات والإكسسوارات'),
+  (type: 'sanitaryWare', offer: ListingOfferType.sale, key: 'sanitaryKind', hint: 'القطعة الصحية الرئيسية في الإعلان'),
+  (type: 'mixersTaps', offer: ListingOfferType.sale, key: 'mixerKind', hint: 'مكان تركيب الخلاط، أو القطعة الملحقة به'),
   (type: 'waterTank', offer: ListingOfferType.sale, key: 'tankMaterial', hint: 'المادة المصنوع منها جسم الخزان'),
   (type: 'waterHeater', offer: ListingOfferType.sale, key: 'heaterKind', hint: 'طريقة تسخين الماء في الجهاز'),
   (type: 'pipesFittings', offer: ListingOfferType.sale, key: 'pipeMaterial', hint: 'المادة المصنوعة منها الماسورة'),
   (type: 'valves', offer: ListingOfferType.sale, key: 'valveKind', hint: 'ما يؤديه المحبس في الشبكة'),
   (type: 'cablesWires', offer: ListingOfferType.sale, key: 'conductorMaterial', hint: 'المعدن الذي يمرّ به التيار داخل الكابل'),
-  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'coresCount', hint: 'عدد الأسلاك المعزولة داخل الكابل، مثل 4'),
-  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'voltageRating', hint: 'أقصى جهد يتحمله الكابل، مكتوب على غلافه'),
-  (type: 'distributionBoard', offer: ListingOfferType.sale, key: 'boardKind', hint: 'القطعة الكهربائية المعروضة من لوحات وقواطع'),
+  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'coresCount', hint: 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4×16'),
+  (type: 'cablesWires', offer: ListingOfferType.sale, key: 'voltageRating', hint: 'جهد الشبكة الذي صُمم له الكابل، كما في بيانات المصنع'),
+  (type: 'distributionBoard', offer: ListingOfferType.sale, key: 'boardKind', hint: 'اللوحة أو القاطع أو القطعة الكهربائية في الإعلان'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'lightingKind', hint: 'شكل الإنارة أو مكان استخدامها'),
   (type: 'airConditioner', offer: ListingOfferType.sale, key: 'acKind', hint: 'نوع المكيّف بحسب طريقة التركيب'),
-  (type: 'solarSystem', offer: ListingOfferType.sale, key: 'solarKind', hint: 'القطعة أو النظام الشمسي المعروض'),
-  (type: 'electricalConduit', offer: ListingOfferType.sale, key: 'conduitKind', hint: 'المنتج الأساسي المعروض من مستلزمات التمديد'),
+  (type: 'solarSystem', offer: ListingOfferType.sale, key: 'solarKind', hint: 'القطعة أو النظام الشمسي في الإعلان'),
+  (type: 'electricalConduit', offer: ListingOfferType.sale, key: 'conduitKind', hint: 'المنتج الأساسي في الإعلان من مستلزمات التمديد'),
   (type: 'window', offer: ListingOfferType.sale, key: 'frameMaterial', hint: 'مادة إطار النافذة، لا زجاجها'),
   (type: 'glass', offer: ListingOfferType.sale, key: 'glassKind', hint: 'معالجة الزجاج أو استخدامه'),
   (type: 'curtainWall', offer: ListingOfferType.sale, key: 'facadeSystem', hint: 'طريقة تركيب الواجهة الزجاجية على المبنى'),
@@ -183,11 +189,11 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'elevator', offer: ListingOfferType.sale, key: 'personCapacity', hint: 'أقصى عدد ركاب مكتوب في لوحة المصعد، مثل 8'),
   (type: 'elevator', offer: ListingOfferType.sale, key: 'stopsCount', hint: 'عدد الأدوار التي يقف عندها المصعد، مثل 5'),
   (type: 'elevator', offer: ListingOfferType.sale, key: 'driveSystem', hint: 'طريقة تشغيل المصعد وموضع ماكينته'),
-  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'ductKind', hint: 'شكل أو خامة مجاري الهواء المعروضة'),
+  (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'ductKind', hint: 'خامة مجاري الهواء، أو ملحقاتها كالمخارج والدامبرات'),
   (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'gaugeMm', hint: 'قياس الصفيحة المعدنية بالمليمتر، مثل 0.8'),
   (type: 'hvacDuct', offer: ListingOfferType.sale, key: 'ductInsulated', hint: 'نعم إذا كان الدكت مغطى بمادة عزل حراري'),
-  (type: 'securitySystem', offer: ListingOfferType.sale, key: 'securityKind', hint: 'الجهاز أو النظام الأمني المعروض'),
-  (type: 'fireSystem', offer: ListingOfferType.sale, key: 'fireSystemKind', hint: 'مكوّن نظام الإنذار أو الإطفاء المعروض'),
+  (type: 'securitySystem', offer: ListingOfferType.sale, key: 'securityKind', hint: 'الجهاز أو النظام الأمني في الإعلان'),
+  (type: 'fireSystem', offer: ListingOfferType.sale, key: 'fireSystemKind', hint: 'مكوّن نظام الإنذار أو الإطفاء في الإعلان'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'asphaltLayer', hint: 'موضع الخلطة في طبقات الطريق'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'bitumenGrade', hint: 'الدرجة المكتوبة في مواصفة الخلطة أو شهادة المصنع'),
   (type: 'constructionChemicals', offer: ListingOfferType.sale, key: 'chemicalKind', hint: 'وظيفة المادة داخل الخرسانة أو في الإصلاح'),
@@ -207,6 +213,9 @@ void main() {
       expect(modes, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'});
       expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == 'cement') q.offer.name}, <String>{'sale', 'wantedBuy'});
       expect(_hintedQuestions().length, greaterThan(600), reason: 'the walk is not vacuous');
+      // The exemption is by origin: a shared-block key a type DECLARES ITSELF is walked (a water pump's, a solar system's and a generator set's own «مصدر الطاقة»), one it takes from the block is not.
+      expect(<String>{for (final _Question q in _hintedQuestions()) if (q.field.key == 'powerSource') q.spec.key}, <String>{'waterPump', 'solarSystem', 'generatorSet'});
+      expect(_hintedQuestions().where((_Question q) => q.field.key == 'condition' || q.field.key == 'paymentTerms'), isEmpty);
     });
 
     test('EVERY question has a hint, in every mode', () {
@@ -245,12 +254,10 @@ void main() {
       }
     });
 
-    test('it is short: 60 characters, and the one named exception 70', () {
+    test('it is short: 60 characters, one number and no exception (the SASO hint is 47)', () {
       for (final _Question q in all) {
-        final int cap = _longer[q.field.key] ?? 60;
-        expect(q.field.hint!.length, lessThanOrEqualTo(cap), reason: '${_where(q)}: ${q.field.hint!.length} characters');
+        expect(q.field.hint!.length, lessThanOrEqualTo(60), reason: '${_where(q)}: ${q.field.hint!.length} characters');
       }
-      expect(<String>{for (final _Question q in all) if (q.field.hint!.length > 60) q.field.key}, <String>{'sasoCertified'});
     });
 
     test('it is never an order alone, promises nothing and states no duty', () {
@@ -277,7 +284,7 @@ void main() {
       for (final ListingTypeSpec spec in kListingTypes.values) {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         for (final ListingOfferType offer in spec.offerTypes) {
-          final List<String> hints = <String>[for (final SpecField f in askedFor(spec, offer)) if (!kSharedBlockKeys.contains(f.key) && f.hint != null) f.hint!];
+          final List<String> hints = <String>[for (final SpecField f in askedFor(spec, offer)) if (!_fromSharedBlock(spec, f) && f.hint != null) f.hint!];
           expect(hints.toSet().length, hints.length, reason: '${spec.key} / ${offer.name}');
         }
       }
@@ -309,7 +316,7 @@ void main() {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         final Map<String, String?> sale = <String, String?>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f.hint};
         for (final SpecField f in askedFor(spec, ListingOfferType.wantedBuy)) {
-          if (sale.containsKey(f.key) && !kSharedBlockKeys.contains(f.key)) expect(f.hint, sale[f.key], reason: '${spec.key} / ${f.key}');
+          if (sale.containsKey(f.key) && !_fromSharedBlock(spec, f)) expect(f.hint, sale[f.key], reason: '${spec.key} / ${f.key}');
         }
       }
     });
@@ -320,7 +327,7 @@ void main() {
         if (!kHintedFamilies.contains(spec.group.family) || spec.label == 'أخرى') continue;
         final Map<String, String> sale = <String, String>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f.label};
         for (final SpecField f in askedFor(spec, ListingOfferType.wantedBuy)) {
-          if (kSharedBlockKeys.contains(f.key) || !sale.containsKey(f.key)) continue;
+          if (_fromSharedBlock(spec, f) || !sale.containsKey(f.key)) continue;
           expect(f.label, sale[f.key], reason: '${spec.key} / ${f.key}');
         }
       }
@@ -342,12 +349,12 @@ void main() {
           for (final SpecField f in unitBoundFieldsFor(cement, offer, 'طبلية')) f.key: (label: f.label, hint: f.hint),
         };
         expect(pallet['palletCount']!.label, 'عدد الأكياس في الطبلية الواحدة', reason: offer.name);
-        expect(pallet['palletCount']!.hint, 'عدد الأكياس كما تُرصّ عند التحميل، مثل 40', reason: offer.name);
+        expect(pallet['palletCount']!.hint, 'كما تصل من المصنع، مثل 40 كيسًا', reason: offer.name);
         final Map<String, ({String label, String? hint})> ton = <String, ({String label, String? hint})>{
           for (final SpecField f in unitBoundFieldsFor(cement, offer, 'طن')) f.key: (label: f.label, hint: f.hint),
         };
         expect(ton['packaging']!.label, 'طريقة التعبئة', reason: offer.name);
-        expect(ton['packaging']!.hint, 'كيف يُحمَّل الأسمنت ويُسلَّم عند الحساب بالطن', reason: offer.name);
+        expect(ton['packaging']!.hint, 'كيف يُسلَّم الطن — سائبًا في صهريج أو معبّأً في أكياس', reason: offer.name);
       }
       final ListingTypeSpec paint = kListingTypes['paint']!;
       final Map<String, ({String label, String? hint})> liter = <String, ({String label, String? hint})>{
@@ -359,7 +366,7 @@ void main() {
         for (final SpecField f in unitBoundFieldsFor(paint, ListingOfferType.sale, 'علبة')) f.key: (label: f.label, hint: f.hint),
       };
       expect(can['packageVolumeL']!.label, 'حجم العلبة الواحدة');
-      expect(can['packageVolumeL']!.hint, 'مكتوبة على العبوة، مثل 18');
+      expect(can['packageVolumeL']!.hint, 'مكتوب على العبوة باللتر، مثل 18');
       final Map<String, ({String label, String? hint})> carton = <String, ({String label, String? hint})>{
         for (final SpecField f in unitBoundFieldsFor(kListingTypes['ceramicPorcelain']!, ListingOfferType.sale, 'كرتون')) f.key: (label: f.label, hint: f.hint),
       };
@@ -373,7 +380,7 @@ void main() {
         for (final ListingOfferType offer in spec.offerTypes) {
           for (final String unit in kListingUnits) {
             for (final SpecField f in unitBoundFieldsFor(spec, offer, unit)) {
-              if (kSharedBlockKeys.contains(f.key)) continue;
+              if (_fromSharedBlock(spec, f)) continue;
               expect((f.hint ?? '').trim(), isNotEmpty, reason: '${spec.key} / ${offer.name} / $unit / ${f.key}');
             }
           }
@@ -400,7 +407,7 @@ void main() {
     String hintOf(String type, String key) => kListingTypes[type]!.fields.firstWhere((SpecField f) => f.key == key).hint ?? '(no hint)';
 
     test('«مطابق للمواصفة السعودية (SASO)»: the same words under a bag of cement and under a hard hat of the tools family', () {
-      const String saso = 'نعم إن كانت له شهادة من الهيئة السعودية للمواصفات والمقاييس والجودة';
+      const String saso = 'نعم إن كانت له شهادة من هيئة المواصفات السعودية';
       for (final String t in <String>['cement', 'elevator', 'pipesFittings', 'fireSystem', 'ppe', 'fireExtinguisher', 'fallProtection']) {
         expect(hintOf(t, 'sasoCertified'), saso, reason: t);
       }
@@ -408,22 +415,37 @@ void main() {
 
     test('«المقاس», «اللون», «السماكة»: one wording for the materials and for the shoring and tools types that use them', () {
       for (final String t in <String>['timber', 'doorWood', 'portableCabin', 'steelFormwork', 'trenchShoring']) {
-        expect(hintOf(t, 'dimensions'), 'الأبعاد مع وحدتها، مثل 60×60 سم', reason: t);
+        expect(hintOf(t, 'dimensions'), 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م', reason: t);
       }
       expect(hintOf('trafficSafety', 'colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
-      expect(hintOf('timberFormwork', 'thicknessMm'), 'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12');
-      expect(hintOf('abrasivesBits', 'thicknessMm'), 'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12');
+      expect(hintOf('timberFormwork', 'thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
+      expect(hintOf('abrasivesBits', 'thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
     });
 
     test('«قدرة المحرك», «الحمولة», «السعة», «البحر», «السعر شامل التركيب»: the equipment types that share a const with a materials type say what it says', () {
-      expect(hintOf('batchPlant', 'enginePowerHp'), 'مكتوبة بالحصان على لوحة بيانات المحرك');
-      expect(hintOf('dumpTruck', 'capacityTons'), 'أقصى وزن يتحمله بالطن، كما في لوحة بياناته');
+      expect(hintOf('batchPlant', 'enginePowerHp'), 'بالحصان كما في كتالوج المعدة أو لوحة محركها');
+      expect(hintOf('dumpTruck', 'capacityTons'), 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته');
       expect(hintOf('fuelTanker', 'tankCapacityL'), 'حجم الخزان من الداخل كما في بيانات المصنع');
       expect(hintOf('gantryCrane', 'spanM'), 'المسافة بين الركيزتين الرئيسيتين على جانبي الهيكل، مثل 24');
       expect(hintOf('gantryCrane', 'installationIncluded'), 'نعم إذا كان السعر يشمل تركيبه في الموقع');
-      expect(hintOf('powerTool', 'powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الجهاز');
+      expect(hintOf('powerTool', 'powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع');
       expect(hintOf('weldingConsumables', 'diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
       expect(hintOf('weldingConsumables', 'gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
+    });
+
+    test('«المقاس» of a unit of masonry (a block, a brick, a precast piece, an interlock) is three-dimensional and has its own hint; the one shared with a tile, a cabin and a door is not, and the two are told apart', () {
+      const String masonry = 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم';
+      const String shared = 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م';
+      for (final String t in <String>['concreteBlock', 'redBrick', 'precastConcrete', 'interlockPavers']) {
+        expect(hintOf(t, 'dimensions'), masonry, reason: t);
+      }
+      for (final String t in <String>['ceramicPorcelain', 'timber', 'doorWood', 'hvacDuct']) {
+        expect(hintOf(t, 'dimensions'), shared, reason: t);
+      }
+      // The same key, label and kind under both: only the hint differs, so the catalogue the server reads is unchanged.
+      final SpecField a = kListingTypes['concreteBlock']!.fields.firstWhere((SpecField f) => f.key == 'dimensions');
+      final SpecField b = kListingTypes['ceramicPorcelain']!.fields.firstWhere((SpecField f) => f.key == 'dimensions');
+      expect((a.label, a.kind, a.unit, a.options, a.required), (b.label, b.kind, b.unit, b.options, b.required));
     });
 
     test('a key that means another thing in one type has its own declaration: «السماكة» of a layer, of a pipe\'s wall, of a piece; «السعة» of a water tank, of a tank in general; «التركيب» of a door and of the rest', () {
@@ -436,7 +458,7 @@ void main() {
       expect(thickness, <String>{
         'سُمك الطبقة المنفَّذة بالمليمتر، من بيانات المنتج، مثل 4',
         'سُمك جدار الماسورة بالمليمتر، من بيانات المصنع، مثل 3.2',
-        'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12',
+        'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12',
       });
       expect(hintOf('waterTank', 'tankCapacityL'), isNot(hintOf('waterHeater', 'tankCapacityL')));
       // The same key under three labels or three meanings is three declarations, three hints.

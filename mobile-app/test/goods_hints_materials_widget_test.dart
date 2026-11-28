@@ -46,10 +46,10 @@ void main() {
 
     testWidgets('a yes or a no («مطابق للمواصفة السعودية»), a number («مدة الصلاحية المتبقية»), a choice («نوع الأسمنت», «ظروف التخزين») and a day («تاريخ الإنتاج أو التشغيلة») each draw theirs', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('cement', ListingOfferType.sale));
-      expect(hintDrawn('sasoCertified'), 'نعم إن كانت له شهادة من الهيئة السعودية للمواصفات والمقاييس والجودة');
+      expect(hintDrawn('sasoCertified'), 'نعم إن كانت له شهادة من هيئة المواصفات السعودية');
       expect(hintDrawn('shelfLifeMonths'), 'كم شهرًا بقي قبل انتهاء الصلاحية المطبوعة عليه، مثل 6');
       expect(hintDrawn('cementType'), 'كما هو مكتوب على الكيس أو في بيانات المصنع');
-      expect(hintDrawn('storageCondition'), 'أين تُحفظ الأكياس الآن، فالرطوبة تضر بالمنتج');
+      expect(hintDrawn('storageCondition'), 'مكان حفظ الأكياس قبل التسليم، فالرطوبة تُفسد ما فيها');
       expect(hintDrawn('saberCert'), 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر');
       // The day is the form's own field, which draws its hint without the key the shared input gives: found by its words, under its label.
       expect(find.text('التاريخ المطبوع على العبوة أو الكيس كتاريخ إنتاج'), findsOneWidget);
@@ -70,14 +70,48 @@ void main() {
       expect(find.text('الحالة المقبولة'), findsOneWidget, reason: 'the label of a wish is reworded: «الحالة» is of a shared block, B8d\'s hint');
       expect(hintDrawn('rebarGrade'), 'مختومة على السيخ نفسه وفي شهادة المصنع');
       expect(hintDrawn('rebarDiameter'), 'مقاس السيخ الاسمي كما في شهادة المصنع');
-      expect(hintDrawn('rebarForm'), 'شكل الحديد عند التسليم، وليس قطره أو درجته');
+      expect(hintDrawn('rebarForm'), 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا');
       expect(hintDrawn('cutAndBendService'), 'نعم إذا كان الحديد يُقصّ ويُثنى حسب مخطط المشتري');
       expect(hintDrawn('gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
       expect(hintDrawn('diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
-      expect(hintDrawn('thicknessMm'), 'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12');
+      expect(hintDrawn('thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
       expect(hintDrawn('coating'), 'ما يغطي سطح المعدن لحمايته من الصدأ أو للتزيين');
       expect(hintDrawn('millCertificate'), 'نعم إذا توفرت شهادة المصنع بتحليل المعدن وخواصه');
       expect(hintDrawn('saberCert'), 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر');
+    });
+  });
+
+  group('a wish to buy cement: the hints are written for a buyer too', () {
+    testWidgets('«مطابق للمواصفة السعودية (SASO)» is told by one short line (47 characters, one line beside its switch), and «ظروف التخزين» says where the bags are kept before delivery, not now', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('cement', ListingOfferType.wantedBuy));
+      expect(hintDrawn('sasoCertified'), 'نعم إن كانت له شهادة من هيئة المواصفات السعودية');
+      expect(hintDrawn('storageCondition'), 'مكان حفظ الأكياس قبل التسليم، فالرطوبة تُفسد ما فيها');
+      expect(hintDrawn('strengthClass'), 'مكتوبة على الكيس، مثل 42.5N');
+    });
+  });
+
+  group('a sale of blocks: two questions are called «المقاس», and the hints tell them apart', () {
+    testWidgets('«المقاس» of the block (the wall it builds, a choice) and «المقاس» of the piece (the three dimensions, a text), each with its own words under its own label', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('concreteBlock', ListingOfferType.sale));
+      expect(find.text('المقاس', skipOffstage: false), findsNWidgets(2));
+      final Finder block = scopeOf('concreteBlock', ListingOfferType.sale, 'blockSize');
+      final Finder piece = scopeOf('concreteBlock', ListingOfferType.sale, 'dimensions');
+      expect(inside(block, find.text('المقاس')), findsOneWidget);
+      expect(inside(piece, find.text('المقاس')), findsOneWidget);
+      expect(hintDrawn('blockSize'), 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 20×20×40');
+      expect(hintDrawn('dimensions'), 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم');
+      expect(inside(block, find.byKey(const ValueKey<String>('spec-hint-blockSize'))), findsOneWidget);
+      expect(inside(piece, find.byKey(const ValueKey<String>('spec-hint-dimensions'))), findsOneWidget);
+    });
+  });
+
+  group('a sale of cable: the number of the conductor, the number of the cores and the voltage of the network', () {
+    testWidgets('«مقطع الموصل» is told per core («مثل 16 لكابل 4×16»), «عدد العروق» counts the insulated conductors («مثل 4 لكابل 4×16») and «الجهد» is the network\'s, not read off the sheath', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('cablesWires', ListingOfferType.sale));
+      expect(hintDrawn('conductorSize'), 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4×16');
+      expect(hintDrawn('coresCount'), 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4×16');
+      expect(hintDrawn('voltageRating'), 'جهد الشبكة الذي صُمم له الكابل، كما في بيانات المصنع');
+      expect(hintDrawn('conductorMaterial'), 'المعدن الذي يمرّ به التيار داخل الكابل');
     });
   });
 
@@ -85,7 +119,7 @@ void main() {
     testWidgets('«حجم النقلة» (a number), «مغسول» and «مفحوص أملاح / كبريتات» (a yes or a no), «المصدر / الكسارة» (a text), «النوع» (a choice)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('sand', ListingOfferType.sale));
       expect(hintDrawn('truckLoadM3'), 'حمولة الشاحنة الواحدة بالمتر المكعب، مثل 20');
-      expect(hintDrawn('nominalSizeMm'), 'أكبر حجم لحبّات المادة، مثل 20 للبحص');
+      expect(hintDrawn('nominalSizeMm'), 'أكبر حجم لحبّات المادة بالمليمتر، مثل 19 لبحص 3/4');
       expect(hintDrawn('washed'), 'نعم إذا غُسلت المادة من الطين والأتربة قبل البيع');
       expect(hintDrawn('sulfateTested'), 'نعم إذا فُحص محتوى الأملاح والكبريتات بمختبر');
       expect(hintDrawn('sourceQuarry'), 'اسم الكسارة أو المنطقة التي جُلبت منها المادة');
@@ -99,9 +133,9 @@ void main() {
     testWidgets('«الاستخدام» (several choices), «المساحة في الصندوق» is asked at step 3 and not here, «مقاومة الاحتكاك (PEI)», «امتصاص الماء», «المقاس», «اللون»', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('ceramicPorcelain', ListingOfferType.sale));
       expect(hintDrawn('application'), 'الأماكن التي تصلح لها القطعة بحسب بيانات المنتج');
-      expect(hintDrawn('peiRating'), 'تحمّل السطح للتآكل من 1 إلى 5، وليس مقاومة الانزلاق');
+      expect(hintDrawn('peiRating'), 'تحمّل السطح للتآكل من 1 إلى 5 والأعلى أقوى، لا الانزلاق');
       expect(hintDrawn('waterAbsorption'), 'نسبة وزن الماء الذي تمتصه القطعة إلى وزنها، من تقرير الفحص');
-      expect(hintDrawn('dimensions'), 'الأبعاد مع وحدتها، مثل 60×60 سم');
+      expect(hintDrawn('dimensions'), 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م');
       expect(hintDrawn('colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
       expect(hintDrawn('surfaceFinish'), 'ملمس وجه القطعة ولمعانه');
       expect(hintDrawn('tileBody'), 'مادة جسم البلاطة وطريقة تصنيعها');
@@ -116,14 +150,20 @@ void main() {
       await openGoodsForm(tester, draft: stepTwoDraft('cement', ListingOfferType.sale, extra: <String, dynamic>{'unit': 'طبلية', 'quantity': '10'}), screen: kTallStep, openOnStep: 2);
       expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
       expect(find.text('عدد الأكياس في الطبلية الواحدة'), findsOneWidget);
-      expect(hintDrawn('palletCount'), 'عدد الأكياس كما تُرصّ عند التحميل، مثل 40');
+      expect(hintDrawn('palletCount'), 'كما تصل من المصنع، مثل 40 كيسًا');
     });
 
     testWidgets('a WISH to buy cement by the ton: «طريقة التعبئة» (the label step 3 gives «التعبئة»), with the hint of «التعبئة»', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: stepTwoDraft('cement', ListingOfferType.wantedBuy, extra: <String, dynamic>{'unit': 'طن', 'quantity': '10'}), screen: kTallStep, openOnStep: 2);
       expect(find.text('طريقة التعبئة'), findsOneWidget);
       expect(find.text('التعبئة', skipOffstage: false), findsNothing, reason: 'the question is asked under its reworded label only');
-      expect(hintDrawn('packaging'), 'كيف يُحمَّل الأسمنت ويُسلَّم عند الحساب بالطن');
+      expect(hintDrawn('packaging'), 'كيف يُسلَّم الطن — سائبًا في صهريج أو معبّأً في أكياس');
+    });
+
+    testWidgets('a WISH to buy cement by the pallet: «عدد الأكياس في الطبلية الواحدة» says how the bags arrive from the factory, a buyer\'s words as much as a seller\'s', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: stepTwoDraft('cement', ListingOfferType.wantedBuy, extra: <String, dynamic>{'unit': 'طبلية', 'quantity': '10'}), screen: kTallStep, openOnStep: 2);
+      expect(find.text('عدد الأكياس في الطبلية الواحدة'), findsOneWidget);
+      expect(hintDrawn('palletCount'), 'كما تصل من المصنع، مثل 40 كيسًا');
     });
 
     testWidgets('a sale of tiles by the carton: «المساحة في الكرتون الواحد» (the question step 2 did not draw) is drawn here with its hint: CONTROL of the absence on step 2', (WidgetTester tester) async {
@@ -139,12 +179,20 @@ void main() {
     });
   });
 
+  group('a hire of a portable cabin (equipment): the shared «المقاس» says a cabin\'s metres as well as a door\'s centimetres', () {
+    testWidgets('«المقاس» draws «الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م», the words of every type that shares the question', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('portableCabin', ListingOfferType.rent));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('dimensions'), 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م');
+    });
+  });
+
   group('a hire of a generator set (the one materials type that is hired)', () {
     testWidgets('«القدرة» (a number) and «صامت (كاتم)» (a yes or a no) draw their hints under a hire as they do under a sale', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('generatorSet', ListingOfferType.rent));
       expect(hintDrawn('powerKva'), 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100');
       expect(hintDrawn('soundProof'), 'نعم إذا كان المولد داخل غطاء عازل للصوت');
-      expect(hintDrawn('powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الجهاز');
+      expect(hintDrawn('powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع');
     });
   });
 }

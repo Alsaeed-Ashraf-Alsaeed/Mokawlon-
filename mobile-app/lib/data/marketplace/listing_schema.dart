@@ -489,11 +489,11 @@ const SpecField _operatingHours = SpecField(
 const SpecField _powerSource = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
     options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
-    hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الجهاز');
+    hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع');
 const SpecField _capacityTons = SpecField(
     key: 'capacityTons', label: 'الحمولة', kind: SpecKind.decimal,
     unit: 'طن', min: 0, max: 5000,
-    hint: 'أقصى وزن يتحمله بالطن، كما في لوحة بياناته');
+    hint: 'أقصى وزن يحمله أو يرفعه بالطن، كما في لوحة بياناته');
 const SpecField _reachMeters = SpecField(
     key: 'reachMeters', label: 'أقصى ارتفاع أو وصول', kind: SpecKind.decimal,
     unit: 'م', min: 0, max: 500);
@@ -503,7 +503,7 @@ const SpecField _warrantyMonths = SpecField(
 const SpecField _sasoCertified = SpecField(
     key: 'sasoCertified', label: 'مطابق للمواصفة السعودية (SASO)',
     kind: SpecKind.boolean,
-    hint: 'نعم إن كانت له شهادة من الهيئة السعودية للمواصفات والمقاييس والجودة');
+    hint: 'نعم إن كانت له شهادة من هيئة المواصفات السعودية');
 const SpecField _batchDate = SpecField(
     key: 'batchDate', label: 'تاريخ الإنتاج أو التشغيلة', kind: SpecKind.text,
     hint: 'التاريخ المطبوع على العبوة أو الكيس كتاريخ إنتاج');
@@ -516,11 +516,15 @@ const SpecField _colour = SpecField(
     hint: 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
 const SpecField _dimensions = SpecField(
     key: 'dimensions', label: 'المقاس', kind: SpecKind.text,
-    hint: 'الأبعاد مع وحدتها، مثل 60×60 سم');
+    hint: 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م');
+// «المقاس» of a unit of masonry, which is three-dimensional (a block is 40×20×20 cm), where the shared one is a flat piece's or a cabin's. The same key, label and kind, so the seed is unchanged; only the hint differs (as with `_thicknessLayerMm`).
+const SpecField _dimensionsMasonry = SpecField(
+    key: 'dimensions', label: 'المقاس', kind: SpecKind.text,
+    hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم');
 const SpecField _thicknessMm = SpecField(
     key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
     unit: 'مم', min: 0, max: 5000,
-    hint: 'سُمك المنتج نفسه بالمليمتر دون التغليف، مثل 12');
+    hint: 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
 // «السماكة» of three things that are not a piece: the layer a waterproofing or a fireproofing leaves once it is applied, and the wall of a pipe. The same key, a different thing measured (goods plan §9, b12).
 const SpecField _thicknessLayerMm = SpecField(
     key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
@@ -611,7 +615,7 @@ const SpecField _saberCert = SpecField(
 const SpecField _enginePowerHp = SpecField(
     key: 'enginePowerHp', label: 'قدرة المحرك', kind: SpecKind.decimal,
     unit: 'حصان', min: 0, max: 10000,
-    hint: 'مكتوبة بالحصان على لوحة بيانات المحرك');
+    hint: 'بالحصان كما في كتالوج المعدة أو لوحة محركها');
 const SpecField _operatingWeightTon = SpecField(
     key: 'operatingWeightTon', label: 'وزن التشغيل', kind: SpecKind.decimal,
     unit: 'طن', min: 0, max: 2000);
@@ -974,7 +978,7 @@ const List<SpecField> _aggregateFields = <SpecField>[
   SpecField(
       key: 'nominalSizeMm', label: 'المقاس الاسمي', kind: SpecKind.decimal,
       unit: 'مم', min: 0, max: 500,
-      hint: 'أكبر حجم لحبّات المادة، مثل 20 للبحص'),
+      hint: 'أكبر حجم لحبّات المادة بالمليمتر، مثل 19 لبحص 3/4'),
   SpecField(key: 'washed', label: 'مغسول', kind: SpecKind.boolean,
       hint: 'نعم إذا غُسلت المادة من الطين والأتربة قبل البيع'),
   // Salt content is the question that decides whether it may touch concrete.
@@ -999,16 +1003,16 @@ const List<SpecField> _bagGoodsFields = <SpecField>[
   SpecField(
       key: 'palletCount', label: 'عدد الأكياس في الطبلية',
       kind: SpecKind.integer, min: 1, max: 500,
-      hint: 'عدد الأكياس كما تُرصّ عند التحميل، مثل 40'),
+      hint: 'كما تصل من المصنع، مثل 40 كيسًا'),
   SpecField(
       key: 'storageCondition', label: 'ظروف التخزين', kind: SpecKind.choice,
       options: <String>['مستودع مغطى', 'مظلل', 'مكشوف', 'أخرى'],
-      hint: 'أين تُحفظ الأكياس الآن، فالرطوبة تضر بالمنتج'),
+      hint: 'مكان حفظ الأكياس قبل التسليم، فالرطوبة تُفسد ما فيها'),
 ];
 
 /// Units of masonry: block, brick, interlock, kerbstone, precast.
 const List<SpecField> _masonryFields = <SpecField>[
-  _dimensions,
+  _dimensionsMasonry,
   _compressiveStrength,
   _waterAbsorption,
   _colour,
@@ -1062,7 +1066,7 @@ const List<SpecField> _liquidFields = <SpecField>[
   SpecField(
       key: 'packageVolumeL', label: 'حجم العبوة', kind: SpecKind.decimal,
       unit: 'لتر', min: 0, max: 10000,
-      hint: 'مكتوبة على العبوة، مثل 18'),
+      hint: 'مكتوب على العبوة باللتر، مثل 18'),
   SpecField(
       key: 'coveragePerUnit', label: 'التغطية للوحدة', kind: SpecKind.decimal,
       unit: 'م²', min: 0, max: 100000,
@@ -1154,7 +1158,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           hint: 'مكتوبة على الكيس، مثل 42.5N'),
       SpecField(key: 'packaging', label: 'التعبئة', kind: SpecKind.choice,
           options: <String>['كيس', 'سائب (بلك)', 'جامبو باج', 'أخرى'], required: true,
-          hint: 'كيف يُحمَّل الأسمنت ويُسلَّم عند الحساب بالطن'),
+          hint: 'كيف يُسلَّم الطن — سائبًا في صهريج أو معبّأً في أكياس'),
       ..._bagGoodsFields,
     ],
     units: <String>['كيس', 'طبلية', 'طن'],
@@ -1168,7 +1172,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['150 كجم/سم²', '200 كجم/سم²', '250 كجم/سم²',
             '300 كجم/سم²', '350 كجم/سم²', '400 كجم/سم²', '450 كجم/سم²',
             '500 كجم/سم²', '600 كجم/سم²', 'أخرى'], required: true,
-          hint: 'كما في مواصفة الخلطة، وتُقاس على مكعب بعد 28 يومًا'),
+          hint: 'الرقم المطلوب في مخطط المشروع أو مواصفة الخلطة'),
       SpecField(key: 'slumpCm', label: 'الهبوط (سلمب)', kind: SpecKind.decimal,
           unit: 'سم', min: 0, max: 30,
           hint: 'ليونة الخرسانة عند الصب بالسنتيمتر، مثل 10'),
@@ -1184,7 +1188,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           hint: 'أقل كمية تُورَّد في الصبة الواحدة، مثل 3'),
       SpecField(key: 'cubeTestIncluded', label: 'مكعبات اختبار مع الصبة',
           kind: SpecKind.boolean,
-          hint: 'نعم إذا سُلّمت معها مكعبات لفحص المقاومة بالمختبر'),
+          hint: 'نعم إذا أخذ المورّد مكعبات من الصبة وفحصها بالمختبر'),
       _sasoCertified,
     ],
     units: <String>['متر مكعب'],
@@ -1277,7 +1281,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'rebarForm', label: 'الشكل', kind: SpecKind.choice,
           options: <String>['أسياخ 12 م', 'أسياخ 6 م', 'لفة (كويل)',
             'مقصوص ومثني جاهز', 'أخرى'], required: true,
-          hint: 'شكل الحديد عند التسليم، وليس قطره أو درجته'),
+          hint: 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا'),
       SpecField(key: 'cutAndBendService', label: 'خدمة القص والثني متاحة',
           kind: SpecKind.boolean,
           hint: 'نعم إذا كان الحديد يُقصّ ويُثنى حسب مخطط المشتري'),
@@ -1322,7 +1326,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['حديد خردة', 'ألمنيوم', 'نحاس', 'ستانلس',
             'رصاص', 'بطاريات', 'كابلات', 'مخلفات معدنية مختلطة',
             'أخرى'],
-          hint: 'المعدن الغالب في الكمية المعروضة'),_gradeText],
+          hint: 'المعدن الغالب في الكمية كلها'),_gradeText],
     units: <String>['طن', 'كيلوجرام', 'قطعة'],
     offerTypes: _sellOffers,
   ),
@@ -1383,7 +1387,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           kind: SpecKind.choice,
           options: <String>['PEI 1', 'PEI 2', 'PEI 3', 'PEI 4', 'PEI 5',
               'أخرى'],
-          hint: 'تحمّل السطح للتآكل من 1 إلى 5، وليس مقاومة الانزلاق'),
+          hint: 'تحمّل السطح للتآكل من 1 إلى 5 والأعلى أقوى، لا الانزلاق'),
       ..._surfaceFields,
     ],
     units: <String>['متر مربع', 'كرتون', 'قطعة'],
@@ -1407,7 +1411,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'timberKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['خشب أبيض', 'زان', 'موسكي', 'بلايوود',
             'MDF', 'HDF', 'كونتر', 'أخرى'], required: true,
-          hint: 'نوع الخشب أو الألواح المصنّعة المعروضة'),
+          hint: 'الخشب الطبيعي بنوعه، أو الألواح المصنّعة'),
       _dimensions, _thicknessMm,
     ],
     units: <String>['قطعة', 'لوح', 'متر مكعب', 'طبلية'],
@@ -1444,7 +1448,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['مطبخ خشب', 'مطبخ ألمنيوم', 'مطبخ بولي لاك',
             'مطبخ أكريليك', 'مطبخ ستانلس', 'خزائن ملابس', 'أسطح كوريان',
             'أسطح جرانيت', 'وحدات حمام', 'أخرى'],
-          hint: 'بحسب الخامة أو نوع الوحدة المعروضة'),_dimensions, _colour],
+          hint: 'بحسب خامة المطبخ أو نوع الوحدة'),_dimensions, _colour],
     units: <String>['قطعة', 'طقم'],
     offerTypes: _sellOffers,
   ),
@@ -1466,7 +1470,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['كرسي إفرنجي', 'كرسي عربي', 'مغسلة', 'بانيو',
             'قاعدة دش', 'بيديه', 'مبولة', 'خزان طرد', 'مقعد ومستلزمات',
             'طقم كامل', 'أخرى'],
-          hint: 'القطعة الصحية الرئيسية المعروضة'),_colour, _dimensions, _sasoCertified],
+          hint: 'القطعة الصحية الرئيسية في الإعلان'),_colour, _dimensions, _sasoCertified],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _sellOffers,
   ),
@@ -1477,7 +1481,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['خلاط مغسلة', 'خلاط مطبخ', 'خلاط بانيو',
             'خلاط دش', 'دش مطري', 'شطاف', 'محبس زاوية', 'صفايات وسيفون',
             'إكسسوارات حمام', 'أخرى'],
-          hint: 'القطعة المعروضة من الخلاطات والإكسسوارات'),_colour, _sasoCertified],
+          hint: 'مكان تركيب الخلاط، أو القطعة الملحقة به'),_colour, _sasoCertified],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _sellOffers,
   ),
@@ -1544,17 +1548,17 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'conductorSize', label: 'مقطع الموصل',
           kind: SpecKind.decimal, unit: 'مم²', min: 0, max: 2000,
           required: true,
-          hint: 'مساحة مقطع النحاس أو الألمنيوم داخل الكابل، مثل 4'),
+          hint: 'مقطع العرق الواحد بالمليمتر المربع، مثل 16 لكابل 4×16'),
       SpecField(key: 'conductorMaterial', label: 'مادة الموصل',
           kind: SpecKind.choice, options: <String>['نحاس', 'ألمنيوم', 'أخرى'],
           hint: 'المعدن الذي يمرّ به التيار داخل الكابل'),
       SpecField(key: 'coresCount', label: 'عدد العروق',
           kind: SpecKind.integer, min: 1, max: 100,
-          hint: 'عدد الأسلاك المعزولة داخل الكابل، مثل 4'),
+          hint: 'الموصلات المعزولة داخل الغلاف، مثل 4 لكابل 4×16'),
       SpecField(key: 'voltageRating', label: 'الجهد', kind: SpecKind.choice,
           options: <String>['220 فولت', '380 فولت', '11 ك.ف', '33 ك.ف',
               'أخرى'],
-          hint: 'أقصى جهد يتحمله الكابل، مكتوب على غلافه'),
+          hint: 'جهد الشبكة الذي صُمم له الكابل، كما في بيانات المصنع'),
       _sasoCertified, _saberCert,
     ],
     units: <String>['متر طولي', 'لفة'],
@@ -1568,7 +1572,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'قاطع مصغّر (MCB)', 'قاطع تسريب (RCD)', 'قاطع مقولب (MCCB)',
             'قاطع هوائي (ACB)', 'كونتاكتور', 'محول كهربائي',
             'مثبت جهد', 'أخرى'],
-          hint: 'القطعة الكهربائية المعروضة من لوحات وقواطع'),_sasoCertified],
+          hint: 'اللوحة أو القاطع أو القطعة الكهربائية في الإعلان'),_sasoCertified],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _sellOffers,
   ),
@@ -1609,7 +1613,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'منظم شحن', 'هياكل تثبيت', 'نظام متكامل (أوف جريد)',
             'نظام متصل بالشبكة (أون جريد)', 'سخان شمسي', 'إنارة شمسية',
             'أخرى'],
-          hint: 'القطعة أو النظام الشمسي المعروض'),_powerSource],
+          hint: 'القطعة أو النظام الشمسي في الإعلان'),_powerSource],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _sellOffers,
   ),
@@ -2193,7 +2197,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'مواسير حديد (IMC / GRC)', 'علب وصلات', 'علب مفاتيح',
             'مجاري كابلات (تراي)', 'دكت أرضي', 'أخرى'],
           required: true,
-          hint: 'المنتج الأساسي المعروض من مستلزمات التمديد'),
+          hint: 'المنتج الأساسي في الإعلان من مستلزمات التمديد'),
       _diameterMm,
       _colour,
       _sasoCertified,
@@ -2322,7 +2326,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'دكت معزول مسبقاً', 'دكت مرن', 'مخارج وشبكات هواء',
             'دامبرات', 'صناديق VAV', 'أخرى'],
           required: true,
-          hint: 'شكل أو خامة مجاري الهواء المعروضة'),
+          hint: 'خامة مجاري الهواء، أو ملحقاتها كالمخارج والدامبرات'),
       SpecField(key: 'gaugeMm', label: 'سماكة الصاج',
           kind: SpecKind.decimal, unit: 'مم', min: 0, max: 50,
           hint: 'قياس الصفيحة المعدنية بالمليمتر، مثل 0.8'),
@@ -2343,7 +2347,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'أنظمة دخول (أكسس كنترول)', 'إنتركم', 'بوابات تفتيش',
             'أجهزة بصمة وحضور', 'أنظمة إنذار سرقة', 'أخرى'],
           required: true,
-          hint: 'الجهاز أو النظام الأمني المعروض'),
+          hint: 'الجهاز أو النظام الأمني في الإعلان'),
       SpecField(key: 'cameraResolution', label: 'الدقة',
           kind: SpecKind.choice,
           options: <String>['2 ميجابكسل', '4 ميجابكسل', '5 ميجابكسل',
@@ -2365,7 +2369,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
             'صناديق ولفات خراطيم', 'مضخات حريق', 'نظام غازي (FM200)',
             'نظام إطفاء مطابخ', 'أخرى'],
           required: true,
-          hint: 'مكوّن نظام الإنذار أو الإطفاء المعروض'),
+          hint: 'مكوّن نظام الإنذار أو الإطفاء في الإعلان'),
       SpecField(key: 'approvalBody', label: 'جهة الاعتماد',
           kind: SpecKind.choice,
           options: <String>['الدفاع المدني', 'UL', 'FM', 'EN', 'أخرى'],
