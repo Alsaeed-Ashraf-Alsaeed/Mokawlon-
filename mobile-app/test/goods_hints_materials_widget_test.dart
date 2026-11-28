@@ -35,14 +35,17 @@ String drawnLeftToRight(RenderParagraph p, int from, int to) {
   return glyphs.map(((double, String) g) => g.$2).join();
 }
 
-/// [code] as the paragraph under [key] draws it, left to right.
-String drawnCode(WidgetTester tester, String key, String code) {
+/// The code that [pattern] finds in the hint under [key], as the paragraph draws it, left to right. The pattern is the code with its sign left open («4[x×]16»), so a hint that signs it the other way is still found, and read.
+String drawnCode(WidgetTester tester, String key, RegExp pattern) {
   final RenderParagraph p = tester.renderObject<RenderParagraph>(find.byKey(ValueKey<String>('spec-hint-$key'), skipOffstage: false));
   final String text = (p.text as TextSpan).toPlainText();
-  final int at = text.indexOf(code);
-  expect(at, greaterThanOrEqualTo(0), reason: '«$code» is in the hint of $key: «$text»');
-  return drawnLeftToRight(p, at, at + code.length);
+  final RegExpMatch? m = pattern.firstMatch(text);
+  expect(m, isNotNull, reason: 'a code like ${pattern.pattern} is in the hint of $key: «$text»');
+  return drawnLeftToRight(p, m!.start, m.end);
 }
+
+/// The cable code of the hints, whichever sign it is written with (a Latin «x», or the multiplication sign).
+final RegExp _sheathCode = RegExp('4[x\u00D7]16');
 
 void main() {
   final GoodsFormSession session = GoodsFormSession();
@@ -149,15 +152,15 @@ void main() {
           Text('مثل 16 لكابل 4x16', key: ValueKey<String>('spec-hint-latin')),
         ]),
       ));
-      expect(drawnCode(tester, 'times', '4×16'), '16×4');
-      expect(drawnCode(tester, 'latin', '4x16'), '4x16');
+      expect(drawnCode(tester, 'times', _sheathCode), '16×4');
+      expect(drawnCode(tester, 'latin', _sheathCode), '4x16');
     });
 
     testWidgets('the cable code is DRAWN as it is printed on the sheath, «4x16»: «4» left of «x» left of «16», in both hints that show it', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('cablesWires', ListingOfferType.sale));
       expect(hintDrawn('conductorSize'), isNotNull);
-      expect(drawnCode(tester, 'conductorSize', '4x16'), '4x16');
-      expect(drawnCode(tester, 'coresCount', '4x16'), '4x16');
+      expect(drawnCode(tester, 'conductorSize', _sheathCode), '4x16');
+      expect(drawnCode(tester, 'coresCount', _sheathCode), '4x16');
     });
   });
 
