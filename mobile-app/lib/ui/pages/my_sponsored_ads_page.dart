@@ -236,6 +236,23 @@ class _MySponsoredAdsPageState extends State<MySponsoredAdsPage> with ReadsAgain
               );
             }
 
+            // The first read FAILED and no ad has been read: the person is told so, as «عقاراتي» tells him («تعذر تحميل عقاراتك، تحقق من الاتصال»),
+            // and not «لم تنشر أي إعلان بعد» with «أنشئ إعلانك الأول» under it (pathwalk, 28 Nov 2026, Q2 item 1; the Q1 review's R1): he may have ads
+            // the server did not answer for. No create button: «إعلان جديد» in the bar is the door he always has. A pull reads again; so does a return
+            // to the page, and a failed read made LATER, with ads drawn, never reaches this branch (those rows are kept).
+            if (ads.isEmpty && mine.hasError) {
+              return RefreshIndicator(
+                color: AppTheme.accent,
+                onRefresh: () => context.read<SponsoredCubit>().loadMine(reset: true),
+                child: ListView(
+                  physics: const AlwaysScrollableScrollPhysics(),
+                  children: const <Widget>[
+                    SponsoredEmptyState(message: 'تعذر تحميل إعلاناتك، تحقق من الاتصال'),
+                  ],
+                ),
+              );
+            }
+
             if (ads.isEmpty) {
               return ListView(
                 physics: const AlwaysScrollableScrollPhysics(),

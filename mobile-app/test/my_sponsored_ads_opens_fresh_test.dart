@@ -845,4 +845,104 @@ void main() {
       expect(find.textContaining('لم تنشر أي إعلان بعد'), findsOneWidget);
     });
   });
+
+  group('A FAILED FIRST READ SAYS SO, and does not tell a publisher who may have ads that he has none (review of Q1, R1; pathwalk 28 Nov, Q2 item 1)', () {
+    const String failed = 'تعذر تحميل إعلاناتك، تحقق من الاتصال';
+
+    testWidgets('the first read fails: «تعذر تحميل إعلاناتك، تحقق من الاتصال», never «لم تنشر أي إعلان بعد», and no «أنشئ إعلانك الأول» under it',
+        (WidgetTester tester) async {
+      final _Owner owner = _Owner()..fail = true;
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      expect(owner.requests, 1, reason: 'CONTROL: the page asked, and the server failed');
+      expect(find.text(failed), findsOneWidget);
+      expect(find.textContaining('لم تنشر أي إعلان بعد'), findsNothing);
+      expect(find.text('أنشئ إعلانك الأول'), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'it is an answer, not a loading state');
+    });
+
+    testWidgets('a pull reads again: the server back, the publisher\'s ad is drawn and the failure sentence goes', (WidgetTester tester) async {
+      final _Owner owner = _Owner()..fail = true;
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      expect(find.text(failed), findsOneWidget, reason: 'CONTROL: failed first');
+      owner.fail = false;
+      final RefreshIndicatorState pull = tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator).first);
+      unawaited(pull.show());
+      await _settle(tester);
+      expect(owner.requests, 2, reason: 'the pull asked again');
+      expect(find.text(failed), findsNothing);
+      expect(_pill('قيد المراجعة'), isTrue, reason: 'the ad the server had all along');
+    });
+
+    testWidgets('a pull that fails again says the same sentence (it never turns into «لم تنشر أي إعلان بعد»)', (WidgetTester tester) async {
+      final _Owner owner = _Owner()..fail = true;
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      final RefreshIndicatorState pull = tester.state<RefreshIndicatorState>(find.byType(RefreshIndicator).first);
+      unawaited(pull.show());
+      await _settle(tester);
+      expect(owner.requests, 2, reason: 'CONTROL: the pull asked');
+      expect(find.text(failed), findsOneWidget);
+      expect(find.text('أنشئ إعلانك الأول'), findsNothing);
+    });
+
+    testWidgets('a RETURN to the page (a page above popped) reads again, and the server back, the ad is drawn', (WidgetTester tester) async {
+      final _Owner owner = _Owner()..fail = true;
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      expect(find.text(failed), findsOneWidget, reason: 'CONTROL: failed first');
+      owner.fail = false;
+      final NavigatorState nav = Navigator.of(tester.element(find.byType(MySponsoredAdsPage)));
+      unawaited(nav.push(MaterialPageRoute<void>(builder: (_) => const Scaffold(body: Text('صفحة فوقها')))));
+      await _settle(tester);
+      nav.pop();
+      await _settle(tester);
+      expect(owner.firstPages, 2, reason: 'the return asked again');
+      expect(find.text(failed), findsNothing);
+      expect(_pill('قيد المراجعة'), isTrue);
+    });
+
+    testWidgets('CONTROL: a read that SUCCEEDS with no ad still says «لم تنشر أي إعلان بعد» and offers «أنشئ إعلانك الأول»', (WidgetTester tester) async {
+      final _Owner owner = _Owner()..total = 0;
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      expect(find.textContaining('لم تنشر أي إعلان بعد'), findsOneWidget);
+      expect(find.text('أنشئ إعلانك الأول'), findsOneWidget);
+      expect(find.text(failed), findsNothing);
+    });
+
+    testWidgets('A LATER read failing (ads already on screen) keeps the ads and says no failure sentence over them', (WidgetTester tester) async {
+      final _Owner owner = _Owner();
+      final SponsoredCubit cubit = _mineCubit(owner);
+      final UsersCubit users = UsersCubit();
+      addTearDown(cubit.close);
+      addTearDown(users.close);
+      await _openMine(tester, cubit, users);
+      expect(_pill('قيد المراجعة'), isTrue, reason: 'CONTROL: the ad is on screen');
+      owner.fail = true;
+      ShownPageNudge.pushHeard();
+      await tester.pump();
+      await _settle(tester);
+      expect(owner.firstPages, 2, reason: 'CONTROL: the later read was made, and failed');
+      expect(_pill('قيد المراجعة'), isTrue);
+      expect(find.text(failed), findsNothing);
+      expect(find.textContaining('لم تنشر أي إعلان بعد'), findsNothing);
+    });
+  });
 }
