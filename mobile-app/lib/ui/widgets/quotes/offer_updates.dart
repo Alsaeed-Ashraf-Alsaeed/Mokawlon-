@@ -163,8 +163,10 @@ OfferUpdate? _schedule(ServiceApplication a, {required bool locked}) {
 /// The site visit, from the contractor's side: who asked for it, and whose answer it waits on.
 OfferUpdate? _visit(ServiceApplication a, {required bool locked}) {
   final DateTime? at = a.visitDateTime;
-  // 0521 (offrw B7, case 5.3): a closing (a refusal, a withdrawal, a project closed or taken down, a block) ENDS a booked visit and keeps its moment: the card says it was cancelled,
-  // where it would have said it was proposed or confirmed.
+  // 0521 (offrw B7, case 5.3): a closing (a refusal, a withdrawal, a project closed or taken down) ENDS a booked visit and keeps its moment: the card says it was cancelled,
+  // where it would have said it was proposed or confirmed. A block is one only through the offer it ends (offrw's block batch, BL1): the customer's block leaves a pending offer
+  // `rejected`, the contractor's `withdrawn`, so the line above draws for it as for any closed offer. A block that has ended no offer leaves nothing here to read («عروضي» reads
+  // no block, [offerUpdatesFor]'s note), so a pending offer of an open project that a block left alone (a pair the loader brought in) says nothing of a visit.
   if (a.visitStatus == SiteVisitStatus.none && at != null && (!(a.isPending || a.isApproved) || locked)) {
     return OfferUpdate(
         what: 'visit', icon: Icons.event_busy_outlined, title: kVisitEndedTitle, detail: formatVisitMoment(at), tone: OfferUpdateTone.plain);

@@ -330,7 +330,7 @@ void main() {
       expect(offerUpdatesFor(_offer(visit: 'none', at: const Duration(days: 2))), isEmpty, reason: 'a moment with no closing is a declined-and-cleared leftover, not a cancellation');
     });
 
-    test('the path: a block ends one too, on both sides, with no card', () {
+    test('the path: a block ends one too, for whichever side made the block (the viewer, customer or contractor, is the one who pressed it), with no card', () {
       final ServiceApplication q = _offer(visit: 'none', at: const Duration(days: 2));
       for (final bool customer in <bool>[true, false]) {
         final OfferPathItem ended = offerPathItems(q, viewerIsCustomer: customer, now: _now, pairBlocked: true).singleWhere((OfferPathItem i) => i.kind == OfferPathKind.visit);
