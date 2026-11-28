@@ -525,7 +525,10 @@ class UsersCubit extends Cubit<UserStates> {
       ..ratingCount = answer.ratingCount
       ..verificationStatus = answer.verificationStatus
       ..verifiedAt = answer.verifiedAt
-      ..nafathVerified = answer.nafathVerified;
+      ..nafathVerified = answer.nafathVerified
+      // «فال» is the account's too (0484, `/me`'s `falVerified`): left out, a merged account kept the FAL flag it first read, so a licence
+      // granted or lapsed afterwards never moved the header's seal or the verification card's heading.
+      ..falVerified = answer.falVerified;
   }
 
   /// How many answers to the account's own writes have been taken into [currentUserModel]: each edit's

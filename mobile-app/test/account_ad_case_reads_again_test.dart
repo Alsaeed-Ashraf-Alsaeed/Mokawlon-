@@ -45,12 +45,13 @@ const String _pendingSaid = 'استلمنا طلبك وهو قيد المراج�
 const String _verifiedSaid = 'يظهر لعملائك أنك مقاول موثق. هذا يزيد فرص اختيارك.';
 
 /// The account as B1 answers it, in the server's words.
-Map<String, dynamic> _me({String verification = 'pending', bool available = true, int rated = 0, int? jobs}) => <String, dynamic>{
+Map<String, dynamic> _me({String verification = 'pending', bool available = true, int rated = 0, int? jobs, bool nafath = false, bool fal = false}) =>
+    <String, dynamic>{
       'id': 'c-me', 'slug': 'مؤسسة-الاختبار', 'phone': _myPhone, 'name': 'مؤسسة الاختبار', 'role': 'contractor',
       'imageUrl': '', 'aboutMe': '', 'city': <String, dynamic>{'id': 10, 'name': 'الرياض'},
       'verificationStatus': verification,
       'verifiedAt': verification == 'verified' ? '2026-11-13T09:00:00.000Z' : null,
-      'nafathVerified': false, 'createdAt': '2026-01-01T00:00:00.000Z',
+      'nafathVerified': nafath, 'falVerified': fal, 'createdAt': '2026-01-01T00:00:00.000Z',
       'ratings': <String, dynamic>{
         'overall': <String, dynamic>{'count': rated, 'avg': rated == 0 ? null : 4.0},
         'project': <String, dynamic>{'count': rated, 'avg': rated == 0 ? null : 4.0},
@@ -179,6 +180,20 @@ void main() {
       expect(said.whereType<UserDataStates>(), hasLength(1));
     });
 
+    test('BOTH OFFICIAL SEALS FOLLOW B1, in place, each way: a «فال» granted shows, and a «فال» that lapsed goes (a merged account kept the first it read)', () async {
+      final _Me server = _Me()..account = _me(verification: 'unverified', fal: true, nafath: true);
+      final UsersCubit users = _users(server, held: _me(verification: 'unverified'));
+      final UserModel held = users.currentUserModel!;
+      expect(<bool>[held.nafathVerified, held.falVerified], <bool>[false, false], reason: 'CONTROL: the account held has neither');
+      await users.readMeAgain();
+      expect(identical(users.currentUserModel, held), isTrue, reason: 'in place');
+      expect(<bool>[held.nafathVerified, held.falVerified], <bool>[true, true], reason: 'granted meanwhile: both are drawn');
+
+      server.account = _me(verification: 'unverified', nafath: true);
+      await users.readMeAgain();
+      expect(<bool>[held.nafathVerified, held.falVerified], <bool>[true, false], reason: 'the FAL ended meanwhile: its seal goes, the other stays');
+    });
+
     test('A WRITE ANSWERED WHILE THE READ WAS OUT WINS: the read, answered before it, is dropped whole', () async {
       final _Me server = _Me()
         ..account = _me(verification: 'verified')
@@ -221,14 +236,14 @@ void main() {
   });
 
   group('«حسابي» on screen (ProfilePage)', () {
-    Future<(GlobalKey<NavigatorState>, _Me)> open(WidgetTester tester) async {
+    Future<(GlobalKey<NavigatorState>, _Me)> open(WidgetTester tester, {Map<String, dynamic>? held}) async {
       // Tall enough that the lazy list builds the verification card, which sits below the first screen.
       tester.view
         ..physicalSize = const Size(1080, 7200)
         ..devicePixelRatio = 3;
       addTearDown(tester.view.reset);
       final _Me server = _Me();
-      final UsersCubit users = _users(server, held: _me());
+      final UsersCubit users = _users(server, held: held ?? _me());
       final NotificationsCubit notifications = NotificationsCubit()..phone = _myPhone;
       addTearDown(notifications.close);
       final GlobalKey<NavigatorState> nav = await _pump(tester, const Scaffold(body: ProfilePage(phone: _myPhone)), with_: <BlocProvider<dynamic>>[
@@ -236,9 +251,24 @@ void main() {
         BlocProvider<NotificationsCubit>.value(value: notifications),
       ]);
       expect(server.heard, isEmpty, reason: 'the first read is the shell\'s, at launch');
-      expect(find.text(_pendingSaid), findsOneWidget);
+      if (held == null) expect(find.text(_pendingSaid), findsOneWidget);
       return (nav, server);
     }
+
+    testWidgets('A «فال» GRANTED while it is shown: a push heard turns «توثيق الحساب: غير موثق» into «توثيق الحساب», beside the new seal',
+        (WidgetTester tester) async {
+      final (GlobalKey<NavigatorState> _, _Me server) = await open(tester, held: _me(verification: 'unverified'));
+      expect(find.text('توثيق الحساب: غير موثق'), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('profileHeaderFal')), findsNothing);
+      server.account = _me(verification: 'unverified', fal: true);
+      ShownPageNudge.pushHeard();
+      await _frames(tester);
+      expect(server.heard, <String>['GET /me']);
+      expect(find.text('توثيق الحساب'), findsOneWidget);
+      expect(find.textContaining('غير موثق'), findsNothing);
+      expect(find.byKey(const ValueKey<String>('profileHeaderFal')), findsOneWidget);
+      expect(find.text('وثّق حسابك'), findsOneWidget, reason: 'the way to ask for the platform\'s check stays');
+    });
 
     testWidgets('a page above it closed: the account is read once, and the verification decided meanwhile is drawn',
         (WidgetTester tester) async {
