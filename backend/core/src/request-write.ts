@@ -726,14 +726,18 @@ export async function setRequestOpen(tx: Queryer, id: string, open: boolean): Pr
 }
 
 export type InviteOutcome = 'invited' | 'already' | 'unknown_request' | 'not_open' | 'self' | 'unknown_contractor' | 'too_many'
-  | 'quote_refused' | 'quote_withdrawn';
+  | 'quote_refused' | 'quote_withdrawn'
+  // 0529 (the block batch): a block between the two takes no invitation, each side its own name for the sheet to say: the customer blocked the contractor (`invitation_blocked`), the contractor blocked the customer
+  // (`invitation_blocked_them`); an offer the customer's block ENDED stays closed when the block is lifted (`invitation_quote_blocked`, S9). The route says each as it is, 409 `conflict`; never `quote_blocked` (S21: the contractor's sentence).
+  | 'invitation_blocked' | 'invitation_blocked_them' | 'invitation_quote_blocked';
 
 /**
  * W-8i. The customer invites a named contractor to quote on their open project: «دعوة لتقديم عرض» in the
  * contractor's inbox, the server's copy, once per project and contractor for ever (0345). `already` is the app's
  * «سبق أن دعوت هذا المقاول لهذا المشروع». "Not yours" and "not there" are ONE answer; a contractor the directory does
- * not show is `unknown_contractor`, which tells the caller only what the directory tells everybody, and a block
- * between the two is not an answer at all. The route's schema holds both ids to the uuid pattern.
+ * not show is `unknown_contractor`, which tells the caller only what the directory tells everybody. A block between
+ * the two (0529) is an answer by its own name: `invitation_blocked` or `invitation_blocked_them`, and an offer a block ended
+ * `invitation_quote_blocked`; nothing is written, metered or told. The route's schema holds both ids to the uuid pattern.
  * 0510: a contractor whose quote on this project the customer refused (or a hire turned out) is `quote_refused`,
  * one who withdrew it `quote_withdrawn`: neither is invited to it again (the owner, 23 Nov 2026), and nothing is
  * written, metered or told.
@@ -756,6 +760,10 @@ export async function inviteContractor(tx: Queryer, requestId: string, contracto
       case 'invitation_contractor_shown': return 'unknown_contractor';
       case 'invitation_quote_refused': return 'quote_refused';
       case 'invitation_quote_withdrawn': return 'quote_withdrawn';
+      // 0529: a block between the two, in each direction, and the offer a block ended (asked before the refused one).
+      case 'invitation_blocked': return 'invitation_blocked';
+      case 'invitation_blocked_them': return 'invitation_blocked_them';
+      case 'invitation_quote_blocked': return 'invitation_quote_blocked';
       // The caller's own meter (0345): ten an hour, thirty a day.
       case 'invitation_metered': return 'too_many';
       default: throw err;

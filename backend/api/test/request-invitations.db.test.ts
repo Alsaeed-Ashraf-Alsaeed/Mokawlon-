@@ -129,15 +129,17 @@ describe('W-8i: a customer invites a contractor to quote', () => {
     } finally { await app.close(); }
   });
 
-  test('a contractor who blocked the customer: invited as anybody is, and their inbox and badge show nothing of it', async (t) => {
+  test('a contractor who blocked the customer: 409 `invitation_blocked_them` (0529; before, he was invited as anybody is), nothing written, and his inbox and badge show nothing of it', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
       const before = (await app.inject({ method: 'GET', url: '/api/v1/notifications/unread', headers: who.k.headers })).json();
+      const stored0 = Number((await owner!.query(
+        "SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND title = 'دعوة لتقديم عرض'", [who.k.id])).rows[0].n);
       const res = await invite(app, project.b, { contractorId: who.k.id }, who.b.headers);
-      assert.deepEqual([res.statusCode, res.json()], [200, { invited: true }]);
+      assert.deepEqual([res.statusCode, res.json()], [409, { error: { code: 'conflict', reason: 'invitation_blocked_them' } }]);
       const stored = Number((await owner!.query(
         "SELECT count(*) AS n FROM notifications WHERE account_id = $1 AND title = 'دعوة لتقديم عرض'", [who.k.id])).rows[0].n);
-      assert.equal(stored, 2, 'CONTROL: the row is written');
+      assert.equal(stored, stored0, 'nothing was written');
       assert.deepEqual((await inbox(app, who.k)).map((n) => n.targetId), [project.open]);
       assert.deepEqual((await app.inject({ method: 'GET', url: '/api/v1/notifications/unread', headers: who.k.headers })).json(), before);
     } finally { await app.close(); }

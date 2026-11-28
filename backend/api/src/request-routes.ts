@@ -460,6 +460,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'quote_withdrawn': return fail(reply, 409, 'conflict', { reason: 'quote_withdrawn' });
       // 0528 (the block batch): the customer's block ended this quote, closed for good (the owner, 28 Nov 2026: a lift restores nothing): to its CONTRACTOR, at D13, D14, D15, D17 and the offer card's doors.
       case 'quote_blocked': return fail(reply, 409, 'conflict', { reason: 'quote_blocked' });
+      // 0529 (the block batch, rule 1): a block between the pair takes no NEW offer: the customer blocked the contractor (`apply_blocked`, S5) or the contractor blocked the customer (`apply_i_blocked`, S6). Facts of the PAIR: the
+      // unblock lifts them (the app does not remember them: `kRefusalsFromOutsideTheOffer`), where `quote_blocked` stays.
+      case 'apply_blocked': return fail(reply, 409, 'conflict', { reason: 'apply_blocked' });
+      case 'apply_i_blocked': return fail(reply, 409, 'conflict', { reason: 'apply_i_blocked' });
       // 0515 (offrw B3; the owner, 23 Nov 2026: «the offer should be done once»): a PENDING quote is sent already. D13 sends once; the offer card's doors change it after.
       case 'already_sent': return fail(reply, 409, 'conflict', { reason: 'quote_sent_once' });
       // The price the two agreed in the talk stands (0489): an edit that moves it is refused, and so are milestones that no
@@ -889,8 +893,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // W-8i — «دعوة لتقديم عرض»: the customer invites a named contractor to quote on their open project (0345). The
   // contractor is told in the server's copy, once per project and contractor for ever; `invited: false` is the app's
   // «سبق أن دعوت هذا المقاول لهذا المشروع». "Not yours" and "not there" are one 404; a contractor the directory does not
-  // show is a 404 naming the field, which says only what the directory says to everybody; a block between the two
-  // changes nothing in the answer. The meter is the caller's own: a 429 by its name.
+  // show is a 404 naming the field, which says only what the directory says to everybody. A block between the two (0529) is a 409
+  // by its own name, `invitation_blocked` (the customer blocked the contractor) or `invitation_blocked_them` (he blocked the customer), and an offer
+  // a block ended `invitation_quote_blocked`; never `quote_blocked`, the contractor's sentence. The meter is the caller's own: a 429 by its name.
   app.post('/api/v1/requests/:id/invitations', {
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },

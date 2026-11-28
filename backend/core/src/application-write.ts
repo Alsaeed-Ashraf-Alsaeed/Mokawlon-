@@ -146,6 +146,9 @@ export type Refusal =
   | 'quote_refused' | 'quote_withdrawn'
   // 0528 (the block batch; the owner, 27 and 28 Nov 2026): an offer the customer's block ended is closed for good, and says so (`quote_blocked`) where the refused one says `quote_refused`.
   | 'quote_blocked'
+  // 0529 (the block batch, rule 1): a block between the pair takes no NEW offer, said by the gate (`trg_applications_gate`) at the insert: the customer blocked the contractor (`apply_blocked`), or the contractor
+  // blocked the customer (`apply_i_blocked`). Facts of the PAIR: an unblock lifts them, where `quote_blocked` (a fact of the offer) stays.
+  | 'apply_blocked' | 'apply_i_blocked'
   // 0515 (the owner, 23 Nov 2026: «the offer should be done once»): a quote is SENT once; a second send of a pending one is `already_sent` (the route's `quote_sent_once`).
   | 'already_sent'
   | 'not_a_contractor'
@@ -207,7 +210,8 @@ const values = (d: QuoteDraft, t: Terms): unknown[] => [
  *   * ENDED BY THE CUSTOMER'S BLOCK (0528, `closed_by_block_at`): `quote_blocked`, asked before the refused one, since a block-ended offer is `rejected` too;
  *   * REFUSED by the customer, or WITHDRAWN by its contractor (0510): `quote_refused`, `quote_withdrawn`: closed for good, and no other quote is sent on the project;
  *   * PENDING: `already_sent` (the route's `quote_sent_once`): the offer is on the project already, and its card is where it is changed.
- * Only a contractor with NO quote on the project reaches the insert, and the project must take quotes (`not_open`). The unique key
+ * Only a contractor with NO quote on the project reaches the insert, and the project must take quotes (`not_open`); at the insert the gate asks, LAST, whether a block stands between the pair: `apply_blocked`
+ * (the customer blocked him) or `apply_i_blocked` (he blocked the customer), 0529, so a closed project answers `not_open` as before. The unique key
  * (request, contractor) is the second layer behind the locks below: a send that meets a quote another wrote in the same instant is `already_sent` too.
  */
 export async function fileQuote(
@@ -346,6 +350,11 @@ export async function fileQuote(
     return { outcome: 'filed', ...filed };
   } catch (err) {
     const e = err as { code?: string; constraint?: string } | null;
+    // 0529: the gate's two refusals of a pair that blocks each other: the whole send is rolled back (the quote, its lines, its milestones), nothing is told, and the contractor reads the sentence that names the block.
+    if (e?.code === '23514' && (e.constraint === 'apply_blocked' || e.constraint === 'apply_i_blocked')) {
+      await tx.query('ROLLBACK TO SAVEPOINT quote_file');
+      return { outcome: e.constraint };
+    }
     // The second layer behind the project's lock (0515): the quote this send met was written by another in the same instant, which the unique key says by name.
     if (e?.code === '23505' && e.constraint === 'applications_request_id_contractor_id_key') {
       await tx.query('ROLLBACK TO SAVEPOINT quote_file');
