@@ -137,7 +137,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   late List<PickedPhoto> _images;
 
   // Step 5 — the licence block.
-  AdvertiserRole _role = AdvertiserRole.owner;
+  /// «صفة المعلن»: the advertiser type of a REGA ad, which nobody's silent default may be sent as (pathwalk, 28 Nov 2026, Q2 item 2; the B2 review's
+  /// N-3). A NEW advertisement starts with NONE chosen (null); an edit starts on the advertisement's own role, a restored draft on the draft's
+  /// (null when it had none, or a name that is no role). Going on with none says [PropertyFormPageRole.missing] and sends and saves nothing.
+  AdvertiserRole? _role;
   late final TextEditingController _title;
   late final TextEditingController _description;
   late final TextEditingController _contact;
@@ -236,7 +239,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
   }
 
   void _pickRole(AdvertiserRole role) {
-    setState(() => _role = role);
+    setState(() {
+      _role = role;
+      if (_error == PropertyFormPageRole.missing) _error = null;
+    });
     _saveSoon();
   }
 
@@ -561,7 +567,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         'area': _area.text,
         'negotiable': _negotiable,
         'images': _images.toDraft(),
-        'role': _role.name,
+        // None picked is none saved: a draft never holds a role nobody chose.
+        'role': _role?.name,
         'adLicense': _adLicense.text,
         'falLicense': _falLicense.text,
         'extraLicense': _extraLicense.text,
@@ -663,9 +670,10 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       if (d['images'] is List) {
         _images = PickedPhoto.listFromDraft(d['images'], max: kMaxPropertyImages);
       }
+      // The draft's own role; none when it had none or a name that is no role. A draft is a NEW advertisement's, and «مفوّض» is not offered on one
+      // (0484): it comes back with none, never as the owner, which nobody chose.
       _role = _roleFromName((d['role'] ?? '').toString());
-      // A draft is a NEW advertisement's, and «مفوّض» is not offered on one (0484): it comes back as the owner.
-      if (_role == AdvertiserRole.agent) _role = AdvertiserRole.owner;
+      if (_role == AdvertiserRole.agent) _role = null;
       // No 'contact': the form asks no number now (a draft saved before that held what the owner typed there).
       _adLicense.text = (d['adLicense'] ?? '').toString();
       _falLicense.text = (d['falLicense'] ?? '').toString();
@@ -688,11 +696,12 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
     });
   }
 
-  static AdvertiserRole _roleFromName(String name) {
+  /// The role a draft names, or null: an empty name, or one that is no role, is no choice (it used to fall back to the owner).
+  static AdvertiserRole? _roleFromName(String name) {
     for (final AdvertiserRole role in AdvertiserRole.values) {
       if (role.name == name) return role;
     }
-    return AdvertiserRole.owner;
+    return null;
   }
 
   // -------------------------------------------------------------- validation
@@ -753,6 +762,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
         if (_description.text.trim().length < 20) {
           return 'اكتب وصفًا للعقار — 20 حرفًا على الأقل';
         }
+        // In the order the step draws them: the words, then «صفة المعلن», then the licences.
+        if (_role == null) return PropertyFormPageRole.missing;
         if (!_isWanted) {
           if (_adLicense.text.trim().isEmpty) {
             return 'رقم ترخيص الإعلان العقاري مطلوب نظامًا — أصدره مجانًا من '
@@ -868,7 +879,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       ownerName: widget.user.name,
       ownerImageUrl: widget.user.imageUrl,
       contactPhone: _contact.text.trim(),
-      advertiserRole: _role,
+      // Chosen: `_validateStep(4)` above refused the send without one, and a role is never put back to none.
+      advertiserRole: _role!,
       propertyType: _typeKey!,
       offerType: _offer!,
       region: existing?.region ?? '',
@@ -1807,7 +1819,8 @@ class _PropertyFormPageState extends State<PropertyFormPage> with ReadsAgainWhen
       adLicenseExpiry: _adLicenceOk ? (_adCheckFits ? _adCheck!.expiresOn ?? '' : widget.existing?.adLicenseExpiry ?? '') : '',
       adLicenceChecked: _adLicenceOk,
       falVerified: _role == AdvertiserRole.broker && (_falNeeded ? _falOk : widget.existing?.falVerified == true),
-      advertiserRole: _role,
+      // The card draws no role; none picked yet is only a placeholder for the preview, never sent (the send needs a chosen one).
+      advertiserRole: _role ?? AdvertiserRole.owner,
       status: PropertyStatus.approved,
     );
     return IgnorePointer(
@@ -1825,6 +1838,12 @@ abstract final class PropertyFormPageWait {
 abstract final class PropertyFormPageLicence {
   static const String adUnchecked = 'تحقق من ترخيص الإعلان لدى الهيئة العامة للعقار — اضغط «تحقق الآن»';
   static const String falUnchecked = 'وثّق رخصة فال لدى الهيئة العامة للعقار — اضغط «تحقق الآن» في بطاقة رخصة فال';
+}
+
+/// What step 5 says when «صفة المعلن» has not been chosen (pathwalk, 28 Nov 2026, Q2 item 2): the shape of the complaint form's «برجاء اختيار نوع
+/// الشكوى» and the report sheet's «برجاء اختيار سبب البلاغ».
+abstract final class PropertyFormPageRole {
+  static const String missing = 'برجاء اختيار صفة المعلن';
 }
 
 /// How long after the last change the form keeps its draft ([_PropertyFormPageState._saveSoon]).

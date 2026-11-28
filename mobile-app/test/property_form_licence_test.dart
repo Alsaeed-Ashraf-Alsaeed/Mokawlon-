@@ -427,7 +427,7 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
   });
 
-  testWidgets('a draft that held «مفوّض» comes back as the owner: a draft is a new advertisement, and none is offered it',
+  testWidgets('a draft that held «مفوّض» comes back with NO role chosen: a draft is a new advertisement, none is offered it, and «مالك العقار» is not what the person picked (pathwalk 28 Nov, Q2 item 2)',
       (WidgetTester tester) async {
     final Map<String, Object?> draft = <String, Object?>{
       'savedAt': DateTime.now().toString(),
@@ -448,8 +448,9 @@ void main() {
     await open(tester, null, prefs: <String, Object>{'propertyDraft|$_phone': jsonEncode(draft)});
     await show(tester, find.byKey(const ValueKey<String>('role-owner')));
     expect(find.byKey(const ValueKey<String>('role-agent')), findsNothing);
-    expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('role-owner'))).selected, isTrue,
-        reason: 'the draft\'s «مفوّض» was kept');
+    expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('role-owner'))).selected, isFalse,
+        reason: 'the draft\'s «مفوّض» came back as «مالك العقار», which nobody chose');
+    expect(tester.widget<ChoiceChip>(find.byKey(const ValueKey<String>('role-broker'))).selected, isFalse);
   });
 
   testWidgets('an advertisement whose licence lapsed asks a new check, even of the same number typed again',
