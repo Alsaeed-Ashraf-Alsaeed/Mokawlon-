@@ -112,6 +112,15 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// when it cannot be: the row then keeps the advert's copy, else its plain icon, and the tap reads the profile itself.
   PublicProfile? _publisherProfile;
 
+  /// The publisher's platform badge: the profile's word (a live advert), or the moderators' queue's flag on the row they opened (an advert
+  /// still waiting for review is not asked of the profile door, which answers a live advert only): every viewer sees every badge, the review
+  /// queue too (the owner, 21 Nov 2026; pathwalk item 50). [Property.publisherVerified] is false on every row that is not a queue's.
+  bool get _publisherVerified => (_publisherProfile?.verified ?? false) || widget.property.publisherVerified || property.publisherVerified;
+
+  /// The publisher's «نفاذ», read the same two ways (S-C3b: the page named the mark only from the profile door, so a moderator reviewing a
+  /// waiting advert never saw it on the page, only «✓ نفاذ» in the queue's checklist).
+  bool get _publisherNafath => (_publisherProfile?.nafathVerified ?? false) || widget.property.nafathVerified || property.nafathVerified;
+
   /// The advert as drawn: the one handed in, until the advert read whole
   /// replaces a board's card ([Property.isCard]).
   Property get property => _whole ?? widget.property;
@@ -577,7 +586,6 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
     // well where the advert carries them ([_licenceNumbers], and the specs table): the owner, 21 Nov 2026, «every one who
     // sees the listing should see the badges».
     final bool moderating = _moderating;
-    final PublicProfile? who = _publisherProfile;
     // The owner's own rows carry the number; the public detail only the mark.
     final String? extraBadge = property.extraLicensed || property.extraLicenseNumber.trim().isNotEmpty
         ? property.offerType.extraLicenceBadge ?? kLicensed
@@ -597,7 +605,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
           label: licence.value,
           icon: Icons.workspace_premium_outlined,
         ),
-      if (who?.verified ?? false)
+      if (_publisherVerified)
         const AppChip(key: ValueKey<String>('propertyPublisherVerified'), label: kPublicVerified, icon: Icons.verified),
     ];
     // The viewer, on their own advert only: the «المعلن» row below names them from their account.
@@ -651,7 +659,7 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
                   // Beside the name, the official marks (the owner, 19 Nov 2026): «نفاذ» from the publisher's profile, «فال»
                   // for a broker's advert whose account FAL is current. Never a number.
                   after: <Widget>[
-                    if (_publisherProfile?.nafathVerified ?? false)
+                    if (_publisherNafath)
                       OfficialBadge(OfficialMark.nafath, key: const ValueKey<String>('propertyPublisherNafath'), size: 16.r),
                     if (property.falVerified)
                       OfficialBadge(OfficialMark.fal, key: const ValueKey<String>('propertyFalLicensed'), size: 16.r),

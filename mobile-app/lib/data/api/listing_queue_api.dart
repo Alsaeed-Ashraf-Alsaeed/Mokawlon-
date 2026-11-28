@@ -65,7 +65,9 @@ class ListingQueueApi {
       ..['ownerName'] = a['sellerName'] is String ? a['sellerName'] as String : ''
       // The seller's «نفاذ», as the property queue reads its publisher's (`checks.nafathVerified`): a flag, never a number. A server that sends none
       // (an older one) leaves it null, and the card says nothing rather than «✗ نفاذ».
-      ..['nafathVerified'] = a['sellerNafathVerified'] is bool ? a['sellerNafathVerified'] : null;
+      ..['nafathVerified'] = a['sellerNafathVerified'] is bool ? a['sellerNafathVerified'] : null
+      // The seller's platform badge (item 50), the row's own word for the page a moderator opens on a good still waiting; an older server sends none: no badge.
+      ..['publisherVerified'] = a['publisherVerified'] == true;
     return withQueuePerson(Listing.fromJson(doc, id: '${a['id']}'), a, 'seller');
   }
 

@@ -81,7 +81,10 @@ class PropertyQueueApi {
       ..['isActive'] = true
       ..['servedLive'] = false
       ..['reviewNote'] = a['reviewNote'] ?? ''
-      ..['ownerName'] = a['ownerName'] is String ? a['ownerName'] as String : '';
+      ..['ownerName'] = a['ownerName'] is String ? a['ownerName'] as String : ''
+      // The publisher's platform badge (item 50): the row's own word, because the page a moderator opens for an advert still waiting cannot ask the
+      // profile door. A server that sends none (an older one) reads as no badge, never an error.
+      ..['publisherVerified'] = a['publisherVerified'] == true;
     // The server's word on the licence, not the device's clock: a lapse G13
     // reports reads as one here (an empty expiry is lapsed to the model), and
     // so does a licence with no expiry, as the site's row has it.

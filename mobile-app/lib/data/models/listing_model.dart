@@ -348,6 +348,7 @@ class Listing {
     this.uploadIds = const <String?>[],
     this.takenDown = false,
     this.nafathVerified,
+    this.publisherVerified = false,
   });
 
   final String id;
@@ -428,6 +429,12 @@ class Listing {
   /// [Property.nafathVerified] is for the property queue. The goods page reads the same fact from the seller's profile. NULL when the server did not say
   /// (an older server sends no flag; every row that did not come from the queue): that is «not told», not «not verified», so the card draws no line.
   final bool? nafathVerified;
+
+  /// The seller holds the platform's own badge («موثق»; the moderators' queue's `publisherVerified`), as [nafathVerified] is the queue's word
+  /// for «نفاذ». The page a moderator opens for a good still waiting cannot read the seller's profile (a live good's door), so the seal comes
+  /// from the row (pathwalk item 50, REVIEW A-50-2). False for every row that did not come from the queue, and for one from a server that
+  /// sends none: «not told» draws nothing, so it is a plain bool.
+  final bool publisherVerified;
 
   /// `{sellerPhone}__{date}`, on migrated listings only — the key the old
   /// `/marketplace/{phone}__{date}` links resolve through.
@@ -741,6 +748,7 @@ class Listing {
       uploadIds: uploadIds,
       takenDown: e['takenDown'] == true,
       nafathVerified: e['nafathVerified'] is bool ? e['nafathVerified'] as bool : null,
+      publisherVerified: e['publisherVerified'] == true,
     );
   }
 }

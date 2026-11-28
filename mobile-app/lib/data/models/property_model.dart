@@ -166,6 +166,7 @@ class Property {
     this.falHidden = false,
     this.takenByYou = false,
     this.nafathVerified = false,
+    this.publisherVerified = false,
     this.hasDisputes = false,
     this.rightsNotes = '',
     this.status = PropertyStatus.pending,
@@ -342,6 +343,12 @@ class Property {
 
   /// The publisher verified through نفاذ (`checks.nafathVerified`): read by the moderators' queue only.
   final bool nafathVerified;
+
+  /// The publisher holds the platform's own badge («موثق»; the moderators' queue's `publisherVerified`): read by that queue only, as
+  /// [nafathVerified] is. The page a moderator opens for an advert still waiting cannot ask the profile door, which answers a live
+  /// advert only, so the seal comes from the row (pathwalk item 50, REVIEW A-50-2). False for every row that did not come from the queue,
+  /// and for a queue row from a server that sends none: «not told» draws nothing.
+  final bool publisherVerified;
 
   /// Art. 5 requires disclosing the rights attached to the property,
   /// *including disputes*. [hasDisputes] is the honest switch; [rightsNotes]
@@ -625,6 +632,7 @@ class Property {
       falHidden: e['falHidden'] == true,
       takenByYou: e['takenByYou'] == true,
       nafathVerified: e['nafathVerified'] == true,
+      publisherVerified: e['publisherVerified'] == true,
       hasDisputes: asBool(e['hasDisputes']),
       rightsNotes: asString(e['rightsNotes']),
       date: asString(e['date']),

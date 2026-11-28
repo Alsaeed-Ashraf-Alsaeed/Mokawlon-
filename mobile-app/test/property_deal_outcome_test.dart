@@ -430,12 +430,13 @@ void main() {
   group('the ad\'s publisher and its licence', () {
     Property ad({String licence = 'L-77', String expiry = '2027-05-01', PropertyOfferType offer = PropertyOfferType.sale,
             String owner = '', String name = 'سلطان', String picture = '', bool isCard = false, String fal = '', String extra = '',
-            bool falVerified = false, bool extraLicensed = false, bool checked = true}) =>
+            bool falVerified = false, bool extraLicensed = false, bool checked = true, PropertyStatus status = PropertyStatus.approved,
+            bool nafath = false, bool publisher = false}) =>
         Property(
           id: 'ad-1', title: 'شقة للبيع', ownerPhone: owner, ownerName: name, ownerImageUrl: picture, date: _future, propertyType: 'apartment',
-          dealStatus: PropertyDealStatus.available, status: PropertyStatus.approved, offerType: offer, expiresAt: _future,
+          dealStatus: PropertyDealStatus.available, status: status, offerType: offer, expiresAt: _future,
           adLicenseNumber: licence, adLicenseExpiry: expiry, isCard: isCard, falLicenseNumber: fal, extraLicenseNumber: extra,
-          falVerified: falVerified, extraLicensed: extraLicensed, adLicenceChecked: checked,
+          falVerified: falVerified, extraLicensed: extraLicensed, adLicenceChecked: checked, nafathVerified: nafath, publisherVerified: publisher,
         );
 
     testWidgets('the publisher\'s picture comes once their profile is read, and a tap opens it with that read (no second)',
@@ -677,6 +678,38 @@ void main() {
       await tester.pump();
       expect(find.text(kVerifiedAd), findsOneWidget, reason: 'CONTROL: the badges are built');
       expect(find.text(kPublicVerified), findsNothing);
+      expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsNothing);
+    });
+
+    // Pathwalk item 50, REVIEW A-50-2 and S-C3b: the moderators' queue opens this page for an advert that is not live yet, and the profile
+    // door that gives every other viewer the publisher's badges answers a live advert only (null here, as the real door's 404 is). Without the
+    // row's own flags the moderator saw neither the platform badge nor «نفاذ» on the page, the one place he decides.
+    testWidgets('A MODERATOR OPENS AN ADVERT WAITING FOR REVIEW: the publisher\'s platform badge and «نفاذ» come from the queue\'s row when the profile door has none',
+        (WidgetTester tester) async {
+      const Widget bar = SizedBox(key: ValueKey<String>('reviewBar'));
+      final _Profiles none = _Profiles(null);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(status: PropertyStatus.pending, publisher: true, nafath: true), reviewBar: bar, profiles: none),
+          const <Property>[]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('reviewBar')), findsOneWidget, reason: 'CONTROL: this is the review page');
+      expect(none.loads, isNotEmpty, reason: 'CONTROL: the profile door was asked, and had nobody to give');
+      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsOneWidget, reason: 'the platform badge, from the row');
+      expect(find.text(kPublicVerified), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsOneWidget, reason: '«نفاذ», from the row (S-C3b)');
+      // Each flag is its own: the platform's alone, «نفاذ» alone, and neither, from the same page.
+      for (final (bool publisher, bool nafath) in <(bool, bool)>[(true, false), (false, true), (false, false)]) {
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(status: PropertyStatus.pending, publisher: publisher, nafath: nafath), reviewBar: bar,
+            profiles: _Profiles(null)), const <Property>[]);
+        await tester.pump();
+        expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')).evaluate().length, publisher ? 1 : 0, reason: 'platform: $publisher');
+        expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')).evaluate().length, nafath ? 1 : 0, reason: 'نفاذ: $nafath');
+      }
+      // CONTROL: the badge is the server's mark, never the moderator's standing or the page's status: a waiting advert with no flags draws none.
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      addTearDown(ModeratorSession.instance.forget);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: ad(status: PropertyStatus.pending), reviewBar: bar, profiles: _Profiles(null)), const <Property>[]);
+      await tester.pump();
+      expect(find.byKey(const ValueKey<String>('propertyPublisherVerified')), findsNothing);
       expect(find.byKey(const ValueKey<String>('propertyPublisherNafath')), findsNothing);
     });
 

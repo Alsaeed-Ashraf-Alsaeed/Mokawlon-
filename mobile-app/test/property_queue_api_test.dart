@@ -17,6 +17,7 @@ import 'package:real_state/data.dart';
 import 'package:real_state/data/api/api_client.dart';
 import 'package:real_state/data/api/places_api.dart';
 import 'package:real_state/data/api/property_queue_api.dart';
+import 'package:real_state/data/api/queue_tabs.dart';
 import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/data/models/property_model.dart';
 import 'package:real_state/data/properties/property_schema.dart';
@@ -157,6 +158,25 @@ void main() {
       expect(propertyQueueChecks(Property(id: 'w', title: 't', ownerPhone: '', ownerName: '', date: '', propertyType: 'villa',
               offerType: PropertyOfferType.wantedBuy, advertiserRole: AdvertiserRole.broker, nafathVerified: true)),
           '✓ نفاذ', reason: 'a «مطلوب» carries no licence and asks no FAL');
+    });
+
+    test("item 50 (A-50-2): the publisher's platform badge rides the row — true only for the literal true, on the waiting list and on a history tab; "
+        "a row from before it, a word, or a number reads «no badge»; it is the row's own, not «نفاذ»", () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        <String, dynamic>{..._row(_p1), 'publisherVerified': true},
+        <String, dynamic>{..._row(_p2), 'publisherVerified': false},
+        _row('01a0c1d2-0000-7000-8000-0000000ac003'),
+        <String, dynamic>{..._row('01a0c1d2-0000-7000-8000-0000000ac004'), 'publisherVerified': 'true'},
+        <String, dynamic>{..._row('01a0c1d2-0000-7000-8000-0000000ac005'), 'publisherVerified': 1},
+        // The badge is the platform's, not the state's: «نفاذ» alone gives the row no seal of ours.
+        <String, dynamic>{..._row('01a0c1d2-0000-7000-8000-0000000ac006'), 'checks': <String, dynamic>{'nafathVerified': true}},
+      ]));
+      final List<Property> pending = await s.api.pending();
+      expect(pending.map((Property p) => p.publisherVerified).toList(), <bool>[true, false, false, false, false, false]);
+      expect(pending.last.nafathVerified, isTrue, reason: 'CONTROL: «نفاذ» was read, and did not make the platform badge');
+      final QueuePage<Property> history = await s.api.byTab(QueueTab.all);
+      expect(history.items.map((Property p) => p.publisherVerified).toList(), <bool>[true, false, false, false, false, false],
+          reason: 'the history tabs read the same row');
     });
 
     test('G14: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {

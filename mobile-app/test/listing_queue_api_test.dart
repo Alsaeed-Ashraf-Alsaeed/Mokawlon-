@@ -122,6 +122,23 @@ void main() {
           reason: 'the history tabs read the same row');
     });
 
+    test("item 50 (A-50-2): the seller's platform badge rides the row — true only for the literal true, on the waiting list and on a history tab; "
+        "a row from before it, a word, or a number reads «no badge»; it is not the seller's «نفاذ»", () async {
+      final _Server s = _Server(_items(<Map<String, dynamic>>[
+        <String, dynamic>{..._row(_l1, nafath: false), 'publisherVerified': true},
+        <String, dynamic>{..._row(_l2, nafath: true), 'publisherVerified': false},
+        _row('01a0c1d2-0000-7000-8000-0000000ab003', nafath: true),
+        <String, dynamic>{..._row('01a0c1d2-0000-7000-8000-0000000ab004'), 'publisherVerified': 'true'},
+        <String, dynamic>{..._row('01a0c1d2-0000-7000-8000-0000000ab005'), 'publisherVerified': 1},
+      ]));
+      final List<Listing> listings = await s.api.pending();
+      expect(listings.map((Listing l) => l.publisherVerified).toList(), <bool>[true, false, false, false, false]);
+      expect(listings.map((Listing l) => l.nafathVerified).toList(), <bool?>[false, true, true, null, null], reason: 'CONTROL: «نفاذ» is its own flag');
+      final QueuePage<Listing> history = await s.api.byTab(QueueTab.all);
+      expect(history.items.map((Listing l) => l.publisherVerified).toList(), <bool>[true, false, false, false, false],
+          reason: 'the history tabs read the same row');
+    });
+
     test('H11: an approval sends its run and no note; a refusal its note — trimmed, cut within the route\'s 300, none when empty — and no run', () async {
       final _Server s = _Server(_items(<Map<String, dynamic>>[]));
       await s.api.decide(_l1, approve: true, runDays: 30);
