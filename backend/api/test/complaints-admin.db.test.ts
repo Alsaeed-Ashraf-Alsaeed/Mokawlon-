@@ -249,3 +249,61 @@ describe('the decision answers by name (Q9)', () => {
     } finally { await app.close(); }
   });
 });
+
+// 0525 (pwR5-B3): the two doors the reviewer saw refused with a raw 23514, answered over HTTP. The request's transaction BEGINS first,
+// the case is then paused behind its back, and the request is let through: before 0525 `now()` (the request's start) was older than the
+// pause, `v_now - sla_paused_since` was negative and `complaints_sla_paused_check` made it a 500; now it is answered.
+describe('a request that waited behind a pause is answered, never a 500 (0525)', () => {
+  /** Holds the case's lock, sends the request, sees it queued, pauses the case, holds a moment, releases. Answers what the request got. */
+  async function sentBehindAPause<T>(caseNumber: string, send: () => Promise<T>): Promise<T> {
+    const holder = new pg.Client({ connectionString: CONN });
+    await holder.connect();
+    try {
+      await holder.query('BEGIN');
+      const { rows: [c] } = await holder.query('SELECT id FROM complaints WHERE case_number = $1 FOR UPDATE', [caseNumber]);
+      const pending = send();
+      pending.catch(() => undefined);
+      // The request is at the case's lock when a backend other than the holder's waits on one (pg_locks, not pg_stat_activity: the
+      // owner is no superuser and another backend's wait event reads NULL to it). Nothing else of this file is running.
+      const until = Date.now() + 15000;
+      for (;;) {
+        const { rows } = await holder.query('SELECT 1 FROM pg_locks WHERE NOT granted AND pid <> pg_backend_pid()');
+        if (rows.length > 0) break;
+        if (Date.now() > until) throw new Error('the request was never seen queued behind the holder');
+        await new Promise((r) => setTimeout(r, 10));
+      }
+      await holder.query("UPDATE complaints SET status = 'awaitingComplainant', sla_paused_since = clock_timestamp() WHERE id = $1", [c.id]);
+      await new Promise((r) => setTimeout(r, 150));
+      await holder.query('COMMIT');
+      return await pending;
+    } finally { await holder.end(); }
+  }
+
+  test('a moderator\'s move to «قيد المعالجة» that queued behind a pause is 200 and banks it', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const c = await fileOne(app, { subject: 'قرار ينتظر خلف طلب إيضاح' });
+      const res = await sentBehindAPause(c, () => decide(app, moderator, c, { status: 'inReview', action: 'underStudy', note: 'بدأنا المعالجة.' }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.json().complaint.status, 'inReview');
+      const { rows: [row] } = await owner!.query("SELECT sla_paused_since, extract(epoch FROM sla_paused) * 1000 AS ms FROM complaints WHERE case_number = $1", [c]);
+      assert.equal(row.sla_paused_since, null);
+      assert.ok(Number(row.ms) >= 150, `the pause banked ${row.ms} ms`);
+    } finally { await app.close(); }
+  });
+
+  test('the complainant\'s reply that queued behind a pause is 200 and resumes the case', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope IN ('complaint_intake', 'complaint_track') AND key = '127.0.0.1'");
+      const c = await fileOne(app, { subject: 'رد ينتظر خلف طلب إيضاح' });
+      const res = await sentBehindAPause(c, () => app.inject({ method: 'POST', url: '/api/v1/complaints/respond', headers: WEB, payload: { caseNumber: c, phone: COMPLAINANT, message: 'أرفقت التوضيح المطلوب.' } }));
+      assert.equal(res.statusCode, 200, res.body);
+      assert.equal(res.json().complaint.status, 'inReview');
+      const { rows: [row] } = await owner!.query("SELECT sla_paused_since, extract(epoch FROM sla_paused) * 1000 AS ms FROM complaints WHERE case_number = $1", [c]);
+      assert.equal(row.sla_paused_since, null);
+      assert.ok(Number(row.ms) >= 150, `the pause banked ${row.ms} ms`);
+    } finally { await app.close(); }
+  });
+});
