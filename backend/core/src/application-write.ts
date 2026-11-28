@@ -144,6 +144,8 @@ export type Refusal =
   | 'unknown_request' | 'not_open' | 'own_project' | 'already_approved' | 'not_picked' | 'already_agreed' | 'stages_mismatch'
   // 0510 (the owner, 23 Nov 2026): a quote the customer refused, or its contractor withdrew, is closed for good on its project.
   | 'quote_refused' | 'quote_withdrawn'
+  // 0528 (the block batch; the owner, 27 and 28 Nov 2026): an offer the customer's block ended is closed for good, and says so (`quote_blocked`) where the refused one says `quote_refused`.
+  | 'quote_blocked'
   // 0515 (the owner, 23 Nov 2026: «the offer should be done once»): a quote is SENT once; a second send of a pending one is `already_sent` (the route's `quote_sent_once`).
   | 'already_sent'
   | 'not_a_contractor'
@@ -179,7 +181,8 @@ export type FileOutcome =
   | { outcome: Refusal };
 
 export type WithdrawOutcome = { outcome: 'withdrawn' }
-  | { outcome: 'unknown' | 'not_undecided' | 'too_many_withdrawals' };
+  // 0528: `quote_blocked`: the offer a block ended cannot be withdrawn, and `not_undecided` («لا يُسحب عرض بعد أن قرّر العميل فيه») would say what nobody did.
+  | { outcome: 'unknown' | 'not_undecided' | 'too_many_withdrawals' | 'quote_blocked' };
 
 /** 0501's terms after the merge: what the draft sent, else what is stored, else the column's default. */
 interface Terms { priceMode: QuotePriceMode; startsOn: string | null; endsOn: string | null; filedPrice: number | null; warranty: string }
@@ -201,6 +204,7 @@ const values = (d: QuoteDraft, t: Terms): unknown[] => [
  * THE ANSWERS, in order, are the quote's own (asked before the project's state, so the answer does not change if the project reopens):
  *   * APPROVED: `already_approved`, the customer hired on those terms;
  *   * a quote ANOTHER WAS PICKED OVER (`lost_to_hire_at`, 0485): `not_picked`, whatever the project's state;
+ *   * ENDED BY THE CUSTOMER'S BLOCK (0528, `closed_by_block_at`): `quote_blocked`, asked before the refused one, since a block-ended offer is `rejected` too;
  *   * REFUSED by the customer, or WITHDRAWN by its contractor (0510): `quote_refused`, `quote_withdrawn`: closed for good, and no other quote is sent on the project;
  *   * PENDING: `already_sent` (the route's `quote_sent_once`): the offer is on the project already, and its card is where it is changed.
  * Only a contractor with NO quote on the project reaches the insert, and the project must take quotes (`not_open`). The unique key
@@ -247,7 +251,7 @@ export async function fileQuote(
   // The caller's quote on this project, read plainly (0515): nothing below writes it, so it is not locked. The project's lock above is what makes the
   // read the truth: a send that waited behind another's reads that one's committed row.
   const { rows: [existing] } = await tx.query(
-    `SELECT a.status::text AS status, a.lost_to_hire_at IS NOT NULL AS not_picked
+    `SELECT a.status::text AS status, a.lost_to_hire_at IS NOT NULL AS not_picked, a.closed_by_block_at IS NOT NULL AS closed_by_block
        FROM applications a
       WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
 
@@ -266,6 +270,8 @@ export async function fileQuote(
   // can't be modified»), asked before the project's state so the answer is the quote's own and does not change if an un-hire puts
   // the project back to open.
   if (existing?.not_picked === true) return { outcome: 'not_picked' };
+  // 0528: A QUOTE THE CUSTOMER'S BLOCK ENDED STAYS CLOSED, and says so (the owner, 28 Nov 2026: a lift restores nothing). It is `rejected` too, so it is asked before the refused one.
+  if (existing?.closed_by_block === true) return { outcome: 'quote_blocked' };
   // 0510: A REFUSED OR WITHDRAWN QUOTE STAYS CLOSED (the owner, 23 Nov 2026), asked here for the same reason.
   if (existing?.status === 'rejected') return { outcome: 'quote_refused' };
   if (existing?.status === 'withdrawn') return { outcome: 'quote_withdrawn' };
@@ -387,7 +393,8 @@ export async function withdrawQuote(tx: Queryer, requestId: string): Promise<Wit
     const e = err as { constraint?: string } | null;
     switch (e?.constraint) {
       case 'quote_is_yours': return { outcome: 'unknown' };
-      case 'quote_undecided': return { outcome: 'not_undecided' };
+      // 0528: the offer is not undecided because a BLOCK ended it, which is not what «لا يُسحب عرض بعد أن قرّر العميل فيه» says: read after the rollback, as the caller (a party reads the quote).
+      case 'quote_undecided': return { outcome: (await closedByBlock(tx, String(existing.id))) ? 'quote_blocked' : 'not_undecided' };
       case 'withdraw_limit': return { outcome: 'too_many_withdrawals' };
       default: throw err;
     }
@@ -425,6 +432,8 @@ export interface MyQuote {
   decidedAt: string | null;
   /** Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not «لم يتم قبول عرضك». */
   lostToHire: boolean;
+  /** 0528: ended by the customer's BLOCK (`closed_by_block_at`): `rejected` too, closed for good; «ملغي», not «مرفوض». Only ever true on a rejected quote no hire turned out (the column's CHECK). */
+  closedByBlock: boolean;
   proposedStages: ProposedStage[];
   /** 0501: how it is priced, its period ('YYYY-MM-DD' or null, both or neither), its own lines, the price as last
    *  sent (the price itself for a quote filed before 0501) and its warranty ('' for none). */
@@ -462,7 +471,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
             a.status::text AS status, a.negotiation::text AS negotiation, a.visit_at,
             a.visit_status::text AS visit_status,
             coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine,
-            a.filed_at, a.decided_at, a.lost_to_hire_at IS NOT NULL AS lost_to_hire,
+            a.filed_at, a.decided_at, a.lost_to_hire_at IS NOT NULL AS lost_to_hire, a.closed_by_block_at IS NOT NULL AS closed_by_block,
             ${PROPOSED_STAGES_SQL} AS proposed_stages, ${QUOTE_TERMS_SQL}
        FROM applications a
       WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
@@ -498,6 +507,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
     decidedAt: a.decided_at === null || a.decided_at === undefined
       ? null : new Date(a.decided_at as string).toISOString(),
     lostToHire: a.lost_to_hire === true,
+    closedByBlock: a.closed_by_block === true,
     proposedStages: stagesOf(a.proposed_stages),
     ...quoteTermsOf(a),
   };
@@ -608,7 +618,7 @@ export type RoundOutcome =
       | 'talk_moved' | 'contractor_away' }
   // 0512 (case 7.5): the quote is closed, and which way: refused, withdrawn, lost to another's hire, or hired (it was `not_negotiable`
   // for all four, which the route answered as the generic `not_pending`).
-  | { outcome: 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'already_approved' };
+  | { outcome: 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'already_approved' | 'quote_blocked' };
 
 /** 0501, 0512: the terms a round's amounts can break, by quote_terms_check's names. A round moves no date; it moves the price. */
 const ROUND_TERMS = new Set(['stages_undated', 'period_required', 'stage_unpriced', 'stage_outside_period', 'stage_same_end',
@@ -692,7 +702,7 @@ export async function fileRound(
 /**
  * 0512 (case 7.5): WHICH WAY THE QUOTE IS CLOSED, TO ITS CONTRACTOR. The door says only that the negotiation closed (`quote_negotiable`);
  * the quote's own state says how, and the contractor is owed the right sentence: hired (`already_approved`), turned out by another's hire
- * (`not_picked`, asked first: such a quote is `rejected` too), refused (`quote_refused`), withdrawn (`quote_withdrawn`). The same words D13
+ * (`not_picked`, asked first: such a quote is `rejected` too), ended by the customer's block (`quote_blocked`, 0528: `rejected` too, asked before the refused one), refused (`quote_refused`), withdrawn (`quote_withdrawn`). The same words D13
  * answers for the same states. Read after the rollback, as the caller (a party reads the quote).
  *
  * ONLY THE CONTRACTOR IS ANSWERED BY THEM (the review's MEDIUM-1). D15 is both sides' door, and those four are the CONTRACTOR's sentences
@@ -703,17 +713,23 @@ export async function fileRound(
  */
 async function closedBy(tx: Queryer, applicationId: string): Promise<RoundOutcome> {
   const { rows: [q] } = await tx.query(
-    `SELECT status::text AS status, lost_to_hire_at IS NOT NULL AS lost, contractor_id = app_account_id() AS mine
+    `SELECT status::text AS status, lost_to_hire_at IS NOT NULL AS lost, closed_by_block_at IS NOT NULL AS blocked, contractor_id = app_account_id() AS mine
        FROM applications WHERE id = $1`, [applicationId]);
   if (!q) return { outcome: 'unknown' };
   if (q.mine !== true) return { outcome: 'not_negotiable' };
   if (q.lost === true) return { outcome: 'not_picked' };
   switch (q.status) {
     case 'approved': return { outcome: 'already_approved' };
-    case 'rejected': return { outcome: 'quote_refused' };
+    case 'rejected': return { outcome: q.blocked === true ? 'quote_blocked' : 'quote_refused' };
     case 'withdrawn': return { outcome: 'quote_withdrawn' };
     default: return { outcome: 'not_negotiable' };
   }
+}
+
+/** 0528: whether the caller's own read of the quote says a BLOCK ended it (`closed_by_block_at`): D14 asks it after `quote_undecided`, as `closedBy` asks the other closed states. */
+async function closedByBlock(tx: Queryer, applicationId: string): Promise<boolean> {
+  const { rows: [q] } = await tx.query('SELECT closed_by_block_at IS NOT NULL AS blocked FROM applications WHERE id = $1', [applicationId]);
+  return q?.blocked === true;
 }
 
 // ---------------------------------------------------------------------------------------
@@ -754,7 +770,7 @@ export interface OfferAmountsDraft {
 
 /** What the three doors refuse by name. The first group is the offer's state (as D13 and D15 say it); the rest are each door's own. */
 export type OfferEditRefusal =
-  | 'unknown' | 'not_open' | 'blocked' | 'already_approved' | 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'not_negotiable'
+  | 'unknown' | 'not_open' | 'blocked' | 'already_approved' | 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'not_negotiable' | 'quote_blocked'
   | 'already_priced' | 'set_price_required' | 'round_open'
   | 'nothing_changed' | 'details_full' | 'details_limit' | 'message_short' | 'message_long' | 'stage_unnamed' | 'line_unnamed'
   | 'stages_changed' | 'lines_changed'
@@ -921,7 +937,7 @@ export type VisitOutcome =
   // the other side's answer; a confirmation of a moment that has passed; the four proposals an hour per side.
   | { outcome: 'not_open' | 'blocked' | 'visit_waiting' | 'visit_in_past' | 'visit_limit' }
   // 0521 (case 7.5): the offer is closed, and which way, to ITS CONTRACTOR, as D15 says it (closedBy): refused, withdrawn, passed over, hired. The customer keeps `quote_not_live`.
-  | { outcome: 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'already_approved' };
+  | { outcome: 'quote_refused' | 'quote_withdrawn' | 'not_picked' | 'already_approved' | 'quote_blocked' };
 
 /** D17. Propose a visit (either side, `visitAt` required), or confirm/decline the other side's
  *  open proposal (`visitAt` ignored — the moment is the proposal's). */
@@ -949,7 +965,7 @@ export async function setVisit(
         // none of those, keep `quote_not_live`. Read after the rollback, as the caller (a party reads the quote).
         const closed = await closedBy(tx, applicationId);
         switch (closed.outcome) {
-          case 'quote_refused': case 'quote_withdrawn': case 'not_picked': case 'already_approved': return { outcome: closed.outcome };
+          case 'quote_refused': case 'quote_withdrawn': case 'not_picked': case 'already_approved': case 'quote_blocked': return { outcome: closed.outcome };
           default: return { outcome: 'quote_not_live' };
         }
       }

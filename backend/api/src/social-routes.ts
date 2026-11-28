@@ -17,9 +17,22 @@ const ERROR_ONLY = {
   required: ['error'],
 } as const;
 
+// 0528: the block doors' 409 `conflict` reasons `block_hired` and `block_working` carry the hire's project and its text, which a schema that names neither would strip (fast-json-stringify drops what a
+// schema does not declare): `projectId` and `label`, both always sent ('' for a text that may not be read or that is blank).
+const ERROR_WITH_PROJECT = {
+  type: 'object',
+  properties: { error: { type: 'object', properties: { code: { type: 'string' }, reason: { type: 'string' }, issues: { type: 'array', items: { type: 'string' } },
+    projectId: { type: 'string' }, label: { type: 'string' } }, required: ['code'] } },
+  required: ['error'],
+} as const;
+
 export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps): void {
   const { signedIn } = guards(deps);
   const REFUSALS = { ...errorResponses, 404: ERROR_ONLY, 409: ERROR_ONLY };
+  /** M2's and M2b's: a block over a hire under way is a 409 that names the project. */
+  const BLOCK_REFUSALS = { ...REFUSALS, 409: ERROR_WITH_PROJECT };
+  const hireRefusal = (reply: Parameters<typeof fail>[0], out: { outcome: 'hired' | 'working'; projectId: string; label: string }) =>
+    fail(reply, 409, 'conflict', { reason: out.outcome === 'hired' ? 'block_hired' : 'block_working', projectId: out.projectId, label: out.label });
   const UUID = { type: 'string', pattern: UUID_PATTERN } as const;
   const KIND = { type: 'string', enum: [...SAVED_KINDS] } as const;
 
@@ -97,13 +110,15 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     return reply.code(200).send({ items: await withActor(r.tx, r.actor, (tx) => blockedAccounts(tx)) });
   });
   app.put('/api/v1/me/blocked/:userId', {
-    schema: { params: { type: 'object', required: ['userId'], properties: { userId: UUID } }, response: { 204: { type: 'null' }, ...REFUSALS } },
+    schema: { params: { type: 'object', required: ['userId'], properties: { userId: UUID } }, response: { 204: { type: 'null' }, ...BLOCK_REFUSALS } },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { userId } = req.params as { userId: string };
     const out = await withActor(r.tx, r.actor, (tx) => block(tx, userId));
     if (out === 'unknown') return fail(reply, 404, 'not_found');
     if (out === 'self') return fail(reply, 409, 'conflict', { reason: 'self' });
+    // 0528: a hire under way between the two (the customer's block of his contractor, or the hired contractor's block of his customer) is refused, naming the project.
+    if (typeof out === 'object') return hireRefusal(reply, out);
     return reply.code(204).send();
   });
   // M2b — block whoever posted a property, a listing, a sponsored advert or a request, from its page, which names nobody
@@ -114,7 +129,7 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
   app.post('/api/v1/me/blocked/by-content', {
     schema: {
       body: { type: 'object', additionalProperties: false, properties: { ...CONTENT_FIELDS }, oneOf: [...CONTENT_ONE_OF] },
-      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...REFUSALS, 429: ERROR_ONLY },
+      response: { 200: { type: 'object', properties: { id: { type: 'string' } }, required: ['id'] }, ...BLOCK_REFUSALS, 429: ERROR_ONLY },
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
@@ -123,6 +138,8 @@ export function registerSocialRoutes(app: FastifyInstance, deps: AuthRouteDeps):
       case 'blocked': return reply.code(200).send({ id: out.id });
       case 'unknown': return fail(reply, 404, 'not_found');
       case 'self': return fail(reply, 409, 'conflict', { reason: 'self' });
+      // 0528: the same refusal as M2's, and the meter taken first stays spent.
+      case 'hired': case 'working': return hireRefusal(reply, out);
       case 'rate_limited': reply.header('retry-after', '3600'); return fail(reply, 429, 'rate_limited');
     }
   });

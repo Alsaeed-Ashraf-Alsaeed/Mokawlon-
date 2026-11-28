@@ -426,12 +426,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       filedAt: { type: 'string' }, decidedAt: { type: ['string', 'null'] },
       // Turned out by the customer's hire of another quote (0479): «لم يتم اختيار عرضك», not refused on its own.
       lostToHire: { type: 'boolean' },
+      // Ended by the customer's BLOCK (0528): `rejected` too and closed for good, «ملغي», not «مرفوض».
+      closedByBlock: { type: 'boolean' },
       proposedStages: PROPOSED_STAGES_OUT,
       // 0501: how it is priced, the period, the contractor's own lines, the price as sent, the warranty.
       ...QUOTE_TERMS_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'schedule', 'filedAt', 'lostToHire', 'proposedStages',
+               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'schedule', 'filedAt', 'lostToHire', 'closedByBlock', 'proposedStages',
                ...QUOTE_TERMS_REQUIRED],
   } as const;
 
@@ -456,6 +458,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // other quote is sent on the project, whatever its state.
       case 'quote_refused': return fail(reply, 409, 'conflict', { reason: 'quote_refused' });
       case 'quote_withdrawn': return fail(reply, 409, 'conflict', { reason: 'quote_withdrawn' });
+      // 0528 (the block batch): the customer's block ended this quote, closed for good (the owner, 28 Nov 2026: a lift restores nothing): to its CONTRACTOR, at D13, D14, D15, D17 and the offer card's doors.
+      case 'quote_blocked': return fail(reply, 409, 'conflict', { reason: 'quote_blocked' });
       // 0515 (offrw B3; the owner, 23 Nov 2026: «the offer should be done once»): a PENDING quote is sent already. D13 sends once; the offer card's doors change it after.
       case 'already_sent': return fail(reply, 409, 'conflict', { reason: 'quote_sent_once' });
       // The price the two agreed in the talk stands (0489): an edit that moves it is refused, and so are milestones that no
@@ -775,7 +779,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       // 0512: the quote is closed, and which way, TO ITS CONTRACTOR (it was the generic `not_pending` for all four): the same words D13
       // answers for the same states, so a page that read a hired, refused, withdrawn or passed-over offer is told which. The customer is
       // not answered by them (they are the contractor's sentences): core hands the customer the generic outcome, which falls to the default.
-      case 'already_approved': case 'not_picked': case 'quote_refused': case 'quote_withdrawn':
+      case 'already_approved': case 'not_picked': case 'quote_refused': case 'quote_withdrawn': case 'quote_blocked':
         return fail(reply, 409, 'conflict', { reason: out.outcome });
       // 0512: the offer's milestones or lines are not the ones the amounts were written for; the talk is not the one the page read;
       // the contractor's account is suspended (the customer's counter and acceptance wait). All a page re-reads on.

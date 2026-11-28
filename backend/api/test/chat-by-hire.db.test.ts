@@ -162,11 +162,12 @@ async function inEtl(sql: string, params: unknown[]): Promise<void> {
 }
 const dropThread = (a: Who, b: Who) => owner!.query(
   'DELETE FROM conversations WHERE party_low = least($1::uuid, $2::uuid) AND party_high = greatest($1::uuid, $2::uuid)', [a.id, b.id]);
-/** A block as its own person writes it: the table's trigger refuses anyone else ("a block belongs to the person who set it"). */
+/** A block as the LOADER writes it (0528: a block through the app is refused while a hire is under way between the two, `block_hired` / `block_working`, and these tests block a hired pair: a hire loaded under a
+ *  block is history, 0261; the doors keep refusing it). The lift is the person's own. */
 async function block(by: Who, whom: Who, on: boolean): Promise<void> {
   await owner!.query('BEGIN');
   try {
-    await owner!.query("SELECT set_config('app.account_id', $1, true), set_config('app.role', 'user', true)", [by.id]);
+    await owner!.query("SELECT set_config('app.account_id', $1, true), set_config('app.role', $2, true)", [by.id, on ? 'etl' : 'user']);
     if (on) await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2) ON CONFLICT DO NOTHING', [by.id, whom.id]);
     else await owner!.query('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [by.id, whom.id]);
     await owner!.query('COMMIT');

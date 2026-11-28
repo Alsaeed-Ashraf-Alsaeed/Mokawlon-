@@ -407,7 +407,8 @@ describe('a project\'s milestones over HTTP (0481, 0482)', () => {
   test('M10: a block closes the page and refuses the doors openly; lifted, the page is back', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
-      await asApp(who.C.id, 'INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [who.C.id, who.K.id]);
+      // 0528: the customer's block of the contractor he hired is refused while the project is under way (`block_hired`), so this pair is blocked by the loader (history keeps its state, 0261).
+      await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [who.C.id, who.K.id]);
       try {
         for (const w of [who.C, who.K]) assert.deepEqual(refusal(await page(app, w, P.chat)), { status: 404, code: 'not_found' });
         assert.deepEqual(refusal(await propose(app, who.K, P.chat, F)), { status: 403, code: 'blocked' });

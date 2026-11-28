@@ -143,7 +143,10 @@ describe('the decision that hires (D16)', () => {
         await c.query(sql, params); await c.query('COMMIT');
       } catch (e) { await c.query('ROLLBACK'); throw e; } finally { c.release(); }
     };
-    await asWinner('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [winner.id, customer.id]);
+    // 0528: a block through the app withdraws the contractor's own pending offer, so the zombie pair this test hires is one the LOADER blocked (history keeps its state, 0261).
+    await owner!.query('BEGIN');
+    try { await owner!.query("SELECT set_config('app.role', 'etl', true)"); await owner!.query('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [winner.id, customer.id]); await owner!.query('COMMIT'); }
+    catch (e) { await owner!.query('ROLLBACK'); throw e; }
     try {
       assert.deepEqual(refusal(await decide(app, customer, req, win, 'approved')), { status: 409, code: 'conflict', reason: 'blocked' });
       assert.equal(await status(win), 'pending');

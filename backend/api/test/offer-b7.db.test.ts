@@ -219,10 +219,15 @@ describe('D16 — the hire: contractor_away and seenChanges (0521, API-HIRE)', (
   });
 });
 
-describe('M2/M3 — a block is never refused; its lift is metered per pair (0521, DB-BLOCK-METER)', () => {
-  test('DB-BLOCK-METER: the fifth lift of one pair in an hour is 429 unblock_limit and leaves the block standing, unnoticed; every block and every lift passed tells; a lift of no block charges nothing; a block is never refused', async (t) => {
+describe('M2/M3 — a block is refused only for a hire under way; its lift is metered per pair (0521, DB-BLOCK-METER; 0528)', () => {
+  test('DB-BLOCK-METER: the fifth lift of one pair in an hour is 429 unblock_limit and leaves the block standing, unnoticed; every block and every lift passed tells; a lift of no block charges nothing; a block is never refused for a meter', async (t) => {
     if (needDb(t)) return; const app = serve();
     try {
+      // 0528: the earlier tests of this file hired this contractor and left offers pending, and a block now REFUSES a hire under way and ENDS the waiting offers (told in their own words). This test is about the meter, so the
+      // pair starts as a pair with no hire and no waiting offer: every block then writes the one anonymous notice, as it did.
+      await etl("UPDATE engagements SET cancelled_at = now() WHERE contractor_id = $1 AND cancelled_at IS NULL AND completed_at IS NULL", [contractor.id]);
+      await etl("UPDATE requests SET status = 'closed' WHERE customer_id = $1 AND status = 'inProgress'", [customer.id]);
+      await etl("UPDATE applications SET status = 'withdrawn', withdrawn_at = now() WHERE contractor_id = $1 AND status = 'pending'", [contractor.id]);
       const put = () => app.inject({ method: 'PUT', url: `/api/v1/me/blocked/${contractor.id}`, headers: customer.headers });
       const del = () => app.inject({ method: 'DELETE', url: `/api/v1/me/blocked/${contractor.id}`, headers: customer.headers });
       const stands = async () => (await owner!.query('SELECT count(*)::int AS c FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [customer.id, contractor.id])).rows[0].c as number;
