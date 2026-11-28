@@ -6,6 +6,7 @@
 // the photographs (a sale and a hire, never a wish). Every sentence is written out here from the plan, never read from the code under test. `hitTestWarningShouldBeFatal` is on, so a tap that misses fails the test.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/api/api_client.dart' show ApiException;
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart' show ListingMode;
@@ -877,6 +878,20 @@ void main() {
       expect(api.updated, hasLength(1), reason: 'sent, not refused on the photographs');
       expect(sentOne(api, edit: true).images, isEmpty);
       expect(sentOne(api, edit: true).uploadIds, isEmpty);
+    });
+
+    testWidgets('a refusal of the server that names the photographs is marked on the section the wish now draws (it sends them, so the server may refuse them)', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester,
+          existing: savedListing(type: 'rebar', offer: _buy, unit: 'طن', quantity: 5, images: two),
+          openOnStep: 4,
+          refuse: const ApiException(422, 'duplicate_photo', extra: <String, dynamic>{'field': 'photos'}));
+      await sendForm(tester, edit: true);
+      for (int i = 0; i < 20; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(api.updated, isEmpty);
+      expectMarked(tester, 'photos', 'الصورة نفسها أُضيفت مرتين — أزل إحداهما');
+      expect(_header, findsOneWidget);
     });
 
     testWidgets('A NEW WISH draws none and sends none, even with photographs in its draft', (WidgetTester tester) async {
