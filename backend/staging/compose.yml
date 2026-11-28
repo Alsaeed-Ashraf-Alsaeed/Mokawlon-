@@ -79,6 +79,11 @@ services:
       APPSENDER_APP_KEY: ${APPSENDER_APP_KEY:-}
       APPSENDER_AUTH_KEY: ${APPSENDER_AUTH_KEY:-}
       APPSENDER_URL: ${APPSENDER_URL:-}
+      # THE TESTER'S ACCOUNTS (owner, 28 Nov 2026, first-hand: «make a test account for each type with the number and the code, the
+      # code is static and store it in the backend … no need for actual message sending»): `+9665…:code` pairs, comma separated, read
+      # by auth-config.ts (parseDemoAccounts). A listed number's code is fixed and is NEVER sent, by WhatsApp or anything else.
+      # The pairs live in /opt/mkstage/.env on the box and nowhere in git: each is a working sign-in. Empty = no such accounts.
+      DEMO_ACCOUNTS: ${DEMO_ACCOUNTS:-}
       # SMS CODES THROUGH FIREBASE (owner, 12 Nov 2026, first-hand: "actual sms should work now the app now is on prod"): the app
       # asks Firebase to text the code and brings the ID token it gets to POST /auth/firebase; the API checks that token against
       # Google's public keys for this project. A project id is NOT a secret, so it is defaulted here and a deploy cannot turn the
