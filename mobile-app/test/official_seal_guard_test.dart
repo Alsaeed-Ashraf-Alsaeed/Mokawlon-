@@ -46,7 +46,41 @@ int _uses(File file) {
   return n;
 }
 
+/// Every place in [source]'s code lines where a seal of [mark] is drawn INSIDE a `WidgetSpan`: the 400 characters before the mention, comments left out,
+/// hold a `WidgetSpan(`. (A seal that is the last span of an ellipsized rich text is cut off with the words: its widget stays in the tree, and it is never placed.)
+List<int> _sealsInSpans(String source, String mark) {
+  final String code = source.split('\n').map((String l) {
+    final int c = l.indexOf('//');
+    return c < 0 ? l : l.substring(0, c);
+  }).join('\n');
+  return <int>[
+    for (final Match m in RegExp(RegExp.escape(mark)).allMatches(code))
+      if (code.substring(m.start < 400 ? 0 : m.start - 400, m.start).contains('WidgetSpan(')) m.start,
+  ];
+}
+
 void main() {
+  test('NO SEAL IS A SPAN OF AN ELLIPSIZED TEXT: the platform\'s seal is drawn beside the name, in a Row or a Wrap, at every place (REVIEW S1)', () {
+    final List<String> inSpans = <String>[];
+    int scanned = 0;
+    for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {
+      if (f is! File || !f.path.endsWith('.dart')) continue;
+      final String source = f.readAsStringSync();
+      if (!source.contains('OfficialMark.mokawlon')) continue;
+      scanned++;
+      if (_sealsInSpans(source, 'OfficialMark.mokawlon').isNotEmpty) inSpans.add(f.path);
+    }
+    expect(scanned, greaterThanOrEqualTo(11), reason: 'CONTROL: the files that draw the seal are all scanned (the nine places are eleven files)');
+    expect(inSpans, isEmpty, reason: 'a seal inside a WidgetSpan of a maxLines text is never painted for a name that fills the lines');
+  });
+
+  test('the span scan sees a seal inside a WidgetSpan, and not one beside the text, nor one named in a comment', () {
+    expect(_sealsInSpans('Text.rich(TextSpan(children: [WidgetSpan(child: OfficialBadge(OfficialMark.mokawlon))]))', 'OfficialMark.mokawlon'), hasLength(1));
+    expect(_sealsInSpans('Row(children: [Text(name), OfficialBadge(OfficialMark.mokawlon)])', 'OfficialMark.mokawlon'), isEmpty);
+    expect(_sealsInSpans('// WidgetSpan(\nRow(children: [OfficialBadge(OfficialMark.mokawlon)])', 'OfficialMark.mokawlon'), isEmpty);
+  });
+
+
   test('`Icons.verified` is drawn only by the seal and by the places that are not an account badge, each exactly as often as written here', () {
     final Map<String, int> found = <String, int>{};
     for (final FileSystemEntity f in Directory('lib').listSync(recursive: true)) {

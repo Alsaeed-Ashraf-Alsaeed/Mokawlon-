@@ -449,35 +449,44 @@ class _RatedWorkerCard extends StatelessWidget {
 
   /// Two lines, always — a fixed block, so the rows under it line up from card
   /// to card whether the name ran to one line or two.
+  ///
+  /// The platform's seal stands BESIDE the name, not inside it: it was the last span of a two-line, ellipsized rich text, and a name that
+  /// filled two lines never painted it (the widget stood in the tree and read 14 wide, while its painted rect was NaN; pathwalk R5 A4,
+  /// REVIEW S1). Here the name takes the room the seal leaves, gives way with its ellipsis, and the seal is always placed, level with the
+  /// name's first line.
   Widget _name(BuildContext context) {
+    const double fontSize = 12.5, lineHeight = 1.25;
+    final double side = 14.r;
+    // The first line's height at the phone's text size, so the seal is centred on it whatever the size.
+    final double firstLine = MediaQuery.textScalerOf(context).scale(fontSize.r) * lineHeight;
     return SizedBox(
       // Two lines at the phone's text size, not at the default's.
       height: 31.h + cardTextGrowth(context, 40.h),
       width: double.infinity,
-      child: Text.rich(
-        TextSpan(
-          children: <InlineSpan>[
-            TextSpan(text: worker.name),
-            if (worker.isVerified)
-              WidgetSpan(
-                alignment: PlaceholderAlignment.middle,
-                child: Padding(
-                  padding: EdgeInsetsDirectional.only(start: 3.w),
-                  // 14.r, not the tick's 12: the logo is 0.58 of the side, and below 14.r the handshake blurs.
-                  child: OfficialBadge(OfficialMark.mokawlon, size: 14.r, labelled: false),
-                ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Flexible(
+            child: Text(
+              worker.name,
+              textAlign: TextAlign.start,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: fontSize.r,
+                height: lineHeight,
+                fontWeight: FontWeight.bold,
+                color: AppTheme.textPrimary,
               ),
-          ],
-        ),
-        textAlign: TextAlign.start,
-        maxLines: 2,
-        overflow: TextOverflow.ellipsis,
-        style: TextStyle(
-          fontSize: 12.5.r,
-          height: 1.25,
-          fontWeight: FontWeight.bold,
-          color: AppTheme.textPrimary,
-        ),
+            ),
+          ),
+          if (worker.isVerified)
+            Padding(
+              padding: EdgeInsetsDirectional.only(start: 3.w, top: firstLine > side ? (firstLine - side) / 2 : 0),
+              // 14.r, not the tick's 12: the logo is 0.58 of the side, and below 14.r the handshake blurs.
+              child: OfficialBadge(OfficialMark.mokawlon, key: const ValueKey<String>('ratedCardMokawlon'), size: side, labelled: false),
+            ),
+        ],
       ),
     );
   }
