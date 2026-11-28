@@ -6,8 +6,11 @@
 // TWO DOORS ALREADY EXISTED AND NEITHER HAD A CALLER — `application_withdraw` and
 // `application_requote` — so 0257 is the first thing to reach them, and it closed the oracle
 // they carried (42501 for "not yours", 23503 for "no such quote", so a caller could walk uuids).
-// Both now answer 23503 `quote_is_yours` to either, and every refusal carries a name because
-// the API maps no PostgreSQL error codes and an unhandled raise is a 500.
+// Both then answered 23503 `quote_is_yours` to either, and every refusal carries a name because
+// the API maps no PostgreSQL error codes and an unhandled raise is a 500. `application_requote`
+// no longer exists: the block batch dropped it (nothing in core, the API or the apps ever called it,
+// and a refused, withdrawn or block-ended quote stays closed through D13 and the closed-terms
+// triggers); `application_withdraw` is D14's door.
 //
 // WHAT THIS FILE DOES NOT DECIDE, because `trg_applications_gate` decides it and a handler
 // cannot get it wrong:

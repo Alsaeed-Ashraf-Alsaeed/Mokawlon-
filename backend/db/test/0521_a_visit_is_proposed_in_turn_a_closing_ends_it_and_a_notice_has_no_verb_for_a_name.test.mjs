@@ -386,8 +386,11 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       assert.equal((await status(strangerT.q)).s, 'pending');
       const fresh = (await inbox(blocked)).slice(have.length);
       // The notice of an offer whose visit was live says so in the same line (S11 for the contractor of an ended offer, the withdrawal's words for the customer of a withdrawn one).
-      const sayingVisit = fresh.filter((x) => x.body.includes(CLAUSE));
-      assert.ok(sayingVisit.length >= 2, `${blocker} blocks: the notices of the offers a live visit was on say so: ${JSON.stringify(fresh.map((x) => x.body))}`);
+      // EXACT (the review's N2): each of the three offers had a live visit, so the blocked person reads three notices and every one says so, and no anonymous notice stands beside them (an offer notice was written).
+      const OFFER_ENDED = 'تم إلغاء عرضك بسبب الحظر', OFFER_WITHDRAWN = 'تم سحب أحد العروض';
+      assert.deepEqual(fresh.map((x) => x.title).sort(), (blocker === 'customer' ? [OFFER_ENDED, OFFER_ENDED, OFFER_WITHDRAWN] : [OFFER_ENDED, OFFER_WITHDRAWN, OFFER_WITHDRAWN]).sort(),
+        `${blocker} blocks: two offers ended and one withdrawn, or the other way round: ${JSON.stringify(fresh.map((x) => x.title))}`);
+      assert.equal(fresh.filter((x) => x.body.includes(CLAUSE)).length, 3, `${blocker} blocks: all three notices say the visit ended: ${JSON.stringify(fresh.map((x) => x.body))}`);
       for (const x of fresh) assert.equal(x.actor_id, null, 'every notice of a block carries no actor');
       // a block of a pair with no pending offer: the notice is 0467's own
       const u = await talk(), have2 = await inbox(u.contractor);
@@ -402,7 +405,11 @@ describe('0521 VE a closing ends the visit it closes, and says so in the one not
       const hv = await inbox(blocked).then((x) => x.length);
       await asApp(who, 'DELETE FROM blocks WHERE blocker_id = app_account_id() AND blocked_id = $1', [blocked]);
       const lift = (await inbox(blocked)).slice(hv);
-      assert.equal(lift.length, 1); assert.ok(lift[0].body.startsWith('ألغى أحد المستخدمين حظرك'), lift[0].body);
+      // EXACT (the review's N2): the contractor of two ended offers reads that they do not return (plural), the customer of the one the contractor's block ended reads the singular; the other direction's block does not stand.
+      assert.equal(lift.length, 1);
+      assert.equal(lift[0].body, blocker === 'customer'
+        ? 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد. أما العروض التي أُلغيت بسبب الحظر فلا تعود.'
+        : 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد. أما العرض الذي أُلغي بسبب الحظر فلا يعود.');
       assert.equal((await visitOf(t.q)).s, 'none');
       assert.equal((await visitOf(closed.q)).s, 'confirmed', 'a closed offer\'s visit was not live and is not touched');
     }
