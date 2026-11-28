@@ -210,18 +210,25 @@ async function queuedBehindALock(pid, waiting) {
  * stamp W's door writes must be later), and what `hold` returned.
  */
 async function overlap({ waiterAs, wait, holder = H, holderAs = 'moderator', hold, holdMs = HOLD_MS }) {
-  await begin(W, waiterAs);
-  await sleep(40);   // W's transaction clock is earlier than anything H does, by more than the clock's resolution
-  await begin(holder, holderAs);
-  const held = await hold(holder);
-  const waiting = W.query(wait).then((r) => ({ rows: r.rows }), (error) => ({ error }));
-  await queuedBehindALock(W.processID, waiting);
-  await sleep(holdMs);
-  const { rows: [{ t }] } = await holder.query('SELECT clock_timestamp()::text AS t');
-  await holder.query('COMMIT');
-  const out = await waiting;
-  await W.query(out.error ? 'ROLLBACK' : 'COMMIT');
-  return { out, released: t, held };
+  let finished = false;
+  try {
+    await begin(W, waiterAs);
+    await sleep(40);   // W's transaction clock is earlier than anything H does, by more than the clock's resolution
+    await begin(holder, holderAs);
+    const held = await hold(holder);
+    const waiting = W.query(wait).then((r) => ({ rows: r.rows }), (error) => ({ error }));
+    await queuedBehindALock(W.processID, waiting);
+    await sleep(holdMs);
+    const { rows: [{ t }] } = await holder.query('SELECT clock_timestamp()::text AS t');
+    await holder.query('COMMIT');
+    const out = await waiting;
+    await W.query(out.error ? 'ROLLBACK' : 'COMMIT');
+    finished = true;
+    return { out, released: t, held };
+  } finally {
+    // A failure part-way must not leave the lock held or a transaction open for the next test to trip on: a red here names ITS test.
+    if (!finished) for (const c of [holder, W]) await c.query('ROLLBACK').catch(() => {});
+  }
 }
 /** H's write: a moderator asks the complainant for a clarification, which pauses the case's clock. */
 const pause = (n) => async (c) => {
