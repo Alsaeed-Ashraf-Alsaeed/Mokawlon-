@@ -739,7 +739,7 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
       // once), any other refusal says it here, and a 429 makes the send wait.
       if (!mounted) return;
       if (e.closeSheet) {
-        sayOfferLine(context, e.sentence);
+        sayOfferLine(context, e.sentence, duration: e.duration);
         Navigator.of(context).pop();
         return;
       }

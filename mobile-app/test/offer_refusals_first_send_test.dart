@@ -367,4 +367,33 @@ void main() {
       await tester.pump(const Duration(seconds: 5));
     });
   }
+  // BL3 review, L-2: S6 + S7 is 112 characters and ends in a path of three labels, said in a snack bar as the sheet closes: four seconds read about nine words of it.
+  // It stays eight seconds, as BL0's «تراجع» refusal (the long one); every other refusal of the first send keeps the usual four.
+  for (final ({String reason, int seconds}) c in <({String reason, int seconds})>[
+    (reason: 'apply_i_blocked', seconds: 8),
+    (reason: 'apply_blocked', seconds: 4),
+    (reason: 'quote_blocked', seconds: 4),
+    (reason: 'not_open', seconds: 4),
+  ]) {
+    testWidgets('THE SNACK BAR of «${c.reason}» at the first send stays ${c.seconds} seconds: still there a second before, gone after',
+        (WidgetTester tester) async {
+      WidgetController.hitTestWarningShouldBeFatal = true;
+      addTearDown(() => WidgetController.hitTestWarningShouldBeFatal = false);
+      final _Quotes quotes = _Quotes()..failWith = _conflict(c.reason);
+      await _pump(tester, quotes);
+      await _openSheet(tester);
+      await _fillAndSend(tester);
+      final Finder bar = find.byType(SnackBar);
+      expect(bar, findsOneWidget, reason: 'the refusal is said in the page\'s snack bar');
+      expect(tester.widget<SnackBar>(bar).duration, Duration(seconds: c.seconds), reason: 'the duration the bar asks for');
+      // About 0.8 s have passed since it appeared (the send's frames); the bar's own clock starts when it is in.
+      await tester.pump(Duration(seconds: c.seconds - 1));
+      expect(bar, findsOneWidget, reason: 'a second before ${c.seconds} s it is still on screen');
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump(const Duration(seconds: 1));
+      expect(bar, findsNothing, reason: 'and after it is gone');
+      await tester.pumpWidget(const SizedBox());
+      await tester.pump(const Duration(seconds: 5));
+    });
+  }
 }

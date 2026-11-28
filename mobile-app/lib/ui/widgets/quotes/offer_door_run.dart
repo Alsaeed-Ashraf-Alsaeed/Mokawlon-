@@ -44,6 +44,13 @@ const String kOfferSendFailedLine = 'تعذر إرسال ردك، حاول مر�
 /// entry: the site's table holds S6 alone and the site's path is its own.
 const String kApplyBlockedListLine = 'يمكنك إلغاء الحظر من: $kBlockedListPath.';
 
+/// How long S6 + S7 stays on screen (the BL3 review, L-2): eight seconds, as BL0's «تراجع» refusal, which is as long (`blocked_accounts_page.dart`; v2.4, R3-3). The
+/// sentence is 112 characters and ends in a path of three labels the person has to take in, and it appears as the sheet closes; four seconds read about nine words of it.
+const Duration kApplyBlockedSayDuration = Duration(seconds: 8);
+
+/// How long every other line [sayOfferLine] says stays: four seconds, Flutter's own default for a snack bar, written out so one refusal can be longer and no other moves.
+const Duration kOfferLineDuration = Duration(seconds: 4);
+
 enum OfferDoorOutcome {
   /// The write landed (the door's own answer, or the fresh read after no answer showed it).
   sent,
@@ -197,13 +204,15 @@ bool settleOfferSheet(
 
 /// What an `onSend` of a sheet that is not a price-talk sheet throws when its door was refused (a sheet that cannot pop with an
 /// answer, like the first send's form): [sentence] is what to say; [closeSheet] closes it (the offer moved: the opener reads
-/// once after it); [wait] keeps it open with the send waiting after a 429. Built from an [OfferDoorResult] by [refusalOf].
+/// once after it); [wait] keeps it open with the send waiting after a 429; [duration] is how long the snack bar that says it stays, or null for the usual
+/// ([kOfferLineDuration]). Built from an [OfferDoorResult] by [refusalOf].
 class QuoteSendRefused implements Exception {
-  const QuoteSendRefused(this.sentence, {this.closeSheet = false, this.wait = false});
+  const QuoteSendRefused(this.sentence, {this.closeSheet = false, this.wait = false, this.duration});
 
   final String sentence;
   final bool closeSheet;
   final bool wait;
+  final Duration? duration;
 
   @override
   String toString() => 'QuoteSendRefused($sentence)';
@@ -219,11 +228,14 @@ QuoteSendRefused? refusalOf(OfferDoorResult r) => r.outcome == OfferDoorOutcome.
 QuoteSendRefused? applyRefusalOf(OfferDoorResult r) {
   final QuoteSendRefused? refused = refusalOf(r);
   if (refused == null || r.failure?.reason != 'apply_i_blocked') return refused;
-  return QuoteSendRefused('${refused.sentence} $kApplyBlockedListLine', closeSheet: refused.closeSheet, wait: refused.wait);
+  return QuoteSendRefused('${refused.sentence} $kApplyBlockedListLine',
+      closeSheet: refused.closeSheet, wait: refused.wait, duration: kApplyBlockedSayDuration);
 }
 
 /// The sentence a refused write is said in: a snack bar on the page's own messenger, which survives the sheet that closes
-/// beside it. A plain function so every door says a refusal the same way.
-void sayOfferLine(BuildContext context, String line) {
-  ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(content: Text(line, textDirection: TextDirection.rtl)));
+/// beside it. A plain function so every door says a refusal the same way. [duration] is for the one sentence that needs longer ([kApplyBlockedSayDuration]); every
+/// other line stays [kOfferLineDuration].
+void sayOfferLine(BuildContext context, String line, {Duration? duration}) {
+  ScaffoldMessenger.maybeOf(context)
+      ?.showSnackBar(SnackBar(content: Text(line, textDirection: TextDirection.rtl), duration: duration ?? kOfferLineDuration));
 }
