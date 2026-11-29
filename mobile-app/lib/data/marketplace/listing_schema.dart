@@ -1044,7 +1044,7 @@ const List<SpecField> _aggregateFields = <SpecField>[
         'أخرى',
       ],
       required: true,
-      hint: 'الاسم المتداول في السوق بحسب اللون أو المقاس'),
+      hint: 'اسمها المتداول عند المقاولين، باللون أو المقاس أو الاستعمال'),
   SpecField(
       key: 'nominalSizeMm', label: 'المقاس الاسمي', kind: SpecKind.decimal,
       unit: 'مم', min: 0, max: 500,

@@ -59,7 +59,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'readyMixConcrete', offer: ListingOfferType.wantedBuy, key: 'concreteStrength', hint: 'الرقم المحدد في مواصفة الخلطة أو مخطط المشروع'),
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'minPourM3', hint: 'أقل كمية تُورَّد في الصبة الواحدة، مثل 3'),
   (type: 'sand', offer: ListingOfferType.sale, key: 'truckLoadM3', hint: 'حمولة الشاحنة الواحدة بالمتر المكعب، مثل 20'),
-  (type: 'gravel', offer: ListingOfferType.wantedBuy, key: 'aggregateKind', hint: 'الاسم المتداول في السوق بحسب اللون أو المقاس'),
+  (type: 'gravel', offer: ListingOfferType.wantedBuy, key: 'aggregateKind', hint: 'اسمها المتداول عند المقاولين، باللون أو المقاس أو الاستعمال'),
   (type: 'fillSoil', offer: ListingOfferType.sale, key: 'sulfateTested', hint: 'نعم إذا فُحص محتوى الأملاح والكبريتات بمختبر'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات الحصى في الخلطة، مثل 19'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'minLoadTon', hint: 'أقل حمولة تُقبل في الطلب الواحد، مثل 20'),
@@ -321,8 +321,9 @@ void main() {
     });
 
     test('it is never an order alone, promises nothing and states no duty', () {
-      // A duty or a promise («إلزامي» …), and the words that read right to a seller only: «المعروض» and «المعروضة» (a wish is not offered anything), «الآن» (a wish and a hire say nothing of the stock).
-      const List<String> never = <String>['إلزامي', 'مطابق', 'مضمون', 'يجب', 'ملزم', 'يلزم', 'ممنوع', 'قانون', 'المعروض', 'المعروضة', 'الآن'];
+      // A duty or a promise («إلزامي» …), and the words that read right to a seller only: «المعروض» and «المعروضة» (a wish is not offered anything), «الآن» (a wish and a hire say nothing of the stock), and «في السوق» (the header of this file
+      // says no hint does: a thing is called by what contractors call it, not by «the market», and the walk holds it itself, for every question of every type, not the shared pins alone).
+      const List<String> never = <String>['إلزامي', 'مطابق', 'مضمون', 'يجب', 'ملزم', 'يلزم', 'ممنوع', 'قانون', 'المعروض', 'المعروضة', 'الآن', 'في السوق'];
       for (final _Question q in all) {
         final String hint = q.field.hint!;
         for (final String word in never) {

@@ -172,7 +172,7 @@ void main() {
       expect(hintDrawn('washed'), 'نعم إذا غُسلت المادة من الطين والأتربة قبل البيع');
       expect(hintDrawn('sulfateTested'), 'نعم إذا فُحص محتوى الأملاح والكبريتات بمختبر');
       expect(hintDrawn('sourceQuarry'), 'اسم الكسارة أو المنطقة التي جُلبت منها المادة');
-      expect(hintDrawn('aggregateKind'), 'الاسم المتداول في السوق بحسب اللون أو المقاس');
+      expect(hintDrawn('aggregateKind'), 'اسمها المتداول عند المقاولين، باللون أو المقاس أو الاستعمال');
       // A yes or a no draws its hint beside its switch, in the label's own column.
       expect(inside(scopeOf('sand', ListingOfferType.sale, 'washed'), find.byType(Switch)), findsOneWidget);
     });
