@@ -11,7 +11,8 @@
 //
 // THE CHANGE (0527): each of the three reads `clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case. Whoever holds the lock
 // reads a clock later than anything a transaction that committed before it wrote, so an interval taken from a stored time is never
-// negative, and every stamp is ordered by the lock rather than by when the request began.
+// negative, and every stamp the door writes on the case row is ordered by the lock rather than by when the request began
+// (the timeline line, updated_at and the notices keep the request's start).
 //
 // WHAT THIS FILE HOLDS
 //   F  file against file: each door is the previous migration's last body with the counted changes below, and the installed text is
@@ -114,8 +115,8 @@ const DOORS = {
   -- 0527: THE CLOCK IS READ HERE, AFTER THE LOCK, NEVER AT THE TOP. \`now()\` is the start of the transaction, and a request that queued
   -- for this row has been waiting since then: whoever held the lock may have paused the case meanwhile, and \`v_now - sla_paused_since\`
   -- was then negative, which \`complaints_sla_paused_check\` refused (23514, a 500 to the moderator). Read now, the clock is later than
-  -- anything the winner of the lock committed: no interval taken from a stored time is negative, and every stamp below is ordered by
-  -- the lock, not by when the request began.
+  -- anything the winner of the lock committed: no interval taken from a stored time is negative, and every stamp below on the case row is
+  -- ordered by the lock (the timeline line and updated_at keep the request's start).
   v_now := clock_timestamp();
 `, 1]] },
   complaint_respond: { file: 'reply', args: 'text, text, text', subs: [
@@ -299,7 +300,7 @@ describe('0527 a complaint door reads the clock after it holds its case', { time
 
     test('the functions that UPDATE the register are these three and complaint_appeal, which is left alone on purpose', async () => {
       const { rows } = await db.query(
-        `SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prokind = 'f' AND prosrc ~* 'update +(public\\.)?complaints' ORDER BY 1`);
+        `SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prokind = 'f' AND prosrc ~* 'update\\s+(public\\.)?complaints\\M' ORDER BY 1`);
       assert.deepEqual(rows.map((r) => r.proname), [...NAMES, LEFT_ALONE].sort(),
         'a new function writes the register: it reads its clock after the case is locked too, and joins this list, or is named as left alone with the reason');
       // The function that names the pause is one of them, or the pure arithmetic that is handed a time to measure against.

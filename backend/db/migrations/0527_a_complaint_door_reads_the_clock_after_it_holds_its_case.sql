@@ -11,8 +11,8 @@
 --
 -- THE CHANGE. Each of the three reads `v_now := clock_timestamp()` right after its `SELECT … FOR UPDATE` on the case, and nowhere before it. Whoever holds the
 -- row lock reads a clock later than anything a transaction that committed before it wrote: the pause's start (stamped by the transaction that held the
--- lock first), the closure, the registration. So an interval taken from a stored time is not negative, and every stamp is ordered by the lock, not by when
--- the request began. Everything else in each body is the previous migration's, character for character (the test applies the counted changes to the
+-- lock first), the closure, the registration. So an interval taken from a stored time is not negative, and every stamp the door writes on the case row is ordered by the lock, not by
+-- when the request began (the timeline line, updated_at and the notices keep the request's start). Everything else in each body is the previous migration's, character for character (the test applies the counted changes to the
 -- previous text and compares). The grants are restated: a replaced definer loses them to the event trigger `mokawlon_functions_not_public`.
 --
 -- WHICH FUNCTION, AND WHY (the sweep: every function that UPDATEs `complaints` is one of these three or `complaint_appeal`, which is left alone below, and the test pins that set):
@@ -70,8 +70,8 @@ BEGIN
   -- 0527: THE CLOCK IS READ HERE, AFTER THE LOCK, NEVER AT THE TOP. `now()` is the start of the transaction, and a request that queued
   -- for this row has been waiting since then: whoever held the lock may have paused the case meanwhile, and `v_now - sla_paused_since`
   -- was then negative, which `complaints_sla_paused_check` refused (23514, a 500 to the moderator). Read now, the clock is later than
-  -- anything the winner of the lock committed: no interval taken from a stored time is negative, and every stamp below is ordered by
-  -- the lock, not by when the request began.
+  -- anything the winner of the lock committed: no interval taken from a stored time is negative, and every stamp below on the case row is
+  -- ordered by the lock (the timeline line and updated_at keep the request's start).
   v_now := clock_timestamp();
 
   -- DECISION W ON THE REGISTER, AND THE ONE DOOR WHERE THE BAR HAS AN EXCEPTION.
