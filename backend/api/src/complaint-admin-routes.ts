@@ -36,10 +36,10 @@ export function registerComplaintAdminRoutes(app: FastifyInstance, deps: AuthRou
       registeredAt: { type: 'string' }, dueAt: { type: 'string' }, closedAt: { type: ['string', 'null'] },
       elapsedLabel: { type: 'string' }, overdue: { type: 'boolean' }, paused: { type: 'boolean' }, metSla: { type: ['boolean', 'null'] },
       lastAction: { type: 'string' }, actionLabel: { type: 'string' }, appealCount: { type: 'integer' },
-      evidenceCount: { type: 'integer' }, stageCount: { type: 'integer' }, stuck: { type: 'boolean' },
+      evidenceCount: { type: 'integer' }, stageCount: { type: 'integer' }, stuck: { type: 'boolean' }, routed: { type: 'boolean' },
     },
     required: ['caseNumber', 'status', 'statusLabel', 'isOpen', 'category', 'categoryLabel', 'subject', 'complainantName', 'complainantPhone', 'againstPhone', 'againstId',
-      'registeredAt', 'dueAt', 'closedAt', 'elapsedLabel', 'overdue', 'paused', 'metSla', 'lastAction', 'actionLabel', 'appealCount', 'evidenceCount', 'stageCount', 'stuck'],
+      'registeredAt', 'dueAt', 'closedAt', 'elapsedLabel', 'overdue', 'paused', 'metSla', 'lastAction', 'actionLabel', 'appealCount', 'evidenceCount', 'stageCount', 'stuck', 'routed'],
   } as const;
   const CASE_VIEW = {
     type: 'object',

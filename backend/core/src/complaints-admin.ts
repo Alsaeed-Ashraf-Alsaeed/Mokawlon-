@@ -34,6 +34,11 @@ export interface QueuedComplaint {
   evidenceCount: number; stageCount: number;
   /** True when no live moderator without a connection to it exists: the deadlock the file names. */
   stuck: boolean;
+  /**
+   * True when THIS moderator is tied to a party of the case and another moderator is free, so the door would refuse him
+   * `complaint_routed` (0528): about the caller, not the case, so two moderators read the same page differently.
+   */
+  routed: boolean;
 }
 
 export interface ModeratorCase extends QueuedComplaint {
@@ -50,11 +55,12 @@ const isoOrNull = (v: unknown): string | null => (v === null || v === undefined 
 
 // `stuck` is asked PER ROW through `complaint_stuck` (0282), never as a whole-table join: c8
 // measured the join at 4.4 s a page at 5,000 cases, evaluating `complaints_no_decider()` in
-// full to decorate twenty-one rows.
+// full to decorate twenty-one rows. `routed` is asked the same way through `complaint_routed_away` (0528): the door's
+// own refusal read ahead for the signed-in moderator, FALSE for anybody else, and never together with `stuck`.
 const QUEUE_COLUMNS = `q.id, q.case_number, q.status, q.status_label, q.is_open, q.category, q.category_label, q.subject,
         q.complainant_name, q.complainant_phone, q.against_phone, q.against_id, q.registered_at, q.due_at, q.closed_at,
         q.elapsed_label, q.overdue, q.paused, q.met_sla, q.last_action, q.action_label, q.appeal_count,
-        q.evidence_count, q.stage_count, complaint_stuck(q.id) AS stuck`;
+        q.evidence_count, q.stage_count, complaint_stuck(q.id) AS stuck, complaint_routed_away(q.id) AS routed`;
 
 const queued = (r: Record<string, unknown>): QueuedComplaint => ({
   caseNumber: String(r.case_number), status: String(r.status), statusLabel: String(r.status_label ?? ''), isOpen: r.is_open === true,
@@ -65,7 +71,7 @@ const queued = (r: Record<string, unknown>): QueuedComplaint => ({
   elapsedLabel: String(r.elapsed_label ?? ''), overdue: r.overdue === true, paused: r.paused === true,
   metSla: r.met_sla === null || r.met_sla === undefined ? null : r.met_sla === true,
   lastAction: String(r.last_action ?? 'none'), actionLabel: String(r.action_label ?? ''), appealCount: Number(r.appeal_count ?? 0),
-  evidenceCount: Number(r.evidence_count ?? 0), stageCount: Number(r.stage_count ?? 0), stuck: r.stuck === true,
+  evidenceCount: Number(r.evidence_count ?? 0), stageCount: Number(r.stage_count ?? 0), stuck: r.stuck === true, routed: r.routed === true,
 });
 
 /**

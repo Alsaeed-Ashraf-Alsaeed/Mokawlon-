@@ -22,7 +22,9 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const MODERATOR = '+966552180104', CUSTOMER = '+966552180105', COMPLAINANT = '+966552180106', ANOTHER = '+966552180107';
-const PHONES = [MODERATOR, CUSTOMER, COMPLAINANT, ANOTHER];
+// B4b (0528): a second moderator, who is tied to COMPLAINANT by a complaint he files himself; the number is declared too.
+const TIED = '+966552181000';
+const PHONES = [MODERATOR, CUSTOMER, COMPLAINANT, ANOTHER, TIED];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -304,6 +306,116 @@ describe('a request that waited behind a pause is answered, never a 500 (0527)',
       const { rows: [row] } = await owner!.query("SELECT sla_paused_since, extract(epoch FROM sla_paused) * 1000 AS ms FROM complaints WHERE case_number = $1", [c]);
       assert.equal(row.sla_paused_since, null);
       assert.ok(Number(row.ms) >= 150, `the pause banked ${row.ms} ms`);
+    } finally { await app.close(); }
+  });
+});
+
+// B4b (0528): the queue says up front that ANOTHER moderator decides a case, for the moderator who is tied to it. The field is about the
+// CALLER, so two moderators read the same page differently, and the door is run beside it: what the card says before the press is what the
+// press is answered.
+describe('a tied moderator is told up front that another moderator decides (Q7, Q8, Q9)', () => {
+  /** A listed moderator on a live sign-in who has stepped up, signed in over HTTP like the first. */
+  async function enrolModerator(phone: string, name: string): Promise<Who> {
+    const app = serve();
+    try {
+      const id = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [phone, name])).rows[0].id as string;
+      await app.inject({ method: 'POST', url: '/api/v1/auth/otp/request', payload: { phone }, headers: APP });
+      const d = (await app.inject({ method: 'POST', url: '/api/v1/auth/otp/verify', payload: { phone, code: sent.get(phone) }, headers: APP })).json();
+      assert.ok(d.accessToken, `${name} never signed in: ${JSON.stringify(d)}`);
+      await owner!.query('INSERT INTO moderators (account_id) VALUES ($1) ON CONFLICT DO NOTHING', [id]);
+      const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [id])).rows[0].id;
+      await owner!.query("INSERT INTO moderator_elevations (account_id, session_id, expires_at) VALUES ($1, $2, now() + interval '12 hours')", [id, session]);
+      return { id, headers: { ...APP, authorization: `Bearer ${d.accessToken}` } };
+    } finally { await app.close(); }
+  }
+  type Row = { caseNumber: string; routed: boolean; stuck: boolean; isOpen: boolean };
+  const rowOf = (res: { json(): { items: Row[] } }, c: string): Row => {
+    const row = res.json().items.find((x) => x.caseNumber === c);
+    assert.ok(row, `${c} is not on the page`);
+    return row;
+  };
+  /** The live moderator set is global: a test that asserts anything about ALL of it owns it, and puts it back. */
+  async function ownLiveSet<T>(keep: Who[], body: () => Promise<T>): Promise<T> {
+    const live = (await owner!.query('SELECT account_id FROM moderators WHERE revoked_at IS NULL')).rows.map((r) => r.account_id as string);
+    await owner!.query('UPDATE moderators SET revoked_at = now() WHERE revoked_at IS NULL AND account_id <> ALL($1::uuid[])', [keep.map((k) => k.id)]);
+    try { return await body(); }
+    finally { await owner!.query('UPDATE moderators SET revoked_at = NULL WHERE account_id = ANY($1::uuid[])', [live]); }
+  }
+
+  // ONE tied moderator for the three tests (an account's number is unique), and the tie he made, filed once: his own complaint naming
+  // the complainant's number. He is tied to every case COMPLAINANT files, and he is the complainant of his own.
+  let tied: Who, mine: string;
+  before(async () => {
+    if (!pool) return;
+    const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      tied = await enrolModerator(TIED, 'مشرف له صلة');
+      mine = await fileOne(app, { phone: TIED, againstPhone: COMPLAINANT, subject: 'شكوى قدمها المشرف نفسه' });
+    } finally { await app.close(); }
+  });
+
+  test('the tied moderator reads «routed» on the case and the free one does not, in the same page, in Q8 and in the page he is answered on; the door refuses the first and lets the second', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const x = await fileOne(app, { subject: 'شكوى طرفها من قدّم المشرف شكوى ضده' });
+      const free = rowOf(await queue(app, moderator, '?open=true&limit=50'), x);
+      const bound = rowOf(await queue(app, tied, '?open=true&limit=50'), x);
+      assert.deepEqual([free.routed, free.stuck, bound.routed, bound.stuck], [false, false, true, false], 'the page said the same to both moderators, or said both «routed» and «stuck»');
+      // The moderator who IS a party (the complainant of the first) is tied to it too, as at the door.
+      assert.equal(rowOf(await queue(app, tied, '?open=true&limit=50'), mine).routed, true, 'the moderator who is the complainant is not routed away');
+      assert.equal(rowOf(await queue(app, moderator, '?open=true&limit=50'), mine).routed, false);
+      // Q8: one case, whole, carries the same word.
+      assert.equal((await one(app, tied, x)).json().routed, true);
+      assert.equal((await one(app, moderator, x)).json().routed, false);
+      // THE DOOR, beside it: the tied moderator's press is refused 409 routed and writes nothing; the free moderator's goes through, and his
+      // answer carries the same field, false.
+      const before = (await one(app, moderator, x)).json();
+      assert.deepEqual(refusal(await decide(app, tied, x, { status: 'inReview', action: 'underStudy' })), { status: 409, code: 'conflict', reason: 'routed' });
+      assert.deepEqual((await one(app, moderator, x)).json(), before, 'a refused press changed the case');
+      const ok = await decide(app, moderator, x, { status: 'inReview', action: 'underStudy' });
+      assert.equal(ok.statusCode, 200, ok.body);
+      assert.deepEqual([ok.json().complaint.routed, ok.json().complaint.stuck], [false, false]);
+      // The case is still open and still routed away for him after the free moderator's move: nothing was lifted by it.
+      assert.equal(rowOf(await queue(app, tied, '?open=true&limit=50'), x).routed, true);
+      // A closed case is routed away from nobody: the card offers no move on it.
+      assert.equal((await decide(app, moderator, x, { status: 'resolved', action: 'noViolationFound', note: 'لم يثبت وجود مخالفة بعد الدراسة.' })).statusCode, 200);
+      const closed = (await one(app, tied, x)).json();
+      assert.deepEqual([closed.isOpen, closed.routed], [false, false]);
+      assert.equal(rowOf(await queue(app, tied, '?open=false&limit=50'), x).routed, false);
+    } finally { await app.close(); }
+  });
+
+  test('at deadlock the tied moderator is not told «routed»: he is told «stuck», and his decision goes through and answers both false and true', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const z = await fileOne(app, { subject: 'شكوى يبت فيها المشرف الوحيد' });
+      await ownLiveSet([tied], async () => {
+        const row = rowOf(await queue(app, tied, '?open=true&limit=50'), z);
+        assert.deepEqual([row.routed, row.stuck], [false, true], 'the deadlock was read as «another moderator decides»');
+        const d = await decide(app, tied, z, { status: 'inReview', action: 'underStudy' });
+        assert.equal(d.statusCode, 200, d.body);
+        assert.deepEqual([d.json().complaint.routed, d.json().complaint.stuck], [false, true]);
+      });
+      // The control, with the free moderator live again: the same case is routed away from him and no longer stuck.
+      const back = rowOf(await queue(app, tied, '?open=true&limit=50'), z);
+      assert.deepEqual([back.routed, back.stuck], [true, false]);
+    } finally { await app.close(); }
+  });
+
+  test('a customer is refused 403 and a read tells nobody anything: the queue writes no notice and no event', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      await owner!.query("DELETE FROM rate_limits WHERE scope = 'complaint_intake' AND key = '127.0.0.1'");
+      const c = await fileOne(app, { subject: 'شكوى تُقرأ فقط' });
+      const counts = async () => (await owner!.query(
+        `SELECT (SELECT count(*) FROM notifications)::int AS notices, (SELECT count(*) FROM outbox WHERE aggregate = 'complaint')::int AS events`)).rows[0];
+      const before = await counts();
+      for (const who of [tied, moderator]) { await queue(app, who, '?open=true&limit=50'); await one(app, who, c); }
+      assert.deepEqual(await counts(), before, 'reading the queue told somebody something');
+      assert.deepEqual(refusal(await queue(app, customer)), { status: 403, code: 'forbidden', reason: 'not_elevated' });
     } finally { await app.close(); }
   });
 });
