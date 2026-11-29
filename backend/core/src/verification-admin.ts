@@ -74,6 +74,12 @@ const row = (r: Record<string, unknown>): QueuedVerification => ({
  * P4. The queue by status — pending oldest first (`verification_queue_pending (submitted_at,
  * account_id)`), decided newest first, each status through its own index (`verification_verified`,
  * `verification_rejected`: (decided_at DESC, account_id DESC), 0327).
+ *
+ * THE VERIFIED LIST is the list of badges a moderator may take away (0529), so it lists the badges that STAND, not the requests that say verified: a
+ * renamed contractor keeps a request row that still says verified while his account lost the badge (0110 decision Y, 0359's header), and a deleted
+ * account shows its badge nowhere. The EXISTS reads the account by its primary key, one probe per row, after the index has already produced the page
+ * in order; `'verified'` is written as a literal, not a parameter, so the partial index `verification_verified` (WHERE status = 'verified') is
+ * provable from the text. The pending and rejected reads are as they were.
  */
 export async function verificationQueue(tx: Queryer, opts: { status?: 'pending' | 'verified' | 'rejected'; cursor?: string | null; limit?: number } = {}): Promise<Page<QueuedVerification>> {
   const limit = Math.min(Math.max(opts.limit ?? 20, 1), 50);
@@ -81,15 +87,21 @@ export async function verificationQueue(tx: Queryer, opts: { status?: 'pending' 
   let afterAt: string | null = null, afterId: string | null = null;
   if (opts.cursor) { const c = keys(opts.cursor); afterAt = c.at; afterId = c.id; }
   const pending = status === 'pending';
+  const standing = status === 'verified';
   const { rows } = await tx.query(
     pending
       ? `SELECT ${COLUMNS}, q.submitted_at::text AS sort_key FROM verification_queue q WHERE q.status = 'pending'
            AND ($1::uuid IS NULL OR (q.submitted_at, q.account_id) > ($2::timestamptz, $1::uuid))
          ORDER BY q.submitted_at, q.account_id LIMIT $3`
+      : standing
+      ? `SELECT ${COLUMNS}, q.decided_at::text AS sort_key FROM verification_queue q WHERE q.status = 'verified' AND q.decided_at IS NOT NULL
+           AND EXISTS (SELECT 1 FROM accounts v WHERE v.id = q.account_id AND v.verification_status = 'verified' AND v.deleted_at IS NULL)
+           AND ($1::uuid IS NULL OR (q.decided_at, q.account_id) < ($2::timestamptz, $1::uuid))
+         ORDER BY q.decided_at DESC, q.account_id DESC LIMIT $3`
       : `SELECT ${COLUMNS}, q.decided_at::text AS sort_key FROM verification_queue q WHERE q.status = $4::verification_status AND q.decided_at IS NOT NULL
            AND ($1::uuid IS NULL OR (q.decided_at, q.account_id) < ($2::timestamptz, $1::uuid))
          ORDER BY q.decided_at DESC, q.account_id DESC LIMIT $3`,
-    pending ? [afterId, afterAt, limit + 1] : [afterId, afterAt, limit + 1, status]);
+    pending || standing ? [afterId, afterAt, limit + 1] : [afterId, afterAt, limit + 1, status]);
   const items = rows.slice(0, limit).map(row);
   const last = rows[limit - 1];
   return { items, nextCursor: rows.length > limit && last ? cursorFor({ sort_key: last.sort_key, id: last.account_id }, null) : null };
@@ -127,4 +139,30 @@ export async function decideVerification(tx: Queryer, accountId: string, submiss
   }
   const verification = await verificationOf(tx, accountId);
   return verification ? { outcome: 'decided', verification } : { outcome: 'unknown' };
+}
+
+export type RemovalOutcome =
+  | { outcome: 'removed'; verification: QueuedVerification }
+  | { outcome: 'unknown' }
+  | { outcome: 'refused'; code: 'verification_party' | 'verification_replaced' | 'verification_not_verified' | 'verdict_submission' | 'moderator_elevated' };
+
+/**
+ * 0529. A badge already given is taken away, on the submission the moderator read. Its own door and not `decideVerification(…, 'rejected')`: «removal» means
+ * «the badge stands now», so a second moderator who pressed a second late is refused `verification_not_verified` and the person is told once. The answer is the
+ * request as it reads after (`rejected`, the removal's own note).
+ */
+export async function removeVerification(tx: Queryer, accountId: string, submissions: number, note?: string | null): Promise<RemovalOutcome> {
+  await tx.query('SAVEPOINT verification_removal');
+  try {
+    await tx.query('SELECT verification_remove($1, $2, $3)', [accountId, submissions, note ?? null]);
+    await tx.query('RELEASE SAVEPOINT verification_removal');
+  } catch (err) {
+    await tx.query('ROLLBACK TO SAVEPOINT verification_removal');
+    const c = (err as { constraint?: string } | null)?.constraint;
+    if (c === 'verification_missing') return { outcome: 'unknown' };
+    if (c === 'verification_party' || c === 'verification_replaced' || c === 'verification_not_verified' || c === 'verdict_submission' || c === 'moderator_elevated') return { outcome: 'refused', code: c };
+    throw err;
+  }
+  const verification = await verificationOf(tx, accountId);
+  return verification ? { outcome: 'removed', verification } : { outcome: 'unknown' };
 }

@@ -3,7 +3,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  BadCursorError, decideVerification, openVerificationDocument, verificationOf, verificationQueue,
+  BadCursorError, decideVerification, openVerificationDocument, removeVerification, verificationOf, verificationQueue,
 } from '../../core/src/verification-admin.ts';
 import { errorResponses, fail, guards, type AuthRouteDeps } from './auth-routes.ts';
 import type { ObjectStore } from './object-store.ts';
@@ -97,6 +97,32 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
         // A moderator's OWN request (0524): he is a party to it, so another moderator decides. There is no tie any more that routes a request away.
         if (out.code === 'verification_party') return fail(reply, 409, 'conflict', { reason: 'party' });
         if (out.code === 'verification_replaced') return fail(reply, 409, 'conflict', { reason: 'replaced' });
+        if (out.code === 'moderator_elevated') return fail(reply, 403, 'forbidden', { reason: 'not_elevated' });
+        return fail(reply, 400, 'validation_failed', { issues: [out.code] });
+    }
+  });
+
+  // 0529 — a badge already given is taken away: its own door, so a removal means «the badge stands now». The note is the takedown routes' bound (300).
+  app.post('/api/v1/admin/verification/:accountId/removal', {
+    schema: {
+      params: { type: 'object', required: ['accountId'], properties: { accountId: UUID } },
+      body: { type: 'object', additionalProperties: false, required: ['submissions'],
+        properties: { submissions: { type: 'integer', minimum: 1 }, note: { type: ['string', 'null'], maxLength: 300 } } },
+      response: { 200: ROW, ...REFUSALS },
+    },
+  }, async (req, reply) => {
+    const r = await elevated(req, reply); if (!r) return reply;
+    const { accountId } = req.params as { accountId: string };
+    const { submissions, note } = req.body as { submissions: number; note?: string | null };
+    const out = await withActor(r.tx, r.actor, (tx) => removeVerification(tx, accountId, submissions, note));
+    switch (out.outcome) {
+      case 'removed': return reply.code(200).send(out.verification);
+      case 'unknown': return fail(reply, 404, 'not_found');
+      case 'refused':
+        // His own badge is another moderator's (0524); a badge that does not stand (already removed, or the account lost it by a rename) is a conflict of its own.
+        if (out.code === 'verification_party') return fail(reply, 409, 'conflict', { reason: 'party' });
+        if (out.code === 'verification_replaced') return fail(reply, 409, 'conflict', { reason: 'replaced' });
+        if (out.code === 'verification_not_verified') return fail(reply, 409, 'conflict', { reason: 'not_verified' });
         if (out.code === 'moderator_elevated') return fail(reply, 403, 'forbidden', { reason: 'not_elevated' });
         return fail(reply, 400, 'validation_failed', { issues: [out.code] });
     }
