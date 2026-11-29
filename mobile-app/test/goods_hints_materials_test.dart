@@ -27,9 +27,10 @@ const Set<ListingFamily> kWalkedFamilies = <ListingFamily>{ListingFamily.materia
 
 typedef _Question = ({ListingTypeSpec spec, ListingOfferType offer, SpecField field});
 
-/// The (question key | mode) pairs whose hint a MODE words for itself, written out (B8d): «التوفر» of a hire (no shipment on its way), «نطاق الخدمة» of a hire (B5's), «المشغّل» and «مطلوب نقلها للموقع» of a wish to hire. The wish's
-/// «سنة الصنع (من)» (B8b) and «الحالة المقبولة» (B8d) are told apart by the key and the wish alone. Everything else a hint says is the catalogue's, in every mode.
-const Set<String> _wordedByMode = <String>{'availability|rent', 'deliveryScope|rent', 'requestScope|wantedRent', 'deliveryToSite|wantedRent'};
+/// The (question key | mode) pairs whose hint a MODE words for itself, written out (B8d): «الحالة» of a hire (the catalogue's is a sale's, which explains «فائض مشروع»), «صفة المعلن» of a wish (a request, not an ad), «التوفر» of a hire (no shipment
+/// on its way), «نطاق الخدمة» of a hire (B5's), «المشغّل» and «مطلوب نقلها للموقع» of a wish to hire. The wish's «سنة الصنع (من)» (B8b) and «الحالة المقبولة» (B8d) are told apart by the key and the wish alone. Everything else a hint says is
+/// the catalogue's, in every mode.
+const Set<String> _wordedByMode = <String>{'condition|rent', 'sellerKind|wantedBuy', 'sellerKind|wantedRent', 'availability|rent', 'deliveryScope|rent', 'requestScope|wantedRent', 'deliveryToSite|wantedRent'};
 
 /// Every question every goods type is asked in every mode it is offered in: no key is exempt, no type is skipped.
 Iterable<_Question> _hintedQuestions() sync* {
@@ -372,15 +373,16 @@ void main() {
       expect(loose, isEmpty);
     });
 
-    test('a wish, a hire and a sale of one type read the same words (the hints describe the thing, they do not address a seller, a hirer or a buyer), except the questions a mode words for itself: «سنة الصنع (من)» and «الحالة المقبولة» of a wish, «التوفر» and «نطاق الخدمة» of a hire', () {
+    test('a wish, a hire and a sale of one type read the same words (the hints describe the thing, they do not address a seller, a hirer or a buyer), except the questions a mode words for itself: «سنة الصنع (من)», «الحالة المقبولة» and «صفة المعلن» of a wish, «الحالة», «التوفر» and «نطاق الخدمة» of a hire', () {
       for (final ListingTypeSpec spec in kListingTypes.values) {
             final Map<String, String?> sale = <String, String?>{for (final SpecField f in askedFor(spec, ListingOfferType.sale)) f.key: f.hint};
         for (final ListingOfferType other in spec.offerTypes) {
           if (other == ListingOfferType.sale) continue;
           for (final SpecField f in askedFor(spec, other)) {
             // The EXEMPTIONS, by name and mode, are the questions a mode words for itself: «سنة الصنع (من)» of a WISH says «أقدم سنة صنع تقبلها، مثل 2018» (a buyer has no plate to read), «الحالة المقبولة» of a wish says what it
-            // accepts (not what a seller has), «التوفر» of a HIRE has no shipment on its way, and «نطاق الخدمة» of a hire is where the machine is taken to the hirer. Each is pinned by its own test below and in the pins files; a hire still says
-            // the sale's words for everything else, and every other question reads the same in every mode.
+            // accepts (not what a seller has), «صفة المعلن» of a wish is the kind of the person who asks (a request has no ad and no maker), «الحالة» of a HIRE is not the sale's (a hire is not offered «فائض مشروع»), «التوفر» of a HIRE has no
+            // shipment on its way, and «نطاق الخدمة» of a hire is where the machine is taken to the hirer. Each is pinned by its own test below and in the pins files; a hire still says the sale's words for everything else, and every other
+            // question reads the same in every mode.
             if (_wordedByMode.contains('${f.key}|${listingModeOf(other).name}')) continue;
             if (listingModeOf(other).isWanted && (f.key == 'manufactureYear' || f.key == 'condition')) continue;
             if (sale.containsKey(f.key)) expect(f.hint, sale[f.key], reason: '${spec.key} / ${other.name} / ${f.key}');
@@ -400,7 +402,7 @@ void main() {
             if (f.key == 'condition') {
               expect(sale[f.key]!.label, 'الحالة', reason: spec.key);
               expect(f.label, 'الحالة المقبولة', reason: '${spec.key} / ${wish.name}');
-              expect(f.hint, 'الحالة التي تقبلها، واختر أي حالة إن كانت لا تهمك', reason: '${spec.key} / ${wish.name}: the wish says what it accepts');
+              expect(f.hint, 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك', reason: '${spec.key} / ${wish.name}: the wish says what it accepts');
               expect(f.hint, isNot(sale[f.key]!.hint), reason: '${spec.key} / ${wish.name}: not the seller\'s words');
               continue;
             }

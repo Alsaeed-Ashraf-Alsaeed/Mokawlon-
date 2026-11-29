@@ -4,7 +4,7 @@
 //
 // THE HINTS OF THE FIVE SHARED BLOCKS AND OF THE «أخرى» TYPES, DRAWN (goods plan §9, batch B8d): the form is opened on step 2 and on step 3 over a draft of a sale of cement, a hire of an excavator, a wish to buy rebar, a wish to rent a crane,
 // and the «أخرى» type of two families (a binder, a heavy machine) and of a third (a tool, a wish), and the line under each question is read off the screen by its key `spec-hint-<key>` and by the words it holds. A choice, a number, a yes or a no, a
-// text and a day are each drawn; so is a question a mode words for itself (a wish's «الحالة المقبولة», a hire's «التوفر», a wish to rent's «المشغّل»). The words are written out here, never read from the catalogue.
+// text and a day are each drawn; so is a question a mode words for itself (a sale's, a hire's and a wish's «الحالة», a wish's «صفة المعلن», a hire's «التوفر», a wish to rent's «المشغّل»), each drawn in its own mode and found absent from the others. The words are written out here, never read from the catalogue.
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
@@ -22,14 +22,16 @@ String? hintDrawn(String key) {
 /// Whether the hint under [key] holds exactly [words]: the keyed Text is the ROOT of the finder, so it is `matchRoot: true` (a descendant search never matches the widget that carries the key, and `findsNothing` would be green for any words).
 Finder hintHolding(String key, String words) => find.descendant(of: find.byKey(ValueKey<String>('spec-hint-$key'), skipOffstage: false), matching: find.text(words, skipOffstage: false), matchRoot: true, skipOffstage: false);
 
-const String _condition = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
-const String _conditionWish = 'الحالة التي تقبلها، واختر أي حالة إن كانت لا تهمك';
-const String _origin = 'بلد التصنيع لا بلد الاستيراد، مثل تركيا أو اليابان';
+const String _conditionSale = 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال';
+const String _conditionHire = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
+const String _conditionWish = 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك';
+const String _origin = 'بلد الصنع أو الاستخراج لا الاستيراد، مثل تركيا أو اليابان';
 const String _sellerKind = 'صفتك أنت كصاحب الإعلان، لا صفة الشركة المصنّعة';
+const String _sellerKindWish = 'صفتك أنت كصاحب الطلب، مثل مقاول أو مصنع أو فرد';
 const String _payment = 'دفعة ومتبقي: جزء مقدّم ثم الباقي، وآجل: الدفع بعد التسليم';
-const String _availabilitySale = 'جاهزة عندك للتسليم، أو تجلبها بعد الطلب، أو في شحنة قادمة';
+const String _availabilitySale = 'جاهزة عندك للتسليم، أو تجهّزها بعد الطلب، أو في دفعة قادمة';
 const String _availabilityHire = 'جاهزة عندك للتأجير، أو تجهّزها للمستأجر بعد الطلب';
-const String _neededByDate = 'آخر موعد تحتاج فيه التسليم في موقعك';
+const String _neededByDate = 'آخر يوم تقبل أن تستلم فيه ما تطلبه';
 const String _otherKind = 'اسمه الشائع عند التجار، مع نوعه أو مقاسه أو موديله';
 
 /// A draft of a sale or a wish to buy of [type] that has reached step 3 with [unit] picked and a delivery scope that delivers (so «السعر شامل التوصيل» is asked).
@@ -49,14 +51,14 @@ void main() {
     testWidgets('step 2: «الحالة» (a choice), «بلد المنشأ» (a text), «صفة المعلن», «التوفر», «مدة التوريد» (a number), «نطاق التوصيل» (a choice), «التنزيل والتفريغ» and «مدة الضمان», each under its own label and above its chips', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('cement', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('condition'), _condition);
+      expect(hintDrawn('condition'), _conditionSale);
       expect(hintDrawn('origin'), _origin);
       expect(hintDrawn('sellerKind'), _sellerKind);
       expect(hintDrawn('availability'), _availabilitySale);
-      expect(hintDrawn('leadTimeDays'), 'من تأكيد الطلب حتى تصل البضاعة إلى المشتري، مثل 3');
+      expect(hintDrawn('leadTimeDays'), 'من تأكيد الطلب حتى تسليمه للمشتري، مثل 3');
       expect(hintDrawn('deliveryScope'), 'أبعد مكان توصّل إليه، وبدون توصيل إن كان الاستلام من عندك');
-      expect(hintDrawn('offloading'), 'من ينزّل الحمولة من الشاحنة عند المشتري، وهل في ذلك رسوم');
-      expect(hintDrawn('warrantyMonths'), 'مدة ضمانك للعيوب بعد البيع، واتركها فارغة إن لم يكن ضمان');
+      expect(hintDrawn('offloading'), 'من ينزّل البضاعة عند وصولها للمشتري، وهل في ذلك رسوم');
+      expect(hintDrawn('warrantyMonths'), 'ضمان العيوب منك أو من الوكيل، واتركها فارغة إن لم يكن ضمان');
       final Finder scope = scopeOf('cement', ListingOfferType.sale, 'condition');
       expect(inside(scope, find.text('الحالة')), findsOneWidget);
       expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-condition'))), findsOneWidget, reason: 'the hint is in the question\'s own frame, not another\'s');
@@ -68,6 +70,12 @@ void main() {
       // The words are IN the keyed line (the finder searches the root itself); a hire's words are not, and the same finder finds the sale's: a control for the absence.
       expect(hintHolding('availability', _availabilitySale), findsOneWidget);
       expect(hintHolding('availability', _availabilityHire), findsNothing);
+      // «الحالة» and «صفة المعلن» are drawn in the sale\'s words: a hire\'s and a wish\'s are not (each finder is held by the one that finds the sale\'s).
+      expect(hintHolding('condition', _conditionSale), findsOneWidget);
+      expect(hintHolding('condition', _conditionHire), findsNothing, reason: 'a sale is offered «فائض مشروع»; the hire\'s sentence does not explain it');
+      expect(hintHolding('condition', _conditionWish), findsNothing);
+      expect(hintHolding('sellerKind', _sellerKind), findsOneWidget);
+      expect(hintHolding('sellerKind', _sellerKindWish), findsNothing);
       // A sale of cement is asked none of a hire's questions: no operator, no shift, no deposit; and none of a wish's.
       for (final String key in <String>['withOperator', 'minRentalPeriod', 'shiftHours', 'fuelResponsibility', 'insuranceCover', 'requestScope', 'neededDuration']) {
         expect(hintDrawn(key), isNull, reason: key);
@@ -78,7 +86,7 @@ void main() {
       await openGoodsForm(tester, draft: _step3('cement', ListingOfferType.sale, unit: 'طبلية'), screen: kTallStep, openOnStep: 2);
       expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
       expect(find.text('عدد القطع في الطبلية الواحدة'), findsOneWidget);
-      expect(hintDrawn('piecesPerUnit'), 'عدد القطع نفسها لا العبوات التي تحويها، مثل 12');
+      expect(hintDrawn('piecesPerUnit'), 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة');
       expect(hintDrawn('palletCount'), 'كما تصل من المصنع، مثل 40 كيسًا');
       expect(find.text('السعر شامل التوصيل'), findsOneWidget);
       expect(hintDrawn('deliveryIncluded'), 'نعم إذا لم يدفع المشتري أجرة إضافية للتوصيل إلى موقعه');
@@ -104,19 +112,22 @@ void main() {
     testWidgets('step 2: «الحالة» and «التوفر» (a hire\'s own words, no shipment on its way), «نطاق الخدمة» (B5\'s), the operator, the shift, the minimum period, the fuel, the maintenance and the insurance', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('excavator', ListingOfferType.rent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('condition'), _condition);
+      expect(hintDrawn('condition'), _conditionHire);
+      expect(hintHolding('condition', _conditionSale), findsNothing, reason: 'a hire is not offered «فائض مشروع»: the sale\'s sentence explains it');
+      expect(hintHolding('condition', _conditionWish), findsNothing);
       expect(hintDrawn('availability'), _availabilityHire);
       expect(hintHolding('availability', _availabilitySale), findsNothing);
       expect(hintDrawn('deliveryScope'), 'إلى أين تنقل المعدة للمستأجر');
       expect(find.text('نطاق الخدمة'), findsOneWidget);
       expect(hintDrawn('withOperator'), 'هل يرافقها مشغّل من عندك، أم يشغّلها المستأجر بنفسه');
-      expect(hintDrawn('minRentalPeriod'), 'أقصر مدة تؤجّر بها، ومدة المشروع إلى أن ينتهي العمل');
+      expect(hintDrawn('minRentalPeriod'), 'أقصر مدة تقبل التأجير بها، ومدة المشروع: حتى ينتهي العمل');
       expect(hintDrawn('shiftHours'), 'ساعات العمل في اليوم التي يغطيها السعر، مثل 8 أو 10');
       expect(hintDrawn('fuelResponsibility'), 'من يتحمل ثمن الوقود، ومشمول يعني أنه داخل سعر الإيجار');
       expect(hintDrawn('maintenanceResponsibility'), 'على من تقع الصيانة الدورية وإصلاح الأعطال أثناء الإيجار');
       expect(hintDrawn('insuranceCover'), 'وثيقة تأمين على المعدة لدى شركة تأمين، لا مبلغ الضمان');
       expect(hintDrawn('origin'), _origin);
       expect(hintDrawn('sellerKind'), _sellerKind);
+      expect(hintHolding('sellerKind', _sellerKindWish), findsNothing, reason: 'a hire is not a request');
       // The machine block is the family\'s and keeps its words (B8b); a hire is asked none of a sale\'s supply questions (CONTROL of the absences: the hire\'s are drawn above).
       expect(hintDrawn('manufactureYear'), 'من لوحة الصانع أو الاستمارة إن وُجدت، مثل 2018');
       for (final String key in <String>['leadTimeDays', 'offloading', 'warrantyMonths', 'requestScope']) {
@@ -142,11 +153,14 @@ void main() {
       expect(stepTwoTitle, findsOneWidget);
       expect(find.text('الحالة المقبولة'), findsOneWidget);
       expect(hintDrawn('condition'), _conditionWish);
-      expect(hintHolding('condition', _condition), findsNothing, reason: 'the seller\'s words are not a buyer\'s');
+      expect(hintHolding('condition', _conditionSale), findsNothing, reason: 'the seller\'s words are not a buyer\'s');
+      expect(hintHolding('condition', _conditionHire), findsNothing, reason: 'the hirer\'s words are not a buyer\'s');
       expect(hintDrawn('requestScope'), 'هل تريد التوريد وحده، أم معه التركيب في موقعك');
       expect(hintDrawn('deliveryToSite'), 'نعم إذا كنت لا تريد استلام الطلب بنفسك من المورّد');
       expect(hintDrawn('origin'), _origin);
-      expect(hintDrawn('sellerKind'), _sellerKind);
+      expect(hintDrawn('sellerKind'), _sellerKindWish);
+      expect(hintHolding('sellerKind', _sellerKindWish), findsOneWidget);
+      expect(hintHolding('sellerKind', _sellerKind), findsNothing, reason: 'a request has no ad and no maker to confuse the person with');
       // The day is the form\'s own field, which draws its hint without the key the shared input gives: found by its words, under its label and above its field.
       expect(find.text(_neededByDate), findsOneWidget);
       expect(find.text('مطلوب قبل تاريخ'), findsOneWidget);
@@ -183,7 +197,10 @@ void main() {
       expect(hintDrawn('deliveryToSite'), 'نعم إذا كنت لا تريد نقل المعدة بنفسك إلى موقعك');
       expect(find.text(_neededByDate), findsOneWidget);
       expect(hintDrawn('origin'), _origin);
-      expect(hintDrawn('sellerKind'), _sellerKind);
+      expect(hintDrawn('sellerKind'), _sellerKindWish);
+      expect(hintHolding('sellerKind', _sellerKind), findsNothing, reason: 'a wish to hire is a request too');
+      expect(hintHolding('condition', _conditionHire), findsNothing, reason: 'a wish to hire says what it accepts, not what a hire explains');
+      expect(hintHolding('condition', _conditionSale), findsNothing);
     });
 
     testWidgets('step 3: «مدة الاستئجار والميزانية» asks «طريقة السداد» alone', (WidgetTester tester) async {
@@ -207,16 +224,16 @@ void main() {
       expect(inside(scope, find.text(' *')), findsOneWidget, reason: '«حدد الصنف» is required');
       expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-otherKind'))), findsOneWidget);
       expect(tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-otherKind'))).dy, lessThan(tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-condition'))).dy), reason: 'the one question of its own is first');
-      expect(hintDrawn('condition'), _condition);
+      expect(hintDrawn('condition'), _conditionSale);
       expect(hintDrawn('origin'), _origin);
       expect(hintDrawn('availability'), _availabilitySale);
-      expect(hintDrawn('warrantyMonths'), 'مدة ضمانك للعيوب بعد البيع، واتركها فارغة إن لم يكن ضمان');
+      expect(hintDrawn('warrantyMonths'), 'ضمان العيوب منك أو من الوكيل، واتركها فارغة إن لم يكن ضمان');
     });
 
     testWidgets('step 3 of that sale, by the carton: «عدد القطع في الكرتون الواحد» and «وزن الكرتون الواحد», with the blocks\' words', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _step3('otherBinders', ListingOfferType.sale, unit: 'كرتون'), screen: kTallStep, openOnStep: 2);
       expect(find.text('عدد القطع في الكرتون الواحد'), findsOneWidget);
-      expect(hintDrawn('piecesPerUnit'), 'عدد القطع نفسها لا العبوات التي تحويها، مثل 12');
+      expect(hintDrawn('piecesPerUnit'), 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة');
       expect(find.text('وزن الكرتون الواحد'), findsOneWidget);
       expect(hintDrawn('packageWeight'), 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50');
       expect(hintDrawn('deliveryIncluded'), 'نعم إذا لم يدفع المشتري أجرة إضافية للتوصيل إلى موقعه');
@@ -226,13 +243,13 @@ void main() {
       await openStepTwo(tester, stepTwoDraft('otherHeavyEquipment', ListingOfferType.rent));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('otherKind'), _otherKind);
-      expect(hintDrawn('condition'), _condition);
+      expect(hintDrawn('condition'), _conditionHire);
       expect(hintDrawn('manufactureYear'), 'من لوحة الصانع أو الاستمارة إن وُجدت، مثل 2018');
       expect(hintDrawn('operatingHours'), 'من عداد الساعات في المعدة لا الكيلومترات، مثل 4500 ساعة');
       expect(hintDrawn('availability'), _availabilityHire);
       expect(hintDrawn('deliveryScope'), 'إلى أين تنقل المعدة للمستأجر');
       expect(hintDrawn('withOperator'), 'هل يرافقها مشغّل من عندك، أم يشغّلها المستأجر بنفسه');
-      expect(hintDrawn('minRentalPeriod'), 'أقصر مدة تؤجّر بها، ومدة المشروع إلى أن ينتهي العمل');
+      expect(hintDrawn('minRentalPeriod'), 'أقصر مدة تقبل التأجير بها، ومدة المشروع: حتى ينتهي العمل');
       expect(hintDrawn('insuranceCover'), 'وثيقة تأمين على المعدة لدى شركة تأمين، لا مبلغ الضمان');
     });
 
@@ -242,6 +259,7 @@ void main() {
       expect(hintDrawn('otherKind'), _otherKind);
       expect(find.text('الحالة المقبولة'), findsOneWidget);
       expect(hintDrawn('condition'), _conditionWish);
+      expect(hintDrawn('sellerKind'), _sellerKindWish);
       expect(hintDrawn('requestScope'), 'هل تريد التوريد وحده، أم معه التركيب في موقعك');
       expect(hintDrawn('deliveryToSite'), 'نعم إذا كنت لا تريد استلام الطلب بنفسك من المورّد');
     });

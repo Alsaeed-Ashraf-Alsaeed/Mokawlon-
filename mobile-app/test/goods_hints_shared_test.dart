@@ -107,38 +107,87 @@ void main() {
     });
   });
 
-  group('THE WORDS OF A MODE: five questions say other words in other modes (four are B8d\'s, «نطاق الخدمة» of a hire is B5\'s), and every other question says the same words in all of them', () {
-    test('«الحالة» of a wish says what it accepts («الحالة المقبولة»), and the sale\'s and the hire\'s say what «جديد» and «مجدّد» are', () {
-      const String sellerWords = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
-      const String wishWords = 'الحالة التي تقبلها، واختر أي حالة إن كانت لا تهمك';
+  group('THE WORDS OF A MODE: six questions say other words in other modes (five are B8d\'s, «نطاق الخدمة» of a hire is B5\'s), and every other question says the same words in all of them', () {
+    test('«الحالة» is worded by the mode: a sale says what «فائض مشروع» and «مجدّد» are, a hire what «جديد» and «مجدّد» are (it is not offered «فائض مشروع»), a wish what it accepts and names «أي حالة»', () {
+      const String saleWords = 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال';
+      const String hireWords = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
+      const String wishWords = 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك';
       for (final String t in <String>['cement', 'excavator', 'powerTool', 'engineParts', 'otherBinders', 'otherMiscGeneral']) {
         final ListingTypeSpec spec = kListingTypes[t]!;
         for (final ListingOfferType offer in spec.offerTypes) {
           final SpecField f = _asked(t, offer, 'condition');
-          expect(f.hint, offer == _buy || offer == _wantRent ? wishWords : sellerWords, reason: '$t / ${offer.name}');
+          expect(f.hint, const <ListingOfferType, String>{_sale: saleWords, _rent: hireWords, _buy: wishWords, _wantRent: wishWords}[offer], reason: '$t / ${offer.name}');
           expect(f.label, offer == _buy || offer == _wantRent ? 'الحالة المقبولة' : 'الحالة', reason: '$t / ${offer.name}');
         }
       }
-      // «أي حالة» is the last answer of a wish and of nothing else: the wish\'s sentence names it, the others\' do not.
-      expect(_asked('cement', _buy, 'condition').options, contains('أي حالة'));
-      expect(_asked('cement', _sale, 'condition').options.where((String o) => !_asked('cement', _sale, 'condition').retired.contains(o)), isNot(contains('أي حالة')));
-      expect(sellerWords.contains('أي حالة'), isFalse);
+      // A sentence that names a chip names a chip the mode SHOWS: «فائض مشروع» is a chip of every sale and of no hire (146 types, 74 of them hired), and «أي حالة» a chip of a wish and of nothing else.
+      int sales = 0, hires = 0;
+      for (final ListingTypeSpec spec in kListingTypes.values) {
+        List<String> shown(ListingOfferType offer) {
+          final SpecField f = _asked(spec.key, offer, 'condition');
+          return <String>[for (final String o in f.options) if (!f.retired.contains(o)) o];
+        }
+        expect(shown(_sale), contains('فائض مشروع'), reason: '${spec.key}: the sale names «فائض مشروع» and shows it');
+        sales++;
+        expect(shown(_sale), isNot(contains('أي حالة')), reason: spec.key);
+        expect(shown(_buy), contains('أي حالة'), reason: spec.key);
+        if (!spec.offerTypes.contains(_rent)) continue;
+        hires++;
+        expect(shown(_rent), isNot(contains('فائض مشروع')), reason: '${spec.key}: a hire is not offered «فائض مشروع»');
+        expect(shown(_rent), isNot(contains('أي حالة')), reason: spec.key);
+        expect(shown(_wantRent), isNot(contains('فائض مشروع')), reason: spec.key);
+        expect(shown(_wantRent), contains('أي حالة'), reason: spec.key);
+      }
+      expect((sales, hires), (146, 74));
+      expect(kRentConditionHint, hireWords);
+      expect(kWantedConditionHint, wishWords);
+      expect(hireWords.contains('فائض'), isFalse, reason: 'a hire\'s words name no chip it is not offered');
+      expect(wishWords.contains('«أي حالة»'), isTrue, reason: 'the chip is quoted, so «اختر أي حالة» is not read as «pick any chip»');
+      expect(saleWords.contains('أي حالة') || hireWords.contains('أي حالة'), isFalse, reason: 'only the wish names «أي حالة»');
+      expect(<String>{saleWords, hireWords, wishWords}.length, 3, reason: 'three modes, three sentences');
+    });
+
+    test('«صفة المعلن» of a wish says whose kind it is («صاحب الطلب») and gives examples that are chips it shows; a sale and a hire keep the catalogue\'s words, which tell a seller not to answer with the maker\'s', () {
+      const String sellerWords = 'صفتك أنت كصاحب الإعلان، لا صفة الشركة المصنّعة';
+      const String wishWords = 'صفتك أنت كصاحب الطلب، مثل مقاول أو مصنع أو فرد';
+      for (final String t in <String>['cement', 'excavator', 'powerTool', 'engineParts', 'otherBinders', 'otherMiscGeneral']) {
+        final ListingTypeSpec spec = kListingTypes[t]!;
+        for (final ListingOfferType offer in spec.offerTypes) {
+          final SpecField f = _asked(t, offer, 'sellerKind');
+          final bool wish = offer == _buy || offer == _wantRent;
+          expect(f.hint, wish ? wishWords : sellerWords, reason: '$t / ${offer.name}');
+          expect(f.label, 'صفة المعلن', reason: '$t / ${offer.name}');
+          expect(f.required, !wish, reason: '$t / ${offer.name}: a wish requires nothing');
+          for (final String example in <String>['مقاول', 'مصنع', 'فرد']) {
+            expect(f.options, contains(example), reason: '$t / ${offer.name}: «$example» is an example the hint gives');
+          }
+        }
+      }
+      expect(kWantedSellerKindHint, wishWords);
+      expect(wishWords.contains('الإعلان'), isFalse, reason: 'a wish is a request, not an ad');
+      expect(wishWords.contains('الشركة المصنّعة'), isFalse, reason: 'a buyer has no maker to confuse himself with');
     });
 
     test('«التوفر» of a hire has no shipment on its way and no hand-over of a sale, and the sale\'s names both: a hire offers «متوفر الآن», «متوفر حسب الطلب» and «أخرى», a sale also «دفعة قادمة» and «كمية محدودة»', () {
-      const String sale = 'جاهزة عندك للتسليم، أو تجلبها بعد الطلب، أو في شحنة قادمة';
+      const String sale = 'جاهزة عندك للتسليم، أو تجهّزها بعد الطلب، أو في دفعة قادمة';
       const String hire = 'جاهزة عندك للتأجير، أو تجهّزها للمستأجر بعد الطلب';
       for (final String t in <String>['cement', 'excavator', 'powerTool', 'otherTools', 'generatorSet']) {
-        expect(_asked(t, _sale, 'availability').hint, sale, reason: t);
+        final String hint = _asked(t, _sale, 'availability').hint!;
+        expect(hint, sale, reason: t);
+        // A maker prepares the thing after the order, a reseller brings it: «تجهّزها» is both, and «دفعة» is any batch, not an import (the chip is «دفعة قادمة»).
+        expect(hint.contains('تجلبها'), isFalse, reason: '$t: «تجلبها» is a reseller\'s verb');
+        expect(hint.contains('شحنة'), isFalse, reason: '$t: a shipment narrows «دفعة قادمة» to an import');
       }
       for (final String t in <String>['excavator', 'powerTool', 'otherTools', 'generatorSet', 'scaffoldFrame']) {
         final SpecField f = _asked(t, _rent, 'availability');
         expect(f.hint, hire, reason: t);
         expect(f.hint!.contains('شحنة'), isFalse, reason: '$t: a hire has no shipment on its way');
         expect(f.hint!.contains('تسليم'), isFalse, reason: '$t: a hire is not a hand-over');
+        expect(f.hint!.contains('دفعة'), isFalse, reason: '$t: a hire has no batch coming');
         expect(f.options.where((String o) => !f.retired.contains(o)).toList(), <String>['متوفر الآن', 'متوفر حسب الطلب', 'أخرى'], reason: t);
       }
       expect(_asked('cement', _sale, 'availability').options, contains('دفعة قادمة'));
+      expect(hire, isNot(sale));
     });
 
     test('«نطاق الطلب» of a wish to buy asks whether the supplier also fits it, «المشغّل» of a wish to hire who drives it; «مطلوب التوصيل للموقع» says the order reaches the site instead of being collected, «مطلوب نقلها للموقع» that the person need not carry the machine', () {
@@ -162,7 +211,7 @@ void main() {
     });
 
     test('every other question says the same label and the same words in every mode it is asked in (so a hint is never made to address a seller, a hirer or a buyer without a pin saying so)', () {
-      const Set<String> byMode = <String>{'condition', 'availability', 'deliveryScope', 'requestScope', 'deliveryToSite'};
+      const Set<String> byMode = <String>{'condition', 'sellerKind', 'availability', 'deliveryScope', 'requestScope', 'deliveryToSite'};
       final Map<String, Set<String>> labels = <String, Set<String>>{}, hints = <String, Set<String>>{};
       for (final p in kSharedPins) {
         labels.putIfAbsent(p.key, () => <String>{}).add(p.label);
@@ -176,8 +225,10 @@ void main() {
           expect(labels[key]!.length, 1, reason: '$key has one label in every mode');
         }
       }
-      // The questions worded per mode are exactly these five: «نطاق الخدمة» of a hire is B5\'s, the other four are B8d\'s («نطاق الطلب» and «مطلوب التوصيل للموقع» each have a hire\'s own words, «الحالة» a wish\'s, «التوفر» a hire\'s).
-      expect(byMode.length, 5);
+      // The questions worded per mode are exactly these six: «نطاق الخدمة» of a hire is B5\'s, the other five are B8d\'s («نطاق الطلب» and «مطلوب التوصيل للموقع» each have a wish to hire\'s own words, «الحالة» has a hire\'s and a wish\'s beside the sale\'s, «صفة المعلن» a wish\'s, «التوفر» a hire\'s).
+      expect(byMode.length, 6);
+      // How many different sentences each says: «الحالة» three (a sale, a hire, a wish: the two wishes say the same), every other two («صفة المعلن»: the seller\'s, then the wish\'s; the rest: one mode\'s and the other\'s).
+      expect(<String, int>{for (final String k in byMode) k: hints[k]!.length}, <String, int>{'condition': 3, 'sellerKind': 2, 'availability': 2, 'deliveryScope': 2, 'requestScope': 2, 'deliveryToSite': 2});
     });
   });
 
@@ -216,7 +267,7 @@ void main() {
 
     test('an example of a number is a number a seller of ANY of the types that are asked it would write (a day count, a count of pieces, a weight): the examples are 3, 12, 50, 8 or 10, 10 days or 3 months', () {
       expect(kSharedPins.firstWhere((p) => p.key == 'leadTimeDays').hint.endsWith('مثل 3'), isTrue);
-      expect(kSharedPins.firstWhere((p) => p.key == 'piecesPerUnit' && p.offer == _sale).hint.endsWith('مثل 12'), isTrue);
+      expect(kSharedPins.firstWhere((p) => p.key == 'piecesPerUnit' && p.offer == _sale).hint.contains('، مثل 12،'), isTrue, reason: 'the example is 12, and the hint goes on to say when to leave the box empty');
       expect(kSharedPins.firstWhere((p) => p.key == 'packageWeight' && p.offer == _sale).hint.endsWith('مثل 50'), isTrue);
       expect(kSharedPins.firstWhere((p) => p.key == 'shiftHours').hint.endsWith('مثل 8 أو 10'), isTrue);
       expect(kSharedPins.firstWhere((p) => p.key == 'neededDuration').hint.endsWith('مثل 10 أيام أو 3 أشهر'), isTrue);
@@ -292,7 +343,7 @@ void main() {
 
   group('STEP 3: the unit-bound questions under the label of the unit, and the price terms', () {
     test('«عدد القطع في …» (a pallet, a carton, a set, a box) and «وزن …» (a bag, a box, a carton) are asked under the label of the unit with the block\'s hint, for a sale and for a wish to buy, a named type and an «أخرى» type alike', () {
-      const String pieces = 'عدد القطع نفسها لا العبوات التي تحويها، مثل 12', weight = 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50';
+      const String pieces = 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة', weight = 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50';
       const Map<String, String> piecesLabels = <String, String>{'طبلية': 'عدد القطع في الطبلية الواحدة', 'كرتون': 'عدد القطع في الكرتون الواحد', 'طقم': 'عدد القطع في الطقم الواحد', 'علبة': 'عدد القطع في العلبة الواحدة'};
       const Map<String, String> weightLabels = <String, String>{'كيس': 'وزن الكيس الواحد', 'علبة': 'وزن العلبة الواحدة', 'كرتون': 'وزن الكرتون الواحد'};
       for (final String t in <String>['cement', 'otherSpareParts', 'handTool', 'otherMiscGeneral']) {

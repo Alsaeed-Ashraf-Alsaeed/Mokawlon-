@@ -480,7 +480,7 @@ const List<String> _otherPartUnits = <String>['قطعة', 'طقم', 'كرتون'
 
 const SpecField _origin = SpecField(
     key: 'origin', label: 'بلد المنشأ', kind: SpecKind.text,
-    hint: 'بلد التصنيع لا بلد الاستيراد، مثل تركيا أو اليابان');
+    hint: 'بلد الصنع أو الاستخراج لا الاستيراد، مثل تركيا أو اليابان');
 const SpecField _manufactureYear = SpecField(
     key: 'manufactureYear', label: 'سنة الصنع', kind: SpecKind.integer,
     min: 1950, max: 2100,
@@ -504,7 +504,7 @@ const SpecField _reachMeters = SpecField(
 const SpecField _warrantyMonths = SpecField(
     key: 'warrantyMonths', label: 'مدة الضمان', kind: SpecKind.integer,
     unit: 'شهر', min: 0, max: 240,
-    hint: 'مدة ضمانك للعيوب بعد البيع، واتركها فارغة إن لم يكن ضمان');
+    hint: 'ضمان العيوب منك أو من الوكيل، واتركها فارغة إن لم يكن ضمان');
 const SpecField _sasoCertified = SpecField(
     key: 'sasoCertified', label: 'مطابق للمواصفة السعودية (SASO)',
     kind: SpecKind.boolean,
@@ -702,7 +702,7 @@ const List<SpecField> kCommonFields = <SpecField>[
         'أي حالة',
       ],
       required: true,
-      hint: 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال'),
+      hint: 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال'),
   _origin,
   SpecField(
       key: 'sellerKind',
@@ -747,7 +747,7 @@ const List<SpecField> kUnitFields = <SpecField>[
       kind: SpecKind.integer,
       min: 1,
       max: 100000,
-      hint: 'عدد القطع نفسها لا العبوات التي تحويها، مثل 12'),
+      hint: 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة'),
   SpecField(
       key: 'packageWeight',
       label: 'وزن العبوة',
@@ -830,7 +830,7 @@ const List<SpecField> kSupplyFields = <SpecField>[
         'أخرى',
       ],
       required: true,
-      hint: 'جاهزة عندك للتسليم، أو تجلبها بعد الطلب، أو في شحنة قادمة'),
+      hint: 'جاهزة عندك للتسليم، أو تجهّزها بعد الطلب، أو في دفعة قادمة'),
   SpecField(
       key: 'leadTimeDays',
       label: 'مدة التوريد',
@@ -838,7 +838,7 @@ const List<SpecField> kSupplyFields = <SpecField>[
       unit: 'يوم',
       min: 0,
       max: 365,
-      hint: 'من تأكيد الطلب حتى تصل البضاعة إلى المشتري، مثل 3'),
+      hint: 'من تأكيد الطلب حتى تسليمه للمشتري، مثل 3'),
   SpecField(
       key: 'deliveryScope',
       label: 'نطاق التوصيل',
@@ -862,7 +862,7 @@ const List<SpecField> kSupplyFields = <SpecField>[
       kind: SpecKind.choice,
       options: <String>['على المشتري', 'مشمول في السعر', 'مقابل رسوم إضافية',
           'أخرى'],
-      hint: 'من ينزّل الحمولة من الشاحنة عند المشتري، وهل في ذلك رسوم'),
+      hint: 'من ينزّل البضاعة عند وصولها للمشتري، وهل في ذلك رسوم'),
   _warrantyMonths,
 ];
 
@@ -893,7 +893,7 @@ const List<SpecField> kRentFields = <SpecField>[
       ],
       required: true,
       retired: <String>['نصف يوم', '3 أشهر'],
-      hint: 'أقصر مدة تؤجّر بها، ومدة المشروع إلى أن ينتهي العمل'),
+      hint: 'أقصر مدة تقبل التأجير بها، ومدة المشروع: حتى ينتهي العمل'),
   SpecField(
       key: 'shiftHours',
       label: 'ساعات الوردية',
@@ -957,7 +957,7 @@ const List<SpecField> kWantedFields = <SpecField>[
       key: 'neededByDate',
       label: 'مطلوب قبل تاريخ',
       kind: SpecKind.text,
-      hint: 'آخر موعد تحتاج فيه التسليم في موقعك'),
+      hint: 'آخر يوم تقبل أن تستلم فيه ما تطلبه'),
   SpecField(
       key: 'neededDuration',
       label: 'المدة المطلوبة',

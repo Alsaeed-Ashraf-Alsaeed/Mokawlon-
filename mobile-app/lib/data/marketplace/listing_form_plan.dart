@@ -198,7 +198,13 @@ const String kRentServiceScopeHint = 'إلى أين تنقل المعدة للم
 /// «الحالة» of a wish (§5.2): what the person would take.
 const String kWantedConditionLabel = 'الحالة المقبولة';
 /// The sentence under it (B8d): the catalogue's one for «الحالة» says what «جديد» and «مجدّد» are, to a person who describes what he HAS; a wish describes what it would take, so it says that, and that «أي حالة» is the answer when it makes no difference.
-const String kWantedConditionHint = 'الحالة التي تقبلها، واختر أي حالة إن كانت لا تهمك';
+const String kWantedConditionHint = 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك';
+
+/// The sentence under «الحالة» of a HIRE (B8d fix): the catalogue's one is a sale's and explains «فائض مشروع» and «مجدّد», but a hire offers no «فائض مشروع» (nor «سكراب»), so it keeps the words that explain «جديد» and «مجدّد».
+const String kRentConditionHint = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
+
+/// «صفة المعلن» of a WISH (B8d fix): the catalogue's hint tells a seller not to answer with the maker's kind; a person who wants something has no maker to confuse himself with, so it says whose kind it is and gives examples. A sale and a hire keep the catalogue's.
+const String kWantedSellerKindHint = 'صفتك أنت كصاحب الطلب، مثل مقاول أو مصنع أو فرد';
 
 /// The sentence under «التوفر» of a HIRE (B8d): the catalogue's one for a sale names the shipment on its way, which a hire has no answer for (it offers «متوفر الآن», «متوفر حسب الطلب» and «أخرى»), and the hand-over of a sale.
 const String kRentAvailabilityHint = 'جاهزة عندك للتأجير، أو تجهّزها للمستأجر بعد الطلب';
@@ -282,14 +288,15 @@ SpecField? _ownFor(ListingTypeSpec spec, ListingMode mode, SpecField f) {
 }
 
 /// «الحالة», «بلد المنشأ», «صفة المعلن», «طريقة السداد»: a sale asks them as declared, but never offers «أي حالة»; a hire is not offered «سكراب» or «فائض مشروع» either;
-/// a wish asks «الحالة المقبولة» and says «أي حالة» last, and requires none of them; a wish to rent is not offered «سكراب» or «فائض مشروع» either.
+/// a wish asks «الحالة المقبولة» and says «أي حالة» last, and requires none of them; a wish to rent is not offered «سكراب» or «فائض مشروع» either. Two of the four carry a hint of a mode's own (B8d fix): «الحالة» of a hire
+/// ([kRentConditionHint]; the catalogue's is the sale's and explains «فائض مشروع», which a hire is not offered), «الحالة المقبولة» of a wish ([kWantedConditionHint]) and «صفة المعلن» of a wish ([kWantedSellerKindHint]).
 SpecField _commonFor(ListingMode mode, SpecField f) {
   if (f.key == 'condition') {
     switch (mode) {
       case ListingMode.sale:
         return _worded(f, retired: <String>[...f.retired, 'أي حالة']);
       case ListingMode.rent:
-        return _worded(f, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع', 'أي حالة']);
+        return _worded(f, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع', 'أي حالة'], hint: kRentConditionHint);
       case ListingMode.wantedBuy:
         return _worded(f, label: kWantedConditionLabel, required: false, hint: kWantedConditionHint);
       case ListingMode.wantedRent:
@@ -297,6 +304,7 @@ SpecField _commonFor(ListingMode mode, SpecField f) {
         return _worded(f, label: kWantedConditionLabel, required: false, retired: <String>[...f.retired, 'سكراب', 'فائض مشروع'], hint: kWantedConditionHint);
     }
   }
+  if (f.key == 'sellerKind' && mode.isWanted) return _worded(f, required: false, hint: kWantedSellerKindHint);
   return mode.isWanted && f.required ? _worded(f, required: false) : f;
 }
 
