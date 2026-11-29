@@ -58,14 +58,14 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 /// completed files (the third never finished uploading).
 Map<String, dynamic> _row(String caseNumber,
         {String status = 'received', bool open = true, String subject = 'إعلان بسعر غير صحيح', String action = 'none',
-        int stages = 2, int evidence = 2}) =>
+        int stages = 2, int evidence = 2, bool routed = false}) =>
     <String, dynamic>{
       'caseNumber': caseNumber, 'status': status, 'statusLabel': 'x', 'isOpen': open, 'category': 'ad', 'categoryLabel': 'x',
       'subject': subject, 'complainantName': 'مشتكي التجربة', 'complainantPhone': _complainantPhone, 'againstPhone': _againstPhone,
       'againstId': _against, 'registeredAt': '2026-11-01T10:05:00.000Z', 'dueAt': '2026-11-08T10:05:00.000Z',
       'closedAt': open ? null : '2026-11-02T09:30:00.000Z', 'elapsedLabel': 'يومان', 'overdue': false, 'paused': false,
       'metSla': open ? null : true, 'lastAction': action, 'actionLabel': 'x', 'appealCount': 0, 'evidenceCount': evidence,
-      'stageCount': stages, 'stuck': false,
+      'stageCount': stages, 'stuck': false, 'routed': routed,
     };
 
 /// Q8's case: the row, and its file, its text naming the case.
@@ -375,6 +375,72 @@ void main() {
     await _settle(tester);
     expect(<int>[find.text('بانتظار إيضاح من مقدم الشكوى').evaluate().length, find.text('قيد المعالجة').evaluate().length], <int>[1, 0],
         reason: 'a move made before the read was asked was laid over its answer, undoing what changed since');
+  });
+
+  // pwR5-B4b (0528). A routed card is the server's word about THIS moderator; a read says it afresh, both ways.
+  testWidgets('A ROUTED CARD IS A READ\'S WORD, both ways: the tie lifted brings the moves back with the words typed before, and a tie made since says it '
+      'with no press', (WidgetTester tester) async {
+    const String typed = 'يرجى توضيح تاريخ الواقعة';
+    final _Server s = _Server(<FutureOr<http.Response> Function()>[
+      _page(<Object>[_row(_c1, action: 'adCorrected')]),
+      // Read again after the 409 below: the tie was lifted meanwhile (the other moderators were taken off the list).
+      _page(<Object>[_row(_c1, action: 'adCorrected')]),
+      // And once more: a tie made since, said by the server before any press.
+      _page(<Object>[_row(_c1, action: 'adCorrected', routed: true)]),
+    ]);
+    s.decision = (String n, Map<String, dynamic> body) => _refusal(409, 'conflict', 'routed');
+    await _openRegister(tester, s);
+    await tester.enterText(find.byType(TextField), typed);
+    await _tapButton(tester, 'بدء المعالجة');
+    await _drainToasts(tester);
+    expect(<int>[
+      find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+      find.byType(TextField, skipOffstage: false).evaluate().length,
+      find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+    ], <int>[1, 0, 0], reason: 'the 409 flipped the card');
+    await _heard(tester);
+    expect(s.count(_open), 2, reason: 'the push read the register again');
+    expect(<int>[
+      find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+      find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+    ], <int>[0, 1], reason: 'the tie was lifted: the moves are back');
+    expect(tester.widget<TextField>(find.byType(TextField)).controller!.text, typed, reason: 'what was typed before the refusal was kept for the day the moves came back');
+    await _heard(tester);
+    expect(s.count(_open), 3);
+    expect(<int>[
+      find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+      find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+    ], <int>[1, 0], reason: 'a tie made since was said by the next read, with no press');
+  });
+
+  testWidgets('A FLIP MADE WHILE A QUIET READ WAS OUT stays when that read lands with the older, free row; a flip made before a read was asked is that read\'s '
+      'to undo', (WidgetTester tester) async {
+    final Completer<http.Response> again = Completer<http.Response>();
+    final _Server s = _Server(<FutureOr<http.Response> Function()>[
+      _page(<Object>[_row(_c1, action: 'adCorrected')]),
+      () => again.future,
+      _page(<Object>[_row(_c1, action: 'adCorrected')]),
+    ]);
+    s.decision = (String n, Map<String, dynamic> body) => _refusal(409, 'conflict', 'routed');
+    await _openRegister(tester, s);
+    await _heard(tester);
+    expect(s.count(_open), 2, reason: 'the quiet read is out');
+    await _tapButton(tester, 'بدء المعالجة');
+    await _drainToasts(tester);
+    expect(find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false), findsOneWidget, reason: 'flipped at once');
+    again.complete(_page(<Object>[_row(_c1, action: 'adCorrected')])());
+    await _settle(tester);
+    expect(<int>[
+      find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+      find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+    ], <int>[1, 0], reason: 'the read was asked before the flip: its older row brought the moves back to a case the door refuses');
+    // A read asked AFTER the flip is newer than it: it says what is true now.
+    await _heard(tester);
+    expect(s.count(_open), 3);
+    expect(<int>[
+      find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+      find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+    ], <int>[0, 1], reason: 'a flip made before the read was asked was laid over its answer, undoing what changed since');
   });
 
   testWidgets('A PULL asked while a closing move was on its way does not bring the case back when it lands after the move',

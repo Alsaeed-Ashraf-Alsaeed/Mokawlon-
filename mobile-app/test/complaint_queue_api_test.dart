@@ -56,14 +56,14 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
 Map<String, dynamic> _row(String caseNumber,
         {String status = 'received', bool open = true, String subject = 'إعلان بسعر غير صحيح', String? againstId = _against,
         String againstPhone = _againstPhone, String clock = 'يومان', bool overdue = false, bool paused = false, String action = 'none',
-        int appeals = 0, int evidence = 2, int stages = 1, bool stuck = false}) =>
+        int appeals = 0, int evidence = 2, int stages = 1, bool stuck = false, Object? routed = false}) =>
     <String, dynamic>{
       'caseNumber': caseNumber, 'status': status, 'statusLabel': 'x', 'isOpen': open, 'category': 'ad', 'categoryLabel': 'x',
       'subject': subject, 'complainantName': 'مشتكي التجربة', 'complainantPhone': _complainantPhone, 'againstPhone': againstPhone,
       'againstId': againstId, 'registeredAt': '2026-11-01T10:05:00.000Z', 'dueAt': '2026-11-08T10:05:00.000Z',
       'closedAt': open ? null : '2026-11-02T09:30:00.000Z', 'elapsedLabel': clock, 'overdue': overdue, 'paused': paused,
       'metSla': open ? null : true, 'lastAction': action, 'actionLabel': 'x', 'appealCount': appeals, 'evidenceCount': evidence,
-      'stageCount': stages, 'stuck': stuck,
+      'stageCount': stages, 'stuck': stuck, 'routed': routed,
     };
 
 /// Q8's case (CASE_VIEW): the row, and its file.
@@ -192,6 +192,31 @@ void main() {
       final QueuedComplaint b = page.rows.last;
       expect(<Object?>[b.againstId, b.againstPhone, b.overdue, b.stuck], <Object?>[null, '', true, false],
           reason: 'a case against nobody with an account, and a blank phone, is no one — not an error');
+    });
+
+    test('0528: routed is only a literal true and never beside stuck; an older server that sends none reads as not routed; asRouted() is the same row, routed, with the deadlock warning gone', () async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      final Map<String, dynamic> noKey = _row('MK-2026-000107')..remove('routed');
+      s.rows = _items(<Map<String, dynamic>>[
+        _row(_c1, routed: true),
+        _row(_c2, routed: 'true'),
+        _row('MK-2026-000103', routed: 1),
+        _row('MK-2026-000104', routed: null),
+        _row('MK-2026-000105', routed: true, stuck: true),
+        _row('MK-2026-000106', stuck: true, subject: 'عالقة'),
+        noKey,
+      ]);
+      final List<QueuedComplaint> rows = (await s.api.page(open: true)).rows;
+      expect(<bool>[for (final QueuedComplaint r in rows) r.routed], <bool>[true, false, false, false, true, false, false],
+          reason: 'a string, a number, null and no key at all are not «routed»');
+      expect(<bool>[for (final QueuedComplaint r in rows) r.stuck], <bool>[false, false, false, false, false, true, false],
+          reason: 'a server that says both is read as routed, the safer card');
+      final QueuedComplaint was = rows[5];
+      final QueuedComplaint now = was.asRouted();
+      expect(<Object?>[now.routed, now.stuck, now.caseNumber, now.subject, now.status, now.isOpen, now.stageCount, now.evidenceCount, now.againstId, now.lastAction],
+          <Object?>[true, false, was.caseNumber, was.subject, was.status, was.isOpen, was.stageCount, was.evidenceCount, was.againstId, was.lastAction],
+          reason: 'one copy: nothing else of the row moved');
+      expect(was.stuck, isTrue, reason: 'the row it was flipped from is not changed');
     });
 
     test('N-1: a stage whose server words address the complainant («منك», «بطلبك») is said in the moderator\'s; every other stage keeps the server\'s words', () async {
@@ -357,6 +382,9 @@ void main() {
       await _settle(tester);
     }
 
+    String boxOf(WidgetTester tester, int i) =>
+        tester.widget<TextField>(find.byType(TextField, skipOffstage: false).at(i)).controller!.text;
+
     testWidgets('A ROW: the case, its category, status, appeals and the door\'s clock, overdue; registered and due in Riyadh\'s time; the parties; the record\'s size; no file read until asked; the action, the note and the moves an open case offers', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, appeals: 2, overdue: true)]);
       await pump(tester, s);
@@ -387,7 +415,8 @@ void main() {
         find.text(kComplaintQueueStuck).evaluate().length,
         find.text('طلب إيضاح', skipOffstage: false).evaluate().length,
         find.text('بدء المعالجة').evaluate().length,
-      ], <int>[1, 0, 1, 0, 1], reason: 'waiting on the complainant: the clock stopped and not overdue, the deadlock said, no second ask');
+        find.text(kComplaintQueueRouted).evaluate().length,
+      ], <int>[1, 0, 1, 0, 1, 0], reason: 'waiting on the complainant: the clock stopped and not overdue, the deadlock said, no second ask, and never «another decides» beside it');
       // The ask is what the case WAS moved by, not what the next move does (found 1): the picker starts empty.
       expect(<int>[find.text('طلب إيضاح من مقدم الشكوى').evaluate().length, find.text(kComplaintQueuePickAction).evaluate().length], <int>[0, 1],
           reason: 'a request for a clarification is not taken over as the action of the next move');
@@ -399,6 +428,87 @@ void main() {
         find.text('طلب إيضاح').evaluate().length,
         find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
       ], <int>[1, 1, 0, 1, 0], reason: 'in review: no files counted, the clock running, no deadlock, no second start');
+    });
+
+    testWidgets('A ROUTED ROW (0528): another moderator decides it, said once and before anything else — no action picker, no note box, no move — while the file is still opened and read; the deadlock warning never beside it', (WidgetTester tester) async {
+      // The server says BOTH, which it never does (they are disjoint): the card says routed, the safer one.
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, routed: true, stuck: true, action: 'adCorrected')]);
+      await pump(tester, s);
+      expect(<int>[
+        find.text(kComplaintQueueRouted).evaluate().length,
+        find.byKey(const ValueKey<String>('complaint-routed-$_c1')).evaluate().length,
+        find.text(kComplaintQueueStuck, skipOffstage: false).evaluate().length,
+      ], <int>[1, 1, 0]);
+      for (final String gone in <String>[
+        'الإجراء المتخذ *', 'ما يُسجَّل في السجل ويصل لمقدم الشكوى', 'بدء المعالجة', 'طلب إيضاح', 'تمت المعالجة', 'إغلاق دون إجراء', kComplaintQueuePickAction,
+      ]) {
+        expect(find.text(gone, skipOffstage: false), findsNothing, reason: gone);
+      }
+      expect(find.byType(TextField, skipOffstage: false), findsNothing, reason: 'a note box on a case he may not decide');
+      expect(
+          find.descendant(of: find.byType(ComplaintQueueApiPage), matching: find.byWidgetPredicate((Widget w) => w is TextButton || w is OutlinedButton || w is ElevatedButton || w is FilledButton), skipOffstage: false),
+          findsOneWidget,
+          reason: 'only «ملف الشكوى» is a button on this card');
+      expect(find.descendant(of: find.byType(ComplaintQueueApiPage), matching: find.text(kComplaintQueueOpenFile)), findsOneWidget);
+      // The file stays readable: W routes the decision, it hides nothing.
+      await openFile(tester);
+      expect(s.said, <String>[_open, 'GET /admin/complaints/$_c1']);
+      expect(find.text('السعر في الإعلان أقل من السعر الحقيقي'), findsOneWidget);
+      expect(<int>[find.byType(TextField, skipOffstage: false).evaluate().length, find.text(kComplaintQueueRouted).evaluate().length], <int>[0, 1],
+          reason: 'opening the file brought the note box back, or said the sentence twice');
+    });
+
+    testWidgets('A ROUTED ROW and a free one on one page: the sentence is on the first and only the first; the second keeps its picker, note box and moves', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, routed: true), _row(_c2, subject: 'الثانية')]);
+      await pump(tester, s);
+      expect(<int>[
+        find.text(kComplaintQueueRouted).evaluate().length,
+        find.byKey(const ValueKey<String>('complaint-routed-$_c1')).evaluate().length,
+        find.byKey(const ValueKey<String>('complaint-routed-$_c2'), skipOffstage: false).evaluate().length,
+        find.byType(TextField, skipOffstage: false).evaluate().length,
+        find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+      ], <int>[1, 1, 0, 1, 1]);
+    });
+
+    testWidgets('A CLOSED ROW never says «another moderator decides», whatever was sent: it never had a move to refuse', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
+      await pump(tester, s);
+      s.rows = _items(<Map<String, dynamic>>[_row(_c1, status: 'resolved', open: false, routed: true)]);
+      await tapText(tester, 'المغلقة');
+      expect(s.said.last, _closed);
+      expect(<int>[
+        find.text(_c1).evaluate().length,
+        find.text(kComplaintQueueRouted, skipOffstage: false).evaluate().length,
+        find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+      ], <int>[1, 0, 0]);
+    });
+
+    testWidgets('A PRESS ANSWERED 409 «routed» (a tie made since the read, or a server that never sent the flag) FLIPS that row: the sentence up front, no more moves — and another case\'s draft is untouched', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected'), _row(_c2, subject: 'الثانية', action: 'adCorrected')]);
+      await pump(tester, s);
+      await tester.enterText(find.byType(TextField).first, 'يرجى توضيح تاريخ الواقعة');
+      await tester.enterText(find.byType(TextField, skipOffstage: false).at(1), 'مسودة الثانية');
+      expect(<int>[find.text(kComplaintQueueRouted).evaluate().length, find.text('بدء المعالجة', skipOffstage: false).evaluate().length], <int>[0, 2],
+          reason: 'before the press both cases offer their moves');
+      s.decision = (_) => _refusal(409, 'conflict', 'routed');
+      await tapButton(tester, 'بدء المعالجة');
+      await _drainToasts(tester);
+      expect(s.said.where((String l) => l.startsWith('POST')).length, 1, reason: 'one press, one request');
+      expect(<int>[
+        find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+        find.text(kComplaintQueueRouted, skipOffstage: false).evaluate().length,
+        find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+        find.byType(TextField, skipOffstage: false).evaluate().length,
+        find.text(_failed).evaluate().length,
+      ], <int>[1, 1, 1, 1, 0], reason: 'the flipped case says it once and draws no move or box; the other keeps its own');
+      expect(boxOf(tester, 0), 'مسودة الثانية', reason: 'the first remaining box is the SECOND case\'s, with its draft');
+      // The press is not repeated: pressing the one move left is the second case's, and the first stays flipped.
+      s.decision = (Map<String, dynamic> body) => http.Response(
+          jsonEncode(<String, dynamic>{'complaint': _case(_c2, status: 'inReview', action: body['action'] as String)}), 200, headers: _json);
+      await tapButton(tester, 'بدء المعالجة');
+      expect(s.said.last, 'POST /admin/complaints/$_c2/decision');
+      expect(find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false), findsOneWidget);
+      await _drainToasts(tester);
     });
 
     testWidgets('THE FILE: one Q8 read on the tap — the text, the email, the advert, the source, the timeline with its internal stage marked, the files; the box stays empty, for the note on record is the last move\'s words and not the next move\'s (pwR5-B4)', (WidgetTester tester) async {
@@ -569,9 +679,6 @@ void main() {
       await _drainToasts(tester);
     });
 
-    String boxOf(WidgetTester tester, int i) =>
-        tester.widget<TextField>(find.byType(TextField, skipOffstage: false).at(i)).controller!.text;
-
     // pwR5-B4. A moderator asked the complainant for a clarification, the door accepted, and the box still held the request:
     // the next move (a closing, or a second ask) sent it to the complainant as its own words. A move the door ACCEPTED spends
     // its note; one it refused keeps it, for the moderator to correct and send again.
@@ -606,8 +713,8 @@ void main() {
       });
     }
 
-    testWidgets('A REFUSED MOVE KEEPS THE NOTE, whatever the refusal — the page\'s rule, routed, no network, any other failure — and the '
-        'move sent again with it goes through and then empties the box', (WidgetTester tester) async {
+    testWidgets('A REFUSED MOVE KEEPS THE NOTE, whatever the refusal — the page\'s rule, no network, any other failure (routed has its own test: it '
+        'flips the card) — and the move sent again with it goes through and then empties the box', (WidgetTester tester) async {
       const String typed = 'يرجى توضيح تاريخ الواقعة';
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
       await pump(tester, s);
@@ -621,10 +728,6 @@ void main() {
       await _settle(tester);
       await tester.tap(find.text('بدء دراسة الشكوى').last);
       await _settle(tester);
-      s.decision = (_) => _refusal(409, 'conflict', 'routed');
-      await tapButton(tester, 'بدء المعالجة');
-      expect(find.text(kComplaintQueueRouted), findsOneWidget);
-      expect(boxOf(tester, 0), typed, reason: 'routed');
       s.decision = (_) => throw http.ClientException('offline');
       await tapButton(tester, 'بدء المعالجة');
       expect(find.text(_offline), findsOneWidget);
@@ -669,15 +772,12 @@ void main() {
       await _drainToasts(tester);
     });
 
-    testWidgets('REFUSED MOVES: routed stays beside the case; gone leaves; no network and any other failure are said, and the buttons come back', (WidgetTester tester) async {
+    testWidgets('REFUSED MOVES: no network and any other failure are said, and the buttons come back; gone leaves (routed flips the card: its own test)', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
       await pump(tester, s);
-      s.decision = (_) => _refusal(409, 'conflict', 'routed');
-      await tapButton(tester, 'بدء المعالجة');
-      expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueRouted).evaluate().length], <int>[1, 1]);
       s.decision = (_) => throw http.ClientException('offline');
       await tapButton(tester, 'بدء المعالجة');
-      expect(<int>[find.text(kComplaintQueueRouted).evaluate().length, find.text(_offline).evaluate().length], <int>[0, 1]);
+      expect(<int>[find.text(_c1).evaluate().length, find.text(kComplaintQueueRouted).evaluate().length, find.text(_offline).evaluate().length], <int>[1, 0, 1]);
       s.decision = (_) => _refusal(500, 'internal');
       await tapButton(tester, 'بدء المعالجة');
       expect(find.text(_failed), findsOneWidget);

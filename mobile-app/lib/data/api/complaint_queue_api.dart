@@ -37,6 +37,7 @@ class QueuedComplaint {
     required this.evidenceCount,
     required this.stageCount,
     required this.stuck,
+    required this.routed,
   });
 
   /// Tolerant of missing and wrong-typed fields, as [QueuedReport.fromJson]
@@ -65,7 +66,10 @@ class QueuedComplaint {
       appealCount: count(j['appealCount']),
       evidenceCount: count(j['evidenceCount']),
       stageCount: count(j['stageCount']),
-      stuck: j['stuck'] == true,
+      // 0528: only a literal true, as `stuck` is. Never together with `stuck`: a server that says both is read as routed, the safer card
+      // (no move offered); an older server never sends it, and its 409 `routed` still flips the card ([asRouted]).
+      stuck: j['stuck'] == true && j['routed'] != true,
+      routed: j['routed'] == true,
     );
   }
 
@@ -103,6 +107,36 @@ class QueuedComplaint {
   /// No live moderator without a connection to the case exists (0282): the
   /// register's deadlock, which lets a connected one decide it.
   final bool stuck;
+
+  /// THIS moderator is connected to a party of the case and another moderator is free, so the door will refuse him a move (`routed` 409,
+  /// 0528): the server's word, about the caller, asked per row. The card says so before any press and offers no move.
+  final bool routed;
+
+  /// This row once a press was refused as routed: the same case, now known to be another moderator's (a tie made since the read, or a
+  /// server that never sent the flag), so the deadlock warning is gone with it.
+  QueuedComplaint asRouted() => QueuedComplaint(
+        caseNumber: caseNumber,
+        status: status,
+        isOpen: isOpen,
+        category: category,
+        subject: subject,
+        complainantName: complainantName,
+        complainantPhone: complainantPhone,
+        againstPhone: againstPhone,
+        againstId: againstId,
+        registeredAt: registeredAt,
+        dueAt: dueAt,
+        closedAt: closedAt,
+        clock: clock,
+        overdue: overdue,
+        paused: paused,
+        lastAction: lastAction,
+        appealCount: appealCount,
+        evidenceCount: evidenceCount,
+        stageCount: stageCount,
+        stuck: false,
+        routed: true,
+      );
 }
 
 /// A case's file, as Q8 (and Q9's answer) carries it: what the queue's row

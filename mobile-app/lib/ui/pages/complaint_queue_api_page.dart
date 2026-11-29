@@ -446,6 +446,21 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
     showAlertToast(kComplaintQueueClosed, context);
   }
 
+  /// Q9's 409 `routed`: the case is flipped to routed where it now stands in the list (the row read again since the press, if it was),
+  /// and the change is kept in [_changedHere] so a read asked before it landed does not lay the old row back over it.
+  void _routedSince(String caseNumber) {
+    QueuedComplaint? now;
+    setState(() {
+      _rows = <QueuedComplaint>[
+        for (final QueuedComplaint x in _rows)
+          if (x.caseNumber == caseNumber) (now = x.asRouted()) else x,
+      ];
+    });
+    final QueuedComplaint? flipped = now;
+    if (flipped != null) _changedHere.add((caseNumber, flipped));
+    showAlertToast(kComplaintQueueRouted, context);
+  }
+
   Future<void> _decide(QueuedComplaint c, ComplaintStatus status) async {
     final String n = c.caseNumber;
     // Nothing shown is nothing sent: the refusal below is the one for «لا يوجد إجراء».
@@ -468,8 +483,10 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
       if (_final(e, n)) return;
       if (e is ApiException && e.code == 'conflict' && e.reason == 'closed') return _closedSince(c);
       if (e is ApiException && e.code == 'conflict' && e.reason == 'routed') {
-        // The case still waits, for a moderator with no connection to it.
-        return _say(n, kComplaintQueueRouted);
+        // The case still waits, for a moderator with no connection to it: the card now says so up front and offers no move, instead of
+        // the same buttons again (an older server that never sent the flag, or a tie made since the read). What was typed stays in
+        // its box ([_notes]), for the day the tie is lifted and the moves come back; nothing was sent, so nothing was spent.
+        return _routedSince(n);
       }
       return _say(n, e is ApiException && e.isNetwork ? apiMessage(e) : 'تعذر حفظ القرار — تأكد أنك مسجل الدخول بحساب مشرف.');
     }
@@ -680,6 +697,10 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
   Widget _card(QueuedComplaint c) {
     final bool busy = _busy.contains(c.caseNumber);
     final ComplaintFile? file = _files[c.caseNumber];
+    // Another moderator decides this one (0528): said before anything else on the card, and no move is drawn below. Only an open case: a
+    // closed one never had moves, and the server never says it of one. The file stays readable: the queue has always shown a tied moderator
+    // the whole case, and hiding it would be a disclosure decision nobody has made.
+    final bool routed = c.isOpen && c.routed;
     return Container(
       margin: EdgeInsets.only(bottom: 12.h),
       padding: EdgeInsets.all(14.r),
@@ -692,7 +713,28 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: <Widget>[
           _headline(c),
-          if (c.stuck) ...<Widget>[
+          if (routed) ...<Widget>[
+            SizedBox(height: 10.h),
+            Container(
+              key: ValueKey<String>('complaint-routed-${c.caseNumber}'),
+              padding: EdgeInsets.all(10.r),
+              decoration: BoxDecoration(color: AppTheme.tint, borderRadius: BorderRadius.circular(10.r)),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: <Widget>[
+                  Icon(Icons.info_outline, size: 16.r, color: AppTheme.accent),
+                  SizedBox(width: 8.w),
+                  Expanded(
+                    child: Text(
+                      kComplaintQueueRouted,
+                      textAlign: TextAlign.right,
+                      style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ] else if (c.stuck) ...<Widget>[
             SizedBox(height: 10.h),
             Container(
               padding: EdgeInsets.all(10.r),
@@ -730,7 +772,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
           if (!c.isOpen) ...<Widget>[
             SizedBox(height: 10.h),
             _closedRecord(c, file),
-          ] else ...<Widget>[
+          ] else if (!routed) ...<Widget>[
             SizedBox(height: 12.h),
             _actionPicker(c),
             SizedBox(height: 10.h),
@@ -751,7 +793,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
               ),
             ),
           ],
-          if (c.isOpen) ...<Widget>[
+          if (c.isOpen && !routed) ...<Widget>[
             SizedBox(height: 10.h),
             _buttons(c, busy),
           ],
