@@ -231,7 +231,7 @@ describe('B3 every function that asks app_is_moderator() and writes a notice wri
     return out;
   };
 
-  test('the moderator-gated writers are these seven, and each writes `moderation` only (the project announcement excepted)', async () => {
+  test('the moderator-gated writers are these eight, and each writes `moderation` only (the project announcement excepted)', async () => {
     const labels = new Set((await db.query(`SELECT enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid WHERE t.typname = 'notification_type'`)).rows.map((r) => r.enumlabel));
     assert.ok(labels.has('moderation') && labels.has('system'), 'CONTROL: the enum read is the real one');
     const { rows } = await db.query(
@@ -239,7 +239,7 @@ describe('B3 every function that asks app_is_moderator() and writes a notice wri
           AND prosrc ~* 'INSERT INTO (public\\.)?notifications' AND prosrc ~ 'app_is_moderator\\(\\)' ORDER BY 1`);
     // A door that is new, or that stopped asking, changes this list on purpose: the owner's rule is that what a moderator decides always
     // shows, so a new door decides its type here — `moderation`, unless what it writes is no decision about anybody.
-    assert.deepEqual(rows.map((r) => r.proname), ['account_unsuspend', 'ad_review', 'listing_review', 'property_review', 'request_review', 'review_delete', 'verification_decide']);
+    assert.deepEqual(rows.map((r) => r.proname), ['account_unsuspend', 'ad_review', 'listing_review', 'property_review', 'request_review', 'review_delete', 'verification_decide', 'verification_remove']);
     const ANNOUNCEMENT = { request_review: ['matchingProject'] };
     const wrong = [];
     for (const { proname, prosrc } of rows) {
