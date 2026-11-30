@@ -116,7 +116,8 @@ class _Server {
       return rows(req);
     }),
   );
-  late final ComplaintQueueApi api = ComplaintQueueApi(client);
+  /// Assignable, so a test can hand the page a queue of its own ([_BothFlags]).
+  late ComplaintQueueApi api = ComplaintQueueApi(client);
   late final SignedReads reads = SignedReads(client, keep: Duration.zero, store: MockClient((http.Request req) async {
     store.add(req.url.path);
     return http.Response.bytes(_png, 200);
@@ -139,6 +140,39 @@ Future<void> _drainToasts(WidgetTester tester) => tester.pump(const Duration(sec
 
 const String _open = 'GET /admin/complaints?open=true&limit=20';
 const String _closed = 'GET /admin/complaints?open=false&limit=20';
+
+/// A queue whose page hands the card a row the JSON model never builds: [QueuedComplaint.fromJson] clears `stuck` when the server says
+/// `routed` too, so the two flags reach the page together only through the constructor. The card's own either-or is pinned here.
+class _BothFlags extends ComplaintQueueApi {
+  _BothFlags(super.client, this.rows);
+  final List<QueuedComplaint> rows;
+  @override
+  Future<ComplaintQueuePage> page({required bool open, String? cursor}) async => ComplaintQueuePage(rows, null);
+}
+
+QueuedComplaint _flagged(String caseNumber, {required bool stuck, required bool routed}) => QueuedComplaint(
+      caseNumber: caseNumber,
+      status: ComplaintStatus.received,
+      isOpen: true,
+      category: ComplaintCategory.ad,
+      subject: 'شكوى بعلامتين',
+      complainantName: 'مشتكي التجربة',
+      complainantPhone: _complainantPhone,
+      againstPhone: _againstPhone,
+      againstId: _against,
+      registeredAt: DateTime.utc(2026, 11, 1, 10, 5),
+      dueAt: DateTime.utc(2026, 11, 8, 10, 5),
+      closedAt: null,
+      clock: 'يومان',
+      overdue: false,
+      paused: false,
+      lastAction: ComplaintAction.none,
+      appealCount: 0,
+      evidenceCount: 0,
+      stageCount: 1,
+      stuck: stuck,
+      routed: routed,
+    );
 
 /// A review store that addresses nobody: these tests are about the register.
 class _NoHire implements ContractorReviews {
@@ -431,7 +465,8 @@ void main() {
     });
 
     testWidgets('A ROUTED ROW (0529): another moderator decides it, said once and before anything else — no action picker, no note box, no move — while the file is still opened and read; the deadlock warning never beside it', (WidgetTester tester) async {
-      // The server says BOTH, which it never does (they are disjoint): the card says routed, the safer one.
+      // The server says BOTH, which it never does (they are disjoint): the model reads it as routed alone, the safer card. The card's own
+      // either-or is pinned by the test below, which hands the page both flags through the constructor.
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, routed: true, stuck: true, action: 'adCorrected')]);
       await pump(tester, s);
       expect(<int>[
@@ -468,6 +503,26 @@ void main() {
         find.byType(TextField, skipOffstage: false).evaluate().length,
         find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
       ], <int>[1, 1, 0, 1, 1]);
+    });
+
+    testWidgets('A ROW HANDED BOTH FLAGS (routed and stuck, which the server never sends together and the model never builds) draws the routed sentence ONLY; the deadlock row beside it keeps its warning and its moves', (WidgetTester tester) async {
+      final _Server s = _Server(<Map<String, dynamic>>[]);
+      s.api = _BothFlags(s.client, <QueuedComplaint>[_flagged(_c1, stuck: true, routed: true), _flagged(_c2, stuck: true, routed: false)]);
+      await pump(tester, s);
+      expect(<int>[
+        find.text(kComplaintQueueRouted, skipOffstage: false).evaluate().length,
+        find.byKey(const ValueKey<String>('complaint-routed-$_c1'), skipOffstage: false).evaluate().length,
+        find.byKey(const ValueKey<String>('complaint-routed-$_c2'), skipOffstage: false).evaluate().length,
+        // The amber warning is the SECOND card's alone: a card that drew both would make it two.
+        find.text(kComplaintQueueStuck, skipOffstage: false).evaluate().length,
+        // The second card keeps its picker, its box and its moves; the first draws none of them.
+        find.byType(TextField, skipOffstage: false).evaluate().length,
+        find.text('بدء المعالجة', skipOffstage: false).evaluate().length,
+      ], <int>[1, 1, 0, 1, 1, 1]);
+      // The amber warning sits in the second card, not the first.
+      final Finder first = find.ancestor(of: find.byKey(const ValueKey<String>('complaint-routed-$_c1')), matching: find.byType(Column)).first;
+      expect(find.descendant(of: first, matching: find.text(kComplaintQueueStuck, skipOffstage: false)), findsNothing,
+          reason: 'the routed card said the deadlock warning beside the routed sentence');
     });
 
     testWidgets('A CLOSED ROW never says «another moderator decides», whatever was sent: it never had a move to refuse', (WidgetTester tester) async {
