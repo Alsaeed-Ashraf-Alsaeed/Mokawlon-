@@ -24,9 +24,13 @@
 --      * `NOT complaint_undecidable(p_case)`: a free moderator exists. The permit's existence clause is kept (a universal over no moderators is true), so it is the door's permit and not a copy of it.
 --    `routed` and `stuck` are disjoint BY CONSTRUCTION: `stuck` is `NOT complaint_has_decider(case, false)`, which is `complaint_undecidable` for a signed-in moderator on an open case, so a card
 --    never says both.
--- 2. THE COST: one `complaint_conflict` per row for a moderator who is tied to nothing on it (the common case, and the AND stops there), and, for a row he is tied to, one `complaint_undecidable`,
---    which walks the live moderators to the first one who is free: a strict subset of what `complaint_stuck` already pays for the same row. No table, no index, no new query shape: the page is
---    still the keyset over `complaints` and the decoration by id (0282). Measured at 5,000 cases in the batch's log.
+-- 2. THE COST, measured (EXPLAIN (ANALYZE, BUFFERS) at 5,000 cases, 3,000 open, three live moderators, the viewer tied to one case in ten, machine load about 9): the plan is the same
+--    plan, since a function call is not a plan node, and the page does MORE work per row, not none. Per row, `routed` asks `complaint_conflict(me, case)` once (it reads every arm of the
+--    tie, and for a viewer tied to nothing it has to read them all to say FALSE), and only for a row he IS tied to also `complaint_undecidable`, which walks the live moderators to the first
+--    one who is free. So it costs about what `complaint_stuck` already costs for the same row, and the two together about double the decoration. Twenty rows, the page the app asks for:
+--    40 ms before, 64 ms after (57 ms for a viewer tied to nothing). Fifty rows ALL tied to the viewer, the page no moderator has: 119 ms before, 343 ms after (32 ms and 80 ms at deadlock,
+--    where the walk is one step). No table, no index, no new query shape: the page is still the keyset over `complaints` and the decoration by id (0282). A single definer that answers
+--    `stuck` and `routed` from one pass over the moderators would halve it; it is not built here, because it would restate 0282's `stuck` and its pins.
 -- 3. A NEW definer needs its OWN grants: the event trigger strips the defaults from every new function, so the app login is granted by name and the three others are revoked by name, as 0282 does for
 --    `complaint_stuck`. Nothing else is restated: no existing function is replaced.
 --
