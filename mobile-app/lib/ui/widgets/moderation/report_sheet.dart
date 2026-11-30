@@ -349,8 +349,9 @@ enum BlockerRole { customer, contractor }
 /// that says where the list is, never part of it (`report_block_by_content_test.dart` finds that sentence by «يمكنك إلغاء الحظر»).
 const String kBlockOffersCustomerLine = 'وإن كان لهذا الحساب عرض على أحد مشاريعك لم تقرر فيه بعد، فسيُلغى العرض ويُبلَّغ صاحبه بذلك، ولن يعود إن ألغيت الحظر.';
 
-/// S4, the same paragraph for a contractor: his own offer on a project of the account he blocks, not decided yet, is withdrawn.
-const String kBlockOffersContractorLine = 'وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب.';
+/// S4 (the owner approved the words, 30 Nov 2026, «4-b»), the same paragraph for a contractor: his own offer on a project of the account he blocks, not decided
+/// yet, is withdrawn, and the project is closed to him for good: he cannot offer on it again. A second `Text`, like [kBlockOffersCustomerLine].
+const String kBlockOffersContractorLine = 'وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب، ولن تستطيع التقديم على ذلك المشروع مرة أخرى.';
 
 /// Confirms a block, applies it, and tells the user it took effect.
 ///

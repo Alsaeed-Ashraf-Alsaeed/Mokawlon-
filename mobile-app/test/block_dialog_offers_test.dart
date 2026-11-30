@@ -5,7 +5,7 @@
 // offrw's block batch, BL3 (the server half is BL1 + BL2; the site is paused): the block confirmation says what a block does to an offer, in a
 // SECOND paragraph under the sentence that says where the list is (the owner approved the words word for word, 27 and 28 Nov 2026):
 //   * S3, for a customer: «وإن كان لهذا الحساب عرض على أحد مشاريعك لم تقرر فيه بعد، فسيُلغى العرض ويُبلَّغ صاحبه بذلك، ولن يعود إن ألغيت الحظر.»
-//   * S4, for a contractor: «وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب.»
+//   * S4, for a contractor: «وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب، ولن تستطيع التقديم على ذلك المشروع مرة أخرى.» (the owner, 30 Nov 2026, «4-b»)
 // The role is the signed-in account's own (`wasCustomer`). Each paragraph is its own `Text`, never appended to pathwalk's sentence, which
 // `report_block_by_content_test.dart` finds by «يمكنك إلغاء الحظر». Every word expected is written out here, never read from the code.
 import 'package:flutter/material.dart';
@@ -36,7 +36,7 @@ const String _list =
     'لن تظهر لك إعلاناته أو طلباته أو رسائله بعد الآن. يمكنك إلغاء الحظر في أي وقت من: حسابي ← الإعدادات ← الحسابات المحظورة.';
 // S3 and S4, the owner's words.
 const String _s3 = 'وإن كان لهذا الحساب عرض على أحد مشاريعك لم تقرر فيه بعد، فسيُلغى العرض ويُبلَّغ صاحبه بذلك، ولن يعود إن ألغيت الحظر.';
-const String _s4 = 'وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب.';
+const String _s4 = 'وإن كان لك عرض على مشروع لهذا الحساب لم يُقرَّر فيه بعد، فسيُسحب، ولن تستطيع التقديم على ذلك المشروع مرة أخرى.';
 
 class _Server implements BlockedRemote {
   final List<String> calls = <String>[];
@@ -217,6 +217,36 @@ void main() {
       expect(server.calls, <String>['PUT $_poster']);
       await settle(tester);
     });
+
+    // BL5b (owner 4-b, 30 Nov 2026): S4 is longer now («…ولن تستطيع التقديم على ذلك المشروع مرة أخرى.»). A contractor at text scale 2.0 on a 411 dp and a
+    // 360 dp wide phone (dp, so the physical size is the dp size times the ratio): nothing overflows, both buttons can be hit (a missed tap only WARNS, and
+    // `hitTestWarningShouldBeFatal` is on in setUp), and each one does its work.
+    for (final (String face, double dpWidth, double dpHeight) in <(String, double, double)>[('411 dp', 411, 891), ('360 dp', 360, 800)]) {
+      testWidgets('S4 AT TEXT SCALE 2.0 on a $face face: no overflow, both buttons are reachable and hit-testable', (WidgetTester tester) async {
+        tester.view.devicePixelRatio = 2.625;
+        tester.view.physicalSize = Size(dpWidth * 2.625, dpHeight * 2.625);
+        addTearDown(tester.view.reset);
+        for (final bool block in <bool>[false, true]) {
+          await menu(tester, customer: false, textScale: 2.0);
+          await choose(tester, 'حظر هذا الحساب');
+          expect(tester.takeException(), isNull, reason: 'no overflow stripes at 2.0x on $face');
+          expect(said(tester), contains(_s4), reason: 'the contractor reads S4 whole');
+          final Rect screen = tester.getRect(find.byType(MaterialApp).first);
+          for (final String button in <String>['إلغاء', 'حظر']) {
+            final Finder f = find.widgetWithText(TextButton, button);
+            // The buttons are outside the scroll (the dialog's actions), so they are on the screen whatever the paragraphs do.
+            final Rect r = tester.getRect(f);
+            expect(screen.contains(r.topLeft) && screen.contains(r.bottomRight), isTrue, reason: '«$button» is on the screen on $face: $r in $screen');
+          }
+          await tester.tap(find.widgetWithText(TextButton, block ? 'حظر' : 'إلغاء'), warnIfMissed: true);
+          await tester.pumpAndSettle();
+          expect(find.byType(AlertDialog), findsNothing, reason: 'the tap reached the button and closed the dialog on $face');
+          expect(server.calls, block ? <String>['PUT $_poster'] : isEmpty, reason: block ? 'block went out' : 'cancel blocked nobody');
+          await settle(tester);
+          server.calls.clear();
+        }
+      });
+    }
 
     testWidgets('AFTER A REPORT, «also block» says the same paragraph for its role (a customer S3, a contractor S4)', (WidgetTester tester) async {
       for (final (bool customer, String line, String other) in <(bool, String, String)>[(true, _s3, _s4), (false, _s4, _s3)]) {
