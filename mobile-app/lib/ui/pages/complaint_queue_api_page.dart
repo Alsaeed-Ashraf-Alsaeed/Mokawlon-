@@ -697,7 +697,7 @@ class _ComplaintQueueApiPageState extends State<ComplaintQueueApiPage> with Read
   Widget _card(QueuedComplaint c) {
     final bool busy = _busy.contains(c.caseNumber);
     final ComplaintFile? file = _files[c.caseNumber];
-    // Another moderator decides this one (0528): said before anything else on the card, and no move is drawn below. Only an open case: a
+    // Another moderator decides this one (0529): said before anything else on the card, and no move is drawn below. Only an open case: a
     // closed one never had moves, and the server never says it of one. The file stays readable: the queue has always shown a tied moderator
     // the whole case, and hiding it would be a disclosure decision nobody has made.
     final bool routed = c.isOpen && c.routed;

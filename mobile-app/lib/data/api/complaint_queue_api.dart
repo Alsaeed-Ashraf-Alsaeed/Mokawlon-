@@ -66,7 +66,7 @@ class QueuedComplaint {
       appealCount: count(j['appealCount']),
       evidenceCount: count(j['evidenceCount']),
       stageCount: count(j['stageCount']),
-      // 0528: only a literal true, as `stuck` is. Never together with `stuck`: a server that says both is read as routed, the safer card
+      // 0529: only a literal true, as `stuck` is. Never together with `stuck`: a server that says both is read as routed, the safer card
       // (no move offered); an older server never sends it, and its 409 `routed` still flips the card ([asRouted]).
       stuck: j['stuck'] == true && j['routed'] != true,
       routed: j['routed'] == true,
@@ -109,7 +109,7 @@ class QueuedComplaint {
   final bool stuck;
 
   /// THIS moderator is connected to a party of the case and another moderator is free, so the door will refuse him a move (`routed` 409,
-  /// 0528): the server's word, about the caller, asked per row. The card says so before any press and offers no move.
+  /// 0529): the server's word, about the caller, asked per row. The card says so before any press and offers no move.
   final bool routed;
 
   /// This row once a press was refused as routed: the same case, now known to be another moderator's (a tie made since the read, or a

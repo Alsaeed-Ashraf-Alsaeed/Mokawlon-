@@ -36,7 +36,7 @@ export interface QueuedComplaint {
   stuck: boolean;
   /**
    * True when THIS moderator is tied to a party of the case and another moderator is free, so the door would refuse him
-   * `complaint_routed` (0528): about the caller, not the case, so two moderators read the same page differently.
+   * `complaint_routed` (0529): about the caller, not the case, so two moderators read the same page differently.
    */
   routed: boolean;
 }
@@ -55,7 +55,7 @@ const isoOrNull = (v: unknown): string | null => (v === null || v === undefined 
 
 // `stuck` is asked PER ROW through `complaint_stuck` (0282), never as a whole-table join: c8
 // measured the join at 4.4 s a page at 5,000 cases, evaluating `complaints_no_decider()` in
-// full to decorate twenty-one rows. `routed` is asked the same way through `complaint_routed_away` (0528): the door's
+// full to decorate twenty-one rows. `routed` is asked the same way through `complaint_routed_away` (0529): the door's
 // own refusal read ahead for the signed-in moderator, FALSE for anybody else, and never together with `stuck`.
 const QUEUE_COLUMNS = `q.id, q.case_number, q.status, q.status_label, q.is_open, q.category, q.category_label, q.subject,
         q.complainant_name, q.complainant_phone, q.against_phone, q.against_id, q.registered_at, q.due_at, q.closed_at,

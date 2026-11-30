@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0528 (pathwalk round 5, batch B4b): the moderators' complaint queue says up front that ANOTHER moderator will decide a case, for the moderator who is tied to it, where it used to say so only after a press.
+-- منصة مقاولون — 0529 (pathwalk round 5, batch B4b): the moderators' complaint queue says up front that ANOTHER moderator will decide a case, for the moderator who is tied to it, where it used to say so only after a press.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --

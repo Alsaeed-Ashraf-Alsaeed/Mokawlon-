@@ -22,7 +22,7 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const MODERATOR = '+966552180104', CUSTOMER = '+966552180105', COMPLAINANT = '+966552180106', ANOTHER = '+966552180107';
-// B4b (0528): a second moderator, who is tied to COMPLAINANT by a complaint he files himself; the number is declared too.
+// B4b (0529): a second moderator, who is tied to COMPLAINANT by a complaint he files himself; the number is declared too.
 const TIED = '+966552181000';
 const PHONES = [MODERATOR, CUSTOMER, COMPLAINANT, ANOTHER, TIED];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
@@ -310,7 +310,7 @@ describe('a request that waited behind a pause is answered, never a 500 (0527)',
   });
 });
 
-// B4b (0528): the queue says up front that ANOTHER moderator decides a case, for the moderator who is tied to it. The field is about the
+// B4b (0529): the queue says up front that ANOTHER moderator decides a case, for the moderator who is tied to it. The field is about the
 // CALLER, so two moderators read the same page differently, and the door is run beside it: what the card says before the press is what the
 // press is answered.
 describe('a tied moderator is told up front that another moderator decides (Q7, Q8, Q9)', () => {

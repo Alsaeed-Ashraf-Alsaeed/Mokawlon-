@@ -377,7 +377,7 @@ void main() {
         reason: 'a move made before the read was asked was laid over its answer, undoing what changed since');
   });
 
-  // pwR5-B4b (0528). A routed card is the server's word about THIS moderator; a read says it afresh, both ways.
+  // pwR5-B4b (0529). A routed card is the server's word about THIS moderator; a read says it afresh, both ways.
   testWidgets('A ROUTED CARD IS A READ\'S WORD, both ways: the tie lifted brings the moves back with the words typed before, and a tie made since says it '
       'with no press', (WidgetTester tester) async {
     const String typed = 'يرجى توضيح تاريخ الواقعة';
