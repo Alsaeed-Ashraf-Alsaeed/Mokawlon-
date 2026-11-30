@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0531 (offrw, BL5a): the contractor's notice of an offer a block ended (S11) calls a project that has no text «مشروع», no longer «هذا المشروع» (the owner, 30 Nov 2026, «1-a»).
+-- منصة مقاولون — 0528 (offrw, BL5a): the contractor's notice of an offer a block ended (S11) calls a project that has no text «مشروع», no longer «هذا المشروع» (the owner, 30 Nov 2026, «1-a»).
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --

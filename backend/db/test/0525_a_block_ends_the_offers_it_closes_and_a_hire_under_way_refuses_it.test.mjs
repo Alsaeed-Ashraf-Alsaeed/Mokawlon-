@@ -125,7 +125,7 @@ const CLAUSE = 'وأُلغيت المعاينة';
 
 // S10..S15 as the plan wrote them, built here from their pieces so the test reads the owner's words, never the migration's.
 const S10 = 'تم إلغاء عرضك بسبب الحظر', S12 = 'تم إلغاء عرض بسبب الحظر', S13 = 'تم إلغاء عروض بسبب الحظر';
-const place = (label) => (label ? `مشروع "${label}"` : 'مشروع');   // 0531: the owner's fallback for a project with no text (30 Nov 2026, «1-a»); it was 'هذا المشروع'
+const place = (label) => (label ? `مشروع "${label}"` : 'مشروع');   // 0528: the owner's fallback for a project with no text (30 Nov 2026, «1-a»); it was 'هذا المشروع'
 const S11 = (label, first, visit) => `تم إلغاء عرضك على ${place(label)} بسبب حظر ${first} لك${visit ? '، ' + CLAUSE : ''}، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع`;
 const S14 = (name, label, visit) => `تم إلغاء عرض ${name} على ${label ? `مشروع "${label}"` : 'أحد مشاريعك'} بسبب حظرك لهذا الحساب${visit ? '، ' + CLAUSE : ''}. لن يعود العرض إن ألغيت الحظر، ولا يمكن دعوة هذا الحساب إلى هذا المشروع مرة أخرى`;
 const S15 = (name, visit) => `تم إلغاء عروض ${name} على مشاريعك بسبب حظرك لهذا الحساب${visit ? '، وأُلغيت المعاينات' : ''}. لن تعود العروض إن ألغيت الحظر، ولا يمكن دعوة هذا الحساب إلى هذه المشاريع مرة أخرى`;
@@ -415,7 +415,7 @@ describe('0525 N the notices', () => {
     assert.ok(items.some((x) => x.title === S13), 'the customer\'s notice is in his own inbox (an actor naming the blocked contractor would have vanished)');
   });
 
-  test('N: ONE offer: the customer\'s notice is S12/S14, for that project and that offer, with no visit clause when none was live; a project with no text says «مشروع» to the contractor (0531) and «أحد مشاريعك» to the customer', async () => {
+  test('N: ONE offer: the customer\'s notice is S12/S14, for that project and that offer, with no visit clause when none was live; a project with no text says «مشروع» to the contractor (0528) and «أحد مشاريعك» to the customer', async () => {
     const t = await talk({ customerName: 'سارة العتيبي', contractorName: 'مقاول الأعمال', details: 'هذه الوصف طويل جداً ' + 'كلمة '.repeat(20) });
     const haveCust = await countOf(t.customer), haveK = await countOf(t.contractor);
     await block(t.customer, t.contractor);
@@ -429,7 +429,7 @@ describe('0525 N the notices', () => {
     // a project with no text
     const u = await talk({ details: '   ' });
     await block(u.customer, u.contractor);
-    assert.equal((await inbox(u.contractor))[0].body, S11('', 'سالم', false), 'the contractor reads «مشروع» (0531)');
+    assert.equal((await inbox(u.contractor))[0].body, S11('', 'سالم', false), 'the contractor reads «مشروع» (0528)');
     assert.equal((await inbox(u.customer))[0].body, S14('مؤسسة البناء الحديث', '', false), 'the customer reads «أحد مشاريعك»');
   });
 

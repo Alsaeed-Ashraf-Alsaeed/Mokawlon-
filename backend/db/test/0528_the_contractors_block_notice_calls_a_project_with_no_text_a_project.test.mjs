@@ -1,4 +1,4 @@
-// منصة مقاولون — 0531 (offrw, BL5a): the contractor's notice of an offer a block ended (S11) calls a project that has no text «مشروع», no longer «هذا المشروع» (the owner, 30 Nov 2026, «1-a»).
+// منصة مقاولون — 0528 (offrw, BL5a): the contractor's notice of an offer a block ended (S11) calls a project that has no text «مشروع», no longer «هذا المشروع» (the owner, 30 Nov 2026, «1-a»).
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
@@ -21,7 +21,7 @@ import { myNotifications } from '../../core/src/notifications.ts';
 
 const OWNER_URL = databaseUrl();
 const APP_URL = OWNER_URL.replace('mokawlon_owner', 'mokawlon_app');
-const TAG = `p531-${process.pid}-`;
+const TAG = `p528-${process.pid}-`;
 let db, app, n = 0;
 const session = {};
 
@@ -113,7 +113,7 @@ async function contractorReads(t, body) {
 }
 
 // =====================================================================================================================================
-describe('0531 B: a project with no text is «مشروع» to the contractor whose offer a block ended', () => {
+describe('0528 B: a project with no text is «مشروع» to the contractor whose offer a block ended', () => {
   test('B: blank details: the offer ends, closed for good, and the contractor reads «على مشروع بسبب حظر سالم لك»', async () => {
     const t = await talk('');
     await block(t.customer, t.contractor);
@@ -141,7 +141,7 @@ describe('0531 B: a project with no text is «مشروع» to the contractor who
   });
 });
 
-describe('0531 V: the visit clause sits where 0525 put it', () => {
+describe('0528 V: the visit clause sits where 0525 put it', () => {
   test('V: a blank project with a visit proposed or confirmed: «لك، وأُلغيت المعاينة، فلا يمكن»', async () => {
     for (const visit of ['proposed', 'confirmed']) {
       const t = await talk('');
@@ -160,7 +160,7 @@ describe('0531 V: the visit clause sits where 0525 put it', () => {
   });
 });
 
-describe('0531 L: a project with text is still «مشروع "…"»', () => {
+describe('0528 L: a project with text is still «مشروع "…"»', () => {
   test('L: details «بناء فيلا دورين مع ملحق»: the label is quoted, as before', async () => {
     const t = await talk();
     await block(t.customer, t.contractor);
@@ -188,7 +188,7 @@ describe('0531 L: a project with text is still «مشروع "…"»', () => {
   });
 });
 
-describe('0531 C: the customer\'s own notice is not S11\'s fallback', () => {
+describe('0528 C: the customer\'s own notice is not S11\'s fallback', () => {
   test('C: a blank project: the customer still reads «على أحد مشاريعك» (S14), with and without the visit clause', async () => {
     const t = await talk('');
     await block(t.customer, t.contractor);
@@ -227,7 +227,7 @@ describe('0531 C: the customer\'s own notice is not S11\'s fallback', () => {
   });
 });
 
-describe('0531 A: the app reads the same words', () => {
+describe('0528 A: the app reads the same words', () => {
   test('A: the contractor\'s inbox as core serves it holds the body, for a blank project and a labelled one', async () => {
     const t = await talk(''), u = await talk(DETAILS);
     await block(t.customer, t.contractor); await block(u.customer, u.contractor);
@@ -236,14 +236,14 @@ describe('0531 A: the app reads the same words', () => {
   });
 });
 
-describe('0531 F: the function is the one 0525 left, with one word changed', () => {
+describe('0528 F: the function is the one 0525 left, with one word changed', () => {
   test('F: the live body holds the new constant and no longer the old; the migration says so too', async () => {
     const def = (await db.query("SELECT pg_get_functiondef('trg_blocks_tell'::regproc) AS d")).rows[0].d;
     assert.match(def, /no_text_ constant text := 'مشروع';/);
     assert.ok(!def.includes("no_text_ constant text := 'هذا المشروع'"), 'the old constant is gone from the live body');
     assert.ok(def.includes('«مشروع»') && def.includes('30 Nov 2026') && def.includes('1-a'), 'the comment above it names the owner\'s answer');
     const dir = new URL('../migrations/', import.meta.url);
-    const file = readdirSync(dir).find((f) => f.startsWith('0531_'));
+    const file = readdirSync(dir).find((f) => f.endsWith('_the_contractors_block_notice_calls_a_project_with_no_text_a_project.sql'));
     assert.ok(file, 'the migration file is there');
     assert.match(readFileSync(new URL(file, dir), 'utf8'), /no_text_ constant text := 'مشروع';/);
   });
