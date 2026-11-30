@@ -7,6 +7,10 @@ import 'package:real_state/logic/favourites/bid_defaults.dart';
 import 'package:real_state/logic/notifications_prefs/notification_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+// Declared in backend/etl/fixtures/known-numbers.txt. The signed-in account whose old mutes are planted below (offrw BL5 review, MEDIUM-1):
+// an older build saved a signed-in person's mutes under `mutedNotificationChannels|<phone>`, and the app loads per account, `load(owner: <phone>)`.
+const String _me = '+966552160053';
+
 UserModel _contractor({
   List<dynamic>? services,
   String hourlyRate = '',
@@ -71,8 +75,9 @@ void main() {
       // As an older build left it: the switch that publishes one project to every contractor, turned off.
       SharedPreferences.setMockInitialValues(<String, Object>{
         'mutedNotificationChannels': <String>['matchingProjects'],
+        'mutedNotificationChannels|$_me': <String>['matchingProjects'],
       });
-      await NotificationPrefs.instance.load();
+      await NotificationPrefs.instance.load(owner: _me);
       expect(NotificationPrefs.instance.allows(NotificationType.matchingProject), isTrue, reason: 'the fan-out the switch used to hide arrives');
       expect(NotificationPrefs.instance.allows(NotificationType.serviceRequested), isTrue);
       expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
@@ -136,8 +141,8 @@ void main() {
 
     test('A STORED MUTE, of ANY channel, as an older build left it, is ignored on load: every type is allowed, nothing is muted, and the stored key is left as it was', () async {
       const List<String> stored = <String>['moderation', 'messages', 'myWork', 'matchingProjects', 'reputationAndLeads'];
-      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': stored});
-      await NotificationPrefs.instance.load();
+      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': stored, 'mutedNotificationChannels|$_me': stored});
+      await NotificationPrefs.instance.load(owner: _me);
       for (final NotificationType t in NotificationType.values) {
         expect(NotificationPrefs.instance.allows(t), isTrue, reason: '$t arrives');
         expect(NotificationPrefs.instance.allows(t, opens: 'propertyQueue'), isTrue, reason: '$t, a doorbell, arrives');
@@ -151,7 +156,8 @@ void main() {
       expect(NotificationPrefs.instance.typesToLeaveOutOfTheBell(listedModerator: false), isEmpty);
       expect(NotificationPrefs.instance.typesToLeaveOutOfTheBell(listedModerator: true), isEmpty);
       final SharedPreferences prefs = await SharedPreferences.getInstance();
-      expect(prefs.getStringList('mutedNotificationChannels'), stored, reason: 'erase nothing: the key stays, and nothing reads it');
+      expect(prefs.getStringList('mutedNotificationChannels'), stored, reason: 'erase nothing: the guest\'s key stays, and nothing reads it');
+      expect(prefs.getStringList('mutedNotificationChannels|$_me'), stored, reason: 'erase nothing: the account\'s key stays, and nothing reads it');
     });
 
     test('everything is on by default', () {
@@ -173,13 +179,17 @@ void main() {
       expect(NotificationPrefs.instance.allows(NotificationType.applicationUpdate), isTrue);
       expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
       // And with a stored mute already there: the same calls leave it exactly as it was.
-      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['myWork']});
-      await NotificationPrefs.instance.load();
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'mutedNotificationChannels': <String>['myWork'],
+        'mutedNotificationChannels|$_me': <String>['myWork'],
+      });
+      await NotificationPrefs.instance.load(owner: _me);
       final SharedPreferences again = await SharedPreferences.getInstance();
       await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, false);
       await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
-      expect(again.getKeys(), <String>{'mutedNotificationChannels'});
+      expect(again.getKeys(), <String>{'mutedNotificationChannels', 'mutedNotificationChannels|$_me'});
       expect(again.getStringList('mutedNotificationChannels'), <String>['myWork']);
+      expect(again.getStringList('mutedNotificationChannels|$_me'), <String>['myWork']);
       expect(NotificationPrefs.instance.allows(NotificationType.applicationUpdate), isTrue, reason: 'the stored mute of «تحديثات أعمالك وعروضك» hides nothing');
     });
 
@@ -204,7 +214,7 @@ void main() {
 
     test('there is no choice to survive a restart: after setMuted and a reload every channel is still on, and nothing was stored', () async {
       await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
-      await NotificationPrefs.instance.load();
+      await NotificationPrefs.instance.load(owner: _me);
       expect(NotificationPrefs.instance.isMuted(NotificationChannel.reputationAndLeads), isFalse);
       expect(NotificationPrefs.instance.isEnabled(NotificationChannel.reputationAndLeads), isTrue);
       expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);

@@ -422,11 +422,15 @@ void main() {
     });
 
     // offrw BL5c (the owner, 30 Nov 2026): NOTHING IS MUTED. A device whose storage still holds what an older build wrote tells K2 nothing.
+    // The mutes are planted under BOTH keys the old build used (the guest's, and the signed-in account's own, suffixed with its phone) and read
+    // as the app reads them at sign-in, `load(owner: _me)` (offrw BL5 review, MEDIUM-1).
     Future<void> storedMuteOf(List<NotificationChannel> channels) async {
+      final List<String> names = <String>[for (final NotificationChannel c in channels) c.name];
       SharedPreferences.setMockInitialValues(<String, Object>{
-        'mutedNotificationChannels': <String>[for (final NotificationChannel c in channels) c.name],
+        'mutedNotificationChannels': names,
+        'mutedNotificationChannels|$_me': names,
       });
-      await NotificationPrefs.instance.load();
+      await NotificationPrefs.instance.load(owner: _me);
     }
 
     test('THE MUTED TYPES (P-33, retired by BL5c): a stored mute is told to nobody: every ask goes with NO muted types, before the first and after every call a switch used to make', () async {

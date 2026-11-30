@@ -70,21 +70,24 @@ Set<String> queuePlacesIn(String ts) {
 /// What [known] lacks of [wanted].
 Set<String> missingFrom(Set<String> known, Set<String> wanted) => wanted.difference(known);
 
-/// The device as an OLDER build left it: every channel muted in storage (the fixed ones too, as a damaged install could), read at start.
-Future<void> _aDeviceThatMutedEverything() async {
+/// The device as an OLDER build left it, for a SIGNED-IN account: the mutes planted under BOTH keys the old build used (the guest's
+/// `mutedNotificationChannels`, and the account's own, suffixed with its phone, which is the one production loads), read as the app reads
+/// them at sign-in (`load(owner: <phone>)`, main.dart and otp_page.dart). A fixture with the guest's key alone passes a regression that
+/// honours the account's key (offrw BL5 review, MEDIUM-1).
+Future<void> _aDeviceThatMuted(List<NotificationChannel> channels) async {
+  final List<String> names = <String>[for (final NotificationChannel c in channels) c.name];
   SharedPreferences.setMockInitialValues(<String, Object>{
-    'mutedNotificationChannels': <String>[for (final NotificationChannel c in NotificationChannel.values) c.name],
+    'mutedNotificationChannels': names,
+    'mutedNotificationChannels|$_me': names,
   });
-  await NotificationPrefs.instance.load();
+  await NotificationPrefs.instance.load(owner: _me);
 }
 
+/// Every channel muted in storage (the fixed ones too, as a damaged install could).
+Future<void> _aDeviceThatMutedEverything() => _aDeviceThatMuted(NotificationChannel.values);
+
 /// The device that muted only «تحديثات أعمالك وعروضك», the switch that used to hide a `system` notice that opens no queue.
-Future<void> _aDeviceThatMutedWork() async {
-  SharedPreferences.setMockInitialValues(<String, Object>{
-    'mutedNotificationChannels': <String>[NotificationChannel.myWork.name],
-  });
-  await NotificationPrefs.instance.load();
-}
+Future<void> _aDeviceThatMutedWork() => _aDeviceThatMuted(<NotificationChannel>[NotificationChannel.myWork]);
 
 NotificationModel _notice(String id, NotificationType type, String? opens) => NotificationModel(
       id: id, type: type, title: 'عنوان $id', body: 'نص $id', read: false, createdAt: DateTime.utc(2026, 11, 27, 9), targetType: opens);

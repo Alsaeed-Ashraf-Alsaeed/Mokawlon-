@@ -44,6 +44,20 @@ const String _reputationLine = 'عند تقييمك أو التعليق على �
 const String _messages = 'الرسائل';
 const String _administration = 'قرارات الإدارة';
 
+// Declared in backend/etl/fixtures/known-numbers.txt. The signed-in account whose old mute is planted below (offrw BL5 review, MEDIUM-1).
+const String _phone = '+966552160053';
+
+/// «مشاريع جديدة» muted in storage as an older build left it for a SIGNED-IN account: planted under BOTH keys that build used (the guest's
+/// `mutedNotificationChannels`, and the account's own, suffixed with its phone, which is the one production loads), and read as the app reads
+/// them at sign-in, `load(owner: <phone>)`. A fixture with the guest's key alone passes a regression that honours the account's key.
+Future<void> _storedMuteOfNewProjects() async {
+  SharedPreferences.setMockInitialValues(<String, Object>{
+    'mutedNotificationChannels': <String>['matchingProjects'],
+    'mutedNotificationChannels|$_phone': <String>['matchingProjects'],
+  });
+  await NotificationPrefs.instance.load(owner: _phone);
+}
+
 /// The account as B1 answers it, in the server's words.
 Map<String, dynamic> _me(String role) => <String, dynamic>{
       'id': 'c-me', 'slug': 'حساب-الاختبار', 'phone': 'p-me', 'name': 'حساب الاختبار', 'role': role,
@@ -158,13 +172,14 @@ void main() {
 
   group('a stored mute does not depend on the role', () {
     test('a customer whose storage holds «مشاريع جديدة» muted: the mute is kept in storage and ignored, so the type is allowed and nothing is muted', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['matchingProjects']});
-      await NotificationPrefs.instance.load();
+      await _storedMuteOfNewProjects();
       expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isFalse);
       expect(NotificationPrefs.instance.allows(NotificationType.matchingProject), isTrue);
       expect(NotificationPrefs.instance.allows(NotificationType.serviceRequested), isTrue, reason: 'and nothing else of the account is touched');
       expect(NotificationPrefs.instance.mutedCount, 0);
-      expect((await SharedPreferences.getInstance()).getStringList('mutedNotificationChannels'), <String>['matchingProjects'], reason: 'erase nothing');
+      final SharedPreferences stored = await SharedPreferences.getInstance();
+      expect(stored.getStringList('mutedNotificationChannels'), <String>['matchingProjects'], reason: 'erase nothing: the guest\'s key');
+      expect(stored.getStringList('mutedNotificationChannels|$_phone'), <String>['matchingProjects'], reason: 'erase nothing: the account\'s key');
     });
   });
 
@@ -233,8 +248,7 @@ void main() {
     });
 
     testWidgets('a CUSTOMER with «مشاريع جديدة» already muted in storage: the page opens, draws four switches, ALL on and ALL disabled, and a tap changes and stores nothing', (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['matchingProjects']});
-      await NotificationPrefs.instance.load();
+      await _storedMuteOfNewProjects();
       await _pumpSettings(tester, me: _customer());
       expect(find.byType(Switch), findsNWidgets(4));
       expect(tester.widgetList<Switch>(find.byType(Switch)).map((Switch s) => s.value), everyElement(isTrue));
@@ -245,13 +259,14 @@ void main() {
       expect(NotificationPrefs.instance.isMuted(NotificationChannel.myWork), isFalse);
       expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isFalse, reason: 'the hidden mute is ignored');
       expect(tester.widgetList<Switch>(find.byType(Switch)).first.value, isTrue);
-      expect((await SharedPreferences.getInstance()).getStringList('mutedNotificationChannels'), <String>['matchingProjects'],
-          reason: 'nothing was stored by the tap, and the old key is as it was');
+      final SharedPreferences stored = await SharedPreferences.getInstance();
+      expect(stored.getStringList('mutedNotificationChannels'), <String>['matchingProjects'], reason: 'nothing was stored by the tap, and the guest\'s old key is as it was');
+      expect(stored.getStringList('mutedNotificationChannels|$_phone'), <String>['matchingProjects'], reason: 'nor the account\'s old key');
+      expect(stored.getKeys(), <String>{'mutedNotificationChannels', 'mutedNotificationChannels|$_phone'});
     });
 
     testWidgets('the same stored mute, a CONTRACTOR: the first row is drawn, ON (the stored mute does not turn it off) and disabled', (WidgetTester tester) async {
-      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['matchingProjects']});
-      await NotificationPrefs.instance.load();
+      await _storedMuteOfNewProjects();
       await _pumpSettings(tester, me: _contractor());
       expect(find.byType(Switch), findsNWidgets(5));
       final Switch first = tester.widgetList<Switch>(find.byType(Switch)).first;
@@ -260,7 +275,9 @@ void main() {
       await tester.tap(find.byType(Switch).first, warnIfMissed: false);
       await tester.pumpAndSettle();
       expect(tester.widgetList<Switch>(find.byType(Switch)).first.value, isTrue);
-      expect((await SharedPreferences.getInstance()).getStringList('mutedNotificationChannels'), <String>['matchingProjects']);
+      final SharedPreferences stored = await SharedPreferences.getInstance();
+      expect(stored.getStringList('mutedNotificationChannels'), <String>['matchingProjects']);
+      expect(stored.getStringList('mutedNotificationChannels|$_phone'), <String>['matchingProjects']);
     });
 
     testWidgets('EVERY switch of EVERY role is ON and disabled; the rows with a reason (the messages, the administration) say it as before, and no other row says anything new', (WidgetTester tester) async {
