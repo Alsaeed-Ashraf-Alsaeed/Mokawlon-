@@ -7,6 +7,9 @@
 // and marking it with the accent's edge; a notice that names none, or an offer the list does not hold, opens the list as it
 // always did; the contractor's tap opens «عرضي على هذا المشروع» as before. Held at three places: the notice's model, the
 // resolver, and the inbox's row tapped as a finger taps it. A tap that lands on nothing fails the test.
+// APP-NT-FOCUS-S2 (offrw S2): the server now names the offer on three more notices that reach the customer, «عرض جديد على طلبك»
+// (`serviceRequested`), «طلب معاينة للموقع» and «تم سحب أحد العروض» (`applicationUpdate`), and they are held BY NAME below, with the
+// words the server writes, at the same three places. `serviceRequested` opens the offers list only on an open project.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -30,6 +33,7 @@ import 'package:real_state/logic/push/push_service.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/main.dart' show isGuestUser, userPhone;
 import 'package:real_state/styles/app_theme.dart';
+import 'package:real_state/ui/pages/full_asked_service_page.dart';
 import 'package:real_state/ui/pages/my_quote_page.dart';
 import 'package:real_state/ui/pages/notifications_page.dart';
 import 'package:real_state/ui/pages/project_offers_page.dart';
@@ -42,9 +46,9 @@ const String _project = '01a0c1d2-0000-7000-8000-00000000ef51';
 
 String _account(int n) => '01a0c1d2-0000-7000-8000-00000000ef6$n';
 
-AskedService _projectAs({required bool own}) => AskedService.fromJson(<String, dynamic>{
+AskedService _projectAs({required bool own, bool open = true}) => AskedService.fromJson(<String, dynamic>{
       'apiId': _project, 'customerPhone': own ? _customer : '', 'date': '2026-11-10T10:00:00.000Z',
-      'serviceDetails': 'ترميم مطبخ كامل', 'status': 'open', 'isOpen': true, 'services': <String>['سباكة'], 'applicationsCount': 8,
+      'serviceDetails': 'ترميم مطبخ كامل', 'status': open ? 'open' : 'inProgress', 'isOpen': open, 'services': <String>['سباكة'], 'applicationsCount': 8,
       'posterFirstName': 'خالد',
     });
 
@@ -131,9 +135,9 @@ class _Inbox extends NotificationsCubit {
   Future<void> markAsRead(NotificationModel notification) async {}
 }
 
-NotificationModel _notice({String? applicationId, String type = 'applicationUpdate', String title = 'عرض مقابل جديد'}) =>
+NotificationModel _notice({String? applicationId, String type = 'applicationUpdate', String title = 'عرض مقابل جديد', String body = 'يقترح المقاول 3 سعرًا جديدًا'}) =>
     NotificationModel.fromJson(<String, dynamic>{
-      'type': type, 'title': title, 'body': 'يقترح المقاول 3 سعرًا جديدًا', 'read': false, 'createdAt': '2026-11-24T09:00:00.000Z',
+      'type': type, 'title': title, 'body': body, 'read': false, 'createdAt': '2026-11-24T09:00:00.000Z',
       'targetType': 'request', 'targetId': _project, 'applicationId': applicationId,
     }, id: 'n1');
 
@@ -170,6 +174,24 @@ Border _edge(WidgetTester tester, int n) {
   return (card.decoration! as BoxDecoration).border! as Border;
 }
 
+/// The three notices S2 gives the offer's id, with the words the server writes (migration: the visit, the withdrawal and the new-offer
+/// notices name the offer they are about), spelled here and never built from the app's own strings.
+class _S2Notice {
+  const _S2Notice(this.name, this.type, this.title, this.body);
+  final String name;
+  final String type;
+  final String title;
+  final String body;
+}
+
+const List<_S2Notice> _s2Notices = <_S2Notice>[
+  _S2Notice('the new offer', 'serviceRequested', 'عرض جديد على طلبك', 'مؤسسة البناء الحديث قدّم عرضًا بـ 420,000 ريال على طلبك'),
+  _S2Notice('the visit asked', 'applicationUpdate', 'طلب معاينة للموقع', 'موعد المعاينة المقترح من مؤسسة البناء الحديث: الخميس 3 ديسمبر، 2:57 م'),
+  _S2Notice('the visit confirmed', 'applicationUpdate', 'تم تأكيد موعد المعاينة', 'تأكيد من مؤسسة البناء الحديث لموعد المعاينة: الخميس 3 ديسمبر، 2:57 م'),
+  _S2Notice('the visit declined', 'applicationUpdate', 'تعذر موعد المعاينة', 'اعتذار من مؤسسة البناء الحديث عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر'),
+  _S2Notice('the withdrawal', 'applicationUpdate', 'تم سحب أحد العروض', 'تم سحب عرض مؤسسة البناء الحديث على طلبك وأُلغيت المعاينة'),
+];
+
 void main() {
   late bool wasGuest;
   late String? wasPhone;
@@ -194,6 +216,17 @@ void main() {
     expect(_notice(applicationId: 'q-3').copyWith(read: true).applicationId, 'q-3');
     expect(NotificationModel.fromJson(<String, dynamic>{'type': 'system', 'title': 't', 'body': 'b', 'read': false}, id: 'n').applicationId, isNull,
         reason: 'a row an older server wrote has no such key');
+  });
+
+  test('S2: the notices the server now names an offer on carry it: the new offer, the visit asked, confirmed and declined, the withdrawal', () {
+    for (final _S2Notice n in _s2Notices) {
+      final NotificationModel row = _notice(applicationId: 'q-3', type: n.type, title: n.title, body: n.body);
+      expect(row.applicationId, 'q-3', reason: n.name);
+      expect(row.title, n.title, reason: n.name);
+      expect(row.copyWith(read: true).applicationId, 'q-3', reason: '${n.name}: kept by copyWith');
+      expect(_notice(applicationId: null, type: n.type, title: n.title, body: n.body).applicationId, isNull,
+          reason: '${n.name}: a row written before the server named the offer has none, and still opens');
+    }
   });
 
   group('THE RESOLVER', () {
@@ -227,6 +260,36 @@ void main() {
         (WidgetTester tester) async {
       final Widget? page = await resolve(tester, _Users(_customer, own: _projectAs(own: true)), applicationId: 'q-3', type: NotificationType.requestUpdate);
       expect(page, isNot(isA<ProjectOffersPage>()));
+    });
+
+    testWidgets('S2: «عرض جديد على طلبك» (`serviceRequested`) on an OPEN project opens the offers list at the offer it names',
+        (WidgetTester tester) async {
+      final Widget? page = await resolve(tester, _Users(_customer, own: _projectAs(own: true)), applicationId: 'q-3', type: NotificationType.serviceRequested);
+      expect(page, isA<ProjectOffersPage>());
+      expect((page! as ProjectOffersPage).focusApplicationId, 'q-3');
+    });
+
+    testWidgets('S2 (DENIAL): the same notice on a project that is NOT open (somebody is hired: it is the work now) opens the project, not the offers',
+        (WidgetTester tester) async {
+      final Widget? page = await resolve(tester, _Users(_customer, own: _projectAs(own: true, open: false)), applicationId: 'q-3', type: NotificationType.serviceRequested);
+      expect(page, isNot(isA<ProjectOffersPage>()));
+      expect(page, isA<FullAskedServcePoge>(), reason: 'it opens the project');
+    });
+
+    testWidgets('S2: the visit and the withdrawal notices (`applicationUpdate`) open the offers list at their offer, open project or not',
+        (WidgetTester tester) async {
+      for (final bool open in <bool>[true, false]) {
+        final Widget? page = await resolve(tester, _Users(_customer, own: _projectAs(own: true, open: open)), applicationId: 'q-3');
+        expect(page, isA<ProjectOffersPage>(), reason: 'open: $open');
+        expect((page! as ProjectOffersPage).focusApplicationId, 'q-3', reason: 'open: $open');
+      }
+    });
+
+    testWidgets('S2: the contractor\'s tap on a visit notice that names his offer opens his own quote',
+        (WidgetTester tester) async {
+      // `applicationUpdate` is the quote's own news, so a contractor's tap opens his quote whatever the notice names.
+      final Widget? visit = await resolve(tester, _Users(_contractor, board: _projectAs(own: false)), applicationId: 'q-3');
+      expect(visit, isA<MyQuotePage>());
     });
   });
 
@@ -263,6 +326,20 @@ void main() {
       expect(<bool>[for (int n = 1; n <= 5; n++) _edge(tester, n).top.color == AppTheme.accent], <bool>[false, false, true, false, false]);
     });
   });
+
+  for (final _S2Notice n in _s2Notices) {
+    testWidgets('S2 THE INBOX ROW, tapped (${n.name}): the customer lands on the offers list at the offer the notice names', (WidgetTester tester) async {
+      final List<ServiceApplication> eight = <ServiceApplication>[for (int i = 1; i <= 8; i++) _quote(i)];
+      final _Inbox inbox = _Inbox(<NotificationModel>[_notice(applicationId: 'q-7', type: n.type, title: n.title, body: n.body)])..phone = _customer;
+      await _pump(tester, _Users(_customer, own: _projectAs(own: true), quotes: eight), const NotificationsPage(), inbox: inbox);
+      await tester.tap(find.text(n.title));
+      await _frames(tester, 20);
+      expect(find.byType(ProjectOffersPage), findsOneWidget, reason: n.name);
+      expect((tester.widget(find.byType(ProjectOffersPage)) as ProjectOffersPage).focusApplicationId, 'q-7', reason: n.name);
+      expect(_edge(tester, 7).top.color, AppTheme.accent, reason: '${n.name}: the offer is marked');
+      expect(tester.getRect(find.byKey(const ValueKey<String>('offerCard-api:q-7'))).top, lessThan(800 * 0.4), reason: '${n.name}: and brought into view');
+    });
+  }
 
   testWidgets('THE INBOX ROW, tapped: the customer lands on the offers list at the offer the notice names', (WidgetTester tester) async {
     final List<ServiceApplication> eight = <ServiceApplication>[for (int n = 1; n <= 8; n++) _quote(n)];
