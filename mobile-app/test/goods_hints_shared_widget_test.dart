@@ -22,7 +22,7 @@ String? hintDrawn(String key) {
 /// Whether the hint under [key] holds exactly [words]: the keyed Text is the ROOT of the finder, so it is `matchRoot: true` (a descendant search never matches the widget that carries the key, and `findsNothing` would be green for any words).
 Finder hintHolding(String key, String words) => find.descendant(of: find.byKey(ValueKey<String>('spec-hint-$key'), skipOffstage: false), matching: find.text(words, skipOffstage: false), matchRoot: true, skipOffstage: false);
 
-const String _conditionSale = 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال';
+const String _conditionSale = 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: مستعمل أُعيد تأهيله';
 const String _conditionHire = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
 const String _conditionWish = 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك';
 const String _origin = 'بلد الصنع أو الاستخراج لا الاستيراد، مثل تركيا أو اليابان';

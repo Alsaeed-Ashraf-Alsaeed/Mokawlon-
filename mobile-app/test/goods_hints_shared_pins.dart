@@ -14,7 +14,7 @@ const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.r
 /// hire, «نطاق الطلب» and «مطلوب التوصيل للموقع» of a wish to rent); the rest say the same words in every mode they are asked in.
 const List<({String key, ListingOfferType offer, String label, String hint})> kSharedPins = <({String key, ListingOfferType offer, String label, String hint})>[
   // kCommonFields: asked of every type in every mode.
-  (key: 'condition', offer: _sale, label: 'الحالة', hint: 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال'),
+  (key: 'condition', offer: _sale, label: 'الحالة', hint: 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: مستعمل أُعيد تأهيله'),
   (key: 'condition', offer: _rent, label: 'الحالة', hint: 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال'),
   (key: 'condition', offer: _buy, label: 'الحالة المقبولة', hint: 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك'),
   (key: 'condition', offer: _wantRent, label: 'الحالة المقبولة', hint: 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك'),

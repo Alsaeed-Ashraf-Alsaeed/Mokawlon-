@@ -702,7 +702,7 @@ const List<SpecField> kCommonFields = <SpecField>[
         'أي حالة',
       ],
       required: true,
-      hint: 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال'),
+      hint: 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: مستعمل أُعيد تأهيله'),
   _origin,
   SpecField(
       key: 'sellerKind',

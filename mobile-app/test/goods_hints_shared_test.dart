@@ -109,7 +109,7 @@ void main() {
 
   group('THE WORDS OF A MODE: six questions say other words in other modes (five are B8d\'s, «نطاق الخدمة» of a hire is B5\'s), and every other question says the same words in all of them', () {
     test('«الحالة» is worded by the mode: a sale says what «فائض مشروع» and «مجدّد» are, a hire what «جديد» and «مجدّد» are (it is not offered «فائض مشروع»), a wish what it accepts and names «أي حالة»', () {
-      const String saleWords = 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: أُصلح بعد استعمال';
+      const String saleWords = 'فائض مشروع: جديد زاد عن مشروع، ومجدّد: مستعمل أُعيد تأهيله';
       const String hireWords = 'جديد لم يُستعمل أبدًا، ومجدّد أُعيد تأهيله بعد الاستعمال';
       const String wishWords = 'الحالة التي تقبلها، واختر «أي حالة» إن كانت لا تهمك';
       for (final String t in <String>['cement', 'excavator', 'powerTool', 'engineParts', 'otherBinders', 'otherMiscGeneral']) {
