@@ -468,12 +468,13 @@ BuildContext? _inNavigatorEntry() {
 /// sign-in (`otp_page.dart`) and sign-out (`profile_page.dart`), neither of
 /// which re-runs `main`. The stores are keyed per account, so this is what
 /// stops the next person to sign in on the same handset inheriting the
-/// previous one's block list, shortlists, ideabooks and muted channels.
+/// previous one's block list, shortlists and ideabooks (and, before 30 Nov 2026, muted channels: nothing is muted now, and
+/// [NotificationPrefs.load] reads nothing).
 ///
 /// Before the first feed is built, because every list filters blocked
 /// authors out as it maps documents to models, cards decide whether to draw a
-/// filled heart or bookmark while they scroll, and the inbox filters on the
-/// mutes — all synchronous checks. One SharedPreferences read each.
+/// filled heart or bookmark while they scroll, and the inbox once filtered on the
+/// mutes (it filters on none now) — all synchronous checks. One SharedPreferences read each.
 Future<void> loadDeviceStores({required String owner}) async {
   await BlockedUsers.instance.load(owner: owner);
   await SavedContractors.instance.load(owner: owner);

@@ -449,7 +449,7 @@ class _OtpPageState extends State<OtpPage> {
     await rememberSignedIn(signedInPhone);
 
     // Every device-local store — the block list, the shortlists, the دفاتر
-    // أفكار, the muted channels — keyed per account: switch to this account's
+    // أفكار, the muted channels (read by nothing since 30 Nov 2026) — keyed per account: switch to this account's
     // lists (awaited — one preferences read each, and the home feeds filter on
     // them synchronously), then pull the server copies down.
     //

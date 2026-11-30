@@ -29,8 +29,9 @@ abstract class NotificationsInbox {
   /// page — and the answer goes out on [watchUnreadCount]'s stream.
   void recount();
 
-  /// The types muted on this device (NotificationPrefs). The badge is counted on the server,
-  /// which leaves them out when told (K2's `muted=`, W-8i1).
+  /// The types muted on this device (NotificationPrefs): always none since 30 Nov 2026, the cubit tells the inbox an empty set and
+  /// the badge request carries no `muted=`. The wire still carries it when given a set: the badge is counted on the server, which
+  /// leaves them out when told (K2's `muted=`, W-8i1).
   Set<NotificationType> get muted;
   set muted(Set<NotificationType> types);
 

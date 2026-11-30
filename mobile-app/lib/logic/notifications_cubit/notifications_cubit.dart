@@ -93,12 +93,10 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// Whether [_onFilterChanged] is attached to [NotificationPrefs] and
   /// [_onServerListChanged] to the server's block list.
   ///
-  /// Muting feeds the filter ([_visible]) and changes locally, with no server
-  /// answer to recompute from — so it has to be listened to, and muting a
-  /// channel once was not. A user could turn
-  /// "مشاريع جديدة" off in settings, walk back to the inbox, and find the rows
-  /// still there and the bell still counting them for the rest of the cache
-  /// window.
+  /// Muting once fed the filter ([_visible]) and changed locally, with no server
+  /// answer to recompute from, so it had to be listened to. Since 30 Nov 2026
+  /// nothing is muted and [NotificationPrefs] never notifies, so that listener
+  /// never fires; it stays so a rule put back later is heard.
   bool _watchingFilters = false;
 
   /// Guards against the same page being requested twice concurrently - scroll
@@ -155,13 +153,13 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     stop();
     this.phone = phone;
 
-    // Muting is local, so the inbox reacts to it directly; a block is the
-    // server's, and moves the list it answers ([_onServerListChanged]).
+    // A mute was local, so the inbox reacted to it directly (nothing is muted since 30 Nov 2026, so [NotificationPrefs] never notifies);
+    // a block is the server's, and moves the list it answers ([_onServerListChanged]).
     if (!_watchingFilters) {
       NotificationPrefs.instance.addListener(_onFilterChanged);
       BlockedUsers.instance.serverListChanged.addListener(_onServerListChanged);
-      // The place on the moderators' list decides whether the bell is told `system` is muted ([_tellMuted]), and the profile that
-      // says so can load after this started.
+      // The place on the moderators' list decided whether the bell was told `system` is muted ([_tellMuted]), and the profile that
+      // says so can load after this started. Nothing is told as muted since 30 Nov 2026, so a change here asks nothing.
       ModeratorSession.instance.listedChanges.addListener(_onListedChanged);
       _watchingFilters = true;
     }
@@ -208,17 +206,14 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     _generation++;
   }
 
-  /// Drops entries of a muted type, except a moderators' doorbell: a notice that opens a moderator queue is never muted
-  /// ([NotificationPrefs.allows]). A blocked actor's are the server's to leave out (K1, 0337).
-  ///
-  /// NOTHING IS MUTED NOW (the owner, 30 Nov 2026): [NotificationPrefs.allows] is true for every type, so this drops nothing, whatever an
-  /// older build stored; it stays as the one place a rule would be put back.
+  /// Drops nothing: NOTHING IS MUTED NOW (the owner, 30 Nov 2026), so [NotificationPrefs.allows] is true for every type and every
+  /// place, whatever an older build stored. It stays as the one place a rule would be put back. (Before then it dropped the entries of
+  /// a muted type, except a moderators' doorbell: the row went and the delivery did not.) A blocked actor's are the server's to
+  /// leave out (K1, 0337).
   ///
   /// Filtered here rather than in the store: the query layer must keep
   /// deciding `completed` from what the server returned, or an inbox page that
-  /// is entirely muted would read as the end of the list. See
-  /// [NotificationPrefs] for the honest scope of what muting can promise — the
-  /// row and the banner go, the delivery does not.
+  /// was entirely filtered out would read as the end of the list.
   static List<NotificationModel> _visible(List<NotificationModel> items) {
     return items
         .where((NotificationModel n) =>
@@ -258,8 +253,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
       unreadCapped = _lastUnread.capped && unread.length == _lastUnread.count;
     } else {
       // Counted on the server (K2), which leaves out the rows of a person the
-      // user blocked (0337) — once the block reached it — and the types muted
-      // here, which it is told ([_tellMuted]; W-8i1, P-33).
+      // user blocked (0337) — once the block reached it — and, before 30 Nov 2026,
+      // the types muted here, which it was told ([_tellMuted]; W-8i1, P-33): it is
+      // told none now.
       unreadCount = _lastUnread.count;
       unreadCapped = _lastUnread.capped;
     }
@@ -272,7 +268,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   }
 
   /// Re-filters everything on screen when the user blocks somebody or mutes a
-  /// channel — and when they undo either.
+  /// channel — and when they undo either. Nothing is muted since 30 Nov 2026 and
+  /// [NotificationPrefs] never notifies, so this never runs now; what follows is
+  /// what it did.
   ///
   /// No read is issued here. The badge recomputes correctly in **both**
   /// directions because [_lastUnread] is kept unfiltered, so an unblock or an
@@ -303,14 +301,13 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// it, or alone when no list is held.
   void _onServerListChanged() => _askAgain();
 
-  /// Tells the inbox which types are muted here (NotificationPrefs): a badge
-  /// counted on the server leaves them out when told (K2's `muted=`, W-8i1).
-  /// NOTHING IS MUTED NOW (the owner, 30 Nov 2026): the set is always empty, so the badge request carries no `muted=`.
-  /// When the set moved, the badge is asked again (P-33): it does not follow
-  /// changes by itself. A block, which moves no switch, asks nothing here.
+  /// Tells the inbox which types are muted here (NotificationPrefs). NOTHING IS MUTED NOW (the owner, 30 Nov 2026): the set is always
+  /// empty, so the badge request carries no `muted=` and the badge is never asked again from here. Before then a badge counted on the
+  /// server left the muted types out when told (K2's `muted=`, W-8i1), and when the set moved the badge was asked again (P-33): it
+  /// does not follow changes by itself. A block, which moves no switch, asks nothing here.
   ///
-  /// The server counts by TYPE and cannot keep a moderators' doorbell while it leaves a welcome note out, so for an account on the
-  /// moderators' list `system` is not told ([NotificationPrefs.typesToLeaveOutOfTheBell]): the doorbell rule, on the bell.
+  /// The server counts by TYPE and could not keep a moderators' doorbell while it left a welcome note out, so for an account on the
+  /// moderators' list `system` was not told ([NotificationPrefs.typesToLeaveOutOfTheBell]): the doorbell rule, on the bell.
   void _tellMuted({required bool ask}) {
     final Set<NotificationType> muted = NotificationPrefs.instance
         .typesToLeaveOutOfTheBell(listedModerator: ModeratorSession.instance.isListed);
@@ -319,7 +316,8 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
     if (ask && phone.isNotEmpty) _inbox.recount();
   }
 
-  /// The account took, or lost, its place on the moderators' list: what the bell is told is muted moves with it.
+  /// The account took, or lost, its place on the moderators' list: what the bell was told is muted moved with it. Nothing is told as
+  /// muted since 30 Nov 2026, so nothing moves and the bell is not asked.
   void _onListedChanged() {
     if (isClosed) return;
     _tellMuted(ask: true);

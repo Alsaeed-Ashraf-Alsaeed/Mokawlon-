@@ -20,11 +20,13 @@ import '../../styles/app_theme.dart';
 /// notifications disabled wholesale at the OS level, taking the ones that
 /// matter with them.
 ///
-/// Three switches and two fixed rows, not one switch per type. The wire enum has
+/// Five rows (four for a customer), not one row per type. The wire enum has
 /// many values and several are implementation detail; these are the questions
-/// somebody actually has an opinion about, plus the two things nobody may switch
+/// somebody actually has an opinion about, plus the two things nobody could switch
 /// off (the messages, and the administration's decisions), each with its own
-/// reason on the screen. See [NotificationChannel].
+/// reason on the screen. Before 30 Nov 2026 three of the rows had a switch that
+/// moved and two were fixed; now every switch is shown ON and disabled (below).
+/// See [NotificationChannel].
 ///
 /// EVERY SWITCH IS DISABLED (the owner, 30 Nov 2026: «disable the buttons from the flutter side only so all the notifications can work
 /// without switched off»): each row shows its switch ON with `onChanged: null`, for a customer and for a contractor, and every
@@ -103,8 +105,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
                 Text(
                   whyFixed == null
                       ? description
-                      // Says why the switch will not move, instead of letting a
-                      // dead control look like a bug.
+                      // Says why the switch will not move, for the two rows that have
+                      // a reason. Every switch is disabled since 30 Nov 2026, and the
+                      // other three give no reason: nothing was added (the owner).
                       : '$description — $whyFixed',
                   textAlign: TextAlign.right,
                   style: AppTheme.caption.copyWith(height: 1.5),
@@ -127,11 +130,10 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
 
   /// States the limit rather than hiding it.
   ///
-  /// Push is sent by the API's worker, which is never told this preference,
-  /// so muting filters on arrival: the
-  /// inbox row and the in-app banner go, the delivery does not. A user who
-  /// still sees a lock-screen banner after switching something off deserves to
-  /// know why, or they will reasonably conclude the setting is broken.
+  /// Its drawn words are the owner's and stay exactly as they are (30 Nov 2026: «nothing just disable nothing to be added»). They
+  /// were written when muting filtered on arrival, the inbox row and the in-app banner going while the delivery did not; since 30 Nov
+  /// 2026 nothing is muted and no switch moves, so the first sentence describes what the switches used to do. The note stays all the
+  /// same; the second sentence, about the device's own settings, is still true.
   Widget _honestyNote() {
     return Container(
       padding: EdgeInsets.all(12.r),
