@@ -109,8 +109,8 @@ void main() {
       expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-diameterMm'))), findsOneWidget, reason: 'the hint is in «القطر»\'s own frame');
     });
 
-    testWidgets('CONTROL: the shared «القطر» is still drawn, with «مثل 25», under a sale of rebar, which it was worded for', (WidgetTester tester) async {
-      await openStepTwo(tester, stepTwoDraft('rebar', ListingOfferType.sale));
+    testWidgets('CONTROL: the shared «القطر» is still drawn, with «مثل 25», under a sale of wire mesh, which still asks it (a rebar does not any more: its «القطر» is the chip, C1)', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('wireMesh', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
     });
@@ -164,25 +164,29 @@ void main() {
     });
   });
 
-  group('tyres and wheels, the spare-parts type with the most questions: eight, and each draws its hint', () {
-    testWidgets('«مقاس الإطار» (a text), «النوع» (a choice), «نسبة النقشة المتبقية» (a number) and the five of the block, in a sale', (WidgetTester tester) async {
+  group('tyres and wheels, the spare-parts type with the most questions: seven, and each draws its hint', () {
+    testWidgets('«مقاس الإطار» (a text), «النوع» (a choice), «نسبة النقشة المتبقية» (a number) and the four of the block a tyre is asked (not «مفحوصة وتعمل»), in a sale', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.sale));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
       expect(hintDrawn('tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(hintDrawn('treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       for (final MapEntry<String, String> e in _part.entries) {
+        if (e.key == 'testedWorking') continue;
         expect(hintDrawn(e.key), e.value, reason: e.key);
       }
-      for (final String key in <String>['tyreSize', 'tyreKind', 'treadRemaining', ..._part.keys]) {
-        expect(find.byKey(ValueKey<String>('tyresWheels|sale|$key'), skipOffstage: false), findsOneWidget, reason: '$key: eight questions in eight frames');
+      for (final String key in <String>['tyreSize', 'tyreKind', 'treadRemaining', ..._part.keys.where((String k) => k != 'testedWorking')]) {
+        expect(find.byKey(ValueKey<String>('tyresWheels|sale|$key'), skipOffstage: false), findsOneWidget, reason: '$key: seven questions in seven frames');
       }
+      // «مفحوصة وتعمل» is declared and not asked of a tyre (C1): no hint, no frame. CONTROL: the same question IS drawn under engine parts, in the test above (`matchRoot` is not needed: the frame is found by its key, not scoped under another).
+      expect(hintDrawn('testedWorking'), isNull);
+      expect(find.byKey(const ValueKey<String>('tyresWheels|sale|testedWorking'), skipOffstage: false), findsNothing);
       final Finder scope = scopeOf('tyresWheels', ListingOfferType.sale, 'tyreSize');
       expect(inside(scope, find.text('مقاس الإطار')), findsOneWidget);
       expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-tyreSize'))), findsOneWidget);
     });
 
-    testWidgets('a WISH TO BUY tyres draws the same eight', (WidgetTester tester) async {
+    testWidgets('a WISH TO BUY tyres draws the same seven', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('tyresWheels', ListingOfferType.wantedBuy));
       expect(stepTwoTitle, findsOneWidget);
       expect(hintDrawn('tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');

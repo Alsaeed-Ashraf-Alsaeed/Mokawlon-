@@ -82,12 +82,14 @@ void main() {
       }
     });
 
-    testWidgets('step 3 by the pallet: «عدد القطع في الطبلية الواحدة» and «عدد الأكياس في الطبلية الواحدة» draw their hints under the label of the unit, then «السعر شامل التوصيل» (a yes or a no) and «طريقة السداد»', (WidgetTester tester) async {
+    testWidgets('step 3 by the pallet: «عدد الأكياس في الطبلية الواحدة» draws its hint under the label of the unit and «عدد القطع في الطبلية الواحدة» is not asked (C1), then «السعر شامل التوصيل» (a yes or a no) and «طريقة السداد»', (WidgetTester tester) async {
       await openGoodsForm(tester, draft: _step3('cement', ListingOfferType.sale, unit: 'طبلية'), screen: kTallStep, openOnStep: 2);
       expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
-      expect(find.text('عدد القطع في الطبلية الواحدة'), findsOneWidget);
-      expect(hintDrawn('piecesPerUnit'), 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة');
+      expect(find.text('عدد الأكياس في الطبلية الواحدة'), findsOneWidget);
       expect(hintDrawn('palletCount'), 'كما تصل من المصنع، مثل 40 كيسًا');
+      // The same pallet is not asked its pieces as well: the bags are the count. CONTROL: the question above is found, and the next test finds «عدد القطع في الطبلية الواحدة» under a type that does not count bags.
+      expect(find.text('عدد القطع في الطبلية الواحدة', skipOffstage: false), findsNothing);
+      expect(hintDrawn('piecesPerUnit'), isNull);
       expect(find.text('السعر شامل التوصيل'), findsOneWidget);
       expect(hintDrawn('deliveryIncluded'), 'نعم إذا لم يدفع المشتري أجرة إضافية للتوصيل إلى موقعه');
       expect(find.text('طريقة السداد'), findsOneWidget);
@@ -97,6 +99,15 @@ void main() {
       expect(delivery, findsOneWidget);
       expect(inside(delivery, find.byType(Switch)), findsOneWidget);
       expect(inside(delivery, find.byKey(const ValueKey<String>('spec-hint-deliveryIncluded'))), findsOneWidget);
+    });
+
+    testWidgets('CONTROL of the pallet above: a sale of interlock pavers by the pallet is asked «عدد القطع في الطبلية الواحدة» and no count of bags, with the block\'s hint', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: _step3('interlockPavers', ListingOfferType.sale, unit: 'طبلية'), screen: kTallStep, openOnStep: 2);
+      expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
+      expect(find.text('عدد القطع في الطبلية الواحدة'), findsOneWidget);
+      expect(hintDrawn('piecesPerUnit'), 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة');
+      expect(find.text('عدد الأكياس في الطبلية الواحدة', skipOffstage: false), findsNothing);
+      expect(hintDrawn('palletCount'), isNull);
     });
 
     testWidgets('step 3 by the bag: «وزن الكيس الواحد» says the weight of what is in the bag, and with no delivery «السعر شامل التوصيل» is not asked, so its hint is not drawn (control: it is, with delivery)', (WidgetTester tester) async {

@@ -44,7 +44,7 @@ void main() {
       expect(parts.toSet(), kSparePartsTypes.toSet(), reason: 'the spare-parts types, written out');
       expect(<ListingGroup>{for (final String t in kToolsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.tools, ListingGroup.safety});
       expect(<ListingGroup>{for (final String t in kSparePartsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.spareParts});
-      expect(kToolsPins.length, 162);
+      expect(kToolsPins.length, 156, reason: 'C1: the 162 less the six pins of «مفحوصة وتعمل» under tyres, filters and oils, and the undercarriage, which are no longer asked it');
       expect(<String>{for (final p in kToolsPins) p.type}, <String>{...kToolsTypes, ...kSparePartsTypes}, reason: 'every type is pinned');
       expect(<ListingOfferType>{for (final p in kToolsPins) p.offer}, <ListingOfferType>{_sale, _rent, _buy, _wantRent});
       for (final p in kToolsPins) {
@@ -119,14 +119,14 @@ void main() {
       expect(_hintOf('tyresWheels', 'tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(_hintOf('tyresWheels', 'treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(kListingTypes['tyresWheels']!.fields.map((SpecField f) => f.key).toList(), <String>['tyreSize', 'tyreKind', 'treadRemaining', 'partNumber', 'fitsBrand', 'fitsModel', 'partGrade', 'testedWorking']);
-      // The most questions of any tools or spare-parts type: eight in step 2.
+      // The most questions of any tools or spare-parts type: seven in step 2 (the eighth, «مفحوصة وتعمل», is not asked of a tyre: it is declared and never asked, C1).
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
         final int own = askedFor(kListingTypes['tyresWheels']!, offer).where((SpecField f) => kListingTypes['tyresWheels']!.fields.any((SpecField d) => d.key == f.key)).length;
-        expect(own, 8, reason: offer.name);
+        expect(own, 7, reason: offer.name);
         for (final String other in <String>[...kToolsTypes, ...kSparePartsTypes]) {
           if (other == 'tyresWheels') continue;
           final int n = askedFor(kListingTypes[other]!, offer).where((SpecField f) => kListingTypes[other]!.fields.any((SpecField d) => d.key == f.key)).length;
-          expect(n, lessThanOrEqualTo(8), reason: '$other / ${offer.name}');
+          expect(n, lessThanOrEqualTo(7), reason: '$other / ${offer.name}');
         }
       }
     });

@@ -724,7 +724,8 @@ void main() {
       }
       await tapKey(tester, 'unit-طبلية');
       expect(find.text('عدد الأكياس في الطبلية الواحدة'), findsOneWidget);
-      expect(find.text('عدد القطع في الطبلية الواحدة'), findsOneWidget);
+      // C1: the bags are the count of a pallet of cement, and its pieces are not asked beside them. CONTROL: the question above, which sits right where the other one was, is found, and `goods_hints_shared_widget_test.dart` finds «عدد القطع في الطبلية الواحدة» under a pallet of pavers.
+      expect(find.text('عدد القطع في الطبلية الواحدة', skipOffstage: false), findsNothing);
       // None of them is in step 2 any more.
       await prevStep(tester);
       for (final String moved in <String>['عدد الأكياس في الطبلية', 'عدد القطع في الوحدة', 'وزن العبوة', 'التعبئة', 'طريقة السداد', 'السعر شامل التوصيل']) {

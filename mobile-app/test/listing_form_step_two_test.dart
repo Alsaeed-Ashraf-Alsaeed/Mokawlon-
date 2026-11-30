@@ -246,7 +246,7 @@ void main() {
         'condition', 'origin', 'sellerKind',
         'availability', 'leadTimeDays', 'deliveryScope', 'offloading', 'warrantyMonths',
       ]);
-      expect(stepThreeKeys(_t('cement'), _sale), <String>{'palletCount', 'piecesPerUnit', 'packageWeight', 'packaging', 'deliveryIncluded', 'paymentTerms'});
+      expect(stepThreeKeys(_t('cement'), _sale), <String>{'palletCount', 'packageWeight', 'packaging', 'deliveryIncluded', 'paymentTerms'}, reason: 'C1: a cement counts the bags of its pallet and is not asked «عدد القطع»');
       final SpecField availability = _field('cement', _sale, 'availability');
       expect(availability.required, isTrue);
       expect(_offered(availability), <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'كمية محدودة', 'أخرى']);

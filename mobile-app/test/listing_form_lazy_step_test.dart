@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// THE GOODS FORM'S STEPS ARE LAZY LISTS (goods plan B7, review M3). A step builds only what is near the screen: the biggest, step 2 of a tower crane for rent (30 questions since B5 narrowed what a
+// THE GOODS FORM'S STEPS ARE LAZY LISTS (goods plan B7, review M3). A step builds only what is near the screen: the biggest, step 2 of a tower crane for rent (28 questions since C1, which stopped asking it its outriggers and its reach, 30 since B5 narrowed what a
 // hire is asked, 34 before), is about 4,300 elements built whole (4,800 before) and about 850 lazy, and every tap on a chip or key in a field builds the page again. A scroll to a field far below the screen (a field marked
 // at «التالي», one a send found in a step already passed) needs that field built, so the list builds EVERY field while such a scroll runs and goes back to lazy when it has landed.
 // The view is the phone's, 411 x 914. `find` does not see what a lazy list built beyond the screen unless it is told so, so the elements are counted by walking the tree.
@@ -52,7 +52,7 @@ void main() {
   setUpAll(() => WidgetController.hitTestWarningShouldBeFatal = true);
   tearDown(session.restore);
 
-  testWidgets('CONTROL: a tower crane for rent asks more of step 2 than any other type and offer, and its last required question is far down', (WidgetTester tester) async {
+  testWidgets('CONTROL: a tower crane for rent asks as much of step 2 as any other type and offer (an excavator for hire ties it at 28), and its last required question is far down', (WidgetTester tester) async {
     int most = 0;
     for (final ListingTypeSpec t in kListingTypes.values) {
       for (final ListingOfferType o in t.offerTypes) {
@@ -62,7 +62,7 @@ void main() {
       }
     }
     expect(_asked.length, most, reason: 'the biggest step there is');
-    expect(_asked.length, greaterThanOrEqualTo(30));
+    expect(_asked.length, greaterThanOrEqualTo(28), reason: 'C1: 30 less the outriggers and the reach a tower crane is no longer asked');
     expect(_asked.indexOf(_lastRequired), greaterThan(_asked.length - 9), reason: 'the last required question is among the last eight asked');
   });
 
@@ -88,7 +88,7 @@ void main() {
       final int whole = elementsBuilt(tester);
       // ignore: avoid_print
       print('BUILT WHOLE (during a reveal): $whole elements');
-      expect(whole, greaterThan(3500), reason: 'measured 4,262: every one of the 30 questions, with their chips');
+      expect(whole, greaterThan(3500), reason: 'measured 4,247: every one of the 28 questions, with their chips');
       expect(frameBuilt('spec:${_asked.first.key}'), isTrue);
       expect(frameBuilt('spec:${_lastRequired.key}'), isTrue);
       await frames(tester);

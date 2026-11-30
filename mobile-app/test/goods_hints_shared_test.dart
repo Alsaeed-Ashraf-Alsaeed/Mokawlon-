@@ -27,13 +27,13 @@ const Set<String> _blockKeys = <String>{
 
 /// How many of the 146 types are asked each question in each mode, written out. The family counts: every type is sold and wanted to buy (146); 74 are hired and wanted to hire (the rentable ones, the 27 «أخرى» included); the questions of a
 /// machine's engine (the operator, the shift, the fuel, «المشغّل» of a wish) are asked of 41 (the equipment family less its scaffolding, formwork and shoring, and less the cabin and the survey kit, plus the generator set); the unit block is
-/// asked of the 98 that are not equipment.
+/// asked of the 98 that are not equipment, less the four that count a pallet in bags («عدد الأكياس في الطبلية», C1: cement, mortar, gypsum and tile adhesive are not asked «عدد القطع» as well): «عدد القطع» is asked of 94, «وزن العبوة» of all 98.
 const Map<String, int> _askedOf = <String, int>{
   'condition|sale': 146, 'condition|rent': 74, 'condition|wantedBuy': 146, 'condition|wantedRent': 74,
   'origin|sale': 146, 'origin|rent': 74, 'origin|wantedBuy': 146, 'origin|wantedRent': 74,
   'sellerKind|sale': 146, 'sellerKind|rent': 74, 'sellerKind|wantedBuy': 146, 'sellerKind|wantedRent': 74,
   'paymentTerms|sale': 146, 'paymentTerms|rent': 74, 'paymentTerms|wantedBuy': 146, 'paymentTerms|wantedRent': 74,
-  'piecesPerUnit|sale': 98, 'piecesPerUnit|wantedBuy': 98, 'packageWeight|sale': 98, 'packageWeight|wantedBuy': 98,
+  'piecesPerUnit|sale': 94, 'piecesPerUnit|wantedBuy': 94, 'packageWeight|sale': 98, 'packageWeight|wantedBuy': 98,
   'availability|sale': 146, 'availability|rent': 74, 'leadTimeDays|sale': 146, 'deliveryScope|sale': 146, 'deliveryScope|rent': 74, 'deliveryIncluded|sale': 146, 'offloading|sale': 146, 'warrantyMonths|sale': 146,
   'withOperator|rent': 41, 'minRentalPeriod|rent': 74, 'shiftHours|rent': 41, 'transportIncluded|rent': 74, 'fuelResponsibility|rent': 41, 'maintenanceResponsibility|rent': 74, 'insuranceCover|rent': 74, 'rentDeposit|rent': 74,
   'requestScope|wantedBuy': 146, 'requestScope|wantedRent': 41, 'neededByDate|wantedBuy': 146, 'neededByDate|wantedRent': 74, 'neededDuration|wantedRent': 74, 'deliveryToSite|wantedBuy': 146, 'deliveryToSite|wantedRent': 74,
@@ -330,7 +330,8 @@ void main() {
 
     test('an «أخرى» type says under each block question the SAME words a named type of its family says (the block is declared once): a binder, a crane, a power tool and an engine part, in a sale', () {
       final Map<String, String> words = <String, String>{for (final p in kSharedPins) if (p.offer == _sale) p.key: p.hint};
-      const Map<String, String> named = <String, String>{'otherBinders': 'cement', 'otherLiftingEquipment': 'mobileCrane', 'otherTools': 'powerTool', 'otherSpareParts': 'engineParts'};
+      // The named binder is ready-mix concrete: cement counts its pallet in bags and is not asked «عدد القطع» (C1), which the «أخرى» type of the group still is.
+      const Map<String, String> named = <String, String>{'otherBinders': 'readyMixConcrete', 'otherLiftingEquipment': 'mobileCrane', 'otherTools': 'powerTool', 'otherSpareParts': 'engineParts'};
       for (final MapEntry<String, String> e in named.entries) {
         for (final SpecField f in askedFor(kListingTypes[e.key]!, _sale)) {
           if (!words.containsKey(f.key)) continue;
@@ -346,7 +347,7 @@ void main() {
       const String pieces = 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة', weight = 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50';
       const Map<String, String> piecesLabels = <String, String>{'طبلية': 'عدد القطع في الطبلية الواحدة', 'كرتون': 'عدد القطع في الكرتون الواحد', 'طقم': 'عدد القطع في الطقم الواحد', 'علبة': 'عدد القطع في العلبة الواحدة'};
       const Map<String, String> weightLabels = <String, String>{'كيس': 'وزن الكيس الواحد', 'علبة': 'وزن العلبة الواحدة', 'كرتون': 'وزن الكرتون الواحد'};
-      for (final String t in <String>['cement', 'otherSpareParts', 'handTool', 'otherMiscGeneral']) {
+      for (final String t in <String>['ceramicPorcelain', 'otherSpareParts', 'handTool', 'otherMiscGeneral']) {
         for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
           for (final MapEntry<String, String> e in piecesLabels.entries) {
             final List<SpecField> bound = unitBoundFieldsFor(kListingTypes[t]!, offer, e.key).where((SpecField f) => f.key == 'piecesPerUnit').toList();
@@ -360,6 +361,16 @@ void main() {
             expect(bound.single.label, e.value, reason: '$t / ${offer.name} / ${e.key}');
             expect(bound.single.hint, weight, reason: '$t / ${offer.name} / ${e.key}');
           }
+        }
+      }
+      // Cement, mortar, gypsum and tile adhesive count a pallet in bags: under «طبلية» they are asked «عدد الأكياس في الطبلية الواحدة» and no «عدد القطع» (C1), while the bag's weight is asked as before (CONTROL: the weight is found, so the absence of the pieces is not a finder that cannot see).
+      for (final String t in <String>['cement', 'mortarPlaster', 'gypsumPowder', 'tileAdhesiveGrout']) {
+        for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+          for (final String unit in <String>['طبلية', 'كرتون', 'طقم', 'علبة']) {
+            expect(unitBoundFieldsFor(kListingTypes[t]!, offer, unit).where((SpecField f) => f.key == 'piecesPerUnit'), isEmpty, reason: '$t / ${offer.name} / $unit');
+          }
+          expect(unitBoundFieldsFor(kListingTypes[t]!, offer, 'طبلية').map((SpecField f) => f.label).toList(), <String>['عدد الأكياس في الطبلية الواحدة'], reason: '$t / ${offer.name}: the pallet asks its bags and nothing else');
+          expect(unitBoundFieldsFor(kListingTypes[t]!, offer, 'كيس').map((SpecField f) => f.label).toList(), <String>['وزن الكيس الواحد'], reason: '$t / ${offer.name}: CONTROL, the bag\'s weight is asked');
         }
       }
       // A hire has no unit, so it is asked neither; an engine machine is asked neither in any mode (the unit block is not its).

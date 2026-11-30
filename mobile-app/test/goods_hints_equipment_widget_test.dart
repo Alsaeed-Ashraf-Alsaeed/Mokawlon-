@@ -49,7 +49,7 @@ void main() {
       expect(hintDrawn('excavatorClass'), 'أقرب فئة لوزن التشغيل، أو نوع خاص كالعجل والذراع الطويل');
       expect(hintDrawn('enginePowerHp'), 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا');
       expect(hintDrawn('operatingWeightTon'), 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20');
-      expect(hintDrawn('bucketCapacityM3'), 'حجم البكت بالمتر المكعب كما في الكتالوج، إن وُجد، مثل 1.2');
+      expect(hintDrawn('bucketCapacityM3'), 'حجم البكت بالمتر المكعب كما في الكتالوج، مثل 1.2');
       expect(hintDrawn('driveType'), 'ما تسير عليه المعدة بنفسها، وثابت أو مقطورة إن كانت لا تسير');
       expect(hintDrawn('cabinAc'), 'نعم إذا كانت الكابينة مغلقة ومكيّفة، لا إن كانت مكشوفة');
       expect(hintDrawn('attachmentsIncluded'), 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق');
@@ -118,7 +118,10 @@ void main() {
       }
       expect(hintDrawn('enginePowerHp'), 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا');
       expect(hintDrawn('operatingWeightTon'), 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20');
-      expect(hintDrawn('bucketCapacityM3'), 'حجم البكت بالمتر المكعب كما في الكتالوج، إن وُجد، مثل 1.2');
+      // A bulldozer has no bucket (C1): the question is declared and not asked, so no hint is drawn for it. CONTROL: its neighbours in the same list, a few lines above and below, are drawn.
+      expect(hintDrawn('bucketCapacityM3'), isNull);
+      expect(find.byKey(const ValueKey<String>('bulldozer|wantedRent|bucketCapacityM3'), skipOffstage: false), findsNothing);
+      expect(find.byKey(const ValueKey<String>('bulldozer|wantedRent|operatingWeightTon'), skipOffstage: false), findsOneWidget);
       expect(hintDrawn('attachmentsIncluded'), 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق');
       expect(hintDrawn('cabinAc'), 'نعم إذا كانت الكابينة مغلقة ومكيّفة، لا إن كانت مكشوفة');
     });

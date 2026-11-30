@@ -196,7 +196,9 @@ void main() {
     test('UNIT-BOUND QUESTIONS, by the unit picked, worded with it (§5.3)', () {
       Map<String, String> asked(String type, String unit, [ListingOfferType offer = _sale]) =>
           <String, String>{for (final SpecField f in unitBoundFieldsFor(_t(type), offer, unit)) f.key: f.label};
-      expect(asked('cement', 'طبلية'), <String, String>{'palletCount': 'عدد الأكياس في الطبلية الواحدة', 'piecesPerUnit': 'عدد القطع في الطبلية الواحدة'});
+      // C1: a pallet of cement counts its bags, and is not asked its pieces as well; CONTROL, a power tool by the same pallet is asked its pieces and no bags.
+      expect(asked('cement', 'طبلية'), <String, String>{'palletCount': 'عدد الأكياس في الطبلية الواحدة'});
+      expect(asked('powerTool', 'طبلية'), <String, String>{'piecesPerUnit': 'عدد القطع في الطبلية الواحدة'});
       expect(asked('cement', 'كيس'), <String, String>{'packageWeight': 'وزن الكيس الواحد'});
       expect(asked('cement', 'طن'), <String, String>{'packaging': 'طريقة التعبئة'});
       expect(asked('paint', 'علبة'), <String, String>{
@@ -219,7 +221,7 @@ void main() {
       expect(asked('excavator', 'وحدة'), isEmpty, reason: 'a machine has no unit block');
       expect(asked('cement', ''), isEmpty, reason: 'nothing before the unit');
       // A wish to buy is asked them too, and a rent never.
-      expect(asked('cement', 'طبلية', _buy).keys, <String>['palletCount', 'piecesPerUnit']);
+      expect(asked('cement', 'طبلية', _buy).keys, <String>['palletCount']);
       expect(asked('powerTool', 'طقم', _rent), isEmpty);
     });
 
@@ -266,7 +268,8 @@ void main() {
       };
       final Map<String, dynamic> sent = specsToSend(_t('cement'), _sale, 'طن', typed);
       expect(sent.keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition'});
-      expect(specsToSend(_t('cement'), _sale, 'طبلية', typed).keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition', 'palletCount', 'piecesPerUnit', 'packaging'});
+      // C1: «عدد القطع» typed before (12) is not asked of a cement, so it is not sent under a pallet either; its bags are.
+      expect(specsToSend(_t('cement'), _sale, 'طبلية', typed).keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition', 'palletCount', 'packaging'});
       expect(specsToSend(_t('cement'), _sale, 'كيس', typed).keys.toSet(), <String>{'deliveryScope', 'paymentTerms', 'condition', 'packageWeight', 'packaging'});
       typed['deliveryScope'] = 'داخل المدينة';
       expect(specsToSend(_t('cement'), _sale, 'طن', typed).keys, contains('deliveryIncluded'));

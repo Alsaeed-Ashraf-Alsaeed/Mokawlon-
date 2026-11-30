@@ -1,6 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import '../catalogue/spec_field.dart' show kOtherOption;
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
@@ -85,6 +86,16 @@ final List<_UnitBound> _unitBound = <_UnitBound>[
 
 /// The unit-bound questions a type declares, by key.
 final Set<String> kUnitBoundKeys = <String>{for (final _UnitBound b in _unitBound) b.key};
+
+/// «عدد القطع في الوحدة» (the first of [kUnitFields]) and «عدد الأكياس في الطبلية», which the four bag types (cement, ready-mix mortar, gypsum, tile adhesive) declare.
+const String _piecesPerUnitKey = 'piecesPerUnit';
+const String _palletCountKey = 'palletCount';
+
+/// «طبلية», the one unit under which both of those are asked.
+const String _palletUnit = 'طبلية';
+
+/// Whether the type declares «عدد الأكياس في الطبلية»: what a pallet holds is counted in bags, so «عدد القطع» under the same pallet is not asked of it.
+bool _countsPallets(ListingTypeSpec spec) => spec.fields.any((SpecField f) => f.key == _palletCountKey);
 
 /// The two questions that asked a minimum again: ready-mix's «أقل كمية للصبة» and asphalt's «أقل كمية للتوريد». Step 3's «أقل كمية للطلب» is the one (§5.3).
 /// Retired from the form, kept in the catalogue for the rows that answered them.
@@ -185,6 +196,38 @@ String listingOtherTypeSubject(String groupLabel) {
 /// The three questions a wish never asks (§5.2): a wish has no batch, no shelf life and nothing installed in its price.
 const Set<String> _wantedNeverAsks = <String>{'batchDate', 'shelfLifeMonths', 'installationIncluded'};
 
+/// The questions a TYPE declares and the form never asks it (goods catalogue C1): type -> question -> the modes it is never asked in, `null` for every mode. The catalogue keeps every one of these declarations (the seed, the
+/// server and an old app are untouched, and a row that answered one still shows it on its page), so the question is dropped HERE, once, in [askedFor]: the form draws, checks, counts and sends the same set, and an edit save drops
+/// a stored answer to it. A row below is a question the type cannot have (a bulldozer has no bucket), or one a neighbouring question already asks (a rebar's «القطر» is the chip, its «الدرجة» the chips, and its thickness is not a
+/// bar's). Reversible by deleting a row. The piecesPerUnit rule of a type that counts pallets is not a row: see the `kUnitFields` loop of [askedFor].
+const Map<String, Map<String, Set<ListingMode>?>> kNeverAskedOfType = <String, Map<String, Set<ListingMode>?>>{
+  'rebar': <String, Set<ListingMode>?>{'gradeText': null, 'diameterMm': null, 'thicknessMm': null},
+  'wireMesh': <String, Set<ListingMode>?>{'thicknessMm': null},
+  'solarSystem': <String, Set<ListingMode>?>{'powerSource': null},
+  'bulldozer': <String, Set<ListingMode>?>{'bucketCapacityM3': null},
+  'grader': <String, Set<ListingMode>?>{'bucketCapacityM3': null},
+  'roller': <String, Set<ListingMode>?>{'bucketCapacityM3': null, 'attachmentsIncluded': null},
+  'crusherScreen': <String, Set<ListingMode>?>{'bucketCapacityM3': null, 'attachmentsIncluded': null, 'cabinAc': null},
+  'filtersOils': <String, Set<ListingMode>?>{'testedWorking': null},
+  'tyresWheels': <String, Set<ListingMode>?>{'testedWorking': null},
+  'undercarriage': <String, Set<ListingMode>?>{'testedWorking': null},
+  'concreteBlock': <String, Set<ListingMode>?>{'dimensions': null},
+  'interlockPavers': <String, Set<ListingMode>?>{'solidHollow': null, 'insulated': null},
+  // «التركيب والفك مشمول» of a wish to BUY says what «نطاق الطلب» («توريد وتركيب») already says; a wish to hire keeps it.
+  'towerCrane': <String, Set<ListingMode>?>{'outriggers': null, 'reachMeters': null, 'erectionIncluded': <ListingMode>{ListingMode.wantedBuy}},
+  'hoistWinch': <String, Set<ListingMode>?>{'outriggers': null, 'cabinAc': null},
+  'scissorLift': <String, Set<ListingMode>?>{'cabinAc': null},
+  'manLift': <String, Set<ListingMode>?>{'cabinAc': null},
+};
+
+/// Whether [kNeverAskedOfType] says the type [type] is never asked [key] in [mode].
+bool _neverAskedOfType(String type, String key, ListingMode mode) {
+  final Map<String, Set<ListingMode>?>? ofType = kNeverAskedOfType[type];
+  if (ofType == null || !ofType.containsKey(key)) return false;
+  final Set<ListingMode>? modes = ofType[key];
+  return modes == null || modes.contains(mode);
+}
+
 /// What a hire never asks of a type with no engine ([typeHasEngine]): no operator, no shift, no fuel.
 const Set<String> _machineOnlyRentKeys = <String>{'withOperator', 'shiftHours', 'fuelResponsibility'};
 
@@ -233,6 +276,7 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
 
   void add(SpecField? f) {
     if (f == null) return;
+    if (_neverAskedOfType(spec.key, f.key, mode)) return;
     // «سنة الصنع» goes up to next year in every mode; a wish says «(من)» and asks it of nobody.
     asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, hint: mode.isWanted ? kWantedYearHint : null, required: mode.isWanted ? false : null) : f);
   }
@@ -249,8 +293,11 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
       if (!mode.isWanted || f.key == 'manufactureYear') add(f);
     }
   } else if (mode == ListingMode.sale || mode == ListingMode.wantedBuy) {
-    // What the quantity is made of: step 3 asks it after the unit. A hire has no unit.
+    // What the quantity is made of: step 3 asks it after the unit. A hire has no unit. A type that asks «عدد الأكياس في الطبلية» is not asked «عدد القطع» under the same pallet (the four bag types):
+    // it is the one question twice, and an old answer to the second opens as the first ([_foldPiecesIntoPalletCount]).
+    final bool countsPallets = _countsPallets(spec);
     for (final SpecField f in kUnitFields) {
+      if (f.key == _piecesPerUnitKey && countsPallets) continue;
       add(mode.isWanted && f.required ? _worded(f, required: false) : f);
     }
   }
@@ -914,6 +961,51 @@ ListingPriceUnit? foldPeriodForForm(ListingOfferType stored, ListingPriceUnit? s
   }
 }
 
+/// An answer a question has not been given: absent, null or blank.
+bool _unanswered(Object? answer) => '${answer ?? ''}'.trim().isEmpty;
+
+/// [answer] as a whole number: 16 and 16.0 are 16, 16.5 and anything that is not a number are none.
+int? _wholeNumber(Object? answer) => answer is num && answer.isFinite && answer == answer.truncate() ? answer.truncate() : null;
+
+/// The type's own declaration of [key], or null.
+SpecField? _declaredOf(ListingTypeSpec spec, String key) {
+  for (final SpecField f in spec.fields) {
+    if (f.key == key) return f;
+  }
+  return null;
+}
+
+/// FOLDS on open (goods catalogue C1): a question the form no longer asks ([kNeverAskedOfType]) whose old answer MEANS exactly what an asked question answers is copied into it, so a save does not lose it. Only for the named type,
+/// only into a question with no answer yet, and never an invented one: where the meaning does not map exactly, nothing is copied. The source key stays in the opened answers and is dropped on save (an edit sends only what [askedFor] asks).
+///
+/// A rebar's «القطر» in millimetres, a whole number, is its «القطر» chip when that exact chip exists (never «أخرى»); its «الدرجة أو الرتبة» is its «درجة الحديد» when, trimmed, it is exactly one of that question's options other than «أخرى».
+void _foldRebarOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
+  if (spec.key != 'rebar') return;
+  final SpecField? diameter = _declaredOf(spec, 'rebarDiameter');
+  final int? millimetres = _wholeNumber(specs['diameterMm']);
+  if (diameter != null && millimetres != null && _unanswered(specs['rebarDiameter'])) {
+    final String chip = '$millimetres مم';
+    if (chip != kOtherOption && diameter.options.contains(chip)) specs['rebarDiameter'] = chip;
+  }
+  final SpecField? grade = _declaredOf(spec, 'rebarGrade');
+  final Object? written = specs['gradeText'];
+  if (grade != null && written is String && _unanswered(specs['rebarGrade'])) {
+    final String option = written.trim();
+    if (option.isNotEmpty && option != kOtherOption && grade.options.contains(option)) specs['rebarGrade'] = option;
+  }
+}
+
+/// A bag type's «عدد القطع» under a pallet is the number of bags on it: copied into «عدد الأكياس في الطبلية» only when the KEPT unit is «طبلية» (the caller's check), the answer is a whole number inside that question's range, and the
+/// question has no answer yet.
+void _foldPiecesIntoPalletCount(ListingTypeSpec spec, Map<String, dynamic> specs) {
+  final SpecField? pallet = _declaredOf(spec, _palletCountKey);
+  final int? pieces = _wholeNumber(specs[_piecesPerUnitKey]);
+  if (pallet == null || pieces == null || !_unanswered(specs[_palletCountKey])) return;
+  final num? least = pallet.min, most = pallet.max;
+  if ((least != null && pieces < least) || (most != null && pieces > most)) return;
+  specs[_palletCountKey] = pieces;
+}
+
 ListingOpening openListingInForm({
   required ListingTypeSpec? spec,
   required ListingOfferType stored,
@@ -936,6 +1028,7 @@ ListingOpening openListingInForm({
       '${folded['installDismantle'] ?? ''}'.trim().isEmpty) {
     folded['installDismantle'] = kInstallDismantleIncluded;
   }
+  if (offered && spec != null) _foldRebarOnOpen(spec, folded);
 
   final num? typedPrice = parseFormNumber(price);
   if (mode.isTimed) {
@@ -963,6 +1056,7 @@ ListingOpening openListingInForm({
 
   String keptUnit = unit.trim();
   if (keptUnit.isNotEmpty && spec != null && !spec.units.contains(keptUnit)) keptUnit = '';
+  if (offered && spec != null && keptUnit == _palletUnit && _countsPallets(spec)) _foldPiecesIntoPalletCount(spec, folded);
   // An old total, or a time unit on a sale (nobody's «per»): the price of the whole lot, which a unit price is not. Asked again, unless the lot is exactly one of
   // the thing, when the two are the same number (§2.3). No quantity (an old wish, a lot sold by its price) is not one: the number is the whole of what was asked.
   final num? howMany = parseFormNumber(quantity);

@@ -63,18 +63,17 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'fillSoil', offer: ListingOfferType.sale, key: 'sulfateTested', hint: 'نعم إذا فُحص محتوى الأملاح والكبريتات بمختبر'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات الحصى في الخلطة، مثل 19'),
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'minLoadTon', hint: 'أقل حمولة تُقبل في الطلب الواحد، مثل 20'),
-  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'redBrick', offer: ListingOfferType.wantedBuy, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockSize', hint: 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 40×20×20'),
   (type: 'redBrick', offer: ListingOfferType.sale, key: 'compressiveStrength', hint: 'كما في تقرير فحص القطعة بالمختبر، مثل 70'),
-  (type: 'interlockPavers', offer: ListingOfferType.wantedBuy, key: 'solidHollow', hint: 'عدد الفتحات الداخلية في القطعة، والمصمت بلا فتحات'),
+  (type: 'precastConcrete', offer: ListingOfferType.wantedBuy, key: 'solidHollow', hint: 'عدد الفتحات الداخلية في القطعة، والمصمت بلا فتحات'),
   (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarGrade', hint: 'مختومة على السيخ نفسه وفي شهادة المصنع'),
   (type: 'rebar', offer: ListingOfferType.wantedBuy, key: 'cutAndBendService', hint: 'نعم إذا كان الحديد يُقصّ ويُثنى حسب مخطط المشتري'),
   (type: 'rebar', offer: ListingOfferType.wantedBuy, key: 'millCertificate', hint: 'نعم إذا توفرت شهادة المصنع بتحليل المعدن وخواصه'),
-  (type: 'rebar', offer: ListingOfferType.sale, key: 'gradeText', hint: 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة'),
+  (type: 'wireMesh', offer: ListingOfferType.sale, key: 'gradeText', hint: 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة'),
   (type: 'steelStructure', offer: ListingOfferType.sale, key: 'spanM', hint: 'المسافة بين الركيزتين الرئيسيتين على جانبي الهيكل، مثل 24'),
   (type: 'waterproofing', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك الطبقة المنفَّذة بالمليمتر، من بيانات المنتج، مثل 4'),
   (type: 'fireproofing', offer: ListingOfferType.wantedBuy, key: 'thicknessMm', hint: 'سُمك الطبقة المنفَّذة بالمليمتر، من بيانات المنتج، مثل 4'),
@@ -115,7 +114,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   // The rest of the words, one pin for each declaration not pinned above (a sale: every materials type is sold).
   (type: 'cement', offer: ListingOfferType.sale, key: 'saberCert', hint: 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر'),
   (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12'),
-  (type: 'rebar', offer: ListingOfferType.sale, key: 'diameterMm', hint: 'القياس الاسمي المكتوب على المنتج، مثل 25'),
+  (type: 'wireMesh', offer: ListingOfferType.sale, key: 'diameterMm', hint: 'القياس الاسمي المكتوب على المنتج، مثل 25'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'powerWatt', hint: 'مكتوبة بالواط على القطعة أو العبوة'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'waterAbsorption', hint: 'نسبة وزن الماء الذي تمتصه القطعة إلى وزنها، من تقرير الفحص'),
   (type: 'sand', offer: ListingOfferType.sale, key: 'nominalSizeMm', hint: 'أكبر حجم لحبّات المادة بالمليمتر، مثل 19 لبحص 3/4'),
@@ -230,12 +229,14 @@ void main() {
       for (final String t in kEquipmentTypes) {
         expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == t) q.offer.name}, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'}, reason: t);
       }
-      expect(_hintedQuestions().length, greaterThan(6700), reason: 'the walk is not vacuous: every question of every type under every offer, the blocks\' included');
-      // The tools and spare-parts types (not «أخرى») declare 162 questions of their own in the modes they are offered in, the 162 pinned in `kToolsPins`.
-      expect(_hintedQuestions().where((_Question q) => (q.spec.group.family == ListingFamily.tools || q.spec.group.family == ListingFamily.spareParts) && q.spec.label != 'أخرى' && q.spec.fields.any((SpecField d) => d.key == q.field.key)).length, 162, reason: 'the tools and spare-parts questions walked are the 162 pinned in `kToolsPins`');
-      // The machine block's «مصدر الطاقة» is walked under every equipment type with an engine, a water pump's, a solar system's and a generator set's own beside it, and under none without one.
+      expect(_hintedQuestions().length, greaterThan(6600), reason: 'the walk is not vacuous: every question of every type under every offer, the blocks\' included');
+      // The walk is 6665 pairs after C1 (6748 before: the 83 questions a type declares and is no longer asked, `kNeverAskedOfType` and the piecesPerUnit rule of the bag types); the floor above is literal and below it.
+      // The tools and spare-parts types (not «أخرى») declare 156 questions of their own in the modes they are offered in, the 156 pinned in `kToolsPins` (the 162 less the six «مفحوصة وتعمل» of tyres, filters and oils, and the undercarriage).
+      expect(_hintedQuestions().where((_Question q) => (q.spec.group.family == ListingFamily.tools || q.spec.group.family == ListingFamily.spareParts) && q.spec.label != 'أخرى' && q.spec.fields.any((SpecField d) => d.key == q.field.key)).length, 156, reason: 'the tools and spare-parts questions walked are the 156 pinned in `kToolsPins`');
+      // The machine block's «مصدر الطاقة» is walked under every equipment type with an engine, a water pump's and a generator set's own beside it, and under none without one. A solar system declares it and is not asked it (C1).
       final Set<String> powerSource = <String>{for (final _Question q in _hintedQuestions()) if (q.field.key == 'powerSource') q.spec.key};
-      expect(powerSource, containsAll(<String>['waterPump', 'solarSystem', 'generatorSet', 'excavator', 'mobileCrane', 'dumpTruck', 'lowbedTrailer', 'batchPlant', 'lightingTower']));
+      expect(powerSource, containsAll(<String>['waterPump', 'generatorSet', 'excavator', 'mobileCrane', 'dumpTruck', 'lowbedTrailer', 'batchPlant', 'lightingTower']));
+      expect(powerSource, isNot(contains('solarSystem')), reason: 'a solar system is not asked «مصدر الطاقة»: CONTROL, the set above holds the types that are');
       expect(powerSource.intersection(<String>{'portableCabin', 'surveyEquipment', 'scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring'}), isEmpty);
       // The five shared blocks are walked under their own keys, in every type and mode that asks them: «الحالة» and «طريقة السداد» are asked of EVERY type in EVERY mode it is offered in (what the exemption used to skip).
       final int typeModes = <int>[for (final ListingTypeSpec spec in kListingTypes.values) spec.offerTypes.length].reduce((int a, int b) => a + b);
@@ -549,21 +550,22 @@ void main() {
       // A welding rod is 2.5 to 5 mm and its grade is a class on its box: «القطر» and «الدرجة أو الرتبة» are the type's own (B8c); the shared ones stay a bar's.
       expect(hintOf('weldingConsumables', 'diameterMm'), 'المكتوب على علبة الإلكترود أو لفة السلك، مثل 3.2 أو 1.2');
       expect(hintOf('weldingConsumables', 'gradeText'), 'مكتوبة على العلبة أو الأسطوانة، مثل E7018');
-      expect(hintOf('rebar', 'diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
-      expect(hintOf('rebar', 'gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
+      expect(hintOf('wireMesh', 'diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
+      expect(hintOf('wireMesh', 'gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
     });
 
     test('«المقاس» of a unit of masonry (a block, a brick, a precast piece, an interlock) is three-dimensional and has its own hint; the one shared with a tile, a cabin and a door is not, and the two are told apart', () {
       const String masonry = 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم';
       const String shared = 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م';
-      for (final String t in <String>['concreteBlock', 'redBrick', 'precastConcrete', 'interlockPavers']) {
+      // A concrete block is not asked «المقاس» of the piece any more (C1): its «المقاس» is `blockSize`, the wall it builds, and «مقاس خاص» and «أخرى» cover the rest.
+      for (final String t in <String>['redBrick', 'precastConcrete', 'interlockPavers']) {
         expect(hintOf(t, 'dimensions'), masonry, reason: t);
       }
       for (final String t in <String>['ceramicPorcelain', 'timber', 'doorWood', 'hvacDuct']) {
         expect(hintOf(t, 'dimensions'), shared, reason: t);
       }
       // The same key, label and kind under both: only the hint differs, so the catalogue the server reads is unchanged.
-      final SpecField a = kListingTypes['concreteBlock']!.fields.firstWhere((SpecField f) => f.key == 'dimensions');
+      final SpecField a = kListingTypes['redBrick']!.fields.firstWhere((SpecField f) => f.key == 'dimensions');
       final SpecField b = kListingTypes['ceramicPorcelain']!.fields.firstWhere((SpecField f) => f.key == 'dimensions');
       expect((a.label, a.kind, a.unit, a.options, a.required), (b.label, b.kind, b.unit, b.options, b.required));
     });

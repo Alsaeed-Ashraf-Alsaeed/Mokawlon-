@@ -116,8 +116,9 @@ void main() {
       }
     });
 
-    test('«مصدر الطاقة» says the same under the types of the materials family that declare it themselves (a generator set, a water pump, a solar system): the machine block\'s words read right there', () {
-      for (final String t in <String>['generatorSet', 'waterPump', 'solarSystem']) {
+    test('«مصدر الطاقة» says the same under the types of the materials family that declare it themselves (a generator set and a water pump; a solar system declares it too and is not asked it): the machine block\'s words read right there', () {
+      // A solar system declares the question too and is not asked it (C1, `kNeverAskedOfType`): it is not walked here, and the literal walk of `goods_never_asked_test.dart` holds that it is not asked.
+      for (final String t in <String>['generatorSet', 'waterPump']) {
         expect(kListingTypes[t]!.group.family, ListingFamily.materials, reason: t);
         expect(_hintOf(t, 'powerSource'), _machineWords['powerSource'], reason: t);
       }
@@ -157,8 +158,9 @@ void main() {
 
     test('«وزن التشغيل», «سعة البكت» and «الملحقات المرفقة»: the earthmoving types (and, for the weight, the piling rig and the paver)', () {
       same('operatingWeightTon', 'وزن المعدة جاهزة للعمل بالطن، كما في كتالوجها، مثل 20', <String>[...earthmoving, 'pilingRig', 'asphaltPaver']);
-      same('bucketCapacityM3', 'حجم البكت بالمتر المكعب كما في الكتالوج، إن وُجد، مثل 1.2', earthmoving);
-      same('attachmentsIncluded', 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق', earthmoving);
+      // A bulldozer, a grader, a roller and a crusher plant have no bucket, and a roller and a crusher plant carry none of the attachments (C1): they are declared and not asked, so they are not users of these two.
+      same('bucketCapacityM3', 'حجم البكت بالمتر المكعب كما في الكتالوج، مثل 1.2', <String>['excavator', 'wheelLoader', 'backhoeLoader', 'skidSteer']);
+      same('attachmentsIncluded', 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق', <String>['excavator', 'wheelLoader', 'backhoeLoader', 'skidSteer', 'bulldozer', 'grader']);
     });
 
     test('«الحمولة» (B8a\'s words, read against every equipment type that uses them: a crane lifts, a truck carries) and «السعة» of a tanker', () {

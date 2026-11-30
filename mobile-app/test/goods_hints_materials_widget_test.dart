@@ -91,7 +91,7 @@ void main() {
   });
 
   group('a wish to buy rebar asks the same questions with the same words under them', () {
-    testWidgets('«درجة الحديد» (a choice), «الدرجة أو الرتبة» (a text), «خدمة القص والثني متاحة» (a yes or a no), «شهادة مصنع» and «المعالجة السطحية»; the rebar\'s own questions are optional and the hints are the sale\'s', (WidgetTester tester) async {
+    testWidgets('«درجة الحديد» (a choice), «القطر» (a choice), «خدمة القص والثني متاحة» (a yes or a no), «شهادة مصنع» and «المعالجة السطحية»; the rebar\'s own questions are optional and the hints are the sale\'s; «الدرجة أو الرتبة», the number «القطر» and «السماكة» are not asked of a rebar (C1)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('rebar', ListingOfferType.wantedBuy));
       expect(starCount(), 1, reason: 'a wish to buy requires «نطاق الطلب» and nothing else: the rebar\'s own «درجة الحديد», «القطر» and «الشكل» are optional');
       expect(inside(scopeOf('rebar', ListingOfferType.wantedBuy, 'requestScope'), find.text(' *')), findsOneWidget);
@@ -100,12 +100,26 @@ void main() {
       expect(hintDrawn('rebarDiameter'), 'مقاس السيخ الاسمي كما في شهادة المصنع');
       expect(hintDrawn('rebarForm'), 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا');
       expect(hintDrawn('cutAndBendService'), 'نعم إذا كان الحديد يُقصّ ويُثنى حسب مخطط المشتري');
-      expect(hintDrawn('gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
-      expect(hintDrawn('diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
-      expect(hintDrawn('thicknessMm'), 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
+      // A rebar's grade and diameter are the chips above; the text «الدرجة أو الرتبة», the number «القطر» in mm and «السماكة» are declared and not asked of it: no hint, no frame. CONTROL: the chips' hints above are drawn, and a wire mesh (below) is still asked all three.
+      for (final String key in <String>['gradeText', 'diameterMm', 'thicknessMm']) {
+        expect(hintDrawn(key), isNull, reason: key);
+        expect(scopeOf('rebar', ListingOfferType.wantedBuy, key), findsNothing, reason: key);
+      }
       expect(hintDrawn('coating'), 'ما يغطي سطح المعدن لحمايته من الصدأ أو للتزيين');
       expect(hintDrawn('millCertificate'), 'نعم إذا توفرت شهادة المصنع بتحليل المعدن وخواصه');
       expect(hintDrawn('saberCert'), 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر');
+    });
+  });
+
+  group('a wish to buy wire mesh: the grade and the diameter are asked as text and as a number, and the thickness is not', () {
+    testWidgets('«الدرجة أو الرتبة» and «القطر» keep the shared words (CONTROL of the rebar above, which is asked neither), and «السماكة» is not asked of a mesh', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('wireMesh', ListingOfferType.wantedBuy));
+      expect(stepTwoTitle, findsOneWidget);
+      expect(hintDrawn('gradeText'), 'الدرجة كما هي مكتوبة في شهادة المصنع أو الفاتورة');
+      expect(hintDrawn('diameterMm'), 'القياس الاسمي المكتوب على المنتج، مثل 25');
+      expect(hintDrawn('thicknessMm'), isNull);
+      expect(scopeOf('wireMesh', ListingOfferType.wantedBuy, 'diameterMm'), findsOneWidget);
+      expect(scopeOf('wireMesh', ListingOfferType.wantedBuy, 'thicknessMm'), findsNothing);
     });
   });
 
@@ -118,18 +132,23 @@ void main() {
     });
   });
 
-  group('a sale of blocks: two questions are called «المقاس», and the hints tell them apart', () {
-    testWidgets('«المقاس» of the block (the wall it builds, a choice) and «المقاس» of the piece (the three dimensions, a text), each with its own words under its own label', (WidgetTester tester) async {
+  group('a sale of blocks asks «المقاس» once (C1): the wall it builds; a brick still asks the piece\'s three dimensions under the same label', () {
+    testWidgets('«المقاس» of the concrete block is the wall it builds (a choice) and the piece\'s «المقاس» (the three dimensions, a text) is not asked: «مقاس خاص» and «أخرى» of the first cover it', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('concreteBlock', ListingOfferType.sale));
-      expect(find.text('المقاس', skipOffstage: false), findsNWidgets(2));
+      expect(find.text('المقاس', skipOffstage: false), findsOneWidget);
       final Finder block = scopeOf('concreteBlock', ListingOfferType.sale, 'blockSize');
-      final Finder piece = scopeOf('concreteBlock', ListingOfferType.sale, 'dimensions');
       expect(inside(block, find.text('المقاس')), findsOneWidget);
-      expect(inside(piece, find.text('المقاس')), findsOneWidget);
       expect(hintDrawn('blockSize'), 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 40×20×20');
-      expect(hintDrawn('dimensions'), 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم');
       expect(inside(block, find.byKey(const ValueKey<String>('spec-hint-blockSize'))), findsOneWidget);
-      expect(inside(piece, find.byKey(const ValueKey<String>('spec-hint-dimensions'))), findsOneWidget);
+      expect(hintDrawn('dimensions'), isNull);
+      expect(scopeOf('concreteBlock', ListingOfferType.sale, 'dimensions'), findsNothing);
+    });
+
+    testWidgets('CONTROL: a red brick is asked the piece\'s «المقاس» (the three dimensions, a text), so the absence above is not a finder that cannot see it', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('redBrick', ListingOfferType.sale));
+      expect(find.text('المقاس', skipOffstage: false), findsOneWidget);
+      expect(hintDrawn('dimensions'), 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم');
+      expect(inside(scopeOf('redBrick', ListingOfferType.sale, 'dimensions'), find.byKey(const ValueKey<String>('spec-hint-dimensions'))), findsOneWidget);
     });
   });
 
