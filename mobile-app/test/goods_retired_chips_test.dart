@@ -531,6 +531,14 @@ void main() {
       }
     });
 
+    test('AN OFFER THE TYPE DOES NOT MAKE folds nothing: an old hire of blocks opens with no offer and its answers as they were', () {
+      final Map<String, dynamic> specs = <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'};
+      final ListingOpening opened = openListingInForm(
+          spec: _t('concreteBlock'), stored: _rent, storedPriceUnit: ListingPriceUnit.perMonth, unit: '', quantity: '', minOrder: '', price: '100', specs: specs);
+      expect(opened.offer, isNull, reason: 'CONTROL: the type is not hired, so the opening has no offer');
+      expect(opened.specs, specs);
+    });
+
     test('ONLY A CONCRETE BLOCK folds: the same two answers under a red brick or a precast piece (which keep the piece\'s «المقاس» and have no «مقاس خاص») are carried as they are', () {
       for (final String type in <String>['redBrick', 'precastConcrete', 'interlockPavers']) {
         final Map<String, dynamic> specs = <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'};
