@@ -7,7 +7,7 @@
 // WHAT IS PINNED HERE. (1) THE TABLE, written out below as a LITERAL and asserted equal to the one the form reads: a row deleted, added, or given another mode is a red test, which no test that reads a hint from the catalogue could be (a hint
 // is read from a DECLARATION, and the declarations are all kept). (2) PER ROW AND PER MODE: `askedFor` omits the key where the row says so, `fieldsFor` keeps it (the catalogue, the seed and the page of an old row read it), and `specsToSend` drops an
 // answer to it. (3) WHAT KEEPS ASKING: the types next to each row that do have the thing (an excavator has a bucket, an engine part is tested on a machine, a tower crane has a cab, a hire of a tower crane is installed). (4) THE WALK:
-// every (type, mode, question) the form asks is 6661, from 6748 before C1: the 79 of the table (75 of C1 and the 4 of a tower crane's «صالحة للاستخدام الداخلي», C2) and the 8 of the bag types' pieces. (5) THE FOLDS on open, as plain functions asserting the WHOLE opened map, and through the form (an edit and a
+// every (type, mode, question) the form asks is 6643, from 6748 before C1: the 97 of the table (75 of C1, the 4 of a tower crane's «صالحة للاستخدام الداخلي», C2, and the 18 «رقم القطعة» of the eight spare-part types, C3) and the 8 of the bag types' pieces. (5) THE FOLDS on open, as plain functions asserting the WHOLE opened map, and through the form (an edit and a
 // draft): a rebar's «القطر» in millimetres is its chip, its grade is its grade chip, a bag type's pieces under a pallet are its bags. (6) THE FORM DRAWN: step 2 and step 3 of the types the batch touches, each absence beside a control that is found.
 // Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
@@ -32,9 +32,15 @@ const Map<String, Map<String, Set<ListingMode>?>> _table = <String, Map<String, 
   'grader': <String, Set<ListingMode>?>{'bucketCapacityM3': null},
   'roller': <String, Set<ListingMode>?>{'bucketCapacityM3': null, 'attachmentsIncluded': null},
   'crusherScreen': <String, Set<ListingMode>?>{'bucketCapacityM3': null, 'attachmentsIncluded': null, 'cabinAc': null},
-  'filtersOils': <String, Set<ListingMode>?>{'testedWorking': null},
-  'tyresWheels': <String, Set<ListingMode>?>{'testedWorking': null},
-  'undercarriage': <String, Set<ListingMode>?>{'testedWorking': null},
+  // C3: the eight spare-part types are not asked «رقم القطعة» (step 5's «الموديل أو رقم القطعة» takes it); the three of them that are not tested on a machine lose «مفحوصة وتعمل» too.
+  'equipmentAttachment': <String, Set<ListingMode>?>{'partNumber': null},
+  'engineParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'hydraulicParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'electricalParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'transmissionParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'filtersOils': <String, Set<ListingMode>?>{'testedWorking': null, 'partNumber': null},
+  'tyresWheels': <String, Set<ListingMode>?>{'testedWorking': null, 'partNumber': null},
+  'undercarriage': <String, Set<ListingMode>?>{'testedWorking': null, 'partNumber': null},
   'concreteBlock': <String, Set<ListingMode>?>{'dimensions': null},
   'interlockPavers': <String, Set<ListingMode>?>{'solidHollow': null, 'insulated': null},
   'towerCrane': <String, Set<ListingMode>?>{'outriggers': null, 'reachMeters': null, 'indoorUse': null, 'erectionIncluded': <ListingMode>{ListingMode.wantedBuy}},
@@ -66,7 +72,7 @@ Future<void> _another(WidgetTester tester, Map<String, dynamic> draft, {int open
 }
 
 ListingOpening _open(String type, ListingOfferType stored, Map<String, dynamic> specs, {String unit = ''}) => openListingInForm(
-      spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perUnit, unit: unit, quantity: '10', minOrder: '', price: '100', specs: specs);
+      spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perUnit, unit: unit, quantity: '10', minOrder: '', price: '100', specs: specs, model: '');
 
 void main() {
   final GoodsFormSession session = GoodsFormSession();
@@ -77,10 +83,10 @@ void main() {
 
   // ------------------------------------------------------------------------------------------------------------------------------ the table
   group('THE TABLE: the form reads the rows written out here, and nothing else', () {
-    test('kNeverAskedOfType equals the literal: 16 types, 26 (type, question) rows, and a tower crane\'s erectionIncluded only in a wish to buy', () {
+    test('kNeverAskedOfType equals the literal: 21 types, 34 (type, question) rows, and a tower crane\'s erectionIncluded only in a wish to buy', () {
       expect(kNeverAskedOfType, _table);
-      expect(_table.length, 16);
-      expect(<int>[for (final Map<String, Set<ListingMode>?> row in _table.values) row.length].reduce((int a, int b) => a + b), 26);
+      expect(_table.length, 21);
+      expect(<int>[for (final Map<String, Set<ListingMode>?> row in _table.values) row.length].reduce((int a, int b) => a + b), 34);
       expect(_table['towerCrane']!['erectionIncluded'], <ListingMode>{_b});
     });
 
@@ -116,8 +122,9 @@ void main() {
           }
         }
       }
-      // 79 (type, mode, question) pairs are omitted (C2 added the 4 modes of a tower crane's «صالحة للاستخدام الداخلي» to C1's 75); the only pairs the rows keep are a tower crane's erectionIncluded in a sale, a hire and a wish to hire.
-      expect(omitted, 79);
+      // 97 (type, mode, question) pairs are omitted: C1's 75, C2's 4 (the 4 modes of a tower crane's «صالحة للاستخدام الداخلي») and C3's 18 («رقم القطعة»: an attachment in its 4 modes, the seven other part types in a sale and a wish to buy);
+      // the only pairs the rows keep are a tower crane's erectionIncluded in a sale, a hire and a wish to hire.
+      expect(omitted, 97);
       expect(kept, 3);
     });
 
@@ -196,7 +203,7 @@ void main() {
       }
     });
 
-    test('THE WALK: every (type, mode, question) the form asks is 6661 pairs, 6748 before C1 less the 79 of the table and the 8 of the bag types\' pieces (the floor of goods_hints_materials_test.dart is below it)', () {
+    test('THE WALK: every (type, mode, question) the form asks is 6643 pairs, 6748 before C1 less the 97 of the table and the 8 of the bag types\' pieces (the floor of goods_hints_materials_test.dart is below it)', () {
       int pairs = 0;
       for (final ListingTypeSpec spec in kListingTypes.values) {
         for (final ListingOfferType offer in spec.offerTypes) {
@@ -204,9 +211,9 @@ void main() {
         }
       }
       // ignore: avoid_print
-      print('WALK pairs after C2: $pairs (6748 before C1, 6665 after it)');
+      print('WALK pairs after C3: $pairs (6748 before C1, 6665 after it, 6661 after C2)');
       expect(pairs, greaterThan(6600));
-      expect(pairs, 6661);
+      expect(pairs, 6643);
     });
   });
 

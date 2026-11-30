@@ -72,7 +72,7 @@ void main() {
     const List<String> shoring = <String>['scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring', 'otherShoring'];
 
     ListingOpening open(String type, ListingOfferType stored, Map<String, dynamic> specs) => openListingInForm(
-          spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perDay, unit: '', quantity: '', minOrder: '', price: '100', specs: specs);
+          spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perDay, unit: '', quantity: '', minOrder: '', price: '100', specs: specs, model: '');
 
     test('ON ALL SIX SHORING TYPES: a hire that held installationIncluded == true opens with installDismantle = «مشمول», and nothing else of the old row is carried', () {
       for (final String type in shoring) {

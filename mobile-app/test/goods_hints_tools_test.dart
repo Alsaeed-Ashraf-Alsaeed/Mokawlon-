@@ -44,7 +44,7 @@ void main() {
       expect(parts.toSet(), kSparePartsTypes.toSet(), reason: 'the spare-parts types, written out');
       expect(<ListingGroup>{for (final String t in kToolsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.tools, ListingGroup.safety});
       expect(<ListingGroup>{for (final String t in kSparePartsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.spareParts});
-      expect(kToolsPins.length, 156, reason: 'C1: the 162 less the six pins of «مفحوصة وتعمل» under tyres, filters and oils, and the undercarriage, which are no longer asked it');
+      expect(kToolsPins.length, 138, reason: 'C3: the 156 less the 18 pins of «رقم القطعة» (C1 took the six of «مفحوصة وتعمل» under tyres, filters and oils, and the undercarriage, from 162): the eight part types are no longer asked the number, step 5\'s «الموديل أو رقم القطعة» takes it');
       expect(<String>{for (final p in kToolsPins) p.type}, <String>{...kToolsTypes, ...kSparePartsTypes}, reason: 'every type is pinned');
       expect(<ListingOfferType>{for (final p in kToolsPins) p.offer}, <ListingOfferType>{_sale, _rent, _buy, _wantRent});
       for (final p in kToolsPins) {
@@ -101,32 +101,36 @@ void main() {
       expect(_partWords.values.toSet().length, _partWords.length);
     });
 
-    test('a hire of an attachment, and a wish to buy or to rent one, are asked the five and say them: the words read right for a hirer and for a buyer as for a seller', () {
+    test('a hire of an attachment, and a wish to buy or to rent one, are asked the four and say them: the words read right for a hirer and for a buyer as for a seller; «رقم القطعة» is declared and asked in none (C3: step 5\'s model box takes it)', () {
+      final Map<String, String> asked = <String, String>{for (final MapEntry<String, String> e in _partWords.entries) if (e.key != 'partNumber') e.key: e.value};
+      expect(asked.length, 4);
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
-        for (final MapEntry<String, String> e in _partWords.entries) {
+        for (final MapEntry<String, String> e in asked.entries) {
           expect(_asked('equipmentAttachment', offer, e.key).hint, e.value, reason: '${offer.name} / ${e.key}');
         }
+        expect(askedFor(kListingTypes['equipmentAttachment']!, offer).any((SpecField f) => f.key == 'partNumber'), isFalse, reason: '${offer.name}: not asked');
       }
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
-        for (final MapEntry<String, String> e in _partWords.entries) {
+        for (final MapEntry<String, String> e in asked.entries) {
           expect(_asked('engineParts', offer, e.key).hint, e.value, reason: '${offer.name} / ${e.key}');
         }
+        expect(askedFor(kListingTypes['engineParts']!, offer).any((SpecField f) => f.key == 'partNumber'), isFalse, reason: '${offer.name}: not asked');
       }
     });
 
-    test('the tyre type asks three questions of its own before the block\'s five, and says its own words', () {
+    test('the tyre type asks three questions of its own before the block\'s five (three of which it is asked), and says its own words', () {
       expect(_hintOf('tyresWheels', 'tyreSize'), 'المكتوب على الإطار أو الجنط، مثل 17.5R25 أو 315/80R22.5');
       expect(_hintOf('tyresWheels', 'tyreKind'), 'إطار يُنفخ أو مصمت لا يُنفخ، أو الجنط وحده، أو جنزير');
       expect(_hintOf('tyresWheels', 'treadRemaining'), 'عمق النقش الباقي منسوبًا إلى عمقه في الجديد، مثل 60');
       expect(kListingTypes['tyresWheels']!.fields.map((SpecField f) => f.key).toList(), <String>['tyreSize', 'tyreKind', 'treadRemaining', 'partNumber', 'fitsBrand', 'fitsModel', 'partGrade', 'testedWorking']);
-      // The most questions of any tools or spare-parts type: seven in step 2 (the eighth, «مفحوصة وتعمل», is not asked of a tyre: it is declared and never asked, C1).
+      // The most questions of any tools or spare-parts type: six in step 2 (the seventh and eighth, «رقم القطعة» and «مفحوصة وتعمل», are declared and never asked of a tyre: C3 and C1); the next type has five.
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
         final int own = askedFor(kListingTypes['tyresWheels']!, offer).where((SpecField f) => kListingTypes['tyresWheels']!.fields.any((SpecField d) => d.key == f.key)).length;
-        expect(own, 7, reason: offer.name);
+        expect(own, 6, reason: offer.name);
         for (final String other in <String>[...kToolsTypes, ...kSparePartsTypes]) {
           if (other == 'tyresWheels') continue;
           final int n = askedFor(kListingTypes[other]!, offer).where((SpecField f) => kListingTypes[other]!.fields.any((SpecField d) => d.key == f.key)).length;
-          expect(n, lessThanOrEqualTo(7), reason: '$other / ${offer.name}');
+          expect(n, lessThan(6), reason: '$other / ${offer.name}');
         }
       }
     });

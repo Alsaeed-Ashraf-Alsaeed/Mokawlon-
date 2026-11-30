@@ -170,10 +170,10 @@ ListingQueueApi _queue(Map<String, dynamic> row) {
   return ListingQueueApi(client, PlacesApi(client));
 }
 
-Listing _l(String offer, {String condition = 'new', Map<String, dynamic> specs = const <String, dynamic>{}, String category = 'excavator', bool delivery = false, String scope = 'unstated'}) =>
+Listing _l(String offer, {String condition = 'new', Map<String, dynamic> specs = const <String, dynamic>{}, String category = 'excavator', bool delivery = false, String scope = 'unstated', String model = ''}) =>
     Listing.fromJson(<String, dynamic>{
       'ownerPhone': '', 'ownerName': 'مورد', 'contactPhone': _viewer, 'title': 'حفار للعمل', 'description': 'وصف كافٍ للاختبار', 'category': category, 'offerType': offer,
-      'condition': condition, 'brand': '', 'model': '', 'city': 'الرياض', 'images': <String>[], 'price': 0, 'priceUnit': offer.startsWith('wanted') ? 'perMonth' : '', 'unit': '',
+      'condition': condition, 'brand': '', 'model': model, 'city': 'الرياض', 'images': <String>[], 'price': 0, 'priceUnit': offer.startsWith('wanted') ? 'perMonth' : '', 'unit': '',
       'quantity': 0, 'minOrder': 0, 'specs': specs, 'deliveryAvailable': delivery, 'deliveryScope': scope, 'dealStatus': 'available', 'date': '2026-09-01 10:00:00.000000',
       'expiresAt': '2099-01-01 00:00:00.000000', 'status': 'approved', 'isActive': true,
     }, id: _id);
@@ -327,6 +327,44 @@ void main() {
       expect(_drawn(find.text('الرقم التسلسلي (الشاصي)')), isTrue, reason: 'an old row\'s answer vanished because the mode does not ask it');
       expect(_drawn(find.text('SN-OLD-9')), isTrue);
       expect(_drawn(find.text('سنة الصنع (من)')), isTrue, reason: 'and the one the mode asks is worded as asked');
+    });
+  });
+
+  group('C3: the page names a spare part\'s model «الموديل أو رقم القطعة», and every other type\'s «الموديل»', () {
+    Future<void> page(WidgetTester tester, Listing l) => _pump(tester, ListingPage(listing: l), _NotFound());
+
+    testWidgets('A SPARE PART (a tyre sale, a part wish to buy, an attachment hire and the «أخرى» type of the family): the row is «الموديل أو رقم القطعة» with the model, and no bare «الموديل»', (WidgetTester tester) async {
+      for (final (String offer, String category) in <(String, String)>[
+        ('sale', 'tyresWheels'), ('wantedBuy', 'engineParts'), ('rent', 'equipmentAttachment'), ('sale', 'otherSpareParts'), ('sale', 'otherMiscSpareParts'),
+      ]) {
+        await page(tester, _l(offer, category: category, model: 'TR-4455'));
+        expect(_drawn(find.text('الموديل أو رقم القطعة')), isTrue, reason: '$category / $offer: the page says where the number is');
+        expect(_drawn(find.text('TR-4455')), isTrue, reason: '$category / $offer: the model is on the page');
+        expect(find.text('الموديل'), findsNothing, reason: '$category / $offer');
+      }
+    });
+
+    testWidgets('AN EXCAVATOR, A TOOL AND AN ELECTRICAL GOOD keep «الموديل», and a good with no model has no row at all', (WidgetTester tester) async {
+      for (final String category in <String>['excavator', 'powerTool', 'generatorSet', 'lighting']) {
+        await page(tester, _l('sale', category: category, model: 'م-440'));
+        expect(_drawn(find.text('الموديل')), isTrue, reason: category);
+        expect(_drawn(find.text('م-440')), isTrue, reason: category);
+        expect(find.text('الموديل أو رقم القطعة'), findsNothing, reason: category);
+      }
+      await page(tester, _l('sale', category: 'tyresWheels'));
+      expect(find.text('الموديل أو رقم القطعة'), findsNothing, reason: 'an empty model draws no row, whatever it is called');
+      expect(find.text('الموديل'), findsNothing);
+    });
+
+    testWidgets('THE MODERATOR\'S REVIEW PAGE opened from the queue says it the same way for a spare part', (WidgetTester tester) async {
+      final _NotFound doors = _NotFound();
+      await _pump(tester, ListingQueueApiPage(queue: _queue(_queueRow(null, more: <String, dynamic>{'categoryKey': 'tyresWheels', 'model': 'TR-4455', 'title': 'إطارات للمراجعة'}))), doors);
+      await tester.tap(find.text('إطارات للمراجعة'));
+      await _frames(tester);
+      expect(find.text('اعتماد ونشر'), findsWidgets, reason: 'CONTROL: the review page is open, with the moderator\'s bar');
+      expect(_drawn(find.text('الموديل أو رقم القطعة')), isTrue);
+      expect(_drawn(find.text('TR-4455')), isTrue);
+      expect(find.text('الموديل'), findsNothing);
     });
   });
 }

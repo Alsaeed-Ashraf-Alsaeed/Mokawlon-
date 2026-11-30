@@ -419,7 +419,7 @@ void main() {
       String price = '',
       Map<String, dynamic> specs = const <String, dynamic>{},
     }) =>
-        openListingInForm(spec: _t(type), stored: stored, storedPriceUnit: unit, unit: perUnit, quantity: q, minOrder: m, price: price, specs: specs);
+        openListingInForm(spec: _t(type), stored: stored, storedPriceUnit: unit, unit: perUnit, quantity: q, minOrder: m, price: price, specs: specs, model: '');
 
     test('S14: AN OLD DAILY RENT priced «لكل شهر» opens as «للإيجار» by the month — the stored time unit wins; with none stored, the key\'s own period', () {
       final ListingOpening o = open('excavator', ListingOfferType.dailyRent, unit: _month, price: '9000');

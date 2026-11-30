@@ -418,7 +418,7 @@ void main() {
         expect(listingAnswerProblem(asked, c.chip), isNull);
         expect(listingSpecProblems(spec, c.offer, specs, asked: askedFor(spec, c.offer)).where((({String key, String message}) p) => p.key == c.key), isEmpty);
         final String unit = listingModeOf(c.offer).isTimed ? '' : spec.units.first;
-        final ListingOpening opened = openListingInForm(spec: spec, stored: c.offer, storedPriceUnit: ListingPriceUnit.perUnit, unit: unit, quantity: '10', minOrder: '', price: '100', specs: specs);
+        final ListingOpening opened = openListingInForm(spec: spec, stored: c.offer, storedPriceUnit: ListingPriceUnit.perUnit, unit: unit, quantity: '10', minOrder: '', price: '100', specs: specs, model: '');
         expect(opened.specs[c.key], c.chip, reason: 'opened unchanged');
         expect(specsToSend(spec, c.offer, unit, opened.specs)[c.key], c.chip, reason: 'sent back unchanged');
       });
@@ -503,7 +503,7 @@ void main() {
   // ------------------------------------------------------------------------------------------------------------------------------ the fold
   group('THE FOLD of «مقاس خاص»: a concrete block that holds its size opens with it written in «أخرى» (the whole opened map)', () {
     ListingOpening open(String type, ListingOfferType stored, Map<String, dynamic> specs) => openListingInForm(
-        spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perUnit, unit: _t(type).units.first, quantity: '10', minOrder: '', price: '100', specs: specs);
+        spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perUnit, unit: _t(type).units.first, quantity: '10', minOrder: '', price: '100', specs: specs, model: '');
 
     test('the size becomes «أخرى: {the size}» and the size stays (a save drops it, it is not asked), in a sale and a wish to buy', () {
       for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
@@ -566,7 +566,7 @@ void main() {
     test('AN OFFER THE TYPE DOES NOT MAKE folds nothing: an old hire of blocks opens with no offer and its answers as they were', () {
       final Map<String, dynamic> specs = <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'};
       final ListingOpening opened = openListingInForm(
-          spec: _t('concreteBlock'), stored: _rent, storedPriceUnit: ListingPriceUnit.perMonth, unit: '', quantity: '', minOrder: '', price: '100', specs: specs);
+          spec: _t('concreteBlock'), stored: _rent, storedPriceUnit: ListingPriceUnit.perMonth, unit: '', quantity: '', minOrder: '', price: '100', specs: specs, model: '');
       expect(opened.offer, isNull, reason: 'CONTROL: the type is not hired, so the opening has no offer');
       expect(opened.specs, specs);
     });

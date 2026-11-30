@@ -19,6 +19,11 @@ import 'goods_step_two_harness.dart';
 
 const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
 
+/// THE SPARE-PARTS FAMILY, written out: the eight types of «قطع غيار» that declare a part number, then the «أخرى» of «قطع غيار» and the «أخرى» of «قطع غيار أخرى».
+const List<String> _spareTypes = <String>[
+  'equipmentAttachment', 'tyresWheels', 'filtersOils', 'engineParts', 'hydraulicParts', 'undercarriage', 'electricalParts', 'transmissionParts', 'otherSpareParts', 'otherMiscSpareParts',
+];
+
 /// The four sentences of the description's line (each says the box is optional), the two of the brand's, and the six examples, written out from §3.5 and the lead's words of the fix round.
 const String _descSale = 'اختياري — اشرح حالة المعروض ومصدره وما يميّزه';
 const String _descRent = 'اختياري — اذكر حالة المعدة وشروط التأجير وما يشمله السعر';
@@ -103,7 +108,7 @@ void _expectTitleLabel(String label) {
 
 /// The example in the «الموديل» box, «مثال: …», when it is empty: the one [example] says, and no other of the four, or none at all for null.
 void _expectModelHint(String? example) {
-  for (final String other in <String>['320D', 'TE 70', 'رقم القطعة المكتوب عليها', 'الرقم المكتوب على لوحة الجهاز']) {
+  for (final String other in <String>['320D', 'TE 70', 'P550777', 'رقم القطعة المكتوب عليها', 'الرقم المكتوب على لوحة الجهاز']) {
     expect(find.text('مثال: $other', skipOffstage: false), other == example ? findsOneWidget : findsNothing, reason: 'the model example «$other»');
   }
 }
@@ -256,12 +261,55 @@ void main() {
       expect(listingBrandWords(null), (label: 'الماركة', hint: 'اختياري — المشترون يبحثون بها'));
     });
 
-    test('listingModelWords: «الموديل», and «الموديل المطلوب (اختياري)» for a wish', () {
-      expect(listingModelWords(ListingMode.sale), (label: 'الموديل', hint: 'اختياري'));
-      expect(listingModelWords(ListingMode.rent), (label: 'الموديل', hint: 'اختياري'));
-      expect(listingModelWords(ListingMode.wantedBuy), (label: 'الموديل المطلوب (اختياري)', hint: null));
-      expect(listingModelWords(ListingMode.wantedRent), (label: 'الموديل المطلوب (اختياري)', hint: null));
-      expect(listingModelWords(null), (label: 'الموديل', hint: 'اختياري'));
+    test('listingModelWords of everything but a spare part: «الموديل», and «الموديل المطلوب (اختياري)» for a wish (an excavator, a tool, a generator, no type yet)', () {
+      for (final ListingTypeSpec? spec in <ListingTypeSpec?>[kListingTypes['excavator'], kListingTypes['powerTool'], kListingTypes['generatorSet'], kListingTypes['lighting'], null]) {
+        final String of = spec?.key ?? 'no type';
+        expect(listingModelWords(ListingMode.sale, spec), (label: 'الموديل', hint: 'اختياري'), reason: of);
+        expect(listingModelWords(ListingMode.rent, spec), (label: 'الموديل', hint: 'اختياري'), reason: of);
+        expect(listingModelWords(ListingMode.wantedBuy, spec), (label: 'الموديل المطلوب (اختياري)', hint: null), reason: of);
+        expect(listingModelWords(ListingMode.wantedRent, spec), (label: 'الموديل المطلوب (اختياري)', hint: null), reason: of);
+        expect(listingModelWords(null, spec), (label: 'الموديل', hint: 'اختياري'), reason: of);
+      }
+    });
+
+    test('listingModelWords of a SPARE PART (the eight part types and the two «أخرى» ones of the family): «الموديل أو رقم القطعة» with where it is written in a sale and a hire, «(اختياري)» in the label and no line in a wish', () {
+      for (final String key in _spareTypes) {
+        final ListingTypeSpec spec = kListingTypes[key]!;
+        expect(listingModelWords(ListingMode.sale, spec), (label: 'الموديل أو رقم القطعة', hint: 'اختياري — مكتوب على القطعة أو علبتها'), reason: key);
+        expect(listingModelWords(ListingMode.rent, spec), (label: 'الموديل أو رقم القطعة', hint: 'اختياري — مكتوب على القطعة أو علبتها'), reason: key);
+        expect(listingModelWords(ListingMode.wantedBuy, spec), (label: 'الموديل أو رقم القطعة (اختياري)', hint: null), reason: key);
+        expect(listingModelWords(ListingMode.wantedRent, spec), (label: 'الموديل أو رقم القطعة (اختياري)', hint: null), reason: key);
+        expect(listingModelWords(null, spec), (label: 'الموديل أو رقم القطعة', hint: 'اختياري — مكتوب على القطعة أو علبتها'), reason: '$key: with no offer yet the sale\'s');
+      }
+    });
+
+    test('THE SPARE-PARTS FAMILY is these ten types and no other (written out): the eight that declare a part number, and the «أخرى» of its two groups; every other type keeps «الموديل»', () {
+      expect(<String>{for (final ListingTypeSpec t in kListingTypes.values) if (t.group.family == ListingFamily.spareParts) t.key}, _spareTypes.toSet());
+      expect(<String>{for (final ListingTypeSpec t in kListingTypes.values) if (listingModelTakesPartNumber(t)) t.key}, _spareTypes.toSet());
+      expect(kListingTypes['otherSpareParts']!.label, 'أخرى');
+      expect(kListingTypes['otherMiscSpareParts']!.label, 'أخرى');
+      expect(kListingTypes['otherMiscSpareParts']!.group, ListingGroup.miscSpareParts, reason: 'the «أخرى» of the group «قطع غيار أخرى» is of the family too');
+      for (final ListingTypeSpec t in kListingTypes.values) {
+        if (_spareTypes.contains(t.key)) continue;
+        expect(listingModelWords(ListingMode.sale, t).label, 'الموديل', reason: t.key);
+        expect(listingModelWords(ListingMode.wantedBuy, t).label, 'الموديل المطلوب (اختياري)', reason: t.key);
+      }
+    });
+
+    test('the new words are short and plain: the hint is at most 60 characters, ends with no full stop, has Latin digits only and opens with no order; no label says its own hint', () {
+      for (final String hint in <String>['اختياري — مكتوب على القطعة أو علبتها']) {
+        expect(hint.length, lessThanOrEqualTo(60));
+        expect(hint.endsWith('.'), isFalse);
+        expect(RegExp('[٠-٩۰-۹]').hasMatch(hint), isFalse);
+        expect(RegExp(r"""[,()'"$\\\[\]{}]""").hasMatch(hint), isFalse);
+        for (final String order in <String>['اختر ', 'أدخل ', 'اكتب ']) {
+          expect(hint.startsWith(order), isFalse);
+        }
+        for (final String never in <String>['إلزامي', 'مطابق', 'مضمون', 'يجب', 'ملزم', 'يلزم', 'ممنوع', 'قانون', 'المعروض', 'المعروضة', 'الآن', 'في السوق']) {
+          expect(hint.contains(never), isFalse, reason: never);
+        }
+      }
+      expect(listingModelWords(ListingMode.sale, kListingTypes['tyresWheels']).hint, isNot(listingModelWords(ListingMode.sale, kListingTypes['tyresWheels']).label));
     });
 
     test('listingAsksPhotos: a sale and a hire, never a wish', () {
@@ -303,7 +351,10 @@ void main() {
       expect(of('excavator'), '320D');
       expect(of('scaffoldFrame'), '320D', reason: 'the whole equipment family');
       expect(of('powerTool'), 'TE 70');
-      expect(of('tyresWheels'), 'رقم القطعة المكتوب عليها');
+      expect(of('tyresWheels'), 'P550777');
+      for (final String key in _spareTypes) {
+        expect(of(key), 'P550777', reason: '$key: the whole spare-parts family, the «أخرى» types too');
+      }
       expect(of('generatorSet'), 'الرقم المكتوب على لوحة الجهاز', reason: 'electrical');
       for (final ListingGroup g in <ListingGroup>[ListingGroup.electrical, ListingGroup.sanitary, ListingGroup.buildingSystems]) {
         for (final ListingTypeSpec t in kListingTypes.values.where((ListingTypeSpec t) => t.group == g)) {
@@ -518,13 +569,16 @@ void main() {
     for (final (String type, String example, String modelHint, String what) in <(String, String, String, String)>[
       ('excavator', _egEquipment, '320D', 'equipment'),
       ('powerTool', _egTools, 'TE 70', 'a tool'),
-      ('tyresWheels', _egTools, 'رقم القطعة المكتوب عليها', 'a spare part'),
+      ('tyresWheels', _egTools, 'P550777', 'a spare part'),
       ('lighting', _egMaterials, 'الرقم المكتوب على لوحة الجهاز', 'electrical goods'),
     ]) {
       testWidgets('a SALE of $what: the example of its family, and «مثال: $modelHint» in the «الموديل» box', (WidgetTester tester) async {
         await openGoodsForm(tester, draft: _draft(type, _sale), openOnStep: 4);
         _expectExample(example);
-        expect(find.text('الموديل'), findsOneWidget, reason: 'equipment, tools, spare parts and electrical goods are asked their model');
+        // A spare part's box is «الموديل أو رقم القطعة» (and «الموديل» is not drawn beside it); every other box is «الموديل».
+        final bool part = type == 'tyresWheels';
+        expect(find.text(part ? 'الموديل أو رقم القطعة' : 'الموديل'), findsOneWidget, reason: 'equipment, tools, spare parts and electrical goods are asked their model');
+        expect(find.text(part ? 'الموديل' : 'الموديل أو رقم القطعة', skipOffstage: false), findsNothing);
         _expectModelHint(modelHint);
       });
     }
