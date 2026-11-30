@@ -1,7 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import '../catalogue/spec_field.dart' show kOtherOption;
+import '../catalogue/spec_field.dart' show kOtherOption, kOtherTextMax, otherAnswer, withoutOtherForbidden;
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
@@ -1009,6 +1009,22 @@ void _foldRebarOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
   }
 }
 
+/// «مقاس خاص» of a concrete block, the retired chip of «المقاس» (`blockSize`) that said a special size and left nowhere to write it (goods catalogue C2).
+const String _specialBlockSize = 'مقاس خاص';
+
+/// A concrete block whose «المقاس» is «مقاس خاص» and whose piece's «المقاس» (`dimensions`, no longer asked of a block, C1) holds the size opens with the size written in «أخرى»: `blockSize` becomes «أخرى: {the size}», the
+/// one fold that REPLACES an answer, because the retired chip meant only «a special size» and the written size is what it was waiting for. The size is cleaned as the «أخرى» box cleans what is typed ([withoutOtherForbidden]) and trimmed,
+/// and must come to 1 to [kOtherTextMax] characters, which is what the server keeps of a written «أخرى»; any other answer to `blockSize`, no size, a size that is not a text or one that is too long folds nothing, and the chip stays
+/// selected. `dimensions` stays in the answers and is dropped on a save, as every question no longer asked is.
+void _foldBlockSizeOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
+  if (spec.key != 'concreteBlock' || specs['blockSize'] != _specialBlockSize) return;
+  final Object? size = specs['dimensions'];
+  if (size is! String) return;
+  final String text = withoutOtherForbidden(size).trim();
+  if (text.isEmpty || text.length > kOtherTextMax) return;
+  specs['blockSize'] = otherAnswer(text);
+}
+
 /// A bag type's «عدد القطع» under a pallet is the number of bags on it: copied into «عدد الأكياس في الطبلية» only when the KEPT unit is «طبلية» (the caller's check), the answer is a whole number inside that question's range, and the
 /// question has no answer yet.
 void _foldPiecesIntoPalletCount(ListingTypeSpec spec, Map<String, dynamic> specs) {
@@ -1043,6 +1059,7 @@ ListingOpening openListingInForm({
     folded['installDismantle'] = kInstallDismantleIncluded;
   }
   if (offered && spec != null) _foldRebarOnOpen(spec, folded);
+  if (offered && spec != null) _foldBlockSizeOnOpen(spec, folded);
 
   final num? typedPrice = parseFormNumber(price);
   if (mode.isTimed) {

@@ -9,7 +9,8 @@
 // (المؤجر, المستأجر, أخرى), a generator set's «مصدر الطاقة» (ديزل, بنزين, هجين, أخرى), a concrete block's «نوع البلوك», «حالة الصيانة» of a sale and a hire, «التوفر» of a sale. (2) THE CATALOGUE KEEPS EVERY CHIP: the options of those six
 // questions as literals, and the retirements the catalogue declares as a whole literal set, so a deleted `retired:` is a red test. (3) F7: every declaration of «مصدر الطاقة» (the generator's own included) is the same six options in the same order, a literal,
 // which is what the database test compares between a type and the machine block (`listing-detail.db.test.ts`), checked here without a database. (4) THE WORDS of every changed hint, per mode where it is drawn. (5) THE PAVERS keep the seed's order,
-// kinds, units and ranges. (6) A STORED RETIRED ANSWER, as plain functions and through the form: an edit of a row holding it draws it SELECTED (and no other retired chip), checks, and sends it back unchanged. (7) THE FORM DRAWN.
+// kinds, units and ranges. (6) A STORED RETIRED ANSWER, as plain functions and through the form: an edit of a row holding it draws it SELECTED (and no other retired chip), checks, and sends it back unchanged. (7) THE FORM DRAWN. (8) THE ONE FOLD of the batch: a concrete block whose «المقاس» is the retired «مقاس خاص» and which holds its size in the piece's «المقاس» (no longer asked of a block)
+// opens with the size written in «أخرى» (the whole opened map, an edit and a draft through the form).
 // Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -57,12 +58,14 @@ const List<String> _powerSourceOptions = <String>['ديزل', 'بنزين', 'ك�
 const List<String> _blockKindOptions = <String>['عادي', 'مصمت', 'عازل', 'بركاني', 'هوردي', 'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف', 'أخرى'];
 const List<String> _maintenanceOptions = <String>['صيانة دورية بالوكالة', 'صيانة دورية بورشة', 'تحتاج صيانة', 'غير معروف', 'أخرى'];
 const List<String> _availabilityOptions = <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'كمية محدودة', 'أخرى'];
+const List<String> _blockSizeOptions = <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم', '40 سم', 'مقاس خاص', 'أخرى'];
 
 // What each of them OFFERS now, written out.
 const List<String> _partGradeOffered = <String>['أصلية (وكالة)', 'تجارية', 'أخرى'];
 const List<String> _fuelOffered = <String>['المؤجر', 'المستأجر', 'أخرى'];
 const List<String> _generatorPowerOffered = <String>['ديزل', 'بنزين', 'هجين', 'أخرى'];
 const List<String> _blockKindOffered = <String>['عادي', 'بركاني', 'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف', 'أخرى'];
+const List<String> _blockSizeOffered = <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم', '40 سم', 'أخرى'];
 const List<String> _maintenanceOffered = <String>['صيانة دورية بالوكالة', 'صيانة دورية بورشة', 'غير معروف', 'أخرى'];
 const List<String> _saleAvailabilityOffered = <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'أخرى'];
 const List<String> _rentAvailabilityOffered = <String>['متوفر الآن', 'متوفر حسب الطلب', 'أخرى'];
@@ -95,6 +98,8 @@ const List<_Case> _retiredCases = <_Case>[
   (type: 'concreteBlock', offer: _sale, key: 'blockKind', chip: 'عازل'),
   (type: 'concreteBlock', offer: _sale, key: 'blockKind', chip: 'هوردي'),
   (type: 'concreteBlock', offer: _buy, key: 'blockKind', chip: 'مصمت'),
+  (type: 'concreteBlock', offer: _sale, key: 'blockSize', chip: 'مقاس خاص'),
+  (type: 'concreteBlock', offer: _buy, key: 'blockSize', chip: 'مقاس خاص'),
   (type: 'excavator', offer: _sale, key: 'maintenanceStatus', chip: 'تحتاج صيانة'),
   (type: 'excavator', offer: _rent, key: 'maintenanceStatus', chip: 'تحتاج صيانة'),
   (type: 'portableCabin', offer: _sale, key: 'maintenanceStatus', chip: 'تحتاج صيانة'),
@@ -184,6 +189,16 @@ void main() {
       }
     });
 
+    test('a concrete block\'s «المقاس» offers six sizes and «أخرى», not «مقاس خاص» (a special size is written in «أخرى»), in a sale and a wish to buy', () {
+      final List<_Ask> asks = _asks('blockSize');
+      expect(asks.length, 2);
+      expect(<String>{for (final _Ask a in asks) a.spec.key}, <String>{'concreteBlock'});
+      expect(<String>{for (final _Ask a in asks) a.offer.name}, <String>{'sale', 'wantedBuy'});
+      for (final _Ask a in asks) {
+        expect(_offered(a.field), _blockSizeOffered, reason: _where(a));
+      }
+    });
+
     test('«حالة الصيانة» offers four answers, not «تحتاج صيانة», in a sale and a hire of each of the 48 equipment types (96 type-modes); a wish is not asked it', () {
       final List<_Ask> asks = _asks('maintenanceStatus');
       expect(asks.length, 96);
@@ -229,6 +244,7 @@ void main() {
       expect(declared('concreteBlock', 'blockKind').options, _blockKindOptions);
       expect(kMachineFields.firstWhere((SpecField f) => f.key == 'maintenanceStatus').options, _maintenanceOptions);
       expect(kSupplyFields.firstWhere((SpecField f) => f.key == 'availability').options, _availabilityOptions);
+      expect(declared('concreteBlock', 'blockSize').options, _blockSizeOptions);
     });
 
     test('the retirements the catalogue DECLARES (the form adds two more per mode, below): this set, and no other, and each is one of its question\'s options', () {
@@ -256,6 +272,7 @@ void main() {
         'fuelResponsibility': <String>{'مشمول في السعر'},
         'powerSource': <String>{'كهرباء', 'يدوي'},
         'blockKind': <String>{'مصمت', 'عازل', 'هوردي'},
+        'blockSize': <String>{'مقاس خاص'},
         'minRentalPeriod': <String>{'نصف يوم', '3 أشهر'},
         'requestScope': <String>{'تأجير'},
       });
@@ -431,6 +448,10 @@ void main() {
         drawn: <String, List<String>>{'blockKind': <String>['عادي', 'بركاني', 'هوردي', 'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف', 'أخرى']},
       ),
       (
+        name: 'concrete block sale holding «مقاس خاص» and no size written', type: 'concreteBlock', offer: _sale, held: <String, String>{'blockSize': 'مقاس خاص'},
+        drawn: <String, List<String>>{'blockSize': <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم', '40 سم', 'مقاس خاص', 'أخرى']},
+      ),
+      (
         name: 'cement sale holding «كمية محدودة»', type: 'cement', offer: _sale, held: <String, String>{'availability': 'كمية محدودة'},
         drawn: <String, List<String>>{'availability': <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'كمية محدودة', 'أخرى']},
       ),
@@ -457,6 +478,65 @@ void main() {
         }
       });
     }
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ the fold
+  group('THE FOLD of «مقاس خاص»: a concrete block that holds its size opens with it written in «أخرى» (the whole opened map)', () {
+    ListingOpening open(String type, ListingOfferType stored, Map<String, dynamic> specs) => openListingInForm(
+        spec: _t(type), stored: stored, storedPriceUnit: ListingPriceUnit.perUnit, unit: _t(type).units.first, quantity: '10', minOrder: '', price: '100', specs: specs);
+
+    test('the size becomes «أخرى: {the size}» and the size stays (a save drops it, it is not asked), in a sale and a wish to buy', () {
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+        expect(open('concreteBlock', offer, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'}).specs,
+            <String, dynamic>{'blockSize': 'أخرى: 40×20×15 سم', 'dimensions': '40×20×15 سم'}, reason: offer.name);
+      }
+      // The other answers are carried as they are.
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockKind': 'عادي', 'blockSize': 'مقاس خاص', 'dimensions': '60×20×20'}).specs,
+          <String, dynamic>{'blockKind': 'عادي', 'blockSize': 'أخرى: 60×20×20', 'dimensions': '60×20×20'});
+    });
+
+    test('the size is cleaned and trimmed as the «أخرى» box would: the white space at both ends and the hidden characters go, the words in the middle stay', () {
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '  40×20×15 سم \n'}).specs['blockSize'], 'أخرى: 40×20×15 سم');
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40\u200B×20×15'}).specs['blockSize'], 'أخرى: 40×20×15');
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40 سم\tعرض'}).specs['blockSize'], 'أخرى: 40 سم عرض');
+    });
+
+    test('NO SIZE, nothing to write: the chip stays as it was (a missing key, a blank, a size of hidden characters only, a number)', () {
+      for (final Map<String, dynamic> specs in <Map<String, dynamic>>[
+        <String, dynamic>{'blockSize': 'مقاس خاص'},
+        <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': ''},
+        <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '   '},
+        <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '\u200B\u200E'},
+        <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': 40},
+        <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': null},
+      ]) {
+        expect(open('concreteBlock', _sale, specs).specs, specs, reason: '$specs');
+      }
+    });
+
+    test('TOO LONG: 100 characters fold and 101 do not (the limit of a written «أخرى», counted after the trim)', () {
+      final String hundred = 'س' * 100;
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': hundred}).specs['blockSize'], 'أخرى: $hundred');
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': ' $hundred '}).specs['blockSize'], 'أخرى: $hundred', reason: 'the white space at the ends is not counted');
+      final Map<String, dynamic> long = <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '$hundredس'};
+      expect(open('concreteBlock', _sale, long).specs, long);
+      expect(listingAnswerProblem(_asked('concreteBlock', _sale, 'blockSize')!, 'أخرى: $hundred'), isNull, reason: 'CONTROL: the folded answer checks');
+      expect(listingAnswerProblem(_asked('concreteBlock', _sale, 'blockSize')!, 'أخرى: $hundredس'), isNotNull, reason: 'CONTROL: 101 would not, so the bound is the limit of the box');
+    });
+
+    test('ANY OTHER ANSWER to «المقاس» folds nothing, however it is written: another size, the bare «أخرى», an «أخرى» already written, a near miss of the chip', () {
+      for (final Object? size in <Object?>['20 سم', 'أخرى', 'أخرى: 45 سم', 'مقاس  خاص', 'مقاس خاص ', ' مقاس خاص', 'مقاس', null]) {
+        final Map<String, dynamic> specs = <String, dynamic>{'blockSize': size, 'dimensions': '40×20×15 سم'};
+        expect(open('concreteBlock', _sale, specs).specs, specs, reason: '«$size»');
+      }
+    });
+
+    test('ONLY A CONCRETE BLOCK folds: the same two answers under a red brick or a precast piece (which keep the piece\'s «المقاس» and have no «مقاس خاص») are carried as they are', () {
+      for (final String type in <String>['redBrick', 'precastConcrete', 'interlockPavers']) {
+        final Map<String, dynamic> specs = <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'};
+        expect(open(type, _sale, specs).specs, specs, reason: type);
+      }
+    });
   });
 
   // ------------------------------------------------------------------------------------------------------------------------------ the form drawn
@@ -509,6 +589,13 @@ void main() {
       expect(chipsOf(tester, scopeOf('redBrick', _sale, 'solidHollow')), <String>['مصمت', 'مفرغ فتحتين', 'مفرغ 3 فتحات', 'هوردي', 'أخرى']);
     });
 
+    testWidgets('a sale of concrete blocks: «المقاس» draws six sizes and «أخرى»; a wish to buy draws the same', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('concreteBlock', _sale));
+      expect(chipsOf(tester, scopeOf('concreteBlock', _sale, 'blockSize')), _blockSizeOffered);
+      await _another(tester, stepTwoDraft('concreteBlock', _buy));
+      expect(chipsOf(tester, scopeOf('concreteBlock', _buy, 'blockSize')), _blockSizeOffered);
+    });
+
     testWidgets('a sale of cement: «التوفر» draws «متوفر الآن», «متوفر حسب الطلب», «دفعة قادمة» and «أخرى»', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('cement', _sale));
       expect(chipsOf(tester, scopeOf('cement', _sale, 'availability')), _saleAvailabilityOffered);
@@ -524,6 +611,51 @@ void main() {
       expect(size, lessThan(thickness), reason: 'the size is asked before the thickness, as before');
       await _another(tester, stepTwoDraft('redBrick', _sale));
       expect(inside(scopeOf('redBrick', _sale, 'dimensions'), find.text('الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم')), findsOneWidget);
+    });
+  });
+
+  group('THE FOLD through the form: an edit and a draft open with «أخرى» picked and the size in its box, and the save sends the written answer and not the size', () {
+    bool otherPicked(WidgetTester tester, Finder scope) => tester.widget<ChoiceChip>(inside(scope, find.byKey(const ValueKey<String>('spec-other-chip')))).selected;
+    String otherBox(WidgetTester tester, Finder scope) => tester.widget<TextField>(inside(scope, find.byKey(const ValueKey<String>('spec-other-text')))).controller!.text;
+
+    testWidgets('THE EDIT of a concrete block holding «مقاس خاص» and its size: «أخرى» is picked, its box holds the size, «مقاس خاص» is not drawn, and what is sent holds blockSize «أخرى: …» and no dimensions', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: _old('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'}), screen: kTallStep, openOnStep: 1);
+      expect(stepTwoTitle, findsOneWidget);
+      final Finder scope = scopeOf('concreteBlock', _sale, 'blockSize');
+      expect(chipsOf(tester, scope), _blockSizeOffered, reason: 'the retired chip is not the stored answer any more, so it is not drawn');
+      expect(otherPicked(tester, scope), isTrue);
+      expect(otherBox(tester, scope), '40×20×15 سم');
+      for (final String size in <String>['10 سم', '40 سم']) {
+        expect(_picked(tester, scope, size), isFalse, reason: size);
+      }
+      await nextStep(tester, 3);
+      await sendForm(tester, edit: true);
+      final Map<String, dynamic> specs = sentOne(api, edit: true).specs;
+      expect(specs['blockSize'], 'أخرى: 40×20×15 سم');
+      expect(specs, isNot(contains('dimensions')), reason: 'not asked, so not sent (F4)');
+    });
+
+    testWidgets('THE DRAFT of a wish to buy blocks: the same, and the wish sends it', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, draft: stepTwoDraft('concreteBlock', _buy, specs: <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '40×20×15 سم'}, extra: <String, dynamic>{'unit': 'قطعة', 'quantity': '5'}), screen: kTallStep, openOnStep: 1);
+      expect(stepTwoTitle, findsOneWidget);
+      final Finder scope = scopeOf('concreteBlock', _buy, 'blockSize');
+      expect(otherPicked(tester, scope), isTrue);
+      expect(otherBox(tester, scope), '40×20×15 سم');
+      await nextStep(tester, 3);
+      await sendForm(tester);
+      final Map<String, dynamic> specs = sentOne(api).specs;
+      expect(specs['blockSize'], 'أخرى: 40×20×15 سم');
+      expect(specs, isNot(contains('dimensions')));
+    });
+
+    testWidgets('AN EDIT HOLDING «مقاس خاص» WITH NO SIZE keeps the chip selected and drawn, and sends it back (CONTROL of the fold: nothing to write, nothing changed)', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: _old('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص'}), screen: kTallStep, openOnStep: 1);
+      final Finder scope = scopeOf('concreteBlock', _sale, 'blockSize');
+      expect(_picked(tester, scope, 'مقاس خاص'), isTrue);
+      expect(otherPicked(tester, scope), isFalse);
+      await nextStep(tester, 3);
+      await sendForm(tester, edit: true);
+      expect(sentOne(api, edit: true).specs['blockSize'], 'مقاس خاص');
     });
   });
 }

@@ -1340,6 +1340,9 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'blockSize', label: 'المقاس', kind: SpecKind.choice,
           options: <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم',
             '40 سم', 'مقاس خاص', 'أخرى'], required: true,
+          // «مقاس خاص» says there is a special size and nowhere to say which: the «المقاس» of the piece is not asked of a block any more (C1), so the size is written in «أخرى» (C2). Kept in the options (a stored answer stays valid and shown, and an old row that also
+          // holds its size opens with it written in «أخرى», see openListingInForm), never offered again. No apostrophe in a comment inside a type: the catalogue generator reads this list quote by quote.
+          retired: <String>['مقاس خاص'],
           hint: 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 40×20×20'),
       ..._masonryFields,
     ],
