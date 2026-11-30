@@ -953,6 +953,22 @@ void main() {
         expect(find.text('مقاول التجربة'), findsOneWidget);
       });
 
+      testWidgets('A NEXT PAGE of the tab left is dropped when it lands, and does not keep the tab chosen from asking for ITS next page (the guard that stopped one walk must not stall the other)', (WidgetTester tester) async {
+        final Completer<http.Response> old = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[_row(_a1)], 'p-1'), () => old.future],
+            verifiedPages: <FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[badge(_a2, name: 'مقاول ثان')], 'v-1'), _page(<Map<String, dynamic>>[badge(_a3, name: 'مقاول ثالث')])]);
+        await pump(tester, s);
+        expect(s.said, <String>['GET /admin/verification?status=pending&limit=20', 'GET /admin/verification?status=pending&limit=20&cursor=p-1'], reason: 'CONTROL: the waiting list\'s next page is out');
+        await openVerified(tester);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        // The next page of the tab left lands now, with a row of its own: it belongs to a walk that is over.
+        old.complete(_page(<Map<String, dynamic>>[_row(_a3, name: 'مقاول متأخر')])());
+        await _settle(tester);
+        expect(find.text('مقاول متأخر'), findsNothing, reason: 'the next page of the tab left was drawn on the tab chosen');
+        expect(s.said.last, 'GET /admin/verification?status=verified&limit=20&cursor=v-1', reason: 'the tab chosen never asked for its own next page');
+        expect(find.text('مقاول ثالث'), findsOneWidget);
+      });
+
       test('the sentences are the owner\'s, whole: a button, a dialog, a toast, a refusal, a tab', () {
         expect(<String>[kQueueTabPending, kQueueTabVerified, kQueueVerifiedEmpty, kQueueVerifiedLoadFailed, kQueueRemove, kQueueRemoveReason, kQueueRemoved, kQueueRemoveFailed, kQueueNotVerified,
           kQueueOwnRemove, kQueueOwnRemoveAlone], <String>[

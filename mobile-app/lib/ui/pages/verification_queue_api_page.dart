@@ -255,6 +255,9 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       setState(() => _moreFailed = said);
     } finally {
       _loadingMore = false;
+      // A walk that was replaced while its next page was out (a tab chosen, a pull) left this flag set for the list that took its place, whose end
+      // was drawn meanwhile and was told to wait. Drawn again, it asks (0530: with two tabs the replacement is one tap away).
+      if (mounted && read != _listReads) setState(() {});
     }
   }
 
