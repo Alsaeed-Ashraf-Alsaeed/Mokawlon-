@@ -1393,7 +1393,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
     final List<ProjectTypeSpec> found = searching ? searchProjectTypes(_typeSearch.text) : const <ProjectTypeSpec>[];
     return _stepBody(<Widget>[
       if (_resubmits) ...<Widget>[
-        _rejectionReason(widget.existing!.takenDown ? RequestFormRejectedEdit.takenDown : widget.existing!.reviewNote.trim()),
+        _rejectionReason(RequestFormRejectedEdit.reasonOf(widget.existing!)),
         SizedBox(height: 16.h),
       ],
       _label('ما نوع المشروع؟',
@@ -1803,6 +1803,19 @@ abstract final class RequestFormRejectedEdit {
 
   /// In place of the reason when a report's takedown hid the project: no moderator wrote one (M14).
   static const String takenDown = 'أُخفي هذا المشروع بعد مراجعة بلاغ.';
+
+  /// What the form says at its top about [existing], a project a moderator refused or took down: a report's takedown says so
+  /// ([takenDown], no moderator wrote a reason); anything else says the moderator's own reason ('' when there is none, which
+  /// [noReason] answers).
+  ///
+  /// MOD-CANCEL (MC-APP-PROJECT): a project a moderator CANCELLED ([AskedService.cancelledByModerator]) through the review door was
+  /// hidden by no report, and carries the moderator's note as its reason: that note is said when there is one. With none, the
+  /// takedown line stays, as it was before this change for every row a server hid.
+  static String reasonOf(AskedService existing) {
+    final String note = existing.reviewNote.trim();
+    if (existing.takenDown && !(existing.cancelledByModerator && note.isNotEmpty)) return takenDown;
+    return note;
+  }
 
   /// The last step's button on this edit.
   static const String resubmit = 'إعادة الإرسال للمراجعة';

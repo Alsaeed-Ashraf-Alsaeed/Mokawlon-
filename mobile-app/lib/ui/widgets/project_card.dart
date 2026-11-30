@@ -16,7 +16,6 @@ import 'project_plan/plan_widgets.dart' show formatAmount;
 import 'request/save_request_button.dart';
 import 'request/site_photos.dart';
 import 'request/trade_picker.dart';
-import 'taken_down.dart';
 
 /// One published project (service request).
 ///
@@ -256,8 +255,9 @@ class ProjectCard extends StatelessWidget {
   /// «عاجل» while the project is open; otherwise its status. The open pill only on the viewer's own list, where open
   /// is news beside pending and rejected: on the board every project is open, and «مفتوح» on each said nothing.
   Widget? _badge() {
-    // TAKEDOWN READ-ONLY: served on the owner's own list alone, so no board card is ever one.
-    if (askedService.takenDown) return const TakenDownPill();
+    // TAKEDOWN READ-ONLY: served on the owner's own list alone, so no board card is ever one. The pill is the one function's
+    // ([takenDownProjectPill]): «أُخفي بعد مراجعة بلاغ» for a report's takedown, plain «ملغي» for a project a moderator cancelled.
+    if (askedService.takenDown) return takenDownProjectPill(askedService);
     final AskedServiceStatus status = askedService.status;
     if (status == AskedServiceStatus.open) {
       if (askedService.isUrgent) return const _UrgentChip();

@@ -3,11 +3,13 @@
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
+import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
+import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/ui/pages/full_asked_service_page.dart';
-import 'package:real_state/ui/widgets/taken_down.dart';
 import 'package:real_state/ui/widgets/applications_section.dart';
+import 'package:real_state/ui/widgets/asked_service_status.dart';
 import 'package:real_state/ui/widgets/reads_again_when_shown.dart';
 
 /// The project page's door to this page, where «تم العثور على مقاول» was (the owner, 17 Nov 2026, first-hand: «make a
@@ -54,8 +56,16 @@ class ProjectOffersPage extends StatefulWidget {
 class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWhenShown<ProjectOffersPage> {
   final ValueNotifier<int> _reads = ValueNotifier<int>(0);
 
+  /// Shown again, or a push heard while it is on screen: the project's own state first (a moderator's takedown or cancel, a hire, a
+  /// cancel on another phone: [UsersCubit.refreshProjectState]), so the page swaps the offers for the takedown line the moment the
+  /// project is hidden and not on the next visit; then the offers, read again.
   @override
-  Future<void> readAgain() async => _reads.value++;
+  Future<void> readAgain() async {
+    final bool moved = await BlocProvider.of<UsersCubit>(context).refreshProjectState(widget.askedService);
+    if (!mounted) return;
+    if (moved) setState(() {});
+    _reads.value++;
+  }
 
   @override
   void dispose() {
@@ -75,10 +85,10 @@ class _ProjectOffersPageState extends State<ProjectOffersPage> with ReadsAgainWh
           // A project a report's takedown hid (0511: D10 reads it to its owner) has offers nobody can act on: no list, no buttons, only
           // why. Nothing here opens it (a notice opens its page, the chat's offer row draws nothing); this is the floor under a stale route.
           if (widget.askedService.takenDown)
-            const Padding(
-              key: ValueKey<String>('projectOffersTakenDown'),
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 0),
-              child: Align(alignment: AlignmentDirectional.centerStart, child: TakenDownPill()),
+            Padding(
+              key: const ValueKey<String>('projectOffersTakenDown'),
+              padding: const EdgeInsets.fromLTRB(16, 12, 16, 0),
+              child: Align(alignment: AlignmentDirectional.centerStart, child: takenDownProjectPill(widget.askedService)),
             )
           else
             // An acceptance here moves the project on (open → قيد التنفيذ); the project page draws that when shown again.

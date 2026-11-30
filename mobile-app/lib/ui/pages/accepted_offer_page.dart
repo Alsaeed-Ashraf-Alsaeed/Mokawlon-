@@ -18,7 +18,11 @@ const String kAcceptedOfferButton = 'العرض المقبول';
 
 /// Whether the customer's [project] has somebody hired on it, as its state says: the work going on, finished, or cancelled
 /// after the hire (0390). The project page's door is then [kAcceptedOfferButton].
-bool projectHasHire(AskedService project) => project.isInProgress || project.isCompleted || project.isCancelled;
+///
+/// MOD-CANCEL (MC-APP-PROJECT): a cancel no longer says a hire stood. A project a MODERATOR cancelled ([AskedService.cancelledByModerator])
+/// may have had only pending offers, so its cancel time is no sign of one, and the row is hidden besides (no offers door is drawn on it).
+bool projectHasHire(AskedService project) =>
+    project.isInProgress || project.isCompleted || (project.isCancelled && !project.cancelledByModerator);
 
 /// «العرض المقبول»: the offer the customer accepted on one of their projects, alone, on a page of its own.
 ///

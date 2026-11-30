@@ -148,9 +148,9 @@ class MyProjectCard extends StatelessWidget {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
-        // [TakenDownPill] is one row that does not wrap: scaled down to the column, never past its edge.
+        // The hidden project's pill ([takenDownProjectPill]) is one row that does not wrap: scaled down to the column, never past its edge.
         if (takenDown)
-          const FittedBox(fit: BoxFit.scaleDown, child: TakenDownPill())
+          FittedBox(fit: BoxFit.scaleDown, child: takenDownProjectPill(s))
         else
           FittedBox(
             fit: BoxFit.scaleDown,

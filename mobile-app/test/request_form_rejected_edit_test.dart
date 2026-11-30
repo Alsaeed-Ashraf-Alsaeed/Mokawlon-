@@ -61,7 +61,9 @@ class _Editor extends UsersCubit {
   }
 }
 
-AskedService _project(AskedServiceStatus status, {String note = '', bool takenDown = false}) => AskedService(
+AskedService _project(AskedServiceStatus status,
+        {String note = '', bool takenDown = false, bool cancelledByModerator = false, String cancelledAt = ''}) =>
+    AskedService(
       customerName: 'سلطان',
       customerImageUrl: '',
       customerPhone: _phone,
@@ -70,6 +72,9 @@ AskedService _project(AskedServiceStatus status, {String note = '', bool takenDo
       location: 'الرياض',
       status: status,
       takenDown: takenDown,
+      cancelledByModerator: cancelledByModerator,
+      cancelledAt: cancelledAt,
+      replaceable: cancelledByModerator,
       reviewNote: note,
       services: kProjectTypes['bathroom']!.trades.take(1).toList(),
       projectType: 'bathroom',
@@ -243,6 +248,36 @@ void main() {
     await tester.tap(find.text(RequestFormRejectedEdit.resubmit));
     await tester.pumpAndSettle();
     expect(users.saved, hasLength(1));
+  });
+
+  // MOD-CANCEL (MC-APP-PROJECT; plan 2.6): a moderator's takedown of an open project CANCELS it, and the review door has no report. The form
+  // says the moderator's own note where there is one; with none, and for every other hidden row, the takedown line it always said.
+  testWidgets('A PROJECT A MODERATOR CANCELLED (MOD-CANCEL) opens the same form: it says the moderator\'s note, not «بلاغ»; with no note it says the takedown line; '
+      'a report\'s takedown carrying an older note still says the takedown line (the control)', (WidgetTester tester) async {
+    const String stamp = '2026-11-30T10:00:00.000Z';
+    final _Editor users = await open(
+        tester, _project(AskedServiceStatus.closed, takenDown: true, cancelledByModerator: true, cancelledAt: stamp, note: _reason));
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(_reason)), findsOneWidget, reason: 'the moderator\'s note, word for word');
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.takenDown)), findsNothing,
+        reason: 'a review-door cancel has no report');
+    await toLastStep(tester);
+    expect(find.text(RequestFormRejectedEdit.resubmit), findsOneWidget, reason: 'its save is the replace: «إعادة الإرسال للمراجعة»');
+    await tester.tap(find.text(RequestFormRejectedEdit.resubmit));
+    await tester.pumpAndSettle();
+    expect(users.saved, hasLength(1));
+  });
+
+  testWidgets('A PROJECT A MODERATOR CANCELLED, with no note on record, says the takedown line (as every hidden row did)', (WidgetTester tester) async {
+    const String stamp = '2026-11-30T10:00:00.000Z';
+    await open(tester, _project(AskedServiceStatus.closed, takenDown: true, cancelledByModerator: true, cancelledAt: stamp));
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.takenDown)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.noReason)), findsNothing);
+  });
+
+  testWidgets('A PROJECT A REPORT HID, an older review\'s note beside it, says the takedown line, never the note (the control: today\'s answer)', (WidgetTester tester) async {
+    await open(tester, _project(AskedServiceStatus.open, takenDown: true, note: _reason));
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(RequestFormRejectedEdit.takenDown)), findsOneWidget);
+    expect(find.descendant(of: find.byKey(banner), matching: find.text(_reason)), findsNothing);
   });
 
   testWidgets('THE PHOTOGRAPHS\' HINT MOVED INTO THE FORM (0511, M15): the step that asks for the site\'s photographs says «أضف صور الموقع الآن», and why — '

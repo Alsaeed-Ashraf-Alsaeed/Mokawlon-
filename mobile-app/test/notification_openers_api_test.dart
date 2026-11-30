@@ -269,6 +269,29 @@ void main() {
       }
     });
 
+    // MOD-CANCEL (MC-APP-PROJECT): a project a moderator CANCELLED is hidden too (`takenDown`, closed, cancelled, marked). W1 opens «طلباتي» and
+    // W2 and W3 open «عروضي» or nothing, so no notice about its offers is expected; the guard (`!mine.takenDown`) is the floor if one is.
+    testWidgets('A PROJECT A MODERATOR CANCELLED opens its READ-ONLY page from any notice, never its offers (MOD-CANCEL)', (WidgetTester tester) async {
+      final AskedService cancelled = AskedService.fromJson(<String, dynamic>{
+        'apiId': _id, 'customerName': '', 'customerImageUrl': '', 'customerPhone': _phone, 'serviceDetails': 'مشروع ألغاه المشرف',
+        'date': '2026-09-24T10:00:00.000Z', 'location': 'الرياض', 'isOpen': false, 'status': 'closed', 'services': <String>['سباكة'],
+        'takenDown': true, 'cancelledByModerator': true, 'cancelledAt': '2026-11-30T10:00:00.000Z', 'replaceable': true,
+      });
+      NotificationModel about(NotificationType type) => NotificationModel(
+          id: '01a0c1d2-0000-7000-8000-0000000000e9', type: type, title: 'تم إلغاء المشروع', body: 'نص', read: true,
+          createdAt: DateTime.utc(2026, 11, 30), targetType: 'request', targetId: _id);
+      final _Page page = _Page()
+        ..users.mine = cancelled
+        ..users.currentUserModel = _worker;
+      final dynamic state = await page.pump(tester);
+      for (final NotificationType type in <NotificationType>[NotificationType.applicationUpdate, NotificationType.moderation, NotificationType.system]) {
+        final Widget? opened = await state.resolveTarget(about(type)) as Widget?;
+        expect(opened, isA<FullAskedServcePoge>(), reason: '${type.name}: never the offers page');
+        final AskedService held = (opened! as FullAskedServcePoge).askedService;
+        expect(<bool>[held.takenDown, held.cancelledByModerator, held.isCancelled], <bool>[true, true, true], reason: type.name);
+      }
+    });
+
     testWidgets("a project opens as the customer's own first, then by D2; a D2 that failed opens nothing and throws nothing", (WidgetTester tester) async {
       final _Page page = _Page()
         ..users.mine = _project

@@ -304,7 +304,9 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
                   // last thing on the page, after every specification, six screens down). The section draws nothing else here.
                   // A project a report's takedown hid (D10 reads it to its owner, 0511) is READ-ONLY: its takedown line, no hire card,
                   // no offers; the one thing its owner can do is «عدّل وأعد الإرسال», in the top bar.
-                  if (_isOwner && s.takenDown) const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Align(alignment: AlignmentDirectional.centerStart, child: TakenDownPill())),
+                  // MOD-CANCEL (MC-APP-PROJECT): a project a moderator CANCELLED says so already, in the band above and on the photo's
+                  // status; its takedown line («أُخفي بعد مراجعة بلاغ») is a report's alone ([takenDownByReport]), which a review-door cancel never had.
+                  if (_isOwner && takenDownByReport(s)) const Padding(padding: EdgeInsets.fromLTRB(16, 12, 16, 0), child: Align(alignment: AlignmentDirectional.centerStart, child: TakenDownPill())),
                   if (_isOwner && !s.takenDown) section,
                   FadeSlideIn(child: _posterBlock()),
                   // «عرض كل العروض على هذا المشروع», where «تم العثور على مقاول» was (the owner, 17 Nov 2026, first-hand:
