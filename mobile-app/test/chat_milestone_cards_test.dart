@@ -96,7 +96,7 @@ int get _riyadhYear => DateTime.now().toUtc().add(const Duration(hours: 3)).year
 /// [stripped] is the card of a project a moderator's takedown cancelled (modcancel MC-S1, the wire flag): status `cancelled`, `takenDown: true`, the title,
 /// `mine` and `hire` and nothing else (no quote, no price, no milestones); [mine] is the reader's side.
 ChatThreadModel _thread(
-        {String hire = 'hired', bool milestones = true, bool otherGone = false, String closedAs = '', String kind = 'request', bool stripped = false, bool mine = true}) =>
+        {String hire = 'hired', bool milestones = true, bool otherGone = false, String closedAs = '', String kind = 'request', bool stripped = false, bool mine = true, String status = 'inProgress'}) =>
     ChatThreadModel(
       id: _chat,
       participants: const <String>[_me, _other],
@@ -117,7 +117,7 @@ ChatThreadModel _thread(
               if (hire.isNotEmpty) 'hire': hire,
             }
           : <String, dynamic>{
-        'kind': kind, 'status': 'inProgress', 'title': 'ترميم مطبخ كامل', 'mine': true, 'quote': 'approved', 'hire': hire,
+        'kind': kind, 'status': status, 'title': 'ترميم مطبخ كامل', 'mine': true, 'quote': 'approved', 'hire': hire,
         'agreedPrice': 95000,
         if (milestones)
           'milestones': <String, dynamic>{
@@ -289,8 +289,9 @@ class _Room {
 
 /// The room of the hire's chat, opened from [thread] (the list's row), its own read answering [read] (the same by default).
 Future<_Room> _open(WidgetTester tester,
-    {ChatThreadModel? thread, ChatThreadModel? read, Size size = const Size(400, 1600), _Plans? plans, _Ratings? ratings}) async {
-  final _Store store = _Store()..one = read ?? thread ?? _thread();
+    {ChatThreadModel? thread, ChatThreadModel? read, bool noRead = false, Size size = const Size(400, 1600), _Plans? plans, _Ratings? ratings}) async {
+  // [noRead]: the room's own read of the thread finds nothing (offline, or not yet), so what it draws is what the list's row said.
+  final _Store store = _Store()..one = noRead ? null : (read ?? thread ?? _thread());
   plans ??= _Plans();
   tester.view
     ..physicalSize = size * 3
@@ -1175,9 +1176,26 @@ void main() {
     expect(_key('chatRateCard'), findsOneWidget);
   });
 
-  testWidgets('AGAINST AN OLD SERVER the card has no flag, and the room is as it was: a cancelled project the board reads says its banner, one the card alone calls cancelled does not', (WidgetTester tester) async {
-    final _Room room = await _open(tester, thread: _thread(hire: 'cancelled'));
+  testWidgets('THE ROOM OPENED FROM A STRIPPED ROW says the project was cancelled at once, before and without its own read of the thread (the list\'s row carried the flag)',
+      (WidgetTester tester) async {
+    final _Room room = await _open(tester, thread: _thread(hire: 'cancelled', stripped: true, mine: false), noRead: true, plans: _Plans()..role = 'contractor');
     await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
-    expect(_key('projectCancelledBanner'), findsNothing, reason: 'the whole card of a hire that stands: no banner, no flag');
+    expect(room.store.threadReads, 1, reason: 'CONTROL: the room did ask, and was answered nothing');
+    expect(_key('projectCancelledBanner'), findsOneWidget);
+    expect(_key('chatOfferRow'), findsNothing);
+    // CONTROL: the same room opened from the whole row, read of nothing, draws no banner.
+    await tester.pumpWidget(const SizedBox());
+    final _Room whole = await _open(tester, thread: _thread(hire: 'hired'), noRead: true);
+    await whole.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+    expect(_key('projectCancelledBanner'), findsNothing);
+  });
+
+  testWidgets('AGAINST AN OLD SERVER the card has no flag, and the room is as it was: a card that says `cancelled` with no flag draws its banner only from the board\'s read of the project, never from the card',
+      (WidgetTester tester) async {
+    // The board answers nothing here (a test builds the room with no API): a banner would come from the card alone, and a card with no flag is no takedown.
+    final _Room room = await _open(tester, thread: _thread(hire: 'cancelled', status: 'cancelled', milestones: false));
+    await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+    expect(_key('projectCancelledBanner'), findsNothing, reason: 'no flag, no banner from the card');
+    expect(_key('chatOfferRow'), findsOneWidget, reason: 'and the whole card keeps its offer row, as it was');
   });
 }

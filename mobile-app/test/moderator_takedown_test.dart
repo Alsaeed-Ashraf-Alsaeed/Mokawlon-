@@ -50,7 +50,11 @@ Future<void> _pump(WidgetTester tester, {bool live = true, String? warning, requ
           body: TextButton(
             onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(
               builder: (_) => Scaffold(
-                appBar: AppBar(actions: <Widget>[ModeratorTakedownButton(live: live, hide: hide, warning: warning)]),
+                // Built as the property, listing and advert pages build it, with no `warning` argument at all, unless a case gives one: an explicit
+                // null would hide a default that draws a warning on every kind.
+                appBar: AppBar(actions: <Widget>[
+                  warning == null ? ModeratorTakedownButton(live: live, hide: hide) : ModeratorTakedownButton(live: live, hide: hide, warning: warning),
+                ]),
                 body: const Text('the page'),
               ),
             )),
