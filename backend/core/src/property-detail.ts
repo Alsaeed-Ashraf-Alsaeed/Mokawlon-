@@ -369,6 +369,13 @@ export interface PropertyDetail {
   hasDisputes: boolean;
   rightsNotes: string;
   specs: Record<string, unknown>;
+  /**
+   * The licence questions of this advert whose answers hold a number, in the app's order (`kLicenceSpecBadges`): each is a BADGE a
+   * viewer reads, and its answer is TAKEN OUT of `specs` — no licence number is on this page for anyone but the ad's own licence
+   * (`adLicenseNumber`; the owner, 13 and 18 Nov 2026). The 0484 shape: the number blanked, the mark sent. The owner reads their
+   * numbers at `/me/properties/:id`, and a moderator reads them on the queue's row, never here.
+   */
+  specLicences: string[];
   images: string[];
   postedAt: string;
   /** The name REGA requires beside the advert (0215); `''` when the account has none. */
@@ -406,7 +413,7 @@ function iso(v: unknown): string {
  * contradicted itself between the board and its own page (`mokawlon-84`). A count
  * `publishedCount` refuses is removed; one it publishes replaces the raw value.
  */
-function withPublishedCounts(
+export function withPublishedCounts(
   specs: Record<string, unknown>, r: Record<string, unknown>, propertyType: string,
 ): Record<string, unknown> {
   const out = { ...specs };
@@ -420,6 +427,47 @@ function withPublishedCounts(
     else out[k] = Number(v);
   }
   return out;
+}
+
+/**
+ * THE SEVEN LICENCE QUESTIONS (owner, 13 Nov 2026: «any licence don't show the number just show a badge»; 18 Nov: the REGA ad licence's
+ * own number is the one number every viewer reads). Each is a `text` question of the spec catalogue, so `filterSpecs` KEEPS its answer,
+ * and until pwR5-PQ the public page published every one of them to anybody who asked (the Opus review of the plan, HIGH-1: a building
+ * permit read with no token). Three copies of one rule, held together by tests: this set and the digit rule here, `kLicenceSpecBadges`
+ * and `licenceNumberGiven` in `property_schema.dart`, `LICENCE_SPEC_BADGES` and `licenceNumberGiven` in the site's `licenceBadges.ts`.
+ * In the app's order.
+ */
+export const LICENCE_SPEC_KEYS: readonly string[] = [
+  'buildingPermit', 'industrialLicense', 'tourismLicense', 'wellLicense', 'municipalLicense', 'healthLicense', 'educationLicense',
+];
+
+/**
+ * Whether an answer to a licence question holds a number: a decimal digit of ANY script, or a stored number other than 0. The app's own
+ * rule (`licenceNumberGiven`: Western, Arabic-Indic and Persian digits) is INSIDE this one, held by a test that reads its class from the
+ * source; this one is wider on purpose, `\p{Nd}`, because the strip is what keeps a number off the wire, and a rule that names three
+ * scripts lets a licence typed in full-width digits through. An answer written with no digit («لا يوجد», «قيد الإصدار») is no licence to
+ * badge and no number to hide, so it stays as written.
+ */
+export function licenceNumberGiven(answer: unknown): boolean {
+  return (typeof answer === 'number' && answer !== 0) || (typeof answer === 'string' && /\p{Nd}/u.test(answer));
+}
+
+/**
+ * `specs` without the licence NUMBERS, and the questions they answered (the badges). Only the seven keys, only an answer that holds a
+ * number; every other key, a digit in `paymentPlan` or `planNumber` included, is left as it was (the owner's rule is about licences).
+ * Pure: the caller's object is not changed. NEVER applied to the moderators' queue row or the owner's own copy, which read the numbers.
+ */
+export function withoutLicenceNumbers(
+  specs: Record<string, unknown>,
+): { specs: Record<string, unknown>; specLicences: string[] } {
+  const kept = { ...specs };
+  const specLicences: string[] = [];
+  for (const key of LICENCE_SPEC_KEYS) {
+    if (!Object.hasOwn(kept, key) || !licenceNumberGiven(kept[key])) continue;
+    delete kept[key];
+    specLicences.push(key);
+  }
+  return { specs: kept, specLicences };
 }
 
 /**
@@ -509,6 +557,9 @@ export async function propertyById(
     v === null || v === undefined ? null : Number(v);
   const str = (v: unknown): string | null =>
     v === null || v === undefined ? null : String(v);
+  // The licence NUMBERS leave here, after the page's own two calls, for every reader of this door (pwR5-PQ).
+  const { specs, specLicences } = withoutLicenceNumbers(
+    withPublishedCounts(filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs), r, String(r.property_type ?? '')));
   const pinned = r.lat !== null && r.lat !== undefined && r.lng !== null && r.lng !== undefined;
 
   return {
@@ -546,8 +597,8 @@ export async function propertyById(
     extraLicensed: r.extra_licensed === true,
     hasDisputes: r.has_disputes === true,
     rightsNotes: String(r.rights_notes ?? ''),
-    specs: withPublishedCounts(filterSpecs(cat, str(r.property_type), str(r.offer_group), r.specs), r,
-      String(r.property_type ?? "")),
+    specs,
+    specLicences,
     images: Array.isArray(r.images) ? r.images.map((u) => String(u)) : [],
     postedAt: iso(r.posted_at),
     advertiserName: String(r.advertiser_name ?? ''),
@@ -613,6 +664,8 @@ export const PROPERTY_DETAIL_SCHEMA = {
     hasDisputes: { type: 'boolean' },
     rightsNotes: { type: 'string' },
     specs: { type: 'object', additionalProperties: true },
+    // The licence questions whose numbers are NOT in `specs`: a viewer reads each as its badge (pwR5-PQ).
+    specLicences: { type: 'array', items: { type: 'string' } },
     images: { type: 'array', items: { type: 'string' } },
     postedAt: { type: 'string' },
     advertiserName: { type: 'string' },
@@ -621,5 +674,5 @@ export const PROPERTY_DETAIL_SCHEMA = {
     views: { type: 'integer' },
     takenByYou: { type: 'boolean' },
   },
-  required: ['id', 'title', 'postedAt', 'specs', 'images'],
+  required: ['id', 'title', 'postedAt', 'specs', 'specLicences', 'images'],
 } as const;
