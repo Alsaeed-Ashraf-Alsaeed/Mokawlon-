@@ -182,11 +182,14 @@ describe('the moderators\' queues carry the publisher\'s platform badge (item 50
   test('THE KEYS OF A ROW are a literal set: the flag is one new key on each, and no document or status word comes with it', async (t) => {
     if (needDb(t)) return;
     // Written out by hand and sorted. Never read from the select, the core types or the route's schema.
+    // pwR5-PQ: the seven keys the page publishes and the row did not carry (districtRaw, extraLicenseNumber, locationUrl, nationalAddress,
+    // priceNegotiable, regionId, specs) joined the 36. Their own literal set, both sides, is `property-queue-specs.db.test.ts`.
     const PROPERTY_KEYS = [
       'adLicenseExpiry', 'adLicenseNumber', 'advertiserRole', 'area', 'bathrooms', 'bedrooms', 'checks', 'cityId', 'contactPhone', 'dealStatus',
       'description', 'districtId', 'falLicenseNumber', 'floors', 'hasDisputes', 'id', 'lat', 'licenceLapsed', 'lng', 'offerGroup', 'offerType',
       'ownerId', 'ownerImageUrl', 'ownerName', 'photos', 'postedAt', 'price', 'propertyType', 'publisherVerified', 'reviewNote', 'rightsNotes',
       'rooms', 'slug', 'status', 'title', 'updatedAt',
+      'districtRaw', 'extraLicenseNumber', 'locationUrl', 'nationalAddress', 'priceNegotiable', 'regionId', 'specs',
     ].sort();
     const LISTING_KEYS = [
       'brand', 'categoryKey', 'cityId', 'condition', 'dealStatus', 'deliveryAvailable', 'deliveryScope', 'description', 'districtId', 'districtRaw',

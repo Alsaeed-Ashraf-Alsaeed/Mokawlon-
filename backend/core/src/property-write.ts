@@ -29,7 +29,7 @@
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import { likePattern, searchKey, searchKeySql } from './search-key.ts';
 import { type Queryer, publishedCount } from './properties.ts';
-import { type Catalogue, declaredSpecs, filterSpecs, loadSpecCatalogue } from './property-detail.ts';
+import { type Catalogue, declaredSpecs, filterSpecs, loadSpecCatalogue, withPublishedCounts } from './property-detail.ts';
 import { slugFor } from './auth.ts';
 import { requireNafath } from './nafath.ts';
 import { RUN_ENDED_SQL } from './listing-write.ts';
@@ -898,6 +898,28 @@ export interface QueuedProperty {
   /** 0484: what the publisher checks say of this advert and its owner (see {@link LicenceChecks}). */
   checks: LicenceChecks;
   /**
+   * EVERYTHING THE SELLER WROTE THAT THE PUBLIC PAGE PUBLISHES IS ON THIS ROW (pwR5-PQ; the owner said yes on 28 Nov 2026), so a
+   * moderator reads it before he approves it: the page publishes each of these the moment he does, and the two other doors a
+   * moderator could read a waiting advert through (the public page, the owner's own copy) both answer 404 for one that is not live
+   * and not his. Until this change the row carried none of them («"the moderator opens the page" is not "the moderator sees it"»,
+   * docs/LESSONS.md, the goods queue's B5 and its twin here).
+   *
+   * `specs` is the page's OWN composition (`filterSpecs`, then `withPublishedCounts`: the offer group reaches the filter, a hotel's
+   * rooms come back under `roomsCount`), so every answer the type asks, a written «أخرى: …» and the 18 free-text questions included,
+   * is read, and a stale or foreign key is not. UNLIKE the public page it still carries the seven LICENCE NUMBERS
+   * (`LICENCE_SPEC_KEYS`): the moderators check them, and the page serves them as badges only.
+   */
+  specs: Record<string, unknown>;
+  nationalAddress: string;
+  /** The seller's own maps link, as the page serves it: '' when none. */
+  locationUrl: string;
+  priceNegotiable: boolean;
+  /** The extra licence's number (a tourism permit, وافي): the moderators' only; the page serves its mark. '' when none. */
+  extraLicenseNumber: string;
+  /** The district as a legacy row wrote it, shown when it is not one of the catalogue's; no door writes it. */
+  districtRaw: string | null;
+  regionId: number | null;
+  /**
    * The publisher holds the platform's own badge («موثق», `accounts.verification_status = 'verified'`: the status a moderator's
    * verdict gives, never «pending»). A mark only, on the MODERATORS' queue row alone: the page a moderator opens from a row for an
    * advert still waiting cannot ask the profile door, which answers a live advert only, so without this the seal the other
@@ -922,6 +944,9 @@ const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.pr
             -- A point is (lng, lat): location[0] is the longitude.
             (p.location)[1] AS lat, (p.location)[0] AS lng,
             p.has_disputes, p.rights_notes, p.ad_license_number,
+            -- What the public page publishes and the row did not carry (pwR5-PQ). Never location_raw: a legacy private column the page never
+            -- publishes, which mokawlon_app cannot read (a test holds the grant).
+            p.specs, p.national_address, p.location_url, p.price_negotiable, p.extra_license_number, p.district_raw, p.region_id,
             ${publishedCount('rooms')} AS rooms, ${publishedCount('bedrooms')} AS bedrooms,
             ${publishedCount('bathrooms')} AS bathrooms, ${publishedCount('floors')} AS floors,
             p.advertiser_role::text AS advertiser_role, p.fal_license_number,
@@ -932,8 +957,21 @@ const PROPERTY_QUEUE_SELECT = `SELECT p.id, p.slug, p.title, p.description, p.pr
             coalesce((SELECT array_agg(i.url ORDER BY i.ordinal)
                         FROM property_images i WHERE i.property_id = p.id), '{}') AS photos
        FROM properties p JOIN accounts a ON a.id = p.owner_id`;
-/** One queue row as the routes answer it. */
-const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
+/**
+ * The queue's rows, each with its `specs` composed as the PAGE composes them: the same two calls (`property-detail.ts`, `propertyById`),
+ * the offer group handed to the filter so a rent-only or wanted-only question survives (the goods lesson Q-F1), and a count the type
+ * declares published under the key it declares. The catalogue is the page's own cache, read once per process and already warm from the
+ * public page, so a queue read adds no statement per row. NOT the licence strip: a moderator reads the numbers here.
+ */
+const queueSpecs = async (tx: Queryer) => {
+  const cat = await loadSpecCatalogue(tx);
+  return (r: Record<string, unknown>) => queuedProperty(r, withPublishedCounts(
+    filterSpecs(cat, r.property_type === null || r.property_type === undefined ? null : String(r.property_type),
+      r.offer_group === null || r.offer_group === undefined ? null : String(r.offer_group), r.specs),
+    r, String(r.property_type ?? '')));
+};
+/** One queue row as the routes answer it, its `specs` already composed ([queueSpecs]). */
+const queuedProperty = (r: Record<string, unknown>, specs: Record<string, unknown>): QueuedProperty => ({
     id: String(r.id),
     slug: String(r.slug),
     title: String(r.title),
@@ -963,6 +1001,13 @@ const queuedProperty = (r: Record<string, unknown>): QueuedProperty => ({
       ? null : String(r.ad_license_expiry),
     licenceLapsed: r.licence_lapsed === true,
     ...licenceChecksOf(r),
+    specs,
+    nationalAddress: String(r.national_address ?? ''),
+    locationUrl: String(r.location_url ?? ''),
+    priceNegotiable: r.price_negotiable === true,
+    extraLicenseNumber: String(r.extra_license_number ?? ''),
+    districtRaw: r.district_raw === null || r.district_raw === undefined ? null : String(r.district_raw),
+    regionId: r.region_id === null || r.region_id === undefined ? null : Number(r.region_id),
     publisherVerified: r.publisher_verified === true,
     advertiserRole: String(r.advertiser_role),
     falLicenseNumber: String(r.fal_license_number ?? ''),
@@ -1120,7 +1165,7 @@ async function queueRows(
       ORDER BY ${QUEUE_ORDER[sort]}
       LIMIT $${params.length}`,
     params);
-  return { items: rows.map(queuedProperty), where, params: counted };
+  return { items: rows.map(await queueSpecs(tx)), where, params: counted };
 }
 
 /**
@@ -1150,7 +1195,7 @@ export async function propertyHistory(
   if (page.ids.length === 0) return { items: [], nextCursor: page.nextCursor };
   const { rows } = await tx.query(`${PROPERTY_QUEUE_SELECT}
       WHERE p.id = ANY($1::uuid[])`, [page.ids]);
-  return { items: inOrder(page.ids, rows).map(queuedProperty), nextCursor: page.nextCursor };
+  return { items: inOrder(page.ids, rows).map(await queueSpecs(tx)), nextCursor: page.nextCursor };
 }
 
 /**

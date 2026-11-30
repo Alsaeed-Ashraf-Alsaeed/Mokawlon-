@@ -430,11 +430,18 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
       // advert still waiting cannot ask the profile door (live adverts only), so the seal rides on the row (pathwalk item 50, REVIEW A-50-2).
       publisherVerified: { type: 'boolean' },
       falLicenseNumber: { type: 'string' },
+      // EVERYTHING THE SELLER WROTE THAT THE PUBLIC PAGE PUBLISHES (pwR5-PQ), so a moderator reads it before he approves it. This schema is
+      // the real filter: fast-json-stringify drops any key it does not name, so a core field with no line here never reaches the phone.
+      // `specs` is the page's own composition and, unlike the page, still carries the seven licence NUMBERS (the moderators' only).
+      specs: { type: 'object', additionalProperties: true },
+      nationalAddress: { type: 'string' }, locationUrl: { type: 'string' }, priceNegotiable: { type: 'boolean' },
+      extraLicenseNumber: { type: 'string' },
+      districtRaw: { type: ['string', 'null'] }, regionId: { type: ['integer', 'null'] },
       photos: { type: 'array', items: { type: 'string' } },
       ownerId: { type: 'string' }, ownerName: { type: 'string' }, ownerImageUrl: { type: ['string', 'null'] },
       postedAt: { type: 'string' }, updatedAt: { type: 'string' },
     },
-    required: ['id', 'slug', 'title', 'status', 'photos', 'ownerId', 'licenceLapsed', 'publisherVerified',
+    required: ['id', 'slug', 'title', 'status', 'photos', 'ownerId', 'licenceLapsed', 'publisherVerified', 'specs',
                'postedAt', 'updatedAt'],
   } as const;
 
