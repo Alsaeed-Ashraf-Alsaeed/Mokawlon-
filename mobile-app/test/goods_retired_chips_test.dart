@@ -534,6 +534,18 @@ void main() {
       }
     });
 
+    test('A SIZE THAT STARTS WITH «أخرى» folds nothing, in a sale and a wish to buy (the whole opened map): «مقاس خاص» stays selected and the size stays, never «أخرى: أخرى…»', () {
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+        for (final String size in <String>['أخرى', 'أخرى:', 'أخرى: 50×20×25', '  أخرى: 50×20×25 \n', '\u200Bأخرى: 50×20×25']) {
+          final Map<String, dynamic> specs = <String, dynamic>{'blockKind': 'عادي', 'blockSize': 'مقاس خاص', 'dimensions': size};
+          expect(open('concreteBlock', offer, specs).specs, specs, reason: '${offer.name}: «$size»');
+        }
+      }
+      // CONTROL: the word anywhere but at the start is a size like any other, and folds.
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '50×20×25 أخرى'}).specs['blockSize'], 'أخرى: 50×20×25 أخرى');
+      expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': '50×20×25'}).specs['blockSize'], 'أخرى: 50×20×25');
+    });
+
     test('TOO LONG: 100 characters fold and 101 do not (the limit of a written «أخرى», counted after the trim)', () {
       final String hundred = 'س' * 100;
       expect(open('concreteBlock', _sale, <String, dynamic>{'blockSize': 'مقاس خاص', 'dimensions': hundred}).specs['blockSize'], 'أخرى: $hundred');

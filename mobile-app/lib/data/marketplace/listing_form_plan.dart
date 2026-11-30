@@ -1014,14 +1014,15 @@ const String _specialBlockSize = 'مقاس خاص';
 
 /// A concrete block whose «المقاس» is «مقاس خاص» and whose piece's «المقاس» (`dimensions`, no longer asked of a block, C1) holds the size opens with the size written in «أخرى»: `blockSize` becomes «أخرى: {the size}», the
 /// one fold that REPLACES an answer, because the retired chip meant only «a special size» and the written size is what it was waiting for. The size is cleaned as the «أخرى» box cleans what is typed ([withoutOtherForbidden]) and trimmed,
-/// and must come to 1 to [kOtherTextMax] characters, which is what the server keeps of a written «أخرى»; any other answer to `blockSize`, no size, a size that is not a text or one that is too long folds nothing, and the chip stays
-/// selected. `dimensions` stays in the answers and is dropped on a save, as every question no longer asked is.
+/// and must come to 1 to [kOtherTextMax] characters, which is what the server keeps of a written «أخرى»; any other answer to `blockSize`, no size, a size that is not a text, one that is too long, or one that STARTS with «أخرى»
+/// ([kOtherOption], once cleaned and trimmed: «أخرى», «أخرى:» or «أخرى: 50×20×25» would come out as «أخرى: أخرى…», the word twice) folds nothing, and the chip stays selected. `dimensions` stays in the answers and is dropped on a save, as every
+/// question no longer asked is.
 void _foldBlockSizeOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
   if (spec.key != 'concreteBlock' || specs['blockSize'] != _specialBlockSize) return;
   final Object? size = specs['dimensions'];
   if (size is! String) return;
   final String text = withoutOtherForbidden(size).trim();
-  if (text.isEmpty || text.length > kOtherTextMax) return;
+  if (text.isEmpty || text.length > kOtherTextMax || text.startsWith(kOtherOption)) return;
   specs['blockSize'] = otherAnswer(text);
 }
 
