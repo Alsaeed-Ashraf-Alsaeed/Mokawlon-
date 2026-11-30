@@ -8,8 +8,10 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/logic/users_cubit/user_cubit.dart';
 import 'package:real_state/shared.dart';
+import 'package:real_state/styles/app_theme.dart';
 import 'package:real_state/styles/my_style.dart';
 import 'package:real_state/ui/widgets/nafath/nafath_guard.dart';
+import 'package:real_state/ui/widgets/taken_down.dart';
 
 /// The colour and icon a lifecycle state renders as, defined once so the pill
 /// here and the chip on `ProjectCard` cannot drift apart.
@@ -125,8 +127,36 @@ const String kEditAndResendLabel = 'عدّل وأعد الإرسال';
 /// after it is sent), and not once an offer is accepted (E-a, the owner, 19 Nov 2026: in progress, completed, cancelled; D4 answers
 /// `edit_hired` first). A refusal's `rejected` covers a first-review refusal and the takedown of an open project; [takenDown] is a
 /// report's takedown that still stands (0384), read-only before and replaceable now (M14).
+///
+/// MOD-CANCEL (MC-APP-PROJECT): a moderator's takedown of an open project now CANCELS it (`closed` with a cancel time), so a taken-down row
+/// may be [AskedService.isCancelled] and still replaceable, where no hire stood. Only the SERVER knows that ([AskedService.replaceable]),
+/// so it is asked for a cancelled row ALONE: every other row is answered by today's rule, whatever the server sends or leaves out, and a
+/// cancelled row's old answer was «no», which is what an absent `replaceable` (a server before MC-S1) reads as.
 bool ownerMayEdit(AskedService s) =>
-    (s.status == AskedServiceStatus.rejected || s.takenDown) && !(s.isInProgress || s.isCompleted || s.isCancelled);
+    (s.status == AskedServiceStatus.rejected || s.takenDown) &&
+    (s.isCancelled ? s.replaceable : !(s.isInProgress || s.isCompleted));
+
+/// Whether [s], a project hidden from the board, reads as a REPORT's takedown: «أُخفي بعد مراجعة بلاغ» ([kTakenDownLabel]). A project a
+/// moderator CANCELLED ([AskedService.cancelledByModerator]) is not one: a review-door cancel has no report, and a report's own cancel says
+/// the project is cancelled, as the notice tells why. A server before MC-S1 never sends the mark, so every row it hides reads as before.
+bool takenDownByReport(AskedService s) => s.takenDown && !s.cancelledByModerator;
+
+/// The ONE pill a project hidden from its owner's list draws where its status was, for every site that draws it («مشاريعي»'s two cards,
+/// the offers page, and the board card a stale list may still hold): [kTakenDownLabel] for a report's takedown ([takenDownByReport]), and
+/// the plain [kCancelledProjectLabel] chip a project its customer cancelled draws for one a moderator cancelled. Nothing else says «ملغي»
+/// here, so the four sites cannot disagree (MC-39).
+Widget takenDownProjectPill(AskedService s, {Key? key}) {
+  if (takenDownByReport(s)) return TakenDownPill(key: key);
+  // A cancelled project is `closed`: the word, the colour and the lock are a customer's cancelled project's own.
+  final Color colour = askedServiceStatusColor(AskedServiceStatus.closed);
+  return AppChip(
+    key: key,
+    label: kCancelledProjectLabel,
+    icon: askedServiceStatusIcon(AskedServiceStatus.closed),
+    color: colour,
+    background: colour.withValues(alpha: 0.10),
+  );
+}
 
 /// Closes [s] (after «إغلاق المشروع؟») or reopens it, and says how it went in a toast. True when the write
 /// landed; false when the owner said «لا» or the write failed. [onWriting] runs once the owner has said «نعم», just

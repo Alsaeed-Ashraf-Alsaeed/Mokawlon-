@@ -178,6 +178,18 @@ class AskedService {
   /// taken down while its page is open ([UsersCubit.refreshMyProjectState]).
   bool takenDown;
 
+  /// MOD-CANCEL (MC-APP-PROJECT; D9 and D10, the customer's OWN reads): a moderator's takedown CANCELLED this project, its offers and its
+  /// visits, rather than only hiding it. Such a row is `closed` with [cancelledAt] set and [takenDown] true, so [isCancelled] is true and
+  /// the row says plain [kCancelledProjectLabel], never «أُخفي بعد مراجعة بلاغ» (a review-door cancel has no report): see
+  /// [takenDownByReport]. `true` only when the server says `true`: absent (a server before MC-S1, a board card) reads false and draws what
+  /// the row drew before. Never written by [toJson].
+  bool cancelledByModerator;
+
+  /// MOD-CANCEL (MC-APP-PROJECT; D9 and D10): the server's own answer to «may the owner replace this project» (`request_replace_refusal(id) IS
+  /// NULL`: refused, taken down, and not hired). [ownerMayEdit] asks it ONLY for a cancelled row, which today's rule refuses outright, so
+  /// an absent field (read false) changes nothing a row draws now. Never written by [toJson].
+  bool replaceable;
+
   /// When the decision was taken, as the same ISO-ish stamp everything else
   /// here uses. Empty until a decision exists.
   String reviewedAt;
@@ -455,6 +467,8 @@ class AskedService {
     this.previousRefusal,
     this.reviewedAt = '',
     this.takenDown = false,
+    this.cancelledByModerator = false,
+    this.replaceable = false,
     this.applicationsCount = 0,
     this.pendingOffersCount,
     this.views = 0,
@@ -713,6 +727,8 @@ class AskedService {
       previousRefusal: e['previousRefusal'] is String ? e['previousRefusal'] as String : null,
       reviewedAt: asString(e['reviewedAt']),
       takenDown: e['takenDown'] == true,
+      cancelledByModerator: e['cancelledByModerator'] == true,
+      replaceable: e['replaceable'] == true,
       applicationsCount: asNum(e['applicationsCount']).toInt(),
       pendingOffersCount: e['pendingOffersCount'] is num && (e['pendingOffersCount'] as num).isFinite && (e['pendingOffersCount'] as num) >= 0
           ? (e['pendingOffersCount'] as num).toInt()

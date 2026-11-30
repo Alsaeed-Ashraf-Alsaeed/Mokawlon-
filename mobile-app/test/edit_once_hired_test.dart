@@ -114,9 +114,13 @@ class _Quotes implements CustomerQuotes {
   dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
-AskedService _project(String status, {String cancelledAt = '', bool takenDown = false}) => AskedService.fromJson(<String, dynamic>{
+AskedService _project(String status,
+        {String cancelledAt = '', bool takenDown = false, Object? replaceable, bool cancelledByModerator = false}) =>
+    AskedService.fromJson(<String, dynamic>{
       'apiId': _open, 'customerPhone': _me, 'date': '2026-11-19T08:00:00.000Z', 'serviceDetails': 'ترميم مطبخ',
       'status': status, 'isOpen': status == 'open', 'services': <String>['سباكة'], 'cancelledAt': cancelledAt, 'takenDown': takenDown,
+      if (replaceable != null) 'replaceable': replaceable,
+      if (cancelledByModerator) 'cancelledByModerator': true,
     });
 
 void main() {
@@ -135,6 +139,47 @@ void main() {
     expect(ownerMayEdit(_project('closed', cancelledAt: '2026-11-09T10:00:00.000Z')), isFalse,
         reason: 'cancelled (0390): `closed` with cancelledAt');
     expect(ownerMayEdit(_project('closed', cancelledAt: '2026-11-09T10:00:00.000Z', takenDown: true)), isFalse);
+  });
+
+  // MOD-CANCEL (MC-APP-PROJECT, plan 2.6; delta MEDIUM-3): a moderator's takedown of an open project CANCELS it, so a taken-down row may be
+  // `closed` with a cancel time and still be replaceable where no hire stood. Only the server knows (`replaceable`), so the app asks it for a
+  // CANCELLED row ALONE: every other row keeps today's answer, whatever `replaceable` says or does not say, so an app installed before the
+  // server's half (the field absent) loses nothing it draws now.
+  test('ownerMayEdit asks `replaceable` ONLY for a cancelled row: every other row keeps today\'s answer with the field absent, false or true', () {
+    const String stamp = '2026-11-30T10:00:00.000Z';
+    for (final Object? sent in <Object?>[null, false, true, 'yes', 1]) {
+      final String says = 'replaceable sent as $sent';
+      // Today's refusals and takedowns: the button STAYS, whatever the field says (MC-35: an app that asks it of every row loses it).
+      expect(ownerMayEdit(_project('rejected', replaceable: sent)), isTrue, reason: '$says: refused');
+      expect(ownerMayEdit(_project('open', takenDown: true, replaceable: sent)), isTrue, reason: '$says: hidden, open');
+      expect(ownerMayEdit(_project('closed', takenDown: true, replaceable: sent)), isTrue, reason: '$says: hidden, closed by hand');
+      // Never the hired: the server is not asked, so a wrong `true` cannot open the edit.
+      expect(ownerMayEdit(_project('inProgress', takenDown: true, replaceable: sent)), isFalse, reason: '$says: in progress');
+      expect(ownerMayEdit(_project('completed', takenDown: true, replaceable: sent)), isFalse, reason: '$says: completed');
+      // Not refused, not taken down: nothing to replace, whatever the field says.
+      expect(ownerMayEdit(_project('open', replaceable: sent)), isFalse, reason: '$says: open');
+      expect(ownerMayEdit(_project('closed', replaceable: sent)), isFalse, reason: '$says: closed by hand');
+      expect(ownerMayEdit(_project('closed', cancelledAt: stamp, replaceable: sent)), isFalse, reason: '$says: cancelled, not hidden');
+    }
+    // A CANCELLED row, hidden: the button only where the server says `true` (and only a true is one).
+    for (final (Object? sent, bool may) in <(Object?, bool)>[(null, false), (false, false), ('true', false), (1, false), (true, true)]) {
+      expect(ownerMayEdit(_project('closed', cancelledAt: stamp, takenDown: true, replaceable: sent)), may, reason: 'customer-cancelled and hidden, replaceable $sent');
+      expect(ownerMayEdit(_project('closed', cancelledAt: stamp, takenDown: true, cancelledByModerator: true, replaceable: sent)), may,
+          reason: 'cancelled by a moderator, replaceable $sent');
+    }
+  });
+
+  test('`cancelledByModerator` and `replaceable` read only a true; absent (a server before MC-S1) is false; neither is ever written', () {
+    final AskedService absent = _project('open');
+    expect(<bool>[absent.cancelledByModerator, absent.replaceable], <bool>[false, false]);
+    for (final Object? sent in <Object?>[false, 'true', 1, 'yes']) {
+      final AskedService read = AskedService.fromJson(<String, dynamic>{'cancelledByModerator': sent, 'replaceable': sent});
+      expect(<bool>[read.cancelledByModerator, read.replaceable], <bool>[false, false], reason: 'sent as $sent');
+    }
+    final AskedService yes = _project('closed', cancelledAt: '2026-11-30T10:00:00.000Z', takenDown: true, cancelledByModerator: true, replaceable: true);
+    expect(<bool>[yes.cancelledByModerator, yes.replaceable], <bool>[true, true]);
+    expect(yes.toJson().containsKey('cancelledByModerator'), isFalse, reason: 'the server\'s word, never written back');
+    expect(yes.toJson().containsKey('replaceable'), isFalse);
   });
 
   test('THE REFUSALS\' SENTENCES, word for word, through the table every page words a refusal with: a hired project keeps its own', () {

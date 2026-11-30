@@ -190,6 +190,28 @@ void main() {
     expect(read(<String, dynamic>{..._row(id: 'x4', status: 'inProgress'), 'cancelledAt': '2026-11-09T10:00:00.000Z'}).statusLabel, 'قيد التنفيذ');
   });
 
+  test('MOD-CANCEL (MC-APP-PROJECT): D9 and D10 say a project a MODERATOR cancelled by `cancelledByModerator`, and whether its owner may replace it by '
+      '`replaceable`: only a true is one; a server before MC-S1 sends neither, and the row reads as it always did', () {
+    AskedService read(Map<String, dynamic> row) => AskedService.fromJson(
+        requestJsonFromMine(row, PlaceNames.fromJson(_places), TradeNames.fromJson(_trades), phone: _customer));
+    const String stamp = '2026-11-30T10:00:00.000Z';
+    final AskedService cancelled = read(<String, dynamic>{
+      ..._row(id: 'm1', status: 'closed'), 'cancelledAt': stamp, 'takenDown': true, 'cancelledByModerator': true, 'replaceable': true,
+    });
+    expect(<Object>[cancelled.isCancelled, cancelled.takenDown, cancelled.cancelledByModerator, cancelled.replaceable, cancelled.statusLabel],
+        <Object>[true, true, true, true, 'ملغي']);
+    // The same row from a server that does not say (before MC-S1): a hidden, cancelled row that is not marked and not replaceable.
+    final AskedService old = read(<String, dynamic>{..._row(id: 'm2', status: 'closed'), 'cancelledAt': stamp, 'takenDown': true});
+    expect(<Object>[old.isCancelled, old.takenDown, old.cancelledByModerator, old.replaceable], <Object>[true, true, false, false]);
+    // `false` on every row that is neither (D9 and D10 carry both keys on EVERY row), and only a true is one.
+    final AskedService live = read(<String, dynamic>{..._row(id: 'm3', status: 'open'), 'cancelledByModerator': false, 'replaceable': false});
+    expect(<bool>[live.cancelledByModerator, live.replaceable], <bool>[false, false]);
+    for (final Object? odd in <Object?>[null, 'true', 1, 'yes']) {
+      final AskedService read2 = read(<String, dynamic>{..._row(id: 'm4', status: 'closed'), 'cancelledByModerator': odd, 'replaceable': odd});
+      expect(<bool>[read2.cancelledByModerator, read2.replaceable], <bool>[false, false], reason: 'sent as $odd');
+    }
+  });
+
   test('A-a (the owner, 19 Nov 2026): D10 names the chat the project\'s close is asked in, taken as hireChatId; null, and D9\'s rows, '
       'which carry none, are \'\'', () {
     AskedService read(Map<String, dynamic> row) => AskedService.fromJson(

@@ -115,7 +115,8 @@ class RequestsOwnerApi implements RequestsOwnerReads {
 ///   an id it does not know is dropped) · status as is, isOpen derived from it
 ///   · sitePhotos / inspirationPhotos → images / inspirationImages and the
 ///   uploads beside them · projectTypeKey → projectType · the rest by name ·
-///   cancelledAt as is, '' for null · hireChatId (D10's alone) as is, '' for null ·
+///   cancelledAt as is, '' for null · cancelledByModerator and replaceable: only a true is one ·
+///   hireChatId (D10's alone) as is, '' for null ·
 ///   customer* : the bearer's own, withheld by the API — [phone] here, names
 ///   '' · views: as served (D10/D9, VIEW-COUNTS, 6 Nov 2026: the board's count), 0 when absent.
 Map<String, dynamic> requestJsonFromMine(
@@ -160,6 +161,11 @@ Map<String, dynamic> requestJsonFromMine(
     'reviewNote': a['reviewNote'] ?? '',
     // TAKEDOWN READ-ONLY (0384): only a true is one; a list from before it names none.
     'takenDown': a['takenDown'] == true,
+    // MOD-CANCEL (MC-APP-PROJECT): D9 and D10 say, on every row once the server carries them, whether a moderator's takedown CANCELLED
+    // the project and whether its owner may replace it. Only a true is one; absent (a server before MC-S1) is false, which draws what a
+    // row drew before.
+    'cancelledByModerator': a['cancelledByModerator'] == true,
+    'replaceable': a['replaceable'] == true,
     'reviewedAt': '',
     'applicationsCount': a['applicationsCount'] ?? 0,
     // The offers still waiting for the customer's decision (0513), on D9's and D10's rows only; absent from an older server.
