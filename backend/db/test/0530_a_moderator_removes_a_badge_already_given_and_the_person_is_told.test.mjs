@@ -302,6 +302,23 @@ describe('G  the state guard and the other refusals, in their order; a refusal w
     assert.equal((await record(X)).length, 1, 'the record holds a removal that did not happen');
   });
 
+  test('the REQUEST\'s own state decides too: an account that says verified over a LATEST request that is pending (a legacy mark) is not removed, and the same account with a verified request is', async () => {
+    await world();
+    const M = await moderator(), N = await moderator();
+    const X = await account('مقاول قديم'); await ask(X);                                 // the latest request is pending
+    await db.query(`UPDATE accounts SET verification_status = 'verified', verified_at = now() WHERE id = $1`, [X]);   // a badge the account holds with no request that gave it
+    assert.deepEqual([await badge(X), (await request(X)).status], ['verified', 'pending'], 'CONTROL: the account says verified over a request that is pending');
+    const before = await untouched(X);
+    assert.deepEqual(await refusalOf(() => remove(M, X)), NOT_VERIFIED, 'a pending request was removed as if it were a badge that stands');
+    assert.deepEqual(await untouched(X), before, 'a refused removal wrote something');
+    assert.deepEqual([(await removedNotices(X)).length, (await record(X)).length], [0, 0]);
+    // CONTROL (the wrong-pick fixture's twin): the same account with its request given by the verdict door IS removed, so the refusal above is the request's state and not the fixture.
+    await give(N, X);
+    await db.query('DELETE FROM notifications WHERE account_id = $1', [X]);
+    await remove(M, X, 'انتهت صلاحية الوثيقة');
+    assert.deepEqual([(await request(X)).status, await badge(X), (await removedNotices(X)).length], ['rejected', 'rejected', 1]);
+  });
+
   test('a REFUSED request (0524\'s door) is not a badge: removing it says not_verified, and the person is not told a removal on top of the refusal', async () => {
     await world();
     const M = await moderator(), N = await moderator();
