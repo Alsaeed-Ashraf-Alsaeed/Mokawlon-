@@ -182,6 +182,9 @@ sealed class ChatAbout {
           agreedPrice: (_num(json['agreedPrice']) ?? 0) > 0 ? _num(json['agreedPrice']) : null,
           milestones: ChatAboutMilestones.fromWire(json['milestones']),
           agreedPeriod: ChatAgreedPeriod.fromWire(json['agreedPeriod']),
+          // A boolean `true` or nothing: the key is sent for a project a moderator's takedown cancelled and for no other card, so anything else, and a server
+          // before it, is a card as it is today.
+          takenDown: json['takenDown'] == true,
         );
       case ChatAdvertKind.sponsoredAd:
         return ChatAboutSponsoredAd(
@@ -325,6 +328,7 @@ class ChatAboutRequest extends ChatAbout {
     this.agreedPrice,
     this.milestones,
     this.agreedPeriod,
+    this.takenDown = false,
   });
 
   @override
@@ -360,6 +364,12 @@ class ChatAboutRequest extends ChatAbout {
   /// The period of THIS pair's hire (`about.agreedPeriod`, 0503): the accepted offer's, moved forward when it was accepted after
   /// its start. Null with no hire, for a hire whose offer had no period, and from a server before it.
   final ChatAgreedPeriod? agreedPeriod;
+
+  /// The wire flag `about.takenDown` (modcancel plan v2.4, MC-S1): the project was cancelled by a moderator's takedown, and the server stripped the card to its title,
+  /// its `cancelled` status, `mine` and (for a pair that was hired) `hire`, whatever else the card would carry. Sent for such a card only; false for every other, and
+  /// for a server before it, so the card is read as it is today. What it decides in the app: the offer row is not drawn ([chatOfferLabel]), the project's page being
+  /// gone to both sides, and the room says the project was cancelled.
+  final bool takenDown;
 
   static const Set<String> quoteWords = <String>{'pending', 'approved', 'rejected', 'withdrawn'};
   static const Set<String> hireWords = <String>{'hired', 'done', 'cancelled'};

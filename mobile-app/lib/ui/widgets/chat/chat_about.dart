@@ -103,6 +103,9 @@ const String kChatContractorOffer = 'عرض المقاول';
 /// and `about.hire` both empty). `about.mine` says which side reads it: the project's customer, or the contractor.
 String chatOfferLabel(ChatThreadModel thread) {
   final ChatAbout? about = thread.about;
+  // A project a moderator's takedown cancelled (the wire flag `takenDown`, never a guess from the card's other fields): its offer is cancelled with it and its page is
+  // gone to both sides, so the row would open «لم يعد هذا العنصر متاحًا». One change covers the drawn row, its tap ([resolveChatOffer] asks first) and the room's change check.
+  if (about is ChatAboutRequest && about.takenDown) return '';
   if (about is! ChatAboutRequest || (about.quote.isEmpty && about.hire.isEmpty)) return '';
   if (!about.mine) return kChatMyOffer;
   return about.hire.isEmpty ? kChatContractorOffer : kChatAcceptedOffer;

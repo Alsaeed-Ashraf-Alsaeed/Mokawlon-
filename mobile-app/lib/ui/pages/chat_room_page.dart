@@ -199,8 +199,16 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
 
   /// Whether the project this conversation is about was cancelled (owner, 10 Nov: a status on the top of the
   /// project and of the chat, both sides). One read of the thread and, only for a conversation about a project,
-  /// one of that project; nothing is drawn if either fails.
-  bool _projectCancelled = false;
+  /// one of that project; nothing is drawn if either fails. A project a moderator's takedown cancelled is read from the thread's
+  /// own card instead ([_takedownCancelled]): the board answers nothing for a hidden project, so the project's read never says it.
+  late bool _projectCancelled = _takedownCancelled(widget.thread);
+
+  /// Whether [thread]'s card says a moderator's takedown cancelled its project: the wire flag `takenDown` on a request's card of status `cancelled`. False for an absent
+  /// flag (a server before it, and every other card), so the room is drawn as it is today.
+  static bool _takedownCancelled(ChatThreadModel? thread) {
+    final ChatAbout? about = thread?.about;
+    return about is ChatAboutRequest && about.takenDown && about.status == ChatAboutStatus.cancelled;
+  }
 
   /// The other party's picture, named by the same read of the thread: `''` until it lands, and for someone with none.
   String _otherImageUrl = '';
@@ -611,6 +619,8 @@ class _ChatRoomPageState extends State<ChatRoomPage> with WidgetsBindingObserver
       // Closed, agreed, or open again (a property back on the market, a project opened again): as the server says now, unless a
       // send was refused for the closing while this read was out.
       if (refusals == _refusalsHeard && thread.closedAs != _closedAs) setState(() => _closedAs = thread.closedAs);
+      // A project a moderator's takedown cancelled: the card says so (a project the board cannot read), and the banner is drawn from it.
+      if (!_projectCancelled && _takedownCancelled(thread)) setState(() => _projectCancelled = true);
       // A cancelled project stays cancelled (0390): read once it is.
       if (thread.requestId.isEmpty || _projectCancelled) return;
       final project = await users.loadBoardProject(thread.requestId);

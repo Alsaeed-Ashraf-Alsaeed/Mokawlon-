@@ -74,6 +74,8 @@ ChatThreadModel _thread({
   num? price,
   Map<String, dynamic>? milestones,
   Map<String, dynamic>? period,
+  String status = 'inProgress',
+  Object? takenDown,
 }) =>
     ChatThreadModel(
       id: _chat,
@@ -87,7 +89,8 @@ ChatThreadModel _thread({
       advertId: _project,
       projectSummary: 'ترميم مطبخ كامل',
       about: ChatAbout.fromWire(<String, dynamic>{
-        'kind': kind, 'status': 'inProgress', 'title': 'ترميم مطبخ كامل', 'mine': mine,
+        'kind': kind, 'status': status, 'title': 'ترميم مطبخ كامل', 'mine': mine,
+        if (takenDown != null) 'takenDown': takenDown,
         if (quote.isNotEmpty) 'quote': quote,
         if (hire.isNotEmpty) 'hire': hire,
         if (price != null) 'agreedPrice': price,
@@ -354,6 +357,44 @@ void main() {
     expect(chatOfferLabel(_thread(kind: 'property', quote: 'pending', hire: 'hired')), '', reason: 'a property\'s chat');
     // The pages the row opens are titled the same.
     expect(kChatAcceptedOffer, kAcceptedOfferButton);
+  });
+
+  test('A PROJECT A MODERATOR\'S TAKEDOWN CANCELLED (the wire flag `takenDown`, modcancel MC-APP-OFFERS): the offer row is not drawn, for either side, hired pair or holder never hired; '
+      'the flag absent reads false and every row above stands', () {
+    // The stripped card as the server sends it: status `cancelled`, `takenDown: true`, and `hire` only for a pair that was hired; no quote, no milestones.
+    for (final bool mine in <bool>[true, false]) {
+      expect(chatOfferLabel(_thread(mine: mine, status: 'cancelled', takenDown: true, hire: 'cancelled')), '', reason: 'the hired pair, mine: $mine');
+      expect(chatOfferLabel(_thread(mine: mine, status: 'cancelled', takenDown: true)), '', reason: 'a holder never hired, mine: $mine');
+      // Whatever else the card carries, the flag decides, not a guess from its other fields.
+      expect(chatOfferLabel(_thread(mine: mine, status: 'cancelled', takenDown: true, quote: 'pending', hire: 'hired')), '', reason: 'the flag alone, mine: $mine');
+    }
+    // CONTROLS: the same card without the flag draws as it did (a customer-cancelled project keeps its whole card, the flag absent).
+    expect(chatOfferLabel(_thread(status: 'cancelled', hire: 'cancelled')), 'العرض المقبول');
+    expect(chatOfferLabel(_thread(mine: false, status: 'cancelled', hire: 'cancelled')), 'عرضي على هذا المشروع');
+    // A flag that is not the boolean `true` is none: an absent key, `false`, a word, a number.
+    for (final Object? flag in <Object?>[null, false, 'true', 1, 'yes']) {
+      expect(chatOfferLabel(_thread(status: 'cancelled', takenDown: flag, hire: 'cancelled')), 'العرض المقبول', reason: '$flag');
+    }
+    // The model reads it as a boolean beside the other facts, and the card is the stripped one.
+    final ChatAboutRequest stripped = _thread(mine: false, status: 'cancelled', takenDown: true, hire: 'cancelled').about! as ChatAboutRequest;
+    expect(<Object>[stripped.takenDown, stripped.status, stripped.hire, stripped.quote], <Object>[true, ChatAboutStatus.cancelled, 'cancelled', '']);
+    expect((_thread(status: 'cancelled', hire: 'cancelled').about! as ChatAboutRequest).takenDown, isFalse, reason: 'a server before the flag');
+  });
+
+  testWidgets('THE CARD OF A TAKEN-DOWN PROJECT draws the project\'s row, no offer row and nothing under it, so no tap lands on «لم يعد هذا العنصر متاحًا»',
+      (WidgetTester tester) async {
+    final List<String> taps = <String>[];
+    await _band(tester, _thread(mine: false, status: 'cancelled', takenDown: true, hire: 'cancelled'),
+        onTap: () => taps.add('project'), onOfferTap: () => taps.add('offer'));
+    expect(find.byKey(_aboutRow), findsOneWidget, reason: 'CONTROL: the project\'s row is drawn');
+    expect(find.byKey(_offerRow), findsNothing);
+    expect(find.byKey(_offerLabel), findsNothing);
+    expect(find.byKey(_hireLine), findsNothing);
+    // CONTROL: the same card without the flag draws its offer row.
+    await _band(tester, _thread(mine: false, status: 'cancelled', hire: 'cancelled'), onTap: () {}, onOfferTap: () => taps.add('offer'));
+    expect(find.byKey(_offerRow), findsOneWidget);
+    expect(find.descendant(of: find.byKey(_offerRow), matching: find.text('عرضي على هذا المشروع')), findsOneWidget);
+    expect(taps, isEmpty);
   });
 
   testWidgets('THE CARD: the project\'s row, then the offer\'s under it with the hire\'s state and price, each row its own tap',

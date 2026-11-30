@@ -92,7 +92,11 @@ Map<String, dynamic> _offerOne(String id,
 int get _riyadhYear => DateTime.now().toUtc().add(const Duration(hours: 3)).year;
 
 /// The project chat of the hire: [hire] and the top card's milestones row (0482) as J3 names them.
-ChatThreadModel _thread({String hire = 'hired', bool milestones = true, bool otherGone = false, String closedAs = '', String kind = 'request'}) =>
+///
+/// [stripped] is the card of a project a moderator's takedown cancelled (modcancel MC-S1, the wire flag): status `cancelled`, `takenDown: true`, the title,
+/// `mine` and `hire` and nothing else (no quote, no price, no milestones); [mine] is the reader's side.
+ChatThreadModel _thread(
+        {String hire = 'hired', bool milestones = true, bool otherGone = false, String closedAs = '', String kind = 'request', bool stripped = false, bool mine = true}) =>
     ChatThreadModel(
       id: _chat,
       participants: const <String>[_me, _other],
@@ -107,7 +111,12 @@ ChatThreadModel _thread({String hire = 'hired', bool milestones = true, bool oth
       otherGone: otherGone,
       closedAs: closedAs,
       closedAt: closedAs.isEmpty ? null : DateTime(2026, 11, 18),
-      about: ChatAbout.fromWire(<String, dynamic>{
+      about: ChatAbout.fromWire(stripped
+          ? <String, dynamic>{
+              'kind': kind, 'status': 'cancelled', 'title': 'ترميم مطبخ كامل', 'mine': mine, 'takenDown': true,
+              if (hire.isNotEmpty) 'hire': hire,
+            }
+          : <String, dynamic>{
         'kind': kind, 'status': 'inProgress', 'title': 'ترميم مطبخ كامل', 'mine': true, 'quote': 'approved', 'hire': hire,
         'agreedPrice': 95000,
         if (milestones)
@@ -1120,5 +1129,55 @@ void main() {
     await room.show(tester, const <ChatMessageModel>[]);
     expect(_key('chatRateCard'), findsOneWidget);
     expect(find.text('ابدأ المحادثة برسالة'), findsNothing);
+  });
+
+  testWidgets('THE RATING FROM A STRIPPED CARD (a moderator\'s takedown cancelled the project; modcancel MC-APP-OFFERS, delta MEDIUM-4): the card carries `hire: cancelled` alone, so BOTH sides '
+      'are asked to rate (the owner\'s B-1 (b)), and the top card draws no offer row and no milestones row', (WidgetTester tester) async {
+    for (final bool contractor in <bool>[true, false]) {
+      await tester.pumpWidget(const SizedBox());
+      final _Plans plans = _Plans()
+        ..role = contractor ? 'contractor' : 'customer'
+        ..hire = 'cancelled'
+        ..canReview = true;
+      final _Ratings ratings = _Ratings();
+      final ChatThreadModel card = _thread(hire: 'cancelled', stripped: true, mine: !contractor);
+      final _Room room = await _open(tester, thread: card, plans: plans, ratings: ratings);
+      await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+      final String side = contractor ? 'the contractor' : 'the customer';
+      expect(_key('chatAboutBand'), findsOneWidget, reason: '$side: CONTROL, the project\'s row is drawn');
+      expect(_key('chatOfferRow'), findsNothing, reason: '$side: no offer row on the stripped card');
+      expect(_key('chatOfferLabel'), findsNothing, reason: side);
+      expect(_key('chatMilestonesRow'), findsNothing, reason: '$side: no milestones row, the card carries none');
+      expect(_key('chatMilestonesLine'), findsNothing, reason: side);
+      expect(_key('projectCancelledBanner'), findsOneWidget, reason: '$side: the room says the project was cancelled, from the card (the board answers nothing for a hidden project)');
+      expect(_key('chatRateCard'), findsOneWidget, reason: '$side: the rating card is shown');
+      expect(plans.said, contains('page $_chat'), reason: '$side: the hire\'s page says whether one may rate');
+      await _tap(tester, _key('chatRateButton'));
+      expect(find.byType(contractor ? CustomerReviewSheet : ReviewComposerSheet), findsOneWidget, reason: '$side: the button opens the box');
+      // Close the box: nothing is sent here.
+      Navigator.of(tester.element(find.byType(contractor ? CustomerReviewSheet : ReviewComposerSheet))).pop();
+      await _frames(tester);
+    }
+  });
+
+  testWidgets('THE STRIPPED CARD KEEPS THE R3 CARD AND THE BANNER ON A READ, TOO: the room opened from a row that has none and reads the card after the cancel (a push read), and the banner appears with it',
+      (WidgetTester tester) async {
+    final _Plans plans = _Plans()
+      ..role = 'contractor'
+      ..hire = 'cancelled'
+      ..canReview = true;
+    // The list's row was read before the cancel: the whole card, the hire under way. The room's own read is after it: the stripped card.
+    final _Room room = await _open(tester,
+        thread: _thread(milestones: false, mine: false), read: _thread(hire: 'cancelled', stripped: true, mine: false), plans: plans, ratings: _Ratings());
+    await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+    expect(_key('projectCancelledBanner'), findsOneWidget);
+    expect(_key('chatOfferRow'), findsNothing, reason: 'the offer row of the old card went with the read');
+    expect(_key('chatRateCard'), findsOneWidget);
+  });
+
+  testWidgets('AGAINST AN OLD SERVER the card has no flag, and the room is as it was: a cancelled project the board reads says its banner, one the card alone calls cancelled does not', (WidgetTester tester) async {
+    final _Room room = await _open(tester, thread: _thread(hire: 'cancelled'));
+    await room.show(tester, <ChatMessageModel>[_msg('m1', minute: 1)]);
+    expect(_key('projectCancelledBanner'), findsNothing, reason: 'the whole card of a hire that stands: no banner, no flag');
   });
 }
