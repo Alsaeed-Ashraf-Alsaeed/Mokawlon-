@@ -135,7 +135,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'admixtures', hint: 'مواد تُضاف للخلطة لتحسين خصائصها، اختر كل ما ينطبق'),
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'pumpIncluded', hint: 'نعم إذا كان السعر يشمل مضخة ترفع الخرسانة للصب'),
   (type: 'readyMixConcrete', offer: ListingOfferType.sale, key: 'cubeTestIncluded', hint: 'نعم إذا أخذ المورّد مكعبات من الصبة وفحصها بالمختبر'),
-  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockKind', hint: 'يميّز البلوك بحسب خامته وطريقة تصنيعه'),
+  (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockKind', hint: 'خامة البلوك وصنعه، والمصمت والعازل والهوردي تُسأل أدناه'),
   (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'precastKind', hint: 'يحدد استخدام القطعة في الموقع'),
   (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarDiameter', hint: 'مقاس السيخ الاسمي كما في شهادة المصنع'),
   (type: 'rebar', offer: ListingOfferType.sale, key: 'rebarForm', hint: 'كيف يُسلَّم الحديد — بطول السيخ أو لفة أو مقصوصًا جاهزًا'),

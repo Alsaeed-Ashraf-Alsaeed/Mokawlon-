@@ -1108,7 +1108,7 @@ const SpecField _insulated = SpecField(
     key: 'insulated', label: 'عازل', kind: SpecKind.boolean,
     hint: 'نعم إذا كانت القطعة تحوي مادة عزل داخلها');
 
-/// Units of masonry: block, brick, interlock, kerbstone, precast.
+/// Units of masonry, asked by three types: `concreteBlock`, `redBrick` and `precastConcrete` (a kerbstone is an option of the precast piece, not a type). `interlockPavers` does not use this list: it spells its own out, and is never asked `_solidHollow` or `_insulated` (`kNeverAskedOfType`).
 const List<SpecField> _masonryFields = <SpecField>[
   _dimensionsMasonry,
   _compressiveStrength,
@@ -1229,7 +1229,7 @@ const List<SpecField> _partFields = <SpecField>[
           'أخرى'],
       // «مستعملة» and «مجدّدة» say the part's CONDITION, which «الحالة» above asks (it offers «مستعمل» and «مجدّد»): this question is who made it. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
       retired: <String>['مستعملة', 'مجدّدة'],
-      hint: 'الأصلية من وكيل الماركة، والتجارية بديل من مصنع آخر'),
+      hint: 'الأصلية من الوكيل والتجارية من مصنع آخر، وحالتها تُسأل أدناه'),
   SpecField(
       key: 'testedWorking', label: 'مفحوصة وتعمل', kind: SpecKind.boolean,
       hint: 'نعم إذا جُرّبت القطعة على معدة وثبت أنها تعمل'),
@@ -1336,7 +1336,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           required: true,
           // «مصمت» and «هوردي» are chips of «مصمت / مفرغ» and «عازل» is the yes or no «عازل», both asked below: this question is the material and the making. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
           retired: <String>['مصمت', 'عازل', 'هوردي'],
-          hint: 'يميّز البلوك بحسب خامته وطريقة تصنيعه'),
+          hint: 'خامة البلوك وصنعه، والمصمت والعازل والهوردي تُسأل أدناه'),
       SpecField(key: 'blockSize', label: 'المقاس', kind: SpecKind.choice,
           options: <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم',
             '40 سم', 'مقاس خاص', 'أخرى'], required: true,

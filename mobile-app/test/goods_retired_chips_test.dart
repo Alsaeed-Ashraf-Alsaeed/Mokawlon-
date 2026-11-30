@@ -71,7 +71,7 @@ const List<String> _saleAvailabilityOffered = <String>['متوفر الآن', '�
 const List<String> _rentAvailabilityOffered = <String>['متوفر الآن', 'متوفر حسب الطلب', 'أخرى'];
 
 // The words of the changed hints, written out.
-const String _partGradeHint = 'الأصلية من وكيل الماركة، والتجارية بديل من مصنع آخر';
+const String _partGradeHint = 'الأصلية من الوكيل والتجارية من مصنع آخر، وحالتها تُسأل أدناه';
 const String _fuelHint = 'من يدفع ثمن الوقود، وإن دفعه المؤجر فهو داخل الإيجار';
 const String _generatorPowerHint = 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته';
 const String _paverSizeHint = 'طول القطعة وعرضها، مثل 20×10 سم';
@@ -313,7 +313,27 @@ void main() {
       for (final _Ask a in asks) {
         expect(a.field.hint, _partGradeHint, reason: _where(a));
       }
-      expect(_partGradeHint.length, 51);
+      expect(_partGradeHint.length, 60);
+    });
+
+    test('the two hints that send the seller below («تُسأل أدناه») are true: in the one step 2, «مصمت / مفرغ» and «عازل» are drawn below «نوع البلوك», and «الحالة» (a wish\'s «الحالة المقبولة») below «نوع القطعة», in all 20 type-modes that ask them', () {
+      const String blockHint = 'خامة البلوك وصنعه، والمصمت والعازل والهوردي تُسأل أدناه';
+      final List<_Ask> blocks = _asks('blockKind');
+      final List<_Ask> parts = _asks('partGrade');
+      expect(blocks.length, 2);
+      expect(parts.length, 18);
+      for (final _Ask a in blocks) {
+        final List<String> drawn = <String>[for (final SpecField f in askedInStepTwo(a.spec, a.offer)) f.key];
+        expect(a.field.hint, blockHint, reason: _where(a));
+        expect(drawn.indexOf('blockKind'), greaterThanOrEqualTo(0), reason: _where(a));
+        expect(drawn.indexOf('solidHollow'), greaterThan(drawn.indexOf('blockKind')), reason: _where(a));
+        expect(drawn.indexOf('insulated'), greaterThan(drawn.indexOf('blockKind')), reason: _where(a));
+      }
+      for (final _Ask a in parts) {
+        final List<String> drawn = <String>[for (final SpecField f in askedInStepTwo(a.spec, a.offer)) f.key];
+        expect(drawn.indexOf('partGrade'), greaterThanOrEqualTo(0), reason: _where(a));
+        expect(drawn.indexOf('condition'), greaterThan(drawn.indexOf('partGrade')), reason: _where(a));
+      }
     });
 
     test('«الوقود على»: one hint under a hire of each of the 41 types with an engine', () {
