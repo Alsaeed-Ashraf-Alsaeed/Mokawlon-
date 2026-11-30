@@ -282,3 +282,17 @@ describe('THE DOORS THAT STAY: the owner\'s own copy carries the number the edit
     } finally { await app.close(); }
   });
 });
+
+describe('THE SET against the catalogue the page is filtered by', () => {
+  test('every TEXT question of the property catalogue whose label names a licence is one of the seven the strip knows, and each of the seven is asked of some type', async (t) => {
+    if (needDb(t)) return;
+    // Written out by hand, in the app's order, then sorted: never read from `LICENCE_SPEC_KEYS`.
+    const SEVEN = ['buildingPermit', 'industrialLicense', 'tourismLicense', 'wellLicense', 'municipalLicense', 'healthLicense', 'educationLicense'].sort();
+    // «رخصة» and «الرخصة» hold «رخص»; «ترخيص» and «الترخيص» hold «رخيص». A licence question added to the catalogue that the strip does not know
+    // would publish its number to anybody: this is where it is found (the seed is what the page is filtered by, `spec_fields`).
+    const rows = (await owner!.query(
+      `SELECT DISTINCT key FROM spec_fields WHERE catalogue = 'property' AND kind = 'text' AND (label LIKE '%رخص%' OR label LIKE '%رخيص%') ORDER BY key`)).rows as { key: string }[];
+    assert.deepEqual(rows.map((r) => r.key), SEVEN,
+      'a text question of the catalogue names a licence and the strip does not know it (or the strip names one the catalogue no longer asks): add it to LICENCE_SPEC_KEYS, kLicenceSpecBadges and the site\'s LICENCE_SPEC_BADGES together');
+  });
+});

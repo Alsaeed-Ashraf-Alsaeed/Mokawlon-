@@ -3,9 +3,11 @@
 // The click-through from G1. What is different from the board is not the row —
 // it is the same row from the same view — but WHAT MAY BE PUBLISHED. `G1`'s
 // comment sets out the split and this is the other half of it: the detail page
-// is where `national_address`, `location_url` and the licence numbers are for. A
-// buyer deciding on a property needs the licence to check; a card in a grid
-// needs neither.
+// is where `national_address`, `location_url` and the REGA ad licence's number
+// are for. A buyer deciding on a property needs the licence to check; a card in
+// a grid needs neither. EVERY OTHER LICENCE is a badge here, never its number
+// (the owner, 13 and 18 Nov 2026): the FAL and the extra licence since 0484, and
+// the seven licence answers of `specs` since pwR5-PQ (`withoutLicenceNumbers`).
 //
 // ## THIS PAGE PUBLISHES NO PHONE NUMBER (owner, 10 November 2026)
 //
@@ -54,7 +56,9 @@
 // 121/18 rather than the 118/21 it did when `multiChoice` was unchecked. What is
 // left is the 18 `text` keys —
 // `paymentPlan`, `trafficNotes`, `developer`, the licence numbers — and a phone
-// there reaches the page.
+// there reaches the page. (The seven licence-number answers among them are taken
+// out of the page afterwards, `withoutLicenceNumbers`, since pwR5-PQ; the rest
+// are published as typed.)
 //
 // THAT IS A COVERAGE GAP, NOT AN EXEMPTION, and the first version of this
 // comment had it wrong. It said the text specs were "in exactly the same

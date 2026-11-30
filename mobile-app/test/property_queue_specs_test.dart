@@ -47,6 +47,7 @@ import 'package:real_state/ui/pages/property_page.dart';
 import 'package:real_state/ui/pages/property_queue_api_page.dart';
 import 'package:real_state/ui/widgets/moderation/review_decision_bar.dart';
 import 'package:real_state/ui/widgets/properties/location_picker.dart' show propertyMapsUrl;
+import 'package:real_state/ui/widgets/properties/saved_location_map.dart' show SavedLocationMap;
 import 'package:shared_preferences/shared_preferences.dart';
 
 // Declared in backend/etl/fixtures/known-numbers.txt.
@@ -352,6 +353,8 @@ void main() {
         expect(_drawn(find.textContaining('ترخيص إضافي')), isTrue, reason: '$when: the extra licence row');
         expect(_drawn(find.byKey(const ValueKey<String>('propertyExtraLicensed'))), isTrue, reason: '$when: the extra licence\'s badge');
         expect(_drawn(find.byKey(const ValueKey<String>('propertySpecLicence-buildingPermit'))), isTrue, reason: '$when: the building permit\'s badge');
+        // The map the page draws opens the SELLER's link (a maps host), not one built from the pin: the moderator and the public open one place.
+        expect(tester.widget<SavedLocationMap>(find.byType(SavedLocationMap)).mapsUrl, _maps, reason: '$when: the map opens another link than the seller\'s');
       }
       expectAll('opened');
       // The page reads itself again when a page above pops; both doors answer «not found» for an advert that is not live, and the page must
