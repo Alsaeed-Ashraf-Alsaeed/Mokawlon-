@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0529 (pathwalk batch A5a, item 41, the A3 review's L-1): a moderator removes a badge already given, through a door of its own, and the person is told in words that say what happened; the removal is kept on the record.
+-- منصة مقاولون — 0530 (pathwalk batch A5a, item 41, the A3 review's L-1): a moderator removes a badge already given, through a door of its own, and the person is told in words that say what happened; the removal is kept on the record.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -96,7 +96,7 @@ BEGIN
   VALUES (p_account, 'moderation', 'تمت إزالة توثيق حسابك', note_ || '. يمكنك إرسال طلب توثيق جديد من «حسابي».', 'account', true);
 END $$;
 COMMENT ON FUNCTION verification_remove(uuid, integer, text) IS
-  '0529: a moderator takes away a badge already given, for any account but his own: the request rejected with the removal''s own note, the removal appended to account_moderation, the person told once (type moderation, opens «حسابي»), nobody else. Refused unless the badge stands on the request AND the account (verification_not_verified). Called by core removeVerification.';
+  '0530: a moderator takes away a badge already given, for any account but his own: the request rejected with the removal''s own note, the removal appended to account_moderation, the person told once (type moderation, opens «حسابي»), nobody else. Refused unless the badge stands on the request AND the account (verification_not_verified). Called by core removeVerification.';
 -- A plain CREATE: the app's, and nobody else's (the event trigger would take EXECUTE from every role on a replace; here it is stated both ways).
 REVOKE ALL ON FUNCTION verification_remove(uuid, integer, text) FROM PUBLIC, mokawlon_ro, mokawlon_worker;
 GRANT EXECUTE ON FUNCTION verification_remove(uuid, integer, text) TO mokawlon_app;
