@@ -239,7 +239,7 @@ void main() {
   });
 
   group('للبيع: as declared (§5.2, the first column)', () {
-    test('a sale of cement asks its own questions and the batch, the shelf life and what is declared under «الحالة», and its «التوفر» keeps its four answers and «أخرى»', () {
+    test('a sale of cement asks its own questions and the batch, the shelf life and what is declared under «الحالة», and its «التوفر» keeps its three answers and «أخرى» (C2: «كمية محدودة» is retired)', () {
       final List<String> asked = _keys(askedInStepTwo(_t('cement'), _sale));
       expect(asked, <String>[
         'cementType', 'strengthClass', 'batchDate', 'shelfLifeMonths', 'sasoCertified', 'saberCert', 'storageCondition',
@@ -249,7 +249,7 @@ void main() {
       expect(stepThreeKeys(_t('cement'), _sale), <String>{'palletCount', 'packageWeight', 'packaging', 'deliveryIncluded', 'paymentTerms'}, reason: 'C1: a cement counts the bags of its pallet and is not asked «عدد القطع»');
       final SpecField availability = _field('cement', _sale, 'availability');
       expect(availability.required, isTrue);
-      expect(_offered(availability), <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'كمية محدودة', 'أخرى']);
+      expect(_offered(availability), <String>['متوفر الآن', 'متوفر حسب الطلب', 'دفعة قادمة', 'أخرى'], reason: 'C2: «كمية محدودة» is retired in a sale as it is in a hire (step 3\'s quantity says how much there is)');
       expect(_field('cement', _sale, 'deliveryScope').required, isTrue);
       expect(_field('cement', _sale, 'deliveryScope').label, 'نطاق التوصيل');
     });

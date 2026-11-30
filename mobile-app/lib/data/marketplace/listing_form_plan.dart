@@ -290,7 +290,7 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
   if (spec.group.family == ListingFamily.equipment) {
     for (final SpecField f in kMachineFields) {
       if (kEngineQuestionKeys.contains(f.key) && !engine) continue;
-      if (!mode.isWanted || f.key == 'manufactureYear') add(f);
+      if (!mode.isWanted || f.key == 'manufactureYear') add(_machineFor(mode, f));
     }
   } else if (mode == ListingMode.sale || mode == ListingMode.wantedBuy) {
     // What the quantity is made of: step 3 asks it after the unit. A hire has no unit. A type that asks «عدد الأكياس في الطبلية» is not asked «عدد القطع» under the same pallet (the four bag types):
@@ -355,10 +355,24 @@ SpecField _commonFor(ListingMode mode, SpecField f) {
   return mode.isWanted && f.required ? _worded(f, required: false) : f;
 }
 
+/// The machine block as [mode] asks it (a wish asks only the year of it): «حالة الصيانة» of a sale and of a hire no longer offers «تحتاج صيانة», which «الحالة» above it already says («مستعمل - يحتاج صيانة», offered in both modes); a stored answer stays valid, shown and sent back
+/// (goods catalogue C2). Every other question of the block is asked as the catalogue declares it.
+SpecField _machineFor(ListingMode mode, SpecField f) {
+  if (f.key != 'maintenanceStatus') return f;
+  switch (mode) {
+    case ListingMode.sale:
+    case ListingMode.rent:
+      return _worded(f, retired: <String>[...f.retired, 'تحتاج صيانة']);
+    case ListingMode.wantedBuy:
+    case ListingMode.wantedRent:
+      return f;
+  }
+}
+
 /// The supply block as [mode] asks it (a wish asks none): a sale asks all of it, a hire only «التوفر» (two answers and the «أخرى» chip) and «نطاق الخدمة», its name for where
-/// the machine goes. Never the lead time, the unloading, the warranty or «السعر شامل التوصيل» of it (S22).
+/// the machine goes. Never the lead time, the unloading, the warranty or «السعر شامل التوصيل» of it (S22). «التوفر» offers «كمية محدودة» in neither: step 3's quantity says how much there is, so a sale retires the chip as a hire already does (goods catalogue C2).
 SpecField? _supplyFor(ListingMode mode, SpecField f) {
-  if (mode != ListingMode.rent) return f;
+  if (mode != ListingMode.rent) return f.key == 'availability' ? _worded(f, retired: <String>[...f.retired, 'كمية محدودة']) : f;
   switch (f.key) {
     case 'availability':
       return _worded(f, retired: <String>[...f.retired, 'دفعة قادمة', 'كمية محدودة'], hint: kRentAvailabilityHint);
