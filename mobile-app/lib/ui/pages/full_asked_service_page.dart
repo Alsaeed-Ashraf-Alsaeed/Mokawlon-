@@ -377,6 +377,8 @@ class _FullAskedServcePogeState extends State<FullAskedServcePoge> with ReadsAga
             if (!ownHeld && !(_isOwner || _mineOnServer))
               ModeratorTakedownButton(
                 live: requestIsLive(widget.askedService),
+                // W7: this takedown cancels the project, its offers and its booked visits, and the box says so before «إخفاء».
+                warning: kProjectTakedownWarning,
                 hide: (String note) => RequestQueueApi.fromEnvironment().decide(widget.askedService.apiId, publish: false, note: note),
               ),
             // Bookmarking your own request is nonsense — you already have "طلباتي"; for everyone else this is how the

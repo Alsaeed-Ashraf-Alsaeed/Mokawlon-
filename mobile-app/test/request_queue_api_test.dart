@@ -154,6 +154,29 @@ void main() {
       await _settle(tester);
     }
 
+    testWidgets('W7 (modcancel MC-APP-OFFERS, MEDIUM-1): the «المنشورة» tab\'s «إخفاء المحتوى» on a project says what hiding does above the reason field, and the note it sends is the same',
+        (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      final _Server s = _Server(_items(<Map<String, dynamic>>[]));
+      await pump(tester, s);
+      s.rows = _items(<Map<String, dynamic>>[<String, dynamic>{..._row(_r1), 'status': 'open'}]);
+      await tester.tap(find.byKey(const ValueKey<String>('queue-tab-published')));
+      await _settle(tester);
+      expect(find.byKey(const ValueKey<String>('queue-row-hide')), findsOneWidget, reason: 'CONTROL: the published row has its takedown');
+      await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+      await tester.pumpAndSettle();
+      expect(find.text('إخفاء المشروع يلغيه ويلغي العروض عليه والمعاينات المحجوزة، ويصل إشعار بذلك لصاحبه وللمقاولين، ولا يمكن التراجع عنه'), findsOneWidget);
+      expect(tester.getRect(find.byKey(const ValueKey<String>('takedown-warning'))).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('takedown-note'))).top), reason: 'above the reason field');
+      await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), ' مخالف لشروط النشر ');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
+      await _settle(tester);
+      expect(jsonDecode(s.requests.firstWhere((http.Request r) => r.url.path.endsWith('/decision')).body),
+          <String, dynamic>{'status': 'rejected', 'note': 'مخالف لشروط النشر'});
+      await _drainToasts(tester);
+    });
+
     testWidgets('URGENT: a waiting urgent project says so, as the site\'s queue does — the card draws urgency only on an open project, and one waiting here is not open yet (rev22, Q-N2)', (WidgetTester tester) async {
       await pump(tester, _Server(_items(<Map<String, dynamic>>[_row(_r1), _row(_r2, customerName: 'عميل ثان', urgent: false)])));
       expect(find.widgetWithText(AppChip, 'عاجل'), findsOneWidget);

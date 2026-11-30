@@ -20,6 +20,10 @@ import '../../shared.dart';
 import '../pages/admin_hub_page.dart';
 import 'moderator_elevation.dart';
 
+// W7 (the owner's words of 30 Nov 2026): the sentence a project's takedown shows above the reason field. It lives in the modcancel batch's one table of words and is
+// re-exported here beside [kTakedownCopy], which is where a reader of this file looks for what the box says.
+export '../../data/mod_cancel_words.dart' show kProjectTakedownWarning;
+
 /// The control's words, the site's word for word.
 const Map<String, String> kTakedownCopy = <String, String>{
   'open': 'إخفاء المحتوى',
@@ -54,12 +58,17 @@ bool requestIsLive(AskedService r) => r.status == AskedServiceStatus.open && r.a
 /// rejection with the note; on success the page is left, since the content now answers nothing,
 /// to the moderator too.
 class ModeratorTakedownButton extends StatelessWidget {
-  const ModeratorTakedownButton({super.key, required this.live, required this.hide});
+  const ModeratorTakedownButton({super.key, required this.live, required this.hide, this.warning});
 
   /// Whether the content is live (approved, or an open request): only live content is taken down
   /// here; anything waiting is decided in its queue.
   final bool live;
   final Future<void> Function(String note) hide;
+
+  /// What the confirm box says above the reason field, or null for the box as it was (nothing above it). A PROJECT's takedown passes W7
+  /// ([kProjectTakedownWarning]), since it cancels the project, its offers and its booked visits; a property's, a listing's and an
+  /// advert's pass nothing and keep their text.
+  final String? warning;
 
   static void _askToStepUp(BuildContext context) {
     showAlertToast(kTakedownCopy['notElevated']!, context);
@@ -73,7 +82,7 @@ class ModeratorTakedownButton extends StatelessWidget {
       _askToStepUp(context);
       return;
     }
-    final String? note = await showDialog<String>(context: context, builder: (_) => const TakedownDialog());
+    final String? note = await showDialog<String>(context: context, builder: (_) => TakedownDialog(warning: warning));
     if (note == null || !context.mounted) return;
     try {
       await hide(note);
@@ -109,9 +118,12 @@ class ModeratorTakedownButton extends StatelessWidget {
   }
 }
 
-/// The reason box. Answers the trimmed note, or null for «إلغاء».
+/// The reason box. Answers the trimmed note, or null for «إلغاء». [warning], where a caller gives one, is drawn above the reason field (W7, a project's takedown only).
 class TakedownDialog extends StatefulWidget {
-  const TakedownDialog({super.key});
+  const TakedownDialog({super.key, this.warning});
+
+  /// The sentence above the reason field, or null: the box as it was, nothing above the field.
+  final String? warning;
 
   @override
   State<TakedownDialog> createState() => _TakedownDialogState();
@@ -126,6 +138,38 @@ class _TakedownDialogState extends State<TakedownDialog> {
     super.dispose();
   }
 
+  /// The reason field, and above it [TakedownDialog.warning] where there is one.
+  Widget _field() {
+    final TextField field = TextField(
+      key: const ValueKey<String>('takedown-note'),
+      controller: _note,
+      autofocus: true,
+      minLines: 2,
+      maxLines: 5,
+      maxLength: kTakedownNoteMax,
+      onChanged: (_) => setState(() {}),
+      decoration: InputDecoration(labelText: kTakedownCopy['reason']),
+    );
+    final String? warning = widget.warning;
+    if (warning == null) return field;
+    return SingleChildScrollView(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: <Widget>[
+          Text(
+            warning,
+            key: const ValueKey<String>('takedown-warning'),
+            textAlign: TextAlign.right,
+            style: TextStyle(fontSize: 12.5.r, height: 1.6, color: Colors.red.shade700),
+          ),
+          SizedBox(height: 12.h),
+          field,
+        ],
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final String? note = takedownNote(_note.text);
@@ -133,16 +177,7 @@ class _TakedownDialogState extends State<TakedownDialog> {
       textDirection: TextDirection.rtl,
       child: AlertDialog(
         title: Text(kTakedownCopy['open']!),
-        content: TextField(
-          key: const ValueKey<String>('takedown-note'),
-          controller: _note,
-          autofocus: true,
-          minLines: 2,
-          maxLines: 5,
-          maxLength: kTakedownNoteMax,
-          onChanged: (_) => setState(() {}),
-          decoration: InputDecoration(labelText: kTakedownCopy['reason']),
-        ),
+        content: _field(),
         actions: <Widget>[
           TextButton(
             onPressed: () => Navigator.of(context).pop(),

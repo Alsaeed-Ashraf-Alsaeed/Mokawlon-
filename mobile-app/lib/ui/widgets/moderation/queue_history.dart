@@ -84,6 +84,7 @@ class QueueHistoryList<T> extends StatefulWidget {
     required this.open,
     required this.hide,
     required this.onLapsed,
+    this.hideWarning,
   }) : assert(tab != QueueTab.pending, 'the pending tab is the queue itself');
 
   final QueueTab tab;
@@ -97,6 +98,10 @@ class QueueHistoryList<T> extends StatefulWidget {
   final void Function(T item) open;
   final Future<void> Function(T item, String note) hide;
   final VoidCallback onLapsed;
+
+  /// What the takedown's confirm box says above the reason field, or null for the box as it was. A PROJECT's «المنشورة» tab passes W7
+  /// ([kProjectTakedownWarning]); the property, listing and advert tabs pass nothing and keep their text.
+  final String? hideWarning;
 
   @override
   State<QueueHistoryList<T>> createState() => _QueueHistoryListState<T>();
@@ -164,7 +169,7 @@ class _QueueHistoryListState<T> extends State<QueueHistoryList<T>> with ReadsAga
   }
 
   Future<void> _hide(int index, T item) async {
-    final String? note = await showDialog<String>(context: context, builder: (_) => const TakedownDialog());
+    final String? note = await showDialog<String>(context: context, builder: (_) => TakedownDialog(warning: widget.hideWarning));
     if (note == null || !mounted) return;
     setState(() => _busy.add(index));
     try {

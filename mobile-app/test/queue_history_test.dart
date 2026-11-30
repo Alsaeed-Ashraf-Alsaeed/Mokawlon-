@@ -214,6 +214,7 @@ void main() {
       QueueTab tab,
       Future<QueuePage<_Row>> Function(String? cursor) read, {
       Future<void> Function(_Row, String)? hide,
+      String? hideWarning,
     }) =>
         QueueHistoryList<_Row>(
           tab: tab,
@@ -230,6 +231,7 @@ void main() {
           open: (_Row r) => opened.add(r.title),
           hide: hide ?? (_Row r, String note) async => hidden.add('${r.title}|$note'),
           onLapsed: () => lapsed++,
+          hideWarning: hideWarning,
         );
 
     setUp(() {
@@ -322,6 +324,36 @@ void main() {
       expect(hidden, <String>['منشور|مخالف']);
       expect(find.text('تم إخفاء المحتوى'), findsOneWidget);
       expect(asked, <String?>[null, 'c1', 'c1']);
+      await tester.pump(const Duration(seconds: 6));
+    });
+
+    testWidgets('W7 (modcancel MC-APP-OFFERS): a project\'s «المنشورة» row says what hiding does above the reason field when its list is given the warning, and sends the same note; without it the box is today\'s',
+        (WidgetTester tester) async {
+      const String w7 = 'إخفاء المشروع يلغيه ويلغي العروض عليه والمعاينات المحجوزة، ويصل إشعار بذلك لصاحبه وللمقاولين، ولا يمكن التراجع عنه';
+      Future<QueuePage<_Row>> one(String? c) async => const QueuePage<_Row>(<_Row>[(title: 'منشور', status: 'approved', note: '')], null);
+      // CONTROL first: no warning, today's box.
+      await _host(tester, list(QueueTab.published, one));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey<String>('takedown-note')), findsOneWidget);
+      expect(find.byKey(const ValueKey<String>('takedown-warning')), findsNothing);
+      expect(find.text(w7), findsNothing);
+      await tester.tap(find.text('إلغاء'));
+      await tester.pumpAndSettle();
+      // With it: W7 above the field.
+      await _host(tester, list(QueueTab.published, one, hideWarning: w7));
+      await _settle(tester);
+      await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
+      await tester.pumpAndSettle();
+      expect(find.text(w7), findsOneWidget);
+      expect(tester.getRect(find.byKey(const ValueKey<String>('takedown-warning'))).bottom,
+          lessThanOrEqualTo(tester.getRect(find.byKey(const ValueKey<String>('takedown-note'))).top));
+      await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), '  مخالف  ');
+      await tester.pump();
+      await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));
+      await _settle(tester);
+      expect(hidden, <String>['منشور|مخالف']);
       await tester.pump(const Duration(seconds: 6));
     });
 
@@ -427,6 +459,9 @@ void main() {
     expect(find.text('منشور'), findsOneWidget);
     await tester.tap(find.byKey(const ValueKey<String>('queue-row-hide')));
     await tester.pumpAndSettle();
+    // W7 is a PROJECT's: the properties' takedown box keeps its text.
+    expect(find.byKey(const ValueKey<String>('takedown-warning')), findsNothing);
+    expect(find.textContaining('يلغي العروض'), findsNothing);
     await tester.enterText(find.byKey(const ValueKey<String>('takedown-note')), ' مخالف لشروط النشر ');
     await tester.pump();
     await tester.tap(find.byKey(const ValueKey<String>('takedown-hide')));

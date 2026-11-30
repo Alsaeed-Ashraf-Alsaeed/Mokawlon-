@@ -5,6 +5,8 @@
 // G3 (owner, 6 Nov: "Hide it, keep the record"): a listed moderator takes LIVE content down from
 // its page through the review door's rejection, with a reason the owner reads. Pinned: who sees
 // the control, what is live, the reason's bound, and each of the door's answers.
+import 'dart:io';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -29,12 +31,16 @@ const Map<String, String> _siteCopy = <String, String>{
   'failed': 'تعذر إخفاء المحتوى',
 };
 
+/// W7 (the owner's words of 30 Nov 2026, modcancel MC-APP-OFFERS), written out byte for byte.
+const String _w7 = 'إخفاء المشروع يلغيه ويلغي العروض عليه والمعاينات المحجوزة، ويصل إشعار بذلك لصاحبه وللمقاولين، ولا يمكن التراجع عنه';
+
+const Key _warning = ValueKey<String>('takedown-warning');
 const Key _button = ValueKey<String>('moderator-takedown');
 const Key _field = ValueKey<String>('takedown-note');
 const Key _hide = ValueKey<String>('takedown-hide');
 
 /// A page holding the control, pushed over a home, so a successful hide can be seen to leave it.
-Future<void> _pump(WidgetTester tester, {bool live = true, required Future<void> Function(String) hide}) async {
+Future<void> _pump(WidgetTester tester, {bool live = true, String? warning, required Future<void> Function(String) hide}) async {
   await tester.pumpWidget(ScreenUtilInit(
     key: UniqueKey(),
     designSize: const Size(400, 800),
@@ -44,7 +50,7 @@ Future<void> _pump(WidgetTester tester, {bool live = true, required Future<void>
           body: TextButton(
             onPressed: () => Navigator.of(c).push(MaterialPageRoute<void>(
               builder: (_) => Scaffold(
-                appBar: AppBar(actions: <Widget>[ModeratorTakedownButton(live: live, hide: hide)]),
+                appBar: AppBar(actions: <Widget>[ModeratorTakedownButton(live: live, hide: hide, warning: warning)]),
                 body: const Text('the page'),
               ),
             )),
@@ -202,4 +208,61 @@ void main() {
       await _drain(tester);
     });
   }
+
+  group('W7: a PROJECT\'s takedown says what it does (modcancel MC-APP-OFFERS, MEDIUM-1)', () {
+    test('the sentence is the owner\'s, and it is the one constant the two project callers pass', () {
+      expect(kProjectTakedownWarning, _w7);
+    });
+
+    testWidgets('given [warning], the box draws W7 above the reason field and before «إخفاء»; the field, the bound and the answer are the box\'s', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      final List<String> sent = <String>[];
+      await _pump(tester, warning: kProjectTakedownWarning, hide: (String n) async => sent.add(n));
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      expect(find.text(_w7), findsOneWidget);
+      expect(find.byKey(_warning), findsOneWidget);
+      expect(tester.getRect(find.byKey(_warning)).bottom, lessThanOrEqualTo(tester.getRect(find.byKey(_field)).top), reason: 'above the reason field');
+      expect(find.text('سبب الإخفاء (يصل لصاحب الإعلان)'), findsOneWidget, reason: 'the field keeps its label');
+      expect(tester.widget<TextField>(find.byKey(_field)).maxLength, 300);
+      await tester.enterText(find.byKey(_field), '  abc ');
+      await tester.pump();
+      await tester.tap(find.byKey(_hide));
+      await tester.pump();
+      await tester.pump();
+      expect(sent, <String>['abc']);
+      await _drain(tester);
+    });
+
+    testWidgets('given none, the box is today\'s: nothing above the field, and W7 is nowhere (a property\'s, a listing\'s and an advert\'s keep their text)', (WidgetTester tester) async {
+      ModeratorSession.instance.standing(listed: true, elevated: true);
+      await _pump(tester, hide: (_) async {});
+      await tester.tap(find.byKey(_button));
+      await tester.pumpAndSettle();
+      expect(find.byKey(_warning), findsNothing);
+      expect(find.text(_w7), findsNothing);
+      expect(find.byKey(_field), findsOneWidget);
+      expect(find.text('إخفاء المحتوى'), findsWidgets);
+    });
+
+    test('exactly two project callers pass it; the property, listing and advert pages and queues pass nothing', () {
+      String src(String path) => File('lib/ui/$path').readAsStringSync();
+      expect(src('pages/full_asked_service_page.dart'), contains('warning: kProjectTakedownWarning'));
+      expect(src('pages/request_queue_api_page.dart'), contains('hideWarning: kProjectTakedownWarning'));
+      for (final String page in <String>[
+        'pages/property_page.dart', 'pages/listing_page.dart', 'pages/sponsored_ad_page.dart',
+        'pages/property_queue_api_page.dart', 'pages/listing_queue_api_page.dart', 'pages/ad_queue_api_page.dart',
+      ]) {
+        final String s = src(page);
+        expect(s, isNot(contains('kProjectTakedownWarning')), reason: page);
+        expect(RegExp(r'\b(hideWarning|warning):').hasMatch(s), isFalse, reason: '$page passes a warning to its takedown');
+      }
+      // The constant itself lives in the one table, and is not typed again anywhere else under lib.
+      final List<String> typed = <String>[
+        for (final FileSystemEntity f in Directory('lib').listSync(recursive: true))
+          if (f is File && f.path.endsWith('.dart') && f.readAsStringSync().contains(_w7)) f.path,
+      ];
+      expect(typed, <String>['lib/data/mod_cancel_words.dart']);
+    });
+  });
 }
