@@ -198,7 +198,7 @@ const Set<String> _wantedNeverAsks = <String>{'batchDate', 'shelfLifeMonths', 'i
 
 /// The questions a TYPE declares and the form never asks it (goods catalogue C1): type -> question -> the modes it is never asked in, `null` for every mode. The catalogue keeps every one of these declarations (the seed, the
 /// server and an old app are untouched, and a row that answered one still shows it on its page), so the question is dropped HERE, once, in [askedFor]: the form draws, checks, counts and sends the same set, and an edit save drops
-/// a stored answer to it. A row below is a question the type cannot have (a bulldozer has no bucket), or one a neighbouring question already asks (a rebar's «القطر» is the chip, its «الدرجة» the chips, and its thickness is not a
+/// a stored answer to it. A row below is a question the type cannot have (a bulldozer has no bucket, a tower crane stands on a site and is never worked indoors), or one a neighbouring question already asks (a rebar's «القطر» is the chip, its «الدرجة» the chips, and its thickness is not a
 /// bar's). Reversible by deleting a row. The piecesPerUnit rule of a type that counts pallets is not a row: see the `kUnitFields` loop of [askedFor].
 const Map<String, Map<String, Set<ListingMode>?>> kNeverAskedOfType = <String, Map<String, Set<ListingMode>?>>{
   'rebar': <String, Set<ListingMode>?>{'gradeText': null, 'diameterMm': null, 'thicknessMm': null},
@@ -214,7 +214,7 @@ const Map<String, Map<String, Set<ListingMode>?>> kNeverAskedOfType = <String, M
   'concreteBlock': <String, Set<ListingMode>?>{'dimensions': null},
   'interlockPavers': <String, Set<ListingMode>?>{'solidHollow': null, 'insulated': null},
   // «التركيب والفك مشمول» of a wish to BUY says what «نطاق الطلب» («توريد وتركيب») already says; a wish to hire keeps it.
-  'towerCrane': <String, Set<ListingMode>?>{'outriggers': null, 'reachMeters': null, 'erectionIncluded': <ListingMode>{ListingMode.wantedBuy}},
+  'towerCrane': <String, Set<ListingMode>?>{'outriggers': null, 'reachMeters': null, 'indoorUse': null, 'erectionIncluded': <ListingMode>{ListingMode.wantedBuy}},
   'hoistWinch': <String, Set<ListingMode>?>{'outriggers': null, 'cabinAc': null},
   'scissorLift': <String, Set<ListingMode>?>{'cabinAc': null},
   'manLift': <String, Set<ListingMode>?>{'cabinAc': null},
