@@ -282,6 +282,8 @@ Map<String, dynamic> propertyJsonFromApi(Map<String, dynamic> a, PlaceNames name
     'adLicenceChecked': a['adLicenceChecked'] == true,
     'falVerified': a['falVerified'] == true,
     'extraLicensed': a['extraLicensed'] == true,
+    // The licence questions whose NUMBERS the public detail takes out of `specs` (pwR5-PQ): each is drawn as its badge. An older server sends none.
+    'specLicences': a['specLicences'],
     // A CLOSED advert read by the person who took it (the detail's own word): its «مراسلة» opens their chat with the publisher.
     'takenByYou': a['takenByYou'] == true,
     'hasDisputes': a['hasDisputes'] == true,

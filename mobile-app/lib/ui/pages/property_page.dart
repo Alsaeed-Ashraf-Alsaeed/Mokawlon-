@@ -61,6 +61,10 @@ import '../widgets/nafath/nafath_guard.dart';
 /// Since 0484 the FAL and the extra licence's badges are the server's marks
 /// ([Property.falVerified], [Property.extraLicensed]): their numbers are no
 /// viewer's, so the public detail serves them as '' — to a moderator as well.
+/// Since pwR5-PQ the public detail serves no licence number of the specs either: it names the questions in
+/// [Property.specLicences] and the page draws each as its badge. A moderator reads the numbers on the review queue's
+/// ROW (the page opened from it), which carries every one, and the page keeps them through its own re-read
+/// ([Property.keepModeratorFields]).
 /// Since 21 Nov 2026 every badge shows to EVERY viewer, a moderator and the
 /// review queue's page included (the owner: «every one who sees the listing
 /// should see the badges»): a moderator reads the numbers beside them.
@@ -87,10 +91,18 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// so a second decision, a deal answer or an edit that lands while it is open shows as well (the owner, 12 Nov 2026:
   /// «every push FCM notification should refresh its relevant page»; until 16 Nov such an advert was left as it was).
   /// A read that answers nothing (gone, hidden, failed) keeps what is drawn.
+  ///
+  /// A MODERATOR'S ROW keeps its moderator-only fields through that read (pwR5-PQ, review MEDIUM-1): for a LIVE advert opened from «المنشورة»
+  /// or «الكل» the only door that answers is the public one, whose copy serves no FAL or extra licence number, no contact number and, since
+  /// this batch, no licence number of the specs; the read replaced the row and the numbers vanished ([Property.keepModeratorFields], the
+  /// way the seal and «نفاذ» below fall back to the row's word).
   @override
   Future<void> readAgain() async {
     final Property? whole = await _readWhole(context.read<PropertiesCubit>());
-    if (whole != null && mounted) setState(() => _whole = whole);
+    if (whole == null || !mounted) return;
+    final Property row = widget.property;
+    if (_moderating && !row.isCard && !identical(row, whole)) whole.keepModeratorFields(row);
+    setState(() => _whole = whole);
   }
 
   /// The advert whole: the reader's own first when it can be the viewer's — an advert handed in whole (a notice's), or a row
@@ -734,16 +746,19 @@ class _PropertyPageState extends State<PropertyPage> with ReadsAgainWhenShown<Pr
   /// the review queue's page ([PropertyPage.reviewBar]) and wherever a listed moderator opens the advert.
   bool get _moderating => widget.reviewBar != null || Moderators.drawsTab();
 
-  /// The badges for the licence numbers this advert's specs hold ([kLicenceSpecBadges]), every viewer's, keyed by
+  /// The badges for the licences this advert's specs hold ([kLicenceSpecBadges]), every viewer's, keyed by
   /// the question, in the catalogue's order, and none that repeats the extra licence's, [shown]. No type asks two
-  /// licence questions, so no two of these repeat each other.
+  /// licence questions, so no two of these repeat each other. A licence is held when the answer is a number (the owner's own copy, the
+  /// moderators' row) OR when the public detail names the question in [Property.specLicences]: that door takes the number out of
+  /// the specs for every reader, so the answer is gone and the name is all the page has (pwR5-PQ).
   List<MapEntry<String, String>> _specLicenceBadges({required String? shown}) {
     final PropertyTypeSpec? spec = property.typeSpec;
     if (spec == null) return const <MapEntry<String, String>>[];
     return <MapEntry<String, String>>[
       for (final SpecField field in askedFields(spec, property.offerType, property.specs))
         if (kLicenceSpecBadges[field.key] case final String badge
-            when badge != shown && licenceNumberGiven(property.specs[field.key]))
+            when badge != shown &&
+                (property.specLicences.contains(field.key) || licenceNumberGiven(property.specs[field.key])))
           MapEntry<String, String>(field.key, badge),
     ];
   }

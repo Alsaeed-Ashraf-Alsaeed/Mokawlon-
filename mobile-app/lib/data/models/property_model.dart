@@ -163,6 +163,7 @@ class Property {
     this.adLicenceChecked = false,
     this.falVerified = false,
     this.extraLicensed = false,
+    this.specLicences = const <String>[],
     this.falHidden = false,
     this.takenByYou = false,
     this.nafathVerified = false,
@@ -331,6 +332,12 @@ class Property {
 
   /// The extra licence (tourism permit, وافي) is on the advertisement: its badge. Typed, read by moderators.
   final bool extraLicensed;
+
+  /// The licence QUESTIONS of this advert (kLicenceSpecBadges) whose answers hold a number, as the public detail names them
+  /// (`specLicences`, pwR5-PQ): each is a badge a viewer reads, and the number itself is NOT in [specs] — the public door takes it out for
+  /// every reader, the owner and a moderator included (the owner, 13 and 18 Nov 2026). Empty on every row that did not come from that
+  /// door: the owner's own copy and the moderators' queue row carry the answers in [specs] and the page badges them from there.
+  final List<String> specLicences;
 
   /// Hidden by the FAL's end (`checks.falHidden`): «مخفي حتى تجديد رخصة فال» in «إعلاناتي», back by itself on the
   /// renewal (the owner, 18 Nov 2026: «hide them and tell him and put a status on them hidden till you renew»).
@@ -540,6 +547,22 @@ class Property {
   /// The offer *group* is stored despite being derivable because it was the
   /// Firestore board's always-on equality filter; the rules pinned the pair
   /// together so they could not drift.
+  /// A MODERATOR'S PAGE, READ AGAIN (pwR5-PQ, review MEDIUM-1). The review page is handed the queue's ROW, which carries what only a moderator
+  /// reads: the FAL and the extra licence's numbers, the contact number, and the licence NUMBERS of the specs. The page then reads the advert
+  /// again (shown again, or a push), and for a LIVE advert (the «المنشورة» and «الكل» tabs) the only door that answers a moderator is the public
+  /// one, whose copy has none of them: the page replaced the row and the numbers vanished. This puts the row's back on that fresh copy, only
+  /// where the copy has none (what it HAS — a changed address, a new price — is the newer word), and only the answers the copy names in
+  /// [specLicences]. Called on the page's own fresh read, never on a copy the cubit shares.
+  void keepModeratorFields(Property row) {
+    if (falLicenseNumber.trim().isEmpty) falLicenseNumber = row.falLicenseNumber;
+    if (extraLicenseNumber.trim().isEmpty) extraLicenseNumber = row.extraLicenseNumber;
+    if (contactPhone.trim().isEmpty) contactPhone = row.contactPhone;
+    for (final String key in specLicences) {
+      final Object? answer = row.specs[key];
+      if (!specs.containsKey(key) && answer != null) specs[key] = answer;
+    }
+  }
+
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'title': title,
@@ -629,6 +652,7 @@ class Property {
       adLicenceChecked: e['adLicenceChecked'] == true,
       falVerified: e['falVerified'] == true,
       extraLicensed: e['extraLicensed'] == true,
+      specLicences: <String>[for (final dynamic k in asList(e['specLicences'])) if (k is String && k.isNotEmpty) k],
       falHidden: e['falHidden'] == true,
       takenByYou: e['takenByYou'] == true,
       nafathVerified: e['nafathVerified'] == true,

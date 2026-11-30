@@ -93,7 +93,9 @@ AreaQuestion? areaQuestionOf(Property property) {
 ///
 /// An answer the advert still holds from an offer it no longer has, or under a «نعم» since turned «لا», is not drawn
 /// ([askedFields]). A licence's number is no viewer's (owner, 13 Nov 2026): its badge stands in the licence strip, unless
-/// [licenceNumbers] — a moderator, who checks them, reads them in the table as before.
+/// [licenceNumbers] — a moderator, who checks them, reads them in the table as before. Since pwR5-PQ the public detail takes the
+/// numbers out of the specs for every reader, so only a row that carries them has any to draw: the moderators' queue row, which the
+/// review page keeps through its re-read ([Property.keepModeratorFields]).
 List<PropertyFact> propertyFacts(Property property, {bool licenceNumbers = false}) {
   final List<PropertyFact> rows = <PropertyFact>[];
   final AreaQuestion? area = areaQuestionOf(property);
