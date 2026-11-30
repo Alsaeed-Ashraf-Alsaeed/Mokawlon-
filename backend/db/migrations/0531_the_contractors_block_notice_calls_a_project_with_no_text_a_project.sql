@@ -1,0 +1,202 @@
+-- Up Migration
+-- منصة مقاولون — 0531 (offrw, BL5a): the contractor's notice of an offer a block ended (S11) calls a project that has no text «مشروع», no longer «هذا المشروع» (the owner, 30 Nov 2026, «1-a»).
+-- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+-- المؤلف: السيد بدير
+--
+-- THE OWNER, 30 Nov 2026, first-hand («1-a»; the plan: .git/mokawlon-2a/offrw-plan/bl5/PLAN.md, BL5a): the notice a contractor reads when the customer's block ends his pending offer (S11, 0525) said, for a project with blank details,
+-- «تم إلغاء عرضك على هذا المشروع بسبب حظر … لك»; it now says «تم إلغاء عرضك على مشروع بسبب حظر {الاسم الأول} لك، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع» (the tail is unchanged). Only that fallback moves:
+--   * a project WITH text is still «مشروع "…"» (the first 40 characters, `notice_cut`);
+--   * the customer's own notice (S14: «أحد مشاريعك») and the visit clause («، وأُلغيت المعاينة», after «لك») are untouched;
+--   * `application_decide`'s three notices keep «هذا المشروع» (0479): the owner answered for S11 only.
+--
+-- ONE function is RESTATED, FROM ITS LIVE TEXT (`pg_get_functiondef('trg_blocks_tell'::regproc)` on a database built from every migration up to and including 0526; 0525 is its latest definition and 0526 does not restate it): `trg_blocks_tell`.
+-- The body is the live one to the byte except the comment above `no_text_` and the literal itself: a diff of the two shows exactly those three lines. Owner, SECURITY DEFINER, `search_path`, the trigger `blocks_tell` (it is
+-- bound to the function by name, so CREATE OR REPLACE leaves it where it is) and the grants are unchanged; the REVOKE is restated, as every restated definer's (a no-op: the ACL is the owner's alone).
+-- No table, column, index, trigger or grant moves; nothing is written, so the loader (ETL) sees nothing new: `trg_blocks_tell` returns at its `app_is_etl()` line first, as before.
+
+CREATE OR REPLACE FUNCTION public.trg_blocks_tell()
+ RETURNS trigger
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO 'public'
+AS $function$
+DECLARE
+  -- WHAT THE CONTRACTOR'S NOTICE (S11) CALLS A PROJECT THAT HAS NO TEXT: ONE constant. The owner chose «مشروع» on 30 Nov 2026 («1-a», offrw BL5a); until then it was «هذا المشروع», the house's word in `application_decide`'s notices.
+  -- (The customer's own notice, S14, says «أحد مشاريعك» for the same case: it is his project; this one is not the contractor's.) A project with text is still «مشروع "…"»; only the fallback changed.
+  no_text_ constant text := 'مشروع';
+  hire_ uuid; hire_label_ text;
+  told_ int := 0; visits_ int := 0; one_application_ uuid; one_request_ uuid; one_label_ text; who_ text;
+  reverse_ boolean; closed_ int;
+BEGIN
+  IF app_is_etl() THEN RETURN NULL; END IF;
+  IF TG_OP = 'INSERT' THEN
+    -- (a) EVERY LOCK FIRST. Both accounts of the pair, in id order: an offer's first send (`quote_send_lock`) and a deal's proposal hold the account of the person acting FOR SHARE before their row exists,
+    -- so this waits for them, and the statements after it read what they wrote (READ COMMITTED: a statement of its own each). Then every project holding a pending or hired offer of the pair, either
+    -- direction, in id order (0521's statement): a hire or a visit in flight holds its project's row.
+    PERFORM 1 FROM accounts a WHERE a.id IN (NEW.blocker_id, NEW.blocked_id) ORDER BY a.id FOR NO KEY UPDATE;
+    PERFORM 1 FROM requests q
+      WHERE q.id IN (SELECT a.request_id FROM applications a JOIN requests r2 ON r2.id = a.request_id
+                      WHERE a.status IN ('pending', 'approved')
+                        AND ((r2.customer_id = NEW.blocker_id AND a.contractor_id = NEW.blocked_id)
+                          OR (r2.customer_id = NEW.blocked_id AND a.contractor_id = NEW.blocker_id)))
+      ORDER BY q.id FOR NO KEY UPDATE;
+
+    -- (b) THE TWO REFUSALS, before anything is written. The MIRROR first: the contractor hired on a project of the blocked customer's that is still under way (an engagement neither completed nor
+    -- cancelled, the project `inProgress` and not deleted; the customer's account not deleted). The label is the project's text only where `request_shown` shows it.
+    SELECT r.id, CASE WHEN EXISTS (SELECT 1 FROM request_shown s WHERE s.id = r.id) THEN coalesce(notice_cut(app_trim(r.details), 40), '') ELSE '' END
+      INTO hire_, hire_label_
+      FROM engagements e JOIN requests r ON r.id = e.request_id
+     WHERE e.contractor_id = NEW.blocker_id AND e.completed_at IS NULL AND e.cancelled_at IS NULL
+       AND r.status = 'inProgress' AND r.deleted_at IS NULL AND r.customer_id = NEW.blocked_id
+       AND EXISTS (SELECT 1 FROM accounts cu WHERE cu.id = r.customer_id AND cu.deleted_at IS NULL)
+     ORDER BY e.hired_at, e.id LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION 'a contractor cannot block the customer who hired him while the project is under way'
+        USING ERRCODE = '23514', CONSTRAINT = 'block_working', DETAIL = json_build_object('projectId', hire_, 'label', hire_label_)::text;
+    END IF;
+    -- Then rule 3: the customer blocks the contractor she hired, on her own project, in exactly the state `request_cancel` accepts.
+    SELECT r.id, coalesce(notice_cut(app_trim(r.details), 40), '')
+      INTO hire_, hire_label_
+      FROM engagements e JOIN requests r ON r.id = e.request_id
+     WHERE e.contractor_id = NEW.blocked_id AND e.completed_at IS NULL AND e.cancelled_at IS NULL
+       AND r.status = 'inProgress' AND r.deleted_at IS NULL AND r.customer_id = NEW.blocker_id
+     ORDER BY e.hired_at, e.id LIMIT 1;
+    IF FOUND THEN
+      RAISE EXCEPTION 'a customer cannot block the contractor of a project under way; cancel the project first'
+        USING ERRCODE = '23514', CONSTRAINT = 'block_hired', DETAIL = json_build_object('projectId', hire_, 'label', hire_label_)::text;
+    END IF;
+
+    -- (c) THE WRITES. Rule 2: the customer's block ends the blocked contractor's pending offers on the blocker's projects, closed for good. One statement: the offers' state is read before the update
+    -- (whether a visit was live), the contractor is told once per offer on a project he may read (`request_shown`), with no actor, and the count and the visit clause the customer's one notice needs come out of it.
+    WITH was AS (
+      SELECT a.id, a.request_id, a.visit_status IN ('proposed', 'confirmed') AS live
+        FROM applications a JOIN requests r ON r.id = a.request_id
+       WHERE r.customer_id = NEW.blocker_id AND a.contractor_id = NEW.blocked_id AND a.status = 'pending'),
+    ended AS (
+      UPDATE applications a
+         SET status = 'rejected', decided_at = now(), closed_by_block_at = now(),
+             visit_status = CASE WHEN w.live THEN 'none'::visit_status ELSE a.visit_status END
+        FROM was w
+       WHERE a.id = w.id AND a.status = 'pending'
+      RETURNING a.id AS application_id, a.request_id, w.live),
+    shown AS (
+      SELECT e.application_id, e.request_id, e.live, r.details, r.poster_first_name
+        FROM ended e JOIN requests r ON r.id = e.request_id
+       WHERE EXISTS (SELECT 1 FROM request_shown s WHERE s.id = r.id)),
+    told AS (
+      INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
+      SELECT NEW.blocked_id, 'applicationUpdate', 'تم إلغاء عرضك بسبب الحظر',
+             'تم إلغاء عرضك على '
+               || CASE WHEN nullif(notice_cut(app_trim(s.details), 40), '') IS NULL THEN no_text_ ELSE 'مشروع "' || notice_cut(app_trim(s.details), 40) || '"' END
+               || ' بسبب حظر ' || notice_first_name(s.poster_first_name) || ' لك'
+               || CASE WHEN s.live THEN '، وأُلغيت المعاينة' ELSE '' END
+               || '، فلا يمكن تعديله أو إرسال عرض آخر على هذا المشروع',
+             'request', s.request_id, NULL, true, s.application_id
+        FROM shown s
+      RETURNING 1)
+    SELECT count(*)::int, count(*) FILTER (WHERE live)::int, (array_agg(application_id ORDER BY application_id))[1], (array_agg(request_id ORDER BY application_id))[1]
+      INTO told_, visits_, one_application_, one_request_
+      FROM shown;
+    -- The customer, who acted, is told ONCE for the whole block, with no actor (so it is not hidden from him by his own block).
+    IF told_ > 0 THEN
+      SELECT coalesce(nullif(app_trim(c.name), ''), 'أحد المستخدمين') INTO who_ FROM accounts c WHERE c.id = NEW.blocked_id;
+      IF told_ = 1 THEN
+        SELECT nullif(notice_cut(app_trim(r.details), 40), '') INTO one_label_ FROM requests r WHERE r.id = one_request_;
+        INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
+        VALUES (NEW.blocker_id, 'applicationUpdate', 'تم إلغاء عرض بسبب الحظر',
+                'تم إلغاء عرض ' || who_ || ' على ' || CASE WHEN one_label_ IS NULL THEN 'أحد مشاريعك' ELSE 'مشروع "' || one_label_ || '"' END
+                  || ' بسبب حظرك لهذا الحساب' || CASE WHEN visits_ > 0 THEN '، وأُلغيت المعاينة' ELSE '' END
+                  || '. لن يعود العرض إن ألغيت الحظر، ولا يمكن دعوة هذا الحساب إلى هذا المشروع مرة أخرى',
+                'request', one_request_, NULL, true, one_application_);
+      ELSE
+        INSERT INTO notifications (account_id, type, title, body, opens, actor_id, by_system)
+        VALUES (NEW.blocker_id, 'applicationUpdate', 'تم إلغاء عروض بسبب الحظر',
+                'تم إلغاء عروض ' || who_ || ' على مشاريعك بسبب حظرك لهذا الحساب' || CASE WHEN visits_ > 0 THEN '، وأُلغيت المعاينات' ELSE '' END
+                  || '. لن تعود العروض إن ألغيت الحظر، ولا يمكن دعوة هذا الحساب إلى هذه المشاريع مرة أخرى',
+                'myRequests', NULL, true);
+      END IF;
+    END IF;
+
+    -- The contractor's block (the owner, 28 Nov, 1a = a): his own pending offers on the blocked customer's projects are WITHDRAWN as if he pulled them (no withdrawal meter), and the customer is told
+    -- in `application_withdraw`'s words, with no actor, once per offer.
+    WITH was AS (
+      SELECT a.id, a.request_id, a.visit_status IN ('proposed', 'confirmed') AS live
+        FROM applications a JOIN requests r ON r.id = a.request_id
+       WHERE r.customer_id = NEW.blocked_id AND a.contractor_id = NEW.blocker_id AND a.status = 'pending'),
+    gone AS (
+      UPDATE applications a
+         SET status = 'withdrawn', withdrawn_at = now(),
+             visit_status = CASE WHEN w.live THEN 'none'::visit_status ELSE a.visit_status END
+        FROM was w
+       WHERE a.id = w.id AND a.status = 'pending'
+      RETURNING a.id AS application_id, a.request_id, w.live)
+    INSERT INTO notifications (account_id, type, title, body, target_type, target_id, actor_id, by_system, application_id)
+    SELECT r.customer_id, 'applicationUpdate', 'تم سحب أحد العروض',
+           'تم سحب عرض ' || coalesce(nullif(app_trim(c.name), ''), 'أحد المستخدمين') || ' على طلبك'
+             || CASE WHEN g.live THEN ' وأُلغيت المعاينة' ELSE '' END,
+           'request', g.request_id, NULL, true, g.application_id
+      FROM gone g JOIN requests r ON r.id = g.request_id JOIN accounts c ON c.id = NEW.blocker_id
+     WHERE r.deleted_at IS NULL AND r.customer_id <> NEW.blocker_id;
+
+    -- 0521 (case 5.3): A BLOCK ENDS EVERY LIVE VISIT BETWEEN THE PAIR that is still live: what the two statements above did not close, a hired offer of a completed or cancelled project.
+    UPDATE applications a SET visit_status = 'none'
+      FROM requests r2
+     WHERE r2.id = a.request_id AND a.status IN ('pending', 'approved') AND a.visit_status IN ('proposed', 'confirmed')
+       AND ((r2.customer_id = NEW.blocker_id AND a.contractor_id = NEW.blocked_id)
+         OR (r2.customer_id = NEW.blocked_id AND a.contractor_id = NEW.blocker_id));
+
+    -- Q3 (a): the open «تم الاتفاق؟» proposals between the pair, on a property or a good, are VOIDED as `account_delete` voids them (0435); 0520's trigger on the state change reads the proposal's notice
+    -- and wakes the chat. Only the person who was BLOCKED is told, once per ad, in neutral words: the owner of the ad when the buyer blocked him (S25), the buyer when the owner did (S26).
+    WITH vp AS (
+      UPDATE property_deals d SET state = 'voided', answered_at = now()
+       WHERE d.state = 'proposed'
+         AND ((d.owner_id = NEW.blocker_id AND d.taker_id = NEW.blocked_id) OR (d.owner_id = NEW.blocked_id AND d.taker_id = NEW.blocker_id))
+      RETURNING d.owner_id, d.property_id AS advert_id, d.property_title AS title, 'property'::notification_target AS kind,
+                deal_conversation(d.owner_id, d.taker_id, 'property', d.property_id) AS chat),
+    vl AS (
+      UPDATE listing_deals d SET state = 'voided', answered_at = now()
+       WHERE d.state = 'proposed'
+         AND ((d.owner_id = NEW.blocker_id AND d.taker_id = NEW.blocked_id) OR (d.owner_id = NEW.blocked_id AND d.taker_id = NEW.blocker_id))
+      RETURNING d.owner_id, d.listing_id AS advert_id, d.listing_title AS title, 'listing'::notification_target AS kind,
+                deal_conversation(d.owner_id, d.taker_id, 'listing', d.listing_id) AS chat),
+    v AS (
+      SELECT owner_id, advert_id, title, kind, chat FROM vp
+      UNION ALL
+      SELECT owner_id, advert_id, title, kind, chat FROM vl)
+    INSERT INTO notifications (account_id, type, title, body, target_type, target_id, opens, actor_id, by_system)
+    SELECT NEW.blocked_id, 'system', 'أُلغي طلب التأكيد',
+           CASE WHEN v.owner_id = NEW.blocked_id
+                THEN 'أُلغي طلب تأكيد أخذ «' || notice_cut(v.title, 40) || '». يمكنك اختيار شخص آخر.'
+                ELSE 'لم يعد مطلوبًا منك تأكيد أخذ «' || notice_cut(v.title, 40) || '».' END,
+           CASE WHEN v.chat IS NOT NULL THEN 'chat'::notification_target WHEN v.owner_id = NEW.blocked_id THEN v.kind END,
+           CASE WHEN v.chat IS NOT NULL THEN v.chat WHEN v.owner_id = NEW.blocked_id THEN v.advert_id END,
+           CASE WHEN v.chat IS NULL AND v.owner_id <> NEW.blocked_id THEN 'myChats'::notification_place END,
+           NULL, true
+      FROM v
+     ORDER BY v.kind, v.advert_id;
+
+    -- 0467's anonymous notice: ONLY when no offer notice went to the blocked person above (a contractor told of an ended offer is not also told «تم حظرك»).
+    IF told_ = 0 THEN
+      INSERT INTO notifications (account_id, type, title, body, by_system)
+      VALUES (NEW.blocked_id, 'system', 'تم حظرك',
+              'قام أحد المستخدمين بحظرك، فلم يعد بإمكانكما التواصل عبر مقاولون.', true);
+    END IF;
+  ELSE
+    -- A LIFT writes ONE notice and updates nothing. «ويمكنكما التواصل من جديد» is false while the OTHER direction's block stands, so it is asked first; then, independently, the receiver
+    -- who is the contractor of an offer a block ended on the lifter's projects is told that offer does not return (one, or several).
+    reverse_ := EXISTS (SELECT 1 FROM blocks b WHERE b.blocker_id = OLD.blocked_id AND b.blocked_id = OLD.blocker_id);
+    -- ONE «told» predicate (the plan's L3): an offer on a project the receiver may not read (taken down, deleted, its customer hidden) was ended and TOLD NOBODY by the block (B9), so the lift does not name it either (`request_shown`, as rule 2's notices).
+    SELECT count(*)::int INTO closed_
+      FROM (SELECT 1 FROM applications a JOIN requests r ON r.id = a.request_id
+             WHERE r.customer_id = OLD.blocker_id AND a.contractor_id = OLD.blocked_id AND a.closed_by_block_at IS NOT NULL
+               AND EXISTS (SELECT 1 FROM request_shown s WHERE s.id = r.id) LIMIT 2) x;
+    INSERT INTO notifications (account_id, type, title, body, by_system)
+    VALUES (OLD.blocked_id, 'system', 'أُلغي حظرك',
+            CASE WHEN reverse_ THEN 'ألغى أحد المستخدمين حظرك.' ELSE 'ألغى أحد المستخدمين حظرك، ويمكنكما التواصل من جديد.' END
+              || CASE WHEN closed_ = 0 THEN '' WHEN closed_ = 1 THEN ' أما العرض الذي أُلغي بسبب الحظر فلا يعود.' ELSE ' أما العروض التي أُلغيت بسبب الحظر فلا تعود.' END,
+            true);
+  END IF;
+  RETURN NULL;
+END $function$;
+
+REVOKE ALL ON FUNCTION trg_blocks_tell() FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
