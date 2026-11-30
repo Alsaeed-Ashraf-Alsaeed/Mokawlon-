@@ -260,7 +260,7 @@ void main() {
       await openStepTwo(tester, stepTwoDraft('generatorSet', ListingOfferType.rent));
       expect(hintDrawn('powerKva'), 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100');
       expect(hintDrawn('soundProof'), 'نعم إذا كان المولد داخل غطاء عازل للصوت');
-      expect(hintDrawn('powerSource'), 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع');
+      expect(hintDrawn('powerSource'), 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته');
     });
   });
 }

@@ -65,7 +65,7 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'asphaltMix', offer: ListingOfferType.sale, key: 'minLoadTon', hint: 'أقل حمولة تُقبل في الطلب الواحد، مثل 20'),
   (type: 'redBrick', offer: ListingOfferType.wantedBuy, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
   (type: 'precastConcrete', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
-  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم'),
+  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'dimensions', hint: 'طول القطعة وعرضها، مثل 20×10 سم'),
   (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'dimensions', hint: 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'blockSize', hint: 'سماكة الجدار الذي يبنيه، مثل 20 للبلوك 40×20×20'),
   (type: 'redBrick', offer: ListingOfferType.sale, key: 'compressiveStrength', hint: 'كما في تقرير فحص القطعة بالمختبر، مثل 70'),
@@ -95,6 +95,11 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'airConditioner', offer: ListingOfferType.sale, key: 'capacityBtu', hint: 'الرقم المكتوب على الجهاز بوحدة BTU، مثل 18000'),
   (type: 'generatorSet', offer: ListingOfferType.rent, key: 'powerKva', hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'),
   (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'soundProof', hint: 'نعم إذا كان المولد داخل غطاء عازل للصوت'),
+  // A generator set's «مصدر الطاقة» is its own (C2): the fuel of its engine, in every mode a generator is offered in.
+  (type: 'generatorSet', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
+  (type: 'generatorSet', offer: ListingOfferType.rent, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
+  (type: 'generatorSet', offer: ListingOfferType.wantedBuy, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
+  (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
   (type: 'waterPump', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع'),
   (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'ipRating', hint: 'رمز IP على القطعة، يبيّن حمايتها من الغبار والماء'),
@@ -113,7 +118,9 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'securitySystem', offer: ListingOfferType.sale, key: 'cameraResolution', hint: 'دقة صورة الكاميرا بالميجابكسل، تظهر على علبتها'),
   // The rest of the words, one pin for each declaration not pinned above (a sale: every materials type is sold).
   (type: 'cement', offer: ListingOfferType.sale, key: 'saberCert', hint: 'الرقم المكتوب على شهادة المنتج الصادرة عبر منصة سابر'),
-  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12'),
+  (type: 'interlockPavers', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك البلاطة بالمليمتر، مثل 60 أو 80'),
+  // The shared «السماكة» (a board's or a tile's: the pavers' was its only pin until C2 gave them their own words).
+  (type: 'ceramicPorcelain', offer: ListingOfferType.sale, key: 'thicknessMm', hint: 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12'),
   (type: 'wireMesh', offer: ListingOfferType.sale, key: 'diameterMm', hint: 'القياس الاسمي المكتوب على المنتج، مثل 25'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'powerWatt', hint: 'مكتوبة بالواط على القطعة أو العبوة'),
   (type: 'concreteBlock', offer: ListingOfferType.sale, key: 'waterAbsorption', hint: 'نسبة وزن الماء الذي تمتصه القطعة إلى وزنها، من تقرير الفحص'),
@@ -558,9 +565,11 @@ void main() {
       const String masonry = 'الأبعاد الثلاثة مع وحدتها، مثل 40×20×20 سم';
       const String shared = 'الأبعاد مع وحدتها، مثل 120×60 سم أو 6×3 م';
       // A concrete block is not asked «المقاس» of the piece any more (C1): its «المقاس» is `blockSize`, the wall it builds, and «مقاس خاص» and «أخرى» cover the rest.
-      for (final String t in <String>['redBrick', 'precastConcrete', 'interlockPavers']) {
+      for (final String t in <String>['redBrick', 'precastConcrete']) {
         expect(hintOf(t, 'dimensions'), masonry, reason: t);
       }
+      // An interlock paver is a flat piece, 20×10 cm: it says its length and its width (C2), not the three dimensions of a block.
+      expect(hintOf('interlockPavers', 'dimensions'), 'طول القطعة وعرضها، مثل 20×10 سم');
       for (final String t in <String>['ceramicPorcelain', 'timber', 'doorWood', 'hvacDuct']) {
         expect(hintOf(t, 'dimensions'), shared, reason: t);
       }
@@ -576,11 +585,14 @@ void main() {
         hintOf('fireproofing', 'thicknessMm'),
         hintOf('pipesFittings', 'thicknessMm'),
         hintOf('timber', 'thicknessMm'),
+        hintOf('interlockPavers', 'thicknessMm'),
       };
       expect(thickness, <String>{
         'سُمك الطبقة المنفَّذة بالمليمتر، من بيانات المنتج، مثل 4',
         'سُمك جدار الماسورة بالمليمتر، من بيانات المصنع، مثل 3.2',
         'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12',
+        // A paver's tile is 60 or 80 mm: its own (C2).
+        'سُمك البلاطة بالمليمتر، مثل 60 أو 80',
       });
       expect(hintOf('waterTank', 'tankCapacityL'), isNot(hintOf('waterHeater', 'tankCapacityL')));
       // The same key under three labels or three meanings is three declarations, three hints.

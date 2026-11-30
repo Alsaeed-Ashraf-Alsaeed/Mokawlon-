@@ -49,7 +49,7 @@ const List<({String key, ListingOfferType offer, String label, String hint})> kS
   (key: 'minRentalPeriod', offer: _rent, label: 'أقل مدة إيجار', hint: 'أقصر مدة تقبل التأجير بها، ومدة المشروع: حتى ينتهي العمل'),
   (key: 'shiftHours', offer: _rent, label: 'ساعات الوردية', hint: 'ساعات العمل في اليوم التي يغطيها السعر، مثل 8 أو 10'),
   (key: 'transportIncluded', offer: _rent, label: 'النقل إلى الموقع مشمول', hint: 'نعم إذا لم يدفع المستأجر أجرة نقل المعدة إلى موقعه'),
-  (key: 'fuelResponsibility', offer: _rent, label: 'الوقود على', hint: 'من يتحمل ثمن الوقود، ومشمول يعني أنه داخل سعر الإيجار'),
+  (key: 'fuelResponsibility', offer: _rent, label: 'الوقود على', hint: 'من يدفع ثمن الوقود، وإن دفعه المؤجر فهو داخل الإيجار'),
   (key: 'maintenanceResponsibility', offer: _rent, label: 'الصيانة والأعطال على', hint: 'على من تقع الصيانة الدورية وإصلاح الأعطال أثناء الإيجار'),
   (key: 'insuranceCover', offer: _rent, label: 'التأمين', hint: 'وثيقة تأمين على المعدة لدى شركة تأمين، لا مبلغ الضمان'),
   (key: 'rentDeposit', offer: _rent, label: 'مبلغ التأمين (الضمان)', hint: 'مبلغ تأخذه من المستأجر ضمانًا لسلامة المعدة وإعادتها'),

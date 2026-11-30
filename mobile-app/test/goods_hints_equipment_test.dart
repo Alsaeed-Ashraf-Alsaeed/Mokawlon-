@@ -116,16 +116,20 @@ void main() {
       }
     });
 
-    test('«مصدر الطاقة» says the same under the types of the materials family that declare it themselves (a generator set and a water pump; a solar system declares it too and is not asked it): the machine block\'s words read right there', () {
+    test('«مصدر الطاقة» of a water pump says the machine block\'s words (a solar system declares it too and is not asked it); a generator set\'s is its OWN, the fuel of its engine (C2)', () {
       // A solar system declares the question too and is not asked it (C1, `kNeverAskedOfType`): it is not walked here, and the literal walk of `goods_never_asked_test.dart` holds that it is not asked.
       for (final String t in <String>['generatorSet', 'waterPump']) {
         expect(kListingTypes[t]!.group.family, ListingFamily.materials, reason: t);
-        expect(_hintOf(t, 'powerSource'), _machineWords['powerSource'], reason: t);
       }
-      // A generator set is HIRED: its own «مصدر الطاقة» is drawn under a hire and a wish to hire with those words.
-      expect(_asked('generatorSet', _rent, 'powerSource').hint, _machineWords['powerSource']);
-      expect(_asked('generatorSet', _wantRent, 'powerSource').hint, _machineWords['powerSource']);
-      // The machine block is declared once: the hint of its «مصدر الطاقة» is the one the types declare (one const).
+      expect(_hintOf('waterPump', 'powerSource'), _machineWords['powerSource']);
+      // A generator set is HIRED: its own «مصدر الطاقة» is drawn under a hire and a wish to hire with its own words, and under a sale and a wish to buy.
+      const String generator = 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته';
+      expect(_hintOf('generatorSet', 'powerSource'), generator);
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        expect(_asked('generatorSet', offer, 'powerSource').hint, generator, reason: offer.name);
+        expect(_asked('generatorSet', offer, 'powerSource').hint, isNot(_machineWords['powerSource']), reason: '${offer.name}: not the machine block\'s words');
+      }
+      // The machine block is declared once: the hint of its «مصدر الطاقة» is the one the equipment types and the water pump declare (one const).
       expect(kMachineFields.firstWhere((SpecField f) => f.key == 'powerSource').hint, _machineWords['powerSource']);
     });
 

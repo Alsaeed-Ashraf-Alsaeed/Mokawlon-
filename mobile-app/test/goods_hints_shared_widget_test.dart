@@ -133,7 +133,7 @@ void main() {
       expect(hintDrawn('withOperator'), 'هل يرافقها مشغّل من عندك، أم يشغّلها المستأجر بنفسه');
       expect(hintDrawn('minRentalPeriod'), 'أقصر مدة تقبل التأجير بها، ومدة المشروع: حتى ينتهي العمل');
       expect(hintDrawn('shiftHours'), 'ساعات العمل في اليوم التي يغطيها السعر، مثل 8 أو 10');
-      expect(hintDrawn('fuelResponsibility'), 'من يتحمل ثمن الوقود، ومشمول يعني أنه داخل سعر الإيجار');
+      expect(hintDrawn('fuelResponsibility'), 'من يدفع ثمن الوقود، وإن دفعه المؤجر فهو داخل الإيجار');
       expect(hintDrawn('maintenanceResponsibility'), 'على من تقع الصيانة الدورية وإصلاح الأعطال أثناء الإيجار');
       expect(hintDrawn('insuranceCover'), 'وثيقة تأمين على المعدة لدى شركة تأمين، لا مبلغ الضمان');
       expect(hintDrawn('origin'), _origin);

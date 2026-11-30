@@ -219,10 +219,11 @@ void main() {
   });
 
   group('a hire of a generator set (the machine block outside the equipment family)', () {
-    testWidgets('«مصدر الطاقة» says the words of the machine block under a generator that is hired, beside the generator\'s own «القدرة»', (WidgetTester tester) async {
+    testWidgets('«مصدر الطاقة» says the generator\'s own words under a generator that is hired (the fuel of its engine, not the machine block\'s), beside the generator\'s own «القدرة»', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('generatorSet', ListingOfferType.rent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('powerSource'), _powerSource);
+      expect(hintDrawn('powerSource'), 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته');
+      expect(hintDrawn('powerSource'), isNot(_powerSource), reason: 'not the machine block\'s words');
       expect(hintDrawn('powerKva'), 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100');
       // The generator set takes no year, no hours and no serial number from the block: it is not of the family that is asked them (CONTROL: its own «مصدر الطاقة» frame is found under the same key).
       expect(find.byKey(const ValueKey<String>('generatorSet|rent|powerSource'), skipOffstage: false), findsOneWidget);

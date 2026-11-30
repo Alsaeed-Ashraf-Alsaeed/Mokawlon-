@@ -530,6 +530,15 @@ const SpecField _thicknessMm = SpecField(
     key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
     unit: 'مم', min: 0, max: 5000,
     hint: 'سُمك القطعة بالمليمتر كما في بيانات المصنع، مثل 12');
+// «المقاس» and «السماكة» of an interlock paver, a flat piece sold by its face and its thickness (a paver is 20×10 cm and 6 or 8 cm thick), where the masonry's «المقاس» is a three-dimensional block's and the shared «السماكة» a board's. The same keys, labels, kinds, units and
+// ranges as those two, in the same place of the type's list, so the seed is unchanged; only the hints differ (as with `_dimensionsMasonry`).
+const SpecField _dimensionsPaver = SpecField(
+    key: 'dimensions', label: 'المقاس', kind: SpecKind.text,
+    hint: 'طول القطعة وعرضها، مثل 20×10 سم');
+const SpecField _thicknessPaverMm = SpecField(
+    key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
+    unit: 'مم', min: 0, max: 5000,
+    hint: 'سُمك البلاطة بالمليمتر، مثل 60 أو 80');
 // «السماكة» of three things that are not a piece: the layer a waterproofing or a fireproofing leaves once it is applied, and the wall of a pipe. The same key, a different thing measured (goods plan §9, b12).
 const SpecField _thicknessLayerMm = SpecField(
     key: 'thicknessMm', label: 'السماكة', kind: SpecKind.decimal,
@@ -568,11 +577,18 @@ const SpecField _colourTraffic = SpecField(
     key: 'colour', label: 'اللون', kind: SpecKind.text,
     hint: 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
 // «مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer (two of the hammer's own kinds) is neither, so the seller of one is told to pick «أخرى». The same key, label, kind and options as
-// `_powerSource` (the power tool, the machine block's types, generatorSet and waterPump ask it; solarSystem declares it and is not asked it, `kNeverAskedOfType`), so the seed is unchanged; only the hint differs.
+// `_powerSource` (the power tool, the machine block's types and waterPump ask it; generatorSet has its own, `_powerSourceGenerator`; solarSystem declares it and is not asked it, `kNeverAskedOfType`), so the seed is unchanged; only the hint differs.
 const SpecField _powerSourceHammer = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
     options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
     hint: 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية');
+// «مصدر الطاقة» of a generator set: the fuel its engine burns, from the plate. «كهرباء» and «يدوي» are not fuels (a generator makes electricity and is not worked by hand), so they are retired here and never offered (goods catalogue C2). The same key, label, kind and the SAME
+// six options in the same order as `_powerSource`, which is what keeps the seed unchanged and the one key declared the same under a type and under the machine block (F7: `listing-detail.db.test.ts` compares kind, range and options); the hint is the generator's own.
+const SpecField _powerSourceGenerator = SpecField(
+    key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
+    options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
+    retired: <String>['كهرباء', 'يدوي'],
+    hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته');
 
 /// The one question every «أخرى» type asks, and the reason the escape hatch
 /// is not a hole in the catalogue: the seller names the thing in their own
@@ -912,7 +928,9 @@ const List<SpecField> kRentFields = <SpecField>[
       label: 'الوقود على',
       kind: SpecKind.choice,
       options: <String>['المؤجر', 'المستأجر', 'مشمول في السعر', 'أخرى'],
-      hint: 'من يتحمل ثمن الوقود، ومشمول يعني أنه داخل سعر الإيجار'),
+      // «مشمول في السعر» is «المؤجر» said twice: the owner who pays the fuel has put it in the rent. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
+      retired: <String>['مشمول في السعر'],
+      hint: 'من يدفع ثمن الوقود، وإن دفعه المؤجر فهو داخل الإيجار'),
   SpecField(
       key: 'maintenanceResponsibility',
       label: 'الصيانة والأعطال على',
@@ -1080,6 +1098,16 @@ const List<SpecField> _bagGoodsFields = <SpecField>[
       hint: 'مكان حفظ الأكياس قبل التسليم، فالرطوبة تُفسد ما فيها'),
 ];
 
+// «مصمت / مفرغ» and «عازل» of a unit of masonry, declared once so that the interlock pavers (which are never asked them, `kNeverAskedOfType`) can carry the masonry's other questions in the same order without spreading the list.
+const SpecField _solidHollow = SpecField(
+    key: 'solidHollow', label: 'مصمت / مفرغ', kind: SpecKind.choice,
+    options: <String>['مصمت', 'مفرغ فتحتين', 'مفرغ 3 فتحات', 'هوردي',
+        'أخرى'],
+    hint: 'عدد الفتحات الداخلية في القطعة، والمصمت بلا فتحات');
+const SpecField _insulated = SpecField(
+    key: 'insulated', label: 'عازل', kind: SpecKind.boolean,
+    hint: 'نعم إذا كانت القطعة تحوي مادة عزل داخلها');
+
 /// Units of masonry: block, brick, interlock, kerbstone, precast.
 const List<SpecField> _masonryFields = <SpecField>[
   _dimensionsMasonry,
@@ -1087,13 +1115,8 @@ const List<SpecField> _masonryFields = <SpecField>[
   _waterAbsorption,
   _colour,
   _sasoCertified,
-  SpecField(
-      key: 'solidHollow', label: 'مصمت / مفرغ', kind: SpecKind.choice,
-      options: <String>['مصمت', 'مفرغ فتحتين', 'مفرغ 3 فتحات', 'هوردي',
-          'أخرى'],
-      hint: 'عدد الفتحات الداخلية في القطعة، والمصمت بلا فتحات'),
-  SpecField(key: 'insulated', label: 'عازل', kind: SpecKind.boolean,
-      hint: 'نعم إذا كانت القطعة تحوي مادة عزل داخلها'),
+  _solidHollow,
+  _insulated,
 ];
 
 /// Flat surfaces: ceramic, porcelain, marble, stone, cladding.
@@ -1204,7 +1227,9 @@ const List<SpecField> _partFields = <SpecField>[
       key: 'partGrade', label: 'نوع القطعة', kind: SpecKind.choice,
       options: <String>['أصلية (وكالة)', 'تجارية', 'مستعملة', 'مجدّدة',
           'أخرى'],
-      hint: 'الأصلية من وكيل الماركة، والتجارية بديل جديد غير أصلي'),
+      // «مستعملة» and «مجدّدة» say the part's CONDITION, which «الحالة» above asks (it offers «مستعمل» and «مجدّد»): this question is who made it. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
+      retired: <String>['مستعملة', 'مجدّدة'],
+      hint: 'الأصلية من وكيل الماركة، والتجارية بديل من مصنع آخر'),
   SpecField(
       key: 'testedWorking', label: 'مفحوصة وتعمل', kind: SpecKind.boolean,
       hint: 'نعم إذا جُرّبت القطعة على معدة وثبت أنها تعمل'),
@@ -1309,6 +1334,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           options: <String>['عادي', 'مصمت', 'عازل', 'بركاني', 'هوردي',
             'بخار (أوتوكليف)', 'سوبركس', 'ديكوري', 'خرساني خفيف', 'أخرى'],
           required: true,
+          // «مصمت» and «هوردي» are chips of «مصمت / مفرغ» and «عازل» is the yes or no «عازل», both asked below: this question is the material and the making. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
+          retired: <String>['مصمت', 'عازل', 'هوردي'],
           hint: 'يميّز البلوك بحسب خامته وطريقة تصنيعه'),
       SpecField(key: 'blockSize', label: 'المقاس', kind: SpecKind.choice,
           options: <String>['10 سم', '15 سم', '20 سم', '25 سم', '30 سم',
@@ -1339,7 +1366,10 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
   ),
   'interlockPavers': ListingTypeSpec(
     key: 'interlockPavers', label: 'انترلوك وبلاط رصف', group: ListingGroup.masonry,
-    fields: <SpecField>[..._masonryFields, _thicknessMm],
+    fields: <SpecField>[
+      _dimensionsPaver, _compressiveStrength, _waterAbsorption, _colour,
+      _sasoCertified, _solidHollow, _insulated, _thicknessPaverMm,
+    ],
     units: <String>['متر مربع', 'قطعة', 'طبلية'],
     offerTypes: _sellOffers,
   ),
@@ -1700,7 +1730,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
     fields: <SpecField>[
       SpecField(key: 'powerKva', label: 'القدرة', kind: SpecKind.decimal,
           unit: 'ك.ف.أ', min: 0, max: 20000, required: true,
-          hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'), _powerSource,
+          hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'), _powerSourceGenerator,
       SpecField(key: 'soundProof', label: 'صامت (كاتم)', kind: SpecKind.boolean,
           hint: 'نعم إذا كان المولد داخل غطاء عازل للصوت'),
     ],
