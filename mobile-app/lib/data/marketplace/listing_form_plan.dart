@@ -576,16 +576,30 @@ ListingFieldWords listingBrandWords(ListingMode? mode) {
   }
 }
 
-/// «الموديل» (§3.5), worded as [listingBrandWords] is.
-ListingFieldWords listingModelWords(ListingMode? mode) {
+/// «الموديل» as every type but a spare part labels it, and «الموديل أو رقم القطعة» as a spare part does (goods catalogue C3): a part is looked for by the number written on it as much as by a model, and the box
+/// that holds a model holds that number too (the board's text search and the page read it, and a part's own question «رقم القطعة» is no longer asked: [kNeverAskedOfType]).
+const String kModelLabel = 'الموديل';
+const String kModelOrPartNumberLabel = 'الموديل أو رقم القطعة';
+
+/// Whether the model box of [spec] is where its PART NUMBER is written too: every type of the spare-parts family, the two «أخرى» ones of it included (`otherSpareParts`, `otherMiscSpareParts`), so a type that
+/// holds a part and a type that holds «something else of the family» ask the same box in the same words. The three other families of the catalogue that are asked a model keep «الموديل».
+bool listingModelTakesPartNumber(ListingTypeSpec spec) => spec.group.family == ListingFamily.spareParts;
+
+/// The label «الموديل» wears over [spec] where it is NOT in the form: the page of a good and its review page say «الموديل أو رقم القطعة» of a spare part and «الموديل» of everything else (and of a type this build does not know).
+String listingModelRowLabel(ListingTypeSpec? spec) => spec != null && listingModelTakesPartNumber(spec) ? kModelOrPartNumberLabel : kModelLabel;
+
+/// «الموديل» (§3.5), worded as [listingBrandWords] is, and for a spare part «الموديل أو رقم القطعة» ([listingModelTakesPartNumber]): the line under it keeps «اختياري» (step 5 draws no star) and says where the number is
+/// written; a wish says «(اختياري)» in the label and has no line. [spec] is null before a type is picked, and then the box is the plain one.
+ListingFieldWords listingModelWords(ListingMode? mode, ListingTypeSpec? spec) {
+  final bool part = spec != null && listingModelTakesPartNumber(spec);
   switch (mode) {
     case null:
     case ListingMode.sale:
     case ListingMode.rent:
-      return (label: 'الموديل', hint: 'اختياري');
+      return (label: listingModelRowLabel(spec), hint: part ? 'اختياري — مكتوب على القطعة أو علبتها' : 'اختياري');
     case ListingMode.wantedBuy:
     case ListingMode.wantedRent:
-      return (label: 'الموديل المطلوب (اختياري)', hint: null);
+      return (label: part ? '$kModelOrPartNumberLabel (اختياري)' : 'الموديل المطلوب (اختياري)', hint: null);
   }
 }
 
@@ -634,7 +648,7 @@ ListingFieldWords listingPhotosWords(ListingMode? mode) => mode != null && mode.
     : (label: 'صور المعروض', hint: listingPhotosHint());
 
 /// The example a «الموديل» box shows (§3.5), without the «مثال: » the form puts before it: what a model looks like on this kind of thing. A machine's is a name and a letter, a power tool's
-/// a code, a spare part's the number it wears, and what is wired, plumbed or installed in a building has its number on the plate of the device. Null for a type that is not asked a model
+/// a code, a spare part's a number as it is written on one (it holds the part number too, [listingModelTakesPartNumber]), and what is wired, plumbed or installed in a building has its number on the plate of the device. Null for a type that is not asked a model
 /// ([listingAsksModel]): the box a good already holds a model under is then drawn with no example.
 String? listingModelExample(ListingTypeSpec spec) {
   switch (spec.group.family) {
@@ -643,7 +657,7 @@ String? listingModelExample(ListingTypeSpec spec) {
     case ListingFamily.tools:
       return 'TE 70';
     case ListingFamily.spareParts:
-      return 'رقم القطعة المكتوب عليها';
+      return 'P550777';
     case ListingFamily.materials:
       return kModelAskedMaterialGroups.contains(spec.group) ? 'الرقم المكتوب على لوحة الجهاز' : null;
     case ListingFamily.other:

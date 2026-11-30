@@ -8,7 +8,7 @@ import 'package:real_state/ui/pages/public_profile_page.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
-import '../../data/marketplace/listing_form_plan.dart' show askedFor, isListingDay, kListingDateKeys, kRentServiceScopeLabel;
+import '../../data/marketplace/listing_form_plan.dart' show askedFor, isListingDay, kListingDateKeys, kRentServiceScopeLabel, listingModelRowLabel;
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/marketplace/listing_words.dart';
 import '../../data/models/content_report_model.dart';
@@ -456,7 +456,8 @@ class _ListingPageState extends State<ListingPage> with ReadsAgainWhenShown<List
     final String anyCondition = mode.isWanted && _specText('condition') == 'أي حالة' ? 'أي حالة' : '';
     add(mode.isWanted ? 'الحالة المقبولة' : 'الحالة', listing.condition.label.isNotEmpty ? listing.condition.label : anyCondition);
     add('الماركة', listing.brand);
-    add('الموديل', listing.model);
+    // «الموديل أو رقم القطعة» of a spare part (its box holds the number too), «الموديل» of everything else.
+    add(listingModelRowLabel(listing.spec), listing.model);
     add(
       'الموقع',
       <String>[listing.district, listing.city]

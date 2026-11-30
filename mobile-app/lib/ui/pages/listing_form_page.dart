@@ -2002,9 +2002,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
     // Every line of this step follows the mode (§3.5): what a title looks like, what to say about the thing, who looks for its make, and whether it has photographs.
     final ListingMode? mode = _mode;
     final ListingFieldWords brand = listingBrandWords(mode);
-    final ListingFieldWords model = listingModelWords(mode);
-    final ListingFieldWords photos = listingPhotosWords(mode);
     final ListingTypeSpec? spec = _typeSpec;
+    final ListingFieldWords model = listingModelWords(mode, spec);
+    final ListingFieldWords photos = listingPhotosWords(mode);
     final String? modelExample = spec == null ? null : listingModelExample(spec);
     return _stepBody(<Widget>[
       _framed(
