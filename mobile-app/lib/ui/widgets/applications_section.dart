@@ -89,9 +89,18 @@ const String kCancelProjectConfirm = 'نعم، ألغِ المشروع';
 const String kCancelProjectBack = 'تراجع';
 const String kCancelProjectDone = 'تم إلغاء المشروع';
 
-/// The first step's warning, naming the hired contractor («المقاول» for a quote that names nobody).
+/// A person's name as one isolate inside an Arabic sentence (offrw B6b-hire N-3): trimmed first, and '' stays '' (no stray pair of
+/// invisible marks around nothing). Bare, a Latin name such as «Al Waha Contracting & Maintenance Est.» sits in the sentence's right-to-left
+/// run and its closing full stop is drawn at the wrong end of it; isolated, the letters read in their own order and the stop stays where it is.
+/// A name that is already isolated is isolated once more: nested isolates are harmless. Used by the four sentences below that name a contractor.
+String _isolatedName(String name) {
+  final String trimmed = name.trim();
+  return trimmed.isEmpty ? '' : isolated(trimmed);
+}
+
+/// The first step's warning, naming the hired contractor («المقاول» for a quote that names nobody, said bare: there is no name to isolate).
 String cancelProjectWarning(String contractorName) {
-  final String who = contractorName.trim().isEmpty ? 'المقاول' : contractorName.trim();
+  final String who = contractorName.trim().isEmpty ? 'المقاول' : _isolatedName(contractorName);
   return 'انتبه: قبلت عرض $who. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، '
       'ولا يمكن إعادة فتح المشروع.';
 }
@@ -299,7 +308,7 @@ const String kWithdrawConfirmLine = 'سيظهر للعميل أنك سحبت ع�
 
 /// «رفض»'s question, to the customer: what refusing does to the offer and to its contractor (0510: nor is the contractor
 /// invited to the project again), and that the project stays open.
-String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $contractorName وإبلاغه بذلك، ويُغلق العرض: '
+String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض ${_isolatedName(contractorName)} وإبلاغه بذلك، ويُغلق العرض: '
     'لا يمكن للمقاول تعديله أو إرسال عرض آخر على مشروعك، ولا يمكنك دعوته إليه مرة أخرى. '
     'ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';
 
@@ -357,7 +366,7 @@ const String kFinishAloneWarning = 'لم يعد حساب المقاول متاح
     'سيُسجَّل المشروع كمنجز، ولا يمكن التراجع عن ذلك.';
 
 /// A-a: what «تم إنجاز المشروع» sent, said at the top once the close request is on its way.
-String closeSentLine(String contractorName) => 'تم إرسال طلب الإغلاق إلى $contractorName';
+String closeSentLine(String contractorName) => 'تم إرسال طلب الإغلاق إلى ${_isolatedName(contractorName)}';
 
 /// Where the hire's close stands, as the completion card draws it (A-a): nothing asked; my close waiting; theirs waiting; and a
 /// contractor who can no longer answer one.
@@ -3279,10 +3288,11 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
 /// «مراحل المشروع من العرض المقبول» (0503), so the customer agrees to that knowingly as well.
 String hireConfirmLine(ServiceApplication application, {required bool opensChat}) {
   final String stages = opensChat && application.proposedStages.isNotEmpty ? '، وتُضاف مراحله إلى المحادثة' : '';
+  final String who = _isolatedName(application.contractorName);
   return application.hasPrice
-      ? 'سيتم قبول عرض ${application.contractorName} '
+      ? 'سيتم قبول عرض $who '
           'بمبلغ ${formatRiyals(application.price)}${opensChat ? '، وفتح محادثة بينكما' : ''}$stages.'
-      : 'سيتم قبول عرض ${application.contractorName}${opensChat ? ' وفتح محادثة بينكما' : ''}$stages.';
+      : 'سيتم قبول عرض $who${opensChat ? ' وفتح محادثة بينكما' : ''}$stages.';
 }
 
 /// The hire's confirmation, its second sentence, where the offer's start has passed: the hire moves its period and every

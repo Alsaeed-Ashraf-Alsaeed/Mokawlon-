@@ -851,15 +851,15 @@ void main() {
       }
 
       expect(await asked(_listedByAccount('q1', staged: true)),
-          'سيتم قبول عرض مقاول q1 بمبلغ 40,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟');
+          'سيتم قبول عرض \u2068مقاول q1\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. هل تريد المتابعة؟');
       // CONTROL: no milestones, a chat: the chat alone.
-      expect(await asked(_listedByAccount('q2')), 'سيتم قبول عرض مقاول q2 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟');
+      expect(await asked(_listedByAccount('q2')), 'سيتم قبول عرض \u2068مقاول q2\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟');
       // CONTROL: milestones, and no chat to put them in (a contractor the chat cannot address): neither is promised.
-      expect(await asked(_listed('q3', staged: true)), 'سيتم قبول عرض مقاول q3 بمبلغ 40,000 ريال. هل تريد المتابعة؟');
+      expect(await asked(_listed('q3', staged: true)), 'سيتم قبول عرض \u2068مقاول q3\u2069 بمبلغ 40,000 ريال. هل تريد المتابعة؟');
       // An offer priced after the visit names no figure, and still says where its milestones go.
       expect(hireConfirmLine(_listedByAccount('q4', staged: true, price: 0), opensChat: true),
-          'سيتم قبول عرض مقاول q4 وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة.');
-      expect(hireConfirmLine(_listedByAccount('q4', staged: true, price: 0), opensChat: false), 'سيتم قبول عرض مقاول q4.');
+          'سيتم قبول عرض \u2068مقاول q4\u2069 وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة.');
+      expect(hireConfirmLine(_listedByAccount('q4', staged: true, price: 0), opensChat: false), 'سيتم قبول عرض \u2068مقاول q4\u2069.');
     });
 
     test('THE DATES MOVE, BY 0503\'S RULE, on fixed days: an offer whose start is before today says so, across a year too; a start '
@@ -894,20 +894,20 @@ void main() {
 
       final String today = riyadhToday();
       expect(await asked(_listedByAccount('q1', startsOn: quoteDayPlus(today, -1), endsOn: quoteDayPlus(today, 30))),
-          'سيتم قبول عرض مقاول q1 بمبلغ 40,000 ريال، وفتح محادثة بينكما. $_movesDates هل تريد المتابعة؟',
+          'سيتم قبول عرض \u2068مقاول q1\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما. $_movesDates هل تريد المتابعة؟',
           reason: 'started yesterday');
       expect(
           await asked(_listedByAccount('q2', staged: true, startsOn: quoteDayPlus(today, -20), endsOn: quoteDayPlus(today, 10)),
               others: <ServiceApplication>[_listedByAccount('q9')]),
-          'سيتم قبول عرض مقاول q2 بمبلغ 40,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. $_movesDates '
+          'سيتم قبول عرض \u2068مقاول q2\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما، وتُضاف مراحله إلى المحادثة. $_movesDates '
           'سيتم الاعتذار عن بقية العروض، وسيتوقف الطلب عن استقبال عروض جديدة. هل تريد المتابعة؟',
           reason: 'with milestones and another offer waiting: between the two');
       // CONTROL: hired on the start day, nothing moves; a start to come moves nothing; nor does an offer with no period.
       expect(await asked(_listedByAccount('q3', startsOn: today, endsOn: quoteDayPlus(today, 30))),
-          'سيتم قبول عرض مقاول q3 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟', reason: 'starts today');
+          'سيتم قبول عرض \u2068مقاول q3\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟', reason: 'starts today');
       expect(await asked(_listedByAccount('q4', startsOn: quoteDayPlus(today, 1), endsOn: quoteDayPlus(today, 30))),
-          'سيتم قبول عرض مقاول q4 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟', reason: 'starts tomorrow');
-      expect(await asked(_listedByAccount('q5')), 'سيتم قبول عرض مقاول q5 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟',
+          'سيتم قبول عرض \u2068مقاول q4\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟', reason: 'starts tomorrow');
+      expect(await asked(_listedByAccount('q5')), 'سيتم قبول عرض \u2068مقاول q5\u2069 بمبلغ 40,000 ريال، وفتح محادثة بينكما. هل تريد المتابعة؟',
           reason: 'no period');
     });
 

@@ -56,7 +56,7 @@ const String _planDoor = 'مراحل المشروع والدفعات';
 
 /// The first step's warning for `_hired()`'s contractor, word for word.
 const String _warning =
-    'انتبه: قبلت عرض مقاول. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.';
+    'انتبه: قبلت عرض \u2068مقاول\u2069. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.';
 
 class _Quotes implements ContractorQuotes, CustomerQuotes {
   _Quotes(this.rows);
@@ -707,7 +707,7 @@ void main() {
 
   test('THE WARNING names the contractor, trimmed, and «المقاول» for a quote that names nobody', () {
     expect(cancelProjectWarning('  خالد  '),
-        'انتبه: قبلت عرض خالد. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.');
+        'انتبه: قبلت عرض \u2068خالد\u2069. إذا ألغيت المشروع يتوقف العمل معه نهائيًا، ويصله إشعار بذلك، ولا يمكن إعادة فتح المشروع.');
     expect(cancelProjectWarning(' '), startsWith('انتبه: قبلت عرض المقاول. '));
   });
 
@@ -741,7 +741,7 @@ void main() {
       await _tapKey(tester, 'hireCloseAsk');
       await _tapKey(tester, 'milestoneConfirmYes');
       expect(plans.calls, <String>['page $_chat', 'page $_chat', 'page $_chat', 'close $_chat']);
-      expect(find.text('تم إرسال طلب الإغلاق إلى مقاول'), findsOneWidget);
+      expect(find.text('تم إرسال طلب الإغلاق إلى \u2068مقاول\u2069'), findsOneWidget);
       expect(_line(tester), 'طلبت إغلاق المشروع، وهو بانتظار رد مقاول');
       expect(_closeButtons(), <int>[0, 1, 0, 0, 0]);
       expect(writes.completed, isEmpty, reason: 'never finished alone while the contractor can answer');
