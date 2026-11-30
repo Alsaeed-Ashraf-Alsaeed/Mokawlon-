@@ -789,6 +789,8 @@ void main() {
             reason: 'a badge that stands was offered the verdicts of a request');
         expect(queueVerifiedAgo(DateTime.utc(2026, 11, 1), now: DateTime.utc(2026, 11, 4, 1)), 'تم التوثيق منذ 3 أيام');
         expect(queueVerifiedAgo(DateTime.utc(2026, 11, 3, 23), now: DateTime.utc(2026, 11, 4)), 'تم التوثيق منذ ساعة');
+        expect(queueVerifiedAgo(DateTime.utc(2026, 11, 4), now: DateTime.utc(2026, 11, 4)), 'تم التوثيق الآن', reason: 'a badge given this minute');
+        expect(queueVerifiedAgo(DateTime.utc(2026, 11, 4, 0, 5), now: DateTime.utc(2026, 11, 4)), 'تم التوثيق الآن', reason: 'a phone clock behind the server\'s is never a negative age');
         // A server that sent no date draws no line, and the removal is still there.
         final _Server old = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a3, status: 'verified')])]);
         await pump(tester, old);
@@ -967,6 +969,29 @@ void main() {
         expect(find.text('مقاول متأخر'), findsNothing, reason: 'the next page of the tab left was drawn on the tab chosen');
         expect(s.said.last, 'GET /admin/verification?status=verified&limit=20&cursor=v-1', reason: 'the tab chosen never asked for its own next page');
         expect(find.text('مقاول ثالث'), findsOneWidget);
+      });
+
+      testWidgets('A DECISION ON ONE TAB keeps nothing out of the other: a badge given on the waiting tab is on the verified one, and one removed there is on the waiting one when its person asks again', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])],
+            verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+        await pump(tester, s);
+        await tester.tap(find.text('توثيق الحساب').first);
+        await _settle(tester);
+        await tester.tap(find.text('نعم، وثّق الحساب'));
+        await _settle(tester);
+        expect(s.said.last, 'POST /admin/verification/$_a1/decision');
+        expect(find.text('مقاول أول'), findsNothing);
+        await _drainToasts(tester);
+        await openVerified(tester);
+        expect(find.text('مقاول أول'), findsOneWidget, reason: 'the badge just given was kept off the list of badges');
+        await press(tester, _a1);
+        expect(s.said.last, 'POST /admin/verification/$_a1/removal');
+        expect(find.text('مقاول أول'), findsNothing);
+        await _drainToasts(tester);
+        // The person asks again: the waiting list holds him once more.
+        await tester.tap(pendingTab);
+        await _settle(tester);
+        expect(find.text('مقاول أول'), findsOneWidget, reason: 'a request sent again after a removal was kept off the waiting list');
       });
 
       test('the sentences are the owner\'s, whole: a button, a dialog, a toast, a refusal, a tab', () {
