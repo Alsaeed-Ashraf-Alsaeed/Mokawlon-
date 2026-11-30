@@ -2,6 +2,13 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
+// NOTHING IS MUTED NOW (offrw BL5c, the owner, 30 Nov 2026: «disable the buttons from the flutter side only so all the notifications can
+// work without switched off»). `NotificationPrefs.allows` is true for every type and every place, `isMuted` false, and the bell is told
+// no mute at all, so the doorbell rule below has no switch left to be an exception to: it is held here as the question «does a stored
+// mute from an older build hide a doorbell, a welcome, a work update?», and the answer is no for every one of them, in the three places
+// the rule was applied (the banner, the inbox list, the bell's count). The list of the seven queues, held equal to four other places, is
+// unchanged and is still what `opensAModeratorQueue` answers by.
+//
 // THE DOORBELL RULE (pathwalk r5, C1c; REVIEW B-47-1 and C54-Q3, one rule). A notice that opens a moderator queue is a
 // moderator's doorbell (a report, a complaint, a submission waiting for review). The owner's rule of 11 Nov 2026 is that moderation
 // work always shows, and a doorbell is typed `system` (0407's doctrine), the type «تحديثات أعمالك وعروضك» silences. So the rule is
@@ -63,10 +70,20 @@ Set<String> queuePlacesIn(String ts) {
 /// What [known] lacks of [wanted].
 Set<String> missingFrom(Set<String> known, Set<String> wanted) => wanted.difference(known);
 
-Future<void> _muteEverythingThatCanBe() async {
-  for (final NotificationChannel c in NotificationChannel.values) {
-    await NotificationPrefs.instance.setMuted(c, true);
-  }
+/// The device as an OLDER build left it: every channel muted in storage (the fixed ones too, as a damaged install could), read at start.
+Future<void> _aDeviceThatMutedEverything() async {
+  SharedPreferences.setMockInitialValues(<String, Object>{
+    'mutedNotificationChannels': <String>[for (final NotificationChannel c in NotificationChannel.values) c.name],
+  });
+  await NotificationPrefs.instance.load();
+}
+
+/// The device that muted only «تحديثات أعمالك وعروضك», the switch that used to hide a `system` notice that opens no queue.
+Future<void> _aDeviceThatMutedWork() async {
+  SharedPreferences.setMockInitialValues(<String, Object>{
+    'mutedNotificationChannels': <String>[NotificationChannel.myWork.name],
+  });
+  await NotificationPrefs.instance.load();
 }
 
 NotificationModel _notice(String id, NotificationType type, String? opens) => NotificationModel(
@@ -156,15 +173,15 @@ void main() {
   });
 
   group('THE RULE, in the one decision every place asks (NotificationPrefs.allows)', () {
-    test('«تحديثات أعمالك وعروضك» off: a `system` notice opening each of the seven queues still shows', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+    test('«تحديثات أعمالك وعروضك» muted in storage: a `system` notice opening each of the seven queues shows', () async {
+      await _aDeviceThatMutedWork();
       for (final String q in _queues) {
         expect(NotificationPrefs.instance.allows(NotificationType.system, opens: q), isTrue, reason: q);
       }
     });
 
-    test('every switch that can move off: no type, opening a queue, is silenced', () async {
-      await _muteEverythingThatCanBe();
+    test('every channel muted in storage: no type, opening a queue, is silenced', () async {
+      await _aDeviceThatMutedEverything();
       for (final NotificationType type in NotificationType.values) {
         for (final String q in _queues) {
           expect(NotificationPrefs.instance.allows(type, opens: q), isTrue, reason: '$type opening $q');
@@ -172,27 +189,38 @@ void main() {
       }
     });
 
-    test('a `system` notice that opens no queue DOES stay the switch\'s to silence — the rule is not «system always shows»', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+    test('a `system` notice that opens no queue is NOT silenced any more either: nothing is muted, so «system always shows» is true only because nothing hides anything', () async {
+      await _aDeviceThatMutedWork();
       for (final String? opens in <String?>[null, '', 'account', 'complaint', 'myOffers', 'ratings', 'myClosedChats', 'request']) {
-        expect(NotificationPrefs.instance.allows(NotificationType.system, opens: opens), isFalse, reason: 'opens $opens');
+        expect(NotificationPrefs.instance.allows(NotificationType.system, opens: opens), isTrue, reason: 'opens $opens');
       }
-      expect(NotificationPrefs.instance.allows(NotificationType.system), isFalse, reason: 'and with no `opens` asked at all');
-      expect(NotificationPrefs.instance.allows(NotificationType.requestUpdate, opens: 'myOffers'), isFalse);
+      expect(NotificationPrefs.instance.allows(NotificationType.system), isTrue, reason: 'and with no `opens` asked at all');
+      expect(NotificationPrefs.instance.allows(NotificationType.requestUpdate, opens: 'myOffers'), isTrue);
     });
 
-    test('WRONG-PICK FIXTURES: an UNKNOWN place stays mutable — by the list, not by a guess from a name ending «Queue» or from its case', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+    test('WRONG-PICK FIXTURES: an UNKNOWN place is not silenced either (the list of queues still decides `opensAModeratorQueue`, not a guess from a name)', () async {
+      await _aDeviceThatMutedWork();
       for (final String unknown in <String>['billingQueue', 'Queue', 'queue', 'COMPLAINTQUEUE', 'ComplaintQueue', 'complaintQueue ', ' adQueue', 'complaintQueues', 'queues']) {
-        expect(NotificationPrefs.instance.allows(NotificationType.system, opens: unknown), isFalse, reason: '«$unknown» is not on the list');
+        expect(NotificationPrefs.instance.allows(NotificationType.system, opens: unknown), isTrue, reason: '«$unknown» arrives too');
+        expect(opensAModeratorQueue(unknown), isFalse, reason: '«$unknown» is not on the list of queues');
       }
+      for (final String q in _queues) {
+        expect(opensAModeratorQueue(q), isTrue, reason: q);
+      }
+      expect(opensAModeratorQueue(null), isFalse);
     });
 
-    test('nothing muted: everything shows, queue or not (the control); the two fixed channels still show with every switch off', () async {
+    test('nothing muted: everything shows, queue or not (the control); and the same with every switch "turned off" through setMuted, which stores nothing', () async {
       for (final NotificationType type in NotificationType.values) {
         expect(NotificationPrefs.instance.allows(type, opens: null), isTrue, reason: '$type');
       }
-      await _muteEverythingThatCanBe();
+      for (final NotificationChannel c in NotificationChannel.values) {
+        await NotificationPrefs.instance.setMuted(c, true);
+      }
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty, reason: 'setMuted wrote nothing');
+      for (final NotificationType type in NotificationType.values) {
+        expect(NotificationPrefs.instance.allows(type, opens: null), isTrue, reason: '$type');
+      }
       expect(NotificationPrefs.instance.allows(NotificationType.moderation), isTrue);
       expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
     });
@@ -206,7 +234,7 @@ void main() {
           if (!m.group(1)!.contains('opens:')) bare.add('${f.path}: ${m.group(0)}');
         }
       }
-      expect(bare, isEmpty, reason: 'a type-only ask mutes a doorbell');
+      expect(bare, isEmpty, reason: 'a type-only ask is the shape that once muted a doorbell');
     });
   });
 
@@ -229,9 +257,9 @@ void main() {
       await tester.pumpAndSettle();
     }
 
-    testWidgets('work updates off: a doorbell\'s banner is drawn, for each of the seven queues', (WidgetTester tester) async {
+    testWidgets('work updates muted in storage: a doorbell\'s banner is drawn, for each of the seven queues', (WidgetTester tester) async {
       await pumpApp(tester);
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+      await _aDeviceThatMutedWork();
       for (final String q in _queues) {
         PushService.instance.foregroundForTesting(push('بانتظار المراجعة $q', <String, dynamic>{'type': 'system', 'targetType': q}));
         await tester.pump();
@@ -241,19 +269,31 @@ void main() {
       }
     });
 
-    testWidgets('work updates off: a `system` push that opens no queue (a welcome, no place at all), and a work update, draw nothing', (WidgetTester tester) async {
+    testWidgets('work updates muted in storage: a `system` push that opens no queue (a welcome, no place at all), and a work update, are DRAWN (nothing is muted)', (WidgetTester tester) async {
       await pumpApp(tester);
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+      await _aDeviceThatMutedWork();
       for (final Map<String, dynamic> data in <Map<String, dynamic>>[
         <String, dynamic>{'type': 'system', 'targetType': 'account'},
         <String, dynamic>{'type': 'system'},
         <String, dynamic>{'type': 'system', 'targetType': 'billingQueue'},
         <String, dynamic>{'type': 'requestUpdate', 'targetType': 'myOffers'},
       ]) {
-        PushService.instance.foregroundForTesting(push('نص هادئ', data));
+        PushService.instance.foregroundForTesting(push('نص كان هادئًا', data));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 400));
-        expect(find.text('نص هادئ'), findsNothing, reason: '$data is muted');
+        expect(find.text('نص كان هادئًا'), findsOneWidget, reason: '$data is shown: the stored mute is ignored');
+        await letItGo(tester);
+      }
+    });
+
+    testWidgets('EVERY channel muted in storage (the fixed ones too): every type of push is drawn', (WidgetTester tester) async {
+      await pumpApp(tester);
+      await _aDeviceThatMutedEverything();
+      for (final NotificationType type in NotificationType.values) {
+        PushService.instance.foregroundForTesting(push('نص ${type.wire}', <String, dynamic>{'type': type.wire}));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 400));
+        expect(find.text('نص ${type.wire}'), findsOneWidget, reason: '${type.wire} is drawn');
         await letItGo(tester);
       }
     });
@@ -281,16 +321,8 @@ void main() {
 
     List<String> ids(NotificationsCubit cubit) => cubit.notifications.map((NotificationModel n) => n.id).toList();
 
-    test('work updates off: the doorbell row stays, the welcome, the work update and the notice with no place go', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
-      final _Inbox inbox = _Inbox()..page = <NotificationModel>[bell, welcome, work, unplaced];
-      final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
-      addTearDown(cubit.close);
-      await cubit.loadFirstPage();
-      expect(ids(cubit), <String>['n-bell']);
-    });
-
-    test('CONTROL: nothing muted, all four rows are there', () async {
+    test('work updates muted in storage: ALL four rows are listed, the doorbell, the welcome, the work update and the notice with no place', () async {
+      await _aDeviceThatMutedWork();
       final _Inbox inbox = _Inbox()..page = <NotificationModel>[bell, welcome, work, unplaced];
       final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
       addTearDown(cubit.close);
@@ -298,7 +330,15 @@ void main() {
       expect(ids(cubit), <String>['n-bell', 'n-welcome', 'n-work', 'n-unplaced']);
     });
 
-    test('a switch turned off with the list on screen: the rows go, the doorbell does not', () async {
+    test('CONTROL: nothing stored, all four rows are there', () async {
+      final _Inbox inbox = _Inbox()..page = <NotificationModel>[bell, welcome, work, unplaced];
+      final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
+      addTearDown(cubit.close);
+      await cubit.loadFirstPage();
+      expect(ids(cubit), <String>['n-bell', 'n-welcome', 'n-work', 'n-unplaced']);
+    });
+
+    test('a switch "turned off" with the list on screen (setMuted, the call a switch used to make): no row goes, and nothing is stored', () async {
       final _Inbox inbox = _Inbox()..page = <NotificationModel>[bell, welcome, work];
       final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
       addTearDown(cubit.close);
@@ -306,55 +346,51 @@ void main() {
       expect(ids(cubit), <String>['n-bell', 'n-welcome', 'n-work']);
       await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
       await pumpEventQueue();
-      expect(ids(cubit), <String>['n-bell']);
+      expect(ids(cubit), <String>['n-bell', 'n-welcome', 'n-work']);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     });
   });
 
-  group('THE BELL\'S COUNT: the server counts by TYPE, so for the moderators\' list `system` is not told as muted', () {
-    Set<NotificationType> myWorkTypes() => <NotificationType>{
-          for (final NotificationType t in NotificationType.values)
-            if (channelFor(t) == NotificationChannel.myWork) t,
-        };
-
-    test('an account on the moderators\' list, work updates off: every work type is told muted EXCEPT `system`, the doorbells\' type', () async {
+  group('THE BELL\'S COUNT: the server counts by TYPE; nothing is told as muted, for any account', () {
+    test('an account on the moderators\' list, work updates muted in storage: every ask carries NO muted types', () async {
+      await _aDeviceThatMutedWork();
       ModeratorSession.instance.standing(listed: true, elevated: false);
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
       final _Inbox inbox = _Inbox();
       final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
       addTearDown(cubit.close);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.last, myWorkTypes().difference(<NotificationType>{NotificationType.system}));
-      expect(inbox.mutedAtAsk.last, contains(NotificationType.requestUpdate), reason: 'the rest of the switch still silences');
+      expect(inbox.mutedAtAsk, isNotEmpty, reason: 'the control: the bell WAS asked');
+      expect(inbox.mutedAtAsk, everyElement(isEmpty));
     });
 
-    test('CONTROL: an account not on the list, work updates off: `system` is told muted with the rest, as before', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+    test('an account not on the list, EVERY channel muted in storage: the bell is asked with no muted types, `system` included', () async {
+      await _aDeviceThatMutedEverything();
       final _Inbox inbox = _Inbox();
       final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
       addTearDown(cubit.close);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.last, myWorkTypes());
+      expect(inbox.mutedAtAsk, isNotEmpty, reason: 'the control: the bell WAS asked');
+      expect(inbox.mutedAtAsk, everyElement(isEmpty));
+      expect(inbox.muted, isEmpty);
     });
 
-    test('the standing arrives AFTER the cubit started (the profile loads late): the bell is asked again with the new set, and again when it is lost', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+    test('the standing arrives AFTER the cubit started, and is lost again: the set told stays empty, and nothing is asked for it', () async {
+      await _aDeviceThatMutedWork();
       final _Inbox inbox = _Inbox();
       final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
       addTearDown(cubit.close);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.last, contains(NotificationType.system), reason: 'not known as a moderator yet');
       final int before = inbox.mutedAtAsk.length;
       ModeratorSession.instance.standing(listed: true, elevated: false);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.length, before + 1, reason: 'asked once more');
-      expect(inbox.mutedAtAsk.last, isNot(contains(NotificationType.system)));
       ModeratorSession.instance.forget();
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.last, contains(NotificationType.system), reason: 'taken off the list: the doorbells are gone, the switch is whole again');
+      expect(inbox.mutedAtAsk.length, before, reason: 'nothing to tell, so nothing asked again');
+      expect(inbox.mutedAtAsk, everyElement(isEmpty));
     });
 
     test('a closed cubit no longer listens to the moderators\' list', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+      await _aDeviceThatMutedWork();
       final _Inbox inbox = _Inbox();
       final NotificationsCubit cubit = NotificationsCubit(inbox: inbox)..start(_me);
       await pumpEventQueue();

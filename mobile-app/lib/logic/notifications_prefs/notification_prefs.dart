@@ -2,7 +2,6 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../data/models/notification_model.dart';
 
@@ -82,8 +81,8 @@ enum NotificationChannel {
   /// all five. An account on the moderators' list draws the list of its own role. The role is the account's (`wasCustomer`,
   /// set at sign-up and never changed); a page without the account yet draws the customer's list, which is also a guest's.
   ///
-  /// Only WHAT IS DRAWN depends on the role. [channelFor], [NotificationPrefs.isMuted] and [NotificationPrefs.allows] stay pure on
-  /// the type: a mute stored for a row a role does not see is kept and honoured, and breaks nothing.
+  /// Only WHAT IS DRAWN depends on the role. [channelFor] stays pure on the type. Nothing is muted now ([NotificationPrefs], the owner,
+  /// 30 Nov 2026): a mute an older build stored for a row a role does not see is kept in storage and ignored, and breaks nothing.
   static List<NotificationChannel> visibleFor({required bool contractor}) => <NotificationChannel>[
         for (final NotificationChannel channel in values)
           if (contractor || channel != NotificationChannel.matchingProjects) channel,
@@ -125,9 +124,12 @@ enum NotificationChannel {
     }
   }
 
-  /// Whether this channel can be turned off at all: exactly when it has no
+  /// Whether this channel could be turned off at all: exactly when it has no
   /// [whyFixed]. A fixed channel without a reason would be a dead control that
   /// looks like a bug, so the two cannot disagree.
+  ///
+  /// Since the owner's word of 30 Nov 2026 NO switch moves, whatever this says: every row's switch is ON and disabled
+  /// ([NotificationPrefs]). It stays as the question the words under a row ([whyFixed]) answer.
   bool get canMute => whyFixed == null;
 }
 
@@ -231,113 +233,54 @@ const NotificationType kDoorbellType = NotificationType.system;
 /// `moderation`, so it follows the rule (pwR5-C1c review L-3).
 bool opensAModeratorQueue(String? targetType) => targetType != null && NotificationTarget.queues.contains(targetType);
 
-/// Which kinds of notification this device wants.
+/// Nothing is muted. Every notification always arrives, on every device, whatever an older build stored.
 ///
-/// Local-only. The API's worker pushes every notice to the recipient's devices
-/// (`push_job`) and is never told this preference; it leaves the device only
-/// to have the badge counted without the muted types (K2's `muted=`).
-/// Filtering on arrival costs nothing and is the honest scope
-/// of what this can promise: **the inbox row is suppressed and the banner is
-/// suppressed, but the message was still delivered to the device.**
+/// The owner, 30 Nov 2026, first-hand: «disable the buttons from the flutter side only so all the notifications can work without
+/// switched off, only this only disable them the flutter side». So every question this class used to answer from a per-device
+/// preference now has one answer, and the preference is not read:
+///   * [allows] is true for every type, a moderators' doorbell included;
+///   * [isEnabled] is true and [isMuted] false for every channel;
+///   * [typesToLeaveOutOfTheBell] is empty, so the badge request carries no `muted=`;
+///   * [setMuted] stores nothing, and the settings page has no switch that could call it (every one is shown ON and disabled).
 ///
-/// That limit is stated in the UI rather than hidden, because a "notifications
-/// off" switch that a push still slips past reads as broken software.
+/// What an older build left in SharedPreferences (`mutedNotificationChannels`, and the key per account) stays where it is and is
+/// ignored: nothing reads it and nothing erases it. A device that muted something before this build gets everything at once.
+///
+/// The public names stay (the push service, the inbox cubit, the settings page and `main.dart` call them), so the rule lives in
+/// this one class and a later decision to bring the switches back is a change to this file, not a hunt through the callers.
+///
+/// Local-only, as it always was: the API's worker pushes every notice to the recipient's devices (`push_job`) and was never told a
+/// preference; the app alone hid the inbox row and the banner. Now it hides nothing.
 class NotificationPrefs extends ChangeNotifier {
   NotificationPrefs._();
 
   static final NotificationPrefs instance = NotificationPrefs._();
 
-  static const String _prefsKey = 'mutedNotificationChannels';
+  /// Always false: no channel is muted (the owner, 30 Nov 2026).
+  bool isMuted(NotificationChannel channel) => false;
 
-  final Set<NotificationChannel> _muted = <NotificationChannel>{};
-  SharedPreferences? _prefs;
+  /// Always true: every channel is on (the owner, 30 Nov 2026), and the settings page shows its switch ON and disabled.
+  bool isEnabled(NotificationChannel channel) => true;
 
-  /// Whose mutes are in memory. Keyed per account, as [BlockedUsers] is: a
-  /// channel one person switched off must not stay off for the next person
-  /// to sign in on the same handset.
-  String _owner = '';
-  String get _key => _owner.isEmpty ? _prefsKey : '$_prefsKey|$_owner';
-
-  bool isMuted(NotificationChannel channel) =>
-      channel.canMute && _muted.contains(channel);
-
-  bool isEnabled(NotificationChannel channel) => !isMuted(channel);
-
-  /// Whether a notification of [type] that opens [opens] should be shown at all.
+  /// Always true: a notification of [type] that opens [opens] is shown, whatever any older build stored (the owner, 30 Nov 2026).
   ///
-  /// THE DOORBELL RULE: a notice that opens a moderator queue is never muted, whatever any switch says ([opensAModeratorQueue]).
-  /// A doorbell is typed `system`, which «تحديثات أعمالك وعروضك» silences, so the type alone cannot tell it from a welcome note:
-  /// every ask passes the place the notice opens (the row's `targetType`, a push's), and a test holds that none asks without it.
-  bool allows(NotificationType type, {String? opens}) => opensAModeratorQueue(opens) || !isMuted(channelFor(type));
+  /// Both the type and the place stay in the signature for the callers: the push service passes the place a push opens and the inbox
+  /// the row's `targetType`, as when a moderators' doorbell had to be told from a welcome note ([opensAModeratorQueue]).
+  bool allows(NotificationType type, {String? opens}) => true;
 
-  /// The types the bell's count is told to leave out (K2's `muted=`): those a switch silences.
+  /// The types the bell's count is told to leave out (K2's `muted=`): none, so the badge request carries no `muted=` at all.
   ///
-  /// The server counts by TYPE, so it cannot keep a doorbell and drop a welcome note: [kDoorbellType] is the one type that
-  /// carries both. For an account on the moderators' list (the only one a doorbell is written to) that type is NOT told as muted, so
-  /// a doorbell the list shows is counted on the bell. The cost, said plainly: EVERY `system` notice of that account that the switch
-  /// hides (a welcome, an identity result, a licence or FAL reminder, a deal withdrawn, a rating reminder, a block, about twenty
-  /// server writers) is counted until it is read. The exact count wants the server to keep the doorbells when it leaves a
-  /// type out: a change on the server's side, which is not here.
-  Set<NotificationType> typesToLeaveOutOfTheBell({required bool listedModerator}) => <NotificationType>{
-        for (final NotificationType type in NotificationType.values)
-          if (isMuted(channelFor(type)) && !(listedModerator && type == kDoorbellType)) type,
-      };
+  /// [listedModerator] stays in the signature for the cubit; it decided whether [kDoorbellType] was told as muted, and nothing is.
+  Set<NotificationType> typesToLeaveOutOfTheBell({required bool listedModerator}) => const <NotificationType>{};
 
-  int get mutedCount => _muted.length;
+  /// Always 0: nothing is muted.
+  int get mutedCount => 0;
 
-  /// Never throws: a device that cannot read its own preferences must still
-  /// launch, and the cost is that everything stays on — which is the safe
-  /// direction to fail in.
-  Future<void> load({String owner = ''}) async {
-    try {
-      _owner = owner;
-      _prefs = await SharedPreferences.getInstance();
-      final List<String> stored = _prefs?.getStringList(_key) ??
-          (_owner.isEmpty ? null : _prefs?.getStringList(_prefsKey)) ??
-          const <String>[];
-      _muted
-        ..clear()
-        ..addAll(
-          stored
-              .map(_channelFromName)
-              .whereType<NotificationChannel>()
-              // A channel that stopped being mutable must not stay muted from
-              // an old install.
-              .where((NotificationChannel c) => c.canMute),
-        );
-      notifyListeners();
-    } catch (e, s) {
-      debugPrint('NotificationPrefs.load failed: $e');
-      debugPrintStack(stackTrace: s);
-    }
-  }
+  /// Reads nothing and never throws. `main.dart` still calls it at start, for the account that signed in; the stored keys of an older
+  /// build are left alone and ignored (the owner, 30 Nov 2026), so there is nothing to load.
+  Future<void> load({String owner = ''}) async {}
 
-  Future<void> setMuted(NotificationChannel channel, bool muted) async {
-    if (!channel.canMute) return;
-    final bool changed = muted ? _muted.add(channel) : _muted.remove(channel);
-    if (!changed) return;
-
-    await _persist();
-    notifyListeners();
-  }
-
-  static NotificationChannel? _channelFromName(String raw) {
-    for (final NotificationChannel channel in NotificationChannel.values) {
-      if (channel.name == raw) return channel;
-    }
-    return null;
-  }
-
-  Future<void> _persist() async {
-    try {
-      _prefs ??= await SharedPreferences.getInstance();
-      await _prefs?.setStringList(
-        _key,
-        _muted.map((NotificationChannel c) => c.name).toList(),
-      );
-    } catch (e, s) {
-      debugPrint('NotificationPrefs._persist failed: $e');
-      debugPrintStack(stackTrace: s);
-    }
-  }
+  /// Stores nothing and changes nothing: no switch can be moved any more (the owner, 30 Nov 2026), and a call from anywhere else does
+  /// not bring a mute back.
+  Future<void> setMuted(NotificationChannel channel, bool muted) async {}
 }

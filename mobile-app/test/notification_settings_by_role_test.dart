@@ -14,8 +14,9 @@
 // The words of «تحديثات أعمالك وعروضك» are COPY-FINAL's two sentences, word for word, by role, and neither says «الدفعات» (the app has
 // no payments). `description` stays the CONTRACTOR's text: the site's test (notificationPrefsCopy.test.ts) parses that getter.
 //
-// What a stored mute means never depends on the role: `channelFor`, `isMuted` and `allows` are pure on the TYPE, so a customer whose
-// storage already holds «مشاريع جديدة» muted (from before the row was hidden) breaks nothing.
+// What a stored mute means never depends on the role: since the owner's word of 30 Nov 2026 it means nothing at all. Nothing is muted,
+// every row's switch is ON and disabled for a customer and for a contractor, and a customer whose storage already holds «مشاريع جديدة»
+// muted (from before the row was hidden) breaks nothing.
 import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -156,13 +157,14 @@ void main() {
   });
 
   group('a stored mute does not depend on the role', () {
-    test('a customer whose storage holds «مشاريع جديدة» muted: the mute is read, kept and still pure on the type', () async {
+    test('a customer whose storage holds «مشاريع جديدة» muted: the mute is kept in storage and ignored, so the type is allowed and nothing is muted', () async {
       SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['matchingProjects']});
       await NotificationPrefs.instance.load();
-      expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isTrue);
-      expect(NotificationPrefs.instance.allows(NotificationType.matchingProject), isFalse);
+      expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isFalse);
+      expect(NotificationPrefs.instance.allows(NotificationType.matchingProject), isTrue);
       expect(NotificationPrefs.instance.allows(NotificationType.serviceRequested), isTrue, reason: 'and nothing else of the account is touched');
-      expect(NotificationPrefs.instance.mutedCount, 1);
+      expect(NotificationPrefs.instance.mutedCount, 0);
+      expect((await SharedPreferences.getInstance()).getStringList('mutedNotificationChannels'), <String>['matchingProjects'], reason: 'erase nothing');
     });
   });
 
@@ -230,39 +232,49 @@ void main() {
       expect(find.text(_customerWork), findsOneWidget);
     });
 
-    testWidgets('a CUSTOMER with «مشاريع جديدة» already muted in storage: the page opens, draws four switches all on, and a switch still works', (WidgetTester tester) async {
+    testWidgets('a CUSTOMER with «مشاريع جديدة» already muted in storage: the page opens, draws four switches, ALL on and ALL disabled, and a tap changes and stores nothing', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['matchingProjects']});
       await NotificationPrefs.instance.load();
       await _pumpSettings(tester, me: _customer());
       expect(find.byType(Switch), findsNWidgets(4));
-      expect(tester.widgetList<Switch>(find.byType(Switch)).map((Switch s) => s.value), everyElement(isTrue), reason: 'none of the four is the muted one');
+      expect(tester.widgetList<Switch>(find.byType(Switch)).map((Switch s) => s.value), everyElement(isTrue));
+      expect(tester.widgetList<Switch>(find.byType(Switch)).map((Switch s) => s.onChanged), everyElement(isNull), reason: 'every switch is disabled');
       // The first row is «تحديثات أعمالك وعروضك» now.
-      await tester.tap(find.byType(Switch).first);
+      await tester.tap(find.byType(Switch).first, warnIfMissed: false);
       await tester.pumpAndSettle();
-      expect(NotificationPrefs.instance.isMuted(NotificationChannel.myWork), isTrue);
-      expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isTrue, reason: 'the hidden mute is neither lost nor shown');
-      expect(tester.widgetList<Switch>(find.byType(Switch)).first.value, isFalse);
+      expect(NotificationPrefs.instance.isMuted(NotificationChannel.myWork), isFalse);
+      expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isFalse, reason: 'the hidden mute is ignored');
+      expect(tester.widgetList<Switch>(find.byType(Switch)).first.value, isTrue);
+      expect((await SharedPreferences.getInstance()).getStringList('mutedNotificationChannels'), <String>['matchingProjects'],
+          reason: 'nothing was stored by the tap, and the old key is as it was');
     });
 
-    testWidgets('the same stored mute, a CONTRACTOR: the first row is drawn, and OFF', (WidgetTester tester) async {
+    testWidgets('the same stored mute, a CONTRACTOR: the first row is drawn, ON (the stored mute does not turn it off) and disabled', (WidgetTester tester) async {
       SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['matchingProjects']});
       await NotificationPrefs.instance.load();
       await _pumpSettings(tester, me: _contractor());
       expect(find.byType(Switch), findsNWidgets(5));
-      expect(tester.widgetList<Switch>(find.byType(Switch)).first.value, isFalse);
+      final Switch first = tester.widgetList<Switch>(find.byType(Switch)).first;
+      expect(first.value, isTrue);
+      expect(first.onChanged, isNull);
+      await tester.tap(find.byType(Switch).first, warnIfMissed: false);
+      await tester.pumpAndSettle();
+      expect(tester.widgetList<Switch>(find.byType(Switch)).first.value, isTrue);
+      expect((await SharedPreferences.getInstance()).getStringList('mutedNotificationChannels'), <String>['matchingProjects']);
     });
 
-    testWidgets('the fixed rows stay fixed in both roles: dead switches, on, each with its own reason', (WidgetTester tester) async {
+    testWidgets('EVERY switch of EVERY role is ON and disabled; the rows with a reason (the messages, the administration) say it as before, and no other row says anything new', (WidgetTester tester) async {
       for (final UserModel me in <UserModel>[_customer(), _contractor()]) {
         await _pumpSettings(tester, me: me);
         final List<Switch> switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
         final List<NotificationChannel> rows = NotificationChannel.visibleFor(contractor: !me.wasCustomer);
         expect(switches, hasLength(rows.length));
         for (int i = 0; i < rows.length; i++) {
-          expect(switches[i].onChanged == null, !rows[i].canMute, reason: '${rows[i].name}, customer: ${me.wasCustomer}');
-          expect(switches[i].value, isTrue);
+          expect(switches[i].onChanged, isNull, reason: '${rows[i].name}, customer: ${me.wasCustomer}');
+          expect(switches[i].value, isTrue, reason: '${rows[i].name}, customer: ${me.wasCustomer}');
         }
         expect(find.text('رسائل المحادثات المباشرة — لا يمكن إيقافها، فقد ينتظر الطرف الآخر ردك'), findsOneWidget);
+        expect(find.textContaining('لا يمكن إيقافها'), findsNWidgets(2), reason: 'only the two rows that said it before say it; nothing was added for the others');
       }
     });
   });

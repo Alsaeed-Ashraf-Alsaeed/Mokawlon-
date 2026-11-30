@@ -3,7 +3,8 @@
 // المؤلف: السيد بدير
 //
 // THE ADMINISTRATION'S NOTICES ALWAYS SHOW (owner, 11 Nov 2026: a moderator's notices "always show"), on the two screens a person
-// meets them on: the settings page (a fixed row with its OWN reason, beside the messages' fixed row, whose sentence did not move)
+// meets them on: the settings page (a fixed row with its OWN reason, beside the messages' fixed row, whose sentence did not move; since
+// the owner's word of 30 Nov 2026 every row's switch is ON and disabled, these two included)
 // and the inbox tile's icon and colour (the type draws as itself, not as a generic notice). The channel table is
 // prefs_and_profile_test.dart's; the badge's muted list and the wire name are notifications_inbox_api_test.dart's.
 import 'package:flutter/material.dart';
@@ -56,7 +57,7 @@ void main() {
   });
 
   group('the settings page', () {
-    testWidgets('a CONTRACTOR: five rows, three switches that move, two fixed rows — the messages\' sentence word for word, the administration\'s its own', (WidgetTester tester) async {
+    testWidgets('a CONTRACTOR: five rows, five disabled switches, two rows with a reason — the messages\' sentence word for word, the administration\'s its own', (WidgetTester tester) async {
       await _pumpSettings(tester);
       for (final NotificationChannel c in NotificationChannel.values) {
         expect(find.text(c.label), findsOneWidget, reason: c.name);
@@ -67,7 +68,7 @@ void main() {
       // The administration's row: its own reason — a person waiting for your answer is untrue of a decision.
       expect(find.text('${NotificationChannel.moderation.description} — لا يمكن إيقافها، فهي تخص حسابك ومحتواك'), findsOneWidget);
       expect(find.textContaining('فقد ينتظر الطرف الآخر ردك'), findsOneWidget, reason: 'one row speaks of a person waiting, and it is the messages\'');
-      // The three that can move say nothing of being fixed.
+      // The three that used to move say nothing of being fixed (no word was added for them: the owner, 30 Nov 2026).
       for (final NotificationChannel c in <NotificationChannel>[
         NotificationChannel.matchingProjects, NotificationChannel.myWork, NotificationChannel.reputationAndLeads,
       ]) {
@@ -87,25 +88,24 @@ void main() {
       expect(find.text('${NotificationChannel.moderation.description} — لا يمكن إيقافها، فهي تخص حسابك ومحتواك'), findsOneWidget);
     });
 
-    testWidgets('the administration\'s switch is fixed ON and does not move when tapped; one that can move still does, and takes nothing of the administration\'s with it', (WidgetTester tester) async {
+    testWidgets('EVERY switch is ON and disabled, the administration\'s with the rest; a tap on any of them changes nothing and stores nothing', (WidgetTester tester) async {
       await _pumpSettings(tester);
       final List<NotificationChannel> order = NotificationChannel.visibleFor(contractor: true);
       final List<Switch> switches = tester.widgetList<Switch>(find.byType(Switch)).toList();
+      expect(switches, hasLength(order.length));
       for (int i = 0; i < order.length; i++) {
-        expect(switches[i].value, isTrue, reason: '${order[i].name} starts on');
-        expect(switches[i].onChanged == null, !order[i].canMute, reason: '${order[i].name}: a fixed row has a dead switch, the others a live one');
+        expect(switches[i].value, isTrue, reason: '${order[i].name} is on');
+        expect(switches[i].onChanged, isNull, reason: '${order[i].name}: every switch is dead, the ones that used to move too');
       }
-      final int fixedAt = order.indexOf(NotificationChannel.moderation);
-      await tester.tap(find.byType(Switch).at(fixedAt));
-      await tester.pumpAndSettle();
-      expect(NotificationPrefs.instance.isMuted(NotificationChannel.moderation), isFalse);
-      expect(tester.widgetList<Switch>(find.byType(Switch)).toList()[fixedAt].value, isTrue);
-      // The switch that work updates ride moves, and the administration's notices still arrive.
-      await tester.tap(find.byType(Switch).at(order.indexOf(NotificationChannel.myWork)));
-      await tester.pumpAndSettle();
-      expect(NotificationPrefs.instance.isMuted(NotificationChannel.myWork), isTrue);
+      for (int i = 0; i < order.length; i++) {
+        await tester.tap(find.byType(Switch).at(i), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(tester.widgetList<Switch>(find.byType(Switch)).toList()[i].value, isTrue, reason: '${order[i].name} is still on after a tap');
+        expect(NotificationPrefs.instance.isMuted(order[i]), isFalse, reason: order[i].name);
+      }
       expect(NotificationPrefs.instance.allows(NotificationType.moderation), isTrue);
-      expect(tester.widgetList<Switch>(find.byType(Switch)).toList()[fixedAt].value, isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty, reason: 'nothing was stored by any tap');
     });
   });
 

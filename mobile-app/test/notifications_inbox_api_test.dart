@@ -192,6 +192,7 @@ void main() {
       expect(<Object?>[second.cursor, second.completed], <Object?>[null, true]);
     });
 
+    // The wire still carries `muted=` when the API is GIVEN a set (K2's contract); the app gives it none since offrw BL5c (30 Nov 2026), see THE CUBIT below.
     test("K2 TOLD THE MUTED TYPES (W-8i1): in the enum's order, comma-joined, each once; none muted, no `muted` at all", () async {
       final _Server server = _Server()
         ..badges.addAll(<Map<String, dynamic>>[
@@ -420,50 +421,51 @@ void main() {
           <String>['unavailable', 'unauthenticated', 'resource-exhausted', 'permission-denied', 'conflict']);
     });
 
-    test('THE MUTED TYPES (P-33): told before the first ask; a switch turned asks again with the new set; one turned back, again; where the badge follows every change, told and nothing asked (API)', () async {
-      await NotificationPrefs.instance.setMuted(NotificationChannel.matchingProjects, true);
-      addTearDown(() async {
-        await NotificationPrefs.instance.setMuted(NotificationChannel.matchingProjects, false);
-        await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, false);
+    // offrw BL5c (the owner, 30 Nov 2026): NOTHING IS MUTED. A device whose storage still holds what an older build wrote tells K2 nothing.
+    Future<void> storedMuteOf(List<NotificationChannel> channels) async {
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'mutedNotificationChannels': <String>[for (final NotificationChannel c in channels) c.name],
       });
+      await NotificationPrefs.instance.load();
+    }
+
+    test('THE MUTED TYPES (P-33, retired by BL5c): a stored mute is told to nobody: every ask goes with NO muted types, before the first and after every call a switch used to make', () async {
+      await storedMuteOf(<NotificationChannel>[NotificationChannel.matchingProjects]);
       final _Inbox inbox = _Inbox();
       final NotificationsCubit cubit = _cubit(inbox)..start(_me);
       addTearDown(cubit.close);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk, <Set<NotificationType>>[<NotificationType>{NotificationType.matchingProject}],
-          reason: 'the first ask goes with what is muted already');
+      expect(inbox.mutedAtAsk, <Set<NotificationType>>[<NotificationType>{}], reason: 'the first ask goes with nothing muted, whatever is stored');
 
+      // The calls a switch used to make: nothing moves, so the badge is not asked again either.
       await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.last, <NotificationType>{
-        NotificationType.newRating, NotificationType.newComment, NotificationType.matchingProject,
-        NotificationType.goodInterest, NotificationType.contactRequest, NotificationType.propertyRated,
-      });
       await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, false);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk, hasLength(3));
-      expect(inbox.mutedAtAsk.last, <NotificationType>{NotificationType.matchingProject});
+      expect(inbox.mutedAtAsk, hasLength(1), reason: 'no switch moved, so nothing was asked again');
+      expect(inbox.muted, isEmpty);
     });
 
-    test('EVERY SWITCH OFF: K2 is told every type a switch can silence and never the three nothing can (the messages, the deal question, the administration) — the badge counts what the list shows', () async {
-      for (final NotificationChannel c in NotificationChannel.values) {
-        await NotificationPrefs.instance.setMuted(c, true);
-      }
-      addTearDown(() async {
-        for (final NotificationChannel c in NotificationChannel.values) {
-          await NotificationPrefs.instance.setMuted(c, false);
-        }
-      });
-      final _Inbox inbox = _Inbox();
-      final NotificationsCubit cubit = _cubit(inbox)..start(_me);
+    test('EVERY CHANNEL MUTED IN STORAGE: the REAL API\'s badge request has no `muted` at all, at the first ask and at every recount, and the list holds every row', () async {
+      await storedMuteOf(NotificationChannel.values);
+      final _Server server = _Server();
+      final NotificationsCubit cubit = NotificationsCubit(inbox: server.api())..start(_me);
       addTearDown(cubit.close);
       await pumpEventQueue();
-      expect(inbox.mutedAtAsk.last, <NotificationType>{
-        for (final NotificationType t in NotificationType.values)
-          if (t != NotificationType.newMessage && t != NotificationType.dealProposed && t != NotificationType.moderation
-              && t != NotificationType.projectMilestone) t,
-      });
-      expect(inbox.mutedAtAsk.last, isNot(contains(NotificationType.moderation)), reason: 'a decision is always counted, and always on the list');
+      await cubit.loadFirstPage();
+      cubit.heardOfArrival();
+      await pumpEventQueue();
+      final List<http.Request> badge = server.requests.where((http.Request r) => r.url.path.endsWith('/notifications/unread')).toList();
+      expect(badge.length, greaterThanOrEqualTo(2), reason: 'the control: the badge WAS asked, more than once');
+      for (final http.Request r in badge) {
+        expect(r.url.queryParameters, isNot(contains('muted')), reason: '${r.url}');
+        expect(r.url.query, isNot(contains('muted')), reason: '${r.url}');
+      }
+      // The rows the stored mutes used to hide: «مشاريع جديدة» (`matchingProject`) and the work update are both listed.
+      expect(cubit.notifications.map((NotificationModel n) => n.type), containsAll(<NotificationType>[
+        NotificationType.matchingProject, NotificationType.applicationUpdate,
+      ]));
+      expect(cubit.notifications.map((NotificationModel n) => n.id), containsAll(<String>[_n1, _n2]));
     });
 
     test('THE ADMINISTRATION IS READ AS ITSELF: a row typed moderation arrives as NotificationType.moderation, never as the generic fallback — which is the type a switch can silence', () async {

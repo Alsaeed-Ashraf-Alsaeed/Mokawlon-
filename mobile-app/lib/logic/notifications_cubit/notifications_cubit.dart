@@ -211,6 +211,9 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
   /// Drops entries of a muted type, except a moderators' doorbell: a notice that opens a moderator queue is never muted
   /// ([NotificationPrefs.allows]). A blocked actor's are the server's to leave out (K1, 0337).
   ///
+  /// NOTHING IS MUTED NOW (the owner, 30 Nov 2026): [NotificationPrefs.allows] is true for every type, so this drops nothing, whatever an
+  /// older build stored; it stays as the one place a rule would be put back.
+  ///
   /// Filtered here rather than in the store: the query layer must keep
   /// deciding `completed` from what the server returned, or an inbox page that
   /// is entirely muted would read as the end of the list. See
@@ -302,6 +305,7 @@ class NotificationsCubit extends Cubit<NotificationsStates> {
 
   /// Tells the inbox which types are muted here (NotificationPrefs): a badge
   /// counted on the server leaves them out when told (K2's `muted=`, W-8i1).
+  /// NOTHING IS MUTED NOW (the owner, 30 Nov 2026): the set is always empty, so the badge request carries no `muted=`.
   /// When the set moved, the badge is asked again (P-33): it does not follow
   /// changes by itself. A block, which moves no switch, asks nothing here.
   ///

@@ -67,21 +67,17 @@ void main() {
       expect(reachable, containsAll(NotificationChannel.values));
     });
 
-    test('muting new projects suppresses exactly the matching fan-out',
-        () async {
-      await NotificationPrefs.instance
-          .setMuted(NotificationChannel.matchingProjects, true);
-
-      expect(
-          NotificationPrefs.instance.allows(NotificationType.matchingProject),
-          isFalse);
-      // The switch that publishes one project to 25 contractors must not take
-      // anything else down with it.
-      expect(
-          NotificationPrefs.instance.allows(NotificationType.serviceRequested),
-          isTrue);
-      expect(NotificationPrefs.instance.allows(NotificationType.newMessage),
-          isTrue);
+    test('NOTHING IS MUTED (the owner, 30 Nov 2026): a stored mute of «مشاريع جديدة» changes nothing, and nothing else of the account moves either', () async {
+      // As an older build left it: the switch that publishes one project to every contractor, turned off.
+      SharedPreferences.setMockInitialValues(<String, Object>{
+        'mutedNotificationChannels': <String>['matchingProjects'],
+      });
+      await NotificationPrefs.instance.load();
+      expect(NotificationPrefs.instance.allows(NotificationType.matchingProject), isTrue, reason: 'the fan-out the switch used to hide arrives');
+      expect(NotificationPrefs.instance.allows(NotificationType.serviceRequested), isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
+      expect(NotificationPrefs.instance.isMuted(NotificationChannel.matchingProjects), isFalse);
+      expect(NotificationPrefs.instance.isEnabled(NotificationChannel.matchingProjects), isTrue);
     });
 
     test('messages cannot be muted', () {
@@ -105,9 +101,9 @@ void main() {
       }
     });
 
-    test('the administration (a moderator\'s decision): its own channel, fixed ON — and the set of types NO switch can silence is exactly four', () async {
-      // A table, not a spot check. `moderation` rides a channel of its own: a person who switched «تحديثات أعمالك وعروضك» off must
-      // still learn that a moderator took something of theirs down, so the channel is fixed ON like the messages, with its own reason.
+    test('the administration (a moderator\'s decision): its own channel — and the set of types NO switch can silence is exactly four (the map; no switch moves now)', () async {
+      // A table, not a spot check. `moderation` rides a channel of its own: it was never a switch, so what an administration decides about
+      // a person was never behind «تحديثات أعمالك وعروضك»; the channel stays fixed, with its own reason.
       expect(channelFor(NotificationType.moderation), NotificationChannel.moderation);
       expect(NotificationChannel.moderation.canMute, isFalse);
       expect(NotificationChannel.moderation.whyFixed, isNotNull);
@@ -119,7 +115,7 @@ void main() {
       expect(channelFor(NotificationType.propertyUpdate), NotificationChannel.myWork);
       expect(channelFor(NotificationType.listingUpdate), NotificationChannel.myWork);
       expect(channelFor(NotificationType.requestUpdate), NotificationChannel.myWork);
-      // The whole set of types no switch can silence, by name: a new one has to be added here on purpose.
+      // The whole set of types no channel can silence, by name: a new one has to be added here on purpose.
       final Set<NotificationType> fixed = <NotificationType>{
         for (final NotificationType t in NotificationType.values)
           if (!channelFor(t).canMute) t,
@@ -127,7 +123,7 @@ void main() {
       expect(fixed, <NotificationType>{
         NotificationType.newMessage, NotificationType.dealProposed, NotificationType.moderation, NotificationType.projectMilestone,
       });
-      // Every switch off at once: the four still arrive, and nothing else moved.
+      // Every switch "turned off" at once (the call a switch used to make): the four arrive, and so does every other type.
       for (final NotificationChannel c in NotificationChannel.values) {
         await NotificationPrefs.instance.setMuted(c, true);
       }
@@ -135,18 +131,27 @@ void main() {
         expect(NotificationPrefs.instance.allows(t), isTrue, reason: '$t arrives with every switch off');
       }
       expect(NotificationPrefs.instance.isEnabled(NotificationChannel.moderation), isTrue);
-      expect(NotificationPrefs.instance.mutedCount, 3, reason: 'the three switches that CAN move, and nothing else');
+      expect(NotificationPrefs.instance.mutedCount, 0, reason: 'nothing is muted: not even the three switches that used to move');
     });
 
-    test('a stored mute of a fixed channel is ignored on load, even one an old or damaged install wrote', () async {
-      SharedPreferences.setMockInitialValues(<String, Object>{
-        'mutedNotificationChannels': <String>['moderation', 'messages', 'myWork'],
-      });
+    test('A STORED MUTE, of ANY channel, as an older build left it, is ignored on load: every type is allowed, nothing is muted, and the stored key is left as it was', () async {
+      const List<String> stored = <String>['moderation', 'messages', 'myWork', 'matchingProjects', 'reputationAndLeads'];
+      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': stored});
       await NotificationPrefs.instance.load();
-      expect(NotificationPrefs.instance.allows(NotificationType.moderation), isTrue);
-      expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
-      expect(NotificationPrefs.instance.isMuted(NotificationChannel.myWork), isTrue, reason: 'the one that CAN be muted still is');
-      expect(NotificationPrefs.instance.mutedCount, 1, reason: 'only myWork was kept');
+      for (final NotificationType t in NotificationType.values) {
+        expect(NotificationPrefs.instance.allows(t), isTrue, reason: '$t arrives');
+        expect(NotificationPrefs.instance.allows(t, opens: 'propertyQueue'), isTrue, reason: '$t, a doorbell, arrives');
+        expect(NotificationPrefs.instance.allows(t, opens: 'property'), isTrue, reason: '$t, with a place that is no queue, arrives');
+      }
+      for (final NotificationChannel c in NotificationChannel.values) {
+        expect(NotificationPrefs.instance.isMuted(c), isFalse, reason: c.name);
+        expect(NotificationPrefs.instance.isEnabled(c), isTrue, reason: c.name);
+      }
+      expect(NotificationPrefs.instance.mutedCount, 0);
+      expect(NotificationPrefs.instance.typesToLeaveOutOfTheBell(listedModerator: false), isEmpty);
+      expect(NotificationPrefs.instance.typesToLeaveOutOfTheBell(listedModerator: true), isEmpty);
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      expect(prefs.getStringList('mutedNotificationChannels'), stored, reason: 'erase nothing: the key stays, and nothing reads it');
     });
 
     test('everything is on by default', () {
@@ -157,20 +162,25 @@ void main() {
           isTrue);
     });
 
-    test('muting a channel suppresses exactly its own types', () async {
-      await NotificationPrefs.instance
-          .setMuted(NotificationChannel.reputationAndLeads, true);
-
-      expect(NotificationPrefs.instance.allows(NotificationType.newRating),
-          isFalse);
-      expect(NotificationPrefs.instance.allows(NotificationType.newComment),
-          isFalse);
-      // Work in flight is a different channel and must be untouched.
-      expect(
-          NotificationPrefs.instance.allows(NotificationType.applicationUpdate),
-          isTrue);
-      expect(NotificationPrefs.instance.allows(NotificationType.newMessage),
-          isTrue);
+    test('setMuted stores nothing and changes nothing: not a mute, not an unmute, and the key an older build wrote is not touched', () async {
+      final SharedPreferences prefs = await SharedPreferences.getInstance();
+      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
+      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, true);
+      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, false);
+      expect(prefs.getKeys(), isEmpty, reason: 'nothing was written');
+      expect(NotificationPrefs.instance.allows(NotificationType.newRating), isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newComment), isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.applicationUpdate), isTrue);
+      expect(NotificationPrefs.instance.allows(NotificationType.newMessage), isTrue);
+      // And with a stored mute already there: the same calls leave it exactly as it was.
+      SharedPreferences.setMockInitialValues(<String, Object>{'mutedNotificationChannels': <String>['myWork']});
+      await NotificationPrefs.instance.load();
+      final SharedPreferences again = await SharedPreferences.getInstance();
+      await NotificationPrefs.instance.setMuted(NotificationChannel.myWork, false);
+      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
+      expect(again.getKeys(), <String>{'mutedNotificationChannels'});
+      expect(again.getStringList('mutedNotificationChannels'), <String>['myWork']);
+      expect(NotificationPrefs.instance.allows(NotificationType.applicationUpdate), isTrue, reason: 'the stored mute of «تحديثات أعمالك وعروضك» hides nothing');
     });
 
     test('muting messages is refused even if asked directly', () async {
@@ -192,18 +202,14 @@ void main() {
           isTrue);
     });
 
-    test('the choice survives a restart', () async {
-      await NotificationPrefs.instance
-          .setMuted(NotificationChannel.reputationAndLeads, true);
+    test('there is no choice to survive a restart: after setMuted and a reload every channel is still on, and nothing was stored', () async {
+      await NotificationPrefs.instance.setMuted(NotificationChannel.reputationAndLeads, true);
       await NotificationPrefs.instance.load();
-      expect(
-        NotificationPrefs.instance.isMuted(NotificationChannel.reputationAndLeads),
-        isTrue,
-      );
+      expect(NotificationPrefs.instance.isMuted(NotificationChannel.reputationAndLeads), isFalse);
+      expect(NotificationPrefs.instance.isEnabled(NotificationChannel.reputationAndLeads), isTrue);
+      expect((await SharedPreferences.getInstance()).getKeys(), isEmpty);
     });
-  });
 
-  group('ProfileCompleteness', () {
     test('a customer is never nagged', () {
       final ProfileCompleteness result =
           ProfileCompleteness.of(_contractor(wasCustomer: true));

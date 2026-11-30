@@ -26,10 +26,15 @@ import '../../styles/app_theme.dart';
 /// off (the messages, and the administration's decisions), each with its own
 /// reason on the screen. See [NotificationChannel].
 ///
+/// EVERY SWITCH IS DISABLED (the owner, 30 Nov 2026: «disable the buttons from the flutter side only so all the notifications can work
+/// without switched off»): each row shows its switch ON with `onChanged: null`, for a customer and for a contractor, and every
+/// notification always arrives ([NotificationPrefs]). The rows, their words and the note at the foot are as they were; nothing was added
+/// (the owner, 30 Nov 2026: «nothing just disable nothing to be added»).
+///
 /// BY ROLE (the owner, 27 Nov 2026): a customer is never told of a new project, so he sees four rows, without «مشاريع جديدة»; a
 /// contractor or a company sees all five ([NotificationChannel.visibleFor]). The role is the account's, read from the user cubit, which
 /// can answer after the page is open: until it does the page draws the customer's list (a guest's too), and it draws again when a
-/// contractor loads. The switches stay on the device, as they were.
+/// contractor loads.
 class NotificationSettingsPage extends StatefulWidget {
   const NotificationSettingsPage({Key? key}) : super(key: key);
 
@@ -111,10 +116,9 @@ class _NotificationSettingsPageState extends State<NotificationSettingsPage> {
           Switch(
             value: enabled,
             activeThumbColor: AppTheme.accent,
-            onChanged: channel.canMute
-                ? (bool next) =>
-                    NotificationPrefs.instance.setMuted(channel, !next)
-                : null,
+            // Every switch is ON and cannot be moved, for every role and every row (the owner, 30 Nov 2026: «disable the buttons from the
+            // flutter side only so all the notifications can work without switched off»). Nothing is muted, whatever an older build stored.
+            onChanged: null,
           ),
         ],
       ),

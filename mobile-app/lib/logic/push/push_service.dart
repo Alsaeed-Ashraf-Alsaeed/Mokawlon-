@@ -459,6 +459,8 @@ class PushService {
     final Map<String, dynamic> data = message.data;
     final NotificationType type = notificationTypeFromWire(data['type']);
 
+    // NOTHING IS MUTED NOW (the owner, 30 Nov 2026): [NotificationPrefs.allows] is true for every push, whatever an older build stored on
+    // this device, so this never returns; it stays as the one place a rule would be put back.
     // The same mute the inbox honours. A channel the user switched off must not
     // come back as a banner just because the app happened to be open — the push
     // itself cannot be suppressed (see [NotificationPrefs]), but this can, and
