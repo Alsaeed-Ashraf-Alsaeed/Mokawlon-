@@ -196,6 +196,10 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// The type under which the good the form was opened over (an edit, a restored draft) holds a model, or null. «الموديل» is asked only of what has models ([listingAsksModel]); a
   /// model a good already holds under a type that does not ask it stays on screen so the seller sees it and may clear it, and it is sent while it is there (§10, [listingShowsModel]).
   String? _modelHeldFor;
+
+  /// The questions of [kNeverAskedOfType] the good this form was opened over is still ASKED (an old part whose «رقم القطعة» could not fold into the model, [ListingOpening.held]): passed to every door that asks, checks or sends the answers of
+  /// step 2, so it is drawn, checked and sent back (R7). It goes with the answers it is about: a different offer or a different type clears the answers, and this with them, as it clears nothing of the model's.
+  Set<String> _heldSpecs = <String>{};
   late List<PickedPhoto> _images;
 
   /// Whether the wish this edit opened over holds photographs. The server takes photographs on a wish, so an older row can hold some; the section is then drawn (optional, with
@@ -302,11 +306,13 @@ class _ListingFormPageState extends State<ListingFormPage> {
             minOrder: existing.minOrder <= 0 ? '' : _plain(existing.minOrder),
             price: existing.price <= 0 ? '' : _plain(existing.price),
             specs: existing.specs,
+            model: existing.model,
           );
     _title = TextEditingController(text: existing?.title ?? '');
     _description = TextEditingController(text: existing?.description ?? '');
     _brand = TextEditingController(text: existing?.brand ?? '');
-    _model = TextEditingController(text: existing?.model ?? '');
+    // The opening's model: the good's own, or an old part's number folded into it (the edit and the draft read the same one).
+    _model = TextEditingController(text: opened?.model ?? '');
     // No field asks for it any more (owner, 10 Nov 2026: contact is through the app only), so a new
     // listing carries none — the login number is never published — and an edit re-sends the stored one.
     _contact = TextEditingController(text: existing?.contactPhone ?? '');
@@ -328,8 +334,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _emptiedTotal = opened.emptiedTotal;
       _negotiable = existing.priceNegotiable;
       _specs.addAll(opened.specs);
+      _heldSpecs = <String>{...opened.held};
       _applyOnlyUnit();
-      if (_typeKey != null && existing.model.trim().isNotEmpty) _modelHeldFor = _typeKey;
+      if (_typeKey != null && opened.model.trim().isNotEmpty) _modelHeldFor = _typeKey;
     }
     _images = PickedPhoto.paired(existing?.images, existing?.uploadIds);
     _wishPhotosHeld = existing != null && _isWanted && _images.isNotEmpty;
@@ -383,6 +390,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
   /// Everything step 2 and step 3 hold, after the offer or the way of wanting changed: what was answered for a sale means nothing for a hire (§3.1).
   void _clearAfterOffer() {
     _specs.clear();
+    _heldSpecs.clear();
     _unwrittenOther.clear();
     _unit = '';
     _period = null;
@@ -408,6 +416,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     _unmark(ListingFieldIds.type);
     _typeKey = type.key;
     _specs.clear();
+    _heldSpecs.clear();
     _unwrittenOther.clear();
     final ListingOfferType? before = _offer;
     if (_choice != null && !offerChoicesFor(type).contains(_choice)) {
@@ -561,6 +570,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       if (storedUnit == null && !d.containsKey('period') && offerName.isNotEmpty && listingModeOf(listingOfferTypeFrom(offerName)).isWanted) {
         storedUnit = ListingPriceUnit.total;
       }
+      final String draftModel = (d['model'] ?? '').toString();
       final ListingOpening? opening = offerName.isEmpty
           ? null
           : openListingInForm(
@@ -572,9 +582,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
               minOrder: (d['minOrder'] ?? '').toString(),
               price: (d['price'] ?? '').toString(),
               specs: d['specs'] is Map ? Map<String, dynamic>.from(d['specs'] as Map) : const <String, dynamic>{},
+              model: draftModel,
             );
       if (opening != null) {
         _offer = opening.offer;
+        _heldSpecs = <String>{...opening.held};
         _choice = opening.offer == null ? null : choiceOfOffer(opening.offer!);
         _specs.addAll(opening.specs);
         _noteUnwrittenOthers();
@@ -607,7 +619,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
       _title.text = (d['title'] ?? '').toString();
       _description.text = (d['description'] ?? '').toString();
       _brand.text = (d['brand'] ?? '').toString();
-      _model.text = (d['model'] ?? '').toString();
+      // The opening's model, not the draft's own: an old part's number folded into it must not be written over.
+      _model.text = opening?.model ?? draftModel;
       // A model a draft holds is shown even where the type does not ask it (a draft of an earlier version), so it is seen and not lost.
       if (_typeKey != null && _model.text.trim().isNotEmpty) _modelHeldFor = _typeKey;
       if (d['images'] is List) {
@@ -667,7 +680,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
         final ListingTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
         // The catalogue's checks, and each day against the range its picker offers: a draft's or an edit's day outside it is marked, whether the step is checked or the good is sent.
-        return listingStepTwoProblems(spec: spec, offer: _offer!, specs: _specs, today: quoteDate(riyadhToday()), unwrittenOthers: _unwrittenOther);
+        return listingStepTwoProblems(spec: spec, offer: _offer!, specs: _specs, today: quoteDate(riyadhToday()), unwrittenOthers: _unwrittenOther, held: _heldSpecs);
       case 2:
         final ListingTypeSpec? spec = _typeSpec;
         if (spec == null || _offer == null) return const <ListingProblem>[(field: ListingFieldIds.type, message: 'اختر الصنف أولاً')];
@@ -756,7 +769,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     if (spec == null || offer == null) return false;
     final String key = id.substring('spec:'.length);
     bool has(Iterable<SpecField> fields) => fields.any((SpecField f) => f.key == key);
-    return has(askedInStepTwo(spec, offer)) || has(unitBoundFieldsFor(spec, offer, _unit)) || has(priceTermFieldsFor(spec, offer, _specs));
+    return has(askedInStepTwo(spec, offer, held: _heldSpecs)) || has(unitBoundFieldsFor(spec, offer, _unit)) || has(priceTermFieldsFor(spec, offer, _specs));
   }
 
   /// The sentence under the field [id], or null while it has no problem.
@@ -942,7 +955,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
     );
     // The answers the mode asked, and no others (§5.2): what the board filters on («الحالة», «نطاق التوصيل») is read from them too, so a wish that held a delivery
     // scope in a draft does not publish one.
-    final Map<String, dynamic> specs = specsToSend(spec, offer, shape.unit, _specs);
+    final Map<String, dynamic> specs = specsToSend(spec, offer, shape.unit, _specs, held: _heldSpecs);
     final ListingDeliveryScope deliveryScope = deliveryScopeFromOption(specs['deliveryScope'] as String?);
     return Listing(
       id: existing?.id ?? '',
@@ -1588,7 +1601,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
       ]);
     }
     // What step 3 asks instead (the unit-bound questions, the price terms) and the two minimums step 3's own replaces are not asked here (§5.3, §3.3).
-    final List<SpecField> fields = askedInStepTwo(spec, _offer!);
+    final List<SpecField> fields = askedInStepTwo(spec, _offer!, held: _heldSpecs);
     return _stepBody(<Widget>[
       _aligned(_label(
         listingStepTwoTitle(spec),

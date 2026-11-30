@@ -5,6 +5,7 @@ import '../catalogue/spec_field.dart' show kOtherOption, kOtherTextMax, otherAns
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
+import '../text_cut.dart' show codePointCount;
 import '../../logic/moderation/content_filter.dart';
 import '../../ui/widgets/notifications/arabic_relative_time.dart' show arabicFullDate;
 
@@ -208,9 +209,16 @@ const Map<String, Map<String, Set<ListingMode>?>> kNeverAskedOfType = <String, M
   'grader': <String, Set<ListingMode>?>{'bucketCapacityM3': null},
   'roller': <String, Set<ListingMode>?>{'bucketCapacityM3': null, 'attachmentsIncluded': null},
   'crusherScreen': <String, Set<ListingMode>?>{'bucketCapacityM3': null, 'attachmentsIncluded': null, 'cabinAc': null},
-  'filtersOils': <String, Set<ListingMode>?>{'testedWorking': null},
-  'tyresWheels': <String, Set<ListingMode>?>{'testedWorking': null},
-  'undercarriage': <String, Set<ListingMode>?>{'testedWorking': null},
+  // «رقم القطعة» of the eight types that declare it is not asked in step 2: the one box that asks it is «الموديل أو رقم القطعة» of step 5 (`model`; goods catalogue C3). An old row's number folds into that box on open
+  // ([_foldPartNumberOnOpen]), or, where it cannot, is still ASKED of that row alone (the `held` of [askedFor]).
+  'equipmentAttachment': <String, Set<ListingMode>?>{'partNumber': null},
+  'engineParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'hydraulicParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'electricalParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'transmissionParts': <String, Set<ListingMode>?>{'partNumber': null},
+  'filtersOils': <String, Set<ListingMode>?>{'testedWorking': null, 'partNumber': null},
+  'tyresWheels': <String, Set<ListingMode>?>{'testedWorking': null, 'partNumber': null},
+  'undercarriage': <String, Set<ListingMode>?>{'testedWorking': null, 'partNumber': null},
   'concreteBlock': <String, Set<ListingMode>?>{'dimensions': null},
   'interlockPavers': <String, Set<ListingMode>?>{'solidHollow': null, 'insulated': null},
   // «التركيب والفك مشمول» of a wish to BUY says what «نطاق الطلب» («توريد وتركيب») already says; a wish to hire keeps it.
@@ -267,8 +275,9 @@ const String kWantedBringHint = 'نعم إذا كنت لا تريد نقل ال�
 /// EVERYTHING the form asks of a type under an offer, in the order the catalogue declares it (§5.2). The catalogue's declarations are the SUPERSET (the server keeps its
 /// per-group composition, and a reader that labels a stored answer reads it too); this is the narrower thing a person is asked, worded for the mode: a hire is not asked its
 /// warranty, a wish is not asked its serial number, only a machine is asked its operator. Every question of it is one of [fieldsFor]'s, by key, and in its order. What the
-/// form draws, checks and sends goes through here and nowhere else.
-List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime? now}) {
+/// form draws, checks and sends goes through here and nowhere else. [held] is the questions of [kNeverAskedOfType] that THIS row is still asked (an old part whose number could not fold into the model, C3): asked as the catalogue
+/// declares them, in every door that takes the argument (the draw, the checks, what is sent), and none otherwise.
+List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime? now, Set<String> held = const <String>{}}) {
   final ListingMode mode = listingModeOf(offer);
   final bool engine = typeHasEngine(spec);
   final int maxYear = listingMaxManufactureYear(now);
@@ -276,7 +285,7 @@ List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime
 
   void add(SpecField? f) {
     if (f == null) return;
-    if (_neverAskedOfType(spec.key, f.key, mode)) return;
+    if (!held.contains(f.key) && _neverAskedOfType(spec.key, f.key, mode)) return;
     // «سنة الصنع» goes up to next year in every mode; a wish says «(من)» and asks it of nobody.
     asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, hint: mode.isWanted ? kWantedYearHint : null, required: mode.isWanted ? false : null) : f);
   }
@@ -412,11 +421,11 @@ Set<String> stepThreeKeys(ListingTypeSpec spec, ListingOfferType offer) {
   };
 }
 
-/// What step 2 asks: [askedFor] this type and offer, less what moved to step 3 and less the two minimums (§5.3).
-List<SpecField> askedInStepTwo(ListingTypeSpec spec, ListingOfferType offer) {
+/// What step 2 asks: [askedFor] this type and offer (and the [held] questions of this row), less what moved to step 3 and less the two minimums (§5.3).
+List<SpecField> askedInStepTwo(ListingTypeSpec spec, ListingOfferType offer, {Set<String> held = const <String>{}}) {
   final Set<String> moved = stepThreeKeys(spec, offer);
   return <SpecField>[
-    for (final SpecField f in askedFor(spec, offer))
+    for (final SpecField f in askedFor(spec, offer, held: held))
       if (!moved.contains(f.key) && !kRetiredMinimumKeys.contains(f.key)) f,
   ];
 }
@@ -459,14 +468,14 @@ List<SpecField> priceTermFieldsFor(ListingTypeSpec spec, ListingOfferType offer,
 /// What is sent of the seller's answers: the answers to the questions step 2 asked, and those of step 3 that are SHOWN. A question hidden by what was
 /// picked (a pallet's count under a ton, «شامل التوصيل» when there is no delivery) is never sent whatever was typed in it before, and neither is one the mode never
 /// asks (a hire's warranty, a wish's serial number: §5.2), whatever a draft or an edit held for it: what is sent is what [askedFor] asks, and nothing else. Cement is sold in a bag or a pallet is packaged «كيس», not asked.
-Map<String, dynamic> specsToSend(ListingTypeSpec spec, ListingOfferType offer, String unit, Map<String, dynamic> specs) {
+Map<String, dynamic> specsToSend(ListingTypeSpec spec, ListingOfferType offer, String unit, Map<String, dynamic> specs, {Set<String> held = const <String>{}}) {
   final Set<String> shownHere = <String>{
     for (final SpecField f in unitBoundFieldsFor(spec, offer, unit)) f.key,
     for (final SpecField f in priceTermFieldsFor(spec, offer, specs)) f.key,
   };
   final Set<String> hidden = stepThreeKeys(spec, offer).difference(shownHere);
   // Only what the mode asks: an answer to a question another mode asks (a hire's operator in a draft that became a sale) or that nobody asks is not sent.
-  final Set<String> asked = <String>{for (final SpecField f in askedFor(spec, offer)) f.key};
+  final Set<String> asked = <String>{for (final SpecField f in askedFor(spec, offer, held: held)) f.key};
   final Map<String, dynamic> sent = <String, dynamic>{
     for (final MapEntry<String, dynamic> e in specs.entries)
       if (asked.contains(e.key) && !hidden.contains(e.key) && e.value != null) e.key: e.value,
@@ -602,6 +611,11 @@ ListingFieldWords listingModelWords(ListingMode? mode, ListingTypeSpec? spec) {
       return (label: part ? '$kModelOrPartNumberLabel (اختياري)' : 'الموديل المطلوب (اختياري)', hint: null);
   }
 }
+
+/// The most CODE POINTS a listing's model holds, and the one number every door that bounds it reads: the box of step 5 stops typing and pasting at it ([CodePointLimit] over it), the fold of an old part's number into the box
+/// takes no number longer than it ([_foldPartNumberOnOpen]), and the server refuses more (`model` `maxLength: 40` of `DRAFT_BODY`, listing-routes.ts, which Ajv counts in code points; the column's `CHECK (length(model) <= 40)`,
+/// 0090_listings.sql, counts characters, which are code points). Not UTF-16 units (`String.length`: an emoji is two) and not what a reader sees as one letter (a text field's own `maxLength`: a letter with its marks is one).
+const int kListingModelMaxLength = 40;
 
 /// The groups of building materials that have models: what is wired, plumbed or installed in a building is bought by model, and sand and cement are not (F32). The rest of the
 /// materials family is never asked «الموديل».
@@ -748,8 +762,9 @@ List<ListingProblem> listingStepTwoProblems({
   required Map<String, dynamic> specs,
   required DateTime today,
   Set<String> unwrittenOthers = const <String>{},
+  Set<String> held = const <String>{},
 }) {
-  final List<SpecField> asked = askedInStepTwo(spec, offer);
+  final List<SpecField> asked = askedInStepTwo(spec, offer, held: held);
   final List<({String key, String message})> catalogue = listingSpecProblems(spec, offer, specs, asked: asked, unwrittenOthers: unwrittenOthers);
   final List<ListingProblem> days = listingDayProblems(asked, specs, today);
   return <ListingProblem>[
@@ -942,6 +957,8 @@ class ListingOpening {
     required this.price,
     required this.emptiedTotal,
     required this.specs,
+    required this.model,
+    required this.held,
   });
 
   /// The offer in one of the four modes, or null when the type no longer offers it.
@@ -955,6 +972,12 @@ class ListingOpening {
   /// The total a sale (or a wish) was priced as, which was emptied: the price is asked again, per unit or per period, with a note that says what it was.
   final num? emptiedTotal;
   final Map<String, dynamic> specs;
+
+  /// The model the form opens with: the one the good held, or (an old part holding a number it never wrote in the model) that number ([_foldPartNumberOnOpen]).
+  final String model;
+
+  /// The questions of [kNeverAskedOfType] this row is still ASKED, to pass as `held` to [askedFor] and its callers: an old part's «رقم القطعة» that could not fold into [model]. Empty for a new good, a folded part and every other type.
+  final Set<String> held;
 }
 
 /// The offer an old key reads as in the form: `clearance` and `exchange` are «للبيع»; the four old rents are «للإيجار».
@@ -1051,6 +1074,25 @@ void _foldPiecesIntoPalletCount(ListingTypeSpec spec, Map<String, dynamic> specs
   specs[_palletCountKey] = pieces;
 }
 
+/// «رقم القطعة» of the eight spare-part types ([kNeverAskedOfType]).
+const String _partNumberKey = 'partNumber';
+
+/// An old part's «رقم القطعة» (step 2, no longer asked) is opened in the one box that asks it now, «الموديل أو رقم القطعة» (`model`, step 5; goods catalogue C3). It FOLDS into [model] only for a type that is never asked
+/// the number ([kNeverAskedOfType], in [mode]) and declares it, only into a model that is EMPTY (after the trim), and only when the number, trimmed, is 1 to [kListingModelMaxLength] CODE POINTS (`runes`, the server's unit: an
+/// emoji is one, and a letter with its marks is as many as it has); the source answer stays in [specs] and is dropped on a save. A model that already says the same thing (equal to the trimmed number) has nothing to fold and loses nothing.
+///
+/// Where it cannot fold (the model holds something else, or the number is longer than the box takes) the number is not lost: the row is still asked it in step 2, `held` ([askedFor]), so a save sends it back. An answer of nothing
+/// (absent, blank) is neither folded nor held.
+({String model, Set<String> held}) _foldPartNumberOnOpen(ListingTypeSpec spec, ListingMode mode, Map<String, dynamic> specs, String model) {
+  final Object? written = specs[_partNumberKey];
+  if (written is! String || _declaredOf(spec, _partNumberKey) == null || !_neverAskedOfType(spec.key, _partNumberKey, mode)) return (model: model, held: const <String>{});
+  final String number = written.trim();
+  final String typed = model.trim();
+  if (number.isEmpty || typed == number) return (model: model, held: const <String>{});
+  if (typed.isEmpty && codePointCount(number) <= kListingModelMaxLength) return (model: number, held: const <String>{});
+  return (model: model, held: const <String>{_partNumberKey});
+}
+
 ListingOpening openListingInForm({
   required ListingTypeSpec? spec,
   required ListingOfferType stored,
@@ -1060,6 +1102,7 @@ ListingOpening openListingInForm({
   required String minOrder,
   required String price,
   required Map<String, dynamic> specs,
+  required String model,
 }) {
   final ListingOfferType offer = foldOfferForForm(stored);
   final ListingMode mode = listingModeOf(offer);
@@ -1075,6 +1118,9 @@ ListingOpening openListingInForm({
   }
   if (offered && spec != null) _foldRebarOnOpen(spec, folded);
   if (offered && spec != null) _foldBlockSizeOnOpen(spec, folded);
+  // The model is the one thing a fold moves OUT of the answers (an old part's number), so it goes in and comes out of the opening, and BOTH doors of the form (an edit and a draft) take it from here: a model read after the opening would overwrite it.
+  ({String model, Set<String> held}) part = (model: model, held: const <String>{});
+  if (offered && spec != null) part = _foldPartNumberOnOpen(spec, mode, folded, model);
 
   final num? typedPrice = parseFormNumber(price);
   if (mode.isTimed) {
@@ -1097,6 +1143,8 @@ ListingOpening openListingInForm({
       price: keptBudget,
       emptiedTotal: emptiedBudget,
       specs: folded,
+      model: part.model,
+      held: part.held,
     );
   }
 
@@ -1122,5 +1170,7 @@ ListingOpening openListingInForm({
     price: keptPrice,
     emptiedTotal: emptied,
     specs: folded,
+    model: part.model,
+    held: part.held,
   );
 }
