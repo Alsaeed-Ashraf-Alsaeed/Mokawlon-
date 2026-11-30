@@ -2315,7 +2315,15 @@ class UsersCubit extends Cubit<UserStates> {
     // put back is live again. It moves the state like a status does, and a project page open on it repaints.
     final bool takenDownMoved = now.takenDown != askedService.takenDown;
     if (takenDownMoved) askedService.takenDown = now.takenDown;
-    if (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt) return takenDownMoved;
+    // MOD-CANCEL (MC-APP-PROJECT): a moderator's takedown now CANCELS the project, and says whether its owner may replace it: the page open
+    // on it repaints with the plain cancelled pill and the edit, not «أُخفي بعد مراجعة بلاغ». A server before MC-S1 sends neither (false, false).
+    final bool markMoved = now.cancelledByModerator != askedService.cancelledByModerator || now.replaceable != askedService.replaceable;
+    if (markMoved) {
+      askedService
+        ..cancelledByModerator = now.cancelledByModerator
+        ..replaceable = now.replaceable;
+    }
+    if (now.status == askedService.status && now.cancelledAt == askedService.cancelledAt) return takenDownMoved || markMoved;
     askedService
       ..status = now.status
       ..completedAt = now.completedAt
