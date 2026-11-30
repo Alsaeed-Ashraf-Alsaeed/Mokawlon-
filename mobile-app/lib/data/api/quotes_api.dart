@@ -403,7 +403,8 @@ Map<String, dynamic> offerJsonFromApi(Map<String, dynamic> o, PlaceNames names, 
 
 /// D12's quote → the document shape `ServiceApplication.fromJson` reads. One table:
 ///   message, price, durationDays, validDays, materials, vat, vatRate, the four cost lines, status,
-///   negotiation, visitStatus by name, lostToHire (0479: a hire of another quote turned it out), closedByBlock (BL1's `closed_by_block_at`: the customer's block ended it) · filedAt → date · visitAt,
+///   negotiation, visitStatus by name, lostToHire (0479: a hire of another quote turned it out), closedByBlock (BL1's `closed_by_block_at`: the customer's block ended it),
+///   cancelledByModerator (a moderator's takedown of the project ended it) · filedAt → date · visitAt,
 ///   `null` → '' · proposedStages,
 ///   each `stageKey` → id · contractorPhone: the caller's own, which the API does not send —
 ///   the quote IS the caller's · rounds: none, which D12 does not carry (the negotiation is D18's) · changes: as sent (0513),
@@ -420,6 +421,8 @@ Map<String, dynamic> quoteJsonFromApi(Map<String, dynamic> q, {String contractor
       'lostToHire': q['lostToHire'] == true,
       // BL1's `closed_by_block_at`: the customer's block ended this offer (`rejected` too), closed for good; a server before it sends none: an offer no block ended.
       'closedByBlock': q['closedByBlock'] == true,
+      // A moderator's takedown of the project ended this offer (`rejected`, or the hired one still `approved`), closed for good; a server before the mark sends none: an offer no moderator ended.
+      'cancelledByModerator': q['cancelledByModerator'] == true,
       'price': q['price'] ?? 0,
       'durationDays': q['durationDays'] ?? 0,
       'validDays': q['validDays'] ?? 0,

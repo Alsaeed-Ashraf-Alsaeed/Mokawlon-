@@ -4,6 +4,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../../data/models/my_offer.dart' show OfferFilter;
 import '../../../data/models/service_application_model.dart';
 import '../../../styles/app_theme.dart';
 import '../notifications/arabic_relative_time.dart' show arabicRelativeTime;
@@ -138,6 +139,11 @@ String talkAgo(String at, {DateTime? now}) {
 /// offer cannot be accepted (`project_open`) and only the refusal is left, so the step says to reopen first (B-R-1).
 ({String title, String sub, IconData icon, Color colour, bool now}) offerOutcomeStep(ServiceApplication q,
     {required bool viewerIsCustomer, bool projectClosed = false, bool pairBlocked = false}) {
+  // A moderator's cancel of the project ended the offer, the hired one too (it is still `approved` with the mark, so this is asked before the status): «ملغي»,
+  // the word of its chip, for both sides and nothing more: no new sentence. The contractor's own page and card carry W5 beside it, as the lock under the offer.
+  if (q.modCancelled) {
+    return (title: OfferFilter.cancelled.label, sub: '', icon: Icons.block, colour: Colors.grey.shade700, now: true);
+  }
   switch (q.status) {
     case ServiceApplicationStatus.pending:
       // A blocked pair: the hire stays `hire_blocked` whatever the project's state, so the step must not promise «اقبل العرض» or a reopening

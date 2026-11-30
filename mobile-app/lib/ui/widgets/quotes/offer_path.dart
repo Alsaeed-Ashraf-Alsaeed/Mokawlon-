@@ -571,7 +571,8 @@ List<OfferPathItem> offerPathItems(
 /// «موعد جديد» (either side's), one under the other.
 Widget? _outcomeChild(ServiceApplication q,
     {required bool viewerIsCustomer, Widget? outcome, Widget? newPrice, Widget? scheduleNew}) {
-  if (!viewerIsCustomer && q.isApproved) return outcome;
+  // The accepted offer's commission note only while the hire stands: a hired offer a moderator's cancel ended is cancelled, and says so in its step.
+  if (!viewerIsCustomer && q.isApproved && !q.modCancelled) return outcome;
   if (!q.isPending) return null;
   final List<Widget> doors = <Widget>[
     if (!viewerIsCustomer && newPrice != null) newPrice,

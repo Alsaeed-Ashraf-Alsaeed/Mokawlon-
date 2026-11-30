@@ -89,6 +89,7 @@ class ModeratorOffer {
     required this.projectDeleted,
     required this.status,
     this.closedByBlock = false,
+    this.cancelledByModerator = false,
     required this.price,
     required this.filedAt,
     required this.rounds,
@@ -109,6 +110,10 @@ class ModeratorOffer {
   /// Whether the customer's block ended the offer (BL1's `closedByBlock`, on the quote the moderator reads as every reader carries it): a moderator
   /// reads that a block closed it, where the parties read it in their own words. False from a server before BL1.
   final bool closedByBlock;
+
+  /// Whether a moderator's takedown of the project ended the offer (`cancelledByModerator`, on the quote the moderator reads as every reader carries
+  /// it): a moderator reads that a moderator's cancel closed it, where the parties read it in their own words. False from a server before the mark.
+  final bool cancelledByModerator;
   final num price;
   final String filedAt;
   final List<QuoteRound> rounds;
@@ -132,6 +137,7 @@ class ModeratorOffer {
       projectDeleted: request['deleted'] == true,
       status: text(quote['status']),
       closedByBlock: quote['closedByBlock'] == true,
+      cancelledByModerator: quote['cancelledByModerator'] == true,
       price: quote['price'] is num ? quote['price'] as num : 0,
       filedAt: text(quote['filedAt']),
       rounds: <QuoteRound>[

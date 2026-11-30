@@ -6,6 +6,7 @@ import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data/api/chat_store.dart' show ChatOpened, ChatParty;
+import '../../data/mod_cancel_words.dart' show kModCancelCardLine;
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/chat_thread_model.dart';
 import '../../data/models/my_offer.dart';
@@ -641,6 +642,18 @@ class _OfferCard extends StatelessWidget {
               Text(
                 kBlockClosedLockLine,
                 key: ValueKey<String>('offerBlockClosed:${offer.key}'),
+                textAlign: TextAlign.right,
+                textDirection: TextDirection.rtl,
+                style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary, height: 1.5),
+              ),
+            ],
+            // An offer a moderator's cancel of the project closed (pending, or the hired one) says why under its pill (W5, the owner's words of 30 Nov 2026), where a
+            // refused or passed-over one says nothing more: it is closed for good, and the contractor reads that the moderator's cancel of the project closed it.
+            if (application.modCancelled) ...<Widget>[
+              SizedBox(height: 8.h),
+              Text(
+                kModCancelCardLine,
+                key: ValueKey<String>('offerModCancelled:${offer.key}'),
                 textAlign: TextAlign.right,
                 textDirection: TextDirection.rtl,
                 style: TextStyle(fontSize: 11.5.r, color: AppTheme.textSecondary, height: 1.5),

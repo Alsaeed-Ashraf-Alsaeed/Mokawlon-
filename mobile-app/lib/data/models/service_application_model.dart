@@ -510,6 +510,7 @@ class ServiceApplication {
     this.contractorFair,
     this.lostToHire = false,
     this.closedByBlock = false,
+    this.cancelledByModerator = false,
     this.filedPrice = 0,
     this.filedDurationDays = 0,
     this.priceMode = QuotePriceMode.total,
@@ -574,6 +575,17 @@ class ServiceApplication {
 
   /// Whether a block ended this offer: rejected by the customer's block, not refused on its own and not turned out by a hire of another.
   bool get blockClosed => isRejected && closedByBlock;
+
+  /// Whether a MODERATOR's takedown of the project ended this offer (modcancel plan v2.4's `applications.cancelled_by_moderator_at`, the API's
+  /// `cancelledByModerator`): a pending offer is `rejected` with the mark, and the hired one stays `approved` with it, both closed for good and
+  /// neither changing again. A boolean or nothing: anything else, and a server before the mark, is an offer no moderator's cancel ended, so the
+  /// offer is drawn as it is today. Asked through [modCancelled], which holds it to the two states the server's own CHECK allows. Read by `fromJson`,
+  /// never written by [toJson].
+  final bool cancelledByModerator;
+
+  /// Whether a moderator's cancel of the project ended this offer: the mark on a rejected or an approved offer, and never on a pending, a
+  /// withdrawn or a block-closed one (the server's three marks exclude one another, and a flag on a status it cannot hold is read as no flag).
+  bool get modCancelled => cancelledByModerator && !blockClosed && !lostToHire && (isRejected || isApproved);
 
   /// The price and days the offer was FILED at, before any round moved them, where the server says so (`filedPrice`,
   /// `filedDurationDays`); 0 where it does not. Today's server (0489) keeps only the price that stands, so a talk that
@@ -1121,6 +1133,7 @@ class ServiceApplication {
       // A boolean or nothing: anything else, from a server before 0479 too, is a quote nobody's hire turned out.
       lostToHire: json['lostToHire'] == true,
       closedByBlock: json['closedByBlock'] == true,
+      cancelledByModerator: json['cancelledByModerator'] == true,
       filedPrice: asNum(json['filedPrice']) <= 0
           ? 0
           : (asNum(json['filedPrice']) > kMaxQuotePrice ? kMaxQuotePrice : asNum(json['filedPrice'])),

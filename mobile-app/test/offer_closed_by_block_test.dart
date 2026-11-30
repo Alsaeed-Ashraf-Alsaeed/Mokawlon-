@@ -118,8 +118,8 @@ void main() {
       expect(OfferFilter.fromStatus(_offer('pending')), OfferFilter.open);
       expect(OfferFilter.fromStatus(_offer('approved')), OfferFilter.accepted);
       expect(OfferFilter.cancelled.label, 'ملغي');
-      // BL3 widened the chip's hint (S19), now that the server ends offers by a block: both of the state's causes, in the owner's words.
-      expect(OfferFilter.cancelled.hint, 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك');
+      // W4 (modcancel, 30 Nov) widened S19's hint to the state's three causes, in the owner's words.
+      expect(OfferFilter.cancelled.hint, 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك، أو ألغى المشرف المشروع');
     });
   });
 

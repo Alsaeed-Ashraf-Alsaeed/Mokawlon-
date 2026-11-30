@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_bloc/flutter_bloc.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+import '../../data/mod_cancel_words.dart' show kModCancelCardLine;
 import '../../data/models/asked_service_model.dart';
 import '../../data/models/company_model.dart';
 import '../../data/models/my_offer.dart';
@@ -303,8 +304,10 @@ String rejectConfirmLine(String contractorName) => 'سيتم رفض عرض $cont
     'ويبقى مشروعك مفتوحًا لبقية العروض. هل تريد المتابعة؟';
 
 /// The lock under the contractor's own quote where none may be filed or edited, or null where one may: a quote closed for good
-/// first (not picked, refused, withdrawn), whatever the project says, then a project off the market.
+/// first (a moderator's cancel of the project, not picked, refused, withdrawn), whatever the project says, then a project off the market. A quote a
+/// moderator's cancel ended says W5 (the owner's words of 30 Nov 2026, [kModCancelCardLine]), the hired one too: it is still `approved` with the mark.
 String? myQuoteLockLine(ServiceApplication? mine, AskedService project) {
+  if (mine != null && mine.modCancelled) return kModCancelCardLine;
   if (mine != null && mine.blockClosed) return kBlockClosedLockLine;
   if (mine != null && mine.notPicked) return kNotPickedLockLine;
   if (mine != null && mine.isRejected) return kRefusedLockLine;
@@ -316,6 +319,8 @@ String? myQuoteLockLine(ServiceApplication? mine, AskedService project) {
 }
 
 ({IconData icon, String label, Color colour}) myQuoteStatus(ServiceApplication mine) {
+  // A moderator's cancel of the project ended it, the hired offer included: «ملغي», the word of its chip, and no new sentence (W5 is the lock under it).
+  if (mine.modCancelled) return (icon: Icons.block, label: OfferFilter.cancelled.label, colour: Colors.grey.shade700);
   if (mine.isApproved) return (icon: Icons.check_circle, label: 'تم قبول عرضك', colour: const Color(0xFF2E7D32));
   if (mine.isWithdrawn) return (icon: Icons.undo, label: 'سحبت هذا العرض', colour: Colors.blueGrey.shade600);
   if (mine.blockClosed) return (icon: Icons.block, label: kBlockClosedStepTitle, colour: Colors.grey.shade700);
@@ -332,6 +337,7 @@ String? myQuoteLockLine(ServiceApplication? mine, AskedService project) {
 /// after the hire, «مقبول» otherwise; another «لم يُختر» when the hire turned it out, «مرفوض» when the customer refused it on
 /// its own; «سحب المقاول عرضه» once withdrawn. Null while it waits: no word.
 String? offerStandingWord(ServiceApplication application, AskedService project) {
+  if (application.modCancelled) return OfferFilter.cancelled.label;
   if (application.isApproved) {
     if (project.isCancelled) return OfferFilter.cancelled.label;
     if (project.isCompleted) return OfferFilter.done.label;
@@ -2750,7 +2756,8 @@ class _ApplicationsSectionState extends State<ApplicationsSection> {
           //    takes no new offers and no edits, and says so instead of
           //    drawing a button whose write the cubit now refuses.
           //  * Otherwise: apply, when nothing was sent.
-          if (!hired) ...<Widget>[
+          // A hired offer a moderator's cancel ended is closed for good too: its lock line (W5) is drawn under it, where an ordinary hire has none.
+          if (!hired || _mine!.modCancelled) ...<Widget>[
             SizedBox(height: 12.h),
             if (myQuoteLockLine(_mine, widget.askedService) case final String lock)
               Container(

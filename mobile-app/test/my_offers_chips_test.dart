@@ -316,7 +316,7 @@ void main() {
         reason: 'work going on in the accent, a cancelled one in grey');
     await _tapChip(tester, 'cancelled');
     expect(quotes.asked.last, 'cancelled|latest|true');
-    expect(find.text('قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك'), findsOneWidget);
+    expect(find.text('قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك، أو ألغى المشرف المشروع'), findsOneWidget);
     expect(find.text('تركيب بلاط حمام'), findsOneWidget);
     expect(find.text('دهان واجهة فيلا'), findsNothing);
     await _tapChip(tester, 'accepted');
@@ -481,7 +481,7 @@ void main() {
       await _tapChip(tester, 'cancelled');
       expect(tester.takeException(), isNull, reason: 'text at $scale, «ملغي»');
       final Finder hint = find.byKey(const ValueKey<String>('offerChipHint'));
-      expect(tester.widget<Text>(hint).data, 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك', reason: 'the chip says S19 at $scale');
+      expect(tester.widget<Text>(hint).data, 'قُبل عرضك ثم ألغى العميل المشروع، أو أُلغي عرضك لأن العميل حظرك، أو ألغى المشرف المشروع', reason: 'the chip says W4 at $scale');
       expect(tester.renderObject<RenderParagraph>(hint).didExceedMaxLines, isFalse, reason: 'S19 is whole, no ellipsis, at text $scale');
     }
   });

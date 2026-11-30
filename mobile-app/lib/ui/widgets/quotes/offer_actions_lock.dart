@@ -28,12 +28,17 @@ const String kOfferBlockedLine = 'لا يمكن متابعة هذا العرض �
 
 /// The line that says why the contractor's doors on [offer] are shut over [project], or null where they are open. Only a PENDING
 /// offer has such doors; a closed offer (hired, refused, withdrawn, passed over) says its own state elsewhere, so this says
-/// nothing for it: ask [offerMayChange] when the question is «may I draw the button».
+/// nothing for it: ask [offerMayChange] when the question is «may I draw the button». The one exception is an offer a moderator's cancel of
+/// the project ended ([ServiceApplication.modCancelled], pending or hired): its project is gone to him, so it says so.
 ///
 /// What the app can see of the three locks: the project's status (closed, completed, cancelled), a takedown the owner's reads
 /// mark, and a customer the reader blocked (D2's `customerBlockedByCaller`). A block the customer put on the contractor, and a
 /// customer whose account is gone, hide the project from the contractor altogether, so no page draws a button over them.
 String? offerActionsLock(ServiceApplication offer, AskedService project) {
+  // A moderator's cancel of the project ended the offer, pending or hired (the mark): the project is gone to the contractor, and the page he holds may still be the
+  // one read before it (it reads again when it is shown, or on a push), so the offer itself says it, whatever that page's project still says. No new sentence: the
+  // line a taken-down project already has.
+  if (offer.modCancelled) return kOfferProjectGoneLine;
   if (!offer.isPending) return null;
   if (project.customerBlockedByCaller) return kOfferBlockedLine;
   if (project.takenDown) return kOfferProjectGoneLine;
@@ -59,7 +64,9 @@ const String kVisitGoneLine = 'لا يمكن ترتيب معاينة الآن ل
 /// knows of (the customer's own list, `_contractorBlockedByMe`); the contractor's reading of the project carries his own ([AskedService.customerBlockedByCaller]).
 String? visitArrangeLock(ServiceApplication offer, AskedService project, {bool pairBlocked = false}) {
   if (pairBlocked || project.customerBlockedByCaller) return kVisitBlockedLine;
-  if (project.takenDown) return kVisitGoneLine;
+  // A moderator's cancel of the project ended the offer (the mark), and its visit with it: the server takes none (`project_open`), and the project is gone to him, whatever the
+  // page he holds still says of it (the hired offer included, whose project the page may still read as under way).
+  if (project.takenDown || offer.modCancelled) return kVisitGoneLine;
   final bool live = offer.isApproved ? project.isInProgress : offer.isPending && project.isOpen;
   return live ? null : kVisitClosedLine;
 }

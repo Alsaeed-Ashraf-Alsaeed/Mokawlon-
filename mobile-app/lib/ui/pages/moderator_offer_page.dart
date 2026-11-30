@@ -7,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import '../../data/api/api_client.dart';
 import '../../data/api/api_messages.dart';
 import '../../data/api/report_queue_api.dart';
+import '../../data/mod_cancel_words.dart' show kModCancelModeratorLine;
 import '../../data/models/moderator_offer.dart';
 import '../../data/models/schedule_round_model.dart';
 import '../../data/models/service_application_model.dart';
@@ -151,7 +152,7 @@ class _ModeratorOfferPageState extends State<ModeratorOfferPage> with ReadsAgain
           Text(
             <String>[
               o.price > 0 ? 'السعر الحالي ${formatRiyals(o.price)}' : 'لم يُحدَّد السعر',
-              moderatorOfferStatus(o.status, closedByBlock: o.closedByBlock),
+              moderatorOfferStatus(o.status, closedByBlock: o.closedByBlock, cancelledByModerator: o.cancelledByModerator),
               if (o.projectDeleted) kModeratorProjectGone,
             ].join(' · '),
             textAlign: TextAlign.right,
@@ -187,8 +188,11 @@ String _when(String at) {
 }
 
 /// The offer's own status, in a word. A rejected offer the customer's block ended says so (S22, the owner's words of 27 and 28 Nov 2026): a moderator
-/// reads that a block closed it, where «رفضه العميل أو اختير غيره» would say a decision did.
-String moderatorOfferStatus(String status, {bool closedByBlock = false}) => switch (status) {
+/// reads that a block closed it, where «رفضه العميل أو اختير غيره» would say a decision did. An offer a moderator's cancel of the project ended
+/// says so in W6 (the owner's words of 30 Nov 2026), rejected or still approved (the hired one): a moderator reads that a moderator closed it, where
+/// «تم قبول العرض» would say the hire stands. The mark is held to the two states it can sit on, as the server's own CHECK holds it.
+String moderatorOfferStatus(String status, {bool closedByBlock = false, bool cancelledByModerator = false}) => switch (status) {
+      'approved' || 'rejected' when cancelledByModerator && !closedByBlock => kModCancelModeratorLine,
       'approved' => 'تم قبول العرض',
       'rejected' when closedByBlock => 'أُلغي بسبب حظر العميل للمقاول',
       'rejected' => 'رفضه العميل أو اختير غيره',
