@@ -32,6 +32,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/models/asked_service_model.dart';
 import 'package:real_state/data/models/service_application_model.dart';
 import 'package:real_state/data/text_cut.dart' show cutTextToCodePoints;
+import 'package:real_state/ui/widgets/home/animations.dart' show SkeletonBox;
 import 'package:real_state/ui/widgets/home/remote_image.dart' show RemoteAvatar, RemoteImage, kCustomerPictureAsset;
 import 'package:real_state/ui/widgets/quotes/minute_clock.dart' show MinuteClockScope, kMinuteTick;
 import 'package:real_state/ui/widgets/quotes/negotiation_thread.dart';
@@ -43,6 +44,8 @@ import 'package:real_state/ui/widgets/quotes/quote_message_limit.dart' show kMax
 import 'package:real_state/ui/widgets/quotes/set_price.dart' show SetPriceNeeds;
 import 'package:real_state/ui/widgets/quotes/step_comment.dart';
 import 'package:real_state/ui/widgets/quotes/talk_header.dart' show TalkHeader;
+
+import 'remote_image_failure_support.dart';
 
 const String _words = 'نبدأ العمل بعد الاتفاق مباشرة، وأوفر المواد من مورد معتمد، وأسلم المشروع في الموعد المحدد مع ضمان على التنفيذ. ';
 
@@ -417,6 +420,22 @@ void main() {
       expect(avatar.url, _posterPhoto);
       expect(avatar.fallbackAsset, kCustomerPictureAsset, reason: 'RemoteImage\'s error builder draws it where the image fails to load (remote_image.dart `_fallback`)');
       expect(tester.takeException(), isNull);
+    });
+
+    // A-IMG (offrw's small batch, R-1): the sentence above is a pin on the parameter alone. This is the failure itself, walked: her photograph's loads
+    // fail, the avatar draws the stock picture of a customer, and no skeleton is left shimmering (a laddered `t2_` photograph used to leave one up).
+    testWidgets('D1 FALLBACK, WALKED: her photograph does NOT LOAD (a plain url, then a laddered one): the stock picture of a customer is drawn and no skeleton is left up',
+        (WidgetTester tester) async {
+      for (final String photo in <String>[_posterPhoto, 'https://img.invalid/public/images/t2_poster.webp']) {
+        await _pump(tester, _page(_offer(rounds: _whole()), project: _project(photo: photo)));
+        final Finder avatar = _in('quoteNote1', find.byType(RemoteAvatar));
+        expect(pendingNetworkImages(tester, scope: avatar).map(urlOf), isNotEmpty, reason: '$photo: the avatar is waiting on the network');
+        final List<String> steps = await walkFailures(tester, scope: avatar);
+        expect(steps, isNotEmpty, reason: photo);
+        expect(pendingNetworkImages(tester), isEmpty, reason: '$photo: nothing is left waiting: $steps');
+        expect(assetsDrawn(tester), <String>[kCustomerPictureAsset], reason: '$photo: the stock picture of a customer, once: $steps');
+        expect(find.byType(SkeletonBox), findsNothing, reason: '$photo: no skeleton shimmers for ever: $steps');
+      }
     });
 
     testWidgets('the customer\'s card names the project\'s poster nowhere: «أنت» is her own words, and the viewer\'s photograph is her own', (WidgetTester tester) async {

@@ -169,8 +169,11 @@ class RemoteImage extends StatelessWidget {
           // `allowUpscaling` is false — so this layer costs a 480px bitmap and
           // is stretched by the paint, which is exactly the blurry preview
           // wanted. If it is not cached yet, ~30 KB alongside the full-size
-          // fetch buys the picture appearing sooner.
-          onError: (_) => _loading(),
+          // fetch buys the picture appearing sooner. If it FAILS, the stock picture, never a skeleton: the layer
+          // above says nothing when its own load fails, so a skeleton here would shimmer for ever with nothing
+          // ever drawn in its place (offrw's small batch, A-IMG R-1). While it loads, its frame placeholder is
+          // still the skeleton.
+          onError: (_) => _fallback(),
         ),
         fullSize,
       ],
