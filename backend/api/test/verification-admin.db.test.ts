@@ -27,8 +27,8 @@ let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 const MODERATOR = '+966552180111', A = '+966552180112', B = '+966552180113', CUSTOMER = '+966552180114', MODERATOR_CONTRACTOR = '+966552180214';
 // 0530: people the owner plants (nobody signs in as them): badges that stand, and the states the verified list must leave out.
 const V1 = '+966552180301', V2 = '+966552180302', V3 = '+966552180303', PENDING = '+966552180304', REFUSED = '+966552180305',
-  RENAMED = '+966552180306', DELETED = '+966552180307', SUSPENDED = '+966552180308';
-const PHONES = [MODERATOR, A, B, CUSTOMER, MODERATOR_CONTRACTOR, V1, V2, V3, PENDING, REFUSED, RENAMED, DELETED, SUSPENDED];
+  RENAMED = '+966552180306', DELETED = '+966552180307', SUSPENDED = '+966552180308', W1 = '+966552180309', W2 = '+966552180310', W3 = '+966552180311';
+const PHONES = [MODERATOR, A, B, CUSTOMER, MODERATOR_CONTRACTOR, V1, V2, V3, PENDING, REFUSED, RENAMED, DELETED, SUSPENDED, W1, W2, W3];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -352,6 +352,30 @@ describe('0530: a moderator removes a badge already given: the verified list, an
       await owner!.query('UPDATE moderator_elevations SET revoked_at = now() WHERE account_id = $1', [both.id]);
       try { assert.deepEqual(refusal(await queue(app, both, '?status=verified')), { status: 403, code: 'forbidden', reason: 'not_elevated' }, 'a moderator who has not stepped up'); }
       finally { await owner!.query('UPDATE moderator_elevations SET revoked_at = NULL WHERE account_id = $1', [both.id]); }
+    } finally { await app.close(); }
+  });
+
+  test('the verified list breaks a tie by its OWN order, not by the index it happens to be served from: with every index scan switched off, three badges decided at one instant still come newest account id first, and a cursor inside them repeats and skips nothing', async (t) => {
+    if (needDb(t)) return; const app = serve();
+    try {
+      const ids: string[] = [];
+      for (const [phone, name] of [[W1, 'مؤسسة التعادل الأولى'], [W2, 'مؤسسة التعادل الثانية'], [W3, 'مؤسسة التعادل الثالثة']]) ids.push(await plant(app, phone, name, { by: moderator, status: 'verified' }));
+      // One instant, above every other case's dates. The ids are time-ordered, so the order the rows were written in is the REVERSE of the order the list owes.
+      const at = new Date(Date.now() + 6 * 365 * 86_400_000);
+      for (const id of ids) await decidedAt(id, at);
+      const owed = [...ids].sort().reverse();
+      assert.deepEqual(owed, [...ids].reverse(), 'CONTROL: the rows were written oldest id first, so a heap-order answer is the wrong one');
+      const sessionId = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [moderator.id])).rows[0].id as string;
+      // The read is core's own, as the route calls it, with the planner kept off every index: the page's order is then the query's ORDER BY alone.
+      const page = (cursor: string | null, limit: number) => withActor(pool!, { role: 'user', accountId: moderator.id, sessionId }, async (tx) => {
+        for (const knob of ['enable_indexscan', 'enable_indexonlyscan', 'enable_bitmapscan']) await tx.query(`SET LOCAL ${knob} = off`);
+        return verificationQueue(tx, { status: 'verified', limit, cursor });
+      });
+      const first = await page(null, 2);
+      assert.deepEqual(first.items.map((x) => x.accountId), [owed[0], owed[1]], 'a tie is broken by the plan, not by account id descending');
+      assert.ok(first.nextCursor, 'a page that ends inside a run of equal instants has a next page');
+      const second = await page(first.nextCursor, 2);
+      assert.deepEqual(second.items.map((x) => x.accountId).slice(0, 1), [owed[2]], 'the next page repeats or skips a row of the same instant');
     } finally { await app.close(); }
   });
 
