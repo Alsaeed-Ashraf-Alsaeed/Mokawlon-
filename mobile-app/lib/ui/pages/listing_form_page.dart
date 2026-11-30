@@ -32,6 +32,7 @@ import '../widgets/custom_textformfield.dart';
 import '../widgets/marketplace/form_number_formatter.dart';
 import '../widgets/marketplace/goods_date_field.dart';
 import '../widgets/quotes/quote_terms.dart' show quoteDate, riyadhToday;
+import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
 import '../widgets/home/profile_section.dart';
 import '../widgets/properties/spec_field_input.dart';
 import '../widgets/request/site_photos.dart';
@@ -56,8 +57,11 @@ class _Limits {
   /// written down.
   // ignore: unused_field
   static const int district = 60;
+
+  /// «الماركة» and «الموديل» (the model's is [kListingModelMaxLength], one number for the box, the fold of an old part's number and the server) are bounded in CODE POINTS, which is what the
+  /// server counts (`brand` and `model` `maxLength: 40`, Ajv; `CHECK (length(brand) <= 40)`, 0090_listings.sql): the boxes carry a [CodePointLimit], not a text field's own `maxLength`, which counts
+  /// what a reader sees as one letter, so forty letters typed with their marks passed the field and were refused by the server at the send.
   static const int brand = 40;
-  static const int model = 40;
 }
 
 /// Publishing — or re-publishing — one marketplace listing: a five-step wizard.
@@ -2072,7 +2076,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
             key: const ValueKey<String>('goods-brand'),
             width: double.infinity,
             height: 52.h,
-            maxLength: _Limits.brand,
+            inputFormatters: const <TextInputFormatter>[CodePointLimit(_Limits.brand)],
             controller: _brand,
             focusNode: _focus[ListingFieldIds.brand],
             enabled: !_busy,
@@ -2094,7 +2098,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
               key: const ValueKey<String>('goods-model'),
               width: double.infinity,
               height: 52.h,
-              maxLength: _Limits.model,
+              inputFormatters: const <TextInputFormatter>[CodePointLimit(kListingModelMaxLength)],
               controller: _model,
               focusNode: _focus[ListingFieldIds.model],
               enabled: !_busy,
