@@ -14,6 +14,8 @@ import '../../data/images/private_image.dart';
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
+import '../widgets/moderator_takedown.dart' show kTakedownNoteMax, takedownNote;
+import '../widgets/notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../widgets/reads_again_when_shown.dart';
 
 /// «طلبات التوثيق» (V3): the requests waiting, oldest first (P4), each decided
@@ -25,6 +27,10 @@ import '../widgets/reads_again_when_shown.dart';
 ///
 /// The document opens on a tap, never with the row: P6 records every look, so
 /// a list that loaded each document would record looks nobody took.
+///
+/// A second tab, «الموثّقون» (0530, the owner's «yes» of 28 Nov to the A3 review's L-1): the badges that stand, the newest given first (P4
+/// `status=verified`), each with «إزالة التوثيق», one dialog that is the confirmation and the reason the person reads. The removal is its own door,
+/// so it means «the badge stands now»; it tells the person and nobody else (the server's), and the page reads itself again like the other tab.
 ///
 /// A refusal of the step-up (403) means the elevation lapsed: it is cleared
 /// and the page leaves, and the hub behind it is the gate again.
@@ -51,6 +57,25 @@ const String kQueueReplaced = 'أرسل المقاول طلباً جديداً �
 const String kQueueOwn = 'لا يمكنك البت في طلب توثيق حسابك — يبت فيه مشرف آخر';
 const String kQueueOwnAlone = 'لا يمكنك البت في طلب توثيق حسابك';
 
+/// The second tab's sentences (0530; COPY-FINAL «## A5»).
+const String kQueueTabPending = 'بانتظار المراجعة';
+const String kQueueTabVerified = 'الموثّقون';
+const String kQueueVerifiedEmpty = 'لا توجد حسابات موثّقة حتى الآن';
+const String kQueueVerifiedLoadFailed = 'تعذر تحميل الحسابات الموثّقة — تأكد أنك مسجل بحساب مشرف';
+const String kQueueRemove = 'إزالة التوثيق';
+const String kQueueRemoveReason = 'سبب الإزالة (يصل لصاحب الحساب)';
+const String kQueueRemoved = 'تمت إزالة التوثيق وإبلاغ صاحب الحساب';
+const String kQueueRemoveFailed = 'تعذرت إزالة التوثيق، حاول مرة أخرى';
+/// The badge no longer stands (removed already by another moderator, or lost by a rename): 404 or 409 `not_verified`.
+const String kQueueNotVerified = 'لم يعد هذا الحساب موثّقًا — أُعيد تحميل القائمة';
+/// His own badge: another moderator removes it, said only when the server says one exists (as [kQueueOwn]); alone, and on a 409 `party`, the short form.
+const String kQueueOwnRemove = 'لا يمكنك إزالة توثيق حسابك — يزيله مشرف آخر';
+const String kQueueOwnRemoveAlone = 'لا يمكنك إزالة توثيق حسابك';
+/// «تم التوثيق منذ 3 أيام»: the moment the badge was given, in the app's own «منذ» words.
+String queueVerifiedAgo(DateTime decidedAt, {DateTime? now}) => 'تم التوثيق ${arabicRelativeTime(decidedAt, now: now)}';
+/// The dialog's line, naming the account.
+String queueRemoveMessage(String name) => 'سيختفي شعار «موثّق» من حساب $name لدى الجميع، وسيصله إشعار بالإزالة وسببها.';
+
 class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> with ReadsAgainWhenShown<VerificationQueueApiPage> {
   late final VerificationQueueApi _queue = widget.queue ?? VerificationQueueApi.fromEnvironment();
 
@@ -63,6 +88,8 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
   late final SignedReads _reads =
       widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
 
+  /// The list on screen (0530): the requests waiting, or the badges that stand. Every read, next page and read-again asks for THIS one.
+  VerificationTab _tab = VerificationTab.pending;
   List<VerificationRow> _rows = <VerificationRow>[];
   /// The queue's next page, and only its answer writes it: null is the end.
   String? _next;
@@ -150,7 +177,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       });
     }
     try {
-      final VerificationQueuePage page = await _queue.pending();
+      final VerificationQueuePage page = await _queue.page(_tab);
       if (!mounted || read != _listReads) return;
       final Set<String> since = _decided.skip(decided).toSet();
       final List<VerificationRow> rows = <VerificationRow>[
@@ -177,7 +204,9 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
         _loading = false;
         _error = e is ApiException && e.isNetwork
             ? apiMessage(e)
-            : 'تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف';
+            : _tab == VerificationTab.verified
+                ? kQueueVerifiedLoadFailed
+                : 'تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف';
       });
     }
   }
@@ -208,7 +237,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
     _loadingMore = true;
     final int read = _listReads;
     try {
-      final VerificationQueuePage page = await _queue.pending(cursor: cursor);
+      final VerificationQueuePage page = await _queue.page(_tab, cursor: cursor);
       if (!mounted || read != _listReads) return;
       setState(() {
         final Set<String> shown = <String>{for (final VerificationRow r in _rows) r.accountId};
@@ -284,6 +313,59 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
     showDoneToast(approve ? 'تم توثيق الحساب وإبلاغ صاحبه' : 'تم رفض الطلب وإبلاغ صاحبه', context);
   }
 
+  /// A tab chosen: the other list is let go of (its rows, its cursor, its open documents) and the chosen one is read, not quietly, which bumps [_listReads]: an
+  /// answer for the tab left that comes back late is dropped, as a next page asked of it is.
+  void _choose(VerificationTab tab) {
+    if (tab == _tab) return;
+    setState(() {
+      _tab = tab;
+      _rows = <VerificationRow>[];
+      _next = null;
+      _opened.clear();
+    });
+    _load();
+  }
+
+  /// «إزالة التوثيق»: ONE dialog, the confirmation and the reason the person reads. Cancel sends nothing. The refusals are the verdict's own, in the
+  /// removal's words: the step-up lapsed leaves; 404 or `not_verified` (somebody removed it first, or the account lost it by a rename) drops the row and reads
+  /// again; `replaced` reads again; `party` turns the row into his own; anything else keeps the row.
+  Future<void> _remove(VerificationRow row) async {
+    final String? note = await showDialog<String>(context: context, builder: (BuildContext ctx) => _RemovalDialog(name: row.name));
+    if (note == null || !mounted) return;
+    setState(() => _busy.add(row.accountId));
+    try {
+      await _queue.remove(row, note: note);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _busy.remove(row.accountId));
+      if (_lapsed(e)) return _stepUp();
+      final String? reason = e is ApiException && e.code == 'conflict' ? e.reason : null;
+      if ((e is ApiException && e.code == 'not_found') || reason == 'not_verified') {
+        _decided.add(row.accountId);
+        setState(() => _rows = _without(row));
+        showAlertToast(kQueueNotVerified, context);
+        await _load(quiet: true);
+      } else if (reason == 'replaced') {
+        showAlertToast(kQueueReplaced, context);
+        await _load();
+      } else if (reason == 'party') {
+        setState(() => _rows = <VerificationRow>[for (final VerificationRow r in _rows) r.accountId == row.accountId ? r.asOwn() : r]);
+        showAlertToast(kQueueOwnRemoveAlone, context);
+      } else {
+        showAlertToast(kQueueRemoveFailed, context);
+      }
+      return;
+    }
+    // The door tells the person in the same transaction, so this says what was done and that he was told.
+    _decided.add(row.accountId);
+    if (!mounted) return;
+    setState(() {
+      _busy.remove(row.accountId);
+      _rows = _without(row);
+    });
+    showDoneToast(kQueueRemoved, context);
+  }
+
   List<VerificationRow> _without(VerificationRow row) =>
       <VerificationRow>[for (final VerificationRow r in _rows) if (r.accountId != row.accountId) r];
 
@@ -299,7 +381,43 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       backgroundColor: AppTheme.surface,
       appBar: AppTheme.appBar(context, 'طلبات التوثيق'),
       body: SafeArea(
-        child: _loading
+        child: Column(
+          children: <Widget>[
+            _tabBar(),
+            Expanded(child: _list()),
+          ],
+        ),
+      ),
+    );
+  }
+
+  /// The two lists (0530), the look of the other queues' tab row (`QueueTabBar`): two chips in a wrap, so both stay in view on a narrow phone.
+  Widget _tabBar() {
+    Widget chip(VerificationTab tab, String label) => ChoiceChip(
+          key: ValueKey<String>('verification-tab-${tab.wire}'),
+          label: Text(label, style: TextStyle(fontSize: 12.5.r)),
+          selected: tab == _tab,
+          selectedColor: AppTheme.accent.withValues(alpha: 0.12),
+          onSelected: (_) => _choose(tab),
+        );
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16.w, 10.h, 16.w, 4.h),
+      child: Align(
+        alignment: AlignmentDirectional.centerStart,
+        child: Wrap(
+          spacing: 8.w,
+          runSpacing: 6.h,
+          children: <Widget>[
+            chip(VerificationTab.pending, kQueueTabPending),
+            chip(VerificationTab.verified, kQueueTabVerified),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _list() {
+    return _loading
             ? const Center(child: CircularProgressIndicator())
             // Decisions emptied the list after a next page failed: that
             // failure is the page's now, never the empty sentence.
@@ -318,7 +436,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
                               Icon(Icons.verified_user_outlined, size: 44.r, color: AppTheme.textFaint),
                               SizedBox(height: 10.h),
                               Text(
-                                'لا توجد طلبات توثيق بانتظار المراجعة',
+                                _tab == VerificationTab.verified ? kQueueVerifiedEmpty : 'لا توجد طلبات توثيق بانتظار المراجعة',
                                 textAlign: TextAlign.center,
                                 style: TextStyle(fontSize: 13.r, color: AppTheme.textSecondary),
                               ),
@@ -348,9 +466,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
                               );
                             },
                           ),
-                  ),
-      ),
-    );
+                  );
   }
 
   Widget _errorView() {
@@ -415,7 +531,9 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
                   SizedBox(width: 8.w),
                   Expanded(
                     child: Text(
-                      row.anotherModerator ? kQueueOwn : kQueueOwnAlone,
+                      _tab == VerificationTab.verified
+                          ? (row.anotherModerator ? kQueueOwnRemove : kQueueOwnRemoveAlone)
+                          : (row.anotherModerator ? kQueueOwn : kQueueOwnAlone),
                       textAlign: TextAlign.right,
                       style: TextStyle(fontSize: 12.r, height: 1.5, fontWeight: FontWeight.w600, color: AppTheme.textPrimary),
                     ),
@@ -452,11 +570,37 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
                 label: Text('عرض صورة الوثيقة', style: TextStyle(fontSize: 12.r, color: AppTheme.accent)),
               ),
           ],
-          if (!row.own) ...<Widget>[
+          if (_tab == VerificationTab.verified) ...<Widget>[
+            if (row.decidedAt != null)
+              Padding(
+                padding: EdgeInsets.only(top: 8.h),
+                child: Text(queueVerifiedAgo(row.decidedAt!),
+                    key: ValueKey<String>('verification-ago-${row.accountId}'),
+                    textAlign: TextAlign.right,
+                    style: TextStyle(fontSize: 11.5.r, color: AppTheme.textFaint)),
+              ),
+            if (!row.own) ...<Widget>[SizedBox(height: 12.h), _removal(row, busy)],
+          ] else if (!row.own) ...<Widget>[
             SizedBox(height: 12.h),
             _verdicts(row, busy),
           ],
         ],
+      ),
+    );
+  }
+
+  /// The one action of a badge that stands (0530): drawn on every badge but the moderator's own.
+  Widget _removal(VerificationRow row, bool busy) {
+    return Align(
+      alignment: AlignmentDirectional.centerStart,
+      child: OutlinedButton.icon(
+        key: ValueKey<String>('verification-remove-${row.accountId}'),
+        onPressed: busy ? null : () => _remove(row),
+        icon: busy
+            ? SizedBox(width: 14.r, height: 14.r, child: const CircularProgressIndicator(strokeWidth: 2, color: Colors.redAccent))
+            : Icon(Icons.remove_moderator_outlined, size: 15.r, color: Colors.redAccent),
+        label: Text(kQueueRemove, style: TextStyle(fontSize: 12.r, color: Colors.redAccent)),
+        style: OutlinedButton.styleFrom(side: const BorderSide(color: Colors.redAccent)),
       ),
     );
   }
@@ -593,6 +737,72 @@ class _ReasonDialogState extends State<_ReasonDialog> {
             style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
             onPressed: () => Navigator.of(context).pop(_reason.text.trim()),
             child: Text('رفض الطلب', style: TextStyle(fontSize: 13.r, color: Colors.white)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// «إزالة التوثيق»: the confirmation and the reason in ONE dialog (a second «هل أنت متأكد؟» would add a tap and no information; the takedown's box does the same).
+/// The red button waits for a reason of at least three characters, the takedown's rule (`takedownNote`, reused, not copied), and answers the trimmed note;
+/// «إلغاء» answers null and sends nothing. It owns its controller, disposed with it.
+class _RemovalDialog extends StatefulWidget {
+  const _RemovalDialog({required this.name});
+
+  final String name;
+
+  @override
+  State<_RemovalDialog> createState() => _RemovalDialogState();
+}
+
+class _RemovalDialogState extends State<_RemovalDialog> {
+  final TextEditingController _note = TextEditingController();
+
+  @override
+  void dispose() {
+    _note.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final String? note = takedownNote(_note.text);
+    return Directionality(
+      textDirection: TextDirection.rtl,
+      child: AlertDialog(
+        backgroundColor: Colors.white,
+        title: Text(kQueueRemove, style: TextStyle(fontSize: 15.r, fontWeight: FontWeight.bold, color: AppTheme.accent)),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: <Widget>[
+            Text(queueRemoveMessage(widget.name), style: TextStyle(fontSize: 13.r, height: 1.6, color: AppTheme.textPrimary)),
+            SizedBox(height: 12.h),
+            TextField(
+              key: const ValueKey<String>('verification-removal-note'),
+              controller: _note,
+              autofocus: true,
+              minLines: 2,
+              maxLines: 4,
+              maxLength: kTakedownNoteMax,
+              textAlign: TextAlign.right,
+              style: TextStyle(fontSize: 13.r),
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(labelText: kQueueRemoveReason, border: OutlineInputBorder()),
+            ),
+          ],
+        ),
+        actions: <Widget>[
+          TextButton(
+            onPressed: () => Navigator.of(context).pop(),
+            child: Text('إلغاء', style: TextStyle(fontSize: 13.r, color: Colors.black54)),
+          ),
+          ElevatedButton(
+            key: const ValueKey<String>('verification-removal-confirm'),
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: note == null ? null : () => Navigator.of(context).pop(note),
+            child: Text(kQueueRemove, style: TextStyle(fontSize: 13.r, color: Colors.white)),
           ),
         ],
       ),

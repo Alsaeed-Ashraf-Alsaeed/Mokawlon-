@@ -23,6 +23,7 @@ class VerificationRow {
     required this.scanNote,
     this.own = false,
     this.anotherModerator = false,
+    this.decidedAt,
   });
 
   /// P4's row. The name is the contractor's as they asked, or the account's
@@ -48,6 +49,8 @@ class VerificationRow {
       own: m['own'] == true,
       // Literal true only, and only the server's word (0524): a missing, null or any other value is «none», and the card promises nothing.
       anotherModerator: m['anotherModerator'] == true,
+      // When the request was decided, which on the verified tab is when the badge was given (0530). Null where the server sent none.
+      decidedAt: m['decidedAt'] is String ? DateTime.tryParse(m['decidedAt'] as String) : null,
     );
   }
 
@@ -82,6 +85,9 @@ class VerificationRow {
   /// where he is the only one, where the server never said it, and on every row that is not his own. His card makes the promise only when this is true.
   final bool anotherModerator;
 
+  /// When the request was decided; on a verified row, when the badge was given. Null for a pending row and where the server sent none.
+  final DateTime? decidedAt;
+
   /// The same row, marked as the caller's own: a verdict refused as `party` is the server's word that it is (a read that never said so).
   VerificationRow asOwn() => VerificationRow(
         accountId: accountId,
@@ -98,12 +104,25 @@ class VerificationRow {
         own: true,
         // A refusal as `party` says the request is his own and nothing about the bench: no promise (a read says it when it comes).
         anotherModerator: false,
+        decidedAt: decidedAt,
       );
 
   /// P6's address for the document — a signed read, opened through the
   /// moderator's own session — or null where the request points at none.
   String? get documentAddress =>
       documentOrdinal == null ? null : '/api/v1/admin/verification/$accountId/document/$documentOrdinal';
+}
+
+/// The two lists of the queue (0530): the requests waiting, and the badges that stand. A local pair, not the moderators' shared `QueueTab`, whose
+/// `withDeal` is every value of it and would put a verified tab on the properties and the goods.
+enum VerificationTab {
+  pending('pending'),
+  verified('verified');
+
+  const VerificationTab(this.wire);
+
+  /// P4's `status`.
+  final String wire;
 }
 
 /// One page of the queue, oldest first, and where the next begins (null: the end).
@@ -130,10 +149,16 @@ class VerificationQueueApi {
   /// P5's note: its route's cap, and its column's.
   static const int noteMax = 500;
 
+  /// The removal's note: the takedown routes' bound, and this route's (0530).
+  static const int removalNoteMax = 300;
+
   /// P4: the requests waiting, oldest first.
-  Future<VerificationQueuePage> pending({String? cursor}) async {
+  Future<VerificationQueuePage> pending({String? cursor}) => page(VerificationTab.pending, cursor: cursor);
+
+  /// P4 by status: the requests waiting, oldest first, or the badges that stand, the newest given first (0530).
+  Future<VerificationQueuePage> page(VerificationTab tab, {String? cursor}) async {
     final Map<String, dynamic> json = await _client.getJson('/admin/verification',
-        query: <String, Object?>{'status': 'pending', 'limit': '$pageSize', 'cursor': cursor}, auth: true);
+        query: <String, Object?>{'status': tab.wire, 'limit': '$pageSize', 'cursor': cursor}, auth: true);
     final List<VerificationRow> rows = json['items'] is List
         ? <VerificationRow>[
             for (final Object? item in json['items'] as List)
@@ -156,6 +181,18 @@ class VerificationQueueApi {
       'status': approve ? 'verified' : 'rejected',
       'submissions': row.submissions,
       'note': cut.isEmpty ? null : cut,
+    }, auth: true);
+  }
+
+  /// 0530: the badge on the submission [row] showed is taken away, with the reason the person reads — trimmed, cut between characters at the route's 300.
+  /// Refused by name: 404 `not_found` (no request), 409 `conflict` with reason `not_verified` (the badge no longer stands: removed already, or lost by a
+  /// rename), `replaced` (a newer submission) or `party` (the badge is this moderator's own: another moderator removes it), 403 `forbidden` (no longer
+  /// stepped up).
+  Future<void> remove(VerificationRow row, {required String note}) async {
+    final String cut = cutText(note.trim(), removalNoteMax);
+    await _client.postJson('/admin/verification/${row.accountId}/removal', <String, dynamic>{
+      'submissions': row.submissions,
+      'note': cut,
     }, auth: true);
   }
 }

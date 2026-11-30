@@ -39,23 +39,31 @@ http.Response _refusal(int status, String code, [String? reason]) => http.Respon
     headers: _json);
 
 Map<String, dynamic> _row(String id, {String name = 'مقاول التجربة', String accountName = 'حساب', bool wellFormed = true, int? ordinal = 1,
-        bool scanned = false, bool? matches, String scanNote = 'لم يُفحص المستند بعد', int submissions = 1, Object? own, Object? another}) =>
+        bool scanned = false, bool? matches, String scanNote = 'لم يُفحص المستند بعد', int submissions = 1, Object? own, Object? another,
+        String status = 'pending', Object? decidedAt}) =>
     <String, dynamic>{
       'accountId': id, 'contractorName': name, 'accountName': accountName, 'contractorPhone': '+966552160050',
       'document': 'commercialRegistration', 'documentNumber': '1010101010', 'numberWellFormed': wellFormed, 'submissions': submissions,
-      'status': 'pending', 'note': '', 'submittedAt': '2026-11-01T10:00:00.000Z', 'decidedAt': null, 'decidedBy': null,
+      'status': status, 'note': '', 'submittedAt': '2026-11-01T10:00:00.000Z', 'decidedAt': decidedAt, 'decidedBy': null,
       'documentOrdinal': ordinal, 'documentScanned': scanned, 'documentMatches': matches, 'documentScanNote': scanNote,
       if (own != null) 'own': own,
       if (another != null) 'anotherModerator': another,
     };
 
 class _Server {
-  _Server(this.pages);
+  _Server(this.pages, {this.verifiedPages = const <FutureOr<http.Response> Function()>[]});
 
   /// P4's answers in order; the last repeats. One may wait.
   final List<FutureOr<http.Response> Function()> pages;
+
+  /// The same for `status=verified` (0530): a read of the badges that stand is answered from here, in order, the last repeating.
+  final List<FutureOr<http.Response> Function()> verifiedPages;
   int _page = 0;
+  int _verifiedPage = 0;
   http.Response Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
+
+  /// The removal's answer (0530): the row as it reads after.
+  http.Response Function() removal = () => http.Response(jsonEncode(_row(_a1, status: 'rejected')), 200, headers: _json);
   Future<http.Response> Function() document = () async =>
       http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/verification/x.webp?sig=1'});
   final List<String> said = <String>[];
@@ -71,6 +79,12 @@ class _Server {
       requests.add(req);
       if (req.url.path.contains('/document/')) return document();
       if (req.url.path.endsWith('/decision')) return decision();
+      if (req.url.path.endsWith('/removal')) return removal();
+      if (req.method == 'GET' && req.url.queryParameters['status'] == 'verified' && verifiedPages.isNotEmpty) {
+        final FutureOr<http.Response> Function() verified = verifiedPages[_verifiedPage < verifiedPages.length ? _verifiedPage : verifiedPages.length - 1];
+        _verifiedPage++;
+        return verified();
+      }
       final FutureOr<http.Response> Function() answer = pages[_page < pages.length ? _page : pages.length - 1];
       _page++;
       return answer();
@@ -143,6 +157,43 @@ void main() {
       expect(body(1), <Object?>['rejected', 3, '${'ب' * 492}$family']);
       expect(body(2), <Object?>['rejected', 3, 'ب' * 493]);
       expect(body(3), <Object?>['rejected', 3, null]);
+    });
+
+    test('0530 P4 by status: the verified list reads `status=verified&limit=20` (and a cursor), the waiting list is read exactly as it was; a row carries when it was decided, null where the server sent none, and asOwn keeps it', () async {
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])],
+          verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1, status: 'verified', decidedAt: '2026-11-20T08:30:00.000Z'), _row(_a2, status: 'verified')], 'v-1')]);
+      final VerificationQueuePage page = await s.api.page(VerificationTab.verified);
+      expect(s.said.single, 'GET /admin/verification?status=verified&limit=20');
+      expect(page.nextCursor, 'v-1');
+      expect(page.rows[0].decidedAt, DateTime.utc(2026, 11, 20, 8, 30), reason: 'the moment the badge was given');
+      expect(page.rows[1].decidedAt, isNull, reason: 'a server that sent none');
+      expect(page.rows[0].asOwn().decidedAt, page.rows[0].decidedAt, reason: 'marking a row his own dropped when it was given');
+      for (final Object? bad in <Object?>[7, true, 'not a time', '']) {
+        expect(VerificationRow.fromJson(<String, dynamic>{..._row(_a1), 'decidedAt': bad}).decidedAt, isNull, reason: '$bad');
+      }
+      await s.api.page(VerificationTab.verified, cursor: 'v-1');
+      expect(s.said.last, 'GET /admin/verification?status=verified&limit=20&cursor=v-1');
+      await s.api.pending();
+      expect(s.said.last, 'GET /admin/verification?status=pending&limit=20', reason: 'the waiting list is no longer read as it was');
+      await s.api.pending(cursor: 'next-1');
+      expect(s.said.last, 'GET /admin/verification?status=pending&limit=20&cursor=next-1');
+      expect(VerificationTab.values.map((VerificationTab t) => t.wire), <String>['pending', 'verified']);
+    });
+
+    test('0530 the removal: POST /admin/verification/<id>/removal with the submission read and the trimmed note, and NOTHING else (no status); cut at 300 between characters', () async {
+      final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])]);
+      final VerificationRow row = VerificationRow.fromJson(_row(_a1, submissions: 4, status: 'verified'));
+      await s.api.remove(row, note: '  انتهت صلاحية الوثيقة  ');
+      expect(s.said.single, 'POST /admin/verification/$_a1/removal');
+      expect(s.requests.single.headers['authorization'], 'Bearer acc');
+      expect(jsonDecode(s.requests.single.body), <String, dynamic>{'submissions': 4, 'note': 'انتهت صلاحية الوثيقة'});
+      // The family is one character of eight units: at 292 it fits, at 293 it is left out whole.
+      const String family = '👨‍👩‍👧';
+      await s.api.remove(row, note: '${'ب' * 292}$family');
+      await s.api.remove(row, note: '${'ب' * 293}$family');
+      expect((jsonDecode(s.requests[1].body) as Map<String, dynamic>)['note'], '${'ب' * 292}$family');
+      expect((jsonDecode(s.requests[2].body) as Map<String, dynamic>)['note'], 'ب' * 293);
+      expect(VerificationQueueApi.removalNoteMax, 300, reason: 'the route\'s bound, the takedown\'s');
     });
   });
 
@@ -632,6 +683,295 @@ void main() {
       expect(<int>[find.text('مقاول ثالث').evaluate().length, find.text('مقاول ثان').evaluate().length, find.text('إعادة المحاولة').evaluate().length],
           <int>[1, 1, 0]);
       await _drainToasts(tester);
+    });
+
+    /// A push heard while the page is on screen (the page reads again quietly).
+    Future<void> heardPush(WidgetTester tester) async {
+      ShownPageNudge.pushHeard();
+      await _settle(tester);
+    }
+
+    // ---------------------------------------------------------------------------------------------------------------------------------
+    // 0530: «الموثّقون», the badges that stand, and «إزالة التوثيق».
+    group('the verified tab (0530)', () {
+      String ago(int days) => DateTime.now().toUtc().subtract(Duration(days: days, hours: 1)).toIso8601String();
+      Map<String, dynamic> badge(String id, {String name = 'مقاول موثق', Object? own, Object? another, int days = 3}) =>
+          _row(id, name: name, status: 'verified', decidedAt: ago(days), own: own, another: another, submissions: 2);
+      final Finder verifiedTab = find.byKey(const ValueKey<String>('verification-tab-verified'));
+      final Finder pendingTab = find.byKey(const ValueKey<String>('verification-tab-pending'));
+      Finder remove(String id) => find.byKey(ValueKey<String>('verification-remove-$id'));
+      int reads(_Server s, String status) => s.said.where((String l) => l.startsWith('GET /admin/verification?status=$status')).length;
+      Future<void> openVerified(WidgetTester tester) async {
+        await tester.tap(verifiedTab);
+        await _settle(tester);
+      }
+
+      /// The dialog's red button, which is the one that sends.
+      Finder confirm() => find.byKey(const ValueKey<String>('verification-removal-confirm'));
+      bool confirmEnabled(WidgetTester tester) => tester.widget<ElevatedButton>(confirm()).onPressed != null;
+      Future<void> press(WidgetTester tester, String id, {String reason = 'انتهت صلاحية الوثيقة'}) async {
+        await tester.ensureVisible(remove(id));
+        await tester.tap(remove(id));
+        await _settle(tester);
+        await tester.enterText(find.byKey(const ValueKey<String>('verification-removal-note')), reason);
+        await tester.pump();
+        await tester.tap(confirm());
+        await _settle(tester);
+      }
+
+      testWidgets('THE TWO CHIPS: «بانتظار المراجعة» and «الموثّقون»; the first read is the waiting list EXACTLY as before; choosing the second reads `status=verified&limit=20`, and going back reads the waiting list again', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])],
+            verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a2, name: 'مقاول ثان')])]);
+        await pump(tester, s);
+        expect(s.said, <String>['GET /admin/verification?status=pending&limit=20'], reason: 'the first read is the waiting list, as it always was');
+        expect(<String>[kQueueTabPending, kQueueTabVerified], <String>['بانتظار المراجعة', 'الموثّقون']);
+        expect(find.descendant(of: pendingTab, matching: find.text('بانتظار المراجعة')), findsOneWidget);
+        expect(find.descendant(of: verifiedTab, matching: find.text('الموثّقون')), findsOneWidget);
+        expect(tester.widget<ChoiceChip>(pendingTab).selected, isTrue);
+        expect(find.text('مقاول التجربة'), findsOneWidget);
+        await openVerified(tester);
+        expect(s.said.last, 'GET /admin/verification?status=verified&limit=20');
+        expect(tester.widget<ChoiceChip>(verifiedTab).selected, isTrue);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        expect(find.text('مقاول التجربة'), findsNothing, reason: 'a waiting request is drawn on the verified tab');
+        await tester.tap(pendingTab);
+        await _settle(tester);
+        expect(s.said.last, 'GET /admin/verification?status=pending&limit=20');
+        expect(<int>[find.text('مقاول التجربة').evaluate().length, find.text('مقاول ثان').evaluate().length], <int>[1, 0]);
+        // Choosing the tab already shown reads nothing.
+        final int before = s.said.length;
+        await tester.tap(pendingTab);
+        await _settle(tester);
+        expect(s.said.length, before);
+      });
+
+      testWidgets('THE VERIFIED LIST pages by its cursor when its end is drawn, like the waiting one; empty and failed first reads say their own sentences, never the waiting list\'s', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])],
+            verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a2, name: 'مقاول ثان')], 'v-1'), _page(<Map<String, dynamic>>[badge(_a3, name: 'مقاول ثالث')])]);
+        await pump(tester, s);
+        await openVerified(tester);
+        expect(s.said.sublist(1), <String>['GET /admin/verification?status=verified&limit=20', 'GET /admin/verification?status=verified&limit=20&cursor=v-1']);
+        expect(<int>[find.text('مقاول ثان').evaluate().length, find.text('مقاول ثالث').evaluate().length], <int>[1, 1]);
+
+        final _Server empty = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[])]);
+        await pump(tester, empty);
+        await openVerified(tester);
+        expect(find.text('لا توجد حسابات موثّقة حتى الآن'), findsOneWidget);
+        expect(find.text('لا توجد طلبات توثيق بانتظار المراجعة'), findsNothing);
+
+        final _Server failed = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])], verifiedPages: <http.Response Function()>[() => _refusal(500, 'internal')]);
+        await pump(tester, failed);
+        await openVerified(tester);
+        expect(find.text('تعذر تحميل الحسابات الموثّقة — تأكد أنك مسجل بحساب مشرف'), findsOneWidget);
+        expect(find.text('تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف'), findsNothing);
+        expect(find.text('الموثّقون'), findsOneWidget, reason: 'the tabs stay: a failed read is no dead end');
+        // And the waiting list's own empty and failed sentences are as they were.
+        final _Server none = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])]);
+        await pump(tester, none);
+        expect(find.text('لا توجد طلبات توثيق بانتظار المراجعة'), findsOneWidget);
+        expect(find.text('لا توجد حسابات موثّقة حتى الآن'), findsNothing);
+      });
+
+      testWidgets('A BADGE\'S ROW: the name, the phone, the document and «تم التوثيق منذ 3 أيام», and «إزالة التوثيق» — NOT the two verdicts; a waiting row keeps its two verdicts and has no removal', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1)])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a2, name: 'مقاول ثان')])]);
+        await pump(tester, s);
+        expect(<int>[find.text('رفض').evaluate().length, find.text('توثيق الحساب').evaluate().length, remove(_a1).evaluate().length, find.text('إزالة التوثيق').evaluate().length],
+            <int>[1, 1, 0, 0], reason: 'a waiting row lost a verdict, or got the removal');
+        await openVerified(tester);
+        final Finder card = find.byKey(const ValueKey<String>('verification-card-$_a2'));
+        expect(find.descendant(of: card, matching: find.text('مقاول ثان')), findsOneWidget);
+        expect(find.descendant(of: card, matching: find.textContaining('+966552160050')), findsOneWidget);
+        expect(find.descendant(of: card, matching: find.textContaining('رقم الوثيقة: 1010101010')), findsOneWidget);
+        expect(find.descendant(of: card, matching: find.text('تم التوثيق منذ 3 أيام')), findsOneWidget, reason: 'the badge is dated in the app\'s «منذ» words');
+        expect(find.descendant(of: card, matching: find.text('عرض صورة الوثيقة')), findsOneWidget);
+        expect(find.descendant(of: card, matching: find.text('إزالة التوثيق')), findsOneWidget);
+        expect(<int>[find.descendant(of: card, matching: find.text('رفض')).evaluate().length, find.descendant(of: card, matching: find.text('توثيق الحساب')).evaluate().length], <int>[0, 0],
+            reason: 'a badge that stands was offered the verdicts of a request');
+        expect(queueVerifiedAgo(DateTime.utc(2026, 11, 1), now: DateTime.utc(2026, 11, 4, 1)), 'تم التوثيق منذ 3 أيام');
+        expect(queueVerifiedAgo(DateTime.utc(2026, 11, 3, 23), now: DateTime.utc(2026, 11, 4)), 'تم التوثيق منذ ساعة');
+        // A server that sent no date draws no line, and the removal is still there.
+        final _Server old = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a3, status: 'verified')])]);
+        await pump(tester, old);
+        await openVerified(tester);
+        expect(find.byKey(const ValueKey<String>('verification-ago-$_a3')), findsNothing);
+        expect(remove(_a3), findsOneWidget);
+      });
+
+      testWidgets('THE DIALOG: the title, the line naming the account, the reason\'s label; the red button waits for three characters; cancel sends nothing', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مؤسسة البناء')])]);
+        await pump(tester, s);
+        await openVerified(tester);
+        await tester.tap(remove(_a1));
+        await _settle(tester);
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('إزالة التوثيق')), findsNWidgets(2), reason: 'the dialog\'s title and its red button');
+        expect(find.text('سيختفي شعار «موثّق» من حساب مؤسسة البناء لدى الجميع، وسيصله إشعار بالإزالة وسببها.'), findsOneWidget);
+        expect(queueRemoveMessage('X'), 'سيختفي شعار «موثّق» من حساب X لدى الجميع، وسيصله إشعار بالإزالة وسببها.');
+        expect(find.text('سبب الإزالة (يصل لصاحب الحساب)'), findsOneWidget);
+        expect(find.descendant(of: find.byType(AlertDialog), matching: find.text('إلغاء')), findsOneWidget);
+        expect(confirmEnabled(tester), isFalse, reason: 'a removal without a reason');
+        final Finder note = find.byKey(const ValueKey<String>('verification-removal-note'));
+        await tester.enterText(note, 'ab');
+        await tester.pump();
+        expect(confirmEnabled(tester), isFalse, reason: 'two characters');
+        await tester.enterText(note, '   ab   ');
+        await tester.pump();
+        expect(confirmEnabled(tester), isFalse, reason: 'two characters between spaces');
+        await tester.enterText(note, 'abc');
+        await tester.pump();
+        expect(confirmEnabled(tester), isTrue, reason: 'three characters');
+        // The field is bounded at the takedown\'s 300.
+        expect(tester.widget<TextField>(note).maxLength, 300);
+        await tester.tap(find.text('إلغاء'));
+        await _settle(tester);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(s.said.where((String l) => l.startsWith('POST')), isEmpty, reason: 'cancel sent something');
+        expect(find.text('مؤسسة البناء'), findsOneWidget, reason: 'cancel took the row away');
+      });
+
+      testWidgets('THE REMOVAL: one POST to /removal with the submission read and the trimmed note and nothing else; the row leaves, the toast says the person was told, and a read that was started BEFORE the press and answers AFTER it does not bring the row back', (WidgetTester tester) async {
+        final Completer<http.Response> late = Completer<http.Response>();
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])],
+            verifiedPages: <FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول'), badge(_a2, name: 'مقاول ثان')]), () => late.future]);
+        await pump(tester, s);
+        await openVerified(tester);
+        await heardPush(tester);                                    // a quiet read of the verified list, left waiting
+        expect(reads(s, 'verified'), 2, reason: 'CONTROL: the read is out');
+        await press(tester, _a1, reason: '  انتهت صلاحية الوثيقة  ');
+        final http.Request post = s.requests.last;
+        expect(<Object?>[post.method, post.url.path.replaceFirst('/api/v1', '')], <Object?>['POST', '/admin/verification/$_a1/removal']);
+        expect(jsonDecode(post.body), <String, dynamic>{'submissions': 2, 'note': 'انتهت صلاحية الوثيقة'});
+        expect(find.text('مقاول أول'), findsNothing);
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        expect(find.text('تمت إزالة التوثيق وإبلاغ صاحب الحساب'), findsOneWidget);
+        expect(kQueueRemoved, 'تمت إزالة التوثيق وإبلاغ صاحب الحساب');
+        // The read that began before the press answers with the row still in it.
+        late.complete(_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول'), badge(_a2, name: 'مقاول ثان')])());
+        await _settle(tester);
+        expect(find.text('مقاول أول'), findsNothing, reason: 'a read started before the press brought the removed row back');
+        expect(find.text('مقاول ثان'), findsOneWidget);
+        await _drainToasts(tester);
+      });
+
+      testWidgets('REFUSED REMOVALS: `not_verified` and 404 take the row away and read the list again, in the new sentence; `replaced` says so and reads again; `party` turns the row into his own; anything else keeps the row, said; a lapsed step-up leaves', (WidgetTester tester) async {
+        Future<_Server> start(List<Map<String, dynamic>> rows, [List<Map<String, dynamic>>? again]) async {
+          final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])],
+              verifiedPages: <http.Response Function()>[_page(rows), if (again != null) _page(again)]);
+          await pump(tester, s);
+          await openVerified(tester);
+          return s;
+        }
+
+        // not_verified: gone from the list, the sentence, and the list is asked again; the list that answers says what stands.
+        var s = await start(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول'), badge(_a2, name: 'مقاول ثان')], <Map<String, dynamic>>[badge(_a2, name: 'مقاول ثان')]);
+        s.removal = () => _refusal(409, 'conflict', 'not_verified');
+        await press(tester, _a1);
+        expect(find.text('لم يعد هذا الحساب موثّقًا — أُعيد تحميل القائمة'), findsOneWidget);
+        expect(kQueueNotVerified, 'لم يعد هذا الحساب موثّقًا — أُعيد تحميل القائمة');
+        expect(find.text('مقاول أول'), findsNothing);
+        expect(reads(s, 'verified'), 2, reason: 'the list was not read again');
+        expect(s.said.where((String l) => l.endsWith('/removal')).length, 1);
+        await _drainToasts(tester);
+        // 404: the same.
+        s = await start(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')], <Map<String, dynamic>>[]);
+        s.removal = () => _refusal(404, 'not_found');
+        await press(tester, _a1);
+        expect(find.text(kQueueNotVerified), findsOneWidget);
+        expect(find.text('مقاول أول'), findsNothing);
+        expect(reads(s, 'verified'), 2);
+        await _drainToasts(tester);
+        // replaced: kQueueReplaced, the list read again (not quietly: the row is what he must read again).
+        s = await start(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')], <Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')]);
+        s.removal = () => _refusal(409, 'conflict', 'replaced');
+        await press(tester, _a1);
+        expect(find.text(kQueueReplaced), findsOneWidget);
+        expect(reads(s, 'verified'), 2);
+        expect(find.text('مقاول أول'), findsOneWidget);
+        await _drainToasts(tester);
+        // party: the row stays and turns into his own, in the short form, with no removal.
+        s = await start(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول'), badge(_a2, name: 'مقاول ثان')]);
+        s.removal = () => _refusal(409, 'conflict', 'party');
+        await press(tester, _a1);
+        expect(find.byKey(const ValueKey<String>('verification-own-$_a1')), findsOneWidget);
+        expect(find.text('لا يمكنك إزالة توثيق حسابك'), findsNWidgets(2), reason: 'the card\'s sentence and the toast, both the short form');
+        expect(find.text(kQueueOwnRemove), findsNothing, reason: 'a promise made on a guess');
+        expect(remove(_a1), findsNothing);
+        expect(remove(_a2), findsOneWidget);
+        await _drainToasts(tester);
+        // anything else: the row stays and the removal is still offered.
+        s = await start(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')]);
+        s.removal = () => _refusal(500, 'internal');
+        await press(tester, _a1);
+        expect(find.text('تعذرت إزالة التوثيق، حاول مرة أخرى'), findsOneWidget);
+        expect(find.text('مقاول أول'), findsOneWidget);
+        expect(remove(_a1), findsOneWidget);
+        await _drainToasts(tester);
+        // the step-up lapsed: forgotten, and the page leaves.
+        ModeratorSession.instance.elevatedUntil(DateTime.now().add(const Duration(hours: 1)));
+        s = await start(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')]);
+        s.removal = () => _refusal(403, 'forbidden', 'not_elevated');
+        await press(tester, _a1);
+        expect(ModeratorSession.instance.isElevated, isFalse);
+        expect(find.byType(VerificationQueueApiPage), findsNothing);
+      });
+
+      testWidgets('HIS OWN BADGE: the sentence in the box, the long form only when the server says another moderator exists, the short form alone; NO removal button; the document still opens; the row beside it has its button', (WidgetTester tester) async {
+        final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])],
+            verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مشرف مقاول', own: true, another: true), badge(_a2, name: 'مشرف وحيد', own: true, another: false), badge(_a3, name: 'مقاول ثالث')])]);
+        await pump(tester, s);
+        await openVerified(tester);
+        final Finder withOthers = find.byKey(const ValueKey<String>('verification-card-$_a1'));
+        final Finder alone = find.byKey(const ValueKey<String>('verification-card-$_a2'));
+        expect(find.descendant(of: withOthers, matching: find.text('لا يمكنك إزالة توثيق حسابك — يزيله مشرف آخر')), findsOneWidget);
+        expect(find.descendant(of: alone, matching: find.text('لا يمكنك إزالة توثيق حسابك')), findsOneWidget);
+        expect(<String>[kQueueOwnRemove, kQueueOwnRemoveAlone], <String>['لا يمكنك إزالة توثيق حسابك — يزيله مشرف آخر', 'لا يمكنك إزالة توثيق حسابك']);
+        expect(find.text(kQueueOwn), findsNothing, reason: 'the waiting list\'s sentence is drawn on the badges');
+        expect(<int>[remove(_a1).evaluate().length, remove(_a2).evaluate().length, remove(_a3).evaluate().length], <int>[0, 0, 1],
+            reason: 'his own badge was offered a removal the door refuses');
+        for (final Finder card in <Finder>[withOthers, alone]) {
+          expect(find.descendant(of: card, matching: find.text('عرض صورة الوثيقة')), findsOneWidget, reason: 'looking at the papers decides nothing');
+        }
+      });
+
+      testWidgets('READ AGAIN: a push heard on the verified tab reads the VERIFIED list (not the waiting one), quietly, the rows staying; a tab chosen while a read is out drops the answer of the tab left', (WidgetTester tester) async {
+        final Completer<http.Response> slow = Completer<http.Response>();
+        final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[_row(_a1)])],
+            verifiedPages: <FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[badge(_a2, name: 'مقاول ثان')]), () => slow.future, _page(<Map<String, dynamic>>[badge(_a3, name: 'مقاول ثالث')])]);
+        await pump(tester, s);
+        await openVerified(tester);
+        final int waiting = reads(s, 'pending');
+        await heardPush(tester);
+        expect(<int>[reads(s, 'verified'), reads(s, 'pending')], <int>[2, waiting], reason: 'the push read the waiting list while the verified one was on screen');
+        expect(find.byType(CircularProgressIndicator), findsNothing, reason: 'a quiet read drew a spinner');
+        expect(find.text('مقاول ثان'), findsOneWidget, reason: 'the rows left the screen while the read was out');
+        // The tab is changed while that read is still out: its answer, when it lands, belongs to a tab that is gone.
+        await tester.tap(pendingTab);
+        await _settle(tester);
+        expect(find.text('مقاول التجربة'), findsOneWidget);
+        slow.complete(_page(<Map<String, dynamic>>[badge(_a3, name: 'مقاول ثالث')])());
+        await _settle(tester);
+        expect(find.text('مقاول ثالث'), findsNothing, reason: 'the answer of the tab left was drawn on the tab chosen');
+        expect(find.text('مقاول التجربة'), findsOneWidget);
+      });
+
+      test('the sentences are the owner\'s, whole: a button, a dialog, a toast, a refusal, a tab', () {
+        expect(<String>[kQueueTabPending, kQueueTabVerified, kQueueVerifiedEmpty, kQueueVerifiedLoadFailed, kQueueRemove, kQueueRemoveReason, kQueueRemoved, kQueueRemoveFailed, kQueueNotVerified,
+          kQueueOwnRemove, kQueueOwnRemoveAlone], <String>[
+          'بانتظار المراجعة', 'الموثّقون', 'لا توجد حسابات موثّقة حتى الآن', 'تعذر تحميل الحسابات الموثّقة — تأكد أنك مسجل بحساب مشرف', 'إزالة التوثيق',
+          'سبب الإزالة (يصل لصاحب الحساب)', 'تمت إزالة التوثيق وإبلاغ صاحب الحساب', 'تعذرت إزالة التوثيق، حاول مرة أخرى', 'لم يعد هذا الحساب موثّقًا — أُعيد تحميل القائمة',
+          'لا يمكنك إزالة توثيق حسابك — يزيله مشرف آخر', 'لا يمكنك إزالة توثيق حسابك']);
+      });
+
+      test('the server\'s half exists under the names the app calls: the route, its 300, the three 409 reasons, and the verified read\'s filter on the account', () {
+        final String route = File('../backend/api/src/verification-admin-routes.ts').readAsStringSync();
+        final String core = File('../backend/core/src/verification-admin.ts').readAsStringSync();
+        expect(route, contains("app.post('/api/v1/admin/verification/:accountId/removal'"));
+        expect(route, contains("note: { type: ['string', 'null'], maxLength: 300 }"));
+        for (final String reason in <String>['party', 'replaced', 'not_verified']) {
+          expect(route, contains("fail(reply, 409, 'conflict', { reason: '$reason' })"), reason: reason);
+        }
+        expect(core, contains("v.verification_status = 'verified' AND v.deleted_at IS NULL"));
+        expect(File('lib/data/api/verification_queue_api.dart').readAsStringSync(), contains("'/admin/verification/\${row.accountId}/removal'"));
+      });
     });
 
     // Owner, 12 Nov 2026: every push refreshes the page it is heard on. Nothing opens above this page but a dialog, so a push
