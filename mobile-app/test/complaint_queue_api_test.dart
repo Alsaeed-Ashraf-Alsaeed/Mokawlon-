@@ -174,6 +174,13 @@ QueuedComplaint _flagged(String caseNumber, {required bool stuck, required bool 
       routed: routed,
     );
 
+/// Every field of a queue row but its two flags, in the order of the class. A test that holds a copy to the original compares this list, so a
+/// field the copy forgets is a difference and not a field nobody looked at.
+List<Object?> _allButTheFlags(QueuedComplaint q) => <Object?>[
+      q.caseNumber, q.status, q.isOpen, q.category, q.subject, q.complainantName, q.complainantPhone, q.againstPhone, q.againstId,
+      q.registeredAt, q.dueAt, q.closedAt, q.clock, q.overdue, q.paused, q.lastAction, q.appealCount, q.evidenceCount, q.stageCount,
+    ];
+
 /// A review store that addresses nobody: these tests are about the register.
 class _NoHire implements ContractorReviews {
   @override
@@ -245,12 +252,25 @@ void main() {
           reason: 'a string, a number, null and no key at all are not «routed»');
       expect(<bool>[for (final QueuedComplaint r in rows) r.stuck], <bool>[false, false, false, false, false, true, false],
           reason: 'a server that says both is read as routed, the safer card');
-      final QueuedComplaint was = rows[5];
+      // Review LOW-1 (pwR5-B4b): EVERY field of the flipped row is the original's, and only `routed` and `stuck` differ. The row has no field
+      // at its default (overdue and paused true, appeals, files and stages counted, a closed-at date, a category and a clock that are not
+      // the helper's), so a copy that drops or defaults any one of them — `overdue: false` is the reviewer's — is a different row here.
+      s.rows = _items(<Map<String, dynamic>>[
+        _row('MK-2026-000108', status: 'awaitingComplainant', subject: 'عالقة بكل حقولها', clock: 'ثلاثة أيام', overdue: true, paused: true,
+            action: 'clarificationRequested', appeals: 3, evidence: 5, stages: 4, stuck: true)
+          ..['category'] = 'payment'
+          ..['closedAt'] = '2026-11-03T08:00:00.000Z',
+      ]);
+      final QueuedComplaint was = (await s.api.page(open: true)).rows.single;
+      expect(<Object?>[..._allButTheFlags(was), was.routed, was.stuck], <Object?>[
+        'MK-2026-000108', ComplaintStatus.awaitingComplainant, true, ComplaintCategory.payment, 'عالقة بكل حقولها', 'مشتكي التجربة', _complainantPhone,
+        _againstPhone, _against, DateTime.utc(2026, 11, 1, 10, 5), DateTime.utc(2026, 11, 8, 10, 5), DateTime.utc(2026, 11, 3, 8), 'ثلاثة أيام', true, true,
+        ComplaintAction.clarificationRequested, 3, 5, 4, false, true,
+      ], reason: 'the fixture itself: every field set, none at its default, so «the same» below proves a copy and not two empty rows');
       final QueuedComplaint now = was.asRouted();
-      expect(<Object?>[now.routed, now.stuck, now.caseNumber, now.subject, now.status, now.isOpen, now.stageCount, now.evidenceCount, now.againstId, now.lastAction],
-          <Object?>[true, false, was.caseNumber, was.subject, was.status, was.isOpen, was.stageCount, was.evidenceCount, was.againstId, was.lastAction],
-          reason: 'one copy: nothing else of the row moved');
-      expect(was.stuck, isTrue, reason: 'the row it was flipped from is not changed');
+      expect(<Object?>[..._allButTheFlags(now), now.routed, now.stuck], <Object?>[..._allButTheFlags(was), true, false],
+          reason: 'one copy: every field of the row but the two flags is the original\'s');
+      expect(<Object?>[was.routed, was.stuck], <Object?>[false, true], reason: 'the row it was flipped from is not changed');
     });
 
     test('N-1: a stage whose server words address the complainant («منك», «بطلبك») is said in the moderator\'s; every other stage keeps the server\'s words', () async {
