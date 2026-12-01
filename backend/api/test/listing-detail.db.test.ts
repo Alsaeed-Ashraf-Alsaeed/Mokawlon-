@@ -98,7 +98,9 @@ describe('the listing catalogue is composed on both axes, over the real seed', (
     for (const o of pseudo) {
       for (const k of cat.byOwner.get(o)!.keys()) if (!underType.has(k)) onlyShared.add(k);
     }
-    assert.ok(onlyShared.size >= 30,
+    // 29, from 31 before goods catalogue C4: a generator set now declares «سنة الصنع» and «ساعات التشغيل» on its own type, so those two keys are reachable
+    // through a type as well as through MACHINE (the F7 test below pins them as spanning keys). The floor moves by exactly those two and stays at what is true.
+    assert.ok(onlyShared.size >= 29,
       `only ${onlyShared.size} keys are reachable through a pseudo-group`);
   });
 
@@ -171,8 +173,12 @@ describe('the listing catalogue is composed on both axes, over the real seed', (
           AND count(*) FILTER (WHERE owner_key NOT IN (SELECT key FROM listing_types)) > 0
         ORDER BY 1`);
     // Pinned as a LIST, so a second one is a visible decision rather than a
-    // silent widening of what the merge has to arbitrate.
-    assert.deepEqual(spanning.map((r) => String(r.key)), ['powerSource'],
+    // silent widening of what the merge has to arbitrate. Goods catalogue C4
+    // added two: a generator set declares «سنة الصنع» and «ساعات التشغيل» on its
+    // own type, and the MACHINE block declares the same two keys. (The other
+    // five questions of C4 span TYPES only: a crusher plant's and a batch
+    // plant's output and kind, mobility, a hammer's drive.)
+    assert.deepEqual(spanning.map((r) => String(r.key)), ['manufactureYear', 'operatingHours', 'powerSource'],
       'the set of keys the merge arbitrates has changed; check they still agree');
 
     const { rows: disagree } = await pool!.query(
