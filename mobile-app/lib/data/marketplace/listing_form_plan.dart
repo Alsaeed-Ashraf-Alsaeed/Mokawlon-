@@ -78,7 +78,8 @@ class _UnitBound {
 final List<_UnitBound> _unitBound = <_UnitBound>[
   _UnitBound('palletCount', <String>{'طبلية'}, (String u) => 'عدد الأكياس في الطبلية الواحدة'),
   _UnitBound('piecesPerUnit', <String>{'طبلية', 'كرتون', 'طقم', 'علبة'}, (String u) => 'عدد القطع في ${listingUnitEach(u)}'),
-  _UnitBound('packageWeight', <String>{'كيس', 'علبة', 'كرتون'}, (String u) => 'وزن ${listingUnitEach(u)}'),
+  // «طبلية» is here for the four bag types only: [unitBoundFieldsFor] skips it for a type that does not count pallets in bags. A pallet's bag is «الكيس الواحد», never «الطبلية الواحدة».
+  _UnitBound('packageWeight', <String>{'كيس', 'علبة', 'كرتون', 'طبلية'}, (String u) => 'وزن ${listingUnitEach(u == _palletUnit ? 'كيس' : u)}'),
   _UnitBound('packageVolumeL', <String>{'علبة', 'كرتون'}, (String u) => 'حجم ${listingUnitEach(u)}'),
   _UnitBound('coveragePerUnit', <String>{'لتر', 'جالون', 'علبة', 'برميل'}, (String u) => 'التغطية لكل ${listingUnitPill(u)}'),
   _UnitBound('areaPerBox', <String>{'كرتون'}, (String u) => 'المساحة في ${listingUnitEach(u)}'),
@@ -441,6 +442,8 @@ List<SpecField> unitBoundFieldsFor(ListingTypeSpec spec, ListingOfferType offer,
   for (final SpecField f in askedFor(spec, offer)) {
     for (final _UnitBound b in _unitBound) {
       if (b.key != f.key || !b.units.contains(unit)) continue;
+      // A pallet's bag weight is asked of the four bag types only: a pallet of tiles, doors or tools has no bag to weigh.
+      if (b.key == 'packageWeight' && unit == _palletUnit && !_countsPallets(spec)) continue;
       // Packaging is required of a sale, as the catalogue says, and asked of a ton only; a wish asks it optionally.
       shown.add(b.key == 'packaging'
           ? _worded(f, label: b.label(unit), options: kCementTonPackaging, required: mode == ListingMode.sale)
