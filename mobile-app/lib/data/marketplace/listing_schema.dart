@@ -709,6 +709,17 @@ const SpecField _crusherOutputTph = SpecField(
     key: 'plantOutputTph', label: 'الإنتاجية', kind: SpecKind.decimal,
     unit: 'طن/ساعة', min: 0, max: 2000,
     hint: 'أقصى كمية ركام تنتجها المعدة في الساعة بالطن، مثل 150');
+/// «الإنتاجية» of a concrete batching plant (goods catalogue C4): a new key, not the pump's `outputM3PerHour` («معدل الضخ» is a pump's rate, not a plant's output). After its engine power.
+const SpecField _batchOutputM3PerHour = SpecField(
+    key: 'plantOutputM3PerHour', label: 'الإنتاجية', kind: SpecKind.decimal,
+    unit: 'م³/ساعة', min: 0, max: 500,
+    hint: 'أقصى كمية خرسانة تنتجها المحطة في الساعة، مثل 60');
+/// «قابلية النقل» of a mixing plant: fixed in its place or moved between sites. One declaration, one hint, for the asphalt plant that has always asked it and the concrete batching plant that asks it since goods catalogue C4 (a concrete plant is fixed, mounted on a trailer or
+/// modular in the same way). The options are the server's: a chip it does not list is dropped as an unknown choice.
+const SpecField _plantMobility = SpecField(
+    key: 'plantMobility', label: 'قابلية النقل', kind: SpecKind.choice,
+    options: <String>['ثابتة', 'متنقلة', 'شبه متنقلة', 'أخرى'],
+    hint: 'ثابتة تبقى في موضعها، ومتنقلة تُنقل بين المواقع');
 
 /// Asked of every listing, in every family, under every deal type.
 ///
@@ -1871,7 +1882,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
   'batchPlant': ListingTypeSpec(
     key: 'batchPlant', label: 'محطة خلط خرسانة',
     group: ListingGroup.plantEquipment,
-    fields: <SpecField>[_enginePowerHp],
+    fields: <SpecField>[_enginePowerHp, _batchOutputM3PerHour, _plantMobility],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
   ),
@@ -2577,10 +2588,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'plantOutputTph', label: 'الإنتاجية',
           kind: SpecKind.decimal, unit: 'طن/ساعة', min: 0, max: 2000,
           hint: 'كمية الأسفلت التي تنتجها المحطة في الساعة، مثل 120'),
-      SpecField(key: 'plantMobility', label: 'قابلية النقل',
-          kind: SpecKind.choice,
-          options: <String>['ثابتة', 'متنقلة', 'شبه متنقلة', 'أخرى'],
-          hint: 'ثابتة تبقى في موضعها، ومتنقلة تُنقل بين المواقع'),
+      _plantMobility,
       _enginePowerHp,
     ],
     units: <String>['وحدة'],
