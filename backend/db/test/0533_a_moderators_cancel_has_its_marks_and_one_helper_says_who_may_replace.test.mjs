@@ -165,7 +165,7 @@ describe('0533 A: the columns', () => {
         `SELECT data_type, is_nullable, column_default, col_description(format('public.%I', table_name)::regclass, ordinal_position) AS note
            FROM information_schema.columns WHERE table_schema = 'public' AND table_name = $1 AND column_name = 'cancelled_by_moderator_at'`, [table])).rows[0];
       assert.deepEqual([table, c?.data_type, c?.is_nullable, c?.column_default], [table, 'timestamp with time zone', 'YES', null]);
-      assert.ok(c.note.includes(word) && c.note.startsWith('0533'), `${table}: ${c.note}`);
+      assert.ok(c.note.includes(word) && /^\d{4}: /.test(c.note), `${table}: ${c.note}`);   // the number is whatever the migration lands as: never asserted
     }
   });
 });
