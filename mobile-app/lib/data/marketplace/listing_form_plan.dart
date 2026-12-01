@@ -1,7 +1,7 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
-import '../catalogue/spec_field.dart' show kOtherOption, kOtherTextMax, otherAnswer, withoutOtherForbidden;
+import '../catalogue/spec_field.dart' show isOtherAnswer, kOtherOption, kOtherTextMax, otherAnswer, withoutOtherForbidden;
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
@@ -227,7 +227,7 @@ const Map<String, Map<String, Set<ListingMode>?>> kNeverAskedOfType = <String, M
   'hoistWinch': <String, Set<ListingMode>?>{'outriggers': null, 'cabinAc': null},
   'scissorLift': <String, Set<ListingMode>?>{'cabinAc': null},
   'manLift': <String, Set<ListingMode>?>{'cabinAc': null},
-  // «مصدر الطاقة» of a demolition hammer is not asked: «طريقة التشغيل» (`hammerDrive`) asks what the hammer works by with the chips it has (goods catalogue C4). An old row's «بنزين» folds into it on open ([_foldHammerOnOpen]).
+  // «مصدر الطاقة» of a demolition hammer is not asked: «طريقة التشغيل» (`hammerDrive`) asks what the hammer works by with the chips it has (goods catalogue C4). An old row's kind («هوائية», «هيدروليكية») or «بنزين» folds into it on open where the old answers say one chip and no second word ([_foldHammerOnOpen]).
   'demolitionHammer': <String, Set<ListingMode>?>{'powerSource': null},
 };
 
@@ -1089,21 +1089,25 @@ const Map<String, String> _hammerKindDrive = <String, String>{'هوائية': '�
 /// none of the six.
 const Map<String, String> _hammerPowerDrive = <String, String>{'بنزين': 'بنزين'};
 
-/// A demolition hammer's old answers about how it works are opened as «طريقة التشغيل» (goods catalogue C4). Only for a hammer, only into an answer that is EMPTY, only where ONE chip is named: the kind says «هوائية» or «هيدروليكية» ([_hammerKindDrive]) or the
-/// power source says «بنزين» ([_hammerPowerDrive]). Where the two name different chips («هوائية» with «بنزين») nothing is copied, as nothing is where neither names one; «أخرى» and its written form («أخرى: …») are in no map, so they never fold, and a «كهرباء» is not folded.
-/// The source answers stay in [specs] (the kind stays selected: a retired chip is still drawn when stored) and the power source is dropped on a save, as every question no longer asked is.
+/// A demolition hammer's old answers about how it works are opened as «طريقة التشغيل» (goods catalogue C4). Only for a hammer, only into an answer that is EMPTY, and only where the old answers say ONE chip, and say it without a second, different word beside it:
+///  * the KIND says «هوائية» or «هيدروليكية» ([_hammerKindDrive]): it folds only while the power source says NOTHING more, that is, is empty, «أخرى» or a written «أخرى: …» (what the old hint told the seller of a pneumatic or a hydraulic hammer to pick, because the chips
+///    were fuels and electricity). A power source that is any other word beside it («كهرباء», «ديزل», «يدوي», «هجين», «بنزين») is a second answer about the same thing, and it may well disagree (an electric hammer with a pneumatic action): nothing folds, and the seller is asked;
+///  * the POWER SOURCE says «بنزين» ([_hammerPowerDrive]): it folds only where the kind names no drive (any other kind, or none), so «هوائية» with «بنزين» folds nothing;
+///  * «كهرباء» never folds, from either side, and neither does any other pair.
+/// «أخرى» and its written form are in no map, so they never become a chip. The source answers stay in [specs] (the kind stays selected: a retired chip is still drawn when stored) and the power source is dropped on a save, as every question no longer asked is.
 void _foldHammerOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
   if (spec.key != 'demolitionHammer' || !_unanswered(specs[_hammerDriveKey])) return;
   final SpecField? drive = _declaredOf(spec, _hammerDriveKey);
   if (drive == null) return;
   final Object? kind = specs['hammerKind'], power = specs['powerSource'];
-  final Set<String> named = <String>{
-    if (kind is String && _hammerKindDrive.containsKey(kind)) _hammerKindDrive[kind]!,
-    if (power is String && _hammerPowerDrive.containsKey(power)) _hammerPowerDrive[power]!,
-  };
-  if (named.length != 1) return;
-  final String chip = named.single;
-  if (chip != kOtherOption && drive.options.contains(chip)) specs[_hammerDriveKey] = chip;
+  final String? fromKind = kind is String ? _hammerKindDrive[kind] : null;
+  final String? chip;
+  if (fromKind != null) {
+    chip = _unanswered(power) || isOtherAnswer(power) ? fromKind : null;
+  } else {
+    chip = power is String ? _hammerPowerDrive[power] : null;
+  }
+  if (chip != null && chip != kOtherOption && drive.options.contains(chip)) specs[_hammerDriveKey] = chip;
 }
 
 /// «رقم القطعة» of the eight spare-part types ([kNeverAskedOfType]).

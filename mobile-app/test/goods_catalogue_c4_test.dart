@@ -7,7 +7,7 @@
 // WHAT IS PINNED HERE, every expectation written out below and never read from the code under test (K7). (1) THE DECLARATIONS, as literals: a generator set's year and hours, a demolition hammer's kind and «طريقة التشغيل», a crusher plant's
 // kind and output, a batch plant's output and mobility, the order each type declares them in (which IS the seed's ordinal), and the asphalt plant's own two, unchanged. (2) WHAT THE FORM ASKS, per mode: the generator's hours are a sale's and
 // a hire's and NEVER a wish's (`offers`), its year is asked in every mode and capped at next year, a hammer is not asked «مصدر الطاقة», and every question C4 adds is optional. (3) THE RULE (R10): the non-equipment types that ask the year or the hours
-// are the non-equipment types with an engine, and that is the generator set alone. (4) THE RANGES the form checks. (5) THE HAMMER FOLD on open (PLAN §6c), as plain functions asserting the WHOLE opened map, and through the form (an edit and a draft).
+// are the non-equipment types with an engine, and that is the generator set alone. (4) THE RANGES the form checks. (5) THE HAMMER FOLD on open (PLAN §6c, as the lead decided it after the review, C1), as plain functions asserting the WHOLE opened map, and through the form (an edit and a draft): the kind folds only while the power source says nothing more, «بنزين» only beside a kind that names no drive, «كهرباء» never.
 // (6) THE FORM DRAWN: the order of the questions, the line under each, the chips, and an old crusher saved without answering the new kind.
 // Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
@@ -339,11 +339,42 @@ void main() {
       expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'أخرى: مطرقة هوائية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'أخرى: مطرقة هوائية', 'powerSource': 'بنزين', 'hammerDrive': 'بنزين'});
     });
 
-    test('WHEN THE TWO SOURCES NAME DIFFERENT CHIPS nothing folds («هوائية» with «بنزين», «هيدروليكية» with «بنزين»); a source that names none leaves the other to fold («هوائية» with «كهرباء» or «ديزل»)', () {
-      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'});
-      expect(_open('demolitionHammer', _rent, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'});
-      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء', 'hammerDrive': 'هوائي (كمبروسر)'});
-      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'ديزل'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'ديزل', 'hammerDrive': 'هيدروليك'});
+    test('THE KIND FOLDS ONLY WHILE THE POWER SOURCE SAYS NOTHING MORE: empty, a blank, a null, «أخرى» and a written «أخرى: …» (what the old hint told the seller of a pneumatic or a hydraulic hammer to pick) all fold, in a sale, a hire, a wish to buy and a wish to hire', () {
+      for (final ListingOfferType stored in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        for (final (String, String) kind in <(String, String)>[('هوائية', 'هوائي (كمبروسر)'), ('هيدروليكية', 'هيدروليك')]) {
+          for (final Object? power in <Object?>['أخرى', 'أخرى: كمبروسر خارجي', 'أخرى: مضخة', '', '   ', null]) {
+            expect(_open('demolitionHammer', stored, <String, dynamic>{'hammerKind': kind.$1, 'powerSource': power}).specs, <String, dynamic>{'hammerKind': kind.$1, 'powerSource': power, 'hammerDrive': kind.$2}, reason: '${stored.name} / ${kind.$1} / $power');
+          }
+        }
+      }
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'أخرى: كمبروسر'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'أخرى: كمبروسر', 'hammerDrive': 'هوائي (كمبروسر)'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'أخرى'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'أخرى', 'hammerDrive': 'هوائي (كمبروسر)'});
+    });
+
+    test('EVERY DISAGREEING PAIR FOLDS NOTHING: a pneumatic or a hydraulic kind beside any power source that is a word of its own («كهرباء», «ديزل», «يدوي», «هجين», «بنزين») is two answers about one thing, and the seller is asked (written out, the whole map each time)', () {
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء'}, reason: 'an electro-pneumatic hammer is not compressor-driven');
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'ديزل'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'ديزل'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'يدوي'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'يدوي'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'هجين'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'هجين'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}, reason: 'two chips that differ');
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'كهرباء'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'كهرباء'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'ديزل'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'ديزل'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'يدوي'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'يدوي'});
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'هجين'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'هجين'});
+      expect(_open('demolitionHammer', _rent, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}, reason: 'a hire too');
+      // The same pairs in a wish to hire and a wish to buy.
+      for (final ListingOfferType stored in <ListingOfferType>[_buy, _wantRent]) {
+        expect(_open('demolitionHammer', stored, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء'}, reason: stored.name);
+      }
+    });
+
+    test('«بنزين» FOLDS ONLY BESIDE A KIND THAT NAMES NO DRIVE: alone, beside a size kind, beside «أخرى: …»; never beside «هوائية» or «هيدروليكية»', () {
+      for (final String kind in <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'أخرى', 'أخرى: هلتي']) {
+        expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': kind, 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': kind, 'powerSource': 'بنزين', 'hammerDrive': 'بنزين'}, reason: kind);
+      }
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'powerSource': 'بنزين'}).specs, <String, dynamic>{'powerSource': 'بنزين', 'hammerDrive': 'بنزين'}, reason: 'alone');
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}, reason: 'beside a pneumatic kind');
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}, reason: 'beside a hydraulic kind');
     });
 
     test('ONLY INTO AN EMPTY ANSWER: a chip, «أخرى» or a written «أخرى: …» already there is kept, and a blank, a white space and a null are empty', () {
@@ -367,8 +398,8 @@ void main() {
 
   // ------------------------------------------------------------------------------------------------------------------------------ the hammer fold, through the form
   group('THE HAMMER FOLD through the form: an edit and a draft open with the chip picked, and the save sends the asked question and not the old one', () {
-    testWidgets('THE EDIT of a sold pneumatic hammer: «هوائي (كمبروسر)» is picked, the retired kind stays picked and drawn, «مصدر الطاقة» is not asked, and the save sends the drive and no power source', (WidgetTester tester) async {
-      final ApiWrites api = await openGoodsForm(tester, existing: _old('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'ديزل'}), screen: kTallStep, openOnStep: 1);
+    testWidgets('THE EDIT of a sold pneumatic hammer whose power source is «أخرى: كمبروسر»: «هوائي (كمبروسر)» is picked, the retired kind stays picked and drawn, «مصدر الطاقة» is not asked, and the save sends the drive and no power source', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: _old('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'أخرى: كمبروسر'}), screen: kTallStep, openOnStep: 1);
       expect(stepTwoTitle, findsOneWidget);
       final Finder drive = scopeOf('demolitionHammer', _sale, 'hammerDrive'), kind = scopeOf('demolitionHammer', _sale, 'hammerKind');
       expect(drive, findsOneWidget);
@@ -418,8 +449,13 @@ void main() {
       expect(sentOne(api).specs['hammerDrive'], 'هوائي (كمبروسر)');
     });
 
-    testWidgets('TWO SOURCES THAT DISAGREE, OR «كهرباء»: no chip is picked (CONTROL: the six are drawn), the retired kind is still selected, and the save sends no drive and no power source', (WidgetTester tester) async {
-      for (final Map<String, dynamic> held in <Map<String, dynamic>>[<String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}, <String, dynamic>{'hammerKind': 'دريل دقاق', 'powerSource': 'كهرباء'}]) {
+    testWidgets('TWO SOURCES THAT DISAGREE («هوائية» with «بنزين», «كهرباء»; «هيدروليكية» with «ديزل»), OR «كهرباء» ALONE: no chip is picked (CONTROL: the six are drawn), the retired kind is still selected, and the save sends no drive and no power source', (WidgetTester tester) async {
+      for (final Map<String, dynamic> held in <Map<String, dynamic>>[
+        <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'},
+        <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'كهرباء'},
+        <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'ديزل'},
+        <String, dynamic>{'hammerKind': 'دريل دقاق', 'powerSource': 'كهرباء'},
+      ]) {
         await tester.pumpWidget(const SizedBox.shrink());
         await tester.pump();
         final ApiWrites api = await openGoodsForm(tester, existing: _old('demolitionHammer', _sale, held), screen: kTallStep, openOnStep: 1);
