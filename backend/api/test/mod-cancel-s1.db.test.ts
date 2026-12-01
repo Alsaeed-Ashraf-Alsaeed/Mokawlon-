@@ -1,5 +1,4 @@
-// منصة مقاولون — MOD-CANCEL, batch MC-S1 (the READ side of a moderator's cancel of a project), over HTTP: the readers carry the two marks, the chips put a marked offer in «ملغي»
-// and nowhere else, and the one «may replace» answer is the same on every path that gives it.
+// منصة مقاولون — MOD-CANCEL, batch MC-S1 (the READ side of a moderator's cancel of a project), over HTTP: the readers carry the two marks, the chips put a marked offer in «ملغي» and nowhere else, and one «may replace» answer is the same on every path that gives it.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
