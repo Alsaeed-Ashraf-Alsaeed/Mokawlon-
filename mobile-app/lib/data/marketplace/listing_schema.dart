@@ -696,6 +696,19 @@ const SpecField _attachmentsIncluded = SpecField(
     options: <String>['بكت حفر', 'بكت تسوية', 'مطرقة هدم (بريكر)', 'كسارة',
       'شوكة', 'ريبر', 'قاطع', 'مثقاب أوجر', 'لا يوجد', 'أخرى'],
     hint: 'الملحقات التي تأتي مع المعدة، واختر كل ما ينطبق');
+/// «النوع» of a crusher plant (goods catalogue C4): the type spans crushers and screens, and a buyer asks which first. The chips are in the order of the process, each the plain Arabic name with the name the crews call it, as the catalogue words a kind elsewhere («دق (إمباكت)»);
+/// «محطة كسارة كاملة» is a whole line sold as one good, and the hint says so. Optional, so an old row opens with it empty and saves without answering. The first of the type's questions (`crusherScreen`), so the six it already had move up one place in the seed.
+const SpecField _crusherKind = SpecField(
+    key: 'crusherKind', label: 'النوع', kind: SpecKind.choice,
+    options: <String>['كسارة فكية (جو)', 'كسارة مخروطية (كون)', 'كسارة صدمية (إمباكت)',
+      'غربال اهتزازي (سكرين)', 'محطة كسارة كاملة', 'أخرى'],
+    hint: 'بحسب طريقة التكسير، والغربال يفرز المقاسات، والمحطة خط كامل');
+/// «الإنتاجية» of a crusher plant (goods catalogue C4): the key of the asphalt plant (`plantOutputTph`, the one «output per hour» key in tons), declared again for the crusher with its own hint, which names what a crusher makes. The last of the type's questions.
+/// Not the pump's `outputM3PerHour` («معدل الضخ» is a rate in cubic metres).
+const SpecField _crusherOutputTph = SpecField(
+    key: 'plantOutputTph', label: 'الإنتاجية', kind: SpecKind.decimal,
+    unit: 'طن/ساعة', min: 0, max: 2000,
+    hint: 'أقصى كمية ركام تنتجها المعدة في الساعة بالطن، مثل 150');
 
 /// Asked of every listing, in every family, under every deal type.
 ///
@@ -1851,7 +1864,7 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
   'crusherScreen': ListingTypeSpec(
     key: 'crusherScreen', label: 'كسارات وغرابيل',
     group: ListingGroup.plantEquipment,
-    fields: <SpecField>[..._earthmovingFields],
+    fields: <SpecField>[_crusherKind, ..._earthmovingFields, _crusherOutputTph],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
   ),
