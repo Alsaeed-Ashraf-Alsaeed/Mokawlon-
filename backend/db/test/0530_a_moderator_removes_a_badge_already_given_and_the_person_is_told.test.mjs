@@ -13,6 +13,7 @@
 //   G  the state guard and the other refusals, in their order; a refused removal writes nothing and tells nobody
 //   S  a suspended person is removed and told; a deleted one is removed and told nothing
 //   X  two moderators race on one badge: ONE wins, the person has ONE notice
+//   T  a rename that commits while a removal waits: the removal is refused, the account stays `unverified`, nobody is told and nothing is recorded (delta LOW-1)
 //   Q  the person asks again at once, and every live moderator is told on its own (0507), because the removal wrote `decided_by`
 //   L  the record (`account_moderation`): one row per removal, the widened vocabulary, NULL-safe
 //   M  file against file: one function; `verification_decide` is still 0524's; grants, volatility, search path
@@ -443,6 +444,94 @@ describe('X  two moderators race on one badge: ONE wins, the person has ONE noti
     assert.equal((await removedNotices(X)).length, 1, 'the person was told by both');
     assert.equal((await record(X)).length, 1, 'the record holds both');
     assert.deepEqual([await badge(X), (await request(X)).status], ['rejected', 'rejected']);
+  });
+});
+
+describe('T  a rename that commits while a removal waits: the removal is refused, and nobody is told «removed» for a badge the rename had taken (delta LOW-1)', () => {
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+  /**
+   * THE CONTRACTOR'S RENAME (an owner connection: its BEFORE UPDATE trigger, 0110 decision Y, takes the account's badge inside the open transaction and leaves the request row `verified`)
+   * and THE MODERATOR'S REMOVAL (the app's login on a live elevation, the door itself, committed when it succeeds), on two connections.
+   * `renameFirst`: the rename commits BEFORE the removal starts (the control). Otherwise the removal starts while the rename is OPEN, is seen queued in `pg_locks`, and the rename commits.
+   * Returns the door's answer and, for the race, the waiter as `pg_locks` shows it.
+   */
+  async function renameAndRemove(X, M, { renameFirst }) {
+    const renamer = new pg.Client({ connectionString: OWNER_URL }), presser = new pg.Client({ connectionString: APP_URL });
+    const clients = [renamer, presser];
+    const seen = await submissionsOf(X);
+    try {
+      for (const c of clients) { await c.connect(); await bounded(c); }
+      // The pids are asked BEFORE the call that waits: a client runs one statement at a time, so a pid asked after it would queue behind it.
+      const pressPid = (await presser.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+      const renamePid = (await renamer.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+      await renamer.query('BEGIN');
+      await renamer.query('UPDATE accounts SET name = $2 WHERE id = $1', [X, 'مقاول باسم جديد']);
+      assert.equal((await renamer.query('SELECT verification_status::text AS s FROM accounts WHERE id = $1', [X])).rows[0].s, 'unverified',
+        'CONTROL: inside the open rename the badge is already gone, and the request still says verified');
+      // THE WAITER IS THE CALL ITSELF: the door, in its own transaction.
+      const press = async () => {
+        await presser.query('BEGIN');
+        try {
+          await presser.query(`SELECT set_config('app.account_id',$1,true), set_config('app.role','user',true), set_config('app.session_id',$2,true)`, [M, sessionOf.get(M)]);
+          await presser.query('SELECT verification_remove($1, $2, $3)', [X, seen, 'سبب الإزالة في السباق']);
+          await presser.query('COMMIT');
+          return 'removed';
+        } catch (e) { await presser.query('ROLLBACK').catch(() => {}); return { code: e.code, constraint: e.constraint ?? null }; }
+      };
+      if (renameFirst) {
+        await renamer.query('COMMIT');
+        return { answer: await press(), waiting: null };
+      }
+      let answer;
+      const going = press().then((a) => { answer = a; return a; });
+      let waiting = null;
+      for (let i = 0; i < 150 && !waiting && answer === undefined; i++) {
+        await sleep(40);
+        waiting = (await db.query(
+          `SELECT l.locktype, l.mode, pg_blocking_pids(l.pid) AS blocked_by,
+                  (SELECT string_agg(DISTINCT t.relation::regclass::text, ',') FROM pg_locks t WHERE t.pid = l.pid AND t.locktype = 'tuple' AND t.granted) AS tuple_on
+             FROM pg_locks l WHERE l.pid = $1 AND NOT l.granted`, [pressPid])).rows[0] ?? null;
+      }
+      assert.ok(waiting, `the removal never queued behind the open rename; it answered ${JSON.stringify(answer)}`);
+      await renamer.query('COMMIT');
+      return { answer: await going, waiting: { ...waiting, renamePid } };
+    } finally {
+      await renamer.query('ROLLBACK').catch(() => {});
+      for (const c of clients) await c.end().catch(() => {});                      // the connections close BEFORE anything below reads
+    }
+  }
+
+  /** What «refused, and nobody told» means for the person X after the rename: the badge is gone on the account, the request is as the moderator read it, nothing is recorded, no one holds a notice that was not there. */
+  async function assertRefusedAndSilent(X, answer, requestBefore, inboxBefore) {
+    assert.deepEqual(answer, NOT_VERIFIED, `the removal was not refused by the state guard: ${JSON.stringify(answer)}`);
+    assert.deepEqual(await mirror(X), { status: 'unverified', note: '', verified_at: null, nafath_verified_at: null }, 'the account is `unverified` with no removal note: the rename\'s state, not `rejected`');
+    assert.deepEqual(await request(X), requestBefore, 'the request is as the moderator read it: still `verified`, not `rejected`, not decided by him');
+    assert.deepEqual(await removedNotices(X), [], 'the person was told «تمت إزالة توثيق حسابك» for a badge he no longer had');
+    assert.deepEqual(await record(X), [], 'the record holds a removal that did not happen');
+    assert.deepEqual(difference(inboxBefore, await inboxCounts()), {}, 'somebody was told something');
+  }
+
+  test('THE RACE: the rename is open, the removal read the badge and waits at the ACCOUNT\'s row (seen in pg_locks, blocked by the rename), the rename commits: verification_not_verified, the account stays `unverified`, nobody is told, nothing is recorded', async () => {
+    await world();
+    const M = await moderator(), N = await moderator();
+    const X = await verified(N);
+    const requestBefore = await request(X), inboxBefore = await inboxCounts();
+    const { answer, waiting } = await renameAndRemove(X, M, { renameFirst: false });
+    assert.equal(waiting.locktype, 'transactionid', 'the removal waits on a transaction, as a row lock does');
+    assert.deepEqual(waiting.blocked_by, [waiting.renamePid], 'and the one it waits for is the rename');
+    assert.equal(waiting.tuple_on, 'accounts', 'at the account\'s row (its tuple lock is on accounts), not at the request\'s: the request row is the removal\'s own');
+    await assertRefusedAndSilent(X, answer, requestBefore, inboxBefore);
+  });
+
+  test('THE CONTROL: the rename committed FIRST, then the removal: refused the same way, with the same silence', async () => {
+    await world();
+    const M = await moderator(), N = await moderator();
+    const X = await verified(N);
+    const requestBefore = await request(X), inboxBefore = await inboxCounts();
+    const { answer, waiting } = await renameAndRemove(X, M, { renameFirst: true });
+    assert.equal(waiting, null, 'nothing to wait for: the rename was over');
+    await assertRefusedAndSilent(X, answer, requestBefore, inboxBefore);
   });
 });
 
