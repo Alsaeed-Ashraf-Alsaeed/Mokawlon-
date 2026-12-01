@@ -180,19 +180,30 @@ void main() {
       expect(VerificationTab.values.map((VerificationTab t) => t.wire), <String>['pending', 'verified']);
     });
 
-    test('0530 the removal: POST /admin/verification/<id>/removal with the submission read and the trimmed note, and NOTHING else (no status); cut at 300 between characters', () async {
+    test('0530 the removal: POST /admin/verification/<id>/removal with the submission read and the trimmed note, and NOTHING else (no status); cut at 300 CODE POINTS (the route\'s unit, review LOW-1) between characters', () async {
       final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])]);
       final VerificationRow row = VerificationRow.fromJson(_row(_a1, submissions: 4, status: 'verified'));
       await s.api.remove(row, note: '  انتهت صلاحية الوثيقة  ');
       expect(s.said.single, 'POST /admin/verification/$_a1/removal');
       expect(s.requests.single.headers['authorization'], 'Bearer acc');
       expect(jsonDecode(s.requests.single.body), <String, dynamic>{'submissions': 4, 'note': 'انتهت صلاحية الوثيقة'});
-      // The family is one character of eight units: at 292 it fits, at 293 it is left out whole.
+      Future<String> sent(String note) async {
+        await s.api.remove(row, note: note);
+        return (jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'] as String;
+      }
+      // The family is ONE character of five code points (eight UTF-16 units): at 295 letters it makes 300 and fits, at 296 it is left out whole.
       const String family = '👨‍👩‍👧';
-      await s.api.remove(row, note: '${'ب' * 292}$family');
-      await s.api.remove(row, note: '${'ب' * 293}$family');
-      expect((jsonDecode(s.requests[1].body) as Map<String, dynamic>)['note'], '${'ب' * 292}$family');
-      expect((jsonDecode(s.requests[2].body) as Map<String, dynamic>)['note'], 'ب' * 293);
+      expect(<int>[family.runes.length, family.length], <int>[5, 8]);
+      expect(await sent('${'ب' * 295}$family'), '${'ب' * 295}$family', reason: 'the family is 300 code points with its letters: the route takes them, and the app cut them as 303 units');
+      expect(await sent('${'ب' * 296}$family'), 'ب' * 296, reason: 'the family does not fit at 301: it is left out whole, never half');
+      // 300 emoji are 300 code points (600 units): all of them go, and the 301st does not.
+      final String emoji = List<String>.filled(300, '\u{1F4C4}').join();
+      expect((await sent(emoji)).runes.length, 300, reason: '300 emoji are what the route takes, and the app sent 150');
+      expect(await sent('$emoji\u{1F4C4}'), emoji);
+      // A letter with its mark is two code points and one character: 150 of them are 300, and the cut never parts a letter from its mark.
+      final String marked = List<String>.filled(150, 'بَ').join();
+      expect(await sent(marked), marked);
+      expect(await sent('$marked\u0628\u064E'), marked, reason: 'the 151st letter does not fit, and is left out with its mark');
       expect(VerificationQueueApi.removalNoteMax, 300, reason: 'the route\'s bound, the takedown\'s');
     });
   });
@@ -821,13 +832,82 @@ void main() {
         await tester.enterText(note, 'abc');
         await tester.pump();
         expect(confirmEnabled(tester), isTrue, reason: 'three characters');
-        // The field is bounded at the takedown\'s 300.
-        expect(tester.widget<TextField>(note).maxLength, 300);
         await tester.tap(find.text('إلغاء'));
         await _settle(tester);
         expect(find.byType(AlertDialog), findsNothing);
         expect(s.said.where((String l) => l.startsWith('POST')), isEmpty, reason: 'cancel sent something');
         expect(find.text('مؤسسة البناء'), findsOneWidget, reason: 'cancel took the row away');
+      });
+
+      // The reason's 300 is the route's, counted in CODE POINTS (Ajv's `maxLength`), the unit of every other field of this app that meets a server's bound. A text field's
+      // own `maxLength` counts what a reader sees as one letter, so 200 letters each with a mark (400 code points) passed it, showed «200/300», and lost their last 50 letters
+      // without a word when the note was sent (review LOW-1).
+      group('THE REASON IS COUNTED IN CODE POINTS (review LOW-1)', () {
+        final Finder noteField = find.byKey(const ValueKey<String>('verification-removal-note'));
+        final Finder counter = find.byKey(const ValueKey<String>('verification-removal-counter'));
+        String held(WidgetTester tester) => tester.widget<TextField>(noteField).controller!.text;
+        String counted(WidgetTester tester) => tester.widget<Text>(counter).data!;
+        Future<_Server> open(WidgetTester tester) async {
+          final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])], verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+          await pump(tester, s);
+          await openVerified(tester);
+          await tester.tap(remove(_a1));
+          await _settle(tester);
+          return s;
+        }
+        Future<void> type(WidgetTester tester, String text) async {
+          await tester.enterText(noteField, text);
+          await tester.pump();
+        }
+        String sentNote(_Server s) => (jsonDecode(s.requests.last.body) as Map<String, dynamic>)['note'] as String;
+
+        testWidgets('the counter counts code points, «N / 300»: a letter with its mark is two, an emoji is one', (WidgetTester tester) async {
+          await open(tester);
+          expect(counted(tester), '0 / 300');
+          await type(tester, 'بَبَ');
+          expect(held(tester).runes.length, 4);
+          expect(counted(tester), '4 / 300', reason: 'two letters, each with a mark: the route counts four');
+          await type(tester, '\u{1F4C4}\u{1F4C4}\u{1F4C4}');
+          expect(counted(tester), '3 / 300', reason: 'three emoji of two UTF-16 units each');
+          await type(tester, '  abc  ');
+          expect(counted(tester), '7 / 300', reason: 'what is typed, as it is typed (the field\'s stop counts the same text); the trim is the sender\'s');
+          await type(tester, List<String>.filled(200, 'بَ').join());
+          expect(counted(tester), '300 / 300', reason: 'the counter said 200 / 300 for a text the route cuts at 300 code points');
+        });
+
+        testWidgets('the field stops at 300 code points, between characters: 300 emoji are held whole and the 301st is not; 200 marked letters are held as 150 and the counter says 300 / 300; a family that would part is left out whole', (WidgetTester tester) async {
+          await open(tester);
+          final String emoji = List<String>.filled(300, '\u{1F4C4}').join();
+          await type(tester, '$emoji\u{1F4C4}');
+          expect(held(tester), emoji, reason: 'the field held 301 emoji, or fewer than 300');
+          final String marked = List<String>.filled(150, 'بَ').join();
+          await type(tester, List<String>.filled(200, 'بَ').join());
+          expect(held(tester), marked, reason: 'the field held 400 code points that the route refuses (the review\'s probe: 200 letters, «200/300», and the last 50 cut in silence)');
+          expect(held(tester).runes.last, 0x64E, reason: 'a letter was parted from its mark');
+          await type(tester, '${'ب' * 298}👨‍👩‍👧');
+          expect(held(tester), 'ب' * 298, reason: 'the family is five code points: it does not fit at 303, and is left out whole, not as a man and a joiner');
+        });
+
+        testWidgets('what the field holds is what is sent: 300 emoji go out as 300 code points, and 200 marked letters (the field kept 150) go out whole, ending on a mark', (WidgetTester tester) async {
+          final String emoji = List<String>.filled(300, '\u{1F4C4}').join();
+          _Server s = await open(tester);
+          await type(tester, emoji);
+          await tester.tap(find.byKey(const ValueKey<String>('verification-removal-confirm')));
+          await _settle(tester);
+          expect(s.said.last, 'POST /admin/verification/$_a1/removal');
+          expect(sentNote(s).runes.length, 300, reason: 'the route takes 300 emoji and the app sent 150');
+          expect(sentNote(s), emoji);
+          await _drainToasts(tester);
+
+          s = await open(tester);
+          await type(tester, List<String>.filled(200, 'بَ').join());
+          final String shown = held(tester);
+          await tester.tap(find.byKey(const ValueKey<String>('verification-removal-confirm')));
+          await _settle(tester);
+          expect(sentNote(s), shown, reason: 'the note sent is not what the person read in the field');
+          expect(<int>[sentNote(s).runes.length, sentNote(s).runes.last], <int>[300, 0x64E], reason: 'whole letters, each with its mark, and exactly 300 code points');
+          await _drainToasts(tester);
+        });
       });
 
       testWidgets('THE REMOVAL: one POST to /removal with the submission read and the trimmed note and nothing else; the row leaves, the toast says the person was told, and a read that was started BEFORE the press and answers AFTER it does not bring the row back', (WidgetTester tester) async {
@@ -1075,22 +1155,24 @@ void main() {
           });
 
           // A refusal reads the list again by itself (a stale row is replaced by what stands), so only the removal that succeeded is left to this arm.
-          if (answer.key == 'removed') testWidgets('a badge ${answer.key} on the verified tab, the waiting tab chosen and DRAWN while the removal is out, the removal answering after: the waiting list keeps its request', (WidgetTester tester) async {
-            final Completer<http.Response> removing = Completer<http.Response>();
-            final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[]), _page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])],
-                verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
-            s.removal = () => removing.future;
-            await pump(tester, s);
-            await openVerified(tester);
-            await press(tester, _a1);
-            await tester.tap(pendingTab);
-            await _settle(tester);
-            expect(find.text('مقاول أول'), findsOneWidget, reason: 'CONTROL: the waiting list is drawn with the request, the removal still out');
-            removing.complete(answer.value());
-            await _settle(tester);
-            expect(find.text('مقاول أول'), findsOneWidget, reason: 'the removal took the row off the list it was not on');
-            await _drainToasts(tester);
-          });
+          if (answer.key == 'removed') {
+            testWidgets('a badge ${answer.key} on the verified tab, the waiting tab chosen and DRAWN while the removal is out, the removal answering after: the waiting list keeps its request', (WidgetTester tester) async {
+              final Completer<http.Response> removing = Completer<http.Response>();
+              final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[]), _page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])],
+                  verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+              s.removal = () => removing.future;
+              await pump(tester, s);
+              await openVerified(tester);
+              await press(tester, _a1);
+              await tester.tap(pendingTab);
+              await _settle(tester);
+              expect(find.text('مقاول أول'), findsOneWidget, reason: 'CONTROL: the waiting list is drawn with the request, the removal still out');
+              removing.complete(answer.value());
+              await _settle(tester);
+              expect(find.text('مقاول أول'), findsOneWidget, reason: 'the removal took the row off the list it was not on');
+              await _drainToasts(tester);
+            });
+          }
         }
 
         // The window still holds on its own list: a read of the SAME list that began before the verdict does not bring the row back.
