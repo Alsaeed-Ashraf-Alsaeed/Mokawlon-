@@ -211,8 +211,10 @@ void main() {
 
     test('GENERATOR SET: the year is capped at NEXT year in every mode (the catalogue keeps its 2100 for the server), and a sale and a hire send both answers, a wish the year alone', () {
       for (final ListingOfferType offer in _fourModes) {
-        expect(askedFor(_t('generatorSet'), offer, now: DateTime(2026, 12, 1)).firstWhere((SpecField f) => f.key == 'manufactureYear').max, 2027, reason: offer.name);
-        expect(askedFor(_t('generatorSet'), offer, now: DateTime(2030, 1, 15)).firstWhere((SpecField f) => f.key == 'manufactureYear').max, 2031, reason: offer.name);
+        // The cap is next year, whatever year it is: the clock the form is given is computed from the real one here, so no literal year can fall due.
+        final int thisYear = DateTime.now().year;
+        expect(askedFor(_t('generatorSet'), offer, now: DateTime(thisYear, 6, 1)).firstWhere((SpecField f) => f.key == 'manufactureYear').max, thisYear + 1, reason: offer.name);
+        expect(askedFor(_t('generatorSet'), offer, now: DateTime(thisYear + 4, 1, 15)).firstWhere((SpecField f) => f.key == 'manufactureYear').max, thisYear + 5, reason: offer.name);
         final Map<String, dynamic> sent = specsToSend(_t('generatorSet'), offer, _unitOf(_t('generatorSet'), offer), <String, dynamic>{'powerKva': 100, 'manufactureYear': 2018, 'operatingHours': 4500});
         expect(sent['manufactureYear'], 2018, reason: offer.name);
         expect(sent.containsKey('operatingHours'), !listingModeOf(offer).isWanted, reason: '${offer.name}: hours are sent where they are asked, and dropped in a wish (kills `offers` removed)');
@@ -293,8 +295,9 @@ void main() {
       expect(listingAnswerProblem(hours, 4500), isNull);
       expect(listingAnswerProblem(hours, 200000), isNull);
       expect(listingAnswerProblem(hours, 200001), isNotNull);
-      final SpecField year = askedFor(_t('generatorSet'), _sale, now: DateTime(2026, 12, 1)).firstWhere((SpecField f) => f.key == 'manufactureYear');
-      expect(<Object?>[listingAnswerProblem(year, 1949) != null, listingAnswerProblem(year, 1950) == null, listingAnswerProblem(year, 2027) == null, listingAnswerProblem(year, 2028) != null], <Object?>[true, true, true, true]);
+      final int thisYear = DateTime.now().year;
+      final SpecField year = askedFor(_t('generatorSet'), _sale, now: DateTime(thisYear, 6, 1)).firstWhere((SpecField f) => f.key == 'manufactureYear');
+      expect(<Object?>[listingAnswerProblem(year, 1949) != null, listingAnswerProblem(year, 1950) == null, listingAnswerProblem(year, thisYear + 1) == null, listingAnswerProblem(year, thisYear + 2) != null], <Object?>[true, true, true, true]);
     });
 
     test('a hammer\'s drive, a crusher\'s kind and a plant\'s mobility take their chips, «أخرى: …» written, and nothing else', () {
