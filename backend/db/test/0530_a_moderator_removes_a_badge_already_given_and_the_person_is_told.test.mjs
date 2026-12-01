@@ -611,6 +611,18 @@ describe('L  the record: one row per removal, the widened vocabulary, correct fo
     const def = (await db.query(`SELECT pg_get_constraintdef(oid) AS d FROM pg_constraint WHERE conrelid = 'account_moderation'::regclass AND conname = 'account_moderation_action_check'`)).rows[0].d;
     assert.ok(/action IS NOT NULL/.test(def), `the CHECK does not say NULL on its own: ${def}`);
   });
+
+  test('the census (app_write_surface) names the three doors that append to the record and says the app itself writes nothing to it; the three are exactly the definers that insert there (delta NIT-1)', async () => {
+    const { rows } = await db.query(`SELECT ins, upd, del, why FROM app_write_surface WHERE table_name = 'account_moderation'`);
+    assert.equal(rows.length, 1);
+    assert.deepEqual([rows[0].ins, rows[0].upd, rows[0].del], [false, false, false], 'the app writes nothing to the record, whoever the doors are');
+    const doors = ['account_suspend', 'account_unsuspend', 'verification_remove'];
+    for (const door of doors) assert.ok(rows[0].why.includes(door), `the census does not name ${door}: «${rows[0].why}»`);
+    // The sentence is true: the definers whose body inserts into the record are these three and no other (a fourth must be named in the census, here and there).
+    const writers = (await db.query(
+      `SELECT proname FROM pg_proc WHERE pronamespace = 'public'::regnamespace AND prosrc ~* 'insert\\s+into\\s+(public\\.)?account_moderation' ORDER BY 1`)).rows.map((r) => r.proname);
+    assert.deepEqual(writers, doors, 'the definers that insert into account_moderation are not the three the census names');
+  });
 });
 
 // ======================================================================================================================================
