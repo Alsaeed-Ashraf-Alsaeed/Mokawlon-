@@ -11,11 +11,16 @@
 --    reason: a removal must mean «the badge stands NOW». `decide` answers `rejected` over anything, so a second moderator who pressed «remove» a second after the first would re-decide a request that is
 --    no longer verified and tell the person a REFUSAL on top of the removal. This door has the state guard `verification_not_verified` (23514), read after the request row is locked, so two removals race
 --    to ONE winner and the person has ONE notice. The guard reads the REQUEST and the ACCOUNT: a renamed contractor (0110 decision Y, 0357, 0359's header) keeps a request row that still says verified
---    while the account's badge is already gone, and he is never told «تمت إزالة توثيق حسابك» for a badge he no longer had.
+--    while the account's badge is already gone, and he is never told «تمت إزالة توثيق حسابك» for a badge he no longer had. That holds for a rename that is still OPEN when the removal starts too: the
+--    account's badge is read `FOR NO KEY UPDATE`, so the removal waits for the rename and reads what it left (a plain read took the badge as it was committed, `verified`, and then waited at the
+--    badge trigger's UPDATE: the person was told «removed» and the account ended `rejected` with the removal's note instead of `unverified`; the delta review's LOW-1).
 --    The checks, in order: the elevation gate (`moderator_elevated`, 42501); his OWN account (`verification_party`, 42501, the same line as 0524's, before anything is read, so an own request that is
 --    still pending says party and not «not verified»); a NULL `submissions` (`verdict_submission`, 22023); the request row, locked FOR UPDATE (`verification_missing`, 23503); the submission the moderator
---    read (`verification_replaced`, 23514); the state (`verification_not_verified`, 23514). Lock order: the request row, then (through the badge trigger) the account row: `verification_decide` and
---    `verification_submit` take them in the same order, and no `accounts` lock is added.
+--    read (`verification_replaced`, 23514); the state (`verification_not_verified`, 23514). Lock order: the request row, then the account row (read FOR NO KEY UPDATE, which is the lock the badge trigger's
+--    UPDATE of `accounts` takes anyway, taken a few statements earlier): `verification_decide` and `verification_submit` take them in the same order, so no new order is added. NEVER `FOR UPDATE`: that
+--    would hold up every insert that notices the account (a foreign key's FOR KEY SHARE; 0412). Every other writer of both rows takes the request first (0110, 0283, 0359, 0407, 0524); none of the
+--    account-first doors (a deletion, a suspension, a rename) writes `verification_requests` (a hard DELETE of an account would cascade into it, and none is issued: deletion is soft), and the
+--    rename's trigger writes only the account's own row, so the pair cannot deadlock.
 --
 -- 2. WHAT IT WRITES. In one transaction: the request `rejected` with `decided_by` = the caller and the removal's own sentence as its note (the person's card, which already reads a rejected request, shows
 --    it in its reason box; `decided_by` is also what makes his NEXT request tell every moderator on its own, 0507); the badge trigger (0110) moves `accounts.verification_status`, `verification_note` and
@@ -78,8 +83,9 @@ BEGIN
       USING ERRCODE = '23514', CONSTRAINT = 'verification_replaced';
   END IF;
   -- THE BADGE STANDS NOW, on the request AND on the account (a rename takes the account's and leaves the request verified). This is what the verdict door does not say, and
-  -- why a second removal that waited behind the first is refused here and tells nobody.
-  SELECT a.verification_status INTO badge FROM accounts a WHERE a.id = p_account;
+  -- why a second removal that waited behind the first is refused here and tells nobody. FOR NO KEY UPDATE, after the request's lock (never FOR UPDATE, 0412): a rename that is still open
+  -- holds the account's row, so this read waits for it and sees what it left; a plain read saw the committed `verified` and went on to tell the person «removed» for a badge the rename had taken.
+  SELECT a.verification_status INTO badge FROM accounts a WHERE a.id = p_account FOR NO KEY UPDATE;
   IF was IS DISTINCT FROM 'verified' OR badge IS DISTINCT FROM 'verified' THEN
     RAISE EXCEPTION 'that account does not hold a badge to take away' USING ERRCODE = '23514', CONSTRAINT = 'verification_not_verified';
   END IF;
