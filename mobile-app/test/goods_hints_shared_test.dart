@@ -369,8 +369,18 @@ void main() {
           for (final String unit in <String>['طبلية', 'كرتون', 'طقم', 'علبة']) {
             expect(unitBoundFieldsFor(kListingTypes[t]!, offer, unit).where((SpecField f) => f.key == 'piecesPerUnit'), isEmpty, reason: '$t / ${offer.name} / $unit');
           }
-          expect(unitBoundFieldsFor(kListingTypes[t]!, offer, 'طبلية').map((SpecField f) => f.label).toList(), <String>['عدد الأكياس في الطبلية الواحدة'], reason: '$t / ${offer.name}: the pallet asks its bags and nothing else');
+          // B12: the pallet asks its bags, then the weight of ONE bag (the same question as under the bag, worded with the bag and never with the pallet), and nothing else.
+          expect(unitBoundFieldsFor(kListingTypes[t]!, offer, 'طبلية').map((SpecField f) => f.label).toList(), <String>['عدد الأكياس في الطبلية الواحدة', 'وزن الكيس الواحد'], reason: '$t / ${offer.name}: the pallet asks its bags, then one bag\'s weight, and nothing else');
+          expect(unitBoundFieldsFor(kListingTypes[t]!, offer, 'طبلية').where((SpecField f) => f.key == 'packageWeight').single.hint, weight, reason: '$t / ${offer.name}: the weight under the pallet carries the block\'s hint');
           expect(unitBoundFieldsFor(kListingTypes[t]!, offer, 'كيس').map((SpecField f) => f.label).toList(), <String>['وزن الكيس الواحد'], reason: '$t / ${offer.name}: CONTROL, the bag\'s weight is asked');
+        }
+      }
+      // B12, CONTROL: the types that do NOT count a pallet in bags are asked no weight under «طبلية» (their pieces are asked, so the finder sees what it should), in a sale and in a wish to buy.
+      for (final String t in <String>['ceramicPorcelain', 'doorWood', 'powerTool', 'interlockPavers', 'otherSpareParts', 'handTool', 'otherMiscGeneral']) {
+        for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+          final List<String> keys = unitBoundFieldsFor(kListingTypes[t]!, offer, 'طبلية').map((SpecField f) => f.key).toList();
+          expect(keys, contains('piecesPerUnit'), reason: '$t / ${offer.name}: CONTROL, the pieces of the pallet are asked');
+          expect(keys, isNot(contains('packageWeight')), reason: '$t / ${offer.name}: a pallet of these has no bag to weigh');
         }
       }
       // A hire has no unit, so it is asked neither; an engine machine is asked neither in any mode (the unit block is not its).

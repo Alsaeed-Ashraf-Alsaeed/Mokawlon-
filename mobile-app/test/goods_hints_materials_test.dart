@@ -453,6 +453,10 @@ void main() {
         };
         expect(pallet['palletCount']!.label, 'عدد الأكياس في الطبلية الواحدة', reason: offer.name);
         expect(pallet['palletCount']!.hint, 'كما تصل من المصنع، مثل 40 كيسًا', reason: offer.name);
+        // B12: the weight of one bag, under the pallet, with the hint of the question (the bag shows the same).
+        expect(pallet['packageWeight']!.label, 'وزن الكيس الواحد', reason: offer.name);
+        expect(pallet['packageWeight']!.hint, 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50', reason: offer.name);
+        expect(pallet.keys.toList(), <String>['palletCount', 'packageWeight'], reason: '${offer.name}: the count, then the weight');
         final Map<String, ({String label, String? hint})> ton = <String, ({String label, String? hint})>{
           for (final SpecField f in unitBoundFieldsFor(cement, offer, 'طن')) f.key: (label: f.label, hint: f.hint),
         };

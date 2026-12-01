@@ -518,10 +518,15 @@ void main() {
       expect(find.text('عدد الأكياس في الطبلية الواحدة'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('cement|sale|3|piecesPerUnit|طبلية'), skipOffstage: false), findsNothing);
       expect(find.text('عدد القطع في الطبلية الواحدة', skipOffstage: false), findsNothing);
+      // B12: the weight of ONE bag is asked under the same pallet, beside the count.
+      expect(find.byKey(const ValueKey<String>('cement|sale|3|packageWeight|طبلية'), skipOffstage: false), findsOneWidget);
+      expect(find.text('وزن الكيس الواحد'), findsOneWidget);
       await _another(tester, stepTwoDraft('interlockPavers', _sale, extra: <String, dynamic>{'unit': 'طبلية', 'quantity': '5'}), openOnStep: 2);
       expect(find.byKey(const ValueKey<String>('interlockPavers|sale|3|piecesPerUnit|طبلية'), skipOffstage: false), findsOneWidget);
       expect(find.text('عدد القطع في الطبلية الواحدة'), findsOneWidget);
       expect(find.byKey(const ValueKey<String>('interlockPavers|sale|3|palletCount|طبلية'), skipOffstage: false), findsNothing);
+      expect(find.byKey(const ValueKey<String>('interlockPavers|sale|3|packageWeight|طبلية'), skipOffstage: false), findsNothing, reason: 'B12: pavers by the pallet have no bag to weigh');
+      expect(find.text('وزن الكيس الواحد', skipOffstage: false), findsNothing);
     });
   });
 }

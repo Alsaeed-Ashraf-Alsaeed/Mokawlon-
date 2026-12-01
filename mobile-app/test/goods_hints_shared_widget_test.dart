@@ -87,6 +87,11 @@ void main() {
       expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
       expect(find.text('عدد الأكياس في الطبلية الواحدة'), findsOneWidget);
       expect(hintDrawn('palletCount'), 'كما تصل من المصنع، مثل 40 كيسًا');
+      // B12: then the weight of ONE bag, with the block's hint, and never «وزن الطبلية الواحدة» (a pallet is not weighed by the seller).
+      expect(find.text('وزن الكيس الواحد'), findsOneWidget);
+      expect(hintDrawn('packageWeight'), 'وزن ما في العبوة دون وزن العبوة نفسها، مثل 50');
+      expect(find.text('وزن الطبلية الواحدة', skipOffstage: false), findsNothing);
+      expect(tester.getTopLeft(find.text('وزن الكيس الواحد')).dy, greaterThan(tester.getTopLeft(find.text('عدد الأكياس في الطبلية الواحدة')).dy), reason: 'the weight is drawn below the count');
       // The same pallet is not asked its pieces as well: the bags are the count. CONTROL: the question above is found, and the next test finds «عدد القطع في الطبلية الواحدة» under a type that does not count bags.
       expect(find.text('عدد القطع في الطبلية الواحدة', skipOffstage: false), findsNothing);
       expect(hintDrawn('piecesPerUnit'), isNull);
@@ -108,6 +113,10 @@ void main() {
       expect(hintDrawn('piecesPerUnit'), 'القطع لا العبوات، مثل 12، واتركه فارغًا لما لا يُعدّ بالقطعة');
       expect(find.text('عدد الأكياس في الطبلية الواحدة', skipOffstage: false), findsNothing);
       expect(hintDrawn('palletCount'), isNull);
+      // B12: nor the weight of a bag: the pallet of pavers has none, and neither of the two words of it is drawn.
+      expect(find.text('وزن الكيس الواحد', skipOffstage: false), findsNothing);
+      expect(find.text('وزن الطبلية الواحدة', skipOffstage: false), findsNothing);
+      expect(hintDrawn('packageWeight'), isNull);
     });
 
     testWidgets('step 3 by the bag: «وزن الكيس الواحد» says the weight of what is in the bag, and with no delivery «السعر شامل التوصيل» is not asked, so its hint is not drawn (control: it is, with delivery)', (WidgetTester tester) async {
