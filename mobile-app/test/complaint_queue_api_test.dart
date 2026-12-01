@@ -586,6 +586,23 @@ void main() {
       await _drainToasts(tester);
     });
 
+    // Review NIT-2 (pwR5-B4b). The card's box says the sentence, and the page ALSO toasts it, as the report queue does on its own 409: a user
+    // looking at the top of the screen, not at the card he pressed, is told. The card's sentence and the toast's are the same words, so the
+    // toast is the SECOND copy: two while it is up, one once it has gone. Written as a literal, so a changed constant is seen here too.
+    testWidgets('A PRESS ANSWERED 409 «routed» TOASTS the sentence (in the words of the card, up for four seconds), as well as flipping the card', (WidgetTester tester) async {
+      const String sentence = 'لا يمكنك البت في هذه الشكوى لصلتك بأحد طرفيها — يبت فيها مشرف آخر';
+      expect(kComplaintQueueRouted, sentence, reason: 'the toast\'s words are the site\'s: do not reword them here without the site');
+      final _Server s = _Server(<Map<String, dynamic>>[_row(_c1, action: 'adCorrected')]);
+      await pump(tester, s);
+      expect(find.text(sentence, skipOffstage: false).evaluate().length, 0, reason: 'before the press the case offers its moves and says nothing of the kind');
+      s.decision = (_) => _refusal(409, 'conflict', 'routed');
+      await tapButton(tester, 'بدء المعالجة');
+      expect(find.text(sentence, skipOffstage: false).evaluate().length, 2,
+          reason: 'one in the flipped card and one in the toast: a page that flips the card and says nothing at the top left the user to find it');
+      await _drainToasts(tester);
+      expect(find.text(sentence, skipOffstage: false).evaluate().length, 1, reason: 'the toast went; the card still says it');
+    });
+
     testWidgets('THE FILE: one Q8 read on the tap — the text, the email, the advert, the source, the timeline with its internal stage marked, the files; the box stays empty, for the note on record is the last move\'s words and not the next move\'s (pwR5-B4)', (WidgetTester tester) async {
       final _Server s = _Server(<Map<String, dynamic>>[_row(_c1)]);
       await pump(tester, s);
