@@ -149,7 +149,8 @@ class VerificationQueueApi {
   /// P5's note: its route's cap, and its column's.
   static const int noteMax = 500;
 
-  /// The removal's note: the takedown routes' bound, and this route's (0530).
+  /// The removal's note: the takedown routes' bound, and this route's (0530), in CODE POINTS: what the route's schema (`maxLength`, Ajv) counts, and not
+  /// the UTF-16 units of `String.length` (an emoji is two) nor the letters a reader sees (a letter with its mark is one).
   static const int removalNoteMax = 300;
 
   /// P4: the requests waiting, oldest first.
@@ -184,12 +185,13 @@ class VerificationQueueApi {
     }, auth: true);
   }
 
-  /// 0530: the badge on the submission [row] showed is taken away, with the reason the person reads — trimmed, cut between characters at the route's 300.
+  /// 0530: the badge on the submission [row] showed is taken away, with the reason the person reads — trimmed, cut between characters at the route's 300
+  /// code points ([cutTextToCodePoints]: the dialog's field stops there too, so a note it let through is never cut here; a caller that did not use the field is).
   /// Refused by name: 404 `not_found` (no request), 409 `conflict` with reason `not_verified` (the badge no longer stands: removed already, or lost by a
   /// rename), `replaced` (a newer submission) or `party` (the badge is this moderator's own: another moderator removes it), 403 `forbidden` (no longer
   /// stepped up).
   Future<void> remove(VerificationRow row, {required String note}) async {
-    final String cut = cutText(note.trim(), removalNoteMax);
+    final String cut = cutTextToCodePoints(note.trim(), removalNoteMax);
     await _client.postJson('/admin/verification/${row.accountId}/removal', <String, dynamic>{
       'submissions': row.submissions,
       'note': cut,

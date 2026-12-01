@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
@@ -11,12 +12,14 @@ import '../../data/api/secure_token_store.dart';
 import '../../data/api/signed_reads.dart';
 import '../../data/api/verification_queue_api.dart';
 import '../../data/images/private_image.dart';
+import '../../data/text_cut.dart' show codePointCount;
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/moderator_takedown.dart' show kTakedownNoteMax, takedownNote;
 import '../widgets/notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../widgets/reads_again_when_shown.dart';
+import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
 
 /// «طلبات التوثيق» (V3): the requests waiting, oldest first (P4), each decided
 /// on the submission the moderator read (P5), its document opened through the
@@ -795,7 +798,16 @@ class _RemovalDialogState extends State<_RemovalDialog> {
               autofocus: true,
               minLines: 2,
               maxLines: 4,
-              maxLength: kTakedownNoteMax,
+              // The route's unit, code points (review LOW-1): a field's own `maxLength` counts what a reader sees as one letter, so 200 letters each with a mark (400
+              // code points) passed it and lost their last 50 in silence when the note was sent. The stop and the counter below count what the route counts.
+              inputFormatters: const <TextInputFormatter>[CodePointLimit(kTakedownNoteMax)],
+              buildCounter: (BuildContext context, {required int currentLength, required bool isFocused, required int? maxLength}) => Text(
+                '${codePointCount(_note.text)} / $kTakedownNoteMax',
+                key: const ValueKey<String>('verification-removal-counter'),
+                // Left to right, as the other counters are: in an RTL dialog it drew «300 / 49».
+                textDirection: TextDirection.ltr,
+                style: TextStyle(fontSize: 11.r, color: AppTheme.textFaint),
+              ),
               textAlign: TextAlign.right,
               style: TextStyle(fontSize: 13.r),
               onChanged: (_) => setState(() {}),
