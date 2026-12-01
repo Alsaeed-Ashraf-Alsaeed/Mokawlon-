@@ -110,7 +110,7 @@ describe('the wire: the page names specLicences, and a body built by propertyByI
     id: ID, slug: 'villa-sale-7h3k9q', title: 'فيلا', description: '', property_type: 'villa', offer_type: 'sale', offer_group: 'sale',
     advertiser_role: 'owner', city_id: 3, region_id: 1, district_id: 42, district_raw: null, national_address: '', location_url: '',
     lat: null, lng: null, area: '400', price: '2500000', price_negotiable: false, deal_status: 'available',
-    ad_license_number: '7200012345', ad_license_expiry: '2027-01-01', extra_license_number: '', has_disputes: false, rights_notes: '',
+    ad_license_number: '7200012345', ad_license_expiry: '2030-12-31', extra_license_number: '', has_disputes: false, rights_notes: '',
     specs, rooms: null, bedrooms: null, bathrooms: null, floors: null, images: [], posted_at: new Date('2026-03-04T09:00:00Z'),
   });
   const db = (specs: Record<string, unknown>): Queryer => ({
