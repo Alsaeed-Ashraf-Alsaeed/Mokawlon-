@@ -247,16 +247,18 @@ describe('0262 rounds: the summary follows the round, and the other side is told
 });
 
 describe('0262 visits: a proposal is owned, and answered by the other side', () => {
-  const AT = '2026-12-01T09:30:00+03:00';
+  // A FIXED moment, far enough ahead that it is still «a moment to come» whenever the suite runs: it was 1 Dec 2026 and went red on that morning (`visit_in_future`).
+  // 1 Dec 2030 is a Sunday, 3 Dec a Tuesday; Riyadh keeps no summer time, so the offset and the label never move.
+  const AT = '2030-12-01T09:30:00+03:00';
   test('propose in the future, the label is the app\'s, the other side answers', async () => {
     const { req, q } = await situation();
     assert.deepEqual(await refusalOf(ids.contractor, "SELECT application_visit($1, 'proposed', '2020-01-01T10:00:00Z')", [q]), { code: '23514', constraint: 'visit_in_future' });
     assert.equal((await quote(q)).visit_status, 'none'); assert.equal((await told(ids.customer)).length, 0);
     assert.equal((await visit(ids.contractor, q, 'proposed', AT)).rows[0].v, 'proposed');
     let s = await quote(q);
-    assert.equal(s.visit_status, 'proposed'); assert.equal(s.visit_proposed_by, ids.contractor); assert.equal(new Date(s.visit_at).toISOString(), '2026-12-01T06:30:00.000Z');
+    assert.equal(s.visit_status, 'proposed'); assert.equal(s.visit_proposed_by, ids.contractor); assert.equal(new Date(s.visit_at).toISOString(), '2030-12-01T06:30:00.000Z');
     const label = (await db.query('SELECT visit_moment_label($1::timestamptz) AS l', [AT])).rows[0].l;
-    assert.equal(label, 'الثلاثاء 1 ديسمبر، 9:30 ص');
+    assert.equal(label, 'الأحد 1 ديسمبر، 9:30 ص');
     let t = await told(ids.customer);
     assert.deepEqual([t[0].title, t[0].body, t[0].target_id], ['طلب معاينة للموقع', `موعد المعاينة المقترح من ${NAMES.contractor}: ${label}`, req]);
     // The proposer cannot answer their own proposal.
@@ -273,7 +275,7 @@ describe('0262 visits: a proposal is owned, and answered by the other side', () 
     assert.equal((await visit(ids.contractor, q, 'declined')).rows[0].v, 'declined');
     const t = await told(ids.customer);
     assert.deepEqual([t[0].title, t[0].body], ['تعذر موعد المعاينة', `اعتذار من ${NAMES.contractor} عن موعد المعاينة المقترح، يمكنكما الاتفاق على موعد آخر`]);
-    assert.equal((await visit(ids.contractor, q, 'proposed', '2026-12-03T16:00:00+03:00')).rows[0].v, 'proposed');
+    assert.equal((await visit(ids.contractor, q, 'proposed', '2030-12-03T16:00:00+03:00')).rows[0].v, 'proposed');
     assert.equal((await quote(q)).visit_proposed_by, ids.contractor);
   });
   test('0263: a proposal with no owner on record — the loader\'s row — is answerable by NOBODY, and a fresh one is', async () => {

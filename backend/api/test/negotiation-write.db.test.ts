@@ -104,7 +104,8 @@ const visit = (app: Server, who: Who, req: string, q: string, body: object) =>
   app.inject({ method: 'PUT', url: `/api/v1/requests/${req}/applications/${q}/visit`, headers: who.headers, payload: body });
 const refusal = (res: { statusCode: number; json(): { error: { code: string; reason?: string; issues?: string[] } } }) => ({ status: res.statusCode, ...res.json().error });
 const NOWHERE = '01890a5d-ac96-774b-bcce-b30209a00999';
-const FUTURE = '2026-12-01T09:30:00+03:00';
+// A FIXED moment far enough ahead that it is still «a moment to come» whenever the suite runs (it was 1 Dec 2026 and went red on that morning: «visitAt must be in the future»).
+const FUTURE = '2030-12-01T09:30:00+03:00';
 
 describe('a round in the negotiation (D15)', () => {
   test('both sides file, the quote\'s summary follows, and the twenty-first is refused by name', async (t) => {
@@ -228,7 +229,7 @@ describe('a site visit (D17)', () => {
     r = await visit(app, customer, req, q, { status: 'confirmed' });
     assert.equal(r.json().status, 'confirmed');
     const mine = (await app.inject({ method: 'GET', url: `/api/v1/requests/${req}/applications/me`, headers: contractor.headers })).json();
-    assert.equal(mine.visitStatus, 'confirmed'); assert.equal(mine.visitAt, '2026-12-01T06:30:00.000Z');
+    assert.equal(mine.visitStatus, 'confirmed'); assert.equal(mine.visitAt, '2030-12-01T06:30:00.000Z');
     } finally { await app.close(); }
   });
   test('nothing proposed, a stranger, and an anonymous tap', async (t) => {
