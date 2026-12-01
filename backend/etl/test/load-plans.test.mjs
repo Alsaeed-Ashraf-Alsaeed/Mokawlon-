@@ -256,8 +256,8 @@ test('T: the migrated schema\'s triggers that fire on UPDATE and never on INSERT
   if (needDb(t)) return;
   const r = await triggersAsExpected.run({ sql: db });
   assert.deepEqual([r.ok, r.detail], [true, []], 'T refuses the schema the migrations build: ' + JSON.stringify(r));
-  assert.deepEqual(r.counts, { onUpdateNeverInsert: 70, planned: 6, excused: 64 },
-    'the seventy, six planned and sixty-four excused by name');
+  assert.deepEqual(r.counts, { onUpdateNeverInsert: 71, planned: 6, excused: 65 },
+    'the seventy-one, six planned and sixty-five excused by name');
 });
 
 // AND THE TWO WITNESSES AGREE, run rather than written down. T's comment once said both read "applications,
