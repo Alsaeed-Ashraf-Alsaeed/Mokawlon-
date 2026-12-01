@@ -273,7 +273,7 @@ test('the text witness reads the same triggers as the catalogue, each with its f
       WHERE NOT t.tgisinternal AND rel.relnamespace = 'public'::regnamespace
         AND t.tgtype & 16 <> 0 AND t.tgtype & 4 = 0`);
   const catalogue = rows.map((r) => r.k).sort();
-  assert.equal(catalogue.length, 70, 'the control: the catalogue query found the set');
+  assert.equal(catalogue.length, 71, 'the control: the catalogue query found the set');
   assert.deepEqual(text, catalogue);
 });
 
