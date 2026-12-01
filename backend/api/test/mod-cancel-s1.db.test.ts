@@ -121,7 +121,7 @@ before(async () => {
       await owner!.query("INSERT INTO moderator_elevations (account_id, session_id, family_id, expires_at) VALUES ($1, $2, $3, now() + interval '1 hour')", [who.M!.id, who.M!.session, fam]);
     });
 
-    // ---- the contractor's «عروضي»: twelve offers of Q's, each in the state that puts it in one chip -----------------------------------------------------------------
+    // ---- the contractor's «عروضي»: thirteen offers of Q's, each in the state that puts it in one chip -----------------------------------------------------------------
     P.open = await plant('X', 'c-open'); O.open = await offer(P.open, 'Q', { status: 'pending' });
     P.accepted = await plant('X', 'c-prog', { status: 'inProgress' }); O.accepted = await offer(P.accepted, 'Q', { status: 'approved' }); await hire(P.accepted, 'X', 'Q', null);
     P.done = await plant('X', 'c-done', { status: 'completed' }); O.done = await offer(P.done, 'Q', { status: 'approved' }); await hire(P.done, 'X', 'Q', null, true);
@@ -136,6 +136,9 @@ before(async () => {
     // THE TWO MARKED OFFERS: the hire on a project a moderator cancelled (approved + the mark), and a waiting offer the cancel closed (rejected + the mark).
     P.modHired = await plant('V', 'm-hired', { status: 'closed', cancelled: true, marked: true, deleted: true }); O.modHired = await offer(P.modHired, 'Q', { status: 'approved', marked: true }); await hire(P.modHired, 'V', 'Q', 'now()');
     P.modWaiting = await plant('V', 'm-wait', { status: 'closed', cancelled: true, marked: true, deleted: true }); O.modWaiting = await offer(P.modWaiting, 'Q', { status: 'rejected', marked: true });
+
+    // A marked HIRE on a project that is still visible and in progress (a state no cancel leaves, a state a reader can meet): «ملغي», never «مقبول - جارٍ» (the chip `accepted` excludes the mark).
+    P.visHired = await plant('X', 'c-vishired', { status: 'inProgress' }); O.visHired = await offer(P.visHired, 'Q', { status: 'approved', marked: true });
 
     // ---- the customer's projects, one per state D9, D10 and D4 tell apart ---------------------------------------------------------------------------------------------
     // V's list is what D9/D10 read; R's states are the ones D4 will REPLACE (one account each: four replacements an hour).
@@ -171,7 +174,7 @@ describe('D19 «عروضي»: a marked offer is «ملغي», and the chips stil
     const every = await get('Q', '/api/v1/me/offers?limit=50');
     const mineIds = new Set(Object.entries(O).filter(([k]) => !['visible', 'visibleControl'].includes(k)).map(([, v]) => v));
     assert.deepEqual(new Set(every.items.map((x: any) => x.id)), mineIds, 'CONTROL: «الكل» lists every offer of Q\'s and no other');
-    assert.equal(mineIds.size, 12);
+    assert.equal(mineIds.size, 13);
     const held = new Map<string, string[]>();
     for (const chip of CHIPS) {
       const page = await get('Q', `/api/v1/me/offers?filter=${chip}&limit=50`);
@@ -181,8 +184,8 @@ describe('D19 «عروضي»: a marked offer is «ملغي», and the chips stil
     for (const id of mineIds) assert.equal((held.get(id) ?? []).length, 1, `${id} is in ${JSON.stringify(held.get(id))}`);
     assert.equal(CHIPS.reduce((n, c) => n + every.counts[c], 0), every.counts.all, 'the eight add up to `all`');
     assert.deepEqual(Object.fromEntries(CHIPS.map((c) => [c, every.counts[c]])),
-      { open: 1, accepted: 1, done: 1, notPicked: 1, notAccepted: 1, withdrawn: 1, cancelled: 4, closed: 2 });
-    for (const n of ['modHired', 'modWaiting']) assert.deepEqual(held.get(idsOf(n)), ['cancelled'], `${n}: «ملغي» and nothing else`);
+      { open: 1, accepted: 1, done: 1, notPicked: 1, notAccepted: 1, withdrawn: 1, cancelled: 5, closed: 2 });
+    for (const n of ['modHired', 'modWaiting', 'visHired']) assert.deepEqual(held.get(idsOf(n)), ['cancelled'], `${n}: «ملغي» and nothing else`);
     // CONTROLS: the three that were «ملغي» and «مغلق» before this change are exactly where they were.
     assert.deepEqual(held.get(idsOf('block')), ['cancelled']);
     assert.deepEqual(held.get(idsOf('custCancelled')), ['cancelled']);
@@ -198,7 +201,7 @@ describe('D19 «عروضي»: a marked offer is «ملغي», and the chips stil
     for (const [n, id] of Object.entries(O)) {
       if (['visible', 'visibleControl'].includes(n)) continue;
       assert.equal(typeof byId.get(id).cancelledByModerator, 'boolean', `${n}: the key is on the wire`);
-      assert.equal(byId.get(id).cancelledByModerator, n === 'modHired' || n === 'modWaiting', n);
+      assert.equal(byId.get(id).cancelledByModerator, n === 'modHired' || n === 'modWaiting' || n === 'visHired', n);
     }
     assert.equal(byId.get(O.modHired).request, null, 'the hidden project is not read: request null (4 above of the plan)');
     assert.equal(byId.get(O.modWaiting).request, null);
@@ -343,7 +346,7 @@ describe('MC-S1 changes nothing an old build draws: with no row marked, every an
     const offers = await get('Q', '/api/v1/me/offers?limit=50');
     const fixed = new Set(Object.values(O));   // the fixture's own offers: the agreement test above plants more (and marks one), which this one does not read
     for (const x of offers.items) {
-      if (!fixed.has(x.id) || x.id === O.modHired || x.id === O.modWaiting) continue;
+      if (!fixed.has(x.id) || x.id === O.modHired || x.id === O.modWaiting || x.id === O.visHired) continue;
       assert.equal(x.cancelledByModerator, false);
       assert.equal(x.closedByBlock, x.id === O.block, 'the block mark is as it was');
       assert.equal(x.lostToHire, x.id === O.notPicked, 'the hire mark is as it was');
