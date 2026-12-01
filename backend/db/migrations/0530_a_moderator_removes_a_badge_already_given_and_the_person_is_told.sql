@@ -53,6 +53,11 @@
 ALTER TABLE account_moderation DROP CONSTRAINT account_moderation_action_check;
 ALTER TABLE account_moderation ADD CONSTRAINT account_moderation_action_check
   CHECK (action IS NOT NULL AND action IN ('suspend', 'unsuspend', 'unverify'));
+-- The census of what the application may write (0180) says who appends to this table. It is DATA, a row, and 0180's sentence named two doors; the third is this file's (the delta review's NIT-1).
+-- 0190's comment on the same sentence is a comment and stays as written. The CHECK on `why` bounds it at 200; this one is 144.
+UPDATE app_write_surface
+   SET why = 'appended by account_suspend, account_unsuspend and verification_remove: the record that makes the narrow conflict bar safe is not a working copy'
+ WHERE table_name = 'account_moderation';
 
 -- 2. The door.
 CREATE FUNCTION verification_remove(p_account uuid, p_submissions integer, p_note text DEFAULT NULL)
