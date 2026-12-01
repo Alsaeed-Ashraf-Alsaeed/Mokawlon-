@@ -489,6 +489,14 @@ const SpecField _operatingHours = SpecField(
     key: 'operatingHours', label: 'ساعات التشغيل', kind: SpecKind.integer,
     unit: 'ساعة', min: 0, max: 200000,
     hint: 'من عداد الساعات في المعدة لا الكيلومترات، مثل 4500 ساعة');
+/// «ساعات التشغيل» of a generator set (goods catalogue C4): the reading of its engine hour meter, which a buyer or a hirer of a used generator asks first. The same key, label, kind, unit and range as `_operatingHours` (the machine block of the equipment family),
+/// which is what keeps the one key declared the same under a type and under the machine block (F7: `listing-detail.db.test.ts` compares kind, range and options); the hint is the generator own (the machine block says «لا الكيلومترات», a vehicle).
+/// Asked of a sale and a hire only (`offers`): a wish to buy or to hire a generator is not asked an hour count, as a wish is not asked the machine block either.
+const SpecField _operatingHoursGenerator = SpecField(
+    key: 'operatingHours', label: 'ساعات التشغيل', kind: SpecKind.integer,
+    unit: 'ساعة', min: 0, max: 200000,
+    hint: 'من عداد ساعات المولد، مثل 4500 ساعة',
+    offers: <String>['sale', 'rent']);
 const SpecField _powerSource = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
     options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
@@ -1736,6 +1744,8 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
           hint: 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100'), _powerSourceGenerator,
       SpecField(key: 'soundProof', label: 'صامت (كاتم)', kind: SpecKind.boolean,
           hint: 'نعم إذا كان المولد داخل غطاء عازل للصوت'),
+      _manufactureYear,
+      _operatingHoursGenerator,
     ],
     units: <String>['وحدة'],
     offerTypes: _rentableOffers,
