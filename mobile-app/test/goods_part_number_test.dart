@@ -10,6 +10,8 @@
 // (4) THE FORM, an edit and a draft, both doors: the fold in the model box, the held question in step 2, the hold ended by a different type or offer. (5) R8, THE BOX COUNTS CODE POINTS: the model box and the brand box stop at 40 of them.
 // (6) THE WORDS drawn: a spare part's sale, hire and wish; an excavator's control.
 // Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
@@ -152,7 +154,7 @@ void main() {
       for (final String type in _partTypes) {
         _expectOpened(_open(type, _sale, <String, dynamic>{'partNumber': _number}, model: 'PC200'), model: 'PC200', held: const <String>{'partNumber'}, specs: <String, dynamic>{'partNumber': _number}, reason: type);
       }
-      _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': _number}, model: 'tr-4455'), model: 'tr-4455', held: const <String>{'partNumber'}, specs: <String, dynamic>{'partNumber': _number}, reason: 'another case is another text');
+      _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': _number}, model: 'TR-4456'), model: 'TR-4456', held: const <String>{'partNumber'}, specs: <String, dynamic>{'partNumber': _number}, reason: 'another last digit is another number (the same number in another case is Q2\'s, below)');
       _expectOpened(_open('equipmentAttachment', _rent, <String, dynamic>{'partNumber': _number}, model: 'PC200'), model: 'PC200', held: const <String>{'partNumber'}, specs: <String, dynamic>{'partNumber': _number}, reason: 'a hire (the timed door)');
     });
 
@@ -160,6 +162,17 @@ void main() {
       _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': _number}, model: _number), model: _number, held: const <String>{}, specs: <String, dynamic>{'partNumber': _number});
       _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': _number}, model: '  $_number '), model: '  $_number ', held: const <String>{}, specs: <String, dynamic>{'partNumber': _number});
       _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': ' $_number'}, model: _number), model: _number, held: const <String>{}, specs: <String, dynamic>{'partNumber': ' $_number'});
+    });
+
+    test('Q2, A MODEL THAT READS LIKE THE NUMBER holds nothing: another case, other spacing, a non-breaking space; the model keeps what the seller typed; another number is still held', () {
+      for (final String typed in <String>['p550777', 'P 550777', 'P550777  ', ' p 55 0777 ', 'P\u00A0550777', 'p\t550777']) {
+        _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': 'P550777'}, model: typed), model: typed, held: const <String>{}, specs: <String, dynamic>{'partNumber': 'P550777'}, reason: 'model «$typed»');
+      }
+      _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': 'P 550 777'}, model: 'p550777'), model: 'p550777', held: const <String>{}, specs: <String, dynamic>{'partNumber': 'P 550 777'}, reason: 'spaces in the number');
+      _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': ' p550777 '}, model: 'P550777'), model: 'P550777', held: const <String>{}, specs: <String, dynamic>{'partNumber': ' p550777 '}, reason: 'the case of the number');
+      for (final String other in <String>['P550778', 'P55077', '550777', 'PP550777', 'P-550777', 'PC200']) {
+        _expectOpened(_open('tyresWheels', _sale, <String, dynamic>{'partNumber': 'P550777'}, model: other), model: other, held: const <String>{'partNumber'}, specs: <String, dynamic>{'partNumber': 'P550777'}, reason: 'CONTROL, another text «$other» is held');
+      }
     });
 
     test('THE BOUND IS 40 CODE POINTS, not 40 UTF-16 units and not 40 letters as a reader counts them: 40 fold and 41 are held (ASCII, emoji, letters with a mark, Arabic with a shadda)', () {
@@ -242,6 +255,13 @@ void main() {
       expect(held['fitsBrand'], 'كوماتسو');
       expect(none['fitsBrand'], 'كوماتسو');
       expect(<String>{...held.keys}..remove('partNumber'), none.keys.toSet(), reason: 'the number is the only difference');
+    });
+
+    test('Q1, WHAT A DRAFT KEEPS of the answers: every answer but the part number, which is kept only while it is held', () {
+      const Map<String, dynamic> answers = <String, dynamic>{'tyreSize': '315/80R22.5', 'partNumber': 'TR-4455', 'fitsBrand': 'كوماتسو'};
+      expect(specsKeptInDraft(answers, const <String>{}), <String, dynamic>{'tyreSize': '315/80R22.5', 'fitsBrand': 'كوماتسو'});
+      expect(specsKeptInDraft(answers, const <String>{'partNumber'}), answers);
+      expect(specsKeptInDraft(<String, dynamic>{'tyreSize': 'x'}, const <String>{'partNumber'}), <String, dynamic>{'tyreSize': 'x'}, reason: 'holding a number the answers do not have adds none');
     });
 
     test('a new part, a folded part and a part whose model says the number hold nothing', () {
@@ -408,6 +428,89 @@ void main() {
       await tester.pump();
       final String saved = (await _savedDraft())!;
       expect(saved, contains('"model":"$_number"'));
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ Q1, the draft round trip
+  group('Q1, A DRAFT SAVED AND RESTORED: the number of a part is the model\'s once it folded, and the draft does not keep it', () {
+    /// The form taken off the screen, as it is when the seller leaves: it saves its draft, which is read back as the next restore reads it.
+    Future<Map<String, dynamic>> leave(WidgetTester tester) async {
+      await tester.pumpWidget(const SizedBox.shrink());
+      await tester.pump();
+      return jsonDecode((await _savedDraft())!) as Map<String, dynamic>;
+    }
+
+    /// The draft a build before C3 saved: the number among the answers, the model empty.
+    Map<String, dynamic> preC3({String model = ''}) => _draftOf('tyresWheels', _sale, specs: <String, dynamic>{'partNumber': _number}, extra: <String, dynamic>{'model': model});
+
+    testWidgets('(a) THE SELLER TYPES ANOTHER MODEL: the draft has the model «D6R» and no number, and the next restore asks no number and sends «D6R» with none', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: preC3(), openOnStep: 4);
+      expect(textOf(tester, 'goods-model'), _number, reason: 'the number folded into the empty model');
+      await typeInto(tester, 'goods-model', 'D6R');
+      final Map<String, dynamic> saved = await leave(tester);
+      expect(saved['model'], 'D6R');
+      expect(saved['specs'], isA<Map<String, dynamic>>());
+      expect((saved['specs'] as Map<String, dynamic>).keys, contains('tyreSize'), reason: 'CONTROL: the other answers are kept');
+      expect((saved['specs'] as Map<String, dynamic>).keys, isNot(contains('partNumber')), reason: 'the number is the model\'s, and the model is «D6R» now');
+      final ApiWrites api = await openGoodsForm(tester, draft: saved, screen: kTallStep, openOnStep: 1);
+      expect(_frame('tyresWheels', _sale, 'partNumber'), findsNothing, reason: 'a new part never sees the number');
+      expect(_frame('tyresWheels', _sale, 'fitsBrand'), findsOneWidget, reason: 'CONTROL: the question beside it is drawn');
+      await nextStep(tester, 3);
+      expect(textOf(tester, 'goods-model'), 'D6R');
+      await sendForm(tester);
+      expect(sentOne(api).model, 'D6R');
+      expect(sentOne(api).specs, isNot(contains('partNumber')));
+      expect(wireBodyOf(sentOne(api))['model'], 'D6R');
+    });
+
+    testWidgets('(b) THE SELLER CLEARS THE FOLDED MODEL: the draft has an empty model and no number, and the next restore does not fold it back', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: preC3(), openOnStep: 4);
+      expect(textOf(tester, 'goods-model'), _number);
+      await typeInto(tester, 'goods-model', '');
+      final Map<String, dynamic> saved = await leave(tester);
+      expect(saved['model'], '');
+      expect((saved['specs'] as Map<String, dynamic>).keys, isNot(contains('partNumber')));
+      final ApiWrites api = await openGoodsForm(tester, draft: saved, openOnStep: 4);
+      expect(textOf(tester, 'goods-model'), '', reason: 'the number the seller emptied does not come back');
+      await sendForm(tester);
+      expect(sentOne(api).model, '');
+      expect(sentOne(api).specs, isNot(contains('partNumber')));
+    });
+
+    testWidgets('(c) A HELD NUMBER SURVIVES THE ROUND TRIP: the draft keeps it, the next restore holds it again, asks it in step 2 and sends it with the model', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: preC3(model: 'PC200'), screen: kTallStep, openOnStep: 1);
+      expect(_questionText(tester, 'tyresWheels|sale|partNumber'), _number, reason: 'held on the first restore');
+      final Map<String, dynamic> saved = await leave(tester);
+      expect((saved['specs'] as Map<String, dynamic>)['partNumber'], _number, reason: 'a held number is kept');
+      expect(saved['model'], 'PC200');
+      final ApiWrites api = await openGoodsForm(tester, draft: saved, screen: kTallStep, openOnStep: 1);
+      expect(_questionText(tester, 'tyresWheels|sale|partNumber'), _number, reason: 'held again on the next one');
+      await nextStep(tester, 3);
+      expect(textOf(tester, 'goods-model'), 'PC200');
+      await sendForm(tester);
+      expect(sentOne(api).model, 'PC200');
+      expect(sentOne(api).specs['partNumber'], _number);
+    });
+
+    testWidgets('(d) A HELD NUMBER THE SELLER CLEARS is kept by no draft: the next restore asks none', (WidgetTester tester) async {
+      await openGoodsForm(tester, draft: preC3(model: 'PC200'), screen: kTallStep, openOnStep: 1);
+      await tester.enterText(find.descendant(of: _frame('tyresWheels', _sale, 'partNumber'), matching: find.byType(TextField)), '');
+      await tester.pump();
+      final Map<String, dynamic> saved = await leave(tester);
+      expect((saved['specs'] as Map<String, dynamic>)['partNumber'], anyOf(isNull, isEmpty), reason: 'nothing of the number is kept');
+      await openGoodsForm(tester, draft: saved, screen: kTallStep, openOnStep: 1);
+      expect(_frame('tyresWheels', _sale, 'partNumber'), findsNothing);
+      expect(_frame('tyresWheels', _sale, 'fitsBrand'), findsOneWidget, reason: 'CONTROL');
+    });
+
+    testWidgets('Q2, A DRAFT WHOSE MODEL READS LIKE THE NUMBER («p550777» for «P550777») holds nothing: step 2 asks no number and the send carries the model as typed', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, draft: _draftOf('tyresWheels', _sale, specs: <String, dynamic>{'partNumber': 'P550777'}, extra: <String, dynamic>{'model': 'p550777'}), screen: kTallStep, openOnStep: 1);
+      expect(_frame('tyresWheels', _sale, 'partNumber'), findsNothing);
+      expect(_frame('tyresWheels', _sale, 'fitsBrand'), findsOneWidget, reason: 'CONTROL');
+      await nextStep(tester, 3);
+      await sendForm(tester);
+      expect(sentOne(api).model, 'p550777');
+      expect(sentOne(api).specs, isNot(contains('partNumber')));
     });
   });
 
