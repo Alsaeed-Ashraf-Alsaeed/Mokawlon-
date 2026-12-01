@@ -446,6 +446,8 @@ export interface MyQuote {
   lostToHire: boolean;
   /** 0525: ended by the customer's BLOCK (`closed_by_block_at`): `rejected` too, closed for good; «ملغي», not «مرفوض». Only ever true on a rejected quote no hire turned out (the column's CHECK). */
   closedByBlock: boolean;
+  /** 0533 (MOD-CANCEL): ended by a MODERATOR'S CANCEL of the project (`cancelled_by_moderator_at`): a waiting offer is `rejected`, the hire stays `approved`; «ملغي» either way. Only ever on a rejected or an approved quote no hire turned out and no block ended (the column's CHECK). */
+  cancelledByModerator: boolean;
   proposedStages: ProposedStage[];
   /** 0501: how it is priced, its period ('YYYY-MM-DD' or null, both or neither), its own lines, the price as last
    *  sent (the price itself for a quote filed before 0501) and its warranty ('' for none). */
@@ -484,6 +486,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
             a.visit_status::text AS visit_status,
             coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine,
             a.filed_at, a.decided_at, a.lost_to_hire_at IS NOT NULL AS lost_to_hire, a.closed_by_block_at IS NOT NULL AS closed_by_block,
+            a.cancelled_by_moderator_at IS NOT NULL AS cancelled_by_moderator,
             ${PROPOSED_STAGES_SQL} AS proposed_stages, ${QUOTE_TERMS_SQL}
        FROM applications a
       WHERE a.request_id = $1 AND a.contractor_id = app_account_id()`, [requestId]);
@@ -520,6 +523,7 @@ export async function myQuote(tx: Queryer, requestId: string): Promise<MyQuote |
       ? null : new Date(a.decided_at as string).toISOString(),
     lostToHire: a.lost_to_hire === true,
     closedByBlock: a.closed_by_block === true,
+    cancelledByModerator: a.cancelled_by_moderator === true,
     proposedStages: stagesOf(a.proposed_stages),
     ...quoteTermsOf(a),
   };

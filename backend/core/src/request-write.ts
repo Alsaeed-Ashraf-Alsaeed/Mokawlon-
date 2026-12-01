@@ -322,19 +322,16 @@ export async function editRequest(
   // THE PROJECT AS ITS CUSTOMER READS IT, a deleted one included (a takedown is one), and its successor if it has one. No lock:
   // `request_replace` asks it all again under the row's lock.
   const { rows: [now] } = await tx.query(
-    `SELECT r.status::text AS status, r.cancelled_at IS NOT NULL AS cancelled, r.deleted_at IS NOT NULL AS deleted,
-            r.deleted_at IS NOT NULL AND my_content_taken_down('askedService', r.id, r.deleted_at) AS taken_down,
-            s.id AS successor, s.status::text AS successor_status
+    `SELECT request_replace_refusal(r.id) AS refusal, s.id AS successor, s.status::text AS successor_status
        FROM requests r LEFT JOIN requests s ON s.replaces = r.id
       WHERE r.id = $1 AND r.customer_id = app_account_id()`,
     [id]);
   if (!now) return { outcome: 'unknown' };
   // Replaced already: the first call's answer again, whatever else is true of the old project now.
   if (now.successor) return { outcome: 'replaced', id: String(now.successor), status: String(now.successor_status) };
-  // Deleted by its owner (no takedown standing) is not there; hired is its own sentence; the rest of the locked states are `edit_locked`.
-  if (now.deleted === true && now.taken_down !== true) return { outcome: 'unknown' };
-  if (now.status === 'inProgress' || now.status === 'completed' || now.cancelled === true) return { outcome: 'edit_hired' };
-  if (now.deleted !== true && now.status !== 'rejected') return { outcome: 'edit_locked' };
+  // 0533: THE REST IS `request_replace_refusal`'S, the one place the order lives (deleted by its owner with no takedown standing is `unknown`; hired, or cancelled after a hire, is
+  // `edit_hired`; a project nobody took down or refused is `edit_locked`). `already_replaced` is the successor above and cannot reach here (one statement, one snapshot).
+  if (now.refusal === 'unknown' || now.refusal === 'edit_hired' || now.refusal === 'edit_locked') return { outcome: now.refusal };
 
   const c = await check(tx, draft);
   if ('refusal' in c) return { outcome: c.refusal };
@@ -428,6 +425,12 @@ export interface MyRequest {
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
    *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */
   takenDown: boolean;
+  /** 0533 (MOD-CANCEL; the owner, 30 Nov 2026): a MODERATOR'S takedown CANCELLED this project (`cancelled_by_moderator_at`): it is `closed` with a `cancelledAt` and hidden, so a client draws «ملغي» and not «أُخفي بعد مراجعة بلاغ».
+   *  False for every project the customer cancelled and for every one a takedown only hid. Every row of D9 and D10 carries it. */
+  cancelledByModerator: boolean;
+  /** 0533: the customer may REPLACE this project (D4, «عدّل وأعد الإرسال») — `request_replace_refusal(id) IS NULL`, the one answer `request_replace` and `editRequest` give too. Asked only of a row that is hidden or `rejected` (every other row is `edit_locked` or `edit_hired`
+   *  by construction, so it is false without the call). The app asks it only for a CANCELLED row (a client before this field reads it as false and keeps today's button on every other). */
+  replaceable: boolean;
 }
 
 /** The app role cannot SELECT `legacy_key`, `legacy_date_text` or `location_raw` (0040). */
@@ -436,7 +439,9 @@ const MY_COLUMNS = `r.id, r.slug, r.details, r.status::text AS status, r.review_
         r.budget_max, r.is_urgent, r.applications_count,
         COALESCE((SELECT v.views FROM content_view_counts v WHERE v.target = 'request' AND v.content_id = r.id), 0) AS views,
         r.posted_at, r.published_at,
-        r.completed_at, r.cancelled_at, r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
+        r.completed_at, r.cancelled_at, r.cancelled_by_moderator_at IS NOT NULL AS cancelled_by_moderator,
+        CASE WHEN r.deleted_at IS NOT NULL OR r.status = 'rejected' THEN request_replace_refusal(r.id) IS NULL ELSE false END AS replaceable,
+        r.location_url, r.specs, (r.location)[0] AS lng, (r.location)[1] AS lat,
         coalesce((SELECT array_agg(t.trade_id ORDER BY t.ordinal)
                     FROM request_trades t WHERE t.request_id = r.id), '{}') AS trade_ids,
         coalesce((SELECT json_agg(json_build_object('uploadId', p.upload_id, 'url', p.url) ORDER BY p.ordinal)
@@ -480,6 +485,8 @@ const myRequest = (r: Record<string, unknown>): MyRequest => ({
   cancelledAt: r.cancelled_at === null || r.cancelled_at === undefined
     ? null : new Date(r.cancelled_at as string).toISOString(),
   takenDown: r.taken_down === true,
+  cancelledByModerator: r.cancelled_by_moderator === true,
+  replaceable: r.replaceable === true,
 });
 
 /**

@@ -190,10 +190,15 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       completedAt: { type: ['string', 'null'] },
       // «إلغاء المشروع» (0390): when the customer cancelled this hired project; its status is then `closed`.
       cancelledAt: { type: ['string', 'null'] },
+      // 0533 (MOD-CANCEL): a MODERATOR'S takedown cancelled this project (closed, with `cancelledAt`, and hidden): the cards say «ملغي», not «أُخفي بعد مراجعة بلاغ».
+      // Named here, once, for D9 and D10 (both spread this), or the response schema strips it.
+      cancelledByModerator: { type: 'boolean' },
+      // 0533: «عدّل وأعد الإرسال» is open to this project (`request_replace_refusal` is NULL): asked of a hidden or refused row only, false for every other. The app asks it only for a cancelled row.
+      replaceable: { type: 'boolean' },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
                'inspirationPhotos', 'applicationsCount', 'views', 'postedAt', 'locationUrl', 'lat', 'lng', 'specs',
-               'cancelledAt'],
+               'cancelledAt', 'cancelledByModerator', 'replaceable'],
   } as const;
 
   // D3 — post a project. It is born pending and a moderator opens it.
@@ -428,12 +433,14 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       lostToHire: { type: 'boolean' },
       // Ended by the customer's BLOCK (0525): `rejected` too and closed for good, «ملغي», not «مرفوض».
       closedByBlock: { type: 'boolean' },
+      // Ended by a MODERATOR'S CANCEL of the project (0533): `rejected` (a waiting offer) or `approved` (the hire) and closed for good, «ملغي».
+      cancelledByModerator: { type: 'boolean' },
       proposedStages: PROPOSED_STAGES_OUT,
       // 0501: how it is priced, the period, the contractor's own lines, the price as sent, the warranty.
       ...QUOTE_TERMS_OUT,
     },
     required: ['id', 'requestId', 'message', 'price', 'status', 'negotiation',
-               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'schedule', 'filedAt', 'lostToHire', 'closedByBlock', 'proposedStages',
+               'visitStatus', 'visitProposedByMe', 'thread', 'changes', 'schedule', 'filedAt', 'lostToHire', 'closedByBlock', 'cancelledByModerator', 'proposedStages',
                ...QUOTE_TERMS_REQUIRED],
   } as const;
 

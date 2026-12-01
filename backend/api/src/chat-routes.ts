@@ -66,6 +66,9 @@ export function registerChatRoutes(app: FastifyInstance, deps: AuthRouteDeps & {
       milestones: { anyOf: [ABOUT_MILESTONES_SCHEMA, { type: 'null' }] },
       // A project's: its hire's period, the accepted offer's, moved when it was accepted after its start (0503); null with none.
       agreedPeriod: { anyOf: [AGREED_PERIOD_SCHEMA, { type: 'null' }] },
+      // 0533 (MOD-CANCEL): the WIRE FLAG of a project a moderator's takedown cancelled: its card carries exactly kind, title, status, mine, this and (when the pair was hired) hire. Sent `true` for that card ONLY, never on any other (absent, and a client reads
+      // absent as false). Named here or the response schema strips it and the app draws a dead offer row.
+      takenDown: { type: 'boolean' },
     },
   } as const;
   // The other person on a people chat (core's personOf; §19.4): what their own public profile shows this caller. Six keys, and no

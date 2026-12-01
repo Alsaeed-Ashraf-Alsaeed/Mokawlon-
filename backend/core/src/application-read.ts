@@ -56,6 +56,9 @@ export interface QuoteRow {
   /** Ended by the customer's BLOCK (0525's `closed_by_block_at`): `rejected` too and closed for good, «ملغي», not «مرفوض». Only ever true on a rejected quote no hire turned out (the column's CHECK).
    *  Every reader of a quote carries it: D11, D12, D18, D19 and the moderator's. */
   closedByBlock: boolean;
+  /** Ended by a MODERATOR'S CANCEL of the project (0533's `cancelled_by_moderator_at`; the owner, 30 Nov 2026): a waiting offer is `rejected`, the hire stays `approved`, and either way it is «ملغي», never «مرفوض» or «مغلق». Only ever on a rejected or an approved
+   *  offer no hire turned out and no block ended (the column's CHECK). False on every reader until a moderator's takedown writes the mark (MC-S2). Every reader of a quote carries it: D11, D12, D18, D19 and the moderator's. */
+  cancelledByModerator: boolean;
   /** The staged bid, in order (H5-1a) — what the customer compares besides the price. */
   proposedStages: ProposedStage[];
   /** The contractor's cost breakdown — labour, materials, equipment, other; 0 where nothing was
@@ -96,6 +99,7 @@ const QUOTE_COLUMNS = `a.id, a.request_id, a.contractor_id, c.name AS contractor
         a.visit_at, a.visit_status::text AS visit_status, a.visit_proposed_by,
         coalesce(a.visit_proposed_by = app_account_id(), false) AS visit_mine, a.filed_at, a.decided_at,
         a.lost_to_hire_at IS NOT NULL AS lost_to_hire, a.closed_by_block_at IS NOT NULL AS closed_by_block,
+        a.cancelled_by_moderator_at IS NOT NULL AS cancelled_by_moderator,
         ${PROPOSED_STAGES_SQL} AS proposed_stages,
         a.cost_labour, a.cost_materials, a.cost_equipment, a.cost_other, ${QUOTE_TERMS_SQL}`;
 const QUOTE_FROM = `FROM applications a
@@ -135,6 +139,7 @@ const quoteRow = (r: Record<string, unknown>): QuoteRow => ({
   decidedAt: iso(r.decided_at),
   lostToHire: r.lost_to_hire === true,
   closedByBlock: r.closed_by_block === true,
+  cancelledByModerator: r.cancelled_by_moderator === true,
   proposedStages: stagesOf(r.proposed_stages),
   costLabour: Number(r.cost_labour ?? 0),
   costMaterials: Number(r.cost_materials ?? 0),
@@ -357,9 +362,10 @@ export interface MyOffer extends QuoteRow {
  *  - `notPicked`   «لم يُختر»: the customer hired another contractor, which turns out every waiting rival in the same
  *                  breath (`trg_application_approval`, which marks it so since 0479: `lost_to_hire_at`);
  *  - `notAccepted` «مرفوض»: turned down on its own, by the customer's «رفض» (or, loaded from Firebase, which never said
- *                  why); never one the customer's BLOCK ended (0525: that is «ملغي»);
+ *                  why); never one the customer's BLOCK ended (0525: that is «ملغي») nor one a moderator's cancel of the project ended (0533: «ملغي» too);
  *  - `withdrawn`   «مسحوب»: the contractor took it back, closed for good on its project (0510: never sent again);
- *  - `cancelled`   «ملغي»: ended by the customer's BLOCK (0525, `closed_by_block_at`: a rejected offer too, which no other chip holds), or accepted, then the customer cancelled the project. A hired project is `closed` by its
+ *  - `cancelled`   «ملغي»: ended by the customer's BLOCK (0525, `closed_by_block_at`: a rejected offer too, which no other chip holds), or by a MODERATOR'S CANCEL of the project (0533, `cancelled_by_moderator_at`: a waiting offer is `rejected` and the hire stays
+ *                  `approved`, on a project that is hidden, so neither is in sight and neither is «مغلق»), or accepted, then the customer cancelled the project. A hired project is `closed` by its
  *                  cancel alone (`request_cancel`, 0390): the customer's own close refuses one in progress
  *                  (`request_set_open`), and a leaving customer's closes only their open ones (0428);
  *  - `closed`      «مغلق»: still waiting, on a project no longer open (closed by the customer, taken down, gone), so
@@ -378,7 +384,7 @@ export type MyOfferFilter = typeof MY_OFFER_FILTERS[number];
 
 const OPEN_SQL = `(a.status = 'pending' AND r.status = 'open')`;
 /** In sight (`r.id IS NOT NULL`), neither finished nor cancelled. One out of sight is `closed`'s second half. */
-const ACCEPTED_SQL = `(a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed'))`;
+const ACCEPTED_SQL = `(a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed') AND a.cancelled_by_moderator_at IS NULL)`;
 /** Each chip's predicate. SQL from this constant only, never from the query string. */
 const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
   all: 'true',
@@ -387,10 +393,10 @@ const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
   accepted: ACCEPTED_SQL,
   done: `(a.status = 'approved' AND r.status = 'completed')`,
   notPicked: `(a.status = 'rejected' AND a.lost_to_hire_at IS NOT NULL)`,
-  notAccepted: `(a.status = 'rejected' AND a.lost_to_hire_at IS NULL AND a.closed_by_block_at IS NULL)`,
+  notAccepted: `(a.status = 'rejected' AND a.lost_to_hire_at IS NULL AND a.closed_by_block_at IS NULL AND a.cancelled_by_moderator_at IS NULL)`,
   withdrawn: `(a.status = 'withdrawn')`,
-  cancelled: `((a.status = 'approved' AND r.status = 'closed') OR a.closed_by_block_at IS NOT NULL)`,
-  closed: `((a.status = 'pending' AND r.status IS DISTINCT FROM 'open') OR (a.status = 'approved' AND r.id IS NULL))`,
+  cancelled: `((a.status = 'approved' AND r.status = 'closed') OR a.closed_by_block_at IS NOT NULL OR a.cancelled_by_moderator_at IS NOT NULL)`,
+  closed: `(((a.status = 'pending' AND r.status IS DISTINCT FROM 'open') OR (a.status = 'approved' AND r.id IS NULL)) AND a.cancelled_by_moderator_at IS NULL)`,
 };
 
 /** How many of the caller's offers each chip holds: every offer of theirs, never a page's. */

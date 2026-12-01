@@ -16,6 +16,10 @@
 //    verified and Nafath, rated; a customer, unrated; a contractor whose profile the directory does not show reads as a customer, with
 //    no trades; a person who has left, or is suspended, is null; a chat about a listing has none; and the keys are the six named;
 //  - J3 carries the same card as J1 for the same thread.
+//  - MOD-CANCEL (0533, MC-S1; the owner, 30 Nov 2026, B-1 (b) and B-2 (a)): a project a MODERATOR'S takedown cancelled (the mark) is read by
+//    every account (the board's view has no `deleted_at` arm), so its card is STRIPPED to exactly {kind, title, status: 'cancelled', mine,
+//    takenDown: true} plus `hire` exactly as the SQL computes it (a holder never hired has no `hire` key), read through the route so the
+//    response schema's stripping is part of what is pinned. No door sets the mark yet (MC-S2): the rows are PLANTED, in the state the cancel will leave.
 // The fixture's adverts are written in their final states, as the loader writes rows, and its chats after them, so 0447's insert
 // trigger marks the closed ones as it marks a chat opened through the door.
 import { test, describe, before, after } from 'node:test';
@@ -43,6 +47,8 @@ const who: Record<string, { id: string; session: string; headers: Record<string,
 /** The adverts, by name, and the thread about each (and the people chats), by the same name. */
 const AD: Record<string, string> = {};
 const T: Record<string, string> = {};
+/** MOD-CANCEL's projects, by name (kept apart from AD: each has its own other party), and their threads (in T, `md…`). */
+const MD: Record<string, string> = {};
 let cityName = '';
 
 async function etl<R>(work: () => Promise<R>): Promise<R> {
@@ -217,6 +223,46 @@ before(async () => {
       T.lTwoC = await thread(C, O, 'listing', AD.lTwo);
       T.rOpenC = await thread(C, V, 'request', AD.rOpen);
       T.rProgressC = await thread(C, V, 'request', AD.rProgress);
+      // MOD-CANCEL (0533, MC-S1): projects a moderator's takedown CANCELLED, planted as MC-S2's cancel will leave them: `closed` with `cancelled_at`, the mark and
+      // `deleted_at` all one clock (this transaction's), two trades, and a title that is the project's own words. Five readers' worth: the hired pair (the engagement
+      // cancelled with the project's own stamp) by the review door (no report) and by the report door (a report's takedown stands beside the mark); a holder NEVER hired
+      // (U, whose waiting offer the cancel closed); a holder UN-HIRED earlier (Q: an engagement cancelled two days before, at another stamp, his offer closed by the cancel).
+      const marked = async (k: string, details: string): Promise<string> => {
+        const r = await one(
+          `INSERT INTO requests (customer_id, slug, details, status, project_type_key, budget_min, budget_max, is_urgent, city_id, district_id,
+                                 posted_at, published_at, updated_at, reviewed_at, cancelled_at, cancelled_by_moderator_at, deleted_at)
+           VALUES ($1, $2, $3, 'closed', 'bathroom', 50000, 80000, true, 3, 250, now(), now(), now(), now(), now(), now(), now()) RETURNING id`,
+          [V, slug(k), details]);
+        await owner!.query('INSERT INTO request_trades (request_id, trade_id, ordinal) VALUES ($1, 4, 1), ($1, 2, 2)', [r]);
+        return r;
+      };
+      const markedOffer = (req: string, by: string, status: 'approved' | 'rejected') => owner!.query(
+        `INSERT INTO applications (request_id, contractor_id, status, decided_at, cancelled_by_moderator_at) VALUES ($1, $2, $3::application_status, now(), now())`, [req, by, status]);
+      const hiredAt = (req: string, by: string, cancelled: string, price: number) => owner!.query(
+        `INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, cancelled_at, agreed_price) VALUES ($1, $2, $3, now() - interval '5 days', ${cancelled}, $4)`, [req, V, by, price]);
+      const takedown = (req: string) => owner!.query(
+        `INSERT INTO reports (reporter_id, reported_id, kind, reason, content_id, content_summary, status, resolved_at, took_down, took_down_at)
+         SELECT $1, $2, 'askedService', 'scam', p.id, $4, 'resolved', now(), true, p.deleted_at FROM requests p WHERE p.id = $3`, [Q, V, req, `${TAG}takedown`]);
+      MD.hiredReview = await marked('md-hired-review', 'ترميم فيلا ألغاه مشرف بعد المراجعة');
+      await markedOffer(MD.hiredReview, Q, 'approved'); await hiredAt(MD.hiredReview, Q, 'now()', 52000);
+      MD.hiredReport = await marked('md-hired-report', 'تشطيب مكتب ألغاه مشرف بعد بلاغ');
+      await markedOffer(MD.hiredReport, C, 'approved'); await hiredAt(MD.hiredReport, C, 'now()', 48000); await takedown(MD.hiredReport);
+      MD.neverHired = await marked('md-never-hired', 'دهان عمارة ألغاه مشرف قبل أي تعاقد');
+      await markedOffer(MD.neverHired, U, 'rejected');
+      MD.unhired = await marked('md-unhired', 'تمديد كهرباء ألغاه مشرف بعد فسخ سابق');
+      await markedOffer(MD.unhired, Q, 'rejected'); await hiredAt(MD.unhired, Q, "now() - interval '2 days'", 31000);
+      // THE HIDE-ONLY TAKEDOWN (no mark): a finished project a report hid. Its card is today's, title included, with NO takenDown key.
+      MD.doneTaken = await one(
+        `INSERT INTO requests (customer_id, slug, details, status, project_type_key, budget_min, budget_max, is_urgent, city_id, district_id,
+                               posted_at, published_at, updated_at, reviewed_at, completed_at, deleted_at)
+         VALUES ($1, $2, 'سباكة منزل أخفاها مشرف بعد بلاغ', 'completed', 'bathroom', 50000, 80000, true, 3, 250, now(), now(), now(), now(), now(), now()) RETURNING id`, [V, slug('md-done-taken')]);
+      await owner!.query(`INSERT INTO engagements (request_id, customer_id, contractor_id, hired_at, completed_at, agreed_price) VALUES ($1, $2, $3, now() - interval '5 days', now(), 40000)`, [MD.doneTaken, V, Q]);
+      await takedown(MD.doneTaken);
+      T.mdHiredReview = await thread(V, Q, 'request', MD.hiredReview);
+      T.mdHiredReport = await thread(V, C, 'request', MD.hiredReport);
+      T.mdNeverHired = await thread(V, U, 'request', MD.neverHired);
+      T.mdUnhired = await thread(V, Q, 'request', MD.unhired);
+      T.mdDoneTaken = await thread(V, Q, 'request', MD.doneTaken);
       // D leaves and X is suspended after their chats exist, as it happens.
       await owner!.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [D]);
       await owner!.query("UPDATE accounts SET suspended_at = now(), suspended_until = now() + interval '1 day' WHERE id = $1", [X]);
@@ -448,12 +494,19 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
 
   test('THE DISCLOSURE ARMS, over every card the fixture draws: a gone advert carries kind, title, status and whose it is at most; every other carries its price; no card carries a licence or a photograph', async (t) => {
     if (needDb(t)) return;
-    let gone = 0, shown = 0;
-    for (const k of ['V', 'O', 'Q', 'S']) {
+    let gone = 0, shown = 0, stripped = 0;
+    for (const k of ['V', 'O', 'Q', 'S', 'C', 'U']) {
       for (const th of (await listed(k)).values()) {
         const a = th.about;
         if (a === null) continue;
         const keys = Object.keys(a).sort();
+        if (a.takenDown === true) {
+          // MOD-CANCEL: a project a moderator cancelled sends its title, whose it is, the status, the flag and at most `hire`: never a fact, never a price.
+          stripped++;
+          assert.deepEqual(keys.filter((x) => x !== 'hire'), ['kind', 'mine', 'status', 'takenDown', 'title'], `${k}: a stripped card carries ${keys.join(',')}`);
+          assert.equal(a.status, 'cancelled');
+          continue;
+        }
         if (a.status === 'withdrawn' || a.status === 'removed') {
           gone++;
           assert.ok(JSON.stringify(keys) === JSON.stringify(['kind', 'mine', 'status', 'title']) || JSON.stringify(keys) === JSON.stringify(['kind', 'status']),
@@ -466,7 +519,7 @@ describe('`about`: the advert a chat is about, as its card shows it', () => {
         assert.ok(!JSON.stringify(a).includes('7200012345'), 'a licence number reached a card');
       }
     }
-    assert.ok(gone >= 10 && shown >= 15, `CONTROL: the sweep read ${gone} gone and ${shown} shown cards`);
+    assert.ok(gone >= 10 && shown >= 15 && stripped >= 8, `CONTROL: the sweep read ${gone} gone, ${shown} shown and ${stripped} stripped cards`);
   });
 
   test('a general chat has no `about`; every chat about a listing has no `person`', async (t) => {
@@ -548,6 +601,68 @@ describe('`person`: the other person on a people chat, as their own profile show
     assert.deepEqual(Object.keys(person.rating as object).sort(), ['avg', 'count']);
     const text = JSON.stringify(person);
     for (const secret of [who.K.id, `${TAG}k@example.invalid`, slug('k'), TAG, '1100012345']) assert.ok(!text.includes(secret), `${secret} reached the card`);
+  });
+});
+
+describe('MOD-CANCEL (0533, MC-S1): the card of a project a moderator cancelled is stripped to the exact shape, through the route', () => {
+  const read = async (k: string, name: string) => {
+    const t = (await listed(k)).get(T[name]);
+    assert.ok(t, `${k} does not list ${name}`);
+    return t.about as Record<string, unknown>;
+  };
+  const SHAPE = { kind: 'request', status: 'cancelled', takenDown: true };
+
+  test('(1) the HIRED pair, by the review door and by the report door: both sides read {kind, title, status: cancelled, mine, takenDown: true, hire: cancelled} and nothing else (MC-32, MC-44, MC-23)', async (t) => {
+    if (needDb(t)) return;
+    assert.deepEqual(await read('V', 'mdHiredReview'), { ...SHAPE, title: 'ترميم فيلا ألغاه مشرف بعد المراجعة', mine: true, hire: 'cancelled' });
+    assert.deepEqual(await read('Q', 'mdHiredReview'), { ...SHAPE, title: 'ترميم فيلا ألغاه مشرف بعد المراجعة', mine: false, hire: 'cancelled' });
+    assert.deepEqual(await read('V', 'mdHiredReport'), { ...SHAPE, title: 'تشطيب مكتب ألغاه مشرف بعد بلاغ', mine: true, hire: 'cancelled' });
+    assert.deepEqual(await read('C', 'mdHiredReport'), { ...SHAPE, title: 'تشطيب مكتب ألغاه مشرف بعد بلاغ', mine: false, hire: 'cancelled' });
+  });
+
+  test('(2) a holder NEVER hired: both sides read the same five keys and NO `hire` key at all (not null: absent), and not a word of the project\'s facts', async (t) => {
+    if (needDb(t)) return;
+    const title = 'دهان عمارة ألغاه مشرف قبل أي تعاقد';
+    for (const [k, mine] of [['V', true], ['U', false]] as const) {
+      const a = await read(k, 'mdNeverHired');
+      assert.deepEqual(a, { ...SHAPE, title, mine }, k);
+      assert.ok(!('hire' in a), `${k}: a hire key on a holder never hired`);
+    }
+  });
+
+  test('(2b, MC-46) a holder UN-HIRED earlier (an engagement cancelled two days before the project\'s cancel, at another stamp): `hire: cancelled` exactly as the card shows it on a visible project, on both sides', async (t) => {
+    if (needDb(t)) return;
+    const stamps = (await owner!.query(
+      `SELECT e.cancelled_at = r.cancelled_at AS same FROM engagements e JOIN requests r ON r.id = e.request_id WHERE r.id = $1`, [MD.unhired])).rows[0];
+    assert.equal(stamps.same, false, 'CONTROL: the engagement\'s stamp is NOT the project\'s, so a card that restricted `hire` to the cancel\'s own engagement would lose it');
+    const title = 'تمديد كهرباء ألغاه مشرف بعد فسخ سابق';
+    assert.deepEqual(await read('V', 'mdUnhired'), { ...SHAPE, title, mine: true, hire: 'cancelled' });
+    assert.deepEqual(await read('Q', 'mdUnhired'), { ...SHAPE, title, mine: false, hire: 'cancelled' });
+  });
+
+  test('(3) the controls: the customer-cancelled VISIBLE card keeps its whole shape and has NO takenDown key; so has a withdrawn project and a hide-only takedown (a finished project a report hid): today\'s cards, unmoved', async (t) => {
+    if (needDb(t)) return;
+    const v = await read('V', 'rCancelled'), q = await read('Q', 'rCancelled');
+    for (const a of [v, q]) {
+      assert.ok(!('takenDown' in a), 'a customer-cancelled visible card carries no takenDown');
+      assert.equal(a.status, 'cancelled'); assert.equal(a.hire, 'cancelled'); assert.equal(a.budgetMin, 50000);
+      assert.deepEqual(a.trades, [4, 2]);
+    }
+    assert.ok(!('takenDown' in await read('V', 'rWithdrawn')) && !('takenDown' in await read('Q', 'rWithdrawn')));
+    // The hide-only takedown: no mark, so today's gone card, title included (B-2 (a)), to the other party and to the owner whose takedown stands.
+    assert.deepEqual(await read('Q', 'mdDoneTaken'), { kind: 'request', title: 'سباكة منزل أخفاها مشرف بعد بلاغ', status: 'removed', mine: false });
+    assert.deepEqual(await read('V', 'mdDoneTaken'), { kind: 'request', title: 'سباكة منزل أخفاها مشرف بعد بلاغ', status: 'removed', mine: true });
+    // And an ordinary open project, which no flag touches.
+    assert.ok(!('takenDown' in await read('V', 'rOpen')));
+  });
+
+  test('J3 carries the same stripped card as J1, for each side', async (t) => {
+    if (needDb(t)) return;
+    for (const [k, n] of [['V', 'mdHiredReview'], ['Q', 'mdHiredReview'], ['U', 'mdNeverHired'], ['Q', 'mdUnhired']] as const) {
+      const res = await app!.inject({ method: 'GET', url: `/api/v1/chats/${T[n]}`, headers: who[k].headers });
+      assert.equal(res.statusCode, 200, res.body);
+      assert.deepEqual((res.json().thread as Record<string, unknown>).about, await read(k, n), `${k} ${n}`);
+    }
   });
 });
 

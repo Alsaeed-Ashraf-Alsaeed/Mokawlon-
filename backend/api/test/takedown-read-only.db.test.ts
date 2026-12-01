@@ -213,6 +213,28 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     });
   }
 
+  // MOD-CANCEL (0533, MC-S1): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
+  // («عدّل وأعد الإرسال» is open to it: request_replace_refusal is NULL) on EVERY row, named in the response schema or the serializer strips them. Nothing
+  // marks a project here (no door sets the mark yet), so a report's takedown is the control: replaceable, and not a moderator's cancel.
+  test('D9 and D10 carry both keys on every row: a live project is {false, false}; a report\'s takedown is replaceable and not a moderator\'s cancel', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    const r = rows.D9;
+    const items = (await app.inject({ method: 'GET', url: '/api/v1/me/requests', headers: who.owner.headers })).json().items as Record<string, unknown>[];
+    const flags = (x: Record<string, unknown> | undefined) => x && ({ id: x.id, takenDown: x.takenDown, cancelledByModerator: x.cancelledByModerator, replaceable: x.replaceable });
+    assert.deepEqual(items.map((x) => typeof x.cancelledByModerator + '/' + typeof x.replaceable), ['boolean/boolean', 'boolean/boolean'], 'both keys are on EVERY row of D9');
+    assert.deepEqual(flags(items.find((x) => x.id === r.live)), { id: r.live, takenDown: false, cancelledByModerator: false, replaceable: false });
+    assert.deepEqual(flags(items.find((x) => x.id === r.hidden)), { id: r.hidden, takenDown: true, cancelledByModerator: false, replaceable: true });
+    // D10, the one row: the same flags, and the live one carries them too (`false`, `false`), not by being absent.
+    const one = async (id: string) => (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: who.owner.headers })).json() as Record<string, unknown>;
+    assert.deepEqual(flags(await one(r.live)), { id: r.live, takenDown: false, cancelledByModerator: false, replaceable: false });
+    assert.deepEqual(flags(await one(r.hidden)), { id: r.hidden, takenDown: true, cancelledByModerator: false, replaceable: true });
+    // THE STRANGER's list, from the stranger's own takedown: replaceable by the stranger, whose it is.
+    const theirs = (await app.inject({ method: 'GET', url: '/api/v1/me/requests', headers: who.stranger.headers })).json().items as Record<string, unknown>[];
+    assert.deepEqual(flags(theirs[0]), { id: r.theirs, takenDown: true, cancelledByModerator: false, replaceable: true });
+    await app.close();
+  });
+
   test('put back, it is an ordinary row again on every list', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });

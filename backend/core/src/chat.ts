@@ -155,10 +155,20 @@ export interface SponsoredAbout {
   status: Exclude<typeof ABOUT_STATUSES.sponsoredAd[number], GoneStatus>;
   price: number | null; priceText: string; cityId: number | null;
 }
+/**
+ * 0533 (MOD-CANCEL; the owner, 30 Nov 2026, B-1 (b) and B-2 (a)): a project a MODERATOR'S takedown CANCELLED, as its customer and the contractors who talked to her read it in a chat. Row security lets every account read the row of a project hidden by
+ * the review door (the board's view has no `deleted_at` arm), so the card is STRIPPED here, to exactly these keys and no other: the title (kept: the owner's B-2 (a)), `mine`, the status `cancelled`, the WIRE FLAG `takenDown: true` (sent for a marked row only;
+ * every other card has no such key, and a client before it reads the absent key as false), and `hire` exactly as the card's own SQL computes it on every other card, ONE fact kept on purpose: it is what shows the contractor's rating card (`_hireEnded`), and a
+ * holder who was never hired has NO `hire` key. Never the facts: project type, trades, budget, urgency, applications count, city, district, quote, agreed price, milestones, period.
+ */
+export interface TakenDownRequestAbout {
+  kind: 'request'; title: string; mine: boolean; status: 'cancelled'; takenDown: true;
+  hire?: 'hired' | 'done' | 'cancelled';
+}
 /** A gone advert's card: what it was and whose, when the caller can still read its row; its status alone when it cannot. No fact
  *  and no price (§6.3: a withdrawn advert's photographs are let go, a removed one is hidden by row security or a moderator). */
 export interface GoneAbout { kind: ThreadAdvertKind; status: GoneStatus; title?: string; mine?: boolean }
-export type ThreadAbout = PropertyAbout | ListingAbout | RequestAbout | SponsoredAbout | GoneAbout;
+export type ThreadAbout = PropertyAbout | ListingAbout | RequestAbout | TakenDownRequestAbout | SponsoredAbout | GoneAbout;
 
 /** The other person on a people chat, as their public profile shows them to this caller. Never an id, a phone, an email or a
  *  licence number (FAL is a badge, falVerified, 0488): these seven keys are the whole object. */
@@ -293,8 +303,9 @@ const thread = (r: Record<string, unknown>): Thread => {
  *
  * `about` per kind, its status in this order: a deleted advert is gone (`goneSql`); a rejected one removed; then closed or sold, under
  * review, live or reserved by the live view itself, paused, and expired (its run or its licence ran out). A request's status is its
- * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected. The facts go out only for an advert
- * that is not gone (aboutOf). No photograph is read (Q3). The aliases (`p`, `g`, `rq`, `s`, `pp`) are what the plan test finds.
+ * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected; a project a MODERATOR cancelled (0533, the
+ * mark) reads 'cancelled' before it reads gone, with `taken_down` true, and aboutOf strips its card to the title and the flag. The facts go out
+ * only for an advert that is not gone (aboutOf). No photograph is read (Q3). The aliases (`p`, `g`, `rq`, `s`, `pp`) are what the plan test finds.
  *
  * `person` only on a people chat (a general one, a sponsored ad's): public_profile('thread', id), the room header's own door, so a
  * deleted or suspended person, and a blocked pair, give null. A contractor's trades are read only through the directory row that
@@ -343,10 +354,12 @@ function cardSql(): string {
         FROM listings g WHERE g.id = th.advert_id)`;
   const request = `(SELECT jsonb_build_object(
           'title', left(rq.details, 200), 'mine', rq.customer_id = app_account_id(),
-          'status', CASE WHEN rq.deleted_at IS NOT NULL THEN ${goneSql('rq', 'rq.customer_id', 'askedService')}
+          'status', CASE WHEN rq.cancelled_by_moderator_at IS NOT NULL THEN 'cancelled'
+                         WHEN rq.deleted_at IS NOT NULL THEN ${goneSql('rq', 'rq.customer_id', 'askedService')}
                          WHEN rq.status IN ('pending', 'rejected') THEN 'removed'
                          WHEN rq.status = 'closed' AND rq.cancelled_at IS NOT NULL THEN 'cancelled'
                          ELSE rq.status::text END,
+          'taken_down', rq.cancelled_by_moderator_at IS NOT NULL,
           'project_type_key', rq.project_type_key,
           'trades', coalesce((SELECT jsonb_agg(x.trade_id ORDER BY x.ordinal) FROM request_trades x WHERE x.request_id = rq.id), '[]'::jsonb),
           'budget_min', rq.budget_min, 'budget_max', rq.budget_max, 'is_urgent', rq.is_urgent,
@@ -411,6 +424,11 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
   const title = String(r.title ?? ''), mine = r.mine === true;
   const listed = (ABOUT_STATUSES[kind] as readonly string[]).includes(String(r.status));
   const status = listed ? String(r.status) : 'removed';
+  // 0533: a project a moderator's takedown cancelled (the SQL's `taken_down`, the mark) is read by every account, so its card is stripped to its title, `mine`, the status and the flag, and `hire` as the SQL computes it. The facts never ride out.
+  if (kind === 'request' && r.taken_down === true) {
+    const hire = r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null;
+    return { kind, title, mine, status: 'cancelled', takenDown: true, ...(hire === null ? {} : { hire }) };
+  }
   if (status === 'withdrawn' || status === 'removed') return { kind, title, status, mine };
   const num = (x: unknown): number | null => (x === null || x === undefined ? null : Number(x));
   const str = (x: unknown): string | null => (x === null || x === undefined ? null : String(x));
