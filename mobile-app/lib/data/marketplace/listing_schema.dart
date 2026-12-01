@@ -1227,7 +1227,7 @@ const List<SpecField> _partFields = <SpecField>[
       key: 'partGrade', label: 'نوع القطعة', kind: SpecKind.choice,
       options: <String>['أصلية (وكالة)', 'تجارية', 'مستعملة', 'مجدّدة',
           'أخرى'],
-      // «مستعملة» and «مجدّدة» say the part's CONDITION, which «الحالة» above asks (it offers «مستعمل» and «مجدّد»): this question is who made it. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
+      // «مستعملة» and «مجدّدة» say the part's CONDITION, which «الحالة» below asks (it offers «مستعمل» and «مجدّد»): this question is who made it. Kept in the options (a stored answer stays valid and shown), never offered again (goods catalogue C2).
       retired: <String>['مستعملة', 'مجدّدة'],
       hint: 'الأصلية من الوكيل والتجارية من مصنع آخر، وحالتها تُسأل أدناه'),
   SpecField(
