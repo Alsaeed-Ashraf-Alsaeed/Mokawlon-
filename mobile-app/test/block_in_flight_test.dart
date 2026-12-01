@@ -106,13 +106,15 @@ void main() {
     isGuestUser = wasGuest;
   });
 
-  /// A menu on an account: named up front ([lookUp] false: its progress shows), or looked up when pressed ([lookUp] true: it names nobody until it has).
+  /// A menu on an account: named up front ([lookUp] false: its progress shows), or looked up when pressed ([lookUp] true: it names nobody until it has,
+  /// and carries the content id the idea photo page always carries, which is its key while its block is out; without one a debug build refuses it, A-BL0 E-1).
   Widget account(String id, {String name = 'مقاول', bool lookUp = false, VoidCallback? onBlocked}) => ModerationMenu(
         authorPhone: '',
         authorId: lookUp ? '' : id,
         lookUpAuthorId: lookUp ? () async => id : null,
         authorName: name,
         kind: ReportedContentKind.profile,
+        contentId: lookUp ? 'photo-$id' : '',
         onBlocked: onBlocked ?? () => told[id] = (told[id] ?? 0) + 1,
       );
 
@@ -291,19 +293,24 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('from a menu that names the account only when pressed (the idea photo\'s, so there is nothing to hide its dots): the second press is '
-        'IGNORED — nothing sent, no host callback, no second toast', (WidgetTester tester) async {
+    testWidgets('from a menu that names the account only when pressed (the idea photo\'s): its content id is its key from the confirmation on, so the ⋮ shows '
+        'progress and there is nothing to press twice — one PUT, the host told once, one toast (A-BL0 E-1; it was a second press IGNORED by the guard)',
+        (WidgetTester tester) async {
       final Completer<void> out = server.hold = Completer<void>();
       await show(tester, <Widget>[account(_a, lookUp: true)]);
+      expect(busy(), findsNothing, reason: 'CONTROL: nothing is out');
       await press(tester);
       expect(server.calls, <String>['PUT $_a'], reason: 'the first is out and held');
-      expect(dots(), findsOneWidget, reason: 'nothing names the account before the answer, so the dots stay');
-      await press(tester);
+      expect(busy(), findsOneWidget, reason: 'the lookup key holds the ⋮ through the lookup and the block');
+      expect(dots(), findsNothing, reason: 'the natural second press has nothing to land on');
+      expect(ModerationMenu.blocksOut.value, <String>{'lookup:profile:photo-$_a', 'account:$_a'});
       out.complete();
       await tester.pumpAndSettle();
-      expect(server.calls, <String>['PUT $_a'], reason: 'the second press is not sent');
+      expect(server.calls, <String>['PUT $_a'], reason: 'nothing is sent twice');
       expect(told[_a], 1, reason: 'and the host is told once');
       expect(find.text('تم حظر مقاول'), findsOneWidget, reason: 'one toast');
+      expect(busy(), findsNothing);
+      expect(dots(), findsOneWidget, reason: 'the answer brings the dots back');
       expect(ModerationMenu.blocksOut.value, isEmpty);
       await settle(tester);
     });
@@ -369,7 +376,7 @@ void main() {
     }
 
     for (final bool lookUp in <bool>[false, true]) {
-      testWidgets('${lookUp ? 'a menu that names nobody up front (the second press reaches the guard)' : 'a menu that names the account (the second press has nothing to land on)'}: '
+      testWidgets('${lookUp ? 'a menu that names nobody up front but carries a content id (its lookup key holds the ⋮ too: the second press has nothing to land on)' : 'a menu that names the account (the second press has nothing to land on)'}: '
           'the host pops once, so the page below is still there', (WidgetTester tester) async {
         final Completer<void> out = server.hold = Completer<void>();
         await pages(tester, lookUp: lookUp);
@@ -384,5 +391,71 @@ void main() {
         await settle(tester);
       });
     }
+  });
+
+  // A-BL0 D-2: «a second press reaches the account guard» was held only by the idea photo arm above, which E-1 turned into a ⋮ that cannot be pressed
+  // twice. And the `finally` that frees the key was held by no test: neither door's `out` can throw, so clearing the key after `out()` instead (F2) was an
+  // equivalent mutant. These tests hold the guard itself, through its seam.
+  group('THE GUARD ITSELF (A-BL0 D-2)', () {
+    const String key = 'account:x';
+    final Set<String> none = <String>{};
+
+    test('(a) an out that THROWS: the exception propagates, the key is freed, and a second call with the same key RUNS', () async {
+      await expectLater(
+        ModerationMenu.guardedForTesting(key, tracked: true, out: () async => throw StateError('the server fell over')),
+        throwsA(isA<StateError>()),
+      );
+      expect(ModerationMenu.blocksOut.value, none, reason: 'freed in a finally, whatever the out ended in');
+      int ran = 0;
+      final bool again = await ModerationMenu.guardedForTesting(key, tracked: true, out: () async {
+        ran++;
+      });
+      expect(<Object>[again, ran], <Object>[true, 1], reason: 'the key is not stuck: the next call runs');
+      expect(ModerationMenu.blocksOut.value, none);
+    });
+
+    test('(b) the key is HELD while out is awaiting, and freed when it ends', () async {
+      final Completer<void> gate = Completer<void>();
+      final Future<bool> first = ModerationMenu.guardedForTesting(key, tracked: true, out: () => gate.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(ModerationMenu.blocksOut.value, <String>{key}, reason: 'held through the wait');
+      gate.complete();
+      expect(await first, isTrue);
+      expect(ModerationMenu.blocksOut.value, none);
+    });
+
+    test('(c) an untracked block (a guest\'s) or a null key holds nothing, and a throwing out still propagates', () async {
+      final Completer<void> gate = Completer<void>();
+      final Future<bool> guest = ModerationMenu.guardedForTesting(key, tracked: false, out: () => gate.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(ModerationMenu.blocksOut.value, none, reason: 'tracked: false is never in the set');
+      final Future<bool> noKey = ModerationMenu.guardedForTesting(null, tracked: true, out: () => gate.future);
+      await Future<void>.delayed(Duration.zero);
+      expect(ModerationMenu.blocksOut.value, none, reason: 'a null key is no guard either');
+      gate.complete();
+      expect(<bool>[await guest, await noKey], <bool>[true, true]);
+      await expectLater(ModerationMenu.guardedForTesting(key, tracked: false, out: () async => throw StateError('x')), throwsA(isA<StateError>()));
+      await expectLater(ModerationMenu.guardedForTesting(null, tracked: true, out: () async => throw StateError('y')), throwsA(isA<StateError>()));
+      expect(ModerationMenu.blocksOut.value, none);
+    });
+
+    test('(d) a second call with the key while the first is out returns false and RUNS NOTHING; another key goes out as always', () async {
+      final Completer<void> gate = Completer<void>();
+      final List<String> ran = <String>[];
+      final Future<bool> first = ModerationMenu.guardedForTesting(key, tracked: true, out: () async {
+        ran.add('first');
+        await gate.future;
+      });
+      await Future<void>.delayed(Duration.zero);
+      final bool second = await ModerationMenu.guardedForTesting(key, tracked: true, out: () async => ran.add('second'));
+      expect(second, isFalse, reason: 'the second press is ignored');
+      expect(ran, <String>['first'], reason: 'and sends nothing');
+      expect(ModerationMenu.blocksOut.value, <String>{key}, reason: 'the first still holds it');
+      final bool other = await ModerationMenu.guardedForTesting('account:y', tracked: true, out: () async => ran.add('other'));
+      expect(<Object>[other, ran], <Object>[true, <String>['first', 'other']], reason: 'CONTROL: another key is not held back');
+      gate.complete();
+      expect(await first, isTrue);
+      expect(ModerationMenu.blocksOut.value, none);
+    });
   });
 }

@@ -289,20 +289,26 @@ void main() {
       await settle(tester);
     });
 
-    testWidgets('a lookup menu whose screen names no content has no lookup key: it is as before (its second press is ignored by the account\'s key)',
+    testWidgets('a lookup menu whose screen names no content is REFUSED in debug (A-BL0 E-1): with no content id nothing would tell its ⋮ from another\'s '
+        'while its block is out, which is the D-1 defect again',
         (WidgetTester tester) async {
-      final Completer<void> out = server.hold = Completer<void>();
-      await show(tester, <Widget>[lookupMenu(_a, content: '')]);
-      await press(tester);
-      expect(busy(), findsNothing);
+      // Not in an app bar's actions (where `show` puts it): the error box the framework draws in the menu's place overflows an app bar's slot, and the
+      // test would then hold two exceptions, not the one it is about.
+      await tester.pumpWidget(ScreenUtilInit(
+        designSize: const Size(400, 800),
+        builder: (BuildContext context, Widget? _) => MaterialApp(
+          key: UniqueKey(),
+          home: BlocProvider<UsersCubit>.value(value: _signedIn(), child: Scaffold(body: Center(child: lookupMenu(_a, content: '')))),
+        ),
+      ));
+      final Object? failure = tester.takeException();
+      expect(failure, isA<AssertionError>());
+      expect((failure! as AssertionError).message, contains('contentId'), reason: 'the assert says what the host must carry');
+      expect(ModerationMenu.blocksOut.value, isEmpty, reason: 'nothing was pressed, nothing is out');
+      // CONTROL: the same menu with a content id (the idea photo page always carries one) builds, and draws its ⋮.
+      await show(tester, <Widget>[lookupMenu(_a)]);
+      expect(tester.takeException(), isNull);
       expect(dots(), findsOneWidget);
-      expect(ModerationMenu.blocksOut.value, <String>{'account:$_a'});
-      await press(tester);
-      out.complete();
-      await frames(tester, 10);
-      expect(server.calls, <String>['PUT $_a']);
-      expect(told[''], 1);
-      await settle(tester);
     });
   });
 

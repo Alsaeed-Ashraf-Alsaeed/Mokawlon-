@@ -117,8 +117,8 @@ class ModerationMenu extends StatelessWidget {
   static Future<Widget?> Function(BuildContext context, String projectId)? projectPageForTesting;
 
   /// The page «فتح المشروع» opens: the project as a notice about it opens it ([resolveNotificationTarget]), the customer's own project, whose
-  /// page holds «إلغاء المشروع». Null where it is gone or cannot be read.
-  @visibleForTesting
+  /// page holds «إلغاء المشروع». Null where it is gone or cannot be read. This is the PRODUCTION path ([_openProject] calls it unless a test
+  /// set [projectPageForTesting]); a test calls it too, to hold what it resolves.
   static Future<Widget?> projectPage(BuildContext context, String projectId) =>
       resolveNotificationTarget(context, NotificationTarget.request, projectId);
 
@@ -148,6 +148,7 @@ class ModerationMenu extends StatelessWidget {
   /// block was out, a second confirmation could open, and the first answer's `onBlocked` (a photo page pops its own route) closed THAT instead of the page
   /// of the person just blocked (the delta review of BL0, D-1). It is taken when the block is confirmed and held through the lookup and the server's
   /// answer, so the ⋮ draws its progress like any other menu's.
+  /// (Debug builds refuse such a menu outright, see [build]: the null here is only the release build's defence.)
   String? get _lookupKey =>
       content == null && lookUpAuthorId != null && !isApiId(authorId) && contentId.isNotEmpty ? 'lookup:${kind.name}:$contentId' : null;
 
@@ -174,6 +175,12 @@ class ModerationMenu extends StatelessWidget {
     }
     return true;
   }
+
+  /// [_guarded] for a test of the guard itself (offrw's small batch, A-BL0 D-2): the `finally` that frees the key was held by no test, because neither
+  /// door's `out` can throw today, so a mutant that cleared the key after `out()` instead survived as an equivalent one.
+  @visibleForTesting
+  static Future<bool> guardedForTesting(String? key, {required bool tracked, required Future<void> Function() out}) =>
+      _guarded(key, tracked: tracked, out: out);
 
   bool get _named => isApiId(authorId) || lookUpAuthorId != null || content != null;
 
@@ -214,6 +221,12 @@ class ModerationMenu extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Not in the constructor: `isApiId` is not a constant expression. A menu that names its author only by a lookup, and no content either, has nothing
+    // that tells its ⋮ from another's while its block is out ([_lookupKey]); the only production host, the idea photo page, always names the photograph.
+    assert(
+      !(content == null && lookUpAuthorId != null && !isApiId(authorId) && contentId.isEmpty),
+      'a menu that names its author only by a lookup must carry a contentId: it is the menu\'s key while its block is out',
+    );
     if (!_named || _isOwn(context, authorId)) {
       return const SizedBox.shrink();
     }
