@@ -243,6 +243,38 @@ describe('a deadlock lifts the tie, as it does at the door: the card says «rout
     });
   });
 
+  // Review NIT-1 (pwR5-B4b). The permit counts the PLATFORM account (`complaint_has_decider(case, false)`, 0165: «unmarked platform account is a
+  // reason to refuse»), so a platform account that is a live moderator and tied to nobody is a free moderator: the door refuses the tied one.
+  // A function that asked `complaint_has_decider(case, true)` (the platform left out) would answer «not routed» here and the card would
+  // offer moves the door refuses. Nothing else in this file holds a platform account, so this row is the only behavioural pin of that
+  // argument; the source pin below holds the text only.
+  test('the PLATFORM account as the only free moderator is a free moderator: the door refuses the tied one, the card says «routed» and not «stuck»; tied too, the deadlock is back', async () => {
+    const mod = await elevated();
+    const plat = await account();
+    await db.query('INSERT INTO moderators (account_id) VALUES ($1)', [plat.id]);
+    await db.query('UPDATE accounts SET is_platform = true WHERE id = $1', [plat.id]);
+    try {
+      const P = await account();
+      await tie(mod, P.phone);
+      const k = await file(phone(), P.phone);
+      const stuck = (m) => asCaller(app, m, async () => (await app.query('SELECT complaint_stuck($1::uuid) AS v', [k.id])).rows[0].v);
+      await ownLiveSet([mod, plat], async () => {
+        assert.equal((await db.query('SELECT is_platform FROM accounts WHERE id = $1', [plat.id])).rows[0].is_platform, true, 'the fixture: the free one IS the platform');
+        assert.equal(await doorRefuses(app, mod, k.case_number), true, 'the door counts the platform account as a moderator who can decide');
+        assert.equal(await routed(app, mod, k.id), true, 'the card agrees with the door: another (the platform account) decides');
+        assert.equal(await stuck(mod), false, 'and the deadlock warning is not beside it');
+        assert.equal((await db.query('SELECT complaint_undecidable($1) AS v', [k.id])).rows[0].v, false, 'the permit counts him: that is why the door refuses');
+        // The control that makes the rows above mean the platform account and nothing else: tie HIM to the same party, and nobody is free.
+        await tie(plat, P.phone);
+        assert.equal(await doorRefuses(app, mod, k.case_number), false, 'every live moderator is tied: the door lets him through');
+        assert.equal(await routed(app, mod, k.id), false);
+        assert.equal(await stuck(mod), true, 'and the deadlock is the warning he is told');
+      });
+    } finally {
+      await db.query('UPDATE accounts SET is_platform = false WHERE id = $1', [plat.id]);
+    }
+  });
+
   test('with no live moderator at all nobody is asked and nothing breaks: a moderator revoked meanwhile is told false, never an error', async () => {
     const mod = await elevated();
     const P = await account();
