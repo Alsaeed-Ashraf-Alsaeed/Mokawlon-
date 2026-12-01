@@ -109,6 +109,21 @@ void main() {
       }
     });
 
+    test('the types that REALLY sell by the pallet (the catalogue lists «طبلية» among their units) and are not the four: blocks, bricks, precast, pavers, mesh, timber, formwork and every «أخرى» of a group that sells by it ask no weight, in a sale and a wish to buy', () {
+      final List<String> others = <String>[for (final ListingTypeSpec spec in kListingTypes.values) if (spec.units.contains('طبلية') && !_bagTypes.contains(spec.key)) spec.key];
+      // ignore: avoid_print
+      print('B12 types selling by the pallet that are not bag types: ${others.length}: ${others.toSet().toList()}');
+      expect(others.toSet(), containsAll(<String>['concreteBlock', 'redBrick', 'precastConcrete', 'interlockPavers', 'wireMesh', 'timber', 'timberFormwork', 'otherTiles', 'otherBinders', 'otherMasonry']), reason: 'CONTROL: the finder sees the types it should');
+      for (final String type in others) {
+        for (final ListingOfferType offer in <ListingOfferType>[_sale, _buy]) {
+          if (!_t(type).offerTypes.contains(offer)) continue;
+          final List<String> keys = _bound(type, offer, 'طبلية').map((SpecField f) => f.key).toList();
+          expect(keys, isNot(contains('packageWeight')), reason: '$type / ${offer.name}');
+          expect(keys, isNot(contains('palletCount')), reason: '$type / ${offer.name}');
+        }
+      }
+    });
+
     test('THE WALK: over every type, in every mode, under every unit the catalogue knows, the weight is asked under «طبلية» of exactly the four bag types (8 pairs), and under no other unit has it moved', () {
       final Map<String, Set<String>> askedUnder = <String, Set<String>>{};
       final Map<String, int> pairsUnder = <String, int>{};
