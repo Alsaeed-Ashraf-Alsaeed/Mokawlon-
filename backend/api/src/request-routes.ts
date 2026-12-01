@@ -229,7 +229,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // when this is a repeat of an earlier call (a double tap, a retry after a timeout: the same new id again). Clients navigate by the
   // answered id; an old build keeps its old id, re-reads its list, and finds the new row there.
   //   409 {reason: 'edit_locked'}  any other project: open, closed by hand, waiting for its first review. Nothing is written.
-  //   409 {reason: 'edit_hired'}   in progress, completed, or cancelled after a hire (E-a, 19 Nov 2026), asked first.
+  //   409 {reason: 'edit_hired'}   in progress, completed, or cancelled after a hire (E-a, 19 Nov 2026), asked first. A project a MODERATOR's takedown cancelled
+  //                                is replaceable unless its hire was cancelled with it (0533: `request_replace_refusal`, the one answer D9/D10's `replaceable` gives too).
   //   404                          not yours, not there, or deleted by its owner: one answer.
   //   429 {code: 'replace_limit'}  four replacements an hour, twelve a day.
   app.patch('/api/v1/requests/:id', {

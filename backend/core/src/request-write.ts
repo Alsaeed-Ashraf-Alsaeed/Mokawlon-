@@ -297,7 +297,8 @@ export async function createRequest(
  *
  * NOBODY ELSE EDITS ANYTHING. A project that is open, closed by hand, or waiting for its first review is refused `edit_locked`
  * before any write, and tells nobody; one hired (in progress, completed, or cancelled) is `edit_hired`, asked first so it keeps
- * its own sentence; not yours and not there are one answer, `unknown`. The refusal is asked here by a read with no lock, so a
+ * its own sentence; not yours and not there are one answer, `unknown`. (0533: the three are `request_replace_refusal`'s, the one place the
+ * order lives; a project a moderator's takedown cancelled is replaceable unless its hire was cancelled with it.) The refusal is asked here by a read with no lock, so a
  * locked project never reads the catalogue, and asked AGAIN by `request_replace` under the old project's lock, which is the one
  * that counts (a moderator's put-back and this call take the same row, and the first commit wins).
  *
