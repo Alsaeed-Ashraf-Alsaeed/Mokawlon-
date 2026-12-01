@@ -117,6 +117,40 @@ new one belongs in both **in the commit that creates it** — six tests written 
 make a mutant killable once spent a commit running nowhere, and they were
 correct the whole time.
 
+## Look for the best skill before you start a task
+
+**The owner's rule, 1 December 2026: agents use `find-skills` «to find the best
+skill when doing any task».** Before you start a task, check whether a skill
+already does it well, and use the best one.
+
+* **Installed skills first.** If a skill in your session's list fits the task,
+  load it and follow it. That costs nothing and needs nobody's yes.
+* **Then search with `find-skills`.** It lives in the repo at
+  `.claude/skills/find-skills/SKILL.md`, so every session started in a checkout
+  that has this commit gets it. It is Vercel's, copied unchanged from
+  `vercel-labs/skills` at commit `773fb2c7` (sha256
+  `c00eeea0e13e74fe4a9d84ba0a8542205a1b736d65f13134fe1a6647eb14976f`), and it
+  searches the public catalogue at skills.sh. Run the search pinned,
+  `npx -y skills@1.9.0 find <words>`, not the unpinned `npx skills find` the
+  skill shows, so a new release of that package never runs here unread. Skip
+  the search for a one-line fix, or when an installed skill already covers the
+  task.
+* **Search words name the kind of task** («flutter forms», «postgres index»),
+  never the project, a person, a phone number or anything private: the words
+  go to an outside service.
+* **Finding is not installing. Never install a found skill on your own.** A
+  skill is instructions an agent obeys, commands included, written by whoever
+  published it, and this repo holds the signing key, the server tooling and
+  the tester accounts. This overrides the skill's step 6
+  (`npx skills add … -g -y`, which installs for every project on the machine
+  with no prompt). Read every file the skill ships, then put it in the reply's
+  «What you should decide»: its name, publisher, install count, and what it
+  would change.
+* **A skill the owner approves goes into the repo**, as
+  `.claude/skills/<name>/`, copied unchanged, pinned to a commit and recorded
+  here like `find-skills`, in a commit of its own. Never `-g`: that reaches the
+  owner's other projects on this machine and leaves no history here.
+
 ## Every action pushes a notification and updates the page that shows it
 
 **The owner's rule, 12 November 2026: "every actions should push a notification
