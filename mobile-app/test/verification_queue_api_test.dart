@@ -881,7 +881,7 @@ void main() {
           await type(tester, '$emoji\u{1F4C4}');
           expect(held(tester), emoji, reason: 'the field held 301 emoji, or fewer than 300');
           final String marked = List<String>.filled(150, 'بَ').join();
-          await type(tester, '');                                            // a FULL field refuses what would grow it (delta LOW-2): each text is typed into an empty one
+          await type(tester, '');                                            // a FULL field refuses what would grow it (delta LOW-2, below): each text is typed into an empty one
           await type(tester, List<String>.filled(200, 'بَ').join());
           expect(held(tester), marked, reason: 'the field held 400 code points that the route refuses (the review\'s probe: 200 letters, «200/300», and the last 50 cut in silence)');
           expect(held(tester).runes.last, 0x64E, reason: 'a letter was parted from its mark');
@@ -909,6 +909,52 @@ void main() {
           expect(sentNote(s), shown, reason: 'the note sent is not what the person read in the field');
           expect(<int>[sentNote(s).runes.length, sentNote(s).runes.last], <int>[300, 0x64E], reason: 'whole letters, each with its mark, and exactly 300 code points');
           await _drainToasts(tester);
+        });
+
+        // A FULL reason REFUSES a letter, as a field with a `maxLength` does and as the offer's message does (delta LOW-2). The first stop cut the NEW text to its first 300 code
+        // points whatever was typed where, so a letter typed at the start of a full reason pushed its last letter out without a word, and a moderator correcting a word lost the end.
+        Future<void> typeAt(WidgetTester tester, String text, int at, String letter) async {
+          tester.testTextInput.updateEditingValue(TextEditingValue(
+            text: text.substring(0, at) + letter + text.substring(at),
+            selection: TextSelection.collapsed(offset: at + letter.length),
+          ));
+          await tester.pump();
+        }
+
+        testWidgets('a FULL reason refuses a typed letter and keeps all 300: typed at the start, in the middle and at the end the field holds what it held (the letter is not taken and nothing is pushed out), and the counter says 300 / 300', (WidgetTester tester) async {
+          await open(tester);
+          final String full = '${'ب' * 150}ا${'ب' * 149}';
+          await type(tester, full);
+          expect(held(tester), full, reason: 'CONTROL: the field holds the 300 it was given');
+          for (final int at in <int>[0, 150, 300]) {
+            await typeAt(tester, held(tester), at, 'ت');
+            expect(held(tester), full, reason: 'a letter typed at $at into a full reason went in and pushed the last letter out (or was cut off the end)');
+            expect(counted(tester), '300 / 300');
+          }
+          // A letter with a mark is two code points: refused whole, never half.
+          await typeAt(tester, held(tester), 0, 'بَ');
+          expect(held(tester), full, reason: 'half of a marked letter went in');
+        });
+
+        testWidgets('a full reason still takes what does not make it longer, and the room that is left is filled between characters: a letter replaced, a letter deleted and typed again, a paste past the room cut at 300 with a family left whole', (WidgetTester tester) async {
+          await open(tester);
+          final String full = 'ب' * 300;
+          await type(tester, full);
+          await typeAt(tester, held(tester).substring(1), 0, 'ا');          // the first letter is replaced by another: 300 stay 300
+          expect(held(tester), 'ا${'ب' * 299}', reason: 'a replacement that leaves the length alone was refused');
+          tester.testTextInput.updateEditingValue(TextEditingValue(text: 'ب' * 299, selection: const TextSelection.collapsed(offset: 299)));
+          await tester.pump();
+          expect(held(tester), 'ب' * 299, reason: 'a delete was refused');
+          await typeAt(tester, held(tester), 299, 'ت');
+          expect(held(tester), '${'ب' * 299}ت', reason: 'with room for one the letter was refused');
+          await type(tester, 'ب' * 295);
+          await type(tester, '${'ب' * 295}👨‍👩‍👧ب');
+          expect(held(tester), '${'ب' * 295}👨‍👩‍👧', reason: 'a paste past the room is cut at 300 code points: the family (five) fits whole and the letter after it is left out');
+          expect(counted(tester), '300 / 300');
+          // A paste that would make a FULL field longer is refused whole, as a field with a `maxLength` refuses it (and as the offer's message does): nothing already written is pushed out.
+          final String before = held(tester);
+          await type(tester, 'ت' * 320);
+          expect(held(tester), before, reason: 'a longer text pasted over a full reason took its end off');
         });
       });
 
