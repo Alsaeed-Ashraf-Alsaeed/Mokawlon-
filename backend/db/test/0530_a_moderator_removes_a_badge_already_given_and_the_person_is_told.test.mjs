@@ -533,6 +533,29 @@ describe('T  a rename that commits while a removal waits: the removal is refused
     assert.equal(waiting, null, 'nothing to wait for: the rename was over');
     await assertRefusedAndSilent(X, answer, requestBefore, inboxBefore);
   });
+
+  test('THE LOCK IS THE LIGHT ONE (never FOR UPDATE, 0412): while a removal is open, a writer that only points at the account (a notice to him takes FOR KEY SHARE on his row) is not held up, and a writer of his row is, which is what the removal needs', async () => {
+    await world();
+    const M = await moderator(), N = await moderator();
+    const X = await verified(N);
+    const seen = await submissionsOf(X);
+    const probe = new pg.Client({ connectionString: OWNER_URL });
+    const ask = async (mode) => {
+      await probe.query('BEGIN');
+      try { return await refusalOf(() => probe.query(`SELECT 1 FROM accounts WHERE id = $1 FOR ${mode} NOWAIT`, [X])); } finally { await probe.query('ROLLBACK'); }
+    };
+    try {
+      await probe.connect(); await bounded(probe);
+      assert.equal(await ask('NO KEY UPDATE'), null, 'CONTROL: with no removal open the row is free');
+      await asMod(M, async (c) => {
+        await c.query('SELECT verification_remove($1, $2, $3)', [X, seen, 'سبب الإزالة']);     // the whole door, not yet committed
+        assert.equal(await ask('KEY SHARE'), null, 'the removal holds the account\'s row in a mode that holds up a notice to him (FOR UPDATE, not FOR NO KEY UPDATE)');
+        assert.deepEqual(await ask('NO KEY UPDATE'), { code: '55P03', constraint: null }, 'CONTROL: the removal does hold the row, in the mode that excludes another writer of it');
+      }, { commit: false });
+    } finally {
+      await probe.end().catch(() => {});
+    }
+  });
 });
 
 describe('Q  the person asks again at once, and every live moderator is told on its own', () => {
