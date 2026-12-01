@@ -116,8 +116,11 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
   /// Reads of the list started: an answer overtaken by a later read, or a next page asked of a list read again since, is dropped.
   int _listReads = 0;
 
-  /// The rows decided on this page, in order: a read asked before a decision landed must not put its row back.
-  final List<String> _decided = <String>[];
+  /// The rows decided on this page, in order, each with the list it LEFT: a read of that list asked before the decision landed must not put its
+  /// row back. A decision moves a row off one list only (an approval or a refusal off the waiting one, a removal off the verified one), so a read of
+  /// the other list is never held to it: the badge just given is on the verified list, and the request sent again after a removal is on the waiting
+  /// one (review MEDIUM-1).
+  final List<({VerificationTab list, String id})> _decided = <({VerificationTab list, String id})>[];
 
   @override
   void initState() {
@@ -161,13 +164,14 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
 
   bool _lapsed(Object e) => e is ApiException && e.code == 'forbidden';
 
-  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided meanwhile stays out, and a failure
+  /// [quiet]: shown again. The rows stay drawn while the read runs (no spinner), a row decided meanwhile stays out of ITS list, and a failure
   /// keeps them and says nothing; a lapsed elevation still leaves. A document stays open only where its row came back with the
   /// same document ([_keepOpenedIn]). The opening read, or a pull, still under way is let finish.
   Future<void> _load({bool quiet = false}) async {
     if (quiet && (_loading || _left)) return;
     final int read = ++_listReads;
     final int decided = _decided.length;
+    final VerificationTab tab = _tab;
     if (!quiet) {
       _letGo();
       setState(() {
@@ -177,9 +181,10 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       });
     }
     try {
-      final VerificationQueuePage page = await _queue.page(_tab);
+      final VerificationQueuePage page = await _queue.page(tab);
       if (!mounted || read != _listReads) return;
-      final Set<String> since = _decided.skip(decided).toSet();
+      // Only what left THIS list: a decision made on the other tab says nothing of what this read brings.
+      final Set<String> since = <String>{for (final ({VerificationTab list, String id}) d in _decided.skip(decided)) if (d.list == tab) d.id};
       final List<VerificationRow> rows = <VerificationRow>[
         for (final VerificationRow r in page.rows)
           if (!since.contains(r.accountId)) r,
@@ -204,7 +209,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
         _loading = false;
         _error = e is ApiException && e.isNetwork
             ? apiMessage(e)
-            : _tab == VerificationTab.verified
+            : tab == VerificationTab.verified
                 ? kQueueVerifiedLoadFailed
                 : 'تعذر تحميل طلبات التوثيق — تأكد أنك مسجل بحساب مشرف';
       });
@@ -289,8 +294,8 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       if (_lapsed(e)) return _stepUp();
       final String? reason = e is ApiException && e.code == 'conflict' ? e.reason : null;
       if (e is ApiException && e.code == 'not_found') {
-        _decided.add(row.accountId);
-        setState(() => _rows = _without(row));
+        _decided.add((list: VerificationTab.pending, id: row.accountId));
+        setState(() => _rows = _without(row, VerificationTab.pending));
         showAlertToast(kQueueGone, context);
       } else if (reason == 'replaced') {
         showAlertToast(kQueueReplaced, context);
@@ -305,11 +310,11 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       return;
     }
 
-    _decided.add(row.accountId);
+    _decided.add((list: VerificationTab.pending, id: row.accountId));
     if (!mounted) return;
     setState(() {
       _busy.remove(row.accountId);
-      _rows = _without(row);
+      _rows = _without(row, VerificationTab.pending);
     });
     // The verdict's door tells the contractor in the same transaction (0351),
     // so this says what the Firebase page said.
@@ -344,8 +349,8 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       if (_lapsed(e)) return _stepUp();
       final String? reason = e is ApiException && e.code == 'conflict' ? e.reason : null;
       if ((e is ApiException && e.code == 'not_found') || reason == 'not_verified') {
-        _decided.add(row.accountId);
-        setState(() => _rows = _without(row));
+        _decided.add((list: VerificationTab.verified, id: row.accountId));
+        setState(() => _rows = _without(row, VerificationTab.verified));
         showAlertToast(kQueueNotVerified, context);
         await _load(quiet: true);
       } else if (reason == 'replaced') {
@@ -360,17 +365,19 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
       return;
     }
     // The door tells the person in the same transaction, so this says what was done and that he was told.
-    _decided.add(row.accountId);
+    _decided.add((list: VerificationTab.verified, id: row.accountId));
     if (!mounted) return;
     setState(() {
       _busy.remove(row.accountId);
-      _rows = _without(row);
+      _rows = _without(row, VerificationTab.verified);
     });
     showDoneToast(kQueueRemoved, context);
   }
 
-  List<VerificationRow> _without(VerificationRow row) =>
-      <VerificationRow>[for (final VerificationRow r in _rows) if (r.accountId != row.accountId) r];
+  /// The rows on screen without [row], when the list on screen is [left], the one the decision took it off. The other list is not touched: a verdict that
+  /// answers after the tab was changed must not take a row off the list it was never on.
+  List<VerificationRow> _without(VerificationRow row, VerificationTab left) =>
+      _tab != left ? _rows : <VerificationRow>[for (final VerificationRow r in _rows) if (r.accountId != row.accountId) r];
 
   /// The refusal's reason. The dialog owns its controller, disposed with it
   /// once its route has gone — a controller disposed when the dialog's future
