@@ -881,9 +881,11 @@ void main() {
           await type(tester, '$emoji\u{1F4C4}');
           expect(held(tester), emoji, reason: 'the field held 301 emoji, or fewer than 300');
           final String marked = List<String>.filled(150, 'بَ').join();
+          await type(tester, '');                                            // a FULL field refuses what would grow it (delta LOW-2): each text is typed into an empty one
           await type(tester, List<String>.filled(200, 'بَ').join());
           expect(held(tester), marked, reason: 'the field held 400 code points that the route refuses (the review\'s probe: 200 letters, «200/300», and the last 50 cut in silence)');
           expect(held(tester).runes.last, 0x64E, reason: 'a letter was parted from its mark');
+          await type(tester, '');
           await type(tester, '${'ب' * 298}👨‍👩‍👧');
           expect(held(tester), 'ب' * 298, reason: 'the family is five code points: it does not fit at 303, and is left out whole, not as a man and a joiner');
         });

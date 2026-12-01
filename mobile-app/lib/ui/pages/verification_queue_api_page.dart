@@ -1,8 +1,10 @@
 // منصة مقاولون
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show TextInputFormatter;
+import 'package:flutter/services.dart' show TextEditingValue, TextInputFormatter;
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../data.dart';
@@ -12,14 +14,13 @@ import '../../data/api/secure_token_store.dart';
 import '../../data/api/signed_reads.dart';
 import '../../data/api/verification_queue_api.dart';
 import '../../data/images/private_image.dart';
-import '../../data/text_cut.dart' show codePointCount;
+import '../../data/text_cut.dart' show codePointCount, cutTextToCodePoints;
 import '../../shared.dart';
 import '../../styles/app_theme.dart';
 import '../widgets/home/home_dialogs.dart';
 import '../widgets/moderator_takedown.dart' show kTakedownNoteMax, takedownNote;
 import '../widgets/notifications/arabic_relative_time.dart' show arabicRelativeTime;
 import '../widgets/reads_again_when_shown.dart';
-import '../widgets/reviews/review_words_limit.dart' show CodePointLimit;
 
 /// «طلبات التوثيق» (V3): the requests waiting, oldest first (P4), each decided
 /// on the submission the moderator read (P5), its document opened through the
@@ -757,6 +758,29 @@ class _ReasonDialogState extends State<_ReasonDialog> {
   }
 }
 
+/// The removal reason's stop: [kTakedownNoteMax] CODE POINTS, between characters as a reader sees them, and a FULL field REFUSES a letter (delta LOW-2).
+/// `CodePointLimit` cuts the NEW text to its first 300 code points whatever was typed where, so a letter typed at the start of a full reason pushed its last letter
+/// out without a word, where the field's old `maxLength` refused the letter. This keeps the offer message's rule (`QuoteMessageLimit`): a text that fits is let through
+/// (a delete, or a replacement that does not grow it); a text that would not fit, typed into a field that is already full, changes nothing; a paste into a field with
+/// some room is cut at 300 code points, never inside a character. The shared `CodePointLimit` is left as it is (its own batch, which will make this class unnecessary).
+class _ReasonLimit extends TextInputFormatter {
+  const _ReasonLimit();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    if (codePointCount(newValue.text) <= kTakedownNoteMax) return newValue;
+    if (codePointCount(oldValue.text) >= kTakedownNoteMax) return oldValue;
+    final String kept = cutTextToCodePoints(newValue.text, kTakedownNoteMax);
+    return TextEditingValue(
+      text: kept,
+      selection: newValue.selection.copyWith(
+        baseOffset: math.min(newValue.selection.baseOffset, kept.length),
+        extentOffset: math.min(newValue.selection.extentOffset, kept.length),
+      ),
+    );
+  }
+}
+
 /// «إزالة التوثيق»: the confirmation and the reason in ONE dialog (a second «هل أنت متأكد؟» would add a tap and no information; the takedown's box does the same).
 /// The red button waits for a reason of at least three characters, the takedown's rule (`takedownNote`, reused, not copied), and answers the trimmed note;
 /// «إلغاء» answers null and sends nothing. It owns its controller, disposed with it.
@@ -799,8 +823,9 @@ class _RemovalDialogState extends State<_RemovalDialog> {
               minLines: 2,
               maxLines: 4,
               // The route's unit, code points (review LOW-1): a field's own `maxLength` counts what a reader sees as one letter, so 200 letters each with a mark (400
-              // code points) passed it and lost their last 50 in silence when the note was sent. The stop and the counter below count what the route counts.
-              inputFormatters: const <TextInputFormatter>[CodePointLimit(kTakedownNoteMax)],
+              // code points) passed it and lost their last 50 in silence when the note was sent. The stop and the counter below count what the route counts. And a FULL
+              // reason refuses a letter instead of cutting its end (delta LOW-2): see `_ReasonLimit`.
+              inputFormatters: const <TextInputFormatter>[_ReasonLimit()],
               buildCounter: (BuildContext context, {required int currentLength, required bool isFocused, required int? maxLength}) => Text(
                 '${codePointCount(_note.text)} / $kTakedownNoteMax',
                 key: const ValueKey<String>('verification-removal-counter'),
