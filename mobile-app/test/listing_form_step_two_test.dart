@@ -227,10 +227,14 @@ void main() {
       }
     });
 
-    test('a generator is asked none of the machine block (it never was) and still asks its operator, shift and fuel when hired', () {
-      // «مصدر الطاقة» is the generator's OWN question (its type declares it), not the machine block's.
-      for (final String k in _machineBlockKeys.where((String k) => k != 'manufactureYear' && k != 'powerSource')) {
+    test('a generator is asked none of the machine block (it never was) but the three questions its own type declares, and still asks its operator, shift and fuel when hired', () {
+      // «مصدر الطاقة» is the generator's OWN question (its type declares it), not the machine block's; since goods catalogue C4 so are «سنة الصنع» and «ساعات التشغيل» (its own words): the other five of the block are still not asked.
+      for (final String k in _machineBlockKeys.where((String k) => k != 'manufactureYear' && k != 'powerSource' && k != 'operatingHours')) {
         expect(_asks('generatorSet', _rent, k), isFalse, reason: k);
+      }
+      for (final String k in <String>['manufactureYear', 'operatingHours', 'powerSource']) {
+        expect(_asks('generatorSet', _rent, k), isTrue, reason: k);
+        expect(kListingTypes['generatorSet']!.fields.any((SpecField f) => f.key == k), isTrue, reason: '$k: declared by the type itself, not drawn from the machine block');
       }
       for (final String k in <String>['withOperator', 'shiftHours', 'fuelResponsibility']) {
         expect(_asks('generatorSet', _rent, k), isTrue, reason: k);

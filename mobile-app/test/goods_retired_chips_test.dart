@@ -105,6 +105,11 @@ const List<_Case> _retiredCases = <_Case>[
   (type: 'portableCabin', offer: _sale, key: 'maintenanceStatus', chip: 'تحتاج صيانة'),
   (type: 'cement', offer: _sale, key: 'availability', chip: 'كمية محدودة'),
   (type: 'excavator', offer: _sale, key: 'availability', chip: 'كمية محدودة'),
+  // C4: a demolition hammer's kind retires the two chips that named a drive («طريقة التشغيل» asks it now).
+  (type: 'demolitionHammer', offer: _sale, key: 'hammerKind', chip: 'هوائية'),
+  (type: 'demolitionHammer', offer: _rent, key: 'hammerKind', chip: 'هيدروليكية'),
+  (type: 'demolitionHammer', offer: _buy, key: 'hammerKind', chip: 'هوائية'),
+  (type: 'demolitionHammer', offer: _wantRent, key: 'hammerKind', chip: 'هيدروليكية'),
 ];
 
 /// A good saved earlier, holding [specs] over the answers the type requires.
@@ -275,9 +280,11 @@ void main() {
         'blockSize': <String>{'مقاس خاص'},
         'minRentalPeriod': <String>{'نصف يوم', '3 أشهر'},
         'requestScope': <String>{'تأجير'},
+        'hammerKind': <String>{'هوائية', 'هيدروليكية'},
       });
       expect(typesOf['powerSource'], <String>{'generatorSet'}, reason: 'only the generator set retires fuel chips; the machine block, a water pump and a power tool keep all six');
       expect(typesOf['partGrade'], _partTypes.toSet(), reason: 'the spare-part block is one declaration spread under the eight types');
+      expect(typesOf['hammerKind'], <String>{'demolitionHammer'}, reason: 'C4: the hammer alone');
     });
 
     test('the two retirements a MODE makes: «تحتاج صيانة» in a sale and a hire, «كمية محدودة» in a sale (a hire retires it and «دفعة قادمة» already) are not in the catalogue\'s declarations', () {
@@ -454,6 +461,14 @@ void main() {
       (
         name: 'generator hire holding «يدوي»', type: 'generatorSet', offer: _rent, held: <String, String>{'powerSource': 'يدوي'},
         drawn: <String, List<String>>{'powerSource': <String>['ديزل', 'بنزين', 'هجين', 'يدوي', 'أخرى']},
+      ),
+      (
+        name: 'demolition hammer sale holding «هوائية»', type: 'demolitionHammer', offer: _sale, held: <String, String>{'hammerKind': 'هوائية'},
+        drawn: <String, List<String>>{'hammerKind': <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'هوائية', 'أخرى']},
+      ),
+      (
+        name: 'demolition hammer hire holding «هيدروليكية»', type: 'demolitionHammer', offer: _rent, held: <String, String>{'hammerKind': 'هيدروليكية'},
+        drawn: <String, List<String>>{'hammerKind': <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'هيدروليكية', 'أخرى']},
       ),
       (
         name: 'concrete block sale holding «مصمت»', type: 'concreteBlock', offer: _sale, held: <String, String>{'blockKind': 'مصمت'},

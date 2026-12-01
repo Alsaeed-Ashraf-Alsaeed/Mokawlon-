@@ -100,6 +100,13 @@ const List<({String type, ListingOfferType offer, String key, String hint})> _pi
   (type: 'generatorSet', offer: ListingOfferType.rent, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
   (type: 'generatorSet', offer: ListingOfferType.wantedBuy, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
   (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'powerSource', hint: 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته'),
+  // C4: a generator set asks the year in every mode (the machine block's words in a sale and a hire, a wish's in a wish) and its hours in a sale and a hire only, with the generator's own hint (the machine block's says «لا الكيلومترات», a vehicle's).
+  (type: 'generatorSet', offer: ListingOfferType.sale, key: 'manufactureYear', hint: 'من لوحة الصانع أو الاستمارة إن وُجدت، مثل 2018'),
+  (type: 'generatorSet', offer: ListingOfferType.rent, key: 'manufactureYear', hint: 'من لوحة الصانع أو الاستمارة إن وُجدت، مثل 2018'),
+  (type: 'generatorSet', offer: ListingOfferType.wantedBuy, key: 'manufactureYear', hint: 'أقدم سنة صنع تقبلها، مثل 2018'),
+  (type: 'generatorSet', offer: ListingOfferType.wantedRent, key: 'manufactureYear', hint: 'أقدم سنة صنع تقبلها، مثل 2018'),
+  (type: 'generatorSet', offer: ListingOfferType.sale, key: 'operatingHours', hint: 'من عداد ساعات المولد، مثل 4500 ساعة'),
+  (type: 'generatorSet', offer: ListingOfferType.rent, key: 'operatingHours', hint: 'من عداد ساعات المولد، مثل 4500 ساعة'),
   (type: 'waterPump', offer: ListingOfferType.sale, key: 'powerSource', hint: 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع'),
   (type: 'waterPump', offer: ListingOfferType.sale, key: 'enginePowerHp', hint: 'بالحصان، والكيلوواط الواحد يساوي 1.34 حصان تقريبًا'),
   (type: 'lighting', offer: ListingOfferType.sale, key: 'ipRating', hint: 'رمز IP على القطعة، يبيّن حمايتها من الغبار والماء'),
@@ -237,8 +244,8 @@ void main() {
         expect(<String>{for (final _Question q in _hintedQuestions()) if (q.spec.key == t) q.offer.name}, <String>{'sale', 'rent', 'wantedBuy', 'wantedRent'}, reason: t);
       }
       expect(_hintedQuestions().length, greaterThan(6600), reason: 'the walk is not vacuous: every question of every type under every offer, the blocks\' included');
-      // The walk is 6643 pairs after C3 (6661 after C2, 6748 before C1: the 105 questions a type declares and is no longer asked, `kNeverAskedOfType` (the 97 of the table, the 18 of them the part number of the eight spare-part types) and the piecesPerUnit rule of the bag types); the floor above is literal and below it.
-      // The tools and spare-parts types (not «أخرى») declare 138 questions of their own in the modes they are offered in, the 138 pinned in `kToolsPins` (the 162 less the six «مفحوصة وتعمل» of tyres, filters and oils, and the undercarriage, and the 18 «رقم القطعة»).
+      // The walk is 6665 pairs after C4 (6643 after C3, 6661 after C2, 6665 after C1, 6748 before C1: the 109 questions a type declares and is no longer asked, `kNeverAskedOfType` (the 101 of the table, the 18 of them the part number of the eight spare-part types and the 4 of them a hammer's «مصدر الطاقة») and the piecesPerUnit rule of the bag types, and the 26 C4 asks that were not asked); the floor above is literal and below it.
+      // The tools and spare-parts types (not «أخرى») declare 138 questions of their own in the modes they are offered in, the 138 pinned in `kToolsPins` (the 162 less the six «مفحوصة وتعمل» of tyres, filters and oils, and the undercarriage, and the 18 «رقم القطعة»; a hammer's «مصدر الطاقة» (4) is swapped for its «طريقة التشغيل» (4), C4, so the count is the same).
       expect(_hintedQuestions().where((_Question q) => (q.spec.group.family == ListingFamily.tools || q.spec.group.family == ListingFamily.spareParts) && q.spec.label != 'أخرى' && q.spec.fields.any((SpecField d) => d.key == q.field.key)).length, 138, reason: 'the tools and spare-parts questions walked are the 138 pinned in `kToolsPins`');
       // The machine block's «مصدر الطاقة» is walked under every equipment type with an engine, a water pump's and a generator set's own beside it, and under none without one. A solar system declares it and is not asked it (C1).
       final Set<String> powerSource = <String>{for (final _Question q in _hintedQuestions()) if (q.field.key == 'powerSource') q.spec.key};

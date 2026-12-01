@@ -44,7 +44,7 @@ void main() {
       expect(parts.toSet(), kSparePartsTypes.toSet(), reason: 'the spare-parts types, written out');
       expect(<ListingGroup>{for (final String t in kToolsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.tools, ListingGroup.safety});
       expect(<ListingGroup>{for (final String t in kSparePartsTypes) kListingTypes[t]!.group}, <ListingGroup>{ListingGroup.spareParts});
-      expect(kToolsPins.length, 138, reason: 'C3: the 156 less the 18 pins of «رقم القطعة» (C1 took the six of «مفحوصة وتعمل» under tyres, filters and oils, and the undercarriage, from 162): the eight part types are no longer asked the number, step 5\'s «الموديل أو رقم القطعة» takes it');
+      expect(kToolsPins.length, 138, reason: 'C3: the 156 less the 18 pins of «رقم القطعة» (C1 took the six of «مفحوصة وتعمل» under tyres, filters and oils, and the undercarriage, from 162): the eight part types are no longer asked the number, step 5\'s «الموديل أو رقم القطعة» takes it. C4 swaps a hammer\'s 4 pins of «مصدر الطاقة» for 4 of «طريقة التشغيل»');
       expect(<String>{for (final p in kToolsPins) p.type}, <String>{...kToolsTypes, ...kSparePartsTypes}, reason: 'every type is pinned');
       expect(<ListingOfferType>{for (final p in kToolsPins) p.offer}, <ListingOfferType>{_sale, _rent, _buy, _wantRent});
       for (final p in kToolsPins) {
@@ -179,12 +179,17 @@ void main() {
       expect(shared('paint', 'colour'), 'الغالب على المنتج، مع رقمه إن كان له رقم في كتالوج المصنّع');
     });
 
-    test('«مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer is neither, so its hint says to pick «أخرى»; the power tool keeps the machine block\'s words', () {
+    test('«مصدر الطاقة» of a demolition hammer is DECLARED and NOT ASKED (C4): its old words are kept on the declaration (an old row and an old app still carry the answer), «طريقة التشغيل» asks what the hammer works by, and the power tool keeps the machine block\'s words', () {
       expect(_hintOf('demolitionHammer', 'powerSource'), 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية');
       sameButHint('demolitionHammer', 'powerSource', 'powerTool');
       sameButHint('demolitionHammer', 'powerSource', 'waterPump');
-      // The hammer's own kinds include the two it says «أخرى» for, and the chips it picks from do not (so the words are true of THESE chips).
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        expect(askedFor(kListingTypes['demolitionHammer']!, offer).any((SpecField f) => f.key == 'powerSource'), isFalse, reason: '${offer.name}: not asked');
+        expect(<String>[for (final SpecField f in askedFor(kListingTypes['demolitionHammer']!, offer)) f.key].take(3), <String>['hammerKind', 'hammerDrive', 'condition'], reason: '${offer.name}: the kind, then what it works by, then the shared block');
+      }
+      // The hammer's own kinds still LIST the two that named a drive (the seed and an old row keep them), and they are retired: never offered again, still valid when stored.
       expect(_declared('demolitionHammer', 'hammerKind').options, containsAll(<String>['هوائية', 'هيدروليكية']));
+      expect(_declared('demolitionHammer', 'hammerKind').retired, <String>['هوائية', 'هيدروليكية']);
       expect(_declared('demolitionHammer', 'powerSource').options, <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']);
       // The shared one is still the machine block's, under the power tool (a cordless tool is «كهرباء») and under the types it was worded for.
       for (final String t in <String>['powerTool', 'waterPump']) {
@@ -216,7 +221,7 @@ void main() {
     test('each of the ten «النوع» questions is asked under that label, and each says words of its own', () {
       const Map<String, String> kinds = <String, String>{
         'powerTool|powerToolKind': 'بحسب عمل الأداة، كالحفر أو القص أو الربط أو الخلط',
-        'demolitionHammer|hammerKind': 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالهيدروليك',
+        'demolitionHammer|hammerKind': 'بحسب حجم الأداة وقوة ضربتها',
         'handTool|handToolKind': 'بحسب الأداة كالمفك والمطرقة، أو الحرفة التي تُستعمل فيها',
         'ppe|ppeKind': 'المهمات التي يشملها الإعلان، واختر كل ما ينطبق',
         'weldingConsumables|weldConsumableKind': 'ما يُستهلك في اللحام والقطع: إلكترود أو سلك أو فلكس أو غاز',
@@ -267,17 +272,15 @@ void main() {
       }
     });
 
-    test('«مصدر الطاقة» is asked of the power tool and the demolition hammer alone, in the four modes each is offered in: the power tool says the machine block\'s words, the hammer its own', () {
+    test('«مصدر الطاقة» is DECLARED by the power tool and the demolition hammer alone and ASKED of the power tool alone (C4: a hammer is asked «طريقة التشغيل»), in the four modes: the power tool says the machine block\'s words', () {
       final Set<String> users = <String>{
         for (final String t in <String>[...kToolsTypes, ...kSparePartsTypes])
           if (kListingTypes[t]!.fields.any((SpecField f) => f.key == 'powerSource')) t,
       };
       expect(users, <String>{'powerTool', 'demolitionHammer'});
-      for (final String t in users) {
-        final String words = t == 'demolitionHammer' ? 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية' : 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
-        for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
-          expect(_asked(t, offer, 'powerSource').hint, words, reason: '$t / ${offer.name}');
-        }
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        expect(_asked('powerTool', offer, 'powerSource').hint, 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع', reason: 'powerTool / ${offer.name}');
+        expect(askedFor(kListingTypes['demolitionHammer']!, offer).any((SpecField f) => f.key == 'powerSource'), isFalse, reason: 'demolitionHammer / ${offer.name}: not asked');
       }
     });
   });

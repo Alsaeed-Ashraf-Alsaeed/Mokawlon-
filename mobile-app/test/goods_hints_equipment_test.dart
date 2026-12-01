@@ -176,6 +176,25 @@ void main() {
       same('lengthM', 'طول القطعة بالمتر، أو أقصى طول لها إن كانت تُمدّ، مثل 3', <String>['propJack', 'ladder']);
     });
 
+    test('«قابلية النقل» is ONE declaration for the two mixing plants (C4): the asphalt plant that has always asked it and the concrete batching plant that asks it now say the same words', () {
+      const String words = 'ثابتة تبقى في موضعها، ومتنقلة تُنقل بين المواقع';
+      same('plantMobility', words, <String>['asphaltPlant', 'batchPlant']);
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        for (final String t in <String>['asphaltPlant', 'batchPlant']) {
+          expect(_asked(t, offer, 'plantMobility').hint, words, reason: '$t / ${offer.name}');
+        }
+      }
+      // The same Dart object under both (a const: two declarations equal in every field are one object, so a chip, a word or a range changed in one copy only is a red line here).
+      expect(identical(kListingTypes['asphaltPlant']!.fields.firstWhere((SpecField f) => f.key == 'plantMobility'), kListingTypes['batchPlant']!.fields.firstWhere((SpecField f) => f.key == 'plantMobility')), isTrue);
+    });
+
+    test('«الإنتاجية» is three declarations (C4): an asphalt plant\'s tons, a crusher plant\'s tons of aggregate and a concrete plant\'s cubic metres, each with the words of what it makes; the pump\'s «معدل الضخ» is a fourth key', () {
+      final Set<String> hints = <String>{_hintOf('asphaltPlant', 'plantOutputTph'), _hintOf('crusherScreen', 'plantOutputTph'), _hintOf('batchPlant', 'plantOutputM3PerHour')};
+      expect(hints, <String>{'كمية الأسفلت التي تنتجها المحطة في الساعة، مثل 120', 'أقصى كمية ركام تنتجها المعدة في الساعة بالطن، مثل 150', 'أقصى كمية خرسانة تنتجها المحطة في الساعة، مثل 60'});
+      expect(_hintOf('concretePumpTruck', 'outputM3PerHour'), isNot(_hintOf('batchPlant', 'plantOutputM3PerHour')));
+      expect(kListingTypes['batchPlant']!.fields.any((SpecField f) => f.key == 'outputM3PerHour'), isFalse, reason: 'the pump\'s key is not the plant\'s');
+    });
+
     test('«التركيب والفك» of a HIRE is every shoring type\'s: 48 characters, and the same for all', () {
       const String words = 'من يركّبها ويفكّها عند المستأجر، وهل في ذلك رسوم';
       same('installDismantle', words, <String>['scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring']);
@@ -211,7 +230,7 @@ void main() {
       }
     });
 
-    test('«طول الذراع» of a tower crane and of a concrete pump, «أقصى عمق» of a piling rig and of a trench shoring, «النوع» of twelve types: each says its own thing', () {
+    test('«طول الذراع» of a tower crane and of a concrete pump, «أقصى عمق» of a piling rig and of a trench shoring, «النوع» of thirteen types: each says its own thing', () {
       expect(_hintOf('towerCrane', 'jibLengthM'), isNot(_hintOf('concretePumpTruck', 'boomLengthM')));
       expect(_hintOf('towerCrane', 'jibLengthM'), 'من محور البرج إلى طرف الذراع، كما في الكتالوج، مثل 50');
       expect(_hintOf('concretePumpTruck', 'boomLengthM'), 'بالمتر والذراع ممتد بالكامل، كما في كتالوج المضخة، مثل 36');
@@ -232,8 +251,9 @@ void main() {
         'vacuumTruck|vacuumKind': 'بحسب ما تؤديه الشاحنة من شفط أو تسليك أو كنس',
         'timberFormwork|timberFormKind': 'بحسب شكل القطع الخشبية وما تُستخدم فيه',
         'trenchShoring|shoringKind': 'بحسب طريقة تدعيم جوانب الحفرية',
+        'crusherScreen|crusherKind': 'بحسب طريقة التكسير، والغربال يفرز المقاسات، والمحطة خط كامل',
       };
-      // The label each of the twelve is asked under, written out (all twelve are «النوع»: that is why the hints are what tells them apart). A label changed in the catalogue is a red line here.
+      // The label each of the thirteen is asked under, written out (all thirteen are «النوع»; the crusher plant's is the thirteenth, C4: that is why the hints are what tells them apart). A label changed in the catalogue is a red line here.
       const Map<String, String> labels = <String, String>{
         'towerCrane': 'النوع',
         'concreteMixer': 'النوع',
@@ -247,8 +267,9 @@ void main() {
         'vacuumTruck': 'النوع',
         'timberFormwork': 'النوع',
         'trenchShoring': 'النوع',
+        'crusherScreen': 'النوع',
       };
-      expect(labels.keys.toSet(), <String>{for (final String key in kinds.keys) key.split('|')[0]}, reason: 'a label for each type of the twelve, and no other');
+      expect(labels.keys.toSet(), <String>{for (final String key in kinds.keys) key.split('|')[0]}, reason: 'a label for each type of the thirteen, and no other');
       for (final MapEntry<String, String> e in kinds.entries) {
         final List<String> k = e.key.split('|');
         expect(_hintOf(k[0], k[1]), e.value, reason: e.key);

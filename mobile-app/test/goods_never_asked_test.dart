@@ -7,7 +7,8 @@
 // WHAT IS PINNED HERE. (1) THE TABLE, written out below as a LITERAL and asserted equal to the one the form reads: a row deleted, added, or given another mode is a red test, which no test that reads a hint from the catalogue could be (a hint
 // is read from a DECLARATION, and the declarations are all kept). (2) PER ROW AND PER MODE: `askedFor` omits the key where the row says so, `fieldsFor` keeps it (the catalogue, the seed and the page of an old row read it), and `specsToSend` drops an
 // answer to it. (3) WHAT KEEPS ASKING: the types next to each row that do have the thing (an excavator has a bucket, an engine part is tested on a machine, a tower crane has a cab, a hire of a tower crane is installed). (4) THE WALK:
-// every (type, mode, question) the form asks is 6643, from 6748 before C1: the 97 of the table (75 of C1, the 4 of a tower crane's «صالحة للاستخدام الداخلي», C2, and the 18 «رقم القطعة» of the eight spare-part types, C3) and the 8 of the bag types' pieces. (5) THE FOLDS on open, as plain functions asserting the WHOLE opened map, and through the form (an edit and a
+// every (type, mode, question) the form asks is 6665, from 6748 before C1: the 101 of the table (75 of C1, the 4 of a tower crane's «صالحة للاستخدام الداخلي», C2, the 18 «رقم القطعة» of the eight spare-part types, C3, and the 4 «مصدر الطاقة» of a demolition hammer, C4), the 8 of the bag types' pieces, less the 26 questions C4 adds
+// (a generator set's year in four modes and its hours in two, the hammer's «طريقة التشغيل» in four, a crusher's kind and output and a batch plant's output and mobility, each in four). (5) THE FOLDS on open, as plain functions asserting the WHOLE opened map, and through the form (an edit and a
 // draft): a rebar's «القطر» in millimetres is its chip, its grade is its grade chip, a bag type's pieces under a pallet are its bags. (6) THE FORM DRAWN: step 2 and step 3 of the types the batch touches, each absence beside a control that is found.
 // Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
@@ -47,6 +48,8 @@ const Map<String, Map<String, Set<ListingMode>?>> _table = <String, Map<String, 
   'hoistWinch': <String, Set<ListingMode>?>{'outriggers': null, 'cabinAc': null},
   'scissorLift': <String, Set<ListingMode>?>{'cabinAc': null},
   'manLift': <String, Set<ListingMode>?>{'cabinAc': null},
+  // C4: a demolition hammer is asked «طريقة التشغيل» (`hammerDrive`), not «مصدر الطاقة».
+  'demolitionHammer': <String, Set<ListingMode>?>{'powerSource': null},
 };
 
 /// The four types that count a pallet in bags («عدد الأكياس في الطبلية»), and so are not asked «عدد القطع» as well.
@@ -83,10 +86,10 @@ void main() {
 
   // ------------------------------------------------------------------------------------------------------------------------------ the table
   group('THE TABLE: the form reads the rows written out here, and nothing else', () {
-    test('kNeverAskedOfType equals the literal: 21 types, 34 (type, question) rows, and a tower crane\'s erectionIncluded only in a wish to buy', () {
+    test('kNeverAskedOfType equals the literal: 22 types, 35 (type, question) rows, and a tower crane\'s erectionIncluded only in a wish to buy', () {
       expect(kNeverAskedOfType, _table);
-      expect(_table.length, 21);
-      expect(<int>[for (final Map<String, Set<ListingMode>?> row in _table.values) row.length].reduce((int a, int b) => a + b), 34);
+      expect(_table.length, 22);
+      expect(<int>[for (final Map<String, Set<ListingMode>?> row in _table.values) row.length].reduce((int a, int b) => a + b), 35);
       expect(_table['towerCrane']!['erectionIncluded'], <ListingMode>{_b});
     });
 
@@ -122,9 +125,9 @@ void main() {
           }
         }
       }
-      // 97 (type, mode, question) pairs are omitted: C1's 75, C2's 4 (the 4 modes of a tower crane's «صالحة للاستخدام الداخلي») and C3's 18 («رقم القطعة»: an attachment in its 4 modes, the seven other part types in a sale and a wish to buy);
+      // 101 (type, mode, question) pairs are omitted: C1's 75, C2's 4 (the 4 modes of a tower crane's «صالحة للاستخدام الداخلي»), C3's 18 («رقم القطعة»: an attachment in its 4 modes, the seven other part types in a sale and a wish to buy) and C4's 4 (a demolition hammer's «مصدر الطاقة» in its 4 modes);
       // the only pairs the rows keep are a tower crane's erectionIncluded in a sale, a hire and a wish to hire.
-      expect(omitted, 97);
+      expect(omitted, 101);
       expect(kept, 3);
     });
 
@@ -203,7 +206,7 @@ void main() {
       }
     });
 
-    test('THE WALK: every (type, mode, question) the form asks is 6643 pairs, 6748 before C1 less the 97 of the table and the 8 of the bag types\' pieces (the floor of goods_hints_materials_test.dart is below it)', () {
+    test('THE WALK: every (type, mode, question) the form asks is 6665 pairs, 6748 before C1 less the 101 of the table and the 8 of the bag types\' pieces, plus the 26 C4 adds (the floor of goods_hints_materials_test.dart is below it)', () {
       int pairs = 0;
       for (final ListingTypeSpec spec in kListingTypes.values) {
         for (final ListingOfferType offer in spec.offerTypes) {
@@ -211,9 +214,9 @@ void main() {
         }
       }
       // ignore: avoid_print
-      print('WALK pairs after C3: $pairs (6748 before C1, 6665 after it, 6661 after C2)');
+      print('WALK pairs after C4: $pairs (6748 before C1, 6665 after C1, 6661 after C2, 6643 after C3, 6665 after C4)');
       expect(pairs, greaterThan(6600));
-      expect(pairs, 6643);
+      expect(pairs, 6665);
     });
   });
 
@@ -402,7 +405,7 @@ void main() {
       expect(find.text('سعة البكت', skipOffstage: false), findsOneWidget);
     });
 
-    testWidgets('a hire of a crusher plant has no bucket, no attachments and no cab; CONTROL: its engine, its weight and its drive are drawn, and a hire of an excavator draws all three', (WidgetTester tester) async {
+    testWidgets('a hire of a crusher plant has no bucket, no attachments and no cab; CONTROL: its kind (C4, first), its engine, its weight, its drive and its output (C4, last) are drawn, and a hire of an excavator draws all three', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('crusherScreen', _rent));
       expect(stepTwoTitle, findsOneWidget);
       for (final String key in <String>['bucketCapacityM3', 'attachmentsIncluded', 'cabinAc']) {
@@ -411,9 +414,11 @@ void main() {
       for (final String label in <String>['سعة البكت', 'الملحقات المرفقة', 'كابينة مكيفة']) {
         expect(find.text(label, skipOffstage: false), findsNothing, reason: label);
       }
-      for (final String key in <String>['enginePowerHp', 'operatingWeightTon', 'driveType']) {
+      for (final String key in <String>['crusherKind', 'enginePowerHp', 'operatingWeightTon', 'driveType', 'plantOutputTph']) {
         expect(scopeOf('crusherScreen', _rent, key), findsOneWidget, reason: key);
       }
+      expect(find.text('النوع', skipOffstage: false), findsOneWidget, reason: 'the crusher\'s kind, C4');
+      expect(find.text('الإنتاجية', skipOffstage: false), findsOneWidget, reason: 'the crusher\'s output, C4');
       await _another(tester, stepTwoDraft('excavator', _rent));
       for (final String label in <String>['سعة البكت', 'الملحقات المرفقة', 'كابينة مكيفة']) {
         expect(find.text(label, skipOffstage: false), findsOneWidget, reason: label);

@@ -20,8 +20,10 @@ String? hintDrawn(String key) {
 }
 
 const String _powerSource = 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
-/// «مصدر الطاقة» of a demolition hammer, which has its own (a pneumatic or a hydraulic hammer is neither a fuel nor electricity).
-const String _powerSourceHammer = 'الكهرباء أو الوقود، واختر أخرى للهوائية والهيدروليكية';
+/// «طريقة التشغيل» of a demolition hammer (goods catalogue C4): what the hammer works by, which replaces «مصدر الطاقة» (a pneumatic or a hydraulic hammer is neither a fuel nor electricity).
+const String _hammerDrive = 'ما تعمل به الأداة، كما في لوحتها أو كتالوجها';
+/// «النوع» of a hammer after C4: size and strength alone (a pneumatic and a hydraulic hammer are retired from it).
+const String _hammerKind = 'بحسب حجم الأداة وقوة ضربتها';
 const String _saso = 'نعم إن كانت له شهادة من هيئة المواصفات السعودية';
 /// «رقم القطعة»: declared by the eight spare-parts types and NOT asked of any of them (goods catalogue C3: the number is written in «الموديل أو رقم القطعة» of step 5). The hint it carried is kept here as the control of its absence.
 const String _partNumberHint = 'مكتوب على القطعة أو علبتها، أو في كتالوج قطع المعدة';
@@ -73,27 +75,40 @@ void main() {
       expect(find.byKey(const ValueKey<String>('powerTool|rent|powerToolKind'), skipOffstage: false), findsOneWidget);
     });
 
-    testWidgets('a WISH TO RENT a hammer: «النوع» says what tells its chips apart, and «مصدر الطاقة» says its OWN words, not the power tool\'s', (WidgetTester tester) async {
+    testWidgets('a WISH TO RENT a hammer: «النوع» says size and strength, «طريقة التشغيل» says what it works by, and «مصدر الطاقة» is not asked (C4; CONTROL: the two other hints are drawn)', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('demolitionHammer', ListingOfferType.wantedRent));
       expect(stepTwoTitle, findsOneWidget);
-      expect(hintDrawn('hammerKind'), 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالهيدروليك');
-      expect(hintDrawn('powerSource'), _powerSourceHammer);
+      expect(hintDrawn('hammerKind'), _hammerKind);
+      expect(hintDrawn('hammerDrive'), _hammerDrive);
+      expect(hintDrawn('powerSource'), isNull, reason: 'not asked of a hammer');
+      expect(find.text('مصدر الطاقة', skipOffstage: false), findsNothing);
     });
 
     for (final ListingOfferType offer in <ListingOfferType>[ListingOfferType.rent, ListingOfferType.sale]) {
-      testWidgets('a ${offer == ListingOfferType.rent ? 'HIRE' : 'SALE'} of a hammer: «مصدر الطاقة» says to pick «أخرى» for a pneumatic or a hydraulic one, under its own label and above its chips (the power tool\'s is the shared one, above)', (WidgetTester tester) async {
+      testWidgets('a ${offer == ListingOfferType.rent ? 'HIRE' : 'SALE'} of a hammer: «طريقة التشغيل» says what the hammer works by, under its own label and above its six chips, and «مصدر الطاقة» is not drawn (the power tool\'s is the shared one, above)', (WidgetTester tester) async {
         await openStepTwo(tester, stepTwoDraft('demolitionHammer', offer));
         expect(stepTwoTitle, findsOneWidget);
-        expect(hintDrawn('powerSource'), _powerSourceHammer);
-        final Finder scope = scopeOf('demolitionHammer', offer, 'powerSource');
+        expect(hintDrawn('hammerDrive'), _hammerDrive);
+        expect(hintDrawn('powerSource'), isNull);
+        expect(scopeOf('demolitionHammer', offer, 'powerSource'), findsNothing);
+        final Finder scope = scopeOf('demolitionHammer', offer, 'hammerDrive');
         expect(scope, findsOneWidget);
-        expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-powerSource'))), findsOneWidget, reason: 'the hint is in the question\'s own frame, not another\'s');
-        expect(inside(scope, find.text('مصدر الطاقة')), findsOneWidget);
-        final double label = tester.getTopLeft(inside(scope, find.text('مصدر الطاقة'))).dy;
-        final double hint = tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-powerSource'))).dy;
-        final double chip = tester.getTopLeft(inside(scope, find.widgetWithText(ChoiceChip, 'أخرى'))).dy;
+        expect(inside(scope, find.byKey(const ValueKey<String>('spec-hint-hammerDrive'))), findsOneWidget, reason: 'the hint is in the question\'s own frame, not another\'s');
+        expect(inside(scope, find.text('طريقة التشغيل')), findsOneWidget);
+        final double label = tester.getTopLeft(inside(scope, find.text('طريقة التشغيل'))).dy;
+        final double hint = tester.getTopLeft(find.byKey(const ValueKey<String>('spec-hint-hammerDrive'))).dy;
+        final double chip = tester.getTopLeft(inside(scope, find.widgetWithText(ChoiceChip, 'كهرباء (سلك)'))).dy;
         expect(label, lessThan(hint));
         expect(hint, lessThan(chip));
+        for (final String word in <String>['كهرباء (سلك)', 'بطارية (شحن)', 'بنزين', 'هوائي (كمبروسر)', 'هيدروليك', 'أخرى']) {
+          expect(inside(scope, find.widgetWithText(ChoiceChip, word)), findsOneWidget, reason: word);
+        }
+        // The kind keeps its four chips and offers neither of the two retired ones.
+        final Finder kind = scopeOf('demolitionHammer', offer, 'hammerKind');
+        for (final String word in <String>['هوائية', 'هيدروليكية']) {
+          expect(inside(kind, find.widgetWithText(ChoiceChip, word)), findsNothing, reason: '$word is retired');
+        }
+        expect(inside(kind, find.widgetWithText(ChoiceChip, 'دريل دقاق')), findsOneWidget, reason: 'CONTROL: the kind is drawn');
       });
     }
   });

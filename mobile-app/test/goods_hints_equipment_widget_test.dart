@@ -225,11 +225,18 @@ void main() {
       expect(hintDrawn('powerSource'), 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته');
       expect(hintDrawn('powerSource'), isNot(_powerSource), reason: 'not the machine block\'s words');
       expect(hintDrawn('powerKva'), 'مكتوبة على لوحة المولد بالكيلوفولت أمبير، مثل 100');
-      // The generator set takes no year, no hours and no serial number from the block: it is not of the family that is asked them (CONTROL: its own «مصدر الطاقة» frame is found under the same key).
+      // The generator set takes no serial number from the block: it is not of the family that is asked it (CONTROL: its own «مصدر الطاقة» frame is found under the same key). Since goods catalogue C4 it asks its OWN year and hours, with the words
+      // of a generator for the hours: «من عداد ساعات المولد، مثل 4500 ساعة», and the machine block\'s year words, as every machine says them.
       expect(find.byKey(const ValueKey<String>('generatorSet|rent|powerSource'), skipOffstage: false), findsOneWidget);
-      for (final String key in <String>['manufactureYear', 'operatingHours', 'serialNumber']) {
-        expect(find.byKey(ValueKey<String>('generatorSet|rent|$key'), skipOffstage: false), findsNothing, reason: key);
+      expect(find.byKey(const ValueKey<String>('generatorSet|rent|serialNumber'), skipOffstage: false), findsNothing, reason: 'serialNumber');
+      for (final String key in <String>['manufactureYear', 'operatingHours']) {
+        expect(find.byKey(ValueKey<String>('generatorSet|rent|$key'), skipOffstage: false), findsOneWidget, reason: key);
       }
+      expect(hintDrawn('operatingHours'), 'من عداد ساعات المولد، مثل 4500 ساعة');
+      expect(hintDrawn('operatingHours'), isNot(_hours), reason: 'not the machine block\'s words (a vehicle\'s kilometres)');
+      expect(hintDrawn('manufactureYear'), _year);
+      expect(find.text('ساعات التشغيل', skipOffstage: false), findsOneWidget);
+      expect(find.text('سنة الصنع', skipOffstage: false), findsOneWidget);
     });
   });
 
