@@ -227,6 +227,8 @@ const Map<String, Map<String, Set<ListingMode>?>> kNeverAskedOfType = <String, M
   'hoistWinch': <String, Set<ListingMode>?>{'outriggers': null, 'cabinAc': null},
   'scissorLift': <String, Set<ListingMode>?>{'cabinAc': null},
   'manLift': <String, Set<ListingMode>?>{'cabinAc': null},
+  // «مصدر الطاقة» of a demolition hammer is not asked: «طريقة التشغيل» (`hammerDrive`) asks what the hammer works by with the chips it has (goods catalogue C4). An old row's «بنزين» folds into it on open ([_foldHammerOnOpen]).
+  'demolitionHammer': <String, Set<ListingMode>?>{'powerSource': null},
 };
 
 /// Whether [kNeverAskedOfType] says the type [type] is never asked [key] in [mode].
@@ -1077,6 +1079,33 @@ void _foldPiecesIntoPalletCount(ListingTypeSpec spec, Map<String, dynamic> specs
   specs[_palletCountKey] = pieces;
 }
 
+/// «طريقة التشغيل» of a demolition hammer (goods catalogue C4).
+const String _hammerDriveKey = 'hammerDrive';
+
+/// What an old hammer's «النوع» said of how it works: the two chips of the kind that named a drive («هوائية», «هيدروليكية»; retired since C4) and the chip of «طريقة التشغيل» each is.
+const Map<String, String> _hammerKindDrive = <String, String>{'هوائية': 'هوائي (كمبروسر)', 'هيدروليكية': 'هيدروليك'};
+
+/// What an old hammer's «مصدر الطاقة» (no longer asked of it) said of how it works, where it is EXACTLY a chip of «طريقة التشغيل»: «بنزين». «كهرباء» is not one (it says neither a cord nor a battery, which the new question tells apart), and «ديزل», «هجين» and «يدوي» are
+/// none of the six.
+const Map<String, String> _hammerPowerDrive = <String, String>{'بنزين': 'بنزين'};
+
+/// A demolition hammer's old answers about how it works are opened as «طريقة التشغيل» (goods catalogue C4). Only for a hammer, only into an answer that is EMPTY, only where ONE chip is named: the kind says «هوائية» or «هيدروليكية» ([_hammerKindDrive]) or the
+/// power source says «بنزين» ([_hammerPowerDrive]). Where the two name different chips («هوائية» with «بنزين») nothing is copied, as nothing is where neither names one; «أخرى» and its written form («أخرى: …») are in no map, so they never fold, and a «كهرباء» is not folded.
+/// The source answers stay in [specs] (the kind stays selected: a retired chip is still drawn when stored) and the power source is dropped on a save, as every question no longer asked is.
+void _foldHammerOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
+  if (spec.key != 'demolitionHammer' || !_unanswered(specs[_hammerDriveKey])) return;
+  final SpecField? drive = _declaredOf(spec, _hammerDriveKey);
+  if (drive == null) return;
+  final Object? kind = specs['hammerKind'], power = specs['powerSource'];
+  final Set<String> named = <String>{
+    if (kind is String && _hammerKindDrive.containsKey(kind)) _hammerKindDrive[kind]!,
+    if (power is String && _hammerPowerDrive.containsKey(power)) _hammerPowerDrive[power]!,
+  };
+  if (named.length != 1) return;
+  final String chip = named.single;
+  if (chip != kOtherOption && drive.options.contains(chip)) specs[_hammerDriveKey] = chip;
+}
+
 /// «رقم القطعة» of the eight spare-part types ([kNeverAskedOfType]).
 const String _partNumberKey = 'partNumber';
 
@@ -1133,6 +1162,8 @@ ListingOpening openListingInForm({
   }
   if (offered && spec != null) _foldRebarOnOpen(spec, folded);
   if (offered && spec != null) _foldBlockSizeOnOpen(spec, folded);
+  // Before the hired-mode return below: a hire of a hammer folds as a sale does.
+  if (offered && spec != null) _foldHammerOnOpen(spec, folded);
   // The model is the one thing a fold moves OUT of the answers (an old part's number), so it goes in and comes out of the opening, and BOTH doors of the form (an edit and a draft) take it from here: a model read after the opening would overwrite it.
   ({String model, Set<String> held}) part = (model: model, held: const <String>{});
   if (offered && spec != null) part = _foldPartNumberOnOpen(spec, mode, folded, model);

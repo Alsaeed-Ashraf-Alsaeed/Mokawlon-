@@ -584,8 +584,9 @@ const SpecField _thicknessAbrasiveMm = SpecField(
 const SpecField _colourTraffic = SpecField(
     key: 'colour', label: 'اللون', kind: SpecKind.text,
     hint: 'الغالب على القطعة، مثل برتقالي أو أحمر وأبيض');
-// «مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer (two of the hammer's own kinds) is neither, so the seller of one is told to pick «أخرى». The same key, label, kind and options as
-// `_powerSource` (the power tool, the machine block's types and waterPump ask it; generatorSet has its own, `_powerSourceGenerator`; solarSystem declares it and is not asked it, `kNeverAskedOfType`), so the seed is unchanged; only the hint differs.
+// «مصدر الطاقة» of a demolition hammer: the chips are fuels and electricity, and a pneumatic or a hydraulic hammer (two of the hammer's own kinds) is neither, so the seller of one was told to pick «أخرى». Since goods catalogue C4 a hammer is NOT asked it
+// (`kNeverAskedOfType`): its own question «طريقة التشغيل» (`hammerDrive`, declared on the type) asks what it works by, with the chips a hammer has (a cord, a battery, petrol, a compressor, a hydraulic line). The declaration is kept, so an old row's answer still shows on its
+// page and an old app still sends it. The same key, label, kind and options as `_powerSource` (the power tool, the machine block's types and waterPump ask it; generatorSet has its own, `_powerSourceGenerator`; solarSystem declares it and is not asked it, `kNeverAskedOfType`), so the seed is unchanged; only the hint differs.
 const SpecField _powerSourceHammer = SpecField(
     key: 'powerSource', label: 'مصدر الطاقة', kind: SpecKind.choice,
     options: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'],
@@ -2090,7 +2091,12 @@ const Map<String, ListingTypeSpec> kListingTypes = <String, ListingTypeSpec>{
       SpecField(key: 'hammerKind', label: 'النوع', kind: SpecKind.choice,
           options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)',
             'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'], required: true,
-          hint: 'بحسب حجم الأداة، أو تشغيلها بالهواء أو بالهيدروليك'), _powerSourceHammer,
+          retired: <String>['هوائية', 'هيدروليكية'],
+          hint: 'بحسب حجم الأداة وقوة ضربتها'), _powerSourceHammer,
+      SpecField(key: 'hammerDrive', label: 'طريقة التشغيل', kind: SpecKind.choice,
+          options: <String>['كهرباء (سلك)', 'بطارية (شحن)', 'بنزين',
+            'هوائي (كمبروسر)', 'هيدروليك', 'أخرى'],
+          hint: 'ما تعمل به الأداة، كما في لوحتها أو كتالوجها'),
     ],
     units: <String>['قطعة', 'طقم', 'كرتون'],
     offerTypes: _rentableOffers,
