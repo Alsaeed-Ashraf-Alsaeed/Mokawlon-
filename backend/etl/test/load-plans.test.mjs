@@ -332,6 +332,8 @@ const BODIES = {
   trg_applications_answer_first: '9431a8807d2148da417ac9a37e239385',
   // 0525: refuses a status change of an offer a block ended, and writes nothing; it opens with the load's bypass, and the loader never writes the mark.
   trg_applications_block_closed_stays: 'e5d8e099cb2270fbc63389cac84b5ec4',
+  // 0533: refuses a status change of an offer a moderator's cancel of the project ended, and writes nothing; it opens with the load's bypass, and the loader never writes the mark.
+  trg_applications_moderator_cancelled_stays: '1927330ff24dd4c6c563fdf0e1233d19',
   // 0503: clears a milestone's offered end when its dates move; the load writes no milestone.
   trg_milestones_offered_end_follows: '749958070b24efdcc522fd6146ecedfa',
   trg_saved_contractor_tells_savers: '556df3601d663083a00e758e47383e41', // 0476: the same shape

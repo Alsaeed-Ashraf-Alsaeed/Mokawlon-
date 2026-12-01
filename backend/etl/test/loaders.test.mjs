@@ -588,6 +588,7 @@ describe('where a trigger fires only on UPDATE, the loader must present the tran
       'applications.applications_closed_terms trg_applications_closed_terms',
       'applications.applications_hired_terms trg_applications_hired_terms',
       'applications.applications_lost_to_hire_follows trg_applications_lost_to_hire_follows',
+      'applications.applications_moderator_cancelled_stays trg_applications_moderator_cancelled_stays',
       'applications.applications_refile_needs_nafath trg_needs_nafath',
       'applications.applications_touch touch_updated_at',
       'applications.applications_visit_needs_nafath trg_needs_nafath',
