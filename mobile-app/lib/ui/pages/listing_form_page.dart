@@ -494,7 +494,8 @@ class _ListingFormPageState extends State<ListingFormPage> {
         'offer': _offer?.name,
         // Kept apart from the offer: «مطلوب» is picked before the way of wanting is.
         'offerChoice': _choice?.name,
-        'specs': _specs,
+        // An old part's number is kept only while it is held: a folded one is the model's now, and would fold (or be held) again on the next restore.
+        'specs': specsKeptInDraft(_specs, _heldSpecs),
         'quantity': _quantity.text,
         'minOrder': _minOrder.text,
         'unit': _unit,

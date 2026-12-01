@@ -1077,9 +1077,21 @@ void _foldPiecesIntoPalletCount(ListingTypeSpec spec, Map<String, dynamic> specs
 /// «رقم القطعة» of the eight spare-part types ([kNeverAskedOfType]).
 const String _partNumberKey = 'partNumber';
 
+/// A model and a number that read the same (goods catalogue C3, Q2 of the review): the same letters and digits whatever the spacing and the case of the Latin letters, so a model typed «p550777» or «P 550777» for the number
+/// «P550777» already says it. Only used to compare: the model keeps what the seller typed.
+String _sameWriting(String text) => text.replaceAll(RegExp(r'\s+'), '').replaceAllMapped(RegExp('[a-z]'), (Match m) => m[0]!.toUpperCase());
+
+/// The answers of step 2 a DRAFT keeps (goods catalogue C3, Q1 of the review): all of them but an old part's «رقم القطعة», which is kept only while the form HOLDS it ([held], [askedFor]). A number that folded into the model is the
+/// model's now: kept in the draft as well, the next restore would fold it again (back into a model the seller emptied) or, after the seller typed another model, hold it, and a new part would be sent with the number it never asked.
+Map<String, dynamic> specsKeptInDraft(Map<String, dynamic> specs, Set<String> held) => <String, dynamic>{
+      for (final MapEntry<String, dynamic> e in specs.entries)
+        if (e.key != _partNumberKey || held.contains(_partNumberKey)) e.key: e.value,
+    };
+
 /// An old part's «رقم القطعة» (step 2, no longer asked) is opened in the one box that asks it now, «الموديل أو رقم القطعة» (`model`, step 5; goods catalogue C3). It FOLDS into [model] only for a type that is never asked
 /// the number ([kNeverAskedOfType], in [mode]) and declares it, only into a model that is EMPTY (after the trim), and only when the number, trimmed, is 1 to [kListingModelMaxLength] CODE POINTS (`runes`, the server's unit: an
-/// emoji is one, and a letter with its marks is as many as it has); the source answer stays in [specs] and is dropped on a save. A model that already says the same thing (equal to the trimmed number) has nothing to fold and loses nothing.
+/// emoji is one, and a letter with its marks is as many as it has); the source answer stays in [specs] and is dropped on a save. A model that already says the same thing (the same letters and digits as the number, whatever the spacing
+/// and the case of Latin letters: [_sameWriting]) has nothing to fold and loses nothing, and keeps what the seller typed.
 ///
 /// Where it cannot fold (the model holds something else, or the number is longer than the box takes) the number is not lost: the row is still asked it in step 2, `held` ([askedFor]), so a save sends it back. An answer of nothing
 /// (absent, blank) is neither folded nor held.
@@ -1088,7 +1100,7 @@ const String _partNumberKey = 'partNumber';
   if (written is! String || _declaredOf(spec, _partNumberKey) == null || !_neverAskedOfType(spec.key, _partNumberKey, mode)) return (model: model, held: const <String>{});
   final String number = written.trim();
   final String typed = model.trim();
-  if (number.isEmpty || typed == number) return (model: model, held: const <String>{});
+  if (number.isEmpty || _sameWriting(typed) == _sameWriting(number)) return (model: model, held: const <String>{});
   if (typed.isEmpty && codePointCount(number) <= kListingModelMaxLength) return (model: number, held: const <String>{});
   return (model: model, held: const <String>{_partNumberKey});
 }
