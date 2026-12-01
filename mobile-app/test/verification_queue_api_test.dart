@@ -60,10 +60,10 @@ class _Server {
   final List<FutureOr<http.Response> Function()> verifiedPages;
   int _page = 0;
   int _verifiedPage = 0;
-  http.Response Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
+  FutureOr<http.Response> Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
 
   /// The removal's answer (0530): the row as it reads after.
-  http.Response Function() removal = () => http.Response(jsonEncode(_row(_a1, status: 'rejected')), 200, headers: _json);
+  FutureOr<http.Response> Function() removal = () => http.Response(jsonEncode(_row(_a1, status: 'rejected')), 200, headers: _json);
   Future<http.Response> Function() document = () async =>
       http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/verification/x.webp?sig=1'});
   final List<String> said = <String>[];
@@ -992,6 +992,123 @@ void main() {
         await tester.tap(pendingTab);
         await _settle(tester);
         expect(find.text('مقاول أول'), findsOneWidget, reason: 'a request sent again after a removal was kept off the waiting list');
+      });
+
+      // A decision takes a row off ONE list: an approval or a refusal takes a request off the WAITING list, a removal takes a badge off the VERIFIED list
+      // (review MEDIUM-1). A read of the OTHER list that is out while the verdict is out must keep the row it brings, and a verdict that answers after the
+      // other list is drawn must not take the row off it. The first case is the review's probe: the badge just given is drawn, not «لا توجد حسابات موثّقة».
+      group('A DECISION MOVES A ROW OFF ITS OWN LIST ONLY (review MEDIUM-1)', () {
+        final Map<String, FutureOr<http.Response> Function()> approvals = <String, FutureOr<http.Response> Function()>{
+          'approved': () => http.Response(jsonEncode(_row(_a1, status: 'verified')), 200, headers: _json),
+          'refused as gone (404)': () => _refusal(404, 'not_found'),
+        };
+        final Map<String, FutureOr<http.Response> Function()> removals = <String, FutureOr<http.Response> Function()>{
+          'removed': () => http.Response(jsonEncode(_row(_a1, status: 'rejected')), 200, headers: _json),
+          'refused as not_verified (409)': () => _refusal(409, 'conflict', 'not_verified'),
+          'refused as gone (404)': () => _refusal(404, 'not_found'),
+        };
+
+        Future<void> approve(WidgetTester tester) async {
+          await tester.tap(find.text('توثيق الحساب').first);
+          await _settle(tester);
+          await tester.tap(find.text('نعم، وثّق الحساب'));
+          await _settle(tester);
+        }
+
+        for (final MapEntry<String, FutureOr<http.Response> Function()> answer in approvals.entries) {
+          testWidgets('a request ${answer.key} on the waiting tab, the verified tab opened while the verdict is out, the verdict answering FIRST: the badge the verified read brings is drawn, the empty sentence is not', (WidgetTester tester) async {
+            final Completer<http.Response> verdict = Completer<http.Response>(), listing = Completer<http.Response>();
+            final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])],
+                verifiedPages: <FutureOr<http.Response> Function()>[() => listing.future]);
+            s.decision = () => verdict.future;
+            await pump(tester, s);
+            await approve(tester);
+            expect(s.said.last, 'POST /admin/verification/$_a1/decision', reason: 'CONTROL: the verdict is out');
+            await openVerified(tester);
+            expect(reads(s, 'verified'), 1, reason: 'CONTROL: the verified read is out');
+            verdict.complete(answer.value());
+            await _settle(tester);
+            listing.complete(_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])());
+            await _settle(tester);
+            expect(find.text('مقاول أول'), findsOneWidget, reason: 'the badge the verified read brought was kept off it by a decision made on the other tab');
+            expect(find.text(kQueueVerifiedEmpty), findsNothing, reason: 'the page said that no badge exists, with one in the list');
+            await _drainToasts(tester);
+          });
+
+          testWidgets('a request ${answer.key} on the waiting tab, the verified tab opened and DRAWN while the verdict is out, the verdict answering after: the verified list keeps its badge', (WidgetTester tester) async {
+            final Completer<http.Response> verdict = Completer<http.Response>();
+            final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])],
+                verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+            s.decision = () => verdict.future;
+            await pump(tester, s);
+            await approve(tester);
+            await openVerified(tester);
+            expect(find.text('مقاول أول'), findsOneWidget, reason: 'CONTROL: the verified list is drawn with the badge, the verdict still out');
+            verdict.complete(answer.value());
+            await _settle(tester);
+            expect(find.text('مقاول أول'), findsOneWidget, reason: 'the verdict took the row off the list it was not on');
+            await _drainToasts(tester);
+          });
+        }
+
+        for (final MapEntry<String, FutureOr<http.Response> Function()> answer in removals.entries) {
+          testWidgets('a badge ${answer.key} on the verified tab, the waiting tab chosen while the removal is out, the removal answering FIRST: the request the waiting read brings is drawn, the empty sentence is not', (WidgetTester tester) async {
+            final Completer<http.Response> removing = Completer<http.Response>(), listing = Completer<http.Response>();
+            final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[]), () => listing.future],
+                verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+            s.removal = () => removing.future;
+            await pump(tester, s);
+            await openVerified(tester);
+            await press(tester, _a1);
+            expect(s.said.last, 'POST /admin/verification/$_a1/removal', reason: 'CONTROL: the removal is out');
+            await tester.tap(pendingTab);
+            await _settle(tester);
+            expect(reads(s, 'pending'), 2, reason: 'CONTROL: the waiting read is out');
+            removing.complete(answer.value());
+            await _settle(tester);
+            // The person asked again at once: his request waits.
+            listing.complete(_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])());
+            await _settle(tester);
+            expect(find.text('مقاول أول'), findsOneWidget, reason: 'the request the waiting read brought was kept off it by a decision made on the other tab');
+            expect(find.text('لا توجد طلبات توثيق بانتظار المراجعة'), findsNothing, reason: 'the page said that nothing waits, with one in the list');
+            await _drainToasts(tester);
+          });
+
+          // A refusal reads the list again by itself (a stale row is replaced by what stands), so only the removal that succeeded is left to this arm.
+          if (answer.key == 'removed') testWidgets('a badge ${answer.key} on the verified tab, the waiting tab chosen and DRAWN while the removal is out, the removal answering after: the waiting list keeps its request', (WidgetTester tester) async {
+            final Completer<http.Response> removing = Completer<http.Response>();
+            final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[]), _page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول')])],
+                verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[badge(_a1, name: 'مقاول أول')])]);
+            s.removal = () => removing.future;
+            await pump(tester, s);
+            await openVerified(tester);
+            await press(tester, _a1);
+            await tester.tap(pendingTab);
+            await _settle(tester);
+            expect(find.text('مقاول أول'), findsOneWidget, reason: 'CONTROL: the waiting list is drawn with the request, the removal still out');
+            removing.complete(answer.value());
+            await _settle(tester);
+            expect(find.text('مقاول أول'), findsOneWidget, reason: 'the removal took the row off the list it was not on');
+            await _drainToasts(tester);
+          });
+        }
+
+        // The window still holds on its own list: a read of the SAME list that began before the verdict does not bring the row back.
+        testWidgets('a request refused as gone (404) while the waiting list\'s quiet read is out stays out when that read lands (the window of its own list)', (WidgetTester tester) async {
+          final Completer<http.Response> again = Completer<http.Response>();
+          final _Server s = _Server(<FutureOr<http.Response> Function()>[_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')]), () => again.future]);
+          s.decision = () => _refusal(404, 'not_found');
+          await pump(tester, s);
+          ShownPageNudge.pushHeard();
+          await _settle(tester);
+          expect(reads(s, 'pending'), 2, reason: 'CONTROL: the quiet read is out');
+          await approve(tester);
+          again.complete(_page(<Map<String, dynamic>>[_row(_a1, name: 'مقاول أول'), _row(_a2, name: 'مقاول ثان')])());
+          await _settle(tester);
+          expect(find.text('مقاول أول'), findsNothing, reason: 'a read started before the refusal brought the row back');
+          expect(find.text('مقاول ثان'), findsOneWidget);
+          await _drainToasts(tester);
+        });
       });
 
       test('the sentences are the owner\'s, whole: a button, a dialog, a toast, a refusal, a tab', () {
