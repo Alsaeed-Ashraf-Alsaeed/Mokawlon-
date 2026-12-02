@@ -358,11 +358,14 @@ void main() {
       expect(find.text('سيظهر في إعلانك: 3.75 ريال / كيلوجرام'), findsOneWidget);
       await typeInto(tester, 'goods-price', '3.756');
       expect(textOf(tester, 'goods-price'), '3.75', reason: 'halalas: two decimals');
-      // A counted unit: whole numbers only.
+      // A counted unit: whole numbers only. IN-3 (R32): a point typed or pasted into its box is KEPT and NAMED under it, no longer refused (the box refused it without a word and the next digit
+      // landed after it: «2.5» was 25); the gate refuses the fraction with the same sentence (goods_number_boxes_test.dart).
       await tapKey(tester, 'unit-قطعة');
       await typeInto(tester, 'goods-quantity', '7');
+      expect(find.byKey(const ValueKey<String>('goods-whole-quantity')), findsNothing, reason: 'CONTROL: «7» says nothing');
       await typeInto(tester, 'goods-quantity', '7.5');
-      expect(textOf(tester, 'goods-quantity'), '7');
+      expect(textOf(tester, 'goods-quantity'), '7.5');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('goods-whole-quantity'))).data, 'تُحسب القطع بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3');
       // What a keyboard in Arabic types is read as the digits and the point.
       await tapKey(tester, 'unit-طن');
       await typeInto(tester, 'goods-quantity', '٢٫٥');
@@ -414,12 +417,13 @@ void main() {
       // A comma typed alone is not a point and not a digit: nothing arrives.
       await typeInto(tester, 'goods-price', '9,');
       expect(textOf(tester, 'goods-price'), '9');
-      // A counted unit takes the thousands mark the same way, and still no point.
+      // A counted unit takes the thousands mark the same way. A point on it is KEPT and named (IN-3, R32): «1٫5» is «1.5» with the whole-number sentence under it, and was «15» before.
       await tapKey(tester, 'unit-قطعة');
       await typeInto(tester, 'goods-quantity', '1,500');
       expect(textOf(tester, 'goods-quantity'), '1500');
       await typeInto(tester, 'goods-quantity', '1٫5');
-      expect(textOf(tester, 'goods-quantity'), '1500', reason: 'a point on a counted unit is refused: the field keeps what it had');
+      expect(textOf(tester, 'goods-quantity'), '1.5', reason: 'a point on a counted unit is kept, never read away: «15» was the bug');
+      expect(find.byKey(const ValueKey<String>('goods-whole-quantity')), findsOneWidget);
     });
 
     testWidgets('THE SALE\'S SEND, in full: what the API is given', (WidgetTester tester) async {

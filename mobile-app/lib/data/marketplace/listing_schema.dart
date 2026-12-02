@@ -3050,7 +3050,15 @@ bool holdsOtherAnswer(Object? value) => isOtherAnswer(value) || (value is List<d
 String? listingAnswerProblem(SpecField field, Object? value, {bool unwrittenOther = false}) {
   final bool other = listingAcceptsOther(field);
   final String? problem = validateSpecField(field, value, allowOther: other);
-  if (problem != null || !other || !unwrittenOther || !holdsBareOther(value)) return problem;
+  if (problem != null) return problem;
+  // A whole-number question that holds a fraction («4500.5» hours, «2018.7» as a year), said after the shared check's min and max (those words do not move). The shared check reads a number and a
+  // range and never whether it is whole, so this is the goods form's own line: the server keeps a fraction in an integer question too, and the box sends the number now (it answered null before, and
+  // the answer was lost without a word). A numeric string is a number to the shared check, so it is one here.
+  if (field.kind == SpecKind.integer) {
+    final num? number = value is num ? value : (value is String ? num.tryParse(value) : null);
+    if (number != null && number.isFinite && number != number.truncate()) return '${field.label}: أدخل رقمًا صحيحًا بلا كسور';
+  }
+  if (!other || !unwrittenOther || !holdsBareOther(value)) return null;
   return validateSpecField(
     SpecField(
       key: field.key,

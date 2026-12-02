@@ -9,10 +9,17 @@ import '../../../data/catalogue/spec_field.dart' show kOtherOption, kOtherTextMa
 import '../../../data/text_cut.dart' show cutText;
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
+import '../marketplace/form_number_formatter.dart';
 
 /// A choice question this long is drawn with a search box above its chips (B6, the project form's long lists: «نوع النظام» has
 /// nineteen choices, «نوع العطل» sixteen, «نوع العمل» fifteen). Shorter questions stay as they were.
 const int kSearchableChoices = 15;
+
+/// Whether [text], as an integer or decimal box holds it, is a number with a fraction («4500.5», «.5»): not «4500», not «4500.», not «4500.0», and not a text that is no number.
+bool _holdsAFraction(String text) {
+  final num? n = num.tryParse(text.trim());
+  return n != null && n.isFinite && n != n.truncate();
+}
 
 /// The box under «أخرى»: takes out, as it is typed or pasted, the characters the server refuses in a written answer ([withoutOtherForbidden]: the control characters, TAB and the newline included,
 /// and the bidi and zero-width marks), and stops at [kOtherTextMax] in the SERVER's unit, UTF-16 units (`String.length`), never inside a letter and its marks or half an emoji ([cutText]).
@@ -102,6 +109,8 @@ class SpecFieldInput extends StatefulWidget {
     this.enabled = true,
     this.allowOther = false,
     this.optional = false,
+    this.sendsFraction = false,
+    this.alreadyMarked = false,
   });
 
   final SpecField field;
@@ -117,6 +126,14 @@ class SpecFieldInput extends StatefulWidget {
   /// (owner, 10 Nov 2026: "add other with every select"). The property and project forms pass true; the
   /// marketplace form does not, and its questions are unchanged.
   final bool allowOther;
+
+  /// What an INTEGER question's box answers for a fraction. The box keeps the point it is given and says «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under itself while it holds one, in every
+  /// form. The goods form passes true: its gate refuses the number with the same sentence, so it has to be told the number. Property and project keep false (the answer is null, as it always
+  /// was) until their lanes move the whole-number check into the shared [validateSpecField]. A whole value («4500», «4500.», «4500.0») is answered as the int 4500 either way.
+  final bool sendsFraction;
+
+  /// The form already says something under this question (a mark of its gate): the box does not say its own sentence beside it, so there is one sentence under a question, never two.
+  final bool alreadyMarked;
 
   @override
   State<SpecFieldInput> createState() => _SpecFieldInputState();
@@ -450,6 +467,27 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     );
   }
 
+  /// The sentence under an integer box that holds a fraction, or nothing: the question, then what to do, in the house form of [validateSpecField]'s «{السؤال}: أدخل رقمًا صحيحًا». It reads
+  /// the box itself, so it is there from the first frame for a stored fraction and goes the moment the fraction does, whoever rebuilds the page.
+  Widget _wholeNumberSentence() {
+    final TextEditingController controller = _controller!;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (BuildContext context, Widget? _) {
+        if (!_holdsAFraction(controller.text)) return const SizedBox.shrink();
+        return Padding(
+          padding: EdgeInsets.only(top: 4.h),
+          child: Text(
+            '${widget.field.label}: أدخل رقمًا صحيحًا بلا كسور',
+            key: ValueKey<String>('spec-whole-${widget.field.key}'),
+            textAlign: TextAlign.start,
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFFB3261E)),
+          ),
+        );
+      },
+    );
+  }
+
   Widget _textInput() {
     final bool numeric = widget.field.kind != SpecKind.text;
     return Column(
@@ -460,15 +498,19 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
         TextField(
           controller: _controller,
           enabled: widget.enabled,
-          maxLength: numeric ? 12 : 120,
+          // A number box is bounded by its formatter below (twelve characters in the box's own reading), a text box by Flutter's own count.
+          maxLength: numeric ? null : 120,
           maxLines: 1,
           keyboardType: numeric
               ? TextInputType.numberWithOptions(
                   decimal: widget.field.kind == SpecKind.decimal)
               : TextInputType.text,
+          // A number is READ the way it is meant, never filtered: the digits of every script as 0-9 and «٫» as the point, so «4500٫5» is 4500.5 and not 45005. The filter that was here dropped «٫» and
+          // every Arabic-Indic and Persian digit WITHOUT A WORD and the next digit landed after the gap. Spaces go first (a pasted «4 500»); a second point, a 4th decimal and a 13th character are refused.
           inputFormatters: numeric
               ? <TextInputFormatter>[
-                  FilteringTextInputFormatter.allow(RegExp(r'[0-9.]')),
+                  FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                  FormNumberFormatter(places: 3, maxLength: 12),
                 ]
               : null,
           textDirection: numeric ? TextDirection.ltr : TextDirection.rtl,
@@ -499,7 +541,15 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             if (text.isEmpty) {
               widget.onChanged(null);
             } else if (widget.field.kind == SpecKind.integer) {
-              widget.onChanged(int.tryParse(text));
+              final num? n = num.tryParse(text);
+              if (n == null || !n.isFinite) {
+                widget.onChanged(null);
+              } else if (n == n.truncate()) {
+                // A whole number, «4500.» and «4500.0» too, is the int 4500, so it is written 4500 and never 4500.0.
+                widget.onChanged(n.truncate());
+              } else {
+                widget.onChanged(widget.sendsFraction ? n : null);
+              }
             } else if (widget.field.kind == SpecKind.decimal) {
               widget.onChanged(num.tryParse(text));
             } else {
@@ -507,6 +557,7 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             }
           },
         ),
+        if (widget.field.kind == SpecKind.integer && !widget.alreadyMarked) _wholeNumberSentence(),
       ],
     );
   }

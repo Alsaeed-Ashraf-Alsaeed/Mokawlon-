@@ -67,4 +67,27 @@ void main() {
     // An Arabic digit changes no length: the cursor is where it was.
     expect(_paste(measured, '٢٣٤', cursor: 1).selection.baseOffset, 1);
   });
+
+  test('IN-3 (R34): PERSIAN AND URDU DIGITS (U+06F0-06F9) ARE DIGITS, as the Arabic-Indic ones (U+0660-0669) are; every Persian digit emptied the box before', () {
+    expect(_paste(measured, '۴۵۰۰').text, '4500', reason: '«۴۵۰۰»');
+    expect(_paste(price, '۴۵۰۰٫۵').text, '4500.5', reason: '«۴۵۰۰٫۵»: Persian digits and the Arabic decimal mark');
+    expect(_paste(measured, '۰۱۲۳۴۵۶۷۸۹').text, '0123456789', reason: 'all ten, in order');
+    expect(_paste(counted, '۱۲۰').text, '120');
+    expect(_paste(price, '۱٬۲۳۴').text, '1234', reason: 'with the Arabic thousands mark between them');
+    expect(_paste(measured, '۱٢۳').text, '123', reason: 'Persian and Arabic-Indic digits in one text');
+    // The cursor stays after the same characters: a Persian digit is one character, as an Arabic-Indic one is.
+    expect(_paste(measured, '۲۳۴', cursor: 1).selection.baseOffset, 1);
+    // What is next to them still refuses: a letter after Persian digits keeps what the field had.
+    expect(_paste(measured, '۴۵a', before: '12').text, '12');
+  });
+
+  test('IN-3 (R47): «،» (U+060C) IS NOT DROPPED: a text that holds one is refused whole, so a pasted «4،5» is never read as 45', () {
+    expect(_paste(measured, '4،5').text, '', reason: 'refused whole: the field keeps what it had, which was nothing');
+    expect(_paste(measured, '4،5', before: '7').text, '7');
+    expect(_paste(measured, '4،500', before: '').text, '');
+    expect(_paste(measured, '4،', before: '4').text, '4', reason: 'typed after a digit it is refused, as it has always been, and the next digit goes on');
+    expect(FormNumberFormatter.normalise('4،5'), '4،5', reason: 'normalise leaves it, so the shape test refuses it');
+    // The marks that ARE grouping marks are still dropped (the rows above of L3).
+    expect(FormNumberFormatter.normalise('4,5٬0'), '450');
+  });
 }

@@ -1692,6 +1692,9 @@ class _ListingFormPageState extends State<ListingFormPage> {
       enabled: !_busy,
       optional: optional,
       allowOther: listingAcceptsOther(f),
+      // A fraction in a whole-number question is answered as the number, so the gate below ([listingAnswerProblem]) can name it; and the box says nothing of its own while the form marks the question.
+      sendsFraction: true,
+      alreadyMarked: _markOf(ListingFieldIds.spec(f.key)) != null,
       // setState, not a bare mutation: `SpecFieldInput` is controlled: it draws its chips and its switch from `widget.value` and keeps no copy. Writing into the map without
       // rebuilding stores the answer and changes nothing on screen.
       onChanged: _setSpec(f),
@@ -1710,10 +1713,15 @@ class _ListingFormPageState extends State<ListingFormPage> {
     required String example,
     required String pickFirst,
     required int places,
+    required String markId,
     required FocusNode focusNode,
     required ValueChanged<String> onChanged,
   }) {
-    return Opacity(
+    // A counted unit (places 0) KEEPS a point that is typed or pasted and names it under the box, with the gate's own sentence: the box refused the point before, silently, and the next digit landed
+    // after it («2.5» became 25). The keypad still follows [places], and the formatter is given the most a quantity carries so that the point is not refused. Not while the form marks this field
+    // already (one sentence under a question, not two): the mark carries the same sentence.
+    final bool says = places == 0 && enabled && decimalPlacesOf(controller.text.trim()) > 0 && _markOf(markId) == null;
+    final Widget field = Opacity(
       opacity: enabled ? 1 : 0.5,
       child: CustomField(
         key: fieldKey,
@@ -1725,13 +1733,28 @@ class _ListingFormPageState extends State<ListingFormPage> {
         enabled: !_busy && enabled,
         pill: pill.isEmpty ? null : pill,
         keyType: TextInputType.numberWithOptions(decimal: places > 0),
-        inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: places, maxLength: 15)],
+        inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: places == 0 ? 3 : places, maxLength: 15)],
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.left,
         hint: enabled ? example : pickFirst,
         onChanged: onChanged,
         onTap: () => adjustCursor(controller, setState),
       ),
+    );
+    // ALWAYS a column, with the sentence a later child: the box keeps its place in the tree when the sentence comes and goes, so it keeps its focus and the keyboard stays open while the seller types.
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: <Widget>[
+        field,
+        if (says) ...<Widget>[
+          SizedBox(height: 4.h),
+          Text(
+            listingErrorWholeNumber(_unit),
+            key: ValueKey<String>('goods-whole-$markId'),
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFFB3261E)),
+          ),
+        ],
+      ],
     );
   }
 
@@ -1861,6 +1884,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
               example: 'مثال: 200',
               pickFirst: listingPickFirst(mode),
               places: quantityPlaces,
+              markId: ListingFieldIds.quantity,
               focusNode: _focus[ListingFieldIds.quantity]!,
               onChanged: (_) => setState(() {
                 _unmark(ListingFieldIds.quantity);
@@ -1884,6 +1908,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 example: 'مثال: 10',
                 pickFirst: listingPickFirst(mode),
                 places: quantityPlaces,
+                markId: ListingFieldIds.minOrder,
                 focusNode: _focus[ListingFieldIds.minOrder]!,
                 onChanged: (_) => setState(() => _unmark(ListingFieldIds.minOrder)),
               ),
@@ -1917,6 +1942,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 example: 'مثال: 900',
                 pickFirst: listingPickFirst(mode),
                 places: 2,
+                markId: ListingFieldIds.price,
                 focusNode: _focus[ListingFieldIds.price]!,
                 onChanged: (_) => setState(() {
                   _unmark(ListingFieldIds.price);
