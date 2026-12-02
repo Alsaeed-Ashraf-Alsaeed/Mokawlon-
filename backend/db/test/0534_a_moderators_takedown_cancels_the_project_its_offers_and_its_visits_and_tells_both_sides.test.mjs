@@ -734,6 +734,105 @@ describe('RP (cont.): an invitee who ALSO sent an offer is a contractor with an 
   }
 });
 
+describe('RP (cont.): ONE clock by value, and a project ALREADY HIDDEN at another time (the lead\'s hand-over of the MC-S1 review: the project CHECK holds the mark, cancelled_at and deleted_at EQUAL)', () => {
+  /** The stamps as TEXT (microseconds: a JS Date keeps milliseconds). */
+  const stamps = async (req) => (await db.query(
+    `SELECT q.deleted_at::text AS deleted, q.cancelled_at::text AS cancelled, q.cancelled_by_moderator_at::text AS mark, q.reviewed_at::text AS reviewed, q.status::text AS status FROM requests q WHERE q.id = $1`, [req])).rows[0];
+  /** Everything a takedown could change about a scene: the project's stamps, every offer, and every inbox (title and body). */
+  const state = async (s) => {
+    const inboxes = {};
+    for (const who of s.everyone) inboxes[who] = (await inbox(who)).map((x) => `${x.title}|${x.body}`);
+    const offerRows = (await db.query(`SELECT contractor_id, status::text AS status, cancelled_by_moderator_at::text AS mark, decided_at::text AS decided, visit_status::text AS visit FROM applications WHERE request_id = $1 ORDER BY id`, [s.req])).rows;
+    return { stamps: await stamps(s.req), offers: offerRows, inboxes, engagements: (await db.query('SELECT cancelled_at::text AS c FROM engagements WHERE request_id = $1', [s.req])).rows };
+  };
+  const callHelper = async (rid, flag, as = modA) => {
+    await db.query('BEGIN');
+    try { await db.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true)", [as]); await db.query('SELECT report_tells_owner($1, $2)', [rid, flag]); await db.query('COMMIT'); }
+    catch (e) { await db.query('ROLLBACK'); throw e; }
+  };
+  const callCancel = async (req) => (await db.query('SELECT cancelled, visits_ended, hire_ended FROM project_cancel_by_moderator($1, $2)', [req, modA])).rows[0];
+
+  test('RP-30 (4) ONE clock at the REPORT door, by value as text: the hide (`report_resolve`\'s own now()), the project\'s cancelled_at, the mark, every offer\'s mark and decision, the engagement\'s cancel, the report\'s took_down_at and resolved_at are ONE string', async () => {
+    const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true }), w = await mk('مقاول ب', { contractor: true });
+    const req = await project(cu); const ah = await offer(req, h, { status: 'approved', visit: 'confirmed' }); await offer(req, w, { visit: 'proposed' });
+    await hire(req, cu, h, ah);
+    const rid = await report(reporter, cu, req);
+    await takeDown(modA, rid);
+    const p = await stamps(req);
+    assert.ok(p.mark && p.mark === p.deleted && p.mark === p.cancelled, `the project: ${JSON.stringify(p)}`);
+    const one = (await db.query(
+      `SELECT r.took_down_at::text AS took, r.resolved_at::text AS resolved FROM reports r WHERE r.id = $1`, [rid])).rows[0];
+    assert.deepEqual([one.took, one.resolved], [p.mark, p.mark], 'the report\'s own stamps are the hide\'s now()');
+    const rows = (await db.query(`SELECT cancelled_by_moderator_at::text AS mark, decided_at::text AS decided, status::text AS status FROM applications WHERE request_id = $1 ORDER BY id`, [req])).rows;
+    const [hired, waiting] = [rows.find((x) => x.status === 'approved'), rows.find((x) => x.status === 'rejected')];
+    assert.equal(hired.mark, p.mark, 'the hired offer\'s mark'); assert.equal(waiting.mark, p.mark, 'the waiting offer\'s mark'); assert.equal(waiting.decided, p.mark, 'the waiting offer\'s decision');
+    assert.equal((await db.query('SELECT cancelled_at::text AS c FROM engagements WHERE request_id = $1', [req])).rows[0].c, p.mark, 'the engagement\'s cancel');
+  });
+
+  test('RP-31 (4) ONE clock at the REVIEW door, by value as text: the door\'s own review stamp, the project\'s cancelled_at, deleted_at and the mark, and every offer\'s mark and decision are ONE string', async () => {
+    const s = await openScene();
+    await refuse(modA, s.req, NOTE);
+    const p = await stamps(s.req);
+    assert.ok(p.mark && p.mark === p.deleted && p.mark === p.cancelled && p.mark === p.reviewed, `the project: ${JSON.stringify(p)}`);
+    const rows = (await db.query(`SELECT cancelled_by_moderator_at::text AS mark, decided_at::text AS decided FROM applications WHERE request_id = $1`, [s.req])).rows;
+    for (const r of rows) assert.deepEqual([r.mark, r.decided], [p.mark, p.mark]);
+  });
+
+  test('RP-32 (4) the LIVE text of `report_resolve` hides with `now()` read once (`v_now`), writes that same value into the project and into the report, and never reads `clock_timestamp()` for the hide (its one use is the outbox\'s dedupe key)', async () => {
+    const [src] = await installed('report_resolve');
+    assert.ok(src.includes('v_now timestamptz := now()'), 'v_now is not now()');
+    assert.ok(/quote_literal\(v_now\)/.test(src) && /took_down_at = CASE WHEN hidden > 0 THEN v_now/.test(src), 'the hide and the report do not both write v_now');
+    const uses = [...src.matchAll(/clock_timestamp\(\)/g)].map((m) => m.index);
+    assert.equal(uses.length, 1, 'clock_timestamp() is read more than once');
+    assert.ok(uses[0] > src.indexOf('outbox_emit'), 'the one clock_timestamp() is not the outbox\'s');
+    assert.ok(src.includes('IF hidden > 0 THEN PERFORM report_tells_owner(p_report, false); END IF;'), 'the owner\'s notice (and so the cancel) is not asked only when this takedown hid something (hidden > 0)');
+  });
+
+  test('RP-33 (1, 2, 3) a project the CUSTOMER deleted EARLIER (another time): the report door hides nothing and writes nothing; the review door cannot reach it; the helper and the cancel called DIRECTLY on it do not cancel: no CHECK violation, no mark, no W1/W2/W3, the customer\'s own stamp untouched', async () => {
+    const s = await openScene();
+    assert.equal((await asApp(s.cu, 'SELECT request_withdraw($1) AS r', [s.req]))[0].r, 'withdrawn');
+    const was = await state(s);
+    assert.ok(was.stamps.deleted && !was.stamps.mark && !was.stamps.cancelled, 'the fixture: hidden by its owner, at her own time');
+    // the report door: a verdict on a project that is already gone hides nothing (hidden = 0), so the owner's notice, and the cancel, are never asked
+    const rid = await report(reporter, s.cu, s.req);
+    await takeDown(modA, rid);
+    assert.deepEqual((await db.query('SELECT took_down, status::text AS s FROM reports WHERE id = $1', [rid])).rows[0], { took_down: false, s: 'resolved' }, 'the report claims a takedown it did not make');
+    assert.deepEqual(await state(s), was, 'the report door wrote something');
+    // the review door reads live projects only
+    assert.deepEqual(await refusal(() => refuse(modA, s.req, NOTE)), { code: '23503', constraint: 'request_reviewable' });
+    assert.deepEqual(await state(s), was, 'the review door wrote something');
+    // the cancel, asked directly: not a project this takedown hides, so it takes nothing
+    assert.deepEqual(await callCancel(s.req), { cancelled: false, visits_ended: 0, hire_ended: false });
+    assert.deepEqual(await state(s), was, 'the cancel wrote something');
+    // the notice helper, asked directly (it has no `hidden` test of its own): today\'s words only, never W1, W2 or W3, and never a CHECK violation
+    await callHelper(rid, false);
+    const after = await state(s);
+    assert.deepEqual([after.stamps, after.offers.map((o) => o.mark), after.engagements], [was.stamps, was.offers.map((o) => o.mark), was.engagements], 'the helper marked or stamped something');
+    for (const who of s.everyone) {
+      const titles = (await inbox(who)).map((x) => x.title);
+      assert.ok(!titles.includes(W1_TITLE) && !titles.includes(W23_TITLE), `a cancel notice reached ${who}`);
+    }
+  });
+
+  test('RP-34 (1, 2) a project hidden EARLIER by a takedown the loader recorded (a legacy open project with its report: took_down_at = deleted_at, before 0534), and one an earlier takedown only HID (a completed project): a second report hides nothing, and the cancel asked directly takes nothing', async () => {
+    const legacy = await openScene();
+    await inEtl(`UPDATE requests SET deleted_at = now() - interval '3 days' WHERE id = $1`, [legacy.req]);
+    await inEtl(`INSERT INTO reports (reporter_id, reported_id, kind, reason, content_id, content_summary, status, resolved_at, took_down, took_down_at)
+                 SELECT $1, $2, 'askedService', 'scam', r.id, 'قديم', 'resolved', now(), true, r.deleted_at FROM requests r WHERE r.id = $3`, [reporter, legacy.cu, legacy.req]);
+    const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true });
+    const done = { cu, req: await project(cu, { status: 'completed' }), everyone: [cu, h] };
+    await offer(done.req, h, { status: 'approved', visit: 'confirmed' });
+    await takeDown(modA, await report(reporter, cu, done.req));                   // the first takedown: hide only
+    for (const s of [legacy, done]) {
+      const was = await state(s);
+      await takeDown(modB, await report(reporter, s.cu, s.req));                  // the second: nothing to hide
+      assert.deepEqual(await state(s), was, 'a second takedown wrote something');
+      assert.deepEqual(await callCancel(s.req), { cancelled: false, visits_ended: 0, hire_ended: false });
+      assert.deepEqual(await state(s), was, 'the cancel took a project that was hidden at another time');
+    }
+  });
+});
+
 describe('RP (cont.): the cancel definer itself: ETL (21), the states it does not take, its arguments, its grants', () => {
   const cancel = async (req, by = modA) => (await db.query('SELECT cancelled, visits_ended, hire_ended FROM project_cancel_by_moderator($1, $2)', [req, by])).rows[0];
   const inEtlCall = async (req) => { await db.query('BEGIN'); try { await db.query("SELECT set_config('app.role','etl',true)"); const r = (await db.query('SELECT cancelled, visits_ended, hire_ended FROM project_cancel_by_moderator($1, $2)', [req, modA])).rows[0]; await db.query('COMMIT'); return r; } catch (e) { await db.query('ROLLBACK'); throw e; } };
