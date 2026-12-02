@@ -433,6 +433,13 @@ describe('X  two moderators race on one badge: ONE wins, the person has ONE noti
         queued = (await db.query('SELECT count(DISTINCT pid)::int AS n FROM pg_locks WHERE NOT granted AND pid = ANY($1)', [pids])).rows[0].n;
       }
       assert.equal(queued, 2, 'both calls queued behind the held request row');
+      // THE LOCK ORDER IS THE REQUEST ROW, THEN THE ACCOUNT ROW (delta2 LOW-A; the migration's header says «so the pair cannot deadlock»). Both calls are queued at the REQUEST, so neither has
+      // reached the account: its row is free to a writer of it. A badge read moved above the request lock would hold X's account here (the first call takes it and waits at the request, the second
+      // queues behind it), the reverse of `verification_decide` (request, then the account through the foreign key and the badge trigger): 40P01 for a moderator pressing a verdict beside it.
+      await db.query('BEGIN');
+      let accountHeld;
+      try { accountHeld = await refusalOf(() => db.query('SELECT 1 FROM accounts WHERE id = $1 FOR NO KEY UPDATE NOWAIT', [X])); } finally { await db.query('ROLLBACK'); }
+      assert.equal(accountHeld, null, 'while both removals wait at the request row, the account\'s row is already held: the badge is read before the request is locked (the order is request, then account)');
       await hold.query('COMMIT');
       const outcomes = await Promise.all(going);
       assert.deepEqual(outcomes.filter((o) => o === 'removed').length, 1, `exactly one removal won: ${JSON.stringify(outcomes)}`);
