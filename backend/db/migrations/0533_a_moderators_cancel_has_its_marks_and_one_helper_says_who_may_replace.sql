@@ -11,7 +11,8 @@
 -- 0511's is the one before it). Only the lines named here change; each is diffed in the hand-back. `CREATE OR REPLACE` keeps the owner and the config, and the event trigger `mokawlon_functions_not_public` strips EXECUTE from a replaced definer, so each GRANT is restated.
 --
 -- 1. THE MARKS. `requests.cancelled_by_moderator_at` and `applications.cancelled_by_moderator_at`, nullable, no default (metadata only). A project carrying the mark is `closed` with its `cancelled_at` (what the customer's own cancel is, so every reader that
---    knows «ملغي» draws it) AND hidden (`deleted_at`): «a marked project is never visible again» is a constraint, not only the restore door's refusal. An offer carrying it is `rejected` (a pending one a cancel closed) or `approved` (the hire, which stays
+--    knows «ملغي» draws it) AND hidden (`deleted_at`): «a marked project is never visible again» is a constraint, not only the restore door's refusal. ALL THREE ARE ONE CLOCK (the plan's 2.3): the mark, `cancelled_at` and `deleted_at` are equal, because `my_content_taken_down`'s new arm compares the mark with
+--    `deleted_at` by equality and a mark one microsecond off would stop the customer's own row being a takedown (gone from D9, 404 on D10, no «عدّل وأعد الإرسال»); `report_resolve` hides with its own `now()`, so both doors meet it. Each NOT NULL is written out beside its equality: a CHECK passes on NULL. An offer carrying it is `rejected` (a pending one a cancel closed) or `approved` (the hire, which stays
 --    approved), and neither turned out by a hire nor ended by a block: the three marks are mutually exclusive. The app role writes none of it (a new column has no UPDATE or INSERT grant: the cancel definer of MC-S2 is its only writer).
 --    `trg_applications_moderator_cancelled_stays` (BEFORE UPDATE OF status) refuses to move a marked offer's status (`moderator_cancelled`, outside the loader), as 0525's does for a block-ended one.
 --    GRANTS (the plan's delta NIT-2): `mokawlon_app` reads both marks through its table-wide SELECT and holds no UPDATE; `mokawlon_ro` has column grants on `requests` (0390's `cancelled_at` is one), so the new column is granted to it by name, and holds every column of
@@ -23,7 +24,7 @@
 -- 3. `request_replace_refusal(p_id uuid) RETURNS text`: NULL when the caller may replace the project, else the refusal's NAME, in `request_replace`'s own order: `unknown` (not the caller's), `already_replaced` (a successor exists), `unknown` again (deleted, with no takedown standing),
 --    `edit_hired` (in progress, completed, or `cancelled_at` set), `edit_locked` (neither deleted nor refused). ONE CARVE-OUT, the plan's 2.6: a project a moderator cancelled (`cancelled_at` AND the mark) is replaceable unless an APPROVED offer on it carries the mark (a hire was cancelled
 --    with it): the probe is `applications (request_id, …)` by its unique key, and it is the hire that decides, never «an engagement ever existed» (an un-hire keeps a cancelled engagement row and puts its offer back to pending). Its three callers hold no copy of the order:
---    `request_replace` (below), under the project's lock; core's `editRequest` (the read with no lock); D9/D10's `replaceable`. STABLE SECURITY DEFINER, scoped to the caller's own projects (`customer_id = app_account_id()`), EXECUTE for the app only, as `my_content_taken_down`.
+--    `request_replace` (below), under the project's lock; core's `editRequest` (the read with no lock); D9/D10's `replaceable`. STABLE SECURITY DEFINER, scoped to the caller's own projects (`customer_id = app_account_id()`), EXECUTE for the app only, as `my_content_taken_down`; with no session it RAISES 42501 (`not_signed_in`), like `request_replace`.
 --
 -- 4. `request_replace` asks the helper under the old project's lock instead of holding its own copy of the checks, takes the successor's id itself when the answer is `already_replaced`, and does not tell a CANCELLED project's invitees that it was deleted (they were told when it was cancelled: LOW-6).
 --
@@ -33,9 +34,9 @@
 -- (1) The marks, their CHECKs, the trigger that keeps an offer's, and the one grant.
 ALTER TABLE requests ADD COLUMN cancelled_by_moderator_at timestamptz;
 ALTER TABLE requests
-  ADD CONSTRAINT requests_cancelled_by_moderator CHECK (cancelled_by_moderator_at IS NULL OR (status = 'closed' AND cancelled_at IS NOT NULL AND deleted_at IS NOT NULL));
+  ADD CONSTRAINT requests_cancelled_by_moderator CHECK (cancelled_by_moderator_at IS NULL OR (status = 'closed' AND cancelled_at IS NOT NULL AND cancelled_at = cancelled_by_moderator_at AND deleted_at IS NOT NULL AND deleted_at = cancelled_by_moderator_at));
 COMMENT ON COLUMN requests.cancelled_by_moderator_at IS
-  '0533: when a moderator''s takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project that has a cancelled_at (the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.';
+  '0533: when a moderator''s takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project whose cancelled_at and deleted_at ARE the mark (one clock: the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.';
 GRANT SELECT (cancelled_by_moderator_at) ON requests TO mokawlon_ro;
 
 ALTER TABLE applications ADD COLUMN cancelled_by_moderator_at timestamptz;
@@ -86,6 +87,8 @@ LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public AS $$
 DECLARE
   o record;
 BEGIN
+  -- No session is refused, as request_replace's first line refuses it (it asks this after that line, and D4, D9 and D10 sit behind the sign-in).
+  IF app_account_id() IS NULL THEN RAISE EXCEPTION 'not_signed_in' USING ERRCODE = '42501'; END IF;
   -- Not the caller's, or no such project: one answer, so this cannot be asked whose a project is. A deleted row is read too: a takedown is one.
   SELECT r.status, r.cancelled_at, r.deleted_at, r.cancelled_by_moderator_at INTO o
     FROM requests r WHERE r.id = p_id AND r.customer_id = app_account_id();
@@ -107,7 +110,7 @@ BEGIN
   RETURN NULL;
 END $$;
 COMMENT ON FUNCTION request_replace_refusal(uuid) IS
-  '0533: NULL when the caller may replace this project of theirs (request_replace would answer none of unknown, already_replaced, edit_hired, edit_locked), else the refusal''s name, in request_replace''s own order. The ONE place the order lives: request_replace asks it under the project''s lock, core''s editRequest asks it without one, and D9/D10''s replaceable is its NULL for a hidden or refused row. A project a moderator cancelled is replaceable unless an approved offer on it carries the mark. Never anybody else''s project.';
+  '0533: NULL when the caller may replace this project of theirs (request_replace would answer none of unknown, already_replaced, edit_hired, edit_locked), else the refusal''s name, in request_replace''s own order. The ONE place the order lives: request_replace asks it under the project''s lock, core''s editRequest asks it without one, and D9/D10''s replaceable is its NULL for a hidden or refused row. A project a moderator cancelled is replaceable unless an approved offer on it carries the mark. Never anybody else''s project; with no session it raises 42501.';
 REVOKE ALL ON FUNCTION request_replace_refusal(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION request_replace_refusal(uuid) TO mokawlon_app;
 

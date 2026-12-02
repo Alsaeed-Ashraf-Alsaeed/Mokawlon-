@@ -83,7 +83,7 @@ const BLOCK_CLOSED_STAYS = 'it writes nothing, and only refuses a status change 
   + 'bypass, and the loader never writes the mark (only `trg_blocks_tell` does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
 // 0533 (MOD-CANCEL): an offer a moderator's cancel of the project ended stays as it is.
 const MODERATOR_CANCELLED_STAYS = 'it writes nothing, and only refuses a status change of an offer a moderator\'s cancel of the project ended (`cancelled_by_moderator_at`, 0533). It opens with the load\'s '
-  + 'bypass, and the loader never writes the mark (only the cancel definer of MC-S2 does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
+  + 'bypass, and the loader never writes the mark (only `project_cancel_by_moderator` does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
 // 0479: a quote's hire mark goes with its state.
 const LOST_MARK_FOLLOWS = 'it clears a quote\'s mark of a hire that turned it out (`lost_to_hire_at`, 0479) when its status '
   + 'is written to anything but rejected. The load writes no mark: only a hire through the customer\'s door does, and never '

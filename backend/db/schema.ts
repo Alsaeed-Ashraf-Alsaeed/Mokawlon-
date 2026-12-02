@@ -2132,7 +2132,7 @@ export interface Requests {
    */
   cancelledAt: Timestamp | null;
   /**
-   * 0533: when a moderator's takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project that has a cancelled_at (the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.
+   * 0533: when a moderator's takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project whose cancelled_at and deleted_at ARE the mark (one clock: the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.
    */
   cancelledByModeratorAt: Timestamp | null;
   cityId: number | null;

@@ -97,7 +97,8 @@ const nextDetails = () => POOL[pooled++ % POOL.length];
 /** A project of `customer`, planted in the state `o` describes. `o.state` is the status; the rest are the columns that make each state what it is. */
 async function plant(customer, o = {}) {
   const state = o.state ?? 'open';
-  const at = (flag) => (o[flag] ? 'now()' : 'NULL');
+  // a flag is `true` (this transaction's now()) or an SQL expression (a clock set off the others, for the one-clock CHECK)
+  const at = (flag) => (o[flag] ? (typeof o[flag] === 'string' ? o[flag] : 'now()') : 'NULL');
   const shown = ['open', 'closed', 'inProgress', 'completed'].includes(state);
   const row = (await inEtl(
     `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at, cancelled_at, cancelled_by_moderator_at, deleted_at, review_note)
@@ -135,6 +136,9 @@ const STATES = [
   ['unknown: deleted by its owner, no takedown standing', async () => plant('cu', { deleted: true }), 'unknown'],
   ['already_replaced: a successor exists', async () => { const p = await plant('cu', { state: 'rejected', note: 'اذكر المدينة' }); await successor(p, 'cu'); return p; }, 'already_replaced'],
   ['already_replaced comes before edit_hired: a completed project with a successor', async () => { const p = await plant('cu', { state: 'completed' }); await successor(p, 'cu'); return p; }, 'already_replaced'],
+  // THE ORDER BETWEEN «deleted by its owner» AND edit_hired (review LOW-4): a customer may delete a completed project, or one she cancelled after a hire (request_withdraw refuses only in progress); with no takedown standing it is NOT THERE, so `unknown` comes first.
+  ['unknown: a COMPLETED project its customer then deleted (the order: unknown before edit_hired)', async () => plant('cu', { state: 'completed', deleted: true }), 'unknown'],
+  ['unknown: a project its customer CANCELLED, then deleted (the order: unknown before edit_hired)', async () => plant('cu', { state: 'closed', cancelled: true, deleted: true }), 'unknown'],
   ['edit_hired: in progress', async () => plant('cu', { state: 'inProgress' }), 'edit_hired'],
   ['edit_hired: completed', async () => plant('cu', { state: 'completed' }), 'edit_hired'],
   ['edit_hired: cancelled by its customer', async () => plant('cu', { state: 'closed', cancelled: true }), 'edit_hired'],
@@ -179,13 +183,20 @@ describe('0533 B: the CHECKs', () => {
       ['completed', { state: 'completed', cancelled: true, marked: true, deleted: true }],
       ['closed without cancelled_at', { state: 'closed', marked: true, deleted: true }],
       ['closed and cancelled but NOT hidden (the clause the plan kept, NIT-3)', { state: 'closed', cancelled: true, marked: true }],
+      // ONE CLOCK (review LOW-3): the mark, cancelled_at and deleted_at are equal, and each is refused one microsecond off, either way.
+      ['the mark ONE MICROSECOND after deleted_at and cancelled_at', { state: 'closed', cancelled: true, marked: "now() + interval '1 microsecond'", deleted: true }],
+      ['the mark ONE MICROSECOND before them', { state: 'closed', cancelled: true, marked: "now() - interval '1 microsecond'", deleted: true }],
+      ['cancelled_at one microsecond off the mark', { state: 'closed', cancelled: "now() + interval '1 microsecond'", marked: true, deleted: true }],
+      ['deleted_at one microsecond off the mark', { state: 'closed', cancelled: true, marked: true, deleted: "now() - interval '1 microsecond'" }],
+      ['deleted_at a day after the mark', { state: 'closed', cancelled: true, marked: true, deleted: "now() + interval '1 day'" }],
     ];
     for (const [name, o] of bad) {
       const r = await refusal(() => plantMarked(o));
       assert.deepEqual([name, r?.code, r?.constraint], [name, '23514', 'requests_cancelled_by_moderator']);
     }
-    // CONTROL: the one shape that stands, and its two neighbours without the mark (a customer's cancel, a hide).
+    // CONTROL: the one shape that stands (one clock), and its two neighbours without the mark (a customer's cancel, a hide, which keep their own clocks: no CHECK compares them).
     await plantMarked({ state: 'closed', cancelled: true, marked: true, deleted: true });
+    await plantMarked({ state: 'closed', cancelled: "now() - interval '1 hour'", deleted: "now() + interval '1 microsecond'" });
     await plantMarked({ state: 'closed', cancelled: true });
     await plantMarked({ state: 'closed', cancelled: true, deleted: true });
   });
@@ -325,11 +336,15 @@ describe('0533 F: request_replace_refusal, one fixture per state', () => {
     });
   }
 
-  test('F: a project that is not there, and no session, are the one answer `unknown`', async () => {
+  test('F: a project that is not there and one that is not the caller\'s are the one answer `unknown`; with NO SESSION the helper RAISES 42501 (as request_replace\'s first line does), whoever\'s the project is', async () => {
     assert.equal(await helper('cu', '00000000-0000-7000-8000-000000000000'), 'unknown');
     const p = await plant('cu', { state: 'rejected', note: 'x' });
-    assert.equal((await asGuest('SELECT request_replace_refusal($1) AS r', [p]))[0].r, 'unknown', 'a project of a customer, asked with no session');
     assert.equal(await helper('cx', p), 'unknown', 'and by another customer');
+    assert.equal(await helper('cu', p), null, 'CONTROL: the owner, signed in, may replace it');
+    const guest = await refusal(() => asGuest('SELECT request_replace_refusal($1) AS r', [p]));
+    assert.deepEqual(guest, { code: '42501', constraint: null }, 'a project of a customer, asked with no session, is refused before it is read');
+    const nobody = await refusal(() => asGuest('SELECT request_replace_refusal($1) AS r', ['00000000-0000-7000-8000-000000000000']));
+    assert.equal(nobody?.code, '42501', 'and a project that is not there is refused the same way: the sign-in is asked first');
   });
 
   test('F (the carve-out and its inverse, MC-16): the mark alone is not the carve-out: a cancelled project with NO mark is hired; the mark with no marked approved offer is replaceable', async () => {
