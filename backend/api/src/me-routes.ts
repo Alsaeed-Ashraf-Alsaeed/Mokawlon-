@@ -25,7 +25,7 @@
 import type { FastifyInstance } from 'fastify';
 import { withActor } from '../../core/src/actor.ts';
 import {
-  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, proofHash, readMe,
+  addPortfolio, clearPhoto, completeUpload, deleteCodeHash, deleteMe, moderatorStanding, myLoginPhone, proofHash, readMe,
   readPortfolio, removePortfolio, requestDeleteCode, setPortfolioPhotos,
   requestContactProof, setPhoto,
   setServices, signUpload, updateMe, uploadKeys, verifyContactProof, RUNGS, rungKey, type RungBytes,
@@ -403,9 +403,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // tester's guesses, `otp_demo`; this door does not); and a tester account could do the same to another tester's.
     // With the caller's own code there is nothing to learn: the caller already holds it. Any other caller, or a number
     // that is not a tester number, takes the ordinary path: a fresh code, sent to the number.
-    const callerPhone = await withActor(r.tx, r.actor, async (tx) =>
-      (await tx.query('SELECT phone FROM accounts WHERE id = app_account_id()')).rows[0]?.phone as string | undefined);
-    const callerCode = callerPhone === undefined ? undefined : r.auth.cfg.demoCodes.get(callerPhone);
+    const callerPhone = await withActor(r.tx, r.actor, (tx) => myLoginPhone(tx));
+    const callerCode = callerPhone === null ? undefined : r.auth.cfg.demoCodes.get(callerPhone);
     const fixedFor = (phone: string) => (callerCode !== undefined && r.auth.cfg.demoCodes.has(phone) ? callerCode : undefined);
     let issued;
     try {

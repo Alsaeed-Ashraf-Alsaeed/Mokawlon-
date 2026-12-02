@@ -608,6 +608,14 @@ export type DeleteCodeRequest =
   | { outcome: 'daily_limit' | 'no_number' };
 
 /** Stores a deletion code's hash and answers the account's own number to send it to. */
+/**
+ * The caller's own login number, or null: what the contact proof asks to know whether the caller is a tester account
+ * (me-routes.ts, `issueCode`). The account's own row, under its own policy; nothing else is read.
+ */
+export async function myLoginPhone(tx: Tx): Promise<string | null> {
+  const { rows: [r] } = await tx.query('SELECT phone FROM accounts WHERE id = app_account_id()');
+  return typeof r?.phone === 'string' ? r.phone : null;
+}
 export async function requestDeleteCode(tx: Tx, codeHash: Buffer): Promise<DeleteCodeRequest> {
   const { rows: [r] } = await tx.query('SELECT outcome, phone, retry_after FROM account_delete_code_issue($1)', [codeHash]);
   switch (r?.outcome) {
