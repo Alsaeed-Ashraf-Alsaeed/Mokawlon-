@@ -396,15 +396,26 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { kind } = req.body as { kind: ContactKind };
-    const code = newCode();
-    const out = await withActor(r.tx, r.actor, (tx) =>
-      requestContactProof(tx, kind, proofHash(r.auth.cfg.pepper, r.actor.accountId, kind, code)));
+    let issued;
+    try {
+      issued = await issueCode(r.auth.cfg.demoCodes, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
+        const o = await requestContactProof(tx, kind, proofHash(r.auth.cfg.pepper, r.actor.accountId, kind, code));
+        if (o.outcome === 'sent') picked(o.phone);
+        return o;
+      }));
+    } catch (e) {
+      if (e instanceof NumberMoved) return fail(reply, 409, 'conflict', { reason: 'number_changed' });
+      throw e;
+    }
+    const { out, send } = issued;
     switch (out.outcome) {
       case 'sent':
-        try {
-          await r.auth.sender.send(out.phone, code, 'whatsapp', 'contact_proof');
-        } catch {
-          return fail(reply, 502, 'send_failed');
+        if (send !== null) {
+          try {
+            await r.auth.sender.send(out.phone, send, 'whatsapp', 'contact_proof');
+          } catch {
+            return fail(reply, 502, 'send_failed');
+          }
         }
         // The number is the caller's own and not echoed: the screen already shows it.
         return reply.code(200).send({ expiresInSeconds: PROOF_TTL_SECONDS });
@@ -448,15 +459,27 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    const code = newCode();
-    const out = await withActor(r.tx, r.actor, (tx) =>
-      requestDeleteCode(tx, deleteCodeHash(r.auth.cfg.pepper, r.actor.accountId, code)));
+    // The login number, the account's own: a tester login number gets its fixed code, as at sign-in.
+    let issued;
+    try {
+      issued = await issueCode(r.auth.cfg.demoCodes, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
+        const o = await requestDeleteCode(tx, deleteCodeHash(r.auth.cfg.pepper, r.actor.accountId, code));
+        if (o.outcome === 'sent') picked(o.phone);
+        return o;
+      }));
+    } catch (e) {
+      if (e instanceof NumberMoved) return fail(reply, 409, 'conflict', { reason: 'number_changed' });
+      throw e;
+    }
+    const { out, send } = issued;
     switch (out.outcome) {
       case 'sent':
-        try {
-          await r.auth.sender.send(out.phone, code, 'whatsapp', 'account_delete');
-        } catch {
-          return fail(reply, 502, 'send_failed');
+        if (send !== null) {
+          try {
+            await r.auth.sender.send(out.phone, send, 'whatsapp', 'account_delete');
+          } catch {
+            return fail(reply, 502, 'send_failed');
+          }
         }
         return reply.code(200).send({ expiresInSeconds: PROOF_TTL_SECONDS });
       case 'cooldown':
@@ -694,6 +717,40 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
 const KIND = { type: 'string', enum: ['contact', 'whatsapp'] } as const;
 /** How long a proof code lives: 0222's `expires_at`. */
 const PROOF_TTL_SECONDS = 300;
+
+/** Thrown inside an issue's transaction to roll it back: the number the database picked is a tester number. */
+class TesterNumber extends Error {
+  readonly phone: string;
+  constructor(phone: string) { super('the number is a tester number'); this.name = 'TesterNumber'; this.phone = phone; }
+}
+/** The database picked another number on the second issue than on the first: nothing was kept. */
+export class NumberMoved extends Error {
+  constructor() { super('the number moved between the two issues'); this.name = 'NumberMoved'; }
+}
+
+/**
+ * Issues a code for a number the DATABASE picks (the contact number of a kind, or the login number) and says which code
+ * to send, or null when none is sent. A tester number (DEMO_ACCOUNTS) gets its fixed code and nothing is sent, as A1
+ * does for signing in (the owner, 28 Nov 2026: «the code is static … no need for actual message sending»; 2 Dec 2026:
+ * the contact proof and the deletion code too). The number is known only once the issue has run, so the first issue
+ * runs with a fresh code; when it picked a tester number its transaction is rolled back — its hash, its cooldown and
+ * its meters with it — and the code is issued again with that number's fixed code, kept only if the database picks
+ * the same number again. Any other number takes the one transaction it always took.
+ */
+export async function issueCode<T extends { outcome: string; phone?: string }>(
+  fixedCodes: ReadonlyMap<string, string>,
+  issue: (code: string, picked: (phone: string) => void) => Promise<T>,
+): Promise<{ out: T; send: string | null }> {
+  const fresh = newCode();
+  try {
+    const out = await issue(fresh, (phone) => { if (fixedCodes.has(phone)) throw new TesterNumber(phone); });
+    return { out, send: fresh };
+  } catch (e) {
+    if (!(e instanceof TesterNumber)) throw e;
+    const out = await issue(fixedCodes.get(e.phone)!, (phone) => { if (phone !== e.phone) throw new NumberMoved(); });
+    return { out, send: null };
+  }
+}
 
 /** A refusal carried out of the transaction, so the transaction rolls back rather than commits half. */
 class Refused extends Error {
