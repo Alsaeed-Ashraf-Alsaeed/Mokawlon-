@@ -1,0 +1,513 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// GOODS CATALOGUE C5f, «AN OLD ENGLISH CHIP OPENS AS ITS NEW ARABIC CHIP»: `kRenamedChips` (type -> question -> old chip -> new chip) is read once, in `openListingInForm`, by `_foldRenamedChipsOnOpen`. An answer EXACTLY equal to an old chip («ذراع طويل (Long Reach)»)
+// opens as the new chip («ذراع طويل (لونج ريتش)»), in the edit and in the draft, in every mode, only under the named type and question, and only when the type's declaration lists the new chip. It ships INERT: no declaration lists a new chip until the catalogue is renamed
+// (goods catalogue C5b), so on today's catalogue no row folds. App only; the seed, the server and every other chip are untouched.
+//
+// WHAT IS PINNED HERE, every expectation written out below and never read from the code under test. (1) THE TABLE, a literal of the 11 pairs, asserted equal to the one the form reads, and each pair sound against the real catalogue (the type declares the question, the old chip is one of
+// its options, nothing chains). (2) INERT ON TODAY'S CATALOGUE: no new chip is declared, no opening of any old chip in any mode changes (a probe prints the count), and the form (an edit and a draft) still draws the OLD chip selected and sends it. The tombstone that C5b flips.
+// (3) THE FOLD, LIVE, on a spec the test builds: the real type with its one question declared as C5b will declare it (`_c5b`, a literal of the eight questions with their options in order and their retired chips). A widget cannot inject a spec, so the live fold is pinned as a plain
+// function over the WHOLE opened map; the form drawn waits for C5b. (4) THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal C5b will declare and in the whole real catalogue.
+// The Arabic words are the word check's (review-c5-words), not verified on the market. Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/marketplace/listing_form_plan.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/marketplace/listing_words.dart';
+import 'package:real_state/data/models/listing_model.dart';
+
+import 'goods_form_harness.dart';
+import 'goods_step_two_harness.dart';
+
+const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
+const List<ListingOfferType> _fourModes = <ListingOfferType>[_sale, _rent, _buy, _wantRent];
+const List<ListingOfferType> _buyModes = <ListingOfferType>[_sale, _buy];
+
+/// «أخرى», the reserved chip, written out.
+const String _other = 'أخرى';
+
+ListingTypeSpec _t(String key) => kListingTypes[key]!;
+
+// ---------------------------------------------------------------------------------------------------------------- the literals
+
+/// THE ELEVEN PAIRS, written out by hand: type -> question -> old chip -> new chip. Never read from `kRenamedChips`.
+const Map<String, Map<String, Map<String, String>>> _pairs = <String, Map<String, Map<String, String>>>{
+  'excavator': <String, Map<String, String>>{
+    'excavatorClass': <String, String>{'ذراع طويل (Long Reach)': 'ذراع طويل (لونج ريتش)', 'هدم عالي (High Reach)': 'هدم عالي (هاي ريتش)'},
+  },
+  'towerCrane': <String, Map<String, String>>{
+    'craneKind': <String, String>{'أفقي الذراع (Hammerhead)': 'أفقي الذراع (هامرهيد)', 'مائل الذراع (Luffing)': 'مائل الذراع (لافينج)'},
+  },
+  'demolitionHammer': <String, Map<String, String>>{
+    'hammerKind': <String, String>{'مطرقة كبيرة (Breaker)': 'مطرقة كبيرة (بريكر)'},
+  },
+  'scaffoldFrame': <String, Map<String, String>>{
+    'systemType': <String, String>{'كابلوك (Cuplock)': 'كابلوك'},
+  },
+  'tyresWheels': <String, Map<String, String>>{
+    'tyreKind': <String, String>{'مصمت (Solid)': 'مصمت (سوليد)'},
+  },
+  'curtainWall': <String, Map<String, String>>{
+    'facadeSystem': <String, String>{'ستيك (Stick)': 'ستيك'},
+  },
+  'elevator': <String, Map<String, String>>{
+    'driveSystem': <String, String>{'جر بتروس (Traction)': 'جر بالحبال (تراكشن)'},
+  },
+  'weldingMachine': <String, Map<String, String>>{
+    'weldingMachineKind': <String, String>{'MIG': 'لحام سلك (ميج)', 'TIG': 'لحام أرجون (تيج)'},
+  },
+};
+
+/// One question as C5b will declare it: its options in order (the new chip in the old chip's place, the old chips just before «أخرى»), its retired chips and whether it is required.
+typedef _Decl = ({String type, String key, List<String> options, List<String> retired, bool required});
+
+/// THE EIGHT QUESTIONS AS C5b DECLARES THEM (PLAN-C5 v2 §B15 b.1), written out. The live fold is tested over a spec built from these; today's catalogue declares none of the new chips.
+const List<_Decl> _c5b = <_Decl>[
+  (
+    type: 'excavator',
+    key: 'excavatorClass',
+    options: <String>['ميني (أقل من 6 طن)', 'صغير (6-15 طن)', 'متوسط (15-30 طن)', 'كبير (30-50 طن)', 'ثقيل (أكثر من 50 طن)', 'ذراع طويل (لونج ريتش)', 'هدم عالي (هاي ريتش)', 'عجل', 'ذراع طويل (Long Reach)', 'هدم عالي (High Reach)', 'أخرى'],
+    retired: <String>['ذراع طويل (Long Reach)', 'هدم عالي (High Reach)'],
+    required: true,
+  ),
+  (
+    type: 'towerCrane',
+    key: 'craneKind',
+    options: <String>['أفقي الذراع (هامرهيد)', 'مائل الذراع (لافينج)', 'ذاتي التركيب', 'داخلي التسلق', 'أفقي الذراع (Hammerhead)', 'مائل الذراع (Luffing)', 'أخرى'],
+    retired: <String>['أفقي الذراع (Hammerhead)', 'مائل الذراع (Luffing)'],
+    required: true,
+  ),
+  (
+    type: 'demolitionHammer',
+    key: 'hammerKind',
+    options: <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)', 'أخرى'],
+    retired: <String>['هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)'],
+    required: true,
+  ),
+  (
+    type: 'scaffoldFrame',
+    key: 'systemType',
+    options: <String>['فريم', 'كابلوك', 'رينجلوك', 'أنبوب وكلبس', 'ألمنيوم', 'كابلوك (Cuplock)', 'أخرى'],
+    retired: <String>['كابلوك (Cuplock)'],
+    required: true,
+  ),
+  (
+    type: 'tyresWheels',
+    key: 'tyreKind',
+    options: <String>['هوائي', 'مصمت (سوليد)', 'شبه مصمت', 'جنزير', 'جنط فقط', 'مصمت (Solid)', 'أخرى'],
+    retired: <String>['مصمت (Solid)'],
+    required: true,
+  ),
+  (
+    type: 'curtainWall',
+    key: 'facadeSystem',
+    options: <String>['ستيك', 'يونيتايزد', 'سبايدر', 'شبه يونيتايزد', 'ألمنيوم كومبوزيت', 'ستيك (Stick)', 'أخرى'],
+    retired: <String>['ستيك (Stick)'],
+    required: true,
+  ),
+  (
+    type: 'elevator',
+    key: 'driveSystem',
+    options: <String>['جر بالحبال (تراكشن)', 'هيدروليكي', 'بدون غرفة ماكينة (MRL)', 'جر بتروس (Traction)', 'أخرى'],
+    retired: <String>['جر بتروس (Traction)'],
+    required: false,
+  ),
+  (
+    type: 'weldingMachine',
+    key: 'weldingMachineKind',
+    options: <String>['ماكينة قوس كهربائي (آرك)', 'لحام سلك (ميج)', 'لحام أرجون (تيج)', 'لحام نقطي', 'لحام أنابيب', 'قطع بلازما', 'قطع أكسي أسيتيلين', 'ماكينة لحام بمولد', 'MIG', 'TIG', 'أخرى'],
+    retired: <String>['MIG', 'TIG'],
+    required: false,
+  ),
+];
+
+/// The modes each type is offered in, written out: five types are rentable (all four), three are only sold (a sale and a wish to buy).
+const Set<String> _soldOnly = <String>{'tyresWheels', 'curtainWall', 'elevator'};
+
+List<ListingOfferType> _modesOf(String type) => _soldOnly.contains(type) ? _buyModes : _fourModes;
+
+/// Every (type, question, old chip, new chip) of the literal.
+List<({String type, String key, String old, String neu})> _allPairs() => <({String type, String key, String old, String neu})>[
+      for (final MapEntry<String, Map<String, Map<String, String>>> t in _pairs.entries)
+        for (final MapEntry<String, Map<String, String>> q in t.value.entries)
+          for (final MapEntry<String, String> p in q.value.entries) (type: t.key, key: q.key, old: p.key, neu: p.value),
+    ];
+
+_Decl _declOf(String type) => _c5b.firstWhere((_Decl d) => d.type == type);
+
+SpecField _field(ListingTypeSpec spec, String key) => spec.fields.firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('${spec.key} does not declare $key'));
+
+/// [spec] with the question [d] declared as C5b will declare it: appended when the type has no such question, replaced where it has. [options] narrows what it lists.
+ListingTypeSpec _withQuestion(ListingTypeSpec spec, _Decl d, {List<String>? options}) {
+  final bool has = spec.fields.any((SpecField f) => f.key == d.key);
+  final SpecField base = has ? _field(spec, d.key) : _field(_t(d.type), d.key);
+  final SpecField question = SpecField(key: d.key, label: base.label, kind: SpecKind.choice, options: options ?? d.options, required: d.required, hint: base.hint, retired: d.retired);
+  return ListingTypeSpec(
+    key: spec.key,
+    label: spec.label,
+    group: spec.group,
+    units: spec.units,
+    offerTypes: spec.offerTypes,
+    fields: <SpecField>[
+      for (final SpecField f in spec.fields)
+        if (f.key != d.key) f,
+      if (!has) question,
+    ],
+  );
+}
+
+/// The real type of [d] with its one question declared as C5b declares it: in the place the real one holds.
+ListingTypeSpec _asC5b(_Decl d, {List<String>? options}) {
+  final ListingTypeSpec real = _t(d.type);
+  final SpecField base = _field(real, d.key);
+  final SpecField question = SpecField(key: d.key, label: base.label, kind: SpecKind.choice, options: options ?? d.options, required: d.required, hint: base.hint, retired: d.retired);
+  return ListingTypeSpec(
+    key: real.key,
+    label: real.label,
+    group: real.group,
+    units: real.units,
+    offerTypes: real.offerTypes,
+    fields: <SpecField>[for (final SpecField f in real.fields) f.key == d.key ? question : f],
+  );
+}
+
+ListingOpening _openWith(ListingTypeSpec spec, ListingOfferType stored, Map<String, dynamic> specs, {String model = ''}) {
+  final bool timed = listingModeOf(stored).isTimed;
+  return openListingInForm(
+    spec: spec,
+    stored: stored,
+    storedPriceUnit: timed ? ListingPriceUnit.perDay : ListingPriceUnit.perUnit,
+    unit: timed ? '' : spec.units.first,
+    quantity: '10',
+    minOrder: '',
+    price: '100',
+    specs: specs,
+    model: model,
+  );
+}
+
+/// A good saved earlier, holding [specs] over the answers the type requires.
+Listing _old(String type, ListingOfferType offer, Map<String, dynamic> specs) {
+  final ListingTypeSpec spec = _t(type);
+  return savedListing(
+    type: type,
+    offer: offer,
+    priceUnit: ListingPriceUnit.perUnit,
+    unit: spec.units.first,
+    quantity: 10,
+    price: 100,
+    specs: <String, dynamic>{...filledSpecs(spec, offer), ...specs},
+  );
+}
+
+bool _picked(WidgetTester tester, Finder scope, String word) => tester.widget<ChoiceChip>(inside(scope, find.widgetWithText(ChoiceChip, word))).selected;
+
+void main() {
+  final GoodsFormSession session = GoodsFormSession();
+  setUpAll(() {
+    WidgetController.hitTestWarningShouldBeFatal = true;
+  });
+  tearDown(session.restore);
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 1. the table
+  group('1. THE TABLE: the 11 pairs the form reads are the 11 written out here, and each is sound against the real catalogue', () {
+    test('`kRenamedChips` equals the literal: 8 types, one question each, 11 chips (a pair deleted, added, crossed or reworded is a red test)', () {
+      expect(kRenamedChips, _pairs);
+      expect(kRenamedChips.length, 8);
+      expect(<int>[for (final Map<String, Map<String, String>> t in kRenamedChips.values) t.length], <int>[1, 1, 1, 1, 1, 1, 1, 1]);
+      expect(<int>[for (final Map<String, Map<String, String>> t in kRenamedChips.values) for (final Map<String, String> q in t.values) q.length].fold(0, (int a, int b) => a + b), 11);
+      expect(_allPairs().length, 11, reason: 'CONTROL: the literal itself holds 11');
+    });
+
+    test('every type is a type of the catalogue and declares the question ITSELF, as a choice, and the old chip is one of its options (so a stored answer is valid)', () {
+      for (final p in _allPairs()) {
+        expect(kListingTypes.containsKey(p.type), isTrue, reason: p.type);
+        final SpecField q = _field(_t(p.type), p.key);
+        expect(q.kind, SpecKind.choice, reason: '${p.type} / ${p.key}');
+        expect(q.options, contains(p.old), reason: '${p.type} / ${p.key}: «${p.old}» is an option today');
+      }
+    });
+
+    test('each question is declared by ONE type of the catalogue (the table is scoped by type and by question, and no other type holds the key)', () {
+      for (final MapEntry<String, Map<String, Map<String, String>>> t in _pairs.entries) {
+        for (final String key in t.value.keys) {
+          final List<String> declaring = <String>[
+            for (final ListingTypeSpec s in kListingTypes.values)
+              if (s.fields.any((SpecField f) => f.key == key)) s.key,
+          ];
+          expect(declaring, <String>[t.key], reason: key);
+        }
+      }
+    });
+
+    test('no pair chains or says nothing: the new chip is not an old chip, differs from its own, is not «أخرى» or a written «أخرى: …», is not blank, holds no Latin letter, and two old chips never share a new one', () {
+      final RegExp latin = RegExp('[A-Za-z]');
+      for (final MapEntry<String, Map<String, Map<String, String>>> t in _pairs.entries) {
+        for (final MapEntry<String, Map<String, String>> q in t.value.entries) {
+          final Set<String> olds = q.value.keys.toSet();
+          expect(q.value.values.toSet().length, q.value.length, reason: '${t.key} / ${q.key}: two old chips fold into one new chip');
+          for (final MapEntry<String, String> p in q.value.entries) {
+            expect(olds.contains(p.value), isFalse, reason: '${p.value}: a chain (a new chip that is an old chip)');
+            expect(p.value, isNot(p.key), reason: p.key);
+            expect(p.value.trim(), isNotEmpty, reason: p.key);
+            expect(p.value == _other || p.value.startsWith('$_other:'), isFalse, reason: p.value);
+            expect(latin.hasMatch(p.value), isFalse, reason: '«${p.value}» still holds a Latin letter');
+            expect(latin.hasMatch(p.key), isTrue, reason: '«${p.key}» is an old chip with an English word');
+          }
+        }
+      }
+    });
+
+    test('the modes written out here are the ones the real types offer (CONTROL for the live fold below: five types rentable, three sold only)', () {
+      for (final p in _allPairs()) {
+        expect(_t(p.type).offerTypes, unorderedEquals(_modesOf(p.type)), reason: p.type);
+      }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 1b. the literal of C5b against today's catalogue
+  group('1b. THE LITERAL C5b WILL DECLARE is today\'s catalogue plus the 11 new chips (the tombstone C5b flips to equality with the real catalogue)', () {
+    test('per question: the same options less the new chips; each new chip sits where its old chip is today; the required flag and the other retired chips are today\'s', () {
+      expect(_c5b.length, 8);
+      for (final _Decl d in _c5b) {
+        final SpecField real = _field(_t(d.type), d.key);
+        final Map<String, String> pairs = _pairs[d.type]![d.key]!;
+        final Set<String> news = pairs.values.toSet();
+        expect(d.options.toSet().difference(real.options.toSet()), news, reason: '${d.key}: the literal adds the new chips and nothing else');
+        expect(real.options.toSet().difference(d.options.toSet()), isEmpty, reason: '${d.key}: the literal drops no option of today');
+        expect(d.options.length, real.options.length + news.length, reason: d.key);
+        for (final MapEntry<String, String> p in pairs.entries) {
+          expect(d.options.indexOf(p.value), real.options.indexOf(p.key), reason: '${d.key}: «${p.value}» takes the place of «${p.key}»');
+        }
+        expect(d.required, real.required, reason: d.key);
+        expect(<String>[...real.retired, ...pairs.keys], d.retired, reason: '${d.key}: today\'s retired chips, then the old ones');
+      }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 2. inert
+  group('2. INERT ON TODAY\'S CATALOGUE (the tombstone C5b flips): no new chip is declared, so an old chip opens as it was', () {
+    test('no question of the real catalogue lists a new chip yet: the guard of the fold is what makes it inert', () {
+      for (final p in _allPairs()) {
+        expect(_field(_t(p.type), p.key).options, isNot(contains(p.neu)), reason: '${p.type} / ${p.key}: «${p.neu}»');
+      }
+    });
+
+    test('THE PROBE: every old chip of the 11, in every mode its type is offered in, opens with the WHOLE map unchanged: 38 openings, 0 fold', () {
+      int openings = 0, folded = 0;
+      for (final p in _allPairs()) {
+        for (final ListingOfferType mode in _modesOf(p.type)) {
+          final Map<String, dynamic> specs = <String, dynamic>{p.key: p.old, 'condition': 'جديد', 'brand': 'x'};
+          final Map<String, dynamic> opened = _openWith(_t(p.type), mode, specs).specs;
+          openings++;
+          if (opened[p.key] != p.old) folded++;
+          expect(opened, <String, dynamic>{p.key: p.old, 'condition': 'جديد', 'brand': 'x'}, reason: '${p.type} / ${mode.name} / ${p.old}');
+        }
+      }
+      // ignore: avoid_print
+      print('C5f probe: $openings openings of an old chip on the real catalogue, $folded fold');
+      expect(<int>[openings, folded], <int>[38, 0]);
+    });
+
+    // The form (an edit and a draft): the old chip is drawn, selected, and the new chip is not drawn; the save sends the OLD text, which the server keeps.
+    for (final p in _allPairs()) {
+      final ListingTypeSpec spec = _t(p.type);
+      testWidgets('an edit of ${p.type} holding «${p.old}» draws it selected, draws no new chip, and sends it back unchanged', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, existing: _old(p.type, _sale, <String, dynamic>{p.key: p.old}), screen: kTallStep, openOnStep: 1);
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(p.type, _sale, p.key);
+        expect(scope, findsOneWidget);
+        final SpecField declared = _field(spec, p.key);
+        expect(chipsOf(tester, scope), <String>[for (final String o in declared.options) if (!declared.retired.contains(o) || o == p.old) o], reason: 'the question is drawn as the real catalogue declares it: its options less the retired ones, and the stored answer drawn in its place');
+        expect(_picked(tester, scope, p.old), isTrue, reason: '«${p.old}» is selected');
+        expect(inside(scope, find.widgetWithText(ChoiceChip, p.neu)), findsNothing, reason: 'the new chip is not drawn yet');
+        await nextStep(tester, 3);
+        await sendForm(tester, edit: true);
+        expect(sentOne(api, edit: true).specs[p.key], p.old, reason: 'sent back unchanged: the server keeps the old chip');
+      });
+
+      testWidgets('a draft of ${p.type} holding «${p.old}» draws it selected, draws no new chip, and sends it unchanged', (WidgetTester tester) async {
+        final Map<String, dynamic> draft = stepTwoDraft(p.type, _sale, specs: <String, dynamic>{p.key: p.old}, extra: <String, dynamic>{'unit': spec.units.first, 'quantity': '5'});
+        final ApiWrites api = await openGoodsForm(tester, draft: draft, screen: kTallStep, openOnStep: 1);
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(p.type, _sale, p.key);
+        expect(scope, findsOneWidget);
+        expect(_picked(tester, scope, p.old), isTrue, reason: '«${p.old}» is selected');
+        expect(inside(scope, find.widgetWithText(ChoiceChip, p.neu)), findsNothing, reason: 'the new chip is not drawn yet');
+        await nextStep(tester, 3);
+        await sendForm(tester);
+        expect(sentOne(api).specs[p.key], p.old, reason: 'sent unchanged');
+      });
+    }
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 3. live
+  group('3. THE FOLD, LIVE, on the real type with its question declared as C5b will declare it: the WHOLE opened map', () {
+    test('each of the 11 old chips opens as its new chip, in every mode its type is offered in, a hire and a wish to hire included; nothing else of the map changes and the map it was given is not touched', () {
+      int opened = 0;
+      for (final p in _allPairs()) {
+        final ListingTypeSpec spec = _asC5b(_declOf(p.type));
+        for (final ListingOfferType mode in _modesOf(p.type)) {
+          final Map<String, dynamic> given = <String, dynamic>{p.key: p.old, 'condition': 'جديد', 'brand': 'x'};
+          expect(_openWith(spec, mode, given).specs, <String, dynamic>{p.key: p.neu, 'condition': 'جديد', 'brand': 'x'}, reason: '${p.type} / ${mode.name} / «${p.old}»');
+          expect(given, <String, dynamic>{p.key: p.old, 'condition': 'جديد', 'brand': 'x'}, reason: 'the stored map is read, never written');
+          opened++;
+        }
+      }
+      expect(opened, 38);
+    });
+
+    test('the old keys of a rent and of a sale open as their mode and fold too (the edit of a row published before the modes)', () {
+      final ListingTypeSpec spec = _asC5b(_declOf('excavator'));
+      for (final ListingOfferType stored in <ListingOfferType>[ListingOfferType.dailyRent, ListingOfferType.weeklyRent, ListingOfferType.monthlyRent, ListingOfferType.clearance, ListingOfferType.exchange]) {
+        expect(_openWith(spec, stored, <String, dynamic>{'excavatorClass': 'هدم عالي (High Reach)'}).specs, <String, dynamic>{'excavatorClass': 'هدم عالي (هاي ريتش)'}, reason: stored.name);
+      }
+    });
+
+    test('THE TWO CHIPS OF A QUESTION FOLD EACH INTO ITS OWN (never crosswise): excavator, tower crane, welding machine', () {
+      expect(_openWith(_asC5b(_declOf('excavator')), _sale, <String, dynamic>{'excavatorClass': 'ذراع طويل (Long Reach)'}).specs['excavatorClass'], 'ذراع طويل (لونج ريتش)');
+      expect(_openWith(_asC5b(_declOf('excavator')), _sale, <String, dynamic>{'excavatorClass': 'هدم عالي (High Reach)'}).specs['excavatorClass'], 'هدم عالي (هاي ريتش)');
+      expect(_openWith(_asC5b(_declOf('towerCrane')), _sale, <String, dynamic>{'craneKind': 'أفقي الذراع (Hammerhead)'}).specs['craneKind'], 'أفقي الذراع (هامرهيد)');
+      expect(_openWith(_asC5b(_declOf('towerCrane')), _sale, <String, dynamic>{'craneKind': 'مائل الذراع (Luffing)'}).specs['craneKind'], 'مائل الذراع (لافينج)');
+      expect(_openWith(_asC5b(_declOf('weldingMachine')), _sale, <String, dynamic>{'weldingMachineKind': 'MIG'}).specs['weldingMachineKind'], 'لحام سلك (ميج)');
+      expect(_openWith(_asC5b(_declOf('weldingMachine')), _sale, <String, dynamic>{'weldingMachineKind': 'TIG'}).specs['weldingMachineKind'], 'لحام أرجون (تيج)');
+    });
+
+    test('a NEW chip, a live chip and a chip of the question that was never renamed stay as they are', () {
+      for (final p in _allPairs()) {
+        final _Decl d = _declOf(p.type);
+        final ListingTypeSpec spec = _asC5b(d);
+        expect(_openWith(spec, _sale, <String, dynamic>{p.key: p.neu}).specs, <String, dynamic>{p.key: p.neu}, reason: 'the new chip «${p.neu}»');
+        for (final String live in d.options) {
+          if (_pairs[p.type]![p.key]!.containsKey(live)) continue;
+          if (p.key == 'hammerKind' && (live == 'هوائية' || live == 'هيدروليكية')) continue; // C4's own fold opens a drive from these two (pinned in the C4 test and below)
+          expect(_openWith(spec, _sale, <String, dynamic>{p.key: live}).specs, <String, dynamic>{p.key: live}, reason: '${p.key}: «$live» is not an old chip');
+        }
+      }
+    });
+
+    test('«أخرى» and a written «أخرى: …» fold NOTHING, even when the words after it are an old chip', () {
+      for (final p in _allPairs()) {
+        final ListingTypeSpec spec = _asC5b(_declOf(p.type));
+        for (final String answer in <String>[_other, '$_other:', '$_other: ${p.old}', '$_other: ${p.neu}', '$_other: شيء آخر']) {
+          expect(_openWith(spec, _sale, <String, dynamic>{p.key: answer}).specs, <String, dynamic>{p.key: answer}, reason: '${p.type}: «$answer»');
+        }
+      }
+    });
+
+    test('EXACT MATCH ONLY: the old chip with a space before or after it, another case, a word added, a part of it or the English alone is NOT an old chip', () {
+      for (final p in _allPairs()) {
+        final ListingTypeSpec spec = _asC5b(_declOf(p.type));
+        final String english = RegExp(r'[A-Za-z]+(?: [A-Za-z]+)*').firstMatch(p.old)!.group(0)!;
+        final List<String> near = <String>[
+          ' ${p.old}',
+          '${p.old} ',
+          '${p.old}\n',
+          ' ${p.old}',
+          p.old.toLowerCase() == p.old ? p.old.toUpperCase() : p.old.toLowerCase(),
+          '${p.old} ٢',
+          'ثقيل ${p.old}',
+          p.old.substring(0, p.old.length - 1),
+          english,
+          p.old.replaceAll(' ', '  '),
+        ];
+        for (final String answer in near) {
+          if (_pairs[p.type]![p.key]!.containsKey(answer)) continue;
+          expect(_openWith(spec, _sale, <String, dynamic>{p.key: answer}).specs, <String, dynamic>{p.key: answer}, reason: '${p.type}: «$answer»');
+        }
+      }
+    });
+
+    test('NOTHING IS INVENTED: an absent answer stays absent (no key is added), and a blank, a null and an answer that is not a text are left as they are', () {
+      for (final p in _allPairs()) {
+        final ListingTypeSpec spec = _asC5b(_declOf(p.type));
+        expect(_openWith(spec, _sale, <String, dynamic>{}).specs, <String, dynamic>{}, reason: '${p.type}: absent');
+        expect(_openWith(spec, _sale, <String, dynamic>{'brand': 'x'}).specs, <String, dynamic>{'brand': 'x'}, reason: '${p.type}: another answer only');
+        for (final Object? answer in <Object?>['', '   ', null, 5, 5.5, true, false, <String>[p.old], <String, dynamic>{'v': p.old}]) {
+          final Map<String, dynamic> given = <String, dynamic>{p.key: answer};
+          expect(_openWith(spec, _sale, given).specs, <String, dynamic>{p.key: answer}, reason: '${p.type}: $answer');
+        }
+      }
+    });
+
+    test('ONLY THE NAMED TYPE: the same old text under another type that declares the same question is left alone, whichever type it is', () {
+      final List<String> others = <String>['bulldozer', 'wheelLoader', ..._pairs.keys];
+      for (final p in _allPairs()) {
+        final _Decl d = _declOf(p.type);
+        for (final String other in others) {
+          if (other == p.type) continue;
+          final ListingTypeSpec spec = _withQuestion(_t(other), d);
+          expect(spec.fields.any((SpecField f) => f.key == p.key && f.options.contains(p.neu)), isTrue, reason: 'CONTROL: $other declares «${p.key}» with the new chip, so only the type can stop the fold');
+          expect(_openWith(spec, _sale, <String, dynamic>{p.key: p.old}).specs, <String, dynamic>{p.key: p.old}, reason: '$other holding «${p.old}» of ${p.type}');
+        }
+      }
+    });
+
+    test('ONLY THE NAMED QUESTION: the same old text under another key of the same type, a choice that lists both chips, is left alone', () {
+      for (final p in _allPairs()) {
+        final ListingTypeSpec base = _asC5b(_declOf(p.type));
+        final ListingTypeSpec spec = ListingTypeSpec(
+          key: base.key,
+          label: base.label,
+          group: base.group,
+          units: base.units,
+          offerTypes: base.offerTypes,
+          fields: <SpecField>[
+            ...base.fields,
+            SpecField(key: 'sisterQuestion', label: 'سؤال آخر', kind: SpecKind.choice, options: <String>[p.old, p.neu, _other]),
+          ],
+        );
+        expect(_openWith(spec, _sale, <String, dynamic>{'sisterQuestion': p.old}).specs, <String, dynamic>{'sisterQuestion': p.old}, reason: '${p.type}: another key');
+        expect(_openWith(spec, _sale, <String, dynamic>{'sisterQuestion': p.old, p.key: p.old}).specs, <String, dynamic>{'sisterQuestion': p.old, p.key: p.neu}, reason: '${p.type}: the named key folds beside it');
+      }
+    });
+
+    test('THE GUARD, per chip: an old chip folds only when the declaration lists ITS new chip (a spec that lists the other one alone folds the other and not this one), and a type that does not declare the question folds nothing', () {
+      for (final p in _allPairs()) {
+        final _Decl d = _declOf(p.type);
+        final Map<String, String> pairs = _pairs[p.type]![p.key]!;
+        final ListingTypeSpec without = _asC5b(d, options: <String>[for (final String o in d.options) if (o != p.neu) o]);
+        for (final MapEntry<String, String> other in pairs.entries) {
+          final String expected = other.value == p.neu ? other.key : other.value;
+          expect(_openWith(without, _sale, <String, dynamic>{p.key: other.key}).specs, <String, dynamic>{p.key: expected}, reason: '${p.type}: «${other.key}» with «${p.neu}» undeclared');
+        }
+        final ListingTypeSpec absent = ListingTypeSpec(
+          key: _t(p.type).key,
+          label: _t(p.type).label,
+          group: _t(p.type).group,
+          units: _t(p.type).units,
+          offerTypes: _t(p.type).offerTypes,
+          fields: <SpecField>[for (final SpecField f in _t(p.type).fields) if (f.key != p.key) f],
+        );
+        expect(_openWith(absent, _sale, <String, dynamic>{p.key: p.old}).specs, <String, dynamic>{p.key: p.old}, reason: '${p.type}: the question is not declared at all');
+      }
+    });
+
+    test('the rest of the opening is not touched: the offer, the unit, the quantity, the price, the model and what is held are what they were with no fold', () {
+      for (final p in _allPairs()) {
+        final ListingTypeSpec live = _asC5b(_declOf(p.type));
+        final ListingTypeSpec today = _t(p.type);
+        for (final ListingOfferType mode in _modesOf(p.type)) {
+          final ListingOpening a = _openWith(live, mode, <String, dynamic>{p.key: p.old}, model: 'P550777');
+          final ListingOpening b = _openWith(today, mode, <String, dynamic>{p.key: p.old}, model: 'P550777');
+          expect(<Object?>[a.offer, a.period, a.unit, a.quantity, a.minOrder, a.price, a.emptiedTotal, a.model, a.held], <Object?>[b.offer, b.period, b.unit, b.quantity, b.minOrder, b.price, b.emptiedTotal, b.model, b.held], reason: '${p.type} / ${mode.name}');
+        }
+      }
+    });
+
+    test('THE C4 HAMMER FOLD STILL WORKS BESIDE IT: a pneumatic kind opens its drive and keeps its kind; the renamed kind with «بنزين» opens as «مطرقة كبيرة (بريكر)» AND as the «بنزين» drive, in one opened map', () {
+      final ListingTypeSpec spec = _asC5b(_declOf('demolitionHammer'));
+      for (final ListingOfferType mode in _fourModes) {
+        expect(_openWith(spec, mode, <String, dynamic>{'hammerKind': 'هوائية'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'hammerDrive': 'هوائي (كمبروسر)'}, reason: '${mode.name}: the C4 fold, the kind is not renamed');
+        expect(
+          _openWith(spec, mode, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (Breaker)', 'powerSource': 'بنزين'}).specs,
+          <String, dynamic>{'hammerKind': 'مطرقة كبيرة (بريكر)', 'powerSource': 'بنزين', 'hammerDrive': 'بنزين'},
+          reason: '${mode.name}: both folds in one map',
+        );
+      }
+      expect(_openWith(spec, _sale, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (Breaker)'}).specs, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (بريكر)'}, reason: 'the renamed kind alone: no drive is invented');
+    });
+  });
+}
