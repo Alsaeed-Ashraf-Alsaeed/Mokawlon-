@@ -56,13 +56,13 @@ class _Server {
   /// P4's answers in order; the last repeats. One may wait.
   final List<FutureOr<http.Response> Function()> pages;
 
-  /// The same for `status=verified` (0530): a read of the badges that stand is answered from here, in order, the last repeating.
+  /// The same for `status=verified` (0531): a read of the badges that stand is answered from here, in order, the last repeating.
   final List<FutureOr<http.Response> Function()> verifiedPages;
   int _page = 0;
   int _verifiedPage = 0;
   FutureOr<http.Response> Function() decision = () => http.Response(jsonEncode(_row(_a1)), 200, headers: _json);
 
-  /// The removal's answer (0530): the row as it reads after.
+  /// The removal's answer (0531): the row as it reads after.
   FutureOr<http.Response> Function() removal = () => http.Response(jsonEncode(_row(_a1, status: 'rejected')), 200, headers: _json);
   Future<http.Response> Function() document = () async =>
       http.Response('', 302, headers: <String, String>{'location': 'https://store.test/private/verification/x.webp?sig=1'});
@@ -159,7 +159,7 @@ void main() {
       expect(body(3), <Object?>['rejected', 3, null]);
     });
 
-    test('0530 P4 by status: the verified list reads `status=verified&limit=20` (and a cursor), the waiting list is read exactly as it was; a row carries when it was decided, null where the server sent none, and asOwn keeps it', () async {
+    test('0531 P4 by status: the verified list reads `status=verified&limit=20` (and a cursor), the waiting list is read exactly as it was; a row carries when it was decided, null where the server sent none, and asOwn keeps it', () async {
       final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])],
           verifiedPages: <http.Response Function()>[_page(<Map<String, dynamic>>[_row(_a1, status: 'verified', decidedAt: '2026-11-20T08:30:00.000Z'), _row(_a2, status: 'verified')], 'v-1')]);
       final VerificationQueuePage page = await s.api.page(VerificationTab.verified);
@@ -180,7 +180,7 @@ void main() {
       expect(VerificationTab.values.map((VerificationTab t) => t.wire), <String>['pending', 'verified']);
     });
 
-    test('0530 the removal: POST /admin/verification/<id>/removal with the submission read and the trimmed note, and NOTHING else (no status); cut at 300 CODE POINTS (the route\'s unit, review LOW-1) between characters', () async {
+    test('0531 the removal: POST /admin/verification/<id>/removal with the submission read and the trimmed note, and NOTHING else (no status); cut at 300 CODE POINTS (the route\'s unit, review LOW-1) between characters', () async {
       final _Server s = _Server(<http.Response Function()>[_page(<Map<String, dynamic>>[])]);
       final VerificationRow row = VerificationRow.fromJson(_row(_a1, submissions: 4, status: 'verified'));
       await s.api.remove(row, note: '  انتهت صلاحية الوثيقة  ');
@@ -703,8 +703,8 @@ void main() {
     }
 
     // ---------------------------------------------------------------------------------------------------------------------------------
-    // 0530: «الموثّقون», the badges that stand, and «إزالة التوثيق».
-    group('the verified tab (0530)', () {
+    // 0531: «الموثّقون», the badges that stand, and «إزالة التوثيق».
+    group('the verified tab (0531)', () {
       String ago(int days) => DateTime.now().toUtc().subtract(Duration(days: days, hours: 1)).toIso8601String();
       Map<String, dynamic> badge(String id, {String name = 'مقاول موثق', Object? own, Object? another, int days = 3}) =>
           _row(id, name: name, status: 'verified', decidedAt: ago(days), own: own, another: another, submissions: 2);

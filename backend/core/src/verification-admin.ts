@@ -75,7 +75,7 @@ const row = (r: Record<string, unknown>): QueuedVerification => ({
  * account_id)`), decided newest first, each status through its own index (`verification_verified`,
  * `verification_rejected`: (decided_at DESC, account_id DESC), 0327).
  *
- * THE VERIFIED LIST is the list of badges a moderator may take away (0530), so it lists the badges that STAND, not the requests that say verified: a
+ * THE VERIFIED LIST is the list of badges a moderator may take away (0531), so it lists the badges that STAND, not the requests that say verified: a
  * renamed contractor keeps a request row that still says verified while his account lost the badge (0110 decision Y, 0359's header), and a deleted
  * account shows its badge nowhere. The EXISTS reads the account by its primary key, one probe per row, after the index has already produced the page
  * in order; `'verified'` is written as a literal, not a parameter, so the partial index `verification_verified` (WHERE status = 'verified') is
@@ -147,7 +147,7 @@ export type RemovalOutcome =
   | { outcome: 'refused'; code: 'verification_party' | 'verification_replaced' | 'verification_not_verified' | 'verdict_submission' | 'moderator_elevated' };
 
 /**
- * 0530. A badge already given is taken away, on the submission the moderator read. Its own door and not `decideVerification(…, 'rejected')`: «removal» means
+ * 0531. A badge already given is taken away, on the submission the moderator read. Its own door and not `decideVerification(…, 'rejected')`: «removal» means
  * «the badge stands now», so a second moderator who pressed a second late is refused `verification_not_verified` and the person is told once. The answer is the
  * request as it reads after (`rejected`, the removal's own note).
  */

@@ -504,7 +504,7 @@ const APP_DEFINERS = [
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
   { sig: 'verification_decide(uuid,integer,verification_status,text)', call: "verification_decide($1, 1, 'verified'::verification_status)", open: null },
-  // 0530: the removal of a badge already given, its own door. A caller with no session is refused by name (the elevation gate), before anything is read.
+  // 0531: the removal of a badge already given, its own door. A caller with no session is refused by name (the elevation gate), before anything is read.
   { sig: 'verification_remove(uuid,integer,text)', call: 'verification_remove($1, 1)', open: null },
   // 0524: the moderator's own card asks whether ANOTHER live moderator exists. No argument; false with no session and for anybody who is not an elevated moderator.
   { sig: 'verification_another_moderator()', call: 'verification_another_moderator()',
@@ -3241,7 +3241,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_verification_submit', 'trg_verification_badge', 'trg_verification_badge_gone',
       'trg_accounts_rename_unverifies',        // Y: the badge outliving its name
       'verification_record_scan', 'verification_record_registry', 'verification_decide',
-      'verification_remove',                                // 0530: a badge already given is taken away, and the person told
+      'verification_remove',                                // 0531: a badge already given is taken away, and the person told
       'verification_submit', 'verification_withdraw',       // 46a: the contractor's ask (0283)
       'verification_document_open',                         // 46b: the look, recorded (0284)
       'trg_reports_tell_moderators',                        // 47: a filing is heard (0288)
@@ -4352,7 +4352,7 @@ describe('a grant cannot be talked into anything', () => {
        ['verification_submit', 'verification_withdraw']],
       // 46b: the verdict (0110, named in 0284) writes the status, the badge and who decided,
       // answering nothing; the look answers a key and writes the register's row of it.
-      ['the moderator\'s verdict and their recorded look at a document (0284), and the removal of a badge already given (0530): the request, the record and the notice are written, nothing is answered',
+      ['the moderator\'s verdict and their recorded look at a document (0284), and the removal of a badge already given (0531): the request, the record and the notice are written, nothing is answered',
        ['verification_decide', 'verification_document_open', 'verification_remove']],
       // 47: a report's verdict takes the content down in the same statement and signs the
       // report; the restore puts it back and dismisses. Both answer nothing (0120, named 0288).

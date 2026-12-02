@@ -2,7 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// Tests for `migrations/0530_a_moderator_removes_a_badge_already_given_and_the_person_is_told.sql`.
+// Tests for `migrations/0531_a_moderator_removes_a_badge_already_given_and_the_person_is_told.sql`.
 //
 // THE OWNER, 27 and 28 Nov 2026: any moderator may APPROVE, REFUSE or REMOVE a badge for any OTHER person, whatever ties they share; his own badge is another moderator's. The removal
 // has a door of its own, `verification_remove`, so that «removal» means «the badge stands now»; it tells ONE person, in words of its own, and keeps a durable record.

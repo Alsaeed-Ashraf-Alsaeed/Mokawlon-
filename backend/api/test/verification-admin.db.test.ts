@@ -25,7 +25,7 @@ const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 // Declared in backend/etl/fixtures/known-numbers.txt. The last is a second moderator who is also a contractor, so he has a request of his own.
 const MODERATOR = '+966552180111', A = '+966552180112', B = '+966552180113', CUSTOMER = '+966552180114', MODERATOR_CONTRACTOR = '+966552180214';
-// 0530: people the owner plants (nobody signs in as them): badges that stand, and the states the verified list must leave out.
+// 0531: people the owner plants (nobody signs in as them): badges that stand, and the states the verified list must leave out.
 const V1 = '+966552180301', V2 = '+966552180302', V3 = '+966552180303', PENDING = '+966552180304', REFUSED = '+966552180305',
   RENAMED = '+966552180306', DELETED = '+966552180307', SUSPENDED = '+966552180308', W1 = '+966552180309', W2 = '+966552180310', W3 = '+966552180311';
 const PHONES = [MODERATOR, A, B, CUSTOMER, MODERATOR_CONTRACTOR, V1, V2, V3, PENDING, REFUSED, RENAMED, DELETED, SUSPENDED, W1, W2, W3];
@@ -50,7 +50,7 @@ async function clean(): Promise<void> {
   await owner!.query('BEGIN');
   try {
     await owner!.query("SELECT set_config('app.role', 'etl', true)");
-    // 0530: a removal is on the record (account_moderation, RESTRICT both ways), and the record is append-only outside the loader's mode.
+    // 0531: a removal is on the record (account_moderation, RESTRICT both ways), and the record is append-only outside the loader's mode.
     await owner!.query('DELETE FROM account_moderation WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1)) OR by_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
     await owner!.query('DELETE FROM verification_requests WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
     await owner!.query('DELETE FROM verification_documents WHERE account_id IN (SELECT id FROM accounts WHERE phone = ANY($1))', [PHONES]);
@@ -274,7 +274,7 @@ describe('0524: any moderator decides any other person\'s badge; his own request
   });
 });
 
-describe('0530: a moderator removes a badge already given: the verified list, and the removal', () => {
+describe('0531: a moderator removes a badge already given: the verified list, and the removal', () => {
   type Item = { accountId: string; own: boolean; anotherModerator: boolean | null; status: string; note: string; decidedBy: string | null; decidedAt: string | null; submissions: number; [k: string]: unknown };
   const ROW_KEYS = ['accountId', 'anotherModerator', 'contractorName', 'accountName', 'contractorPhone', 'decidedAt', 'decidedBy', 'document', 'documentMatches',
     'documentNumber', 'documentOrdinal', 'documentScanNote', 'documentScanned', 'note', 'numberWellFormed', 'own', 'status', 'submissions', 'submittedAt'].sort();

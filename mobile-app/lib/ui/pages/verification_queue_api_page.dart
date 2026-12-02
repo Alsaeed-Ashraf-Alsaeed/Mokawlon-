@@ -32,7 +32,7 @@ import '../widgets/reads_again_when_shown.dart';
 /// The document opens on a tap, never with the row: P6 records every look, so
 /// a list that loaded each document would record looks nobody took.
 ///
-/// A second tab, «الموثّقون» (0530, the owner's «yes» of 28 Nov to the A3 review's L-1): the badges that stand, the newest given first (P4
+/// A second tab, «الموثّقون» (0531, the owner's «yes» of 28 Nov to the A3 review's L-1): the badges that stand, the newest given first (P4
 /// `status=verified`), each with «إزالة التوثيق», one dialog that is the confirmation and the reason the person reads. The removal is its own door,
 /// so it means «the badge stands now»; it tells the person and nobody else (the server's), and the page reads itself again like the other tab.
 ///
@@ -61,7 +61,7 @@ const String kQueueReplaced = 'أرسل المقاول طلباً جديداً �
 const String kQueueOwn = 'لا يمكنك البت في طلب توثيق حسابك — يبت فيه مشرف آخر';
 const String kQueueOwnAlone = 'لا يمكنك البت في طلب توثيق حسابك';
 
-/// The second tab's sentences (0530; COPY-FINAL «## A5»).
+/// The second tab's sentences (0531; COPY-FINAL «## A5»).
 const String kQueueTabPending = 'بانتظار المراجعة';
 const String kQueueTabVerified = 'الموثّقون';
 const String kQueueVerifiedEmpty = 'لا توجد حسابات موثّقة حتى الآن';
@@ -92,7 +92,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
   late final SignedReads _reads =
       widget.reads ?? SignedReads(ApiClient.fromEnvironment(tokens: SecureTokenStore()), keep: Duration.zero);
 
-  /// The list on screen (0530): the requests waiting, or the badges that stand. Every read, next page and read-again asks for THIS one.
+  /// The list on screen (0531): the requests waiting, or the badges that stand. Every read, next page and read-again asks for THIS one.
   VerificationTab _tab = VerificationTab.pending;
   List<VerificationRow> _rows = <VerificationRow>[];
   /// The queue's next page, and only its answer writes it: null is the end.
@@ -265,7 +265,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
     } finally {
       _loadingMore = false;
       // A walk that was replaced while its next page was out (a tab chosen, a pull) left this flag set for the list that took its place, whose end
-      // was drawn meanwhile and was told to wait. Drawn again, it asks (0530: with two tabs the replacement is one tap away).
+      // was drawn meanwhile and was told to wait. Drawn again, it asks (0531: with two tabs the replacement is one tap away).
       if (mounted && read != _listReads) setState(() {});
     }
   }
@@ -405,7 +405,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
     );
   }
 
-  /// The two lists (0530), the look of the other queues' tab row (`QueueTabBar`): two chips in a wrap, so both stay in view on a narrow phone.
+  /// The two lists (0531), the look of the other queues' tab row (`QueueTabBar`): two chips in a wrap, so both stay in view on a narrow phone.
   Widget _tabBar() {
     Widget chip(VerificationTab tab, String label) => ChoiceChip(
           key: ValueKey<String>('verification-tab-${tab.wire}'),
@@ -603,7 +603,7 @@ class _VerificationQueueApiPageState extends State<VerificationQueueApiPage> wit
     );
   }
 
-  /// The one action of a badge that stands (0530): drawn on every badge but the moderator's own.
+  /// The one action of a badge that stands (0531): drawn on every badge but the moderator's own.
   Widget _removal(VerificationRow row, bool busy) {
     return Align(
       alignment: AlignmentDirectional.centerStart,

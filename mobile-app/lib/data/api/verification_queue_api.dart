@@ -49,7 +49,7 @@ class VerificationRow {
       own: m['own'] == true,
       // Literal true only, and only the server's word (0524): a missing, null or any other value is «none», and the card promises nothing.
       anotherModerator: m['anotherModerator'] == true,
-      // When the request was decided, which on the verified tab is when the badge was given (0530). Null where the server sent none.
+      // When the request was decided, which on the verified tab is when the badge was given (0531). Null where the server sent none.
       decidedAt: m['decidedAt'] is String ? DateTime.tryParse(m['decidedAt'] as String) : null,
     );
   }
@@ -113,7 +113,7 @@ class VerificationRow {
       documentOrdinal == null ? null : '/api/v1/admin/verification/$accountId/document/$documentOrdinal';
 }
 
-/// The two lists of the queue (0530): the requests waiting, and the badges that stand. A local pair, not the moderators' shared `QueueTab`, whose
+/// The two lists of the queue (0531): the requests waiting, and the badges that stand. A local pair, not the moderators' shared `QueueTab`, whose
 /// `withDeal` is every value of it and would put a verified tab on the properties and the goods.
 enum VerificationTab {
   pending('pending'),
@@ -149,14 +149,14 @@ class VerificationQueueApi {
   /// P5's note: its route's cap, and its column's.
   static const int noteMax = 500;
 
-  /// The removal's note: the takedown routes' bound, and this route's (0530), in CODE POINTS: what the route's schema (`maxLength`, Ajv) counts, and not
+  /// The removal's note: the takedown routes' bound, and this route's (0531), in CODE POINTS: what the route's schema (`maxLength`, Ajv) counts, and not
   /// the UTF-16 units of `String.length` (an emoji is two) nor the letters a reader sees (a letter with its mark is one).
   static const int removalNoteMax = 300;
 
   /// P4: the requests waiting, oldest first.
   Future<VerificationQueuePage> pending({String? cursor}) => page(VerificationTab.pending, cursor: cursor);
 
-  /// P4 by status: the requests waiting, oldest first, or the badges that stand, the newest given first (0530).
+  /// P4 by status: the requests waiting, oldest first, or the badges that stand, the newest given first (0531).
   Future<VerificationQueuePage> page(VerificationTab tab, {String? cursor}) async {
     final Map<String, dynamic> json = await _client.getJson('/admin/verification',
         query: <String, Object?>{'status': tab.wire, 'limit': '$pageSize', 'cursor': cursor}, auth: true);
@@ -185,7 +185,7 @@ class VerificationQueueApi {
     }, auth: true);
   }
 
-  /// 0530: the badge on the submission [row] showed is taken away, with the reason the person reads — trimmed, cut between characters at the route's 300
+  /// 0531: the badge on the submission [row] showed is taken away, with the reason the person reads — trimmed, cut between characters at the route's 300
   /// code points ([cutTextToCodePoints]: the dialog's field stops there too, so a note it let through is never cut here; a caller that did not use the field is).
   /// Refused by name: 404 `not_found` (no request), 409 `conflict` with reason `not_verified` (the badge no longer stands: removed already, or lost by a
   /// rename), `replaced` (a newer submission) or `party` (the badge is this moderator's own: another moderator removes it), 403 `forbidden` (no longer

@@ -102,7 +102,7 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
     }
   });
 
-  // 0530 — a badge already given is taken away: its own door, so a removal means «the badge stands now». The note is the takedown routes' bound (300).
+  // 0531 — a badge already given is taken away: its own door, so a removal means «the badge stands now». The note is the takedown routes' bound (300).
   app.post('/api/v1/admin/verification/:accountId/removal', {
     schema: {
       params: { type: 'object', required: ['accountId'], properties: { accountId: UUID } },

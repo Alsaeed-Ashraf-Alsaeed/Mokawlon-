@@ -762,7 +762,7 @@ describe('every definer door the app can reach is knocked on', () => {
     // every definer the app could not execute.
     const doors = [
       [`SELECT verification_decide($1, 1,'verified')`, [fixture.contractor], 'moderator_elevated'],   // 0284 named it
-      [`SELECT verification_remove($1, 1)`, [fixture.contractor], 'moderator_elevated'],   // 0530 named it
+      [`SELECT verification_remove($1, 1)`, [fixture.contractor], 'moderator_elevated'],   // 0531 named it
       // 0264 named this one: the NAME is matched, not the words (the matcher gate).
       [`SELECT request_review($1,'open')`, [fixture.theirs], 'moderator_elevated'],
       // 0279 named this one too.
