@@ -235,13 +235,13 @@ bool _drawn(Finder f) => f.evaluate().isNotEmpty;
 
 /// What the PUBLIC door serves for the live advert [_live] since pwR5-PQ: the detail with no FAL or extra licence number, no contact number
 /// and no licence number of the specs, and the question named in `specLicences`.
-Future<Property> _publicCopy(PlacesApi places, {List<String> specLicences = const <String>['buildingPermit']}) async {
+Future<Property> _publicCopy(PlacesApi places, {List<String> specLicences = const <String>['buildingPermit'], bool extraLicensed = true}) async {
   final Map<String, dynamic> json = <String, dynamic>{
     'id': _live, 'slug': 'villa-$_live', 'title': 'فيلا منشورة', 'description': 'وصف البائع كاملًا', 'propertyType': 'villa', 'offerType': 'sale',
     'offerGroup': 'sale', 'advertiserRole': 'broker', 'cityId': 7, 'regionId': 1, 'districtId': null, 'districtRaw': 'حي-PQ-قديم',
     'nationalAddress': 'RRRD2929', 'locationUrl': _maps, 'lat': 24.77, 'lng': 46.72, 'area': 400, 'price': 1800000, 'priceNegotiable': true,
     'dealStatus': 'available', 'adLicenseNumber': '7200000001', 'adLicenseExpiry': '2099-12-31', 'falLicenseNumber': '', 'extraLicenseNumber': '',
-    'adLicenceChecked': true, 'falVerified': true, 'extraLicensed': true, 'hasDisputes': false, 'rightsNotes': '',
+    'adLicenceChecked': true, 'falVerified': true, 'extraLicensed': extraLicensed, 'hasDisputes': false, 'rightsNotes': '',
     'specs': <String, dynamic>{'finishing': 'لوكس', 'facing': 'أخرى: واجهة جنوبية غربية'}, 'specLicences': specLicences,
     'images': <String>['https://files.test/a.webp'], 'postedAt': '2026-11-01T10:00:00.000Z', 'advertiserName': 'مالك التجربة',
     'advertiserImageUrl': null, 'views': 3, 'takenByYou': false,
@@ -326,6 +326,21 @@ void main() {
       again.keepModeratorFields(row);
       expect(again.falLicenseNumber, 'NEW-FAL');
       expect(again.specs['buildingPermit'], 'NEW');
+    });
+
+    test('keepModeratorFields puts NO extra licence number back when the copy says the advert has none (review NIT 4): a stale row\'s number is not drawn over a mark that says no',
+        () async {
+      final PlacesApi places = PlacesApi(_client((_) => const <Map<String, dynamic>>[]));
+      final Property copy = await _publicCopy(places, extraLicensed: false);
+      final Property row = Property.fromJson(<String, dynamic>{
+        'title': 'فيلا', 'propertyType': 'villa', 'falLicenseNumber': _fal, 'extraLicenseNumber': _extra, 'contactPhone': '+966552160050',
+        'specs': <String, dynamic>{'buildingPermit': _permit},
+      }, id: _live);
+      copy.keepModeratorFields(row);
+      expect(copy.extraLicenseNumber, isEmpty, reason: 'the copy\'s own mark says there is no extra licence: the row\'s number is stale');
+      // CONTROL: the rest of the keep still ran.
+      expect(<String>[copy.falLicenseNumber, copy.contactPhone], <String>[_fal, '+966552160050']);
+      expect(copy.specs['buildingPermit'], _permit);
     });
   });
 

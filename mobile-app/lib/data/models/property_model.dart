@@ -537,6 +537,24 @@ class Property {
     return false;
   }
 
+  /// A MODERATOR'S PAGE, READ AGAIN (pwR5-PQ, review MEDIUM-1). The review page is handed the queue's ROW, which carries what only a moderator
+  /// reads: the FAL and the extra licence's numbers, the contact number, and the licence NUMBERS of the specs. The page then reads the advert
+  /// again (shown again, or a push), and for a LIVE advert (the «المنشورة» and «الكل» tabs) the only door that answers a moderator is the public
+  /// one, whose copy has none of them: the page replaced the row and the numbers vanished. This puts the row's back on that fresh copy, only
+  /// where the copy has none (what it HAS — a changed address, a new price — is the newer word), and only the answers the copy names in
+  /// [specLicences]. Called on the page's own fresh read, never on a copy the cubit shares.
+  void keepModeratorFields(Property row) {
+    if (falLicenseNumber.trim().isEmpty) falLicenseNumber = row.falLicenseNumber;
+    // The extra licence's number only while the copy still says the advert has one: a row that predates an edit which dropped the licence
+    // would otherwise put a stale number back on a page whose own mark says there is none (review NIT 4).
+    if (extraLicensed && extraLicenseNumber.trim().isEmpty) extraLicenseNumber = row.extraLicenseNumber;
+    if (contactPhone.trim().isEmpty) contactPhone = row.contactPhone;
+    for (final String key in specLicences) {
+      final Object? answer = row.specs[key];
+      if (!specs.containsKey(key) && answer != null) specs[key] = answer;
+    }
+  }
+
   /// The document as written at publish time.
   ///
   /// [status] appears only because creation had to state it (the rules pinned
@@ -547,22 +565,6 @@ class Property {
   /// The offer *group* is stored despite being derivable because it was the
   /// Firestore board's always-on equality filter; the rules pinned the pair
   /// together so they could not drift.
-  /// A MODERATOR'S PAGE, READ AGAIN (pwR5-PQ, review MEDIUM-1). The review page is handed the queue's ROW, which carries what only a moderator
-  /// reads: the FAL and the extra licence's numbers, the contact number, and the licence NUMBERS of the specs. The page then reads the advert
-  /// again (shown again, or a push), and for a LIVE advert (the «المنشورة» and «الكل» tabs) the only door that answers a moderator is the public
-  /// one, whose copy has none of them: the page replaced the row and the numbers vanished. This puts the row's back on that fresh copy, only
-  /// where the copy has none (what it HAS — a changed address, a new price — is the newer word), and only the answers the copy names in
-  /// [specLicences]. Called on the page's own fresh read, never on a copy the cubit shares.
-  void keepModeratorFields(Property row) {
-    if (falLicenseNumber.trim().isEmpty) falLicenseNumber = row.falLicenseNumber;
-    if (extraLicenseNumber.trim().isEmpty) extraLicenseNumber = row.extraLicenseNumber;
-    if (contactPhone.trim().isEmpty) contactPhone = row.contactPhone;
-    for (final String key in specLicences) {
-      final Object? answer = row.specs[key];
-      if (!specs.containsKey(key) && answer != null) specs[key] = answer;
-    }
-  }
-
   Map<String, dynamic> toJson() {
     return <String, dynamic>{
       'title': title,
