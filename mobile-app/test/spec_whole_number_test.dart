@@ -26,7 +26,8 @@ Finder get _sentence => find.byKey(const ValueKey<String>('spec-whole-operatingH
 Finder get _field => find.byType(TextField);
 
 /// One `SpecFieldInput` in the phone's face. [sendsFraction] and [alreadyMarked] are the two things a form tells the box.
-Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value, bool sendsFraction = false, bool alreadyMarked = false}) async {
+/// [sendsFraction] null leaves the parameter out altogether: the box as the property and project forms build it, so the DEFAULT is what is tested (W8).
+Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value, bool? sendsFraction = false, bool alreadyMarked = false}) async {
   final List<dynamic> emitted = <dynamic>[];
   tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
   tester.view.devicePixelRatio = 2.625;
@@ -36,14 +37,9 @@ Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value
     builder: (BuildContext context, Widget? _) => MaterialApp(
       home: Scaffold(
         body: SingleChildScrollView(
-          child: SpecFieldInput(
-            key: UniqueKey(),
-            field: field,
-            value: value,
-            onChanged: emitted.add,
-            sendsFraction: sendsFraction,
-            alreadyMarked: alreadyMarked,
-          ),
+          child: sendsFraction == null
+              ? SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, alreadyMarked: alreadyMarked)
+              : SpecFieldInput(key: UniqueKey(), field: field, value: value, onChanged: emitted.add, sendsFraction: sendsFraction, alreadyMarked: alreadyMarked),
         ),
       ),
     ),
@@ -246,6 +242,18 @@ void main() {
       expect(<Object?>[_text(tester), out.last], <Object?>['450', 450]);
     });
 
+    testWidgets('a key typed after a stored «4500.5» is an ordinary edit too: «4500.55» is the number, said under the box, and a form that sends no fraction is answered null', (WidgetTester tester) async {
+      List<dynamic> out = await _pump(tester, _hours, value: 4500.5, sendsFraction: true);
+      await _type(tester, '5');
+      expect(_text(tester), '4500.55');
+      expect(out.last, 4500.55);
+      expect(_sentence, findsOneWidget);
+      out = await _pump(tester, _hours, value: 4500.5);
+      await _type(tester, '5');
+      expect(_text(tester), '4500.55');
+      expect(out.last, isNull);
+    });
+
     testWidgets('the point itself deleted from a stored «4500.5» is the edit the seller made: «45005», a whole number', (WidgetTester tester) async {
       final List<dynamic> out = await _pump(tester, _hours, value: 4500.5, sendsFraction: true);
       await tester.showKeyboard(_field);
@@ -276,7 +284,7 @@ void main() {
 
   group('W8: PROPERTY AND PROJECT keep null — the box says the sentence, and answers nothing (the default, pinned for their lanes)', () {
     testWidgets('a fraction typed in a box whose form does not say it sends one: the sentence, and an answer of null (not 45005, not 4500.5)', (WidgetTester tester) async {
-      final List<dynamic> out = await _pump(tester, _hours);
+      final List<dynamic> out = await _pump(tester, _hours, sendsFraction: null);
       await _type(tester, '4500٫5');
       expect(_text(tester), '4500.5');
       expect(_sentence, findsOneWidget);
@@ -285,7 +293,7 @@ void main() {
     });
 
     testWidgets('a whole number is answered as ever, by the same default', (WidgetTester tester) async {
-      final List<dynamic> out = await _pump(tester, _hours);
+      final List<dynamic> out = await _pump(tester, _hours, sendsFraction: null);
       await _type(tester, '٤٥٠٠');
       expect(out.last, 4500);
     });
