@@ -4195,8 +4195,9 @@ One thing the re-review of B5's fixes taught:
    proof was made to give a tester number its fixed code (`DEMO_ACCOUNTS`) whoever asked, so an account that was not
    a tester's could type a tester number as its contact number and use the proof's verify as a guess at the tester's
    SIGN-IN code: five attempts per ask, and none counted by `otp_demo`, the meter A2 keeps for exactly those guesses
-   (opus review of 86cae6383, probe `.git/mokawlon-2a/testnums/review2/`). Fixed in 6891329d1: the caller's own login
-   number must be a tester number too. **How to apply:** before a fixed or stored secret is accepted at a new door,
+   (opus review of 86cae6383, probe `.git/mokawlon-2a/testnums/review2/`). Fixed in 6891329d1 (the caller's own login
+   number must be a tester number too) and fc1b07d47 (the code is then the CALLER'S OWN, or one tester account could
+   still guess another's). **How to apply:** before a fixed or stored secret is accepted at a new door,
    name who may reach that door with it, and meter the door as the secret's first door is metered
    (the memory note «an unmetered secret is an oracle»).
 2. **The mutation helper's `git checkout --` restore wiped an uncommitted fix again** (this file, 1 Dec item 2 and 28
