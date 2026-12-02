@@ -202,6 +202,41 @@ Listing _old(String type, ListingOfferType offer, Map<String, dynamic> specs) {
   );
 }
 
+/// R43: a REQUIRED choice whose first option is retired. The test harness (and a seller who taps the first chip) answers a required choice with `options.first`, so a retired chip there is an answer the form would no longer offer.
+bool _firstIsRetired(SpecField f) => f.required && (f.kind == SpecKind.choice || f.kind == SpecKind.multiChoice) && f.options.isNotEmpty && f.retired.contains(f.options.first);
+
+/// Every question the catalogue can put in a form, with where it came from: the five shared blocks, each type's own declaration, `fieldsFor` and `askedFor` of every type under every mode it is offered in.
+List<({String where, SpecField f})> _everyQuestion() {
+  final List<({String where, SpecField f})> all = <({String where, SpecField f})>[];
+  const Map<String, List<SpecField>> blocks = <String, List<SpecField>>{
+    'kCommonFields': kCommonFields,
+    'kUnitFields': kUnitFields,
+    'kMachineFields': kMachineFields,
+    'kSupplyFields': kSupplyFields,
+    'kRentFields': kRentFields,
+    'kWantedFields': kWantedFields,
+  };
+  for (final MapEntry<String, List<SpecField>> b in blocks.entries) {
+    for (final SpecField f in b.value) {
+      all.add((where: 'block ${b.key} / ${f.key}', f: f));
+    }
+  }
+  for (final ListingTypeSpec spec in kListingTypes.values) {
+    for (final SpecField f in spec.fields) {
+      all.add((where: 'declaration ${spec.key} / ${f.key}', f: f));
+    }
+    for (final ListingOfferType offer in spec.offerTypes) {
+      for (final SpecField f in fieldsFor(spec, offer)) {
+        all.add((where: 'fieldsFor ${spec.key} / ${offer.name} / ${f.key}', f: f));
+      }
+      for (final SpecField f in askedFor(spec, offer)) {
+        all.add((where: 'askedFor ${spec.key} / ${offer.name} / ${f.key}', f: f));
+      }
+    }
+  }
+  return all;
+}
+
 bool _picked(WidgetTester tester, Finder scope, String word) => tester.widget<ChoiceChip>(inside(scope, find.widgetWithText(ChoiceChip, word))).selected;
 
 void main() {
@@ -508,6 +543,56 @@ void main() {
         );
       }
       expect(_openWith(spec, _sale, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (Breaker)'}).specs, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (بريكر)'}, reason: 'the renamed kind alone: no drive is invented');
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 4. the order guard
+  group('4. THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal C5b will declare and in the whole real catalogue', () {
+    test('THE PREDICATE: a required choice or multi-choice whose first option is retired is flagged; an optional one, a required one whose first is live, a required text and an empty list are not', () {
+      const List<String> two = <String>['أ', 'ب', 'أخرى'];
+      expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.choice, options: two, required: true, retired: <String>['أ'])), isTrue);
+      expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.multiChoice, options: two, required: true, retired: <String>['أ'])), isTrue);
+      expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.choice, options: two, required: false, retired: <String>['أ'])), isFalse, reason: 'optional: nothing fills it');
+      expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.choice, options: two, required: true, retired: <String>['ب'])), isFalse, reason: 'the second one retired');
+      expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.choice, options: two, required: true)), isFalse);
+      expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.text, required: true, retired: <String>['أ'])), isFalse);
+    });
+
+    test('THE LITERAL C5b WILL DECLARE: «أخرى» is last, no option repeats, every retired chip is an option, the old chips are retired and never first, the new chips are options and live, and the retired chips sit just before «أخرى»', () {
+      for (final _Decl d in _c5b) {
+        final Map<String, String> pairs = _pairs[d.type]![d.key]!;
+        expect(d.options.last, _other, reason: '${d.key}: «أخرى» last');
+        expect(d.options.toSet().length, d.options.length, reason: '${d.key}: an option twice');
+        for (final String r in d.retired) {
+          expect(d.options, contains(r), reason: '${d.key}: «$r» is retired and so must stay an option (a stored answer is valid)');
+        }
+        for (final MapEntry<String, String> p in pairs.entries) {
+          expect(d.retired, contains(p.key), reason: '${d.key}: the old chip «${p.key}» is retired');
+          expect(d.options.indexOf(p.key), greaterThan(0), reason: '${d.key}: the old chip «${p.key}» is not first');
+          expect(d.options, contains(p.value), reason: '${d.key}: the new chip «${p.value}» is an option');
+          expect(d.retired, isNot(contains(p.value)), reason: '${d.key}: the new chip «${p.value}» is live');
+        }
+        final List<String> beforeOther = d.options.sublist(d.options.length - 1 - d.retired.length, d.options.length - 1);
+        expect(beforeOther.toSet(), d.retired.toSet(), reason: '${d.key}: the retired chips sit just before «أخرى», after every live chip, so the drawn order of the live ones is today\'s');
+        expect(_firstIsRetired(SpecField(key: d.key, label: 'ل', kind: SpecKind.choice, options: d.options, required: true, retired: d.retired)), isFalse, reason: '${d.key}: the first option is live');
+        expect(d.retired.contains(d.options.first), isFalse, reason: '${d.key}: the first option is live (written out)');
+      }
+    });
+
+    test('THE REAL CATALOGUE: no required choice has a retired first option, in any shared block, any type\'s declaration, `fieldsFor` or `askedFor` of any type under any mode (the harness fills `options.first`)', () {
+      final List<({String where, SpecField f})> all = _everyQuestion();
+      final List<String> offenders = <String>[for (final q in all) if (_firstIsRetired(q.f)) q.where];
+      expect(offenders, isEmpty);
+      // CONTROL: the walk reached what it claims to (a walk of nothing is green too): the six required choices C5b renames the first of, asked in a sale, and a lower bound on the required choices met.
+      for (final String key in <String>['excavatorClass', 'craneKind', 'systemType', 'hammerKind', 'tyreKind', 'facadeSystem']) {
+        final Iterable<({String where, SpecField f})> met = all.where((q) => q.where.startsWith('askedFor') && q.where.endsWith('/ sale / $key'));
+        expect(met.length, 1, reason: key);
+        expect(met.single.f.required && met.single.f.kind == SpecKind.choice, isTrue, reason: '$key is a required choice');
+      }
+      final int requiredChoices = all.where((q) => q.f.required && q.f.kind == SpecKind.choice).length;
+      // ignore: avoid_print
+      print('C5f order guard: ${all.length} questions walked, $requiredChoices required choices, ${offenders.length} with a retired first option');
+      expect(requiredChoices, greaterThan(400));
     });
   });
 }
