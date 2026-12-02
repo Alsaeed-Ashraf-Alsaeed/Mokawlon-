@@ -4188,3 +4188,17 @@ One thing the re-review of B5's fixes taught:
 11. **«تعديل» feeding the form from the owner's own copy is a safety property, so it has its own test.** The public door has no licence answers since this batch, and the server's `keptSpecs` reads a declared key absent from an edit as cleared: a form fed the public copy erases the building permit on the first save. The test goes through the real page and form, with the public door answering a copy without the numbers (the wrong-pick fixture), and asserts the owner's door was asked, the public one never, and the send carries both numbers.
 12. **A guard that finds a label by its words needs the predicate tested over written labels.** Today's catalogue has no «تصريح» question, so dropping the word from the guard is an equivalent mutant against the catalogue; only a case over written labels (`رقم تصريح البناء` in, `رقم القطعة` out) kills it.
 13. **The queue's seven added columns do not move its plan.** EXPLAIN (ANALYZE, BUFFERS) at 30,000 rows as `mokawlon_app` and an elevated moderator (`pathwalk/r5PQ-logs/fix1/explain-pq.log`, probe `explain_pq.mjs`): the same scans and the same buffers on every tab, with and without the seven; only the select list widened.
+
+## 2026-12-02 — a tester's fixed code belongs to the tester's own account, not to the number (testnums)
+
+1. **A fixed code keyed on a NUMBER becomes that number's secret at every door that stores its hash.** The contact
+   proof was made to give a tester number its fixed code (`DEMO_ACCOUNTS`) whoever asked, so an account that was not
+   a tester's could type a tester number as its contact number and use the proof's verify as a guess at the tester's
+   SIGN-IN code: five attempts per ask, and none counted by `otp_demo`, the meter A2 keeps for exactly those guesses
+   (opus review of 86cae6383, probe `.git/mokawlon-2a/testnums/review2/`). Fixed in 6891329d1: the caller's own login
+   number must be a tester number too. **How to apply:** before a fixed or stored secret is accepted at a new door,
+   name who may reach that door with it, and meter the door as the secret's first door is metered
+   (the memory note «an unmetered secret is an oracle»).
+2. **The mutation helper's `git checkout --` restore wiped an uncommitted fix again** (this file, 1 Dec item 2 and 28
+   Nov): a one-off mutant run by hand, between an edit and its commit. Commit, then mutate — every time, including the
+   one mutant run outside the script.
