@@ -1230,10 +1230,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
   // G5 — one property's page
   // ---------------------------------------------------------------------
   // The click-through from G1, and the endpoint the view/response split was
-  // designed around: `contact_phone`, `national_address`, `location_url` and the
-  // FAL and extra licence numbers are carried HERE and dropped on the board. A buyer deciding
-  // needs the number to call and the licence to check; a card in a grid needs
-  // neither.
+  // designed around: `contact_phone`, `national_address` and `location_url` are carried HERE and dropped on the
+  // board. A buyer deciding needs the number to call and the licence to check; a card in a grid needs
+  // neither. The licence NUMBERS are not on this page for anybody since 0484 and pwR5-PQ: the FAL and extra
+  // licence numbers are blanked and their marks sent (`falVerified`, `extraLicensed`), the REGA ad licence's number
+  // is the one every viewer reads, and each spec licence's number is taken out of `specs` and its question named in
+  // `specLicences`. The owner's own copy (`/me/properties/:id`) and the moderators' queue row keep every number.
   //
   // A LEGACY ADDRESS GETS A REDIRECT AND NO BODY, exactly as C2 does. Whoever
   // follows an old marketplace link needs to be told where it went, and the

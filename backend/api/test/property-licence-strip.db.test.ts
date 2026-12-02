@@ -285,7 +285,22 @@ describe('THE DOORS THAT STAY: the owner\'s own copy carries the number the edit
   });
 });
 
+// What «names a licence» means to the guard below, as SQL over a column called `label`: «رخصة» and «الرخصة» hold «رخص»; «ترخيص» and «الترخيص» hold
+// «رخيص»; «تصريح» (a permit) holds itself (review NIT 3: a future «رقم تصريح …» question would have passed the guard unnoticed). The app's own
+// guard reads `RegExp('رخص|ترخيص|تصريح')` (property_deal_outcome_test.dart), the same three.
+const NAMES_A_LICENCE = `(label LIKE '%رخص%' OR label LIKE '%رخيص%' OR label LIKE '%تصريح%')`;
+
 describe('THE SET against the catalogue the page is filtered by', () => {
+  test('the guard\'s own words: a label with «رخص», «رخيص» or «تصريح» names a licence, and a plain number question does not', async (t) => {
+    if (needDb(t)) return;
+    const labels = ['رقم رخصة البناء', 'رخصة بئر', 'الترخيص السياحي', 'ترخيص صحي', 'رقم تصريح البناء', 'تصريح الأمانة', 'رقم القطعة', 'رقم المخطط', 'خطة الدفع'];
+    const rows = (await owner!.query(
+      `SELECT label FROM unnest($1::text[]) AS t(label) WHERE ${NAMES_A_LICENCE}`, [labels])).rows as { label: string }[];
+    // Compared sorted by JavaScript: the database's collation of Arabic is not the test's business.
+    assert.deepEqual(rows.map((r) => r.label).sort(), ['تصريح الأمانة', 'ترخيص صحي', 'رخصة بئر', 'رقم تصريح البناء', 'رقم رخصة البناء', 'الترخيص السياحي'].sort(),
+      'the guard\'s words name a licence it should not, or miss one it should');
+  });
+
   test('every TEXT question of the property catalogue whose label names a licence is one of the seven the strip knows, and each of the seven is asked of some type', async (t) => {
     if (needDb(t)) return;
     // Written out by hand, in the app's order, then sorted: never read from `LICENCE_SPEC_KEYS`.
@@ -293,7 +308,7 @@ describe('THE SET against the catalogue the page is filtered by', () => {
     // «رخصة» and «الرخصة» hold «رخص»; «ترخيص» and «الترخيص» hold «رخيص». A licence question added to the catalogue that the strip does not know
     // would publish its number to anybody: this is where it is found (the seed is what the page is filtered by, `spec_fields`).
     const rows = (await owner!.query(
-      `SELECT DISTINCT key FROM spec_fields WHERE catalogue = 'property' AND kind = 'text' AND (label LIKE '%رخص%' OR label LIKE '%رخيص%') ORDER BY key`)).rows as { key: string }[];
+      `SELECT DISTINCT key FROM spec_fields WHERE catalogue = 'property' AND kind = 'text' AND ${NAMES_A_LICENCE} ORDER BY key`)).rows as { key: string }[];
     assert.deepEqual(rows.map((r) => r.key), SEVEN,
       'a text question of the catalogue names a licence and the strip does not know it (or the strip names one the catalogue no longer asks): add it to LICENCE_SPEC_KEYS, kLicenceSpecBadges and the site\'s LICENCE_SPEC_BADGES together');
   });
