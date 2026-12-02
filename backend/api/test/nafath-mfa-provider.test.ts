@@ -95,7 +95,13 @@ describe('rabet: Elm\'s "Nafath App" API', () => {
 });
 
 describe('the mock', () => {
-  test('its answer is chosen by the last digit and the time since the request, and it keeps no state', async () => {
+  // The tester ids (owner, 2 Dec 2026): 40000000XX, the last two digits pick the answer. Written out, never built from
+  // the provider's prefix, so a changed prefix fails here rather than moving the test with it.
+  test('the tester ids pass the form, as every one of the hundred must', () => {
+    for (let n = 0; n < 100; n++) assert.equal(nationalIdLooksValid(`40000000${String(n).padStart(2, '0')}`), true, String(n));
+  });
+
+  test('its answer is chosen by the last two digits and the time since the request, and it keeps no state', async () => {
     let now = 1_800_000_000_000;
     const m = mockMfaProvider({ now: () => now });
     const ask = async (nationalId: string) => {
@@ -104,19 +110,44 @@ describe('the mock', () => {
       assert.match(r.transId, /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/);
       return r.transId;
     };
-    const ok = idEnding('4'), no = idEnding('0'), late = idEnding('9');
-    const [t1, t0, t9] = [await ask(ok), await ask(no), await ask(late)];
+    const ok = '4000000010', okToo = '4000000099', no = '4000000001', late = '4000000002';
+    const [t1, t99, t0, t9] = [await ask(ok), await ask(okToo), await ask(no), await ask(late)];
     // A second provider (a restarted API) answers the same: the time is in the transId.
     const again = mockMfaProvider({ now: () => now });
     const status = (id: string, t: string) => again.status({ nationalId: id, transId: t, random: '10' });
-    assert.deepEqual([await status(ok, t1), await status(no, t0), await status(late, t9)], ['WAITING', 'WAITING', 'WAITING']);
+    const all = async () => [await status(ok, t1), await status(okToo, t99), await status(no, t0), await status(late, t9)];
+    assert.deepEqual(await all(), ['WAITING', 'WAITING', 'WAITING', 'WAITING']);
     now += 4_000;
-    assert.deepEqual([await status(ok, t1), await status(no, t0), await status(late, t9)], ['WAITING', 'REJECTED', 'WAITING']);
+    assert.deepEqual(await all(), ['WAITING', 'WAITING', 'REJECTED', 'WAITING']);
     now += 4_000;
-    assert.deepEqual([await status(ok, t1), await status(no, t0), await status(late, t9)], ['COMPLETED', 'REJECTED', 'WAITING']);
+    assert.deepEqual(await all(), ['COMPLETED', 'COMPLETED', 'REJECTED', 'WAITING']);
     now += 172_000;
     assert.equal(await status(late, t9), 'EXPIRED');
     assert.equal(await again.status({ nationalId: ok, transId: 'zz', random: '10' }), 'EXPIRED', 'a transId it never minted');
+    // An id it refuses has no request to answer for, even under a transId it minted.
+    assert.equal(await status('4000000000', t1), 'EXPIRED');
+  });
+
+  test('03 is Elm down; 00, 04…09 and every id that is not a tester id are refused, before any request exists', async () => {
+    const m = mockMfaProvider();
+    const problem = async (nationalId: string) => {
+      try { await m.request({ requestId: 'x', nationalId }); } catch (e) {
+        assert.ok(e instanceof MfaProviderError, String(e));
+        assert.ok(nationalId === '' || !e.message.includes(nationalId), `the failure's text carries the id: ${e.message}`);
+        return e.problem;
+      }
+      return 'taken';
+    };
+    assert.equal(await problem('4000000003'), 'unavailable');
+    await assert.rejects(m.status({ nationalId: '4000000003', transId: '00000000-0000-0000-0000-000000000000', random: '10' }),
+      (e: unknown) => e instanceof MfaProviderError && e.problem === 'unavailable');
+    // The first, a middle and the ninth digit changed; short, long; a real-shaped national id and iqama; the old rule's ids.
+    for (const id of ['4000000000', '4000000004', '4000000005', '4000000009', '3000000010', '4100000010', '4000010010',
+      '4000000110', '400000010', '40000000100', ID, withCheck('200000007'), idEnding('4'), idEnding('3', 100000100), '']) {
+      assert.equal(await problem(id), 'refused', JSON.stringify(id));
+    }
+    // CONTROL: the same door takes a tester id.
+    assert.equal(await problem('4000000010'), 'taken');
   });
 });
 

@@ -6,12 +6,17 @@
 // publishing, as the owner asked of REGA being down.
 //
 // `mock` exists ONLY with REGA_ALLOW_MOCK=1|true|yes (Nafath's rule, for its reason: a mock reachable in production
-// would mint the badge). It keeps no state. Its answers are chosen by the number, so every branch can be driven from
-// a phone. A number is ten digits; anything else is not found.
-//   ad licence  ends in 0 -> not found · 9 -> expired · 8 -> the city does not match · 7 -> the type does not match ·
-//               anything else -> valid for a year, its city and type the ad's own
-//   FAL         ends in 0 -> not found · 9 -> expired · 1 -> valid for 10 days (to see the reminders and the lapse) ·
-//               anything else -> valid for a year
+// would mint the badge). It keeps no state. It knows only the TESTER NUMBERS (the owner, 2 Dec 2026, first-hand: each
+// check a fixed number whose last two digits pick the answer, and a number changed anywhere else does not work):
+// ten digits, a fixed eight-digit prefix per kind, then two digits. Every other number is not found, so a real
+// licence typed into a staging phone never comes back verified.
+//   ad licence  70000000XX   10…99 -> valid for a year, its city and type the ad's own (each a different licence: one
+//                            standing ad per licence, so a second ad on the same number answers «in use») ·
+//                            01 -> expired · 02 -> valid until tomorrow (to see the ad retired when it lapses) ·
+//                            03 -> REGA does not answer (publishing blocked) · 04 -> the city does not match ·
+//                            05 -> the type does not match · 00, 06…09 -> not found
+//   FAL         80000000XX   10…99 -> valid for a year · 01 -> expired · 02 -> valid for 10 days (to see the reminders
+//                            and the lapse) · 03 -> REGA does not answer · 00, 04…09 -> not found
 
 export type AdAnswer = 'valid' | 'not_found' | 'expired' | 'city_mismatch' | 'type_mismatch';
 export type FalAnswer = 'valid' | 'not_found' | 'expired';
@@ -28,7 +33,13 @@ export interface RegaProvider {
   fal(a: { number: string }): Promise<{ answer: FalAnswer; expiresOn: string | null }>;
 }
 
-const TEN_DIGITS = /^\d{10}$/;
+/** The tester numbers' prefixes, one per kind (see the header). */
+const AD_PREFIX = '70000000', FAL_PREFIX = '80000000';
+/** The two digits after the kind's prefix, or null when the number is not one of that kind's tester numbers. */
+function testerCode(number: string, prefix: string): number | null {
+  const m = /^(\d{8})(\d{2})$/.exec(number);
+  return m && m[1] === prefix ? Number(m[2]) : null;
+}
 /** Riyadh's date `days` from now, as REGA would write an end date. */
 function riyadhDayFrom(now: number, days: number): string {
   const d = new Date(now + 3 * 3600_000 + days * 86_400_000);
@@ -36,25 +47,31 @@ function riyadhDayFrom(now: number, days: number): string {
 }
 
 export function mockRegaProvider(now: () => number = Date.now): RegaProvider {
+  const notFound = { answer: 'not_found', expiresOn: null } as const;
   return {
     name: 'mock-rega',
     async adLicence({ number }) {
-      if (!TEN_DIGITS.test(number)) return { answer: 'not_found', expiresOn: null };
-      switch (number.at(-1)) {
-        case '0': return { answer: 'not_found', expiresOn: null };
-        case '9': return { answer: 'expired', expiresOn: null };
-        case '8': return { answer: 'city_mismatch', expiresOn: null };
-        case '7': return { answer: 'type_mismatch', expiresOn: null };
-        default: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365) };
+      const code = testerCode(number, AD_PREFIX);
+      if (code === null) return notFound;
+      if (code >= 10) return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365) };
+      switch (code) {
+        case 1: return { answer: 'expired', expiresOn: null };
+        case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 1) };
+        case 3: throw new RegaUnavailableError('the mock answers as REGA down');
+        case 4: return { answer: 'city_mismatch', expiresOn: null };
+        case 5: return { answer: 'type_mismatch', expiresOn: null };
+        default: return notFound;
       }
     },
     async fal({ number }) {
-      if (!TEN_DIGITS.test(number)) return { answer: 'not_found', expiresOn: null };
-      switch (number.at(-1)) {
-        case '0': return { answer: 'not_found', expiresOn: null };
-        case '9': return { answer: 'expired', expiresOn: null };
-        case '1': return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 10) };
-        default: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365) };
+      const code = testerCode(number, FAL_PREFIX);
+      if (code === null) return notFound;
+      if (code >= 10) return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 365) };
+      switch (code) {
+        case 1: return { answer: 'expired', expiresOn: null };
+        case 2: return { answer: 'valid', expiresOn: riyadhDayFrom(now(), 10) };
+        case 3: throw new RegaUnavailableError('the mock answers as REGA down');
+        default: return notFound;
       }
     },
   };

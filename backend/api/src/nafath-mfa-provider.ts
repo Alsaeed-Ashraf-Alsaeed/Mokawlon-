@@ -8,9 +8,13 @@
 //
 // `mock` drives the same code path with no Elm, and exists ONLY when NAFATH_ALLOW_MOCK is 1, true or yes
 // (the redirect mock's rule, for its reason: a mock reachable in production would mint the badge). It keeps no
-// state: the time of the request is carried in its transId, so a restart of the API loses nothing. Its answers
-// are chosen by the id's last digit, so every branch can be driven from a phone:
-//   0 -> REJECTED after 4 s · 9 -> WAITING until the number's time is up, then EXPIRED · else COMPLETED after 8 s.
+// state: the time of the request is carried in its transId, so a restart of the API loses nothing. It knows only the
+// TESTER IDS (the owner, 2 Dec 2026, first-hand: a fixed number whose last two digits pick the answer, and a number
+// changed anywhere else does not work): 40000000XX, ten digits. A leading 4 is one Elm's pattern admits and carries no
+// check digit (`nationalIdLooksValid`), so all hundred pass the form, and none is a citizen's (1…) or a resident's (2…).
+//   10…99 -> COMPLETED after 8 s, each a different person (one identity, one account: a second account on the same
+//            id is told it is taken) · 01 -> REJECTED after 4 s · 02 -> WAITING until the number's time is up, then
+//            EXPIRED · 03 -> Elm does not answer (unavailable) · 00, 04…09 and every other id -> Elm refuses it.
 import { randomInt, randomUUID } from 'node:crypto';
 
 export type MfaElmStatus = 'WAITING' | 'REJECTED' | 'EXPIRED' | 'COMPLETED';
@@ -93,23 +97,39 @@ export interface MockMfaTimes { completeAfterMs?: number; rejectAfterMs?: number
 
 /** The mock's transId: a uuid whose first 48 bits are the request's time in ms, as a uuidv7's are. */
 const stamp = (ms: number) => ms.toString(16).padStart(12, '0');
+/** What the mock does with an id (see the header): the two digits after the tester prefix pick it. */
+type MockFate = 'complete' | 'reject' | 'expire' | 'down' | 'refuse';
+function mockFate(nationalId: string): MockFate {
+  const m = /^40000000(\d{2})$/.exec(nationalId);
+  if (!m) return 'refuse';
+  const code = Number(m[1]);
+  if (code >= 10) return 'complete';
+  return code === 1 ? 'reject' : code === 2 ? 'expire' : code === 3 ? 'down' : 'refuse';
+}
 export function mockMfaProvider(times: MockMfaTimes = {}): NafathMfaProvider {
   const now = times.now ?? Date.now;
   const complete = times.completeAfterMs ?? 8_000, reject = times.rejectAfterMs ?? 4_000, expire = times.expireAfterMs ?? 180_000;
+  const failFor = (fate: MockFate) => {
+    if (fate === 'down') throw new MfaProviderError('unavailable', 'the mock answers as Elm down');
+    if (fate === 'refuse') throw new MfaProviderError('refused', 'the mock knows only the tester ids');
+  };
   return {
     name: 'mock-mfa',
-    async request() {
+    async request({ nationalId }) {
+      failFor(mockFate(nationalId));
       const u = randomUUID().replace(/-/g, '');
       const hex = stamp(now()) + u.slice(12);
       return { transId: `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20, 32)}`, random: String(randomInt(10, 100)) };
     },
     async status({ nationalId, transId }) {
+      const fate = mockFate(nationalId);
+      if (fate === 'down') failFor(fate);
       const at = parseInt(transId.replace(/-/g, '').slice(0, 12), 16);
-      if (!Number.isFinite(at)) return 'EXPIRED';
+      // An id it refuses has no request at Elm, as a transId it never minted has none.
+      if (fate === 'refuse' || !Number.isFinite(at)) return 'EXPIRED';
       const age = now() - at;
-      const last = nationalId.at(-1);
-      if (last === '0') return age >= reject ? 'REJECTED' : 'WAITING';
-      if (last === '9') return age >= expire ? 'EXPIRED' : 'WAITING';
+      if (fate === 'reject') return age >= reject ? 'REJECTED' : 'WAITING';
+      if (fate === 'expire') return age >= expire ? 'EXPIRED' : 'WAITING';
       return age >= complete ? 'COMPLETED' : 'WAITING';
     },
   };

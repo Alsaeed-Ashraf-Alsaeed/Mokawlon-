@@ -100,8 +100,10 @@ describe('«تحقق الآن» on the ad licence', () => {
     const app = server();
     await meters();
     const want: [string, string][] = [
-      ['7300000011', 'valid'], ['7300000010', 'not_found'], ['7300000019', 'expired'],
-      ['7300000018', 'city_mismatch'], ['7300000017', 'type_mismatch'], ['123', 'not_found'],
+      // The tester numbers (owner, 2 Dec 2026), and two that are not: the old rule's valid one, and a short one.
+      ['7000000010', 'valid'], ['7000000000', 'not_found'], ['7000000001', 'expired'],
+      ['7000000004', 'city_mismatch'], ['7000000005', 'type_mismatch'], ['7000000002', 'valid'],
+      ['7300000011', 'not_found'], ['123', 'not_found'],
     ];
     for (const [number, status] of want) {
       const res = await ad(app, { number, propertyType: 'villa', cityId: null });
@@ -113,11 +115,11 @@ describe('«تحقق الآن» on the ad licence', () => {
       assert.equal(res.headers['cache-control'], 'private, no-store');
     }
     const kept = (await owner!.query(
-      "SELECT outcome FROM rega_checks WHERE account_id = $1 AND kind = 'ad' ORDER BY id DESC LIMIT 6", [me.id])).rows;
+      "SELECT outcome FROM rega_checks WHERE account_id = $1 AND kind = 'ad' ORDER BY id DESC LIMIT $2", [me.id, want.length])).rows;
     assert.deepEqual(kept.map((r) => r.outcome).reverse(), want.map(([, s]) => s));
     const told = await notices();
     assert.equal(told[0], 'لم يتم التحقق من ترخيص الإعلان');
-    assert.ok(told.slice(0, 6).includes('تم التحقق من ترخيص الإعلان'));
+    assert.ok(told.slice(0, want.length).includes('تم التحقق من ترخيص الإعلان'));
     await app.close();
   });
 
@@ -128,11 +130,11 @@ describe('«تحقق الآن» on the ad licence', () => {
     const other = await fixture(
       `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, area, ad_license_number,
                                ad_license_expiry, is_active)
-       VALUES ($1, $2, 'فيلا قديمة', 'villa', 'sale', 'sale', 300, '7300000022', (now() AT TIME ZONE 'Asia/Riyadh')::date + 90, false)
+       VALUES ($1, $2, 'فيلا قديمة', 'villa', 'sale', 'sale', 300, '7000000022', (now() AT TIME ZONE 'Asia/Riyadh')::date + 90, false)
        RETURNING id`, [me.id, `rega-${process.pid}-${Date.now()}`]);
-    assert.equal((await ad(app, { number: '7300000022', propertyType: 'villa' })).json().status, 'in_use');
+    assert.equal((await ad(app, { number: '7000000022', propertyType: 'villa' })).json().status, 'in_use');
     // CONTROL: that advertisement itself, being edited, is not «in use» by itself.
-    assert.equal((await ad(app, { number: '7300000022', propertyType: 'villa', propertyId: other })).json().status, 'valid');
+    assert.equal((await ad(app, { number: '7000000022', propertyType: 'villa', propertyId: other })).json().status, 'valid');
     await app.close();
   });
 
@@ -159,14 +161,29 @@ describe('«تحقق الآن» on the ad licence', () => {
     await none.close();
   });
 
+  test('the mock\'s 03 is REGA down through the routes: 503, recorded as unavailable, for both kinds', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    await meters();
+    const res = await ad(app, { number: '7000000003', propertyType: 'villa' });
+    assert.equal(res.statusCode, 503, res.body);
+    assert.deepEqual(res.json().error, { code: 'provider_unavailable', reason: 'rega' });
+    const fal = await app.inject({ method: 'POST', url: '/api/v1/rega/fal/check', payload: { number: '8000000003' }, headers: me.headers });
+    assert.equal(fal.statusCode, 503, fal.body);
+    const last = (await owner!.query(
+      'SELECT kind, outcome FROM rega_checks WHERE account_id = $1 ORDER BY id DESC LIMIT 2', [me.id])).rows;
+    assert.deepEqual(last, [{ kind: 'fal', outcome: 'unavailable' }, { kind: 'ad', outcome: 'unavailable' }]);
+    await app.close();
+  });
+
   test(`the meter: ${REGA_CHECKS.perHour} an hour per kind, then 429 with a retry-after`, async (t) => {
     if (needDb(t)) return;
     const app = server();
     await meters();
     for (let i = 0; i < REGA_CHECKS.perHour; i++) {
-      assert.equal((await ad(app, { number: '7300000041', propertyType: 'villa' })).statusCode, 200, `press ${i + 1}`);
+      assert.equal((await ad(app, { number: '7000000041', propertyType: 'villa' })).statusCode, 200, `press ${i + 1}`);
     }
-    const spent = await ad(app, { number: '7300000041', propertyType: 'villa' });
+    const spent = await ad(app, { number: '7000000041', propertyType: 'villa' });
     assert.equal(spent.statusCode, 429);
     assert.equal(spent.json().error.code, 'too_many_attempts');
     assert.equal(spent.headers['retry-after'], '3600');
@@ -183,13 +200,13 @@ describe('«تحقق الآن» on FAL, once per account', () => {
     const app = server();
     await meters();
     const fal = (number: string) => app.inject({ method: 'POST', url: '/api/v1/rega/fal/check', payload: { number }, headers: me.headers });
-    const no = (await fal('1100000000')).json();
+    const no = (await fal('8000000000')).json();
     assert.deepEqual([no.status, no.expiresOn, no.fal.current], ['not_found', null, false]);
-    assert.equal((await fal('1100000009')).json().status, 'expired');
-    const yes = (await fal('1100000002')).json();
+    assert.equal((await fal('8000000001')).json().status, 'expired');
+    const yes = (await fal('8000000010')).json();
     assert.equal(yes.status, 'verified');
     assert.match(yes.expiresOn, /^\d{4}-\d{2}-\d{2}$/);
-    assert.deepEqual(yes.fal, { number: '1100000002', current: true, expiresOn: yes.expiresOn, lapsed: false });
+    assert.deepEqual(yes.fal, { number: '8000000010', current: true, expiresOn: yes.expiresOn, lapsed: false });
     const read = await app.inject({ method: 'GET', url: '/api/v1/rega/fal', headers: me.headers });
     assert.deepEqual(read.json(), yes.fal);
     assert.equal((await notices())[0], 'تم التحقق من رخصة فال');

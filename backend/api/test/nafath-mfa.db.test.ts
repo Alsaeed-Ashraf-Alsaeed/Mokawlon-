@@ -313,18 +313,43 @@ describe('نفاذ in the app: the number flow', () => {
     } finally { await app.close(); }
   });
 
-  test('the mock, end to end through the routes: completed after its delay', async (t) => {
-    if (needDb(t)) return; await freshMeters(); await closeAll(b); await unverify(b);
+  test('the mock, end to end through the routes: a tester id completes after its delay, and is one identity', async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await closeAll(b); await unverify(a); await unverify(b);
     let now = Date.now();
     const app = serve(mockMfaProvider({ now: () => now }));
     try {
-      const id = idEnding('3', 100000100);
+      // The tester ids (owner, 2 Dec 2026): 40000000XX, 10…99 completes.
+      const id = '4000000013';
+      ALL_IDS.push(id);
       const v = (await start(app, b, id)).json();
       assert.equal((await poll(app, b, v.id)).json().status, 'waiting');
       now += 8_000; await unthrottle(v.id);
       assert.equal((await poll(app, b, v.id)).json().status, 'binding');
       assert.equal((await row(v.id)).provider, 'mock-mfa');
-      ALL_IDS.push(id);
+      await bindIdentities(worker!);
+      assert.equal((await poll(app, b, v.id)).json().status, 'verified');
+      // A second account on the same tester id: approved by the mock, refused at the binding.
+      const va = (await start(app, a, id)).json();
+      now += 8_000; await unthrottle(va.id);
+      assert.equal((await poll(app, a, va.id)).json().status, 'binding');
+      await bindIdentities(worker!);
+      assert.equal((await poll(app, a, va.id)).json().status, 'identity_taken');
+    } finally { await app.close(); }
+  });
+
+  test('the mock through the routes: 03 is Elm down, and an id that is not a tester id is refused', async (t) => {
+    if (needDb(t)) return; await freshMeters(); await closeAll(a); await unverify(a);
+    const app = serve(mockMfaProvider());
+    try {
+      ALL_IDS.push('4000000003', '4000000000', '4000100010');
+      const count = async () => Number((await owner!.query('SELECT count(*) AS n FROM nafath_transactions WHERE account_id = $1', [a.id])).rows[0].n);
+      const n = await count();
+      assert.deepEqual(errorOf(await start(app, a, '4000000003')), { status: 503, code: 'provider_unavailable' });
+      // 00, a middle digit changed, and a real-shaped national id: each passes the form and is refused by the mock.
+      for (const id of ['4000000000', '4000100010', ID_B]) {
+        assert.deepEqual(errorOf(await start(app, a, id)), { status: 400, code: 'nafath_refused' }, id);
+      }
+      assert.equal(await count(), n, 'a request the mock did not take was written');
     } finally { await app.close(); }
   });
 
