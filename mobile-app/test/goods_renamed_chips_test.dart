@@ -520,6 +520,17 @@ void main() {
       }
     });
 
+    test('A MODE THE TYPE DOES NOT OFFER: a tyre, a curtain wall and a lift are not hired, so a row holding a hire opens with NO offer and no fold (as every fold: nothing is folded into a form that cannot draw the question)', () {
+      for (final p in _allPairs().where((p) => _soldOnly.contains(p.type))) {
+        for (final ListingOfferType stored in <ListingOfferType>[_rent, _wantRent]) {
+          final ListingOpening opened = _openWith(_asC5b(_declOf(p.type)), stored, <String, dynamic>{p.key: p.old});
+          expect(opened.offer, isNull, reason: '${p.type} / ${stored.name}: CONTROL, the type is not offered in this mode');
+          expect(opened.specs, <String, dynamic>{p.key: p.old}, reason: '${p.type} / ${stored.name}');
+        }
+        expect(_openWith(_asC5b(_declOf(p.type)), _sale, <String, dynamic>{p.key: p.old}).specs, <String, dynamic>{p.key: p.neu}, reason: '${p.type}: CONTROL, the same row held as a sale folds');
+      }
+    });
+
     test('the rest of the opening is not touched: the offer, the unit, the quantity, the price, the model and what is held are what they were with no fold', () {
       for (final p in _allPairs()) {
         final ListingTypeSpec live = _asC5b(_declOf(p.type));
