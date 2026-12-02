@@ -397,16 +397,19 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { kind } = req.body as { kind: ContactKind };
-    // The fixed code only when a TESTER ACCOUNT asks (the opus review of 86cae6383, MEDIUM-1). Were it the number's
-    // whoever asked, an account that is not a tester could type a tester number and turn every wrong answer at verify
-    // into an unmetered guess at that tester's SIGN-IN code (A2 meters a tester's guesses, `otp_demo`; this door does
-    // not). Any other caller takes the ordinary path: a fresh code, sent to the number.
+    // A fixed code only when a TESTER ACCOUNT asks, and it is the CALLER'S OWN (the opus review of 86cae6383:
+    // MEDIUM-1, then LOW-2 of 6891329d1). Keyed on the number, an account that is not a tester's could type a tester
+    // number and turn every wrong answer at verify into an unmetered guess at that tester's SIGN-IN code (A2 meters a
+    // tester's guesses, `otp_demo`; this door does not); and a tester account could do the same to another tester's.
+    // With the caller's own code there is nothing to learn: the caller already holds it. Any other caller, or a number
+    // that is not a tester number, takes the ordinary path: a fresh code, sent to the number.
     const callerPhone = await withActor(r.tx, r.actor, async (tx) =>
       (await tx.query('SELECT phone FROM accounts WHERE id = app_account_id()')).rows[0]?.phone as string | undefined);
-    const fixed = callerPhone !== undefined && r.auth.cfg.demoCodes.has(callerPhone) ? r.auth.cfg.demoCodes : NO_FIXED_CODES;
+    const callerCode = callerPhone === undefined ? undefined : r.auth.cfg.demoCodes.get(callerPhone);
+    const fixedFor = (phone: string) => (callerCode !== undefined && r.auth.cfg.demoCodes.has(phone) ? callerCode : undefined);
     let issued;
     try {
-      issued = await issueCode(fixed, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
+      issued = await issueCode(fixedFor, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
         const o = await requestContactProof(tx, kind, proofHash(r.auth.cfg.pepper, r.actor.accountId, kind, code));
         if (o.outcome === 'sent') picked(o.phone);
         return o;
@@ -471,7 +474,7 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     // the caller's, so only a tester account can ever be given a fixed code here.
     let issued;
     try {
-      issued = await issueCode(r.auth.cfg.demoCodes, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
+      issued = await issueCode((phone) => r.auth.cfg.demoCodes.get(phone), (code, picked) => withActor(r.tx, r.actor, async (tx) => {
         const o = await requestDeleteCode(tx, deleteCodeHash(r.auth.cfg.pepper, r.actor.accountId, code));
         if (o.outcome === 'sent') picked(o.phone);
         return o;
@@ -727,8 +730,6 @@ const KIND = { type: 'string', enum: ['contact', 'whatsapp'] } as const;
 /** How long a proof code lives: 0222's `expires_at`. */
 const PROOF_TTL_SECONDS = 300;
 
-/** No number has a fixed code: the map an account that is not a tester's is given. */
-const NO_FIXED_CODES: ReadonlyMap<string, string> = new Map();
 /** Thrown inside an issue's transaction to roll it back: the number the database picked is a tester number. */
 class TesterNumber extends Error {
   readonly phone: string;
@@ -741,24 +742,25 @@ export class NumberMoved extends Error {
 
 /**
  * Issues a code for a number the DATABASE picks (the contact number of a kind, or the login number) and says which code
- * to send, or null when none is sent. A tester number (DEMO_ACCOUNTS) gets its fixed code and nothing is sent, as A1
- * does for signing in (the owner, 28 Nov 2026: «the code is static … no need for actual message sending»; 2 Dec 2026:
- * the contact proof and the deletion code too). The number is known only once the issue has run, so the first issue
- * runs with a fresh code; when it picked a tester number its transaction is rolled back — its hash, its cooldown and
- * its meters with it — and the code is issued again with that number's fixed code, kept only if the database picks
- * the same number again. Any other number takes the one transaction it always took.
+ * to send, or null when none is sent. A number `fixedFor` gives a code is a tester number: that code is issued and
+ * nothing is sent, as A1 does for signing in (the owner, 28 Nov 2026: «the code is static … no need for actual message
+ * sending»; 2 Dec 2026: the contact proof and the deletion code too). Each route says WHICH code (`fixedFor`): the
+ * deletion code, the login number's own; the contact proof, the calling tester account's own. The number is known only
+ * once the issue has run, so the first issue runs with a fresh code; when it picked a tester number its transaction is
+ * rolled back — its hash, its cooldown and its meters with it — and the code is issued again with the fixed code, kept
+ * only if the database picks the same number again. Any other number takes the one transaction it always took.
  */
 export async function issueCode<T extends { outcome: string; phone?: string }>(
-  fixedCodes: ReadonlyMap<string, string>,
+  fixedFor: (phone: string) => string | undefined,
   issue: (code: string, picked: (phone: string) => void) => Promise<T>,
 ): Promise<{ out: T; send: string | null }> {
   const fresh = newCode();
   try {
-    const out = await issue(fresh, (phone) => { if (fixedCodes.has(phone)) throw new TesterNumber(phone); });
+    const out = await issue(fresh, (phone) => { if (fixedFor(phone) !== undefined) throw new TesterNumber(phone); });
     return { out, send: fresh };
   } catch (e) {
     if (!(e instanceof TesterNumber)) throw e;
-    const out = await issue(fixedCodes.get(e.phone)!, (phone) => { if (phone !== e.phone) throw new NumberMoved(); });
+    const out = await issue(fixedFor(e.phone)!, (phone) => { if (phone !== e.phone) throw new NumberMoved(); });
     return { out, send: null };
   }
 }

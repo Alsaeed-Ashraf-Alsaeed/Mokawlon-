@@ -9,6 +9,7 @@ import assert from 'node:assert/strict';
 import { issueCode, NumberMoved } from '../src/me-routes.ts';
 
 const FIXED = new Map([['+966552195001', '246810']]);
+const fixedFor = (phone: string) => FIXED.get(phone);
 type Out = { outcome: 'sent'; phone: string } | { outcome: 'cooldown' };
 /** An issue that picks the numbers in `picks`, one per run, and records each run's code and whether it was kept. */
 function fake(picks: (string | null)[]) {
@@ -27,7 +28,7 @@ function fake(picks: (string | null)[]) {
 describe('issueCode', () => {
   test('another number: one run, kept, and its fresh code is the one to send', async () => {
     const f = fake(['+966552195003']);
-    const r = await issueCode(FIXED, f.issue);
+    const r = await issueCode(fixedFor, f.issue);
     assert.equal(f.runs.length, 1);
     assert.equal(f.runs[0].kept, true);
     assert.match(r.send ?? '', /^\d{6}$/);
@@ -35,7 +36,7 @@ describe('issueCode', () => {
   });
   test('a tester number: the first run is rolled back, the second is kept with the fixed code, nothing to send', async () => {
     const f = fake(['+966552195001', '+966552195001']);
-    const r = await issueCode(FIXED, f.issue);
+    const r = await issueCode(fixedFor, f.issue);
     assert.deepEqual(f.runs.map((x) => x.kept), [false, true]);
     assert.equal(f.runs[1].code, '246810');
     assert.equal(r.send, null);
@@ -44,13 +45,13 @@ describe('issueCode', () => {
   test('the number moves between the two runs: NumberMoved, and the second run is not kept', async () => {
     for (const second of ['+966552195003', '+966552195002']) {
       const f = fake(['+966552195001', second]);
-      await assert.rejects(issueCode(FIXED, f.issue), (e: unknown) => e instanceof NumberMoved);
+      await assert.rejects(issueCode(fixedFor, f.issue), (e: unknown) => e instanceof NumberMoved);
       assert.deepEqual(f.runs.map((x) => x.kept), [false, false], second);
     }
   });
   test('an answer that sent nothing is passed through with the fresh code untouched', async () => {
     const f = fake([null]);
-    const r = await issueCode(FIXED, f.issue);
+    const r = await issueCode(fixedFor, f.issue);
     assert.deepEqual(r.out, { outcome: 'cooldown' });
     assert.equal(f.runs.length, 1);
   });

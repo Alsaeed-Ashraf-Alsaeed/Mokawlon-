@@ -6,8 +6,9 @@
 //
 // The owner, 28 Nov 2026: «the code is static and store it in the backend … no need for actual message sending», for
 // signing in; 2 Dec 2026: the contact proof and the deletion code too, and spare numbers to sign up with. A tester
-// account's code to a tester number is never sent; its fixed code is the one that works; any other number, or any
-// account that is not a tester's, is sent a fresh code as before; and a fixed code proves nothing anywhere else.
+// account's code to a tester number is never sent, and the code that works is the TESTER ACCOUNT'S OWN fixed code (so
+// the door teaches nobody another tester's code); any other number, or any account that is not a tester's, is sent a
+// fresh code as before; and a fixed code proves nothing anywhere else.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -100,7 +101,7 @@ const post = (app: App, h: Record<string, string>, url: string, payload?: object
   app.inject({ method: 'POST', url, headers: h, ...(payload ? { payload } : {}) });
 
 describe('a tester number is never sent a code; its fixed code is the one that works', () => {
-  test('the contact proof: a tester number gets no message and its fixed code proves it; another number is sent one', async (t) => {
+  test('the contact proof: a tester number gets no message and the tester account\'s own code proves it; another number is sent one', async (t) => {
     if (needDb(t)) return;
     const app = server();
     const b = await signIn(app, T_BUILDER, true);
@@ -112,9 +113,9 @@ describe('a tester number is never sent a code; its fixed code is the one that w
     assert.equal((await post(app, b.headers, '/api/v1/me/contact-proof', { kind: 'contact' })).json().error.code, 'cooldown');
     const wrong = await post(app, b.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: '000000' });
     assert.deepEqual([wrong.statusCode, wrong.json().error.code], [400, 'wrong_code']);
-    // The fixed code of ANOTHER tester number proves nothing here.
-    assert.equal((await post(app, b.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_BUILDER) })).json().error.code, 'wrong_code');
-    const ok = await post(app, b.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_CONTACT) });
+    // The typed tester number's own code proves nothing here (that would make this door a guess at its sign-in code).
+    assert.equal((await post(app, b.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_CONTACT) })).json().error.code, 'wrong_code');
+    const ok = await post(app, b.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_BUILDER) });
     assert.equal(ok.statusCode, 200, ok.body);
     assert.equal(ok.json().contractor.contactPhoneProved, true);
 
@@ -150,7 +151,7 @@ describe('a tester number is never sent a code; its fixed code is the one that w
     await owner!.query("UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE account_id = $1", [b2.id]);
     assert.deepEqual((await post(app, b2.headers, '/api/v1/me/contact-proof', { kind: 'contact' })).json(), { error: { code: 'daily_limit' } });
     assert.equal(sentTo(T_CONTACT).length, 0);
-    assert.equal((await post(app, b2.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_CONTACT) })).statusCode, 200);
+    assert.equal((await post(app, b2.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_BUILDER2) })).statusCode, 200);
     await app.close();
   });
 
