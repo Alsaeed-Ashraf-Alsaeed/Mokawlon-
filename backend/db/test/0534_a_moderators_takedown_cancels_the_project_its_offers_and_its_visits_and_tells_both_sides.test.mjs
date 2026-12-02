@@ -467,6 +467,15 @@ describe('RP (cont.): the two projects that are only HIDDEN (cases 5, 6, 7), and
     assert.deepEqual(shape(await inbox(h)), [NOTICE(GONE_VISIT.title, GONE_VISIT.body, 'myOffers')]);
   });
 
+  test('RP-29 (a decision the plan left) a hide-only takedown of a completed project whose customer is SUSPENDED still ends the live visit (the end is not gated by owner_visible), and tells nobody (today\'s set is: the project must be on the board)', async () => {
+    const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true });
+    const req = await project(cu, { status: 'completed' }); await offer(req, h, { status: 'approved', visit: 'confirmed' });
+    await inEtl('UPDATE requests SET owner_visible = false WHERE id = $1', [req]);
+    await takeDown(modA, await report(reporter, cu, req));
+    assert.deepEqual([(await offers(req))[h].visit, (await offers(req))[h].mark], ['none', null]);
+    assert.equal(await total([h]), 0, 'a contractor was told of a project that was not on the board');
+  });
+
   test('RP-10 (case 7) a SECOND report on a project already hidden hides nothing and tells nobody: the project\'s stamps and every inbox are as the first takedown left them', async () => {
     const s = await openScene();
     await takeDown(modA, await report(reporter, s.cu, s.req));
@@ -619,6 +628,14 @@ describe('RP (cont.): restore is refused (16), the customer may replace (17), no
     const o = await quote(w, other);
     assert.deepEqual([o.status, o.cancelledByModerator], ['pending', false], 'another project of the same customer is untouched');
     assert.equal((await row(other)).status, 'open');
+    // «عروضي»: the cancelled project is out of sight (`request: null`), and each marked offer is «ملغي» whatever its status (the waiting one rejected, the hired one approved); the other project's offer is still «نشط»
+    const mineW = (await viaCore(w, (tx) => myOffers(tx, {}))).items, mineH = (await viaCore(h, (tx) => myOffers(tx, {}))).items;
+    const byRequest = (items, r) => items.find((i) => i.requestId === r);
+    assert.deepEqual([byRequest(mineW, req)?.chip, byRequest(mineW, req)?.request, byRequest(mineW, req)?.cancelledByModerator], ['cancelled', null, true], 'the waiting offer\'s card');
+    assert.deepEqual([byRequest(mineH, req)?.chip, byRequest(mineH, req)?.request, byRequest(mineH, req)?.cancelledByModerator], ['cancelled', null, true], 'the hired offer\'s card');
+    assert.equal(byRequest(mineW, other)?.chip, 'open', 'CONTROL: the other project\'s offer');
+    const counts = (await viaCore(w, (tx) => myOffers(tx, {}))).counts;
+    assert.deepEqual([counts.cancelled, counts.closed, counts.open], [1, 0, 1], 'the chips partition: the marked offer is in «ملغي» alone');
   });
 });
 
@@ -633,6 +650,86 @@ describe('RP (cont.): who a saver is, at both doors (MC-1: the project is writte
       assert.deepEqual(shape(await inbox(holder)), [NOTICE(W23_TITLE, W2, 'myOffers')], 'a saver who holds an offer was told twice (or only by the saver\'s notice)');
       assert.deepEqual(shape(await inbox(invited)), [NOTICE(W23_TITLE, W3, null)]);
       assert.deepEqual((await inbox(plain)).map((x) => x.title), [SAVER.title], 'CONTROL: the plain saver is told, once');
+    });
+  }
+});
+
+describe('RP (cont.): a RACE (plan section 7): the project\'s lock is the order', () => {
+  const settle = (promise, ms = 10000) => Promise.race([promise.then((r) => ({ ok: true, rows: r.rows }), (e) => ({ code: e.code, constraint: e.constraint ?? null })),
+    new Promise((resolve) => setTimeout(() => resolve({ pending: true }), ms).unref())]);
+  const waitBlocked = async (pid) => {
+    for (let i = 0; i < 200; i++) {
+      if ((await db.query('SELECT 1 FROM pg_locks WHERE pid = $1 AND NOT granted', [pid])).rowCount > 0) return true;
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    }
+    return false;
+  };
+  test('RP-26 a visit PROPOSED in the same moment: the proposal holds the project, the review door queues at the project\'s row (seen in pg_locks), and when the proposal commits the cancel ENDS that visit and says so, in W2 and in W1', async () => {
+    const cu = await mk('عميل'), q = await mk('مقاول', { contractor: true });
+    const req = await project(cu); const a = await offer(req, q);
+    const proposing = await connect(APP_URL), moderating = await connect(APP_URL);
+    try {
+      await proposing.query('BEGIN');
+      await proposing.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id','',true)", [q]);
+      await proposing.query("SELECT application_visit($1, 'proposed'::visit_status, now() + interval '2 days')", [a]);        // done, not committed
+      await moderating.query('BEGIN');
+      await moderating.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)", [modA, modSession.get(modA)]);
+      const pid = (await moderating.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+      const waiting = settle(moderating.query("SELECT request_review($1, 'rejected'::request_status, $2)", [req, NOTE]));
+      assert.equal(await waitBlocked(pid), true, 'the review door did not queue at the project: the overlap was not made');
+      await proposing.query('COMMIT');
+      const end = await waiting;
+      assert.equal(end.ok, true, JSON.stringify(end));
+      await moderating.query('COMMIT');
+    } finally {
+      await proposing.query('ROLLBACK').catch(() => {}); await moderating.query('ROLLBACK').catch(() => {});
+      await proposing.end(); await moderating.end();
+    }
+    assert.equal((await offers(req))[q].visit, 'none', 'the visit the proposal committed first was not ended by the cancel');
+    assert.deepEqual(shape(await inbox(q)), [NOTICE(W23_TITLE, W2_VISIT, 'myOffers')]);
+    // (the customer's inbox holds the proposal's own notice too, «طلب معاينة للموقع»: it is the contractor's, not the cancel's)
+    assert.deepEqual(shape((await inbox(cu)).filter((x) => x.title === W1_TITLE)), [NOTICE(W1_TITLE, `تم إلغاء مشروع "${LABEL}" بقرار من المشرف، وأُلغيت المعاينات: ${NOTE}${RESEND}`, 'myRequests')]);
+  });
+
+  test('RP-27 the customer DELETES her project in the same moment: her delete holds the project, the review door queues at its row, and when she commits the door finds it gone (`request_reviewable`): nothing is cancelled, marked or told by the moderator', async () => {
+    const cu = await mk('عميل'), q = await mk('مقاول', { contractor: true });
+    const req = await project(cu); await offer(req, q);
+    const deleting = await connect(APP_URL), moderating = await connect(APP_URL);
+    let end;
+    try {
+      await deleting.query('BEGIN');
+      await deleting.query("SELECT set_config('app.role','user',true), set_config('app.account_id',$1,true), set_config('app.session_id','',true)", [cu]);
+      assert.equal((await deleting.query('SELECT request_withdraw($1) AS r', [req])).rows[0].r, 'withdrawn');             // done, not committed
+      await moderating.query('BEGIN');
+      await moderating.query("SELECT set_config('app.account_id',$1,true), set_config('app.role','moderator',true), set_config('app.session_id',$2,true)", [modA, modSession.get(modA)]);
+      const pid = (await moderating.query('SELECT pg_backend_pid() AS p')).rows[0].p;
+      const waiting = settle(moderating.query("SELECT request_review($1, 'rejected'::request_status, $2)", [req, NOTE]));
+      assert.equal(await waitBlocked(pid), true, 'the review door did not queue at the project: the overlap was not made');
+      await deleting.query('COMMIT');
+      end = await waiting;
+    } finally {
+      await deleting.query('ROLLBACK').catch(() => {}); await moderating.query('ROLLBACK').catch(() => {});
+      await deleting.end(); await moderating.end();
+    }
+    assert.deepEqual(end, { code: '23503', constraint: 'request_reviewable' });
+    const r = await row(req);
+    assert.deepEqual([r.status, r.mark, r.deleted_at !== null, r.cancelled_at], ['open', null, true, null], 'the moderator wrote a project the customer had deleted');
+    assert.equal((await offers(req))[q].mark, null);
+    assert.ok(!(await inbox(q)).some((x) => x.title === W23_TITLE), 'a contractor was told by the moderator that a project was cancelled that the customer had already deleted (her own delete told him: that is hers)');
+    assert.ok(!(await inbox(cu)).some((x) => x.title === W1_TITLE), 'the customer was told a moderator cancelled a project she had deleted');
+  });
+});
+
+describe('RP (cont.): an invitee who ALSO sent an offer is a contractor with an offer, not an invitee', () => {
+  for (const [door, take] of [['the review door', (s) => refuse(modA, s.req, NOTE)], ['the report door', async (s) => takeDown(modA, await report(reporter, s.cu, s.req))]]) {
+    test(`RP-28 (${door}) a contractor invited to the project who also quoted is told W2 ONCE (his offer), never W3; one invited who withdrew his offer is a contractor who quoted too: nobody writes him (his offer was closed by himself)`, async () => {
+      const cu = await mk('عميل'), both = await mk('مدعو ومقدّم', { contractor: true }), gone = await mk('مدعو سحب', { contractor: true });
+      const s = { cu, req: await project(cu) };
+      await offer(s.req, both); await offer(s.req, gone, { status: 'withdrawn' });
+      await invite(s.req, both); await invite(s.req, gone);
+      await take(s);
+      assert.deepEqual(shape(await inbox(both)), [NOTICE(W23_TITLE, W2, 'myOffers')], 'an invitee with an offer was told as an invitee, or twice');
+      assert.deepEqual(await inbox(gone), [], 'an invitee who quoted and withdrew was told: his offer was not the cancel\'s, and he is not an invitee who never quoted');
     });
   }
 });
