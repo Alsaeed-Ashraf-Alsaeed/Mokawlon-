@@ -6,8 +6,8 @@
 //
 // The owner, 28 Nov 2026: «the code is static and store it in the backend … no need for actual message sending», for
 // signing in; 2 Dec 2026: the contact proof and the deletion code too, and spare numbers to sign up with. A tester
-// number is never sent a message; its fixed code is the one that works; any other number is sent a fresh code as
-// before; and the fixed code of a tester number proves nothing for any other number.
+// account's code to a tester number is never sent; its fixed code is the one that works; any other number, or any
+// account that is not a tester's, is sent a fresh code as before; and a fixed code proves nothing anywhere else.
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
@@ -22,11 +22,11 @@ const CONN = process.env.DATABASE_URL ?? '';
 const REQUIRED = process.env.MK_DB_OPTIONAL !== '1';
 let pool: pg.Pool | null = null, owner: pg.Client | null = null, why = '';
 
-// Declared in backend/etl/fixtures/known-numbers.txt. The first, second, fifth and sixth are tester numbers here.
+// Declared in backend/etl/fixtures/known-numbers.txt. All but PLAIN and PLAIN_CONTACT are tester numbers here.
 const T_BUILDER = '+966552195001', T_CONTACT = '+966552195002', PLAIN = '+966552195003', PLAIN_CONTACT = '+966552195004';
-const T_LEAVER = '+966552195005', T_SPARE = '+966552195006';
-const ACCOUNTS = [T_BUILDER, PLAIN, T_LEAVER, T_SPARE];
-const FIXED = new Map([[T_BUILDER, '246810'], [T_CONTACT, '135791'], [T_LEAVER, '112358'], [T_SPARE, '314159']]);
+const T_LEAVER = '+966552195005', T_SPARE = '+966552195006', T_BUILDER2 = '+966552195007';
+const ACCOUNTS = [T_BUILDER, PLAIN, T_LEAVER, T_SPARE, T_BUILDER2];
+const FIXED = new Map([[T_BUILDER, '246810'], [T_CONTACT, '135791'], [T_LEAVER, '112358'], [T_SPARE, '314159'], [T_BUILDER2, '271828']]);
 
 const keys = generateKeyPairSync('rsa', {
   modulusLength: 2048,
@@ -108,7 +108,7 @@ describe('a tester number is never sent a code; its fixed code is the one that w
     const asked = await post(app, b.headers, '/api/v1/me/contact-proof', { kind: 'contact' });
     assert.deepEqual([asked.statusCode, asked.json()], [200, { expiresInSeconds: 300 }]);
     assert.equal(sentTo(T_CONTACT).length, 0, 'a message went to a tester number');
-    // One issue was kept, not two: the minute's wait is the ordinary one.
+    // A second ask inside the minute waits, as for any number.
     assert.equal((await post(app, b.headers, '/api/v1/me/contact-proof', { kind: 'contact' })).json().error.code, 'cooldown');
     const wrong = await post(app, b.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: '000000' });
     assert.deepEqual([wrong.statusCode, wrong.json().error.code], [400, 'wrong_code']);
@@ -138,20 +138,37 @@ describe('a tester number is never sent a code; its fixed code is the one that w
   test('the contact proof\'s daily cap counts a tester number once per ask: the rolled-back first issue charges nothing', async (t) => {
     if (needDb(t)) return;
     const app = server();
-    const p = await signIn(app, PLAIN, true);
+    const b2 = await signIn(app, T_BUILDER2, true);
     await owner!.query("DELETE FROM rate_limits WHERE scope IN ('contact_proof', 'contact_proof_pair', 'contact_proof_to')");
-    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: T_CONTACT } }, headers: p.headers });
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: T_CONTACT } }, headers: b2.headers });
     // One account, one number: two codes a day (0223). Both asks are answered, the third is the cap.
     for (let i = 0; i < 2; i++) {
-      await owner!.query("UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE account_id = $1", [p.id]);
-      const r = await post(app, p.headers, '/api/v1/me/contact-proof', { kind: 'contact' });
+      await owner!.query("UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE account_id = $1", [b2.id]);
+      const r = await post(app, b2.headers, '/api/v1/me/contact-proof', { kind: 'contact' });
       assert.equal(r.statusCode, 200, `ask ${i + 1}: ${r.body}`);
     }
-    await owner!.query("UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE account_id = $1", [p.id]);
-    assert.deepEqual((await post(app, p.headers, '/api/v1/me/contact-proof', { kind: 'contact' })).json(), { error: { code: 'daily_limit' } });
+    await owner!.query("UPDATE contact_proofs SET issued_at = now() - interval '2 minutes' WHERE account_id = $1", [b2.id]);
+    assert.deepEqual((await post(app, b2.headers, '/api/v1/me/contact-proof', { kind: 'contact' })).json(), { error: { code: 'daily_limit' } });
     assert.equal(sentTo(T_CONTACT).length, 0);
-    // The number is the tester's whoever asks: the account here is not a tester account, the code is still the fixed one.
-    assert.equal((await post(app, p.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_CONTACT) })).statusCode, 200);
+    assert.equal((await post(app, b2.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_CONTACT) })).statusCode, 200);
+    await app.close();
+  });
+
+  test('an account that is not a tester\'s, typing a tester number, takes the ordinary path: a fresh code is SENT, the fixed one is refused', async (t) => {
+    if (needDb(t)) return;
+    const app = server();
+    const p = await signIn(app, PLAIN, true);
+    await owner!.query("DELETE FROM rate_limits WHERE scope IN ('contact_proof', 'contact_proof_pair', 'contact_proof_to')");
+    await app.inject({ method: 'PATCH', url: '/api/v1/me', payload: { contractor: { contactPhone: T_BUILDER } }, headers: p.headers });
+    const before = sentTo(T_BUILDER).length;
+    assert.equal((await post(app, p.headers, '/api/v1/me/contact-proof', { kind: 'contact' })).statusCode, 200);
+    assert.equal(sentTo(T_BUILDER).length, before + 1, 'no code was sent: the fixed code was used for an account that is not a tester\'s');
+    const m = sentTo(T_BUILDER).at(-1)!;
+    assert.equal(m.purpose, 'contact_proof');
+    if (m.code !== FIXED.get(T_BUILDER)) {
+      assert.equal((await post(app, p.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: FIXED.get(T_BUILDER) })).json().error.code, 'wrong_code');
+    }
+    assert.equal((await post(app, p.headers, '/api/v1/me/contact-proof/verify', { kind: 'contact', code: m.code })).json().contractor.contactPhoneProved, true);
     await app.close();
   });
 

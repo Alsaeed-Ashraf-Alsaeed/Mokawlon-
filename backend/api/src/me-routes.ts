@@ -382,9 +382,10 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     return reply.code(204).send();
   });
 
-  // BE — send a code to the typed number. The code's hash is stored and both meters are
-  // charged in one committed transaction BEFORE the message goes, so a failed send cannot
-  // be retried faster than the cooldown.
+  // BE — send a code to the typed number. The code's hash is stored and the meters are
+  // charged in a committed transaction BEFORE the message goes, so a failed send cannot
+  // be retried faster than the cooldown (for a tester number, see `issueCode`: the first
+  // transaction is rolled back and only the second is kept).
   app.post('/api/v1/me/contact-proof', {
     schema: {
       body: { type: 'object', additionalProperties: false, required: ['kind'], properties: { kind: KIND } },
@@ -396,9 +397,16 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { kind } = req.body as { kind: ContactKind };
+    // The fixed code only when a TESTER ACCOUNT asks (the opus review of 86cae6383, MEDIUM-1). Were it the number's
+    // whoever asked, an account that is not a tester could type a tester number and turn every wrong answer at verify
+    // into an unmetered guess at that tester's SIGN-IN code (A2 meters a tester's guesses, `otp_demo`; this door does
+    // not). Any other caller takes the ordinary path: a fresh code, sent to the number.
+    const callerPhone = await withActor(r.tx, r.actor, async (tx) =>
+      (await tx.query('SELECT phone FROM accounts WHERE id = app_account_id()')).rows[0]?.phone as string | undefined);
+    const fixed = callerPhone !== undefined && r.auth.cfg.demoCodes.has(callerPhone) ? r.auth.cfg.demoCodes : NO_FIXED_CODES;
     let issued;
     try {
-      issued = await issueCode(r.auth.cfg.demoCodes, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
+      issued = await issueCode(fixed, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
         const o = await requestContactProof(tx, kind, proofHash(r.auth.cfg.pepper, r.actor.accountId, kind, code));
         if (o.outcome === 'sent') picked(o.phone);
         return o;
@@ -459,7 +467,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
     },
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
-    // The login number, the account's own: a tester login number gets its fixed code, as at sign-in.
+    // The login number, the account's own: a tester login number gets its fixed code, as at sign-in. The number is
+    // the caller's, so only a tester account can ever be given a fixed code here.
     let issued;
     try {
       issued = await issueCode(r.auth.cfg.demoCodes, (code, picked) => withActor(r.tx, r.actor, async (tx) => {
@@ -718,6 +727,8 @@ const KIND = { type: 'string', enum: ['contact', 'whatsapp'] } as const;
 /** How long a proof code lives: 0222's `expires_at`. */
 const PROOF_TTL_SECONDS = 300;
 
+/** No number has a fixed code: the map an account that is not a tester's is given. */
+const NO_FIXED_CODES: ReadonlyMap<string, string> = new Map();
 /** Thrown inside an issue's transaction to roll it back: the number the database picked is a tester number. */
 class TesterNumber extends Error {
   readonly phone: string;
