@@ -383,8 +383,9 @@ export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'n
 export type MyOfferFilter = typeof MY_OFFER_FILTERS[number];
 
 const OPEN_SQL = `(a.status = 'pending' AND r.status = 'open')`;
-/** In sight (`r.id IS NOT NULL`), neither finished nor cancelled. One out of sight is `closed`'s second half. */
-const ACCEPTED_SQL = `(a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed') AND a.cancelled_by_moderator_at IS NULL)`;
+/** In sight (`r.id IS NOT NULL`), neither finished nor cancelled. One out of sight is `closed`'s second half. An offer a MODERATOR'S cancel marked (0533) is never here, nor in `done`: its project is hidden (the
+ *  project CHECK keeps a marked project hidden), so `r` is NULL; a marked offer on a project still in sight is a state no cancel leaves, and no predicate here guards it. */
+const ACCEPTED_SQL = `(a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed'))`;
 /** Each chip's predicate. SQL from this constant only, never from the query string. */
 const FILTER_SQL: Readonly<Record<MyOfferFilter, string>> = {
   all: 'true',

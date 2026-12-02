@@ -25,6 +25,7 @@
 import { test, describe, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import pg from 'pg';
 import { buildServer } from '../src/server.ts';
 import { makeSigner, makeVerifier } from '../src/tokens.ts';
@@ -654,6 +655,16 @@ describe('MOD-CANCEL (0533, MC-S1): the card of a project a moderator cancelled 
     assert.deepEqual(await read('V', 'mdDoneTaken'), { kind: 'request', title: 'سباكة منزل أخفاها مشرف بعد بلاغ', status: 'removed', mine: true });
     // And an ordinary open project, which no flag touches.
     assert.ok(!('takenDown' in await read('V', 'rOpen')));
+  });
+
+  test('THE STRIP FAILS CLOSED (review LOW-2): the card\'s SQL reads a marked project GONE like every deleted one, never as a listed status, so a lost strip falls back to {status: removed, title}, not to a card with every fact', async () => {
+    const src = readFileSync(new URL('../../core/src/chat.ts', import.meta.url), 'utf8');
+    const at = src.indexOf("const request = `(SELECT jsonb_build_object(");
+    assert.ok(at > 0, 'the project\'s card SQL is where it was');
+    const status = src.slice(at, src.indexOf("'taken_down'", at));
+    assert.match(status, /'status', CASE WHEN rq\.deleted_at IS NOT NULL THEN \$\{goneSql\('rq', 'rq\.customer_id', 'askedService'\)\}/, 'the first arm of the status is the gone arm');
+    assert.ok(!/cancelled_by_moderator_at/.test(status), 'no arm of the status reads the mark');
+    assert.match(src.slice(at), /'taken_down', rq\.cancelled_by_moderator_at IS NOT NULL,/, 'the mark is read once, for the flag');
   });
 
   test('J3 carries the same stripped card as J1, for each side', async (t) => {

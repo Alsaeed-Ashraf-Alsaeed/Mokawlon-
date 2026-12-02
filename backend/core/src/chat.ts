@@ -303,8 +303,9 @@ const thread = (r: Record<string, unknown>): Thread => {
  *
  * `about` per kind, its status in this order: a deleted advert is gone (`goneSql`); a rejected one removed; then closed or sold, under
  * review, live or reserved by the live view itself, paused, and expired (its run or its licence ran out). A request's status is its
- * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected; a project a MODERATOR cancelled (0533, the
- * mark) reads 'cancelled' before it reads gone, with `taken_down` true, and aboutOf strips its card to the title and the flag. The facts go out
+ * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected. A project a MODERATOR cancelled (0533, the mark) is
+ * HIDDEN, so it reads gone like every deleted one, with `taken_down` true beside it, and aboutOf strips its card to the title and the flag: if that strip is
+ * ever lost, the card falls back to the gone one (`{status: 'removed', title}`, no fact), never to a listed status that would send every fact. The facts go out
  * only for an advert that is not gone (aboutOf). No photograph is read (Q3). The aliases (`p`, `g`, `rq`, `s`, `pp`) are what the plan test finds.
  *
  * `person` only on a people chat (a general one, a sponsored ad's): public_profile('thread', id), the room header's own door, so a
@@ -354,8 +355,7 @@ function cardSql(): string {
         FROM listings g WHERE g.id = th.advert_id)`;
   const request = `(SELECT jsonb_build_object(
           'title', left(rq.details, 200), 'mine', rq.customer_id = app_account_id(),
-          'status', CASE WHEN rq.cancelled_by_moderator_at IS NOT NULL THEN 'cancelled'
-                         WHEN rq.deleted_at IS NOT NULL THEN ${goneSql('rq', 'rq.customer_id', 'askedService')}
+          'status', CASE WHEN rq.deleted_at IS NOT NULL THEN ${goneSql('rq', 'rq.customer_id', 'askedService')}
                          WHEN rq.status IN ('pending', 'rejected') THEN 'removed'
                          WHEN rq.status = 'closed' AND rq.cancelled_at IS NOT NULL THEN 'cancelled'
                          ELSE rq.status::text END,
@@ -424,7 +424,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
   const title = String(r.title ?? ''), mine = r.mine === true;
   const listed = (ABOUT_STATUSES[kind] as readonly string[]).includes(String(r.status));
   const status = listed ? String(r.status) : 'removed';
-  // 0533: a project a moderator's takedown cancelled (the SQL's `taken_down`, the mark) is read by every account, so its card is stripped to its title, `mine`, the status and the flag, and `hire` as the SQL computes it. The facts never ride out.
+  // 0533: a project a moderator's takedown cancelled (the SQL's `taken_down`, the mark; the SQL reads it GONE) is read by every account, so its card is stripped to its title, `mine`, the status and the flag, and `hire` as the SQL computes it. The facts never ride out.
   if (kind === 'request' && r.taken_down === true) {
     const hire = r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null;
     return { kind, title, mine, status: 'cancelled', takenDown: true, ...(hire === null ? {} : { hire }) };
