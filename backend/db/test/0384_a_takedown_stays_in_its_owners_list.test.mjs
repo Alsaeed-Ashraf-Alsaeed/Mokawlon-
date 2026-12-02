@@ -54,8 +54,8 @@ const file = async (kind, content, reported = ids.owner) => {
 };
 const takeDown = (rep) => asModerator("SELECT report_resolve($1, 'resolved', NULL, true)", [rep]);
 let n = 0;
-const request = async (who = ids.owner) => (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-  VALUES ($1, $2, 'ترميم واجهة المنزل', 'open', now(), now()) RETURNING id`, [who, `td-${process.pid}-${++n}`])).rows[0].id;
+const request = async (who = ids.owner, status = 'open') => (await db.query(`INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
+  VALUES ($1, $2, 'ترميم واجهة المنزل', $3::request_status, now(), now(), CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`, [who, `td-${process.pid}-${++n}`, status])).rows[0].id;
 /** The question as the owner's list asks it: the row's own kind, id and `deleted_at`, read by the owner. */
 const asked = async (who, kind, table, id) => (await asApp(who,
   `SELECT t.deleted_at IS NOT NULL AS gone, my_content_taken_down($1::report_kind, t.id, t.deleted_at) AS taken
@@ -93,13 +93,21 @@ describe('0384 a takedown stays in its owner\'s list', () => {
     assert.equal((await asApp(ids.owner, "SELECT my_content_taken_down('askedService', $1, NULL) AS b", [r])).rows[0].b, false);
   });
 
-  test('put back, it is the owner\'s ordinary row again; hidden by a second report, a takedown again', async () => {
-    const r = await request();
+  test('put back, it is the owner\'s ordinary row again; hidden by a second report, a takedown again (a project a takedown only HID: a completed one; 0534)', async () => {
+    const r = await request(ids.owner, 'completed');
     const first = await file('askedService', r);
     await takeDown(first);
     await asModerator('SELECT report_restore($1)', [first]);
     assert.deepEqual(await asked(ids.owner, 'askedService', 'requests', r), { gone: false, taken: false });
     await takeDown(await file('askedService', r));
+    assert.deepEqual(await asked(ids.owner, 'askedService', 'requests', r), { gone: true, taken: true });
+  });
+
+  test('0534: a project the takedown CANCELLED is not put back: the restore is refused, and the owner\'s row stays the takedown it was', async () => {
+    const r = await request();
+    const first = await file('askedService', r);
+    await takeDown(first);
+    await assert.rejects(() => asModerator('SELECT report_restore($1)', [first]), (e) => e.code === '23514' && e.constraint === 'restore_cancelled');
     assert.deepEqual(await asked(ids.owner, 'askedService', 'requests', r), { gone: true, taken: true });
   });
 

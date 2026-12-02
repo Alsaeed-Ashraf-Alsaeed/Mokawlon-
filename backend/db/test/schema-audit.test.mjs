@@ -3125,6 +3125,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_resubmit',                                 // audit 18 Nov: a refused project edited goes back to the queue (0486)
       'request_replace',                                  // 0511: a refused or taken-down project, edited, is replaced by a new one
       'request_replace_refusal',                          // 0532: the ONE answer to «may this project be replaced?», asked by request_replace, editRequest and D9/D10
+      'project_cancel_by_moderator',                      // 0534: a moderator's takedown of a PUBLISHED project cancels it (the project, its offers, the hire, the visits, W2 and W3): the owner's alone, called by report_tells_owner and request_review
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       'quote_refiled_tells_customer',                     // NOTIFY-ALL B1: a re-filed one, once a quarter hour (0376)
       'quote_reoffered_tells_customer',                   // B9: a re-offer after a withdrawal, as a new offer (0489)
@@ -4337,6 +4338,9 @@ describe('a grant cannot be talked into anything', () => {
         'my_content_taken_down',
         // 0532 (MOD-CANCEL): who may replace a project, as ONE answer read from the project and its offers on every call; kept nowhere.
         'request_replace_refusal',
+        // 0534 (MOD-CANCEL): the moderator's cancel writes the project, its offers, the hire, the visits and the notices in the door's transaction, and answers (cancelled, visits_ended, hire_ended), which the door reads
+        // once for its notice to the customer and nothing keeps. Its stamps are ONE now(), which the project CHECK holds equal, so a new body must not recompute one from another.
+        'project_cancel_by_moderator',
         // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
         // answers what was signed; complete stamps the row and writes the stage, answering a
         // word; the sweep's two answer rows and a count, and delete only what never completed.

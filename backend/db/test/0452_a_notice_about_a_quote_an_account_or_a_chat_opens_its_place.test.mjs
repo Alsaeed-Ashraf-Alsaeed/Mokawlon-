@@ -126,9 +126,9 @@ const moderator = async (name) => {
   return id;
 };
 /** An open, shown project of `customer` (0437's way). */
-const project = async (customer) => (await inEtl(
-  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-   VALUES ($1, $2, 'ترميم واجهة مبنى', 'open', now(), now()) RETURNING id`, [customer, `q452-${process.pid}-${++n}`])).rows[0].id;
+const project = async (customer, status = 'open') => (await inEtl(
+  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
+   VALUES ($1, $2, 'ترميم واجهة مبنى', $3::request_status, now(), now(), CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`, [customer, `q452-${process.pid}-${++n}`, status])).rows[0].id;
 const quote = async (req, contractor) => (await inEtl(
   `INSERT INTO applications (request_id, contractor_id, message, price, status) VALUES ($1, $2, 'عرض', 250000, 'pending') RETURNING id`,
   [req, contractor])).rows[0].id;
@@ -266,9 +266,11 @@ describe('Q a quote whose project went out of the contractor\'s reach opens «ع
     assert.deepEqual(await k1(K), [['تم حذف الطلب', 'myOffers', null]]);
   });
 
-  test('a moderator takes the project down: «لم يعد الطلب متاحًا» opens «عروضي»; put back, «عاد الطلب متاحًا» opens the project', async () => {
+  // 0534 (MOD-CANCEL): a takedown of an OPEN project cancels it (its contractors are told by the cancel's W2, opening «عروضي» too; 0534's test holds the words) and is never put back;
+  // the words below are what a takedown that only HIDES a project says, a completed one's.
+  test('a moderator takes the project down (a completed one, only hidden): «لم يعد الطلب متاحًا» opens «عروضي»; put back, «عاد الطلب متاحًا» opens the project', async () => {
     const mod = await moderator('مشرف البلاغات'), C = await mk('عميل'), R = await mk('مُبلِّغ'), K = await mk('مقاول', { contractor: true });
-    const p = await project(C);
+    const p = await project(C, 'completed');
     await quote(p, K);
     const rep = await report(R, C, 'askedService', p);
     await clear([K]);

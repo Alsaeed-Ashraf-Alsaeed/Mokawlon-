@@ -104,13 +104,19 @@ describe('T: told once per decision', () => {
 });
 
 describe('O: the turned-out notice opens «عروضي»', () => {
-  test('an open project refused tells its pending applicant with «عروضي»; put back, the project', async () => {
+  // 0534 (MOD-CANCEL): refusing an open project CANCELS it, and the pending applicant is told by the cancel's own notice (W2: «تم إلغاء المشروع», opens «عروضي»), not by «لم يعد الطلب متاحًا»;
+  // only the PUT-BACK of a legacy refusal (rejected with `published_at` set, made before 0534: planted) still tells «عاد الطلب متاحًا», opening the project.
+  test('an open project refused tells its pending applicant with «عروضي» (the cancel\'s notice); a legacy refusal put back, the project', async () => {
     const req = await project(C, 'open');
     await db.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 50000)", [req, K]);
     await decide(M, req, 'rejected', 'مخالف للشروط');
-    assert.deepEqual(await told(K, 'لم يعد الطلب متاحًا'), [{ t: null, id: null, opens: 'myOffers' }]);
-    await decide(M, req, 'open');
-    assert.deepEqual(await told(K, 'عاد الطلب متاحًا'), [{ t: 'request', id: req, opens: null }]);
+    assert.deepEqual(await told(K, 'تم إلغاء المشروع'), [{ t: null, id: null, opens: 'myOffers' }]);
+    assert.deepEqual(await told(K, 'لم يعد الطلب متاحًا'), [], 'the old notice is not written beside the cancel\'s');
+    const legacy = await project(C, 'open');
+    await db.query("INSERT INTO applications (request_id, contractor_id, message, price) VALUES ($1, $2, 'عرض', 50000)", [legacy, K]);
+    await inEtl("UPDATE requests SET status = 'rejected', review_note = 'مخالف للشروط' WHERE id = $1", [legacy]);
+    await decide(M, legacy, 'open');
+    assert.deepEqual(await told(K, 'عاد الطلب متاحًا'), [{ t: 'request', id: legacy, opens: null }]);
   });
 });
 

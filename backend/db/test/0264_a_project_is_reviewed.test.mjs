@@ -209,15 +209,19 @@ describe('0264 D21: the decision tells the customer and announces the project', 
     assert.deepEqual(c.map((x) => [x.account_id, x.title, x.body, x.actor_id, x.by_system]),
       [[ids.customer, 'تم نشر مشروعك', `مشروعك "${excerpt(40)}" ظاهر الآن للمقاولين، وسيصلك عرض قريبًا`, ids.moderator, true]]);
   });
-  test('a project is new ONCE: a second publication announces nobody, and a re-decision tells the customer again', async () => {
+  test('a project is new ONCE: a second publication announces nobody (a re-publication of a legacy refusal; 0534)', async () => {
     const id = await project();
     const first = Number((await decide(id, 'open')).rows[0].announced);
     assert.equal(first, 25 + (await toldTheRest(id)).length);
-    assert.equal(Number((await decide(id, 'rejected', 'نحتاج صورًا للموقع')).rows[0].announced), 0);
+    // 0534 (MOD-CANCEL): refusing a project that was PUBLISHED now CANCELS it (a moderator's cancel; the door asks for the reason), and a cancelled project is not
+    // decided again, so the re-publication this test makes is of a LEGACY row: a refusal made before 0534, which is `rejected` with `published_at` set. It is
+    // planted as the owner (the loader's mode), the way no door makes one any more.
+    await db.query('BEGIN'); await db.query("SELECT set_config('app.role','etl',true)");
+    await db.query("UPDATE requests SET status = 'rejected', review_note = 'نحتاج صورًا للموقع' WHERE id = $1", [id]); await db.query('COMMIT');
     assert.equal(Number((await decide(id, 'open')).rows[0].announced), 0, 'a re-publication announced the project again');
     assert.equal((await told(id)).length, 25);
     assert.equal((await toldTheRest(id)).length, first - 25, 'a re-publication told the rest again');
-    assert.equal((await told(id, 'moderation')).length, 3);
+    assert.equal((await told(id, 'moderation')).length, 2, 'the publication, and its re-publication: the planted refusal told nobody');
   });
   test('the place: a region reaches every city in it; no place reaches everyone; no budget, no budget words', async () => {
     const inRegion = await project({ city: region, trades: [tradeA], budgetMax: 0 });

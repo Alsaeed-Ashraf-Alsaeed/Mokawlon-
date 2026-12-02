@@ -44,6 +44,10 @@ const STOPPED = { type: 'moderation', title: 'لم يعد الطلب متاحً�
   target_type: null, target_id: null, opens: 'myOffers', actor_id: null, by_system: true };
 const AGAIN = (req) => ({ type: 'moderation', title: 'عاد الطلب متاحًا', body: 'عاد الطلب الذي قدّمت عليه متاحًا.',
   target_type: 'request', target_id: req, opens: null, actor_id: null, by_system: true });
+// W2 (the owner's words, 30 Nov 2026): a contractor whose offer the cancel closed, once, opening «عروضي».
+const CANCELLED = { type: 'moderation', title: 'تم إلغاء المشروع', body: 'تم إلغاء المشروع الذي قدّمت عليه بقرار من المشرف، وأُلغي عرضك.',
+  target_type: null, target_id: null, opens: 'myOffers', actor_id: null, by_system: true };
+const OWNER_CANCELLED = 'تم إلغاء مشروعك بقرار من المشرف';
 const OWNER_DOWN = 'تم إخفاء محتوى لك بعد مراجعة بلاغ';
 const OWNER_BACK = 'أُعيد محتواك بعد المراجعة';
 
@@ -102,9 +106,14 @@ after(async () => { try { if (db) await cleanup(); } finally { await db?.end(); 
 
 // ---- fixtures ----------------------------------------------------------------------------------------------------------------------
 const project = async (customer, { status = 'open', published = true } = {}) => (await inEtl(
-  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-   VALUES ($1, $2, 'ترميم واجهة مبنى', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $3 <> 'pending' THEN now() END) RETURNING id`,
+  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
+   VALUES ($1, $2, 'ترميم واجهة مبنى', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $3 <> 'pending' THEN now() END, CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`,
   [customer, `q437-${process.pid}-${++n}`, status, published])).rows[0].id;
+// 0534 (MOD-CANCEL, MC-S2): a report's takedown of a project that was PUBLISHED and is open, closed or in progress CANCELS it: its offers are rejected and marked, its hire cancelled, and the
+// contractors are told by the cancel's own words (W2, below; 0534's test holds the whole cancel). A cancelled project is never put back (`restore_cancelled`). What G3 (0437) holds is the set of
+// contractors with a stake, told in today's words when a project is only HIDDEN: a COMPLETED one, which a cancel does not take. So the fixtures that are taken down AND put back are completed ones,
+// and one test per door keeps the cancel's side of the same matrix.
+const HIDDEN_ONLY = { status: 'completed' };
 /** A quote as the loader writes it (any state, no gate but the customer's own). */
 const quote = async (req, contractor, status = 'pending') => (await inEtl(
   `INSERT INTO applications (request_id, contractor_id, message, price, status, decided_at, withdrawn_at)
@@ -122,7 +131,7 @@ const putBack = (mod, rep) => asMod(mod, 'SELECT report_restore($1)', [rep]);
 const isDown = async (req) => (await db.query('SELECT deleted_at IS NOT NULL AS d FROM requests WHERE id = $1', [req])).rows[0].d;
 const COLS = 'type::text AS type, title, body, target_type::text AS target_type, target_id, opens::text AS opens, actor_id, by_system';
 /** What G3 writes, read in the inbox: the two titles, in the order they were written. */
-const G3_TITLES = [STOPPED.title, AGAIN(null).title];
+const G3_TITLES = [STOPPED.title, AGAIN(null).title, CANCELLED.title];
 assert.ok(G3_TITLES.every((t) => typeof t === 'string' && t.length > 0), 'CONTROL: the two titles the inbox is read by are words');
 const told = async (who) => (await db.query(
   `SELECT ${COLS} FROM notifications WHERE account_id = $1 AND title = ANY($2) ORDER BY created_at, title`, [who, G3_TITLES])).rows;
@@ -130,13 +139,13 @@ const titles = async (who) => (await db.query('SELECT title FROM notifications W
 const clear = (who) => inEtl('DELETE FROM notifications WHERE account_id = ANY($1)', [who]);
 
 // ======================================================================================================================================
-describe('T1 the two doors: the pending quotes of an open project are told it left, and that it came back', () => {
+describe('T1 the two doors: the pending quotes of a project a takedown only HIDES are told it left, and that it came back', () => {
   test('told once each way, by value; the answered, the departed, another project\'s, the customer and the moderator are not', async () => {
     const mod = await moderator('مشرف البلاغات'), customer = await mk('عميل'), reporter = await mk('مُبلِّغ');
     const contractors = [];   // one at a time: mk opens a transaction on the shared connection
     for (const name of ['مقاول أ', 'مقاول ب', 'مقاول مرفوض', 'مقاول سحب', 'مقاول غادر', 'مقاول آخر']) contractors.push(await mk(name, { contractor: true }));
     const [A, B, R, W, D, E] = contractors;
-    const req = await project(customer), other = await project(customer);
+    const req = await project(customer, HIDDEN_ONLY), other = await project(customer);
     await quote(req, A); await quote(req, B); await quote(req, R, 'rejected'); await quote(req, W, 'withdrawn'); await quote(req, D);
     await quote(other, E);
     await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [D]);
@@ -159,6 +168,31 @@ describe('T1 the two doors: the pending quotes of an open project are told it le
   });
 });
 
+describe('T1b (0534) the same matrix when the takedown CANCELS an open project: told once, in W2; never told it came back, because it does not', () => {
+  test('each pending quote\'s contractor is told W2 once; the answered, the withdrawn, the departed, another project\'s, the moderator and the reporter are not; the customer is told W1; the restore is refused and tells nobody', async () => {
+    const mod = await moderator('مشرف البلاغات'), customer = await mk('عميل'), reporter = await mk('مُبلِّغ');
+    const cs = [];
+    for (const name of ['مقاول أ', 'مقاول ب', 'مقاول مرفوض', 'مقاول سحب', 'مقاول غادر', 'مقاول آخر']) cs.push(await mk(name, { contractor: true }));
+    const [a, b, r, w, d, e] = cs;
+    const req = await project(customer), other = await project(customer);
+    await quote(req, a); await quote(req, b); await quote(req, r, 'rejected'); await quote(req, w, 'withdrawn'); await quote(req, d);
+    await quote(other, e);
+    await inEtl('UPDATE accounts SET deleted_at = now() WHERE id = $1', [d]);
+    const rep = await report(reporter, customer, req);
+    const everyone = [mod, customer, reporter, a, b, r, w, d, e];
+    await clear(everyone);
+    await takeDown(mod, rep);
+    assert.equal(await isDown(req), true, 'CONTROL: the takedown hid the project');
+    for (const who of [a, b]) assert.deepEqual(await told(who), [CANCELLED], 'a pending quote was not told, once, that the project was cancelled');
+    for (const who of [r, w, d, e, mod, reporter]) assert.deepEqual(await told(who), [], 'somebody without a pending quote on it was told');
+    assert.deepEqual(await titles(customer), [OWNER_CANCELLED], 'the customer is told W1, and only that');
+    await clear(everyone);
+    assert.deepEqual(await refusalOf(() => putBack(mod, rep)), { code: '23514', constraint: 'restore_cancelled' });
+    assert.equal(await isDown(req), true, 'the refused restore put the project back');
+    for (const who of everyone) assert.deepEqual(await titles(who), [], 'the refused restore told somebody');
+  });
+});
+
 describe('T2 the hire is told both ways, in progress and completed; the rival the hire rejected is not', () => {
   for (const done of [false, true]) {
     test(done ? 'a completed project' : 'a project in progress', async () => {
@@ -174,16 +208,23 @@ describe('T2 the hire is told both ways, in progress and completed; the rival th
       const rep = await report(reporter, customer, req);
       await clear([H, X, customer]);
       await takeDown(mod, rep);
-      assert.deepEqual(await told(H), [STOPPED]);
-      await putBack(mod, rep);
-      assert.deepEqual(await told(H), [STOPPED, AGAIN(req)]);
+      if (!done) {
+        // 0534: a project in progress is CANCELLED with its hire: the hired contractor is told W2 (his offer is the one cancelled), and the restore is refused.
+        assert.deepEqual(await told(H), [CANCELLED]);
+        assert.deepEqual(await refusalOf(() => putBack(mod, rep)), { code: '23514', constraint: 'restore_cancelled' });
+        assert.deepEqual(await told(H), [CANCELLED], 'the refused restore told the hire it came back');
+      } else {
+        assert.deepEqual(await told(H), [STOPPED]);
+        await putBack(mod, rep);
+        assert.deepEqual(await told(H), [STOPPED, AGAIN(req)]);
+      }
       assert.deepEqual(await told(X), [], 'a rejected rival was told');
     });
   }
 });
 
 describe('T3 only when it changes what they see', () => {
-  test('under review, turned down, or its customer suspended: nobody is told either way, though the takedown and the restore happen', async () => {
+  test('under review or turned down: nobody is told either way, though the takedown and the restore happen', async () => {
     const mod = await moderator('مشرف'), reporter = await mk('مُبلِّغ');
     const cases = [];
     for (const [label, status, published] of [['under review', 'pending', false], ['turned down', 'rejected', true]]) {
@@ -191,15 +232,6 @@ describe('T3 only when it changes what they see', () => {
       const req = await project(customer, { status, published });
       await quote(req, Q);
       cases.push({ label, customer, Q, req, rep: await report(reporter, customer, req) });
-    }
-    { // suspended: the report is filed while the project is shown, then the customer is suspended (0414 tells the pending quotes then)
-      const customer = await mk('عميل موقوف'), Q = await mk('مقاول', { contractor: true });
-      const req = await project(customer);
-      await quote(req, Q);
-      const rep = await report(reporter, customer, req);
-      await asMod(mod, "SELECT account_suspend($1, 'مخالفة', now() + interval '7 days')", [customer]);
-      assert.equal((await db.query('SELECT owner_visible FROM requests WHERE id = $1', [req])).rows[0].owner_visible, false, 'CONTROL: the suspension hid the project');
-      cases.push({ label: 'customer suspended', customer, Q, req, rep });
     }
     for (const c of cases) {
       await clear([c.Q, c.customer]);
@@ -213,7 +245,22 @@ describe('T3 only when it changes what they see', () => {
     }
   });
 
-  test('a CLOSED project is on the board: its pending quote is told both ways', async () => {
+  test('0534: a customer SUSPENDED first (the project is already out of view for the contractors): the takedown still CANCELS it and tells the pending quote, which a takedown that only hid it would not (case 12: the set is not gated by owner_visible); the restore is refused', async () => {
+    const mod = await moderator('مشرف'), reporter = await mk('مُبلِّغ');
+    const customer = await mk('عميل موقوف'), Q = await mk('مقاول', { contractor: true });
+    const req = await project(customer);
+    await quote(req, Q);
+    const rep = await report(reporter, customer, req);
+    await asMod(mod, "SELECT account_suspend($1, 'مخالفة', now() + interval '7 days')", [customer]);
+    assert.equal((await db.query('SELECT owner_visible FROM requests WHERE id = $1', [req])).rows[0].owner_visible, false, 'CONTROL: the suspension hid the project');
+    await clear([Q, customer]);
+    await takeDown(mod, rep);
+    assert.deepEqual(await told(Q), [CANCELLED]);
+    assert.deepEqual(await refusalOf(() => putBack(mod, rep)), { code: '23514', constraint: 'restore_cancelled' });
+    assert.deepEqual(await told(Q), [CANCELLED], 'the refused restore told them it came back');
+  });
+
+  test('a CLOSED project is on the board: its pending quote is told it was CANCELLED (0534; a takedown used to hide it and tell both ways), and the restore is refused', async () => {
     const mod = await moderator('مشرف'), customer = await mk('عميل'), reporter = await mk('مُبلِّغ'), Q = await mk('مقاول', { contractor: true });
     const req = await project(customer);
     await quote(req, Q);
@@ -221,15 +268,15 @@ describe('T3 only when it changes what they see', () => {
     const rep = await report(reporter, customer, req);
     await clear([Q]);
     await takeDown(mod, rep);
-    await putBack(mod, rep);
-    assert.deepEqual(await told(Q), [STOPPED, AGAIN(req)]);
+    assert.deepEqual(await refusalOf(() => putBack(mod, rep)), { code: '23514', constraint: 'restore_cancelled' });
+    assert.deepEqual(await told(Q), [CANCELLED]);
   });
 });
 
 describe('T4 once', () => {
   test('a second report\'s takedown of a project already down, and a restore that puts nothing back, tell nobody', async () => {
     const mod = await moderator('مشرف'), customer = await mk('عميل'), Q = await mk('مقاول', { contractor: true });
-    const req = await project(customer);
+    const req = await project(customer, HIDDEN_ONLY);
     await quote(req, Q);
     const first = await report(await mk('مُبلِّغ أول'), customer, req), second = await report(await mk('مُبلِّغ ثانٍ'), customer, req);
     await clear([Q]);
@@ -243,15 +290,16 @@ describe('T4 once', () => {
     assert.deepEqual(await told(Q), [STOPPED], 'a restore that put nothing back told them it came back');
   });
 
-  /** The helper itself, as the owner under `role`: the doors call it with a literal true or false. */
+  /** The helper itself, as the owner under `role`: the doors call it with a literal true or false. 0534: a takedown's cancel names the moderator who made it, so the call is made as one (the account only; the helper is the owner's). */
   const helper = async (role, rep, flag) => {
+    const mod = await moderator('مشرف مساعد');
     await db.query('BEGIN');
-    try { await db.query("SELECT set_config('app.role',$1,true)", [role]); await db.query('SELECT report_tells_owner($1, $2)', [rep, flag]); await db.query('COMMIT'); }
+    try { await db.query("SELECT set_config('app.role',$1,true), set_config('app.account_id',$2,true)", [role, mod]); await db.query('SELECT report_tells_owner($1, $2)', [rep, flag]); await db.query('COMMIT'); }
     catch (e) { await db.query('ROLLBACK'); throw e; }
   };
   const fixture = async () => {
     const customer = await mk('عميل'), Q = await mk('مقاول', { contractor: true });
-    const req = await project(customer);
+    const req = await project(customer, HIDDEN_ONLY);
     await quote(req, Q);
     const rep = await report(await mk('مُبلِّغ'), customer, req);
     await clear([Q, customer]);
@@ -338,7 +386,7 @@ describe('T6 a quote filed while the takedown is open', () => {
       await moderating.query('ROLLBACK').catch(() => {}); await quoting.query('ROLLBACK').catch(() => {});
       await moderating.end(); await quoting.end();
     }
-    assert.deepEqual(await told(Q), [STOPPED]);
+    assert.deepEqual(await told(Q), [CANCELLED], 'the quote that was there is told W2 once (0534: the takedown cancels the project)');
     assert.deepEqual(await told(late), [], 'the refused quote was told');
   });
 });

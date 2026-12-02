@@ -37,6 +37,9 @@ const REMOVED = { title: 'أُزيل أحد التقييمات من ملفك', b
 const RETURNED = { title: 'أُعيد أحد التقييمات إلى ملفك', body: 'أعادت الإدارة أحد التقييمات إلى ملفك بعد المراجعة.' };
 const STOPPED = { title: 'لم يعد الطلب متاحًا', body: 'لم يعد الطلب الذي قدّمت عليه متاحًا.' };
 const AGAIN = { title: 'عاد الطلب متاحًا', body: 'عاد الطلب الذي قدّمت عليه متاحًا.' };
+// 0534 (MOD-CANCEL, W2, the owner's words of 30 Nov): a published project refused is CANCELLED, and each pending quote's contractor is told so, once, opening «عروضي»:
+// STOPPED is now what a project that was only HIDDEN says (a report's takedown of a completed project), and this is what the review door's refusal says.
+const CANCELLED = { title: 'تم إلغاء المشروع', body: 'تم إلغاء المشروع الذي قدّمت عليه بقرار من المشرف، وأُلغي عرضك.' };
 const SECRET_NOTE = 'ملاحظة-سرية-400-للمشرف';
 const OWNER_TITLES = ['تم إخفاء محتوى لك بعد مراجعة بلاغ', 'أُعيد محتواك بعد المراجعة', 'تم حذف تقييمك بعد المراجعة'];
 
@@ -108,9 +111,12 @@ const said = (t, body) => ({ type: 'moderation', title: t, body, target_type: nu
 
 // ---- fixtures: a row of each kind a report can take down -------------------------------------------------------------------
 const project = async (customer, { status = 'open', published = true } = {}) => (await inEtl(
-  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at)
-   VALUES ($1, $2, 'ترميم حمامات شقة', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $3 <> 'pending' THEN now() END) RETURNING id`,
+  `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
+   VALUES ($1, $2, 'ترميم حمامات شقة', $3::request_status, CASE WHEN $4 THEN now() END, CASE WHEN $3 <> 'pending' THEN now() END, CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`,
   [customer, `c400-${process.pid}-${++n}`, status, published])).rows[0].id;
+// 0534 (MOD-CANCEL): a report's takedown of a project that was PUBLISHED and is open CANCELS it, and a cancelled project is never put back (`restore_cancelled`).
+// What D2 holds is the REPORTER's notice at a restore, so the project it takes down and restores is one a takedown only HIDES: a COMPLETED one.
+const HIDE_ONLY = { status: 'completed' };
 const quote = async (req, contractor, status = 'pending') => (await inEtl(
   `INSERT INTO applications (request_id, contractor_id, message, price, status, decided_at, withdrawn_at)
    VALUES ($1, $2, 'عرض', 300000, $3::application_status, CASE WHEN $3 = 'rejected' THEN now() END, CASE WHEN $3 = 'withdrawn' THEN now() END) RETURNING id`,
@@ -291,7 +297,7 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
   // One row of every kind a restore can put back. `target`/`place` are written here and not read from the migration: the
   // tap is the contract the apps render. A profile and an offer are acted on through the account and are never restored.
   const KINDS = [
-    ['askedService', 'طلب مشروع', async () => { const c = await project(customer); return { content: c, reported: customer, target: ['request', c] }; }],
+    ['askedService', 'طلب مشروع', async () => { const c = await project(customer, HIDE_ONLY); return { content: c, reported: customer, target: ['request', c] }; }],
     ['property', 'إعلان عقاري', async () => { const c = await property(customer); return { content: c, reported: customer, target: ['property', c] }; }],
     ['good', 'إعلان في سوق المواد', async () => { const c = await listing(customer); return { content: c, reported: customer, target: ['listing', c] }; }],
     ['sponsoredAd', 'إعلان ممول', async () => { const c = await advert(customer); return { content: c, reported: customer, target: ['sponsoredAd', c] }; }],
@@ -333,7 +339,7 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
 
   test('once per report: a second restore, and a report put back in the queue and restored again, tell the reporter nothing more', async () => {
     await forget();
-    const req = await project(customer);
+    const req = await project(customer, HIDE_ONLY);
     const rep = await file(reporter, customer, 'askedService', req);
     await asMod(mod, "SELECT report_resolve($1, 'resolved', NULL, true)", [rep]);
     await asMod(mod, 'SELECT report_restore($1)', [rep]);
@@ -348,7 +354,7 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
 
   test('a later report of the same thing, taken down and restored again, is told again: the window is "since this report was filed"', async () => {
     await forget();
-    const req = await project(customer);
+    const req = await project(customer, HIDE_ONLY);
     for (const round of [1, 2]) {
       const rep = await file(reporter, customer, 'askedService', req);
       await asMod(mod, "SELECT report_resolve($1, 'resolved', NULL, true)", [rep]);
@@ -364,7 +370,7 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
     // one's restore never sees that notice at all, and the comparison of the target would never be what decides.
     const reports = [];
     for (const [kind, reported, content] of [
-      ['askedService', customer, await project(customer)], ['askedService', customer, await project(customer)],
+      ['askedService', customer, await project(customer, HIDE_ONLY)], ['askedService', customer, await project(customer, HIDE_ONLY)],
       ['chatMessage', customer, await message(customer, who)], ['comment', who, await comment(who)]]) {
       reports.push(await file(reporter, reported, kind, content));
     }
@@ -433,7 +439,7 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
 
   test('a restore that puts nothing back still tells the reporter (the report\'s decision changed); it tells the owner nothing (0377)', async () => {
     await forget();
-    const req = await project(customer);
+    const req = await project(customer, HIDE_ONLY);
     const rep = await file(reporter, customer, 'askedService', req);
     await asMod(mod, "SELECT report_resolve($1, 'resolved', NULL, true)", [rep]);
     await inEtl('UPDATE requests SET deleted_at = NULL WHERE id = $1', [req]);       // shown again some other way
@@ -445,20 +451,20 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
 
   test('a guest\'s report and a deleted reporter tell nobody; a refused restore (nothing to restore) tells nobody', async () => {
     await forget();
-    const req = await project(customer);
+    const req = await project(customer, HIDE_ONLY);
     const guest = randomUUID();
     await inEtl(`INSERT INTO reports (id, reporter_id, reported_id, kind, reason, content_id, content_summary) VALUES ($1, NULL, $2, 'askedService', 'offensive', $3, 'مشي')`, [guest, customer, req]);
     await asMod(mod, "SELECT report_resolve($1, 'resolved', NULL, true)", [guest]);
     await asMod(mod, 'SELECT report_restore($1)', [guest]);
     const leaver = await mk('مبلّغ غادر');
-    const req2 = await project(customer);
+    const req2 = await project(customer, HIDE_ONLY);
     const rep2 = await file(leaver, customer, 'askedService', req2);
     await asMod(mod, "SELECT report_resolve($1, 'resolved', NULL, true)", [rep2]);
     await db.query('UPDATE accounts SET deleted_at = now() WHERE id = $1', [leaver]);
     await forget();
     await asMod(mod, 'SELECT report_restore($1)', [rep2]);
     assert.equal(await noticeCount() - (await titled(customer, 'أُعيد محتواك بعد المراجعة')).length, 0, 'somebody besides the owner was told');
-    const none = await file(reporter, customer, 'askedService', await project(customer));
+    const none = await file(reporter, customer, 'askedService', await project(customer, HIDE_ONLY));
     await forget();
     assert.equal((await refusalOf(() => asMod(mod, 'SELECT report_restore($1)', [none]))).constraint, 'restore_nothing');
     assert.equal(await noticeCount(), 0);
@@ -466,7 +472,7 @@ describe('D2 a restore tells the reporter the report was looked at again', () =>
 
   test('the loader: called under its role the helper tells nobody; under any other role it tells (the control)', async () => {
     await forget();
-    const req = await project(customer);
+    const req = await project(customer, HIDE_ONLY);
     const rep = await file(reporter, customer, 'askedService', req);
     await asMod(mod, "SELECT report_resolve($1, 'resolved', NULL, true)", [rep]);
     const call = async (role) => {
@@ -600,7 +606,8 @@ describe('D4 a project turned down while open, or approved again, tells the cont
   const statusOf = async (req) => (await db.query('SELECT status::text AS s FROM requests WHERE id = $1', [req])).rows[0].s;
 
   // 0466 (16 Nov 2026): the tap opens «عروضي», as the same words after a report's takedown do; it opened nothing.
-  test('turned down: each pending quote\'s contractor is told once and the tap opens «عروضي»; the answered, the withdrawn, the departed and the moderator are not', async () => {
+  // 0534: refusing a project that was published CANCELS it: each pending quote is rejected and marked, and its contractor told W2 (the cancel's notice, not the old «لم يعد الطلب متاحًا»).
+  test('turned down: each pending quote\'s contractor is told once, by the cancel\'s own words, and the tap opens «عروضي»; the answered, the withdrawn, the departed and the moderator are not', async () => {
     await forget();
     const req = await project(customer);
     const qs = { A: await quote(req, A), B: await quote(req, B), R: await quote(req, R, 'rejected'), W: await quote(req, W, 'withdrawn'),
@@ -610,18 +617,18 @@ describe('D4 a project turned down while open, or approved again, tells the cont
       const out = (await decide(req, 'rejected', 'ملاحظة للعميل')).rows[0].told;
       assert.equal(out, 0, 'a turn-down announces nothing');
       for (const who of [A, B]) {
-        assert.deepEqual(await everything(who), [{ type: 'moderation', title: STOPPED.title, body: STOPPED.body, target_type: null, target_id: null, opens: 'myOffers',
+        assert.deepEqual(await everything(who), [{ type: 'moderation', title: CANCELLED.title, body: CANCELLED.body, target_type: null, target_id: null, opens: 'myOffers',
           actor_id: null, by_system: true }]);
       }
       for (const who of [R, W, H, M]) assert.deepEqual(await everything(who), [], 'a contractor who should not be told was');
-      // CONTROL: the customer's own notice (0264) is still there, with the moderator as its actor and the note in it.
+      // The customer's own notice is the cancel's W1 now (0534): by the system, no actor, opening «طلباتي», the moderator's note in it.
       const mine = await everything(customer);
       assert.equal(mine.length, 1);
-      assert.deepEqual([mine[0].title, mine[0].target_type, mine[0].target_id, mine[0].actor_id], ['لم يتم نشر مشروعك', 'request', req, mod]);
-      // Nothing about the quotes themselves changed: they are pending still.
-      assert.deepEqual((await db.query('SELECT id, status::text AS s FROM applications WHERE request_id = $1 ORDER BY status, id', [req])).rows.map((r) => r.s).sort(),
-        ['pending', 'pending', 'pending', 'rejected', 'withdrawn', 'pending'].sort());
-      assert.equal(await statusOf(req), 'rejected');
+      assert.deepEqual([mine[0].title, mine[0].target_type, mine[0].target_id, mine[0].actor_id, mine[0].opens], ['تم إلغاء مشروعك بقرار من المشرف', null, null, null, 'myRequests']);
+      // The quotes: every one that was pending is now rejected and marked (the departed contractor's and the moderator's too: they are closed, only never told); the answered stays rejected, the withdrawn withdrawn, unmarked.
+      assert.deepEqual((await db.query('SELECT status::text AS s, cancelled_by_moderator_at IS NOT NULL AS marked FROM applications WHERE request_id = $1 ORDER BY id', [req])).rows,
+        [{ s: 'rejected', marked: true }, { s: 'rejected', marked: true }, { s: 'rejected', marked: false }, { s: 'withdrawn', marked: false }, { s: 'rejected', marked: true }, { s: 'rejected', marked: true }]);
+      assert.equal(await statusOf(req), 'closed');
       assert.ok(Object.keys(qs).length === 6);
     } finally { await db.query('UPDATE accounts SET deleted_at = NULL WHERE id = $1', [H]); }
   });
@@ -630,9 +637,12 @@ describe('D4 a project turned down while open, or approved again, tells the cont
     await forget();
     const req = await project(customer);
     await quote(req, A); await quote(req, B);
-    await decide(req, 'rejected');
+    // 0534: refusing a published project through the door cancels it now, and a cancelled project is not decided again; what is put back here is a LEGACY refusal
+    // (`rejected` with `published_at` set, made before 0534), planted as the loader writes one.
+    await inEtl("UPDATE requests SET status = 'rejected', review_note = 'ملاحظة' WHERE id = $1", [req]);
+    await decide(req, 'rejected', 'ملاحظة');
     await forget();
-    await decide(req, 'rejected');                                       // rejected -> rejected: nothing changed
+    await decide(req, 'rejected', 'ملاحظة');                             // rejected -> rejected: nothing changed
     assert.equal(await noticeCount() - (await titles(customer)).length, 0, 'a second turn-down told a contractor');
     await forget();
     const back = (await decide(req, 'open')).rows[0].told;               // rejected -> open, published once: a return
@@ -664,8 +674,8 @@ describe('D4 a project turned down while open, or approved again, tells the cont
     await quote(req, A);
     await inEtl('INSERT INTO blocks (blocker_id, blocked_id) VALUES ($1, $2)', [customer, A]);
     try {
-      await decide(req, 'rejected');
-      assert.deepEqual(await titles(A), [STOPPED.title]);
+      await decide(req, 'rejected', 'ملاحظة للعميل');
+      assert.deepEqual(await titles(A), [CANCELLED.title]);
     } finally { await inEtl('DELETE FROM blocks WHERE blocker_id = $1 AND blocked_id = $2', [customer, A]); }
   });
 
@@ -711,8 +721,9 @@ describe('0400 the four definers are their previous bodies plus the blocks that 
     // 0511 restated report_restore once more, with ONE block of its own after «nothing hidden here» (a replaced project is not put back):
     // what is installed is 0400's two blocks and that one, and the 0511 test holds it. Here it is taken out, so 0400's claim stays exact.
     const installedNow = await installed('report_restore(uuid,text)');
-    const x = piece(installedNow, '  -- 0511: A PROJECT ITS CUSTOMER REPLACED IS NOT PUT BACK.', "CONSTRAINT = 'restore_replaced';\n    END IF;\n  END IF;\n");
-    assert.ok(x.length < 1400, 'the 0511 block was not isolated');
+    // 0534 (MOD-CANCEL) added a second refusal inside that block, `restore_cancelled`, beside `restore_replaced`: the piece to take out ends after it.
+    const x = piece(installedNow, '  -- 0511: A PROJECT ITS CUSTOMER REPLACED IS NOT PUT BACK.', "CONSTRAINT = 'restore_cancelled';\n    END IF;\n  END IF;\n");
+    assert.ok(x.length < 2400, 'the 0511 and 0534 blocks were not isolated');
     const now = installedNow.replace(x, '');
     const w = piece(now, '\n  -- 0400 (NOTIFY-ALL D1)', "'report_routed';\n  END IF;\n");
     const tell = piece(now, '  -- 0400 (NOTIFY-ALL D2)', 'PERFORM report_restore_tells_reporter(p_report);\n');

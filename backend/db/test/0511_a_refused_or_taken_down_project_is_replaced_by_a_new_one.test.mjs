@@ -117,8 +117,18 @@ const decide = (row, status, note = null, who = 'modA') => asApp(who, 'SELECT re
 /** A project a moderator refused (first review, or after publication: `published` first takes it live). */
 const refused = async (opts = {}) => {
   const row = await born('customer', opts.details ?? nextDetails(), opts.trades ?? [trades[0]]);
-  if (opts.published) await decide(row, 'open');
-  await decide(row, 'rejected', opts.note === undefined ? 'اذكر المدينة والمساحة' : opts.note);
+  const note = opts.note === undefined ? 'اذكر المدينة والمساحة' : opts.note;
+  if (opts.published) {
+    await decide(row, 'open');
+    // 0534 (MOD-CANCEL): refusing a project that was PUBLISHED through the door now CANCELS it (and 0534's test holds that). What 0511 replaces here is the LEGACY refusal of such a project,
+    // `rejected` with `published_at` set, made before 0534: planted as the loader writes a row, the way no door makes one any more.
+    await asOwner(null, async () => {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query("UPDATE requests SET status = 'rejected', review_note = $2, reviewed_at = now(), reviewed_by = NULL WHERE id = $1", [row, note]);
+    });
+    return row;
+  }
+  await decide(row, 'rejected', note);
   return row;
 };
 /** The draft as core sends it to the door. */
@@ -640,13 +650,51 @@ describe('0511 a report\'s takedown', () => {
     const rid = await report('customer', old);
     await takeDown(rid);
     assert.equal((await row(old)).deleted, true, 'the fixture: hidden by the takedown');
+    // 0534 (MOD-CANCEL, trap T-4): a report's takedown of a project that was PUBLISHED now CANCELS it before it is replaced, so the contractors and the invitee were told BY THE CANCEL
+    // (W2 and W3, the owner's words, with the visit clause on the offer whose visit ended), the offers are already rejected and the visit already ended: the replacement tells nobody a second
+    // time. The takedown's notices are read here BEFORE `quiet()`; the replace door's OWN visit clause is the next test's (a visit planted after the takedown, on a project the cancel did not take).
+    // (the first publication's announcement, «مشروع جديد …», is in the inbox too: it is not the cancel's)
+    const cancelTold = async (who) => (await inbox(who)).filter((n) => n.title === 'تم إلغاء المشروع').map((n) => [n.title, n.body, n.opens]);
+    assert.deepEqual(await cancelTold('contractor1'),
+      [['تم إلغاء المشروع', 'تم إلغاء المشروع الذي قدّمت عليه بقرار من المشرف، وأُلغي عرضك وأُلغيت المعاينة.', 'myOffers']], 'the cancel told the contractor who held a visit, once, with the clause');
+    assert.deepEqual(await cancelTold('contractor2'),
+      [['تم إلغاء المشروع', 'تم إلغاء المشروع الذي قدّمت عليه بقرار من المشرف، وأُلغي عرضك.', 'myOffers']]);
+    assert.deepEqual(await cancelTold('other'),
+      [['تم إلغاء المشروع', 'تم إلغاء المشروع الذي دُعيت إليه بقرار من المشرف.', null]], 'the invited contractor who never quoted: W3, once');
+    assert.deepEqual((await db.query("SELECT status::text AS s, visit_status::text AS v, cancelled_by_moderator_at IS NOT NULL AS m FROM applications WHERE request_id = $1 ORDER BY id", [old])).rows,
+      [{ s: 'rejected', v: 'none', m: true }, { s: 'rejected', v: 'none', m: true }], 'the cancel closed both offers and ended the visit');
     await quiet();
     // The hidden project is read by its owner, to be prefilled (the one-row read is the API's: core's myRequestById).
     const r = await replace(old);
     assert.equal(r.outcome, 'replaced');
     const nu = await row(r.new_id);
     assert.deepEqual([nu.status, nu.published_at, nu.replaces], ['pending', null, old]);
-    // The takedown's notices are the deletion's own words (0521): «من قبل» and the first name, and «وأُلغيت المعاينة» only on the offer whose visit the replacement ended.
+    for (const who of ['contractor1', 'contractor2', 'other']) assert.deepEqual(await inbox(who), [], `${who}: the replacement told a second time what the cancel had told`);
+    // MD12: restoring that takedown is refused by name, and the old project stays deleted.
+    assert.deepEqual(await refusal(() => asApp('modB', 'SELECT report_restore($1)', [rid])), { code: '23514', constraint: 'restore_replaced' });
+    assert.equal((await row(old)).deleted, true);
+    assert.equal((await db.query('SELECT status::text AS s FROM reports WHERE id = $1', [rid])).rows[0].s, 'resolved', 'the refused restore dismissed the report');
+    } finally { await db.query("UPDATE accounts SET name = 'طرف' WHERE id = $1", [id.customer]); }
+  });
+
+  test('DB-REPLACE-REPORT-TAKEDOWN (the replace door\'s own clause, 0534): a project the cancel does NOT take (a legacy refusal, rejected with published_at set) that a report only HID, with a visit planted AFTER the takedown, tells its holders as the replacement ends the visit: «وأُلغيت المعاينة» only on the offer whose visit it ended, the invitee once', async () => {
+    await fresh();
+    await db.query("UPDATE accounts SET name = 'طرف الاختبار' WHERE id = $1", [id.customer]);
+    try {
+    const old = await refused({ published: true });
+    const q1 = await quote(old, 'contractor1');
+    await quote(old, 'contractor2');
+    const rid = await report('customer', old);
+    await takeDown(rid);
+    assert.deepEqual([(await row(old)).deleted, (await db.query('SELECT cancelled_by_moderator_at AS m FROM requests WHERE id = $1', [old])).rows[0].m], [true, null], 'the fixture: hidden by the takedown, NOT cancelled (a refused project is not open)');
+    await asOwner(null, async () => {
+      await db.query("SELECT set_config('app.role','etl',true)");
+      await db.query("UPDATE applications SET visit_status = 'proposed', visit_at = now() + interval '2 days' WHERE id = $1", [q1]);
+      await db.query('INSERT INTO request_invitations (request_id, contractor_id) VALUES ($1, $2)', [old, id.other]);
+    });
+    await quiet();
+    const r = await replace(old);
+    assert.equal(r.outcome, 'replaced');
     assert.deepEqual((await inbox('contractor1')).map((n) => [n.title, n.body, n.opens]),
       [[DELETED, 'تم حذف طلب طرف الذي قدّمت عليه، وأُلغيت المعاينة', 'myOffers']], 'the hidden project\'s contractor was not told once, with the visit he held');
     assert.deepEqual((await inbox('contractor2')).map((n) => [n.title, n.body, n.opens]),
@@ -655,10 +703,7 @@ describe('0511 a report\'s takedown', () => {
       [[DELETED, 'تم حذف طلب طرف الذي دُعيت إليه', null]], 'the invited contractor who never quoted was not told once');
     assert.deepEqual((await db.query("SELECT status::text AS s, visit_status::text AS v FROM applications WHERE request_id = $1 ORDER BY id", [old])).rows,
       [{ s: 'rejected', v: 'none' }, { s: 'rejected', v: 'none' }], 'an offer of the replaced project was left live, or its visit kept');
-    // MD12: restoring that takedown is refused by name, and the old project stays deleted.
     assert.deepEqual(await refusal(() => asApp('modB', 'SELECT report_restore($1)', [rid])), { code: '23514', constraint: 'restore_replaced' });
-    assert.equal((await row(old)).deleted, true);
-    assert.equal((await db.query('SELECT status::text AS s FROM reports WHERE id = $1', [rid])).rows[0].s, 'resolved', 'the refused restore dismissed the report');
     } finally { await db.query("UPDATE accounts SET name = 'طرف' WHERE id = $1", [id.customer]); }
   });
 
@@ -681,11 +726,17 @@ describe('0511 a report\'s takedown', () => {
 
   test('CONTROL: a takedown that was NOT replaced is still restored as before (0400); one a customer deleted themselves is `unknown`', async () => {
     await fresh();
-    const old = await born(); await decide(old, 'open');
+    // 0534: a takedown of a project that was PUBLISHED and is open CANCELS it, and its restore is refused (`restore_cancelled`: 0534's test); the takedown that is restored is one that only HID the project.
+    const old = await born();
     const rid = await report('customer', old);
     await takeDown(rid);
     await asApp('modB', 'SELECT report_restore($1)', [rid]);
     assert.equal((await row(old)).deleted, false, 'CONTROL: a restore of a project nobody replaced did not put it back');
+    const cancelled = await born(); await decide(cancelled, 'open');
+    const rid2 = await report('customer', cancelled);
+    await takeDown(rid2);
+    assert.deepEqual(await refusal(() => asApp('modB', 'SELECT report_restore($1)', [rid2])), { code: '23514', constraint: 'restore_cancelled' }, 'the takedown of a published project cancelled it: no restore');
+    assert.equal((await row(cancelled)).deleted, true);
     const mine = await born(); await asApp('customer', 'SELECT request_withdraw($1)', [mine]);
     assert.equal((await replace(mine)).outcome, 'unknown');
   });
@@ -695,7 +746,7 @@ describe('0511 a report\'s takedown', () => {
   // bring the replaced project back beside its replacement. Each overlap is MADE and PROVEN (the second door queued in pg_locks) before the first commits.
   test('DB-REPLACE-RESTORE-RACE (a): the replacement first: the moderator\'s restore waits for its commit and answers `restore_replaced`; the old project stays deleted, one live project', async () => {
     await fresh();
-    const old = await born(); await decide(old, 'open');
+    const old = await born();                                                       // 0534: a project the takedown only HIDES (waiting for its first review); a published one is cancelled and never restored
     const rid = await report('customer', old);
     await takeDown(rid);
     const cust = await openedAs('customer'), mod = await openedAs('modB');
@@ -713,7 +764,7 @@ describe('0511 a report\'s takedown', () => {
 
   test('DB-REPLACE-RESTORE-RACE (b): the restore first: the replacement waits for its commit and answers `edit_locked` (the project is live again); no successor', async () => {
     await fresh();
-    const old = await born(); await decide(old, 'open');
+    const old = await born();                                                       // 0534: as (a): only a hidden, never-published project is put back
     const rid = await report('customer', old);
     await takeDown(rid);
     const cust = await openedAs('customer'), mod = await openedAs('modB');
@@ -748,7 +799,7 @@ describe('0511 a report\'s takedown', () => {
 
   test('a hidden project that is hired is `edit_hired`, and a hidden project of somebody else is `unknown`', async () => {
     await fresh();
-    const old = await born(); await decide(old, 'open');
+    const old = await refused({ published: true });                                 // 0534: a legacy refusal (published, `rejected`), which a report only HIDES; a cancelled project's hire is the next case
     const rid = await report('customer', old);
     await takeDown(rid);
     assert.equal((await replace(old, { who: 'other' })).outcome, 'unknown');

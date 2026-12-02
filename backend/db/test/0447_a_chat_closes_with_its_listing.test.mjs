@@ -673,20 +673,26 @@ describe('R a project', () => {
     assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'دهان شقة', s.t.K3)]);
   });
 
-  test('a moderator\'s takedown of a project, and its restore, close nothing; the customer\'s withdrawal then does (the twin)', async () => {
+  // 0534 (MOD-CANCEL): this test held that a moderator's takedown of an open project closed NO chat (it was a hide, not a withdrawal). A takedown of a PUBLISHED project now CANCELS it
+  // (status closed + cancelled_at + the mark), and a cancelled project's chats close like any cancelled project's: read-only, a chat partner with no offer told once by the sync's own
+  // notice; an offer-holder who also chatted is told once, by the cancel (the sync skips whoever was told in the same transaction); and its restore is refused. The chat trigger reads the
+  // status, so the COMMIT is what writes the close (the moderator's door commits before anything is read here).
+  test('0534: a moderator\'s takedown of an open project CANCELS it, so its chats close read-only and each person is told once; its restore is refused and closes and tells nothing more', async () => {
     const s = await scene('تركيب مصاعد');
     const R = await mk('مبلّغ'), M = await moderator('مشرف');
     const rep = await report(R, s.C, 'askedService', s.req);
     await clear([s.C, s.K1, s.K2, s.K3]);
     await asMod(M, "SELECT report_resolve($1, 'resolved'::report_status, NULL, true)", [rep]);
     assert.equal((await db.query('SELECT deleted_at IS NOT NULL AS d FROM requests WHERE id = $1', [s.req])).rows[0].d, true, 'CONTROL: it was taken down');
-    assert.deepEqual(await marks(s.t), { K2: null, K3: null }, 'a takedown read as the customer\'s withdrawal');
-    await asMod(M, 'SELECT report_restore($1)', [rep]);
-    assert.deepEqual(await marks(s.t), { K2: null, K3: null });
-    assert.deepEqual([await synced(s.K2), await synced(s.K3)], [0, 0]);
-    assert.equal(await viaCore(s.C, (tx) => withdrawRequest(tx, s.req)), 'withdrawn');
+    assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly' }, 'a cancelled project\'s chats close');
+    assert.deepEqual(await inbox(s.K3), [CLOSED('request', 'تركيب مصاعد', s.t.K3)], 'a chat partner with no offer: the close, once');
+    assert.deepEqual(await titles(s.K2), ['تم إلغاء المشروع'], 'an offer-holder who chatted: the cancel\'s notice, once; the close is not a second one');
+    assert.deepEqual(await titles(s.K1), ['تم إلغاء المشروع']);
+    await clear([s.C, s.K1, s.K2, s.K3]);
+    await assert.rejects(() => asMod(M, 'SELECT report_restore($1)', [rep]), (e) => e.constraint === 'restore_cancelled');
     assert.deepEqual(await marks(s.t), { K2: 'readOnly', K3: 'readOnly' });
-    assert.equal(await synced(s.K3), 1);
+    assert.deepEqual([await synced(s.K2), await synced(s.K3)], [0, 0]);
+    assert.equal(await viaCore(s.C, (tx) => withdrawRequest(tx, s.req)), 'unknown', 'the customer\'s delete finds a project that is already gone');
   });
 
   test('the customer leaves: the open project\'s chats close and NOBODY is told by them (0442); the same filter heard a close the moment before', async () => {
