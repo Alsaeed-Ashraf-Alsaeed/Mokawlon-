@@ -35,7 +35,9 @@ const FREE_MODERATOR = '+96656230193', STRANGER_C = '+96656230194', STRANGER_D =
 // the country code, as the pair above: no Saudi number has that length, so they can be nobody's.
 const BLANK_NAME = '+96656230196', DELETED_REPORTER = '+96656230197', BLANK_REPORTED = '+96656230198';
 const NO_PHONE_NAME = 'مبلّغ بلا هاتف';
-const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D, BLANK_NAME, DELETED_REPORTER, BLANK_REPORTED];
+// 0534: the customer of a project a moderator cancels (a contractor's account owns no project, so `reported` cannot be it); the same eight-digit shape.
+const PROJECT_CUSTOMER = '+96656230199';
+const PHONES = [MODERATOR, REPORTER, REPORTED, STRANGER_A, STRANGER_B, FREE_MODERATOR, STRANGER_C, STRANGER_D, BLANK_NAME, DELETED_REPORTER, BLANK_REPORTED, PROJECT_CUSTOMER];
 const keys = generateKeyPairSync('rsa', { modulusLength: 2048,
   publicKeyEncoding: { type: 'spki', format: 'pem' }, privateKeyEncoding: { type: 'pkcs8', format: 'pem' } });
 const sent = new Map<string, string>();
@@ -192,6 +194,37 @@ describe('the queue, the verdict and its undo (O2, O3)', () => {
       // Core control: nothing for an un-elevated actor.
       const session = (await owner!.query('SELECT id FROM sessions WHERE account_id = $1 AND revoked_at IS NULL ORDER BY created_at DESC LIMIT 1', [reporter.id])).rows[0].id as string;
       assert.equal((await withActor(pool!, { role: 'user', accountId: reporter.id, sessionId: session }, (tx) => reportQueue(tx, {}))).items.length, 0);
+    } finally { await app.close(); }
+  });
+});
+
+describe('a project a moderator CANCELLED is not restored (0534, MC-S2)', () => {
+  test('the takedown of a published project cancels it (it is hidden and marked, one clock) and its restore is a 409 `restore_cancelled`, never a 500 naming the project CHECK, with nothing un-hidden; a takedown that only HID a project (a completed one) is restored as before', async (t) => {
+    if (needDb(t)) return; await freshMeter(); const app = serve();
+    try {
+      const customer = (await owner!.query('INSERT INTO accounts (phone, name, is_canary) VALUES ($1, $2, true) RETURNING id', [PROJECT_CUSTOMER, 'عميل مشروع'])).rows[0].id as string;
+      const project = async (status: string): Promise<string> => (await owner!.query(
+        `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at)
+         VALUES ($1, $2, 'ترميم فيلا', $3::request_status, now() - interval '1 day', now() - interval '1 day', CASE WHEN $3 = 'completed' THEN now() END) RETURNING id`,
+        [customer, `r534-${status}-${process.pid}`, status])).rows[0].id as string;
+      const reportOn = async (id: string): Promise<string> => (await file(app, reporter.headers, { reportedUserId: customer, kind: 'askedService', reason: 'offensive', contentId: id, contentSummary: 'محتوى مسيء' })).json().id as string;
+      const rowOf = async (id: string) => (await owner!.query('SELECT status::text AS status, deleted_at IS NOT NULL AS hidden, cancelled_by_moderator_at IS NOT NULL AS marked FROM requests WHERE id = $1', [id])).rows[0];
+      const open = await project('open'), rep = await reportOn(open);
+      const done = await resolve(app, moderator, rep, { status: 'resolved', takedown: true });
+      assert.equal(done.statusCode, 200, done.body);
+      assert.deepEqual(await rowOf(open), { status: 'closed', hidden: true, marked: true }, 'the takedown of a published project is a cancel');
+      // The restore: refused by name, as every refusal of this door is a 409 conflict; the project CHECK is a backstop and never what answers.
+      const refused = await restore(app, moderator, rep);
+      assert.deepEqual(refusal(refused), { status: 409, code: 'conflict', reason: 'restore_cancelled' });
+      assert.doesNotMatch(refused.body, /requests_cancelled_by_moderator|violates check/i, 'the answer names the CHECK');
+      assert.deepEqual(await rowOf(open), { status: 'closed', hidden: true, marked: true }, 'the refused restore un-hid the project');
+      assert.equal((await owner!.query('SELECT took_down FROM reports WHERE id = $1', [rep])).rows[0].took_down, true, 'the report was put back');
+      // CONTROL: a completed project is only hidden by its takedown, and it comes back.
+      const completed = await project('completed'), rep2 = await reportOn(completed);
+      assert.equal((await resolve(app, moderator, rep2, { status: 'resolved', takedown: true })).statusCode, 200);
+      assert.deepEqual(await rowOf(completed), { status: 'completed', hidden: true, marked: false });
+      assert.equal((await restore(app, moderator, rep2)).statusCode, 200);
+      assert.deepEqual(await rowOf(completed), { status: 'completed', hidden: false, marked: false });
     } finally { await app.close(); }
   });
 });

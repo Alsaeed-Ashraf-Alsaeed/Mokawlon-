@@ -119,7 +119,7 @@ export async function requestHistory(
 }
 
 export type RequestDecision = 'open' | 'rejected';
-export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | { outcome: 'unknown' };
+export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | { outcome: 'unknown' } | { outcome: 'note_required' };
 
 /**
  * D21. The decision, and everything it sets off is the door's (0264): the customer is told,
@@ -131,6 +131,9 @@ export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | {
  *
  * `unknown` is "no project awaiting review here": not there, withdrawn, or already past
  * review (in progress, completed, closed). The route answers 404.
+ *
+ * `note_required` (0534, the lead 1 Dec 2026): refusing a project that was PUBLISHED cancels it (a moderator's cancel: its offers and visits end and everybody is
+ * told), so the customer must be given the reason; an empty or missing note is refused before anything is written. The route answers 422, the existing code.
  */
 export async function decideRequest(
   tx: Queryer, id: string, status: RequestDecision, note?: string | null,
@@ -145,6 +148,7 @@ export async function decideRequest(
     await tx.query('ROLLBACK TO SAVEPOINT request_decision');
     const e = err as { constraint?: string } | null;
     if (e?.constraint === 'request_reviewable') return { outcome: 'unknown' };
+    if (e?.constraint === 'note_required') return { outcome: 'note_required' };
     throw err;
   }
 }

@@ -1031,6 +1031,8 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
     const body = req.body as { status: RequestDecision; note?: string | null };
     const out = await withActor(r.tx, r.actor, (tx) => decideRequest(tx, id, body.status, body.note));
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    // 0534: a published project's refusal is a CANCEL and the customer reads the reason: the same code the price talk's missing note answers.
+    if (out.outcome === 'note_required') return fail(reply, 422, 'note_required', { field: 'note' });
     return reply.code(200).send({ status: body.status, announced: out.announced });
   });
 }
