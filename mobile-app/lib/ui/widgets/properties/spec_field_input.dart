@@ -15,10 +15,13 @@ import '../marketplace/form_number_formatter.dart';
 /// nineteen choices, «نوع العطل» sixteen, «نوع العمل» fifteen). Shorter questions stay as they were.
 const int kSearchableChoices = 15;
 
-/// Whether [text], as an integer or decimal box holds it, is a number with a fraction («4500.5», «.5»): not «4500», not «4500.», not «4500.0», and not a text that is no number.
+/// Whether [text], as an integer box holds it, has a DIGIT after its point («4500.5», «.5», and «4500.0», «4.000», «10.000»): not «4500» and not «4500.», a bare point. A seller who writes thousands
+/// with a dot («10.000 ساعة», «18.000» BTU) means ten thousand, so what the box holds is NAMED and never read as 10, whether the digits after the point are zeros or not (R54; the count boxes of
+/// the goods form follow the same rule, `decimalPlacesOf(text) > 0`). The box's text is only digits and at most one point (its formatter), so this is the point not being the last character.
 bool _holdsAFraction(String text) {
-  final num? n = num.tryParse(text.trim());
-  return n != null && n.isFinite && n != n.truncate();
+  final String t = text.trim();
+  final int dot = t.indexOf('.');
+  return dot >= 0 && dot < t.length - 1 && num.tryParse(t) != null;
 }
 
 /// The box under «أخرى»: takes out, as it is typed or pasted, the characters the server refuses in a written answer ([withoutOtherForbidden]: the control characters, TAB and the newline included,
@@ -127,9 +130,10 @@ class SpecFieldInput extends StatefulWidget {
   /// marketplace form does not, and its questions are unchanged.
   final bool allowOther;
 
-  /// What an INTEGER question's box answers for a fraction. The box keeps the point it is given and says «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under itself while it holds one, in every
-  /// form. The goods form passes true: its gate refuses the number with the same sentence, so it has to be told the number. Property and project keep false (the answer is null, as it always
-  /// was) until their lanes move the whole-number check into the shared [validateSpecField]. A whole value («4500», «4500.», «4500.0») is answered as the int 4500 either way.
+  /// What an INTEGER question's box answers for a fraction, which is a digit after the point («4500.5», and «4500.0», «4.000» too: R54). The box keeps the point it is given and says «{السؤال}: أدخل
+  /// رقمًا صحيحًا بلا كسور» under itself while it holds one, in every form. The goods form passes true: its gate refuses the number (a double) with the same sentence, so it has to be told the number.
+  /// Property and project keep false (the answer is null, as it always was) until their lanes move the whole-number check into the shared [validateSpecField]. A value with no digit after its point
+  /// («4500», «4500.») is answered as the int 4500 either way.
   final bool sendsFraction;
 
   /// The form already says something under this question (a mark of its gate): the box does not say its own sentence beside it, so there is one sentence under a question, never two.
@@ -544,11 +548,12 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
               final num? n = num.tryParse(text);
               if (n == null || !n.isFinite) {
                 widget.onChanged(null);
-              } else if (n == n.truncate()) {
-                // A whole number, «4500.» and «4500.0» too, is the int 4500, so it is written 4500 and never 4500.0.
-                widget.onChanged(n.truncate());
-              } else {
+              } else if (_holdsAFraction(text)) {
+                // A digit after the point (R54: «4500.0», «4.000», «10.000» too): the DOUBLE where the form sends fractions, so its gate can refuse it, and null where it does not. Never the int 4 or 10.
                 widget.onChanged(widget.sendsFraction ? n : null);
+              } else {
+                // A whole number, «4500.» (a bare point) too, is the int 4500, so it is written 4500 and never 4500.0.
+                widget.onChanged(n.truncate());
               }
             } else if (widget.field.kind == SpecKind.decimal) {
               widget.onChanged(num.tryParse(text));

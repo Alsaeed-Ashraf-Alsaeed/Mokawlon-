@@ -3053,10 +3053,11 @@ String? listingAnswerProblem(SpecField field, Object? value, {bool unwrittenOthe
   if (problem != null) return problem;
   // A whole-number question that holds a fraction («4500.5» hours, «2018.7» as a year), said after the shared check's min and max (those words do not move). The shared check reads a number and a
   // range and never whether it is whole, so this is the goods form's own line: the server keeps a fraction in an integer question too, and the box sends the number now (it answered null before, and
-  // the answer was lost without a word). A numeric string is a number to the shared check, so it is one here.
+  // the answer was lost without a word). A fraction is a DOUBLE, whole-valued or not (R54): «4.000» typed in the box is 4.0, and a seller who writes thousands with a dot means four thousand, so the
+  // answer is refused, never read as 4. A numeric string is a number to the shared check, so one with a digit after its point is a fraction here too; «4500.» (a bare point) is whole.
   if (field.kind == SpecKind.integer) {
-    final num? number = value is num ? value : (value is String ? num.tryParse(value) : null);
-    if (number != null && number.isFinite && number != number.truncate()) return '${field.label}: أدخل رقمًا صحيحًا بلا كسور';
+    final bool fraction = value is double || (value is String && RegExp(r'\.\d').hasMatch(value) && num.tryParse(value) != null);
+    if (fraction) return '${field.label}: أدخل رقمًا صحيحًا بلا كسور';
   }
   if (!other || !unwrittenOther || !holdsBareOther(value)) return null;
   return validateSpecField(

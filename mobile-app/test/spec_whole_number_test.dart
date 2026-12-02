@@ -88,7 +88,11 @@ void main() {
     (name: 'the Arabic decimal mark U+066B', input: '4500٫5', typedBox: '4500.5', pastedBox: '4500.5', sentence: true, fraction: 4500.5, plain: null),
     (name: 'Arabic-Indic digits and the Arabic decimal mark', input: '٤٥٠٠٫٥', typedBox: '4500.5', pastedBox: '4500.5', sentence: true, fraction: 4500.5, plain: null),
     (name: 'a point after the last digit is no fraction', input: '4500.', typedBox: '4500.', pastedBox: '4500.', sentence: false, fraction: 4500, plain: 4500),
-    (name: 'a fraction of zero is no fraction', input: '4500.0', typedBox: '4500.0', pastedBox: '4500.0', sentence: false, fraction: 4500, plain: 4500),
+    // R54: a fraction is a DIGIT after the point, whatever the digit: a seller who writes thousands with a dot («10.000», «4.000», «2.000.000») means ten thousand, so the box names it and the number is never 10.
+    (name: 'a zero after the point is a fraction (R54)', input: '4500.0', typedBox: '4500.0', pastedBox: '4500.0', sentence: true, fraction: 4500.0, plain: null),
+    (name: 'thousands written with a dot (R54): «4.000»', input: '4.000', typedBox: '4.000', pastedBox: '4.000', sentence: true, fraction: 4.0, plain: null),
+    (name: 'thousands written with a dot (R54): «10.000»', input: '10.000', typedBox: '10.000', pastedBox: '10.000', sentence: true, fraction: 10.0, plain: null),
+    (name: 'millions written with dots (R54): «2.000.000» typed keeps «2.000», pasted is refused whole', input: '2.000.000', typedBox: '2.000', pastedBox: '', sentence: true, fraction: 2.0, plain: null),
     (name: 'a point first', input: '.5', typedBox: '.5', pastedBox: '.5', sentence: true, fraction: 0.5, plain: null),
     (name: 'a comma groups thousands', input: '4,500', typedBox: '4500', pastedBox: '4500', sentence: false, fraction: 4500, plain: 4500),
     (name: 'the Arabic thousands mark U+066C', input: '4٬500', typedBox: '4500', pastedBox: '4500', sentence: false, fraction: 4500, plain: 4500),
@@ -118,7 +122,7 @@ void main() {
           if (row.sentence) expect(tester.widget<Text>(_sentence).data, _whole, reason: why);
           final Object? answer = _last(out);
           expect(answer, sends ? row.fraction : row.plain, reason: '$why: the answer');
-          expect(answer.runtimeType == (sends ? row.fraction : row.plain).runtimeType, isTrue, reason: '$why: the answer\'s type (a whole number is an int, never 4500.0)');
+          expect(answer.runtimeType == (sends ? row.fraction : row.plain).runtimeType, isTrue, reason: '$why: the answer\'s type (a whole number without a digit after its point is an int, a fraction is a double, never the int 4 for «4.000»)');
         }
       });
 
@@ -272,13 +276,13 @@ void main() {
       expect(_sentence, findsNothing);
     });
 
-    testWidgets('a stored whole number, int or double, is drawn as stored and says nothing', (WidgetTester tester) async {
+    testWidgets('a stored int is drawn as stored and says nothing; a stored DOUBLE, 4500.0 too, has a digit after its point and says the sentence (R54)', (WidgetTester tester) async {
       await _pump(tester, _hours, value: 4500);
       expect(_text(tester), '4500');
       expect(_sentence, findsNothing);
       await _pump(tester, _hours, value: 4500.0);
       expect(_text(tester), '4500.0');
-      expect(_sentence, findsNothing, reason: 'a stored 4500.0 is a whole number');
+      expect(_sentence, findsOneWidget, reason: 'a stored 4500.0 is a double, so a fraction in an integer question');
     });
   });
 
@@ -316,15 +320,35 @@ void main() {
     });
   });
 
-  group('W9: A WHOLE DOUBLE REACHES THE WIRE AS 4500, not 4500.0', () {
-    testWidgets('«4500.0» typed and pasted is the int 4500, in both kinds of form', (WidgetTester tester) async {
+  group('W9 (R54): ONLY A VALUE WITH NO DIGIT AFTER ITS POINT IS THE INT: «4500» and «4500.» are, «4500.0», «4.000» and «10.000» are fractions', () {
+    testWidgets('«4500» and «4500.» are the int 4500, typed and pasted, in both kinds of form', (WidgetTester tester) async {
       for (final bool sends in <bool>[true, false]) {
-        List<dynamic> out = await _pump(tester, _hours, sendsFraction: sends);
-        await _type(tester, '4500.0');
-        expect(out.last, isA<int>().having((int v) => v, 'value', 4500), reason: 'typed, sendsFraction $sends');
-        out = await _pump(tester, _hours, sendsFraction: sends);
-        await _paste(tester, '4500.0');
-        expect(out.last, isA<int>().having((int v) => v, 'value', 4500), reason: 'pasted, sendsFraction $sends');
+        for (final String text in <String>['4500', '4500.']) {
+          List<dynamic> out = await _pump(tester, _hours, sendsFraction: sends);
+          await _type(tester, text);
+          expect(out.last, isA<int>().having((int v) => v, 'value', 4500), reason: 'typed «$text», sendsFraction $sends');
+          out = await _pump(tester, _hours, sendsFraction: sends);
+          await _paste(tester, text);
+          expect(out.last, isA<int>().having((int v) => v, 'value', 4500), reason: 'pasted «$text», sendsFraction $sends');
+        }
+      }
+    });
+
+    testWidgets('«4500.0», «4.000» and «10.000» are the DOUBLE where the form sends fractions (so its gate can refuse them) and null where it does not: never the int 4, 10 or 4500', (WidgetTester tester) async {
+      for (final (String, double) c in const <(String, double)>[('4500.0', 4500.0), ('4.000', 4.0), ('10.000', 10.0)]) {
+        List<dynamic> out = await _pump(tester, _hours, sendsFraction: true);
+        await _type(tester, c.$1);
+        expect(out.last, isA<double>().having((double v) => v, 'value', c.$2), reason: 'typed «${c.$1}», sends');
+        expect(_sentence, findsOneWidget, reason: 'typed «${c.$1}»');
+        out = await _pump(tester, _hours, sendsFraction: true);
+        await _paste(tester, c.$1);
+        expect(out.last, isA<double>().having((double v) => v, 'value', c.$2), reason: 'pasted «${c.$1}», sends');
+        out = await _pump(tester, _hours, sendsFraction: null);
+        await _type(tester, c.$1);
+        expect(out.last, isNull, reason: 'typed «${c.$1}», the default (property and project)');
+        out = await _pump(tester, _hours, sendsFraction: false);
+        await _paste(tester, c.$1);
+        expect(out.last, isNull, reason: 'pasted «${c.$1}», sendsFraction false');
       }
     });
   });

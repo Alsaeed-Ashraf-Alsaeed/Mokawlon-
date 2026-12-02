@@ -68,11 +68,23 @@ void main() {
       expect(listingAnswerProblem(hours, '4500.5'), _hoursWhole, reason: 'the shared check reads a numeric string as a number, so the gate does too (the server keeps one)');
     });
 
-    test('CONTROLS: a whole number, a whole double, nothing, and a numeric whole string are accepted; a decimal question takes 4500.5', () {
+    test('R54: A DOUBLE IN AN INTEGER QUESTION IS REFUSED, whole-valued too: 4.0 is what «4.000» typed becomes, and a seller who writes thousands with a dot means four thousand', () {
+      expect(listingAnswerProblem(hours, 4500.0), _hoursWhole);
+      expect(listingAnswerProblem(hours, 4.0), _hoursWhole);
+      expect(listingAnswerProblem(hours, 10.0), _hoursWhole);
+      expect(listingAnswerProblem(hours, 0.0), _hoursWhole);
+      expect(listingAnswerProblem(year, 2018.0), 'سنة الصنع: أدخل رقمًا صحيحًا بلا كسور');
+      expect(listingAnswerProblem(hours, '4500.0'), _hoursWhole, reason: 'a numeric string with a digit after its point is the same');
+      expect(listingAnswerProblem(hours, '4.000'), _hoursWhole);
+    });
+
+    test('CONTROLS: an int, nothing, a numeric string with no digit after its point are accepted; a decimal question takes 4500.5 and 4.0', () {
       expect(listingAnswerProblem(hours, 4500), isNull);
-      expect(listingAnswerProblem(hours, 4500.0), isNull, reason: 'a double with no fraction is a whole number');
       expect(listingAnswerProblem(hours, null), isNull, reason: 'optional and empty');
       expect(listingAnswerProblem(hours, '4500'), isNull);
+      expect(listingAnswerProblem(hours, '4500.'), isNull, reason: 'a bare point has no digit after it');
+      expect(listingAnswerProblem(hours, 0), isNull);
+      expect(listingAnswerProblem(tons, 4.0), isNull, reason: 'a decimal question is a number of any shape');
       expect(listingAnswerProblem(hours, 0), isNull);
       expect(tons.kind, SpecKind.decimal, reason: 'the control question is a decimal one');
       expect(listingAnswerProblem(tons, 4.5), isNull);
@@ -168,14 +180,52 @@ void main() {
       expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget, reason: '«4500.» is a whole number');
     });
 
-    testWidgets('«4500.0» typed reaches the wire as the int 4500 (W9, in the form)', (WidgetTester tester) async {
+    testWidgets('R54: «4500.0» typed is a fraction in an integer question: the sentence, and «التالي» refuses with it; «4500.» (a bare point) is whole and passes as the int 4500 on the wire', (WidgetTester tester) async {
       final ApiWrites api = await openStepTwo(tester, stepTwoDraft('excavator', _sale));
       await _typeInto(tester, _hoursBox(), '4500.0');
-      expect(_hoursSentence(), findsNothing, reason: 'a whole number');
+      expect(_hoursSentence(), findsOneWidget, reason: 'a digit after the point');
+      await nextStep(tester);
+      expectMarked(tester, 'spec:operatingHours', _hoursWhole);
+      expect(_hoursSentence(), findsNothing, reason: 'R48: the mark carries it');
+      await tester.enterText(_hoursBox(), '4500.');
+      await tester.pump();
+      expect(_hoursSentence(), findsNothing, reason: 'a bare point has no digit after it');
+      expect(markUnder(tester, 'spec:operatingHours'), isNull);
       await nextStep(tester, 3);
       await sendForm(tester);
       expect(sentOne(api).specs['operatingHours'], isA<int>().having((int v) => v, 'value', 4500));
-      expect(jsonEncode(wireBodyOf(sentOne(api))['specs']), isNot(contains('4500.0')));
+      expect(jsonEncode(wireBodyOf(sentOne(api))['specs']), isNot(contains('4500.')), reason: 'on the wire a whole number is written 4500');
+    });
+
+    testWidgets('R54: THOUSANDS WRITTEN WITH A DOT are never published as the small number: «10.000» typed is named and refused (it was answered 10), «2.000.000» typed keeps «2.000» and is refused', (WidgetTester tester) async {
+      await openStepTwo(tester, stepTwoDraft('excavator', _sale));
+      await _typeInto(tester, _hoursBox(), '10.000');
+      expect(tester.widget<TextField>(_hoursBox()).controller!.text, '10.000');
+      expect(_hoursSentence(), findsOneWidget);
+      await nextStep(tester);
+      expectMarked(tester, 'spec:operatingHours', _hoursWhole);
+      expect(stepTwoTitle, findsOneWidget, reason: 'held on step 2: nothing was answered 10');
+      await tester.enterText(_hoursBox(), '');
+      await tester.pump();
+      await _typeInto(tester, _hoursBox(), '2.000.000');
+      expect(tester.widget<TextField>(_hoursBox()).controller!.text, '2.000', reason: 'the second point is refused, and the digits after it');
+      expect(_hoursSentence(), findsOneWidget);
+      await nextStep(tester);
+      expectMarked(tester, 'spec:operatingHours', _hoursWhole);
+      expect(stepTwoTitle, findsOneWidget);
+    });
+
+    testWidgets('R54: A SAVED GOOD whose answer is the double 4500.0 (the site or the API stored it so) is a fraction too: drawn «4500.0» with its sentence, refused at the step', (WidgetTester tester) async {
+      await openGoodsForm(
+        tester,
+        existing: savedListing(type: 'excavator', offer: _sale, unit: 'وحدة', quantity: 1, specs: <String, dynamic>{...filledSpecs(kListingTypes['excavator']!, _sale), 'operatingHours': 4500.0}),
+        screen: kTallStep,
+        openOnStep: 1,
+      );
+      expect(tester.widget<TextField>(_hoursBox()).controller!.text, '4500.0');
+      expect(_hoursSentence(), findsOneWidget);
+      await nextStep(tester);
+      expectMarked(tester, 'spec:operatingHours', _hoursWhole);
     });
   });
 
