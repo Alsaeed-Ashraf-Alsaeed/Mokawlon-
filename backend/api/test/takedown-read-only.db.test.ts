@@ -213,10 +213,11 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     });
   }
 
-  // MOD-CANCEL (0532, MC-S1): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
-  // («عدّل وأعد الإرسال» is open to it: request_replace_refusal is NULL) on EVERY row, named in the response schema or the serializer strips them. Nothing
-  // marks a project here (no door sets the mark yet), so a report's takedown is the control: replaceable, and not a moderator's cancel.
-  test('D9 and D10 carry both keys on every row: a live project is {false, false}; a report\'s takedown is replaceable and not a moderator\'s cancel', async (t) => {
+  // MOD-CANCEL (0532, MC-S1; 0534, MC-S2): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
+  // («عدّل وأعد الإرسال» is open to it: request_replace_refusal is NULL) on EVERY row, named in the response schema or the serializer strips them. Since 0534 a report's
+  // takedown of a published open project IS the cancel (the fixture below), so the rows a takedown made are `cancelledByModerator: true` and replaceable (nobody was hired);
+  // the control of a takedown that only HID a project (a completed one) is the last test of this describe.
+  test('D9 and D10 carry both keys on every row: a live project is {false, false}; a report\'s takedown of an open project is a moderator\'s cancel, replaceable', async (t) => {
     if (needDb(t)) return;
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     const r = rows.D9;
@@ -224,14 +225,14 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     const flags = (x: Record<string, unknown> | undefined) => x && ({ id: x.id, takenDown: x.takenDown, cancelledByModerator: x.cancelledByModerator, replaceable: x.replaceable });
     assert.deepEqual(items.map((x) => typeof x.cancelledByModerator + '/' + typeof x.replaceable), ['boolean/boolean', 'boolean/boolean'], 'both keys are on EVERY row of D9');
     assert.deepEqual(flags(items.find((x) => x.id === r.live)), { id: r.live, takenDown: false, cancelledByModerator: false, replaceable: false });
-    assert.deepEqual(flags(items.find((x) => x.id === r.hidden)), { id: r.hidden, takenDown: true, cancelledByModerator: false, replaceable: true });
+    assert.deepEqual(flags(items.find((x) => x.id === r.hidden)), { id: r.hidden, takenDown: true, cancelledByModerator: true, replaceable: true });
     // D10, the one row: the same flags, and the live one carries them too (`false`, `false`), not by being absent.
     const one = async (id: string) => (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${id}`, headers: who.owner.headers })).json() as Record<string, unknown>;
     assert.deepEqual(flags(await one(r.live)), { id: r.live, takenDown: false, cancelledByModerator: false, replaceable: false });
-    assert.deepEqual(flags(await one(r.hidden)), { id: r.hidden, takenDown: true, cancelledByModerator: false, replaceable: true });
+    assert.deepEqual(flags(await one(r.hidden)), { id: r.hidden, takenDown: true, cancelledByModerator: true, replaceable: true });
     // THE STRANGER's list, from the stranger's own takedown: replaceable by the stranger, whose it is.
     const theirs = (await app.inject({ method: 'GET', url: '/api/v1/me/requests', headers: who.stranger.headers })).json().items as Record<string, unknown>[];
-    assert.deepEqual(flags(theirs[0]), { id: r.theirs, takenDown: true, cancelledByModerator: false, replaceable: true });
+    assert.deepEqual(flags(theirs[0]), { id: r.theirs, takenDown: true, cancelledByModerator: true, replaceable: true });
     await app.close();
   });
 
@@ -240,9 +241,37 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
     for (const l of LISTS) {
       const r = rows[l.name];
+      if (l.url === '/api/v1/me/requests') {
+        // 0534: the takedown of this published open project CANCELLED it: its restore is refused by name and the row stays the read-only takedown it was.
+        await assert.rejects(() => asModerator('SELECT report_restore($1)', [r.report]), (e) => (e as { constraint?: string }).constraint === 'restore_cancelled');
+        assert.deepEqual(await list(app, l, 'owner'), [{ id: r.live, takenDown: false }, { id: r.hidden, takenDown: true }], `${l.name}: a cancelled project came back`);
+        continue;
+      }
       await asModerator('SELECT report_restore($1)', [r.report]);
       assert.deepEqual(await list(app, l, 'owner'), [{ id: r.live, takenDown: false }, { id: r.hidden, takenDown: false }], l.name);
     }
+    await app.close();
+  });
+
+  test('0534 control: a takedown that only HID a project (a completed one) is not a cancel: D9 and D10 say {cancelledByModerator: false, replaceable: false}, and put back it is an ordinary row again', async (t) => {
+    if (needDb(t)) return;
+    const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+    await owner!.query('BEGIN');
+    await owner!.query("SELECT set_config('app.role','etl',true)");
+    const done = String((await owner!.query(
+      `INSERT INTO requests (customer_id, slug, details, status, published_at, reviewed_at, completed_at, city_id, region_id)
+       VALUES ($1, $2, 'ترميم مكتمل', 'completed', now(), now(), now(), $3, $4) RETURNING id`, [who.owner.id, `takedown-ro-${process.pid}-done`, city, region])).rows[0].id);
+    await owner!.query('COMMIT');
+    const report = await file('askedService', who.owner.id, done);
+    await asModerator("SELECT report_resolve($1, 'resolved', NULL, true)", [report]);
+    const flags = (x: Record<string, unknown> | undefined) => x && ({ takenDown: x.takenDown, cancelledByModerator: x.cancelledByModerator, replaceable: x.replaceable });
+    const items = (await app.inject({ method: 'GET', url: '/api/v1/me/requests', headers: who.owner.headers })).json().items as Record<string, unknown>[];
+    assert.deepEqual(flags(items.find((x) => x.id === done)), { takenDown: true, cancelledByModerator: false, replaceable: false });
+    const one = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${done}`, headers: who.owner.headers })).json() as Record<string, unknown>;
+    assert.deepEqual(flags(one), { takenDown: true, cancelledByModerator: false, replaceable: false });
+    await asModerator('SELECT report_restore($1)', [report]);
+    const back = (await app.inject({ method: 'GET', url: `/api/v1/me/requests/${done}`, headers: who.owner.headers })).json() as Record<string, unknown>;
+    assert.deepEqual(flags(back), { takenDown: false, cancelledByModerator: false, replaceable: false });
     await app.close();
   });
 });
