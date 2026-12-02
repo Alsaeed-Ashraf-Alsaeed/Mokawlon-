@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0532 (offrw, S2): the visit, the withdrawal and the new-offer notices say which offer they are about (`notifications.application_id`).
+-- منصة مقاولون — 0530 (offrw, S2): the visit, the withdrawal and the new-offer notices say which offer they are about (`notifications.application_id`).
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --

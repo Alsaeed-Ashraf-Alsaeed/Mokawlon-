@@ -1,5 +1,5 @@
 // منصة مقاولون — offrw S2 over HTTP, against the database: the notices of a filed offer, a visit and a withdrawal name the offer they are about, and the customer's `GET /api/v1/notifications` serves it as
-// `applicationId` (the migration `…_the_visit_the_withdrawal_and_the_new_offer_notices_name_the_offer_they_are_about.sql`). What the DOORS write is proved against the database in backend/db/test/0532_*.test.mjs;
+// `applicationId` (the migration `…_the_visit_the_withdrawal_and_the_new_offer_notices_name_the_offer_they_are_about.sql`). What the DOORS write is proved against the database in backend/db/test/0530_*.test.mjs;
 // this file proves the routes and core: the writes go through the real PUT, PUT and DELETE routes (the way the phone makes them), and the read through the real inbox route.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
