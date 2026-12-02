@@ -918,13 +918,39 @@ void main() {
       expect(kLicenceSpecBadges['tourismLicense'], PropertyOfferType.dailyRent.extraLicenceBadge, reason: 'so it shows once');
     });
 
-    test('a licence answer holds a number when it holds a digit, Western or Arabic-Indic', () {
-      for (final Object? yes in <Object?>['1111', 'BP-4471', '١٢٣٤', '۱۲۳۴', 'رخصة ٥٥/أ', 1111]) {
+    test('a licence answer holds a number when it holds a numeral: a digit of any script, a superscript, a circled or a Roman numeral '
+        '(review LOW-1: the same set as the server\'s `\\p{N}`)', () {
+      for (final Object? yes in <Object?>[
+        '1111', 'BP-4471', '١٢٣٤', '۱۲۳۴', 'رخصة ٥٥/أ', 1111,
+        // Not a decimal digit, all a number to the eye: the create door stores each, and the server takes each out of the public page.
+        'رقم ¹²³⁴⁵', '₁₂₃', '①②③④⑤', '⑴⑵⑶', '⒈⒉⒊', 'Ⅻ', 'ⅣⅩ', '½', '１２٣', '𝟏𝟐𝟑',
+      ]) {
         expect(licenceNumberGiven(yes), isTrue, reason: '$yes');
       }
-      for (final Object? no in <Object?>['لا يوجد', 'قيد الإصدار', '', '   ', null, 0, true, <String>['1']]) {
+      for (final Object? no in <Object?>[
+        'لا يوجد', 'قيد الإصدار', 'رخصة بناء', 'x ـ y', '', '   ', null, 0, true, <String>['1'],
+        // Spelled in words: out of reach of any rule, and accepted as such (the server's strip has the same blind spot).
+        'سبعة آلاف وأربعمائة وخمسة',
+      ]) {
         expect(licenceNumberGiven(no), isFalse, reason: '$no');
       }
+    });
+
+    testWidgets('a licence answer in circled, superscript or Roman numerals is a number too: a viewer reads the badge and not the '
+        'numerals, a moderator reads them in the table (review LOW-1)', (WidgetTester tester) async {
+      addTearDown(ModeratorSession.instance.forget);
+      for (final String written in <String>['①②③④⑤', 'رقم ¹²³', 'Ⅻ']) {
+        await _pump(tester, PropertyPage(key: UniqueKey(), property: typed('villa', <String, dynamic>{'buildingPermit': written, 'ageYears': 7}),
+            profiles: _Profiles(null)), const <Property>[]);
+        expect(specsBuilt, findsOneWidget, reason: '$written: CONTROL, the specs table is built');
+        expect(find.byKey(const ValueKey<String>('propertySpecLicence-buildingPermit')), findsOneWidget, reason: '$written: the badge');
+        expect(find.textContaining(written, findRichText: true), findsNothing, reason: '$written: a viewer never reads the numerals');
+        expect(find.textContaining('رقم رخصة البناء', findRichText: true), findsNothing, reason: '$written: no row for the number');
+      }
+      ModeratorSession.instance.standing(listed: true, elevated: false);
+      await _pump(tester, PropertyPage(key: UniqueKey(), property: typed('villa', <String, dynamic>{'buildingPermit': '①②③④⑤', 'ageYears': 7}),
+          profiles: _Profiles(null)), const <Property>[]);
+      expect(find.text('①②③④⑤'), findsOneWidget, reason: 'a moderator checks the licence: the numerals are in the table');
     });
 
     // mokawlon-25's crop on 5558, 12 Nov 2026: opened from a board's card, which names no publisher, the row read

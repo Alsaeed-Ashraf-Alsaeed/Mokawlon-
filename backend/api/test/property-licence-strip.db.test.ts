@@ -209,7 +209,7 @@ describe('THE PAGE: no reader of the public door reads a licence number', () => 
     } finally { await app.close(); }
   });
 
-  test('THE RULE over the stored answer: Arabic-Indic and Persian digits and a letters-and-digit answer leave, «لا يوجد» and «قيد الإصدار» stay (a number in a question that is no licence stays: the unit test)', async (t) => {
+  test('THE RULE over the stored answer: a numeral of any kind (Arabic-Indic and Persian digits, superscripts, circled, Roman) and a letters-and-digit answer leave, «لا يوجد» and «قيد الإصدار» stay (a number in a question that is no licence stays: the unit test)', async (t) => {
     if (needDb(t)) return;
     const app = serve();
     try {
@@ -218,6 +218,8 @@ describe('THE PAGE: no reader of the public door reads a licence number', () => 
       // [what is stored in the licence question, the number that must not appear, whether the badge is named]
       const CASES: [unknown, string | null, boolean][] = [
         ['١٢٣٤٥', '١٢٣٤٥', true], ['۱۲۳۴۵', '۱۲۳۴۵', true], [12345, '12345', true], ['PERMIT 9', 'PERMIT 9', true],
+        // Any NUMERAL, not only a decimal digit (review LOW-1): each of these is what the create door stores and the page used to publish.
+        ['رقم ¹²³⁴⁵', '¹²³⁴⁵', true], ['①②③④⑤', '①②③④⑤', true], ['ⅫⅣ', 'ⅫⅣ', true], ['１２３４５', '１２３４５', true],
         ['لا يوجد', null, false], ['قيد الإصدار', null, false],
       ];
       for (const [stored, number, badge] of CASES) {

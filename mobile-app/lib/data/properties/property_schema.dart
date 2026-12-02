@@ -1706,11 +1706,14 @@ const Map<String, String> kLicenceSpecBadges = <String, String>{
   'educationLicense': 'ترخيص تعليمي',
 };
 
-/// Whether [answer], given to a licence question, holds a number: a digit, Western or Arabic-Indic (or a stored number
-/// other than 0). An answer written with none («لا يوجد», «قيد الإصدار») is no licence to badge and no number to hide,
-/// so it stays as written.
+/// Whether [answer], given to a licence question, holds a number: a NUMERAL of any kind (`\p{N}`: the digits of every script, and
+/// the superscript, circled, parenthesized and Roman forms; review LOW-1 of pwR5-PQ), or a stored number other than 0. An answer
+/// written with none («لا يوجد», «قيد الإصدار») is no licence to badge and no number to hide, so it stays as written. A number
+/// SPELLED in words («سبعة آلاف») is out of reach of any rule and stays too, as it does on the server. The pattern is ONE with the
+/// server's (`LICENCE_NUMERAL` in backend/core's property-detail.ts), held by a test that reads both; `unicode: true` is what makes
+/// `\p{N}` a property and not the letter p.
 bool licenceNumberGiven(Object? answer) =>
-    (answer is num && answer != 0) || (answer is String && RegExp(r'[0-9٠-٩۰-۹]').hasMatch(answer));
+    (answer is num && answer != 0) || (answer is String && RegExp(r'\p{N}', unicode: true).hasMatch(answer));
 
 /// Validates a filled `specs` map against the catalogue, returning one Arabic
 /// message — the first problem found — or `null` when the answers pass.

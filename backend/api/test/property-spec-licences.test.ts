@@ -18,7 +18,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { type Queryer } from '../../core/src/properties.ts';
 import {
-  LICENCE_SPEC_KEYS, licenceNumberGiven, withoutLicenceNumbers, resetSpecCatalogue, propertyById, PROPERTY_DETAIL_SCHEMA,
+  LICENCE_SPEC_KEYS, LICENCE_NUMERAL, licenceNumberGiven, withoutLicenceNumbers, resetSpecCatalogue, propertyById, PROPERTY_DETAIL_SCHEMA,
 } from '../../core/src/property-detail.ts';
 
 const ID = '01890a5d-ac96-774b-bcce-b302099c0001';
@@ -35,7 +35,21 @@ describe('the rule: an answer that holds a number is taken out, one that holds n
     ['PERMIT-4455', true, 'a digit among letters'],
     ['رقم ٧ لعام 2025', true, 'a digit in a sentence'],
     ['１２３', true, 'full-width digits: no list of scripts has to be complete for a number to leave'],
+    // Any NUMERAL, not only a decimal digit (review LOW-1): the create door takes each of these, and the facts table drew them to every
+    // viewer as the number. Superscripts and subscripts (No), circled, parenthesized and dotted forms (No), Roman numerals (Nl).
+    ['رقم ¹²³⁴⁵', true, 'superscript numerals'],
+    ['₁₂₃', true, 'subscript numerals'],
+    ['①②③④⑤', true, 'circled numerals'],
+    ['⑴⑵⑶', true, 'parenthesized numerals'],
+    ['⒈⒉⒊', true, 'numerals with a full stop'],
+    ['Ⅻ', true, 'a Roman numeral (Nl)'],
+    ['ⅣⅩ', true, 'Roman numerals, two'],
+    ['½', true, 'a vulgar fraction (No): the strip errs towards taking out'],
+    ['𝟏𝟐𝟑', true, 'mathematical bold digits (Nd, outside the BMP)'],
+    // A number spelled in words is out of reach of any rule (no character class finds «سبعة آلاف»); that is accepted, and it is NOT held here.
     ['لا يوجد', false, 'no number written'],
+    ['رخصة بناء', false, 'letters only, a word that names the licence is no number'],
+    ['x ـ y', false, 'a tatweel and a space are no numeral'],
     ['قيد الإصدار', false, 'no number written, a state'],
     ['', false, 'nothing'],
     [12345, true, 'a stored number'],
@@ -47,17 +61,30 @@ describe('the rule: an answer that holds a number is taken out, one that holds n
     });
   }
 
-  test('the app\'s digit class is inside the server\'s: every character the app calls a digit, the server strips', () => {
-    // `licenceNumberGiven` in property_schema.dart: RegExp(r'[0-9٠-٩۰-۹]'). Read from the source, expanded, and held.
-    const dart = readFileSync(new URL('../../../mobile-app/lib/data/properties/property_schema.dart', import.meta.url), 'utf8');
-    const cls = /RegExp\(r'\[([^\]]+)\]'\)\.hasMatch\(answer\)/.exec(dart)?.[1];
-    assert.ok(cls, 'the app\'s digit class was not found in property_schema.dart: this test reads nothing');
-    const chars: string[] = [];
-    for (const m of cls.matchAll(/(.)-(.)/gu)) {
-      for (let c = m[1].codePointAt(0)!; c <= m[2].codePointAt(0)!; c++) chars.push(String.fromCodePoint(c));
+  test('the three scripts the app and the site have always read as digits are still numbers here, every one of the thirty', () => {
+    // Written out by hand: Western 0-9, Arabic-Indic U+0660-0669, Persian U+06F0-06F9.
+    const starts = [0x30, 0x660, 0x6f0];
+    let n = 0;
+    for (const start of starts) {
+      for (let c = start; c < start + 10; c++, n++) {
+        assert.equal(licenceNumberGiven(`x${String.fromCodePoint(c)}`), true, `U+${c.toString(16)} is a digit and the server does not strip it`);
+      }
     }
-    assert.ok(chars.length >= 30, `the class expanded to ${chars.length} characters: ${cls}`);
-    for (const ch of chars) assert.equal(licenceNumberGiven(`x${ch}`), true, `the app calls ${ch} a digit and the server does not`);
+    assert.equal(n, 30);
+  });
+
+  test('the app\'s numeral rule IS the server\'s: the same pattern and the same flag, read from property_schema.dart (review LOW-1)', () => {
+    // `licenceNumberGiven` in property_schema.dart: RegExp(r'\p{N}', unicode: true). The first version of this rule was a class of three
+    // scripts' digits inside the server's wider one; the lead widened both sides to any numeral, so the two are now ONE pattern, and a
+    // change to either side alone fails here as well as in each side's own arms (the server's above, the app's in
+    // property_deal_outcome_test.dart and property_queue_specs_test.dart).
+    const dart = readFileSync(new URL('../../../mobile-app/lib/data/properties/property_schema.dart', import.meta.url), 'utf8');
+    const m = /bool licenceNumberGiven\(Object\? answer\) =>[^;]*?RegExp\(r'([^']+)'(, unicode: true)?\)\.hasMatch\(answer\)/s.exec(dart);
+    assert.ok(m, 'the app\'s licenceNumberGiven was not found in property_schema.dart: this test reads nothing');
+    assert.equal(m[1], LICENCE_NUMERAL.source, 'the app\'s pattern is not the server\'s');
+    assert.ok(m[2], 'the app\'s pattern is a class property escape: it needs unicode: true, or \\p{N} reads as the letter p');
+    assert.ok(LICENCE_NUMERAL.unicode, 'the server\'s pattern needs the u flag, or \\p{N} reads as the letter p');
+    assert.equal(LICENCE_NUMERAL.source, '\\p{N}', 'the rule is any numeral (Nd, Nl, No): not only a decimal digit');
   });
 
   test('withoutLicenceNumbers takes out each of the seven keys that holds a number, and names it, and leaves every other key as it was', () => {
@@ -136,6 +163,16 @@ describe('the wire: the page names specLicences, and a body built by propertyByI
       assert.deepEqual(page.specLicences, [key], key);
       assert.ok(!JSON.stringify(page).includes('LIC-4455'), `${key}: the number is in the page`);
       assert.deepEqual(page.specs, { finishing: 'lux', paymentPlan: 'دفعة أولى 10%' }, `${key}: the neighbours changed`);
+    }
+  });
+
+  test('an answer written in superscripts, circled or Roman numerals reaches propertyById as a badge and not as a number (review LOW-1)', async () => {
+    for (const written of ['رقم ¹²³', '①②③', 'Ⅻ']) {
+      resetSpecCatalogue();
+      const page = (await propertyById(db({ buildingPermit: written, finishing: 'lux' }), ID))!;
+      assert.deepEqual(page.specLicences, ['buildingPermit'], written);
+      assert.ok(!JSON.stringify(page).includes(written), `${written}: the number is in the page`);
+      assert.deepEqual(page.specs, { finishing: 'lux' }, `${written}: the neighbours changed`);
     }
   });
 

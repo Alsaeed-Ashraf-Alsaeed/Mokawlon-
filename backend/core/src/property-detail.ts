@@ -446,14 +446,21 @@ export const LICENCE_SPEC_KEYS: readonly string[] = [
 ];
 
 /**
- * Whether an answer to a licence question holds a number: a decimal digit of ANY script, or a stored number other than 0. The app's own
- * rule (`licenceNumberGiven`: Western, Arabic-Indic and Persian digits) is INSIDE this one, held by a test that reads its class from the
- * source; this one is wider on purpose, `\p{Nd}`, because the strip is what keeps a number off the wire, and a rule that names three
- * scripts lets a licence typed in full-width digits through. An answer written with no digit («لا يوجد», «قيد الإصدار») is no licence to
- * badge and no number to hide, so it stays as written.
+ * What «a number» is in a licence answer: any NUMERAL, `\p{N}` (the decimal digits of every script, the Roman numerals, and the
+ * superscripts, subscripts, circled and parenthesized forms; review LOW-1 of pwR5-PQ). The first version was `\p{Nd}`, and the create
+ * door stores «①②③», «¹²³» and «Ⅻ» as readily as «123», so the page published each of them in `specs`. The strip is what keeps a number
+ * off the wire, so it errs towards taking out: «½» goes too. Numbers SPELLED IN WORDS («سبعة آلاف») are out of reach of any rule and
+ * stay; that is accepted. The pattern is ONE with the app's (`licenceNumberGiven` in `property_schema.dart`, `RegExp(r'\p{N}', unicode:
+ * true)`), held by a test that reads it from the source; the site's `licenceBadges.ts` is the third copy and is the site lane's.
+ */
+export const LICENCE_NUMERAL = /\p{N}/u;
+
+/**
+ * Whether an answer to a licence question holds a number: a numeral of any kind ([LICENCE_NUMERAL]), or a stored number other than 0. An
+ * answer written with none («لا يوجد», «قيد الإصدار») is no licence to badge and no number to hide, so it stays as written.
  */
 export function licenceNumberGiven(answer: unknown): boolean {
-  return (typeof answer === 'number' && answer !== 0) || (typeof answer === 'string' && /\p{Nd}/u.test(answer));
+  return (typeof answer === 'number' && answer !== 0) || (typeof answer === 'string' && LICENCE_NUMERAL.test(answer));
 }
 
 /**
