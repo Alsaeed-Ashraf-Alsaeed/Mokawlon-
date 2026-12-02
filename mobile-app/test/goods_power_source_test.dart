@@ -1,0 +1,479 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// GOODS CATALOGUE C5a, «A MACHINE IS OFFERED ONLY THE POWER SOURCES IT IS SOLD WITH»: «مصدر الطاقة» of the machine block offered every engine type the same six chips, «يدوي» (by hand) included, so an excavator was offered a hand drive and a
+// bulldozer a mains plug. `kRetiredChipsOfType` (type -> question -> the chips never offered again, and the words the question then says) is read once, in `askedFor`, and retires «يدوي» from 24 types and «يدوي» and «كهرباء» from 7 (diesel-only classes,
+// which then say a diesel-class hint, a lowbed trailer its own). The catalogue, the seed and the server keep every chip: a stored answer is still valid, is drawn selected on an edit and a draft, and is sent back.
+//
+// WHAT IS PINNED HERE. (1) THE TABLE, written out below as a LITERAL (31 rows, 38 chips) and asserted equal to the one the form reads: a row deleted, added, over-retired or given other words is a red test, and no expectation below reads `kRetiredChipsOfType`
+// (an expectation computed from the table under test moves with it and kills nothing). (2) COMPLETENESS, literal both ways: every type that asks «مصدر الطاقة» in any mode is a row or is in the keeps-all list written out here, so a new engine type fails until
+// somebody decides what it is sold with. (3) PER TYPE AND MODE, the walk of the 90 type-modes that ask it: the chips offered and the hint said are computed from THE LITERAL over the six chips written out here, and the counts are literal. (4) WHAT KEEPS ITS
+// CHIPS: the types that are sold with a hand drive or a plug. (5) THE CATALOGUE KEEPS EVERYTHING: the machine block's question has six options, no `retired` and the shared hint; `fieldsFor` is not touched. (6) OLD ANSWERS, as plain functions and through the form (an edit, a draft).
+// (7) THE FORM DRAWN. The trade facts behind each row (which energy a machine is sold with) are the plan's (PLAN-C5 v2; the goods lead's R37/R38), and are not verified on the market.
+// Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/catalogue/spec_field.dart' show kOtherOption;
+import 'package:real_state/data/marketplace/listing_form_plan.dart';
+import 'package:real_state/data/marketplace/listing_schema.dart';
+import 'package:real_state/data/marketplace/listing_words.dart';
+import 'package:real_state/data/models/listing_model.dart';
+
+import 'goods_form_harness.dart';
+import 'goods_step_two_harness.dart';
+
+const ListingOfferType _sale = ListingOfferType.sale, _rent = ListingOfferType.rent, _buy = ListingOfferType.wantedBuy, _wantRent = ListingOfferType.wantedRent;
+
+ListingTypeSpec _t(String key) => kListingTypes[key]!;
+
+/// The six chips of the question as the catalogue declares them, in order, written out.
+const List<String> _six = <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى'];
+
+/// What a generator set offers (C2: its declaration retires «كهرباء» and «يدوي», and no row of the table touches it).
+const List<String> _generatorFour = <String>['ديزل', 'بنزين', 'هجين', 'أخرى'];
+
+// The three sentences under the question, written out. The machine block's (and a water pump's and a power tool's) names the electricity; the seven rows that lose «كهرباء» must not name a chip no longer offered.
+const String _machineHint = 'الوقود أو الكهرباء التي يعمل بها، كما في بيانات الصانع';
+const String _dieselHint = 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع';
+const String _lowbedHint = 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها';
+const String _generatorHint = 'الوقود الذي يشغّل محرك المولد، كما في لوحة بياناته';
+
+typedef _Row = ({List<String> chips, String? hint});
+
+/// THE TABLE, type -> question -> the chips never offered again and the hint the question then says (`null`: the declaration's). Written out by hand, row by row; never read from `kRetiredChipsOfType`.
+/// 24 rows retire «يدوي» only; 7 retire «يدوي» and «كهرباء» and say a diesel-class hint (the lowbed trailer's is its own: a trailer sold alone has no engine, and the hint says to leave the question empty).
+const Map<String, Map<String, _Row>> _table = <String, Map<String, _Row>>{
+  'excavator': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'wheelLoader': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'backhoeLoader': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'skidSteer': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'roller': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'pilingRig': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'crusherScreen': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'batchPlant': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'asphaltPlant': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'mobileCrane': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'towerCrane': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'manLift': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'scissorLift': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'telehandler': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'airCompressor': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'concreteMixer': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'weldingMachine': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'lightingTower': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'dewateringPump': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'dumpTruck': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'mixerTruck': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'concretePumpTruck': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'vacuumTruck': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'powerTool': <String, _Row>{'powerSource': (chips: <String>['يدوي'], hint: null)},
+  'bulldozer': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _dieselHint)},
+  'grader': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _dieselHint)},
+  'asphaltPaver': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _dieselHint)},
+  'waterTanker': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _dieselHint)},
+  'lowbedTrailer': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _lowbedHint)},
+  'flatbedTruck': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _dieselHint)},
+  'fuelTanker': <String, _Row>{'powerSource': (chips: <String>['يدوي', 'كهرباء'], hint: _dieselHint)},
+};
+
+/// The twelve types that ask «مصدر الطاقة» and are in no row, written out: a forklift (a hand stacker is «رافعة شوكية يدوية»), a hoist winch, a gantry crane and a rebar machine (each is also worked by hand), a water pump (a hand pump), the six «أخرى» types
+/// of the equipment groups that are asked it (an unknown machine is not told what it is sold with), and the generator set, whose declaration already retires the same two chips (a row would retire them twice).
+const List<String> _keepsAll = <String>[
+  'forklift', 'hoistWinch', 'gantryCrane', 'rebarMachine', 'waterPump',
+  'otherHeavyEquipment', 'otherPlantEquipment', 'otherLiftingEquipment', 'otherSiteEquipment', 'otherTransport', 'otherMiscEquipment',
+  'generatorSet',
+];
+
+/// The five types of that list that offer all six chips (the generator set offers four).
+const List<String> _keepsHand = <String>['forklift', 'hoistWinch', 'gantryCrane', 'rebarMachine', 'waterPump'];
+
+/// The modes a type is asked the question in, written out: the machine block's engine questions in a sale and a hire only (a wish asks the year alone), and the three types that declare it themselves in the modes they are offered in.
+Set<ListingOfferType> _modesAsked(String type) => switch (type) {
+      'powerTool' || 'generatorSet' => <ListingOfferType>{_sale, _rent, _buy, _wantRent},
+      'waterPump' => <ListingOfferType>{_sale, _buy},
+      _ => <ListingOfferType>{_sale, _rent},
+    };
+
+/// What the table says a type is offered, computed from THE LITERAL over the six chips written out here (never from `kRetiredChipsOfType`).
+List<String> _expectedOffered(String type) {
+  if (type == 'generatorSet') return _generatorFour;
+  final List<String> gone = _table[type]?['powerSource']?.chips ?? const <String>[];
+  return <String>[for (final String c in _six) if (!gone.contains(c)) c];
+}
+
+/// The words the question says under a type: the literal's own where it has one, else the declaration's (the generator set's own, or the machine block's).
+String _expectedHint(String type) => type == 'generatorSet' ? _generatorHint : (_table[type]?['powerSource']?.hint ?? _machineHint);
+
+typedef _Ask = ({ListingTypeSpec spec, ListingOfferType offer, SpecField field});
+
+/// Every (type, mode) that is asked «مصدر الطاقة», with the question as the form asks it.
+List<_Ask> _asks() => <_Ask>[
+      for (final ListingTypeSpec spec in kListingTypes.values)
+        for (final ListingOfferType offer in spec.offerTypes)
+          for (final SpecField f in askedFor(spec, offer))
+            if (f.key == 'powerSource') (spec: spec, offer: offer, field: f),
+    ];
+
+SpecField? _asked(String type, ListingOfferType offer) {
+  for (final SpecField f in askedFor(_t(type), offer)) {
+    if (f.key == 'powerSource') return f;
+  }
+  return null;
+}
+
+/// What a question OFFERS: its options less the retired ones, in the order the catalogue declares them.
+List<String> _offered(SpecField f) => <String>[for (final String o in f.options) if (!f.retired.contains(o)) o];
+
+String _where(_Ask a) => '${a.spec.key} / ${a.offer.name}';
+
+/// The table as plain lists, so that a map of records holding lists is compared by value: type -> question -> [chips, hint].
+Map<String, Map<String, List<Object?>>> _flat(Map<String, Map<String, _Row>> table) => <String, Map<String, List<Object?>>>{
+      for (final MapEntry<String, Map<String, _Row>> t in table.entries)
+        t.key: <String, List<Object?>>{for (final MapEntry<String, _Row> q in t.value.entries) q.key: <Object?>[q.value.chips, q.value.hint]},
+    };
+
+/// A good saved earlier, holding [specs] over the answers the type requires.
+Listing _old(String type, ListingOfferType offer, Map<String, dynamic> specs) {
+  final ListingTypeSpec spec = _t(type);
+  final bool timed = listingModeOf(offer).isTimed;
+  return savedListing(
+    type: type,
+    offer: offer,
+    priceUnit: timed ? ListingPriceUnit.perMonth : ListingPriceUnit.perUnit,
+    unit: timed ? '' : spec.units.first,
+    quantity: timed ? 0 : 10,
+    price: timed ? 9000 : 100,
+    specs: <String, dynamic>{...filledSpecs(spec, offer), ...specs},
+  );
+}
+
+/// An old answer a row may hold that the form no longer OFFERS, and what its question then DRAWS.
+typedef _Held = ({String name, String type, ListingOfferType offer, String chip, List<String> drawn});
+
+bool _picked(WidgetTester tester, Finder scope, String word) => tester.widget<ChoiceChip>(inside(scope, find.widgetWithText(ChoiceChip, word))).selected;
+
+void main() {
+  final GoodsFormSession session = GoodsFormSession();
+  setUpAll(() {
+    WidgetController.hitTestWarningShouldBeFatal = true;
+  });
+  tearDown(session.restore);
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 1. the table
+  group('1. THE TABLE: the 31 rows the form reads are the 31 written out here, and each is sound', () {
+    test('`kRetiredChipsOfType` equals the literal: 31 types, 24 retire «يدوي» alone, 7 retire «يدوي» and «كهرباء», 38 chips', () {
+      expect(_flat(kRetiredChipsOfType), _flat(_table));
+      expect(_table.length, 31);
+      final List<_Row> rows = <_Row>[for (final Map<String, _Row> r in _table.values) r['powerSource']!];
+      expect(<String>{for (final Map<String, _Row> r in _table.values) ...r.keys}, <String>{'powerSource'}, reason: 'the one question the table speaks of');
+      expect(rows.where((_Row r) => r.chips.length == 1).length, 24);
+      expect(rows.where((_Row r) => r.chips.length == 2).length, 7);
+      expect(rows.fold<int>(0, (int n, _Row r) => n + r.chips.length), 38);
+      expect(<String>{for (final _Row r in rows) ...r.chips}, <String>{'يدوي', 'كهرباء'});
+      expect(<String>{for (final _Row r in rows) if (r.chips.length == 1) r.chips.single}, <String>{'يدوي'});
+    });
+
+    test('every row names a type of the catalogue and a question that type is asked in at least one mode, and every chip it retires is one of that question\'s options (so the stored answer stays valid)', () {
+      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+        expect(kListingTypes, contains(t.key), reason: 'a row for a type that does not exist: ${t.key}');
+        for (final MapEntry<String, _Row> q in t.value.entries) {
+          final List<SpecField> asked = <SpecField>[
+            for (final ListingOfferType offer in _t(t.key).offerTypes)
+              for (final SpecField f in askedFor(_t(t.key), offer))
+                if (f.key == q.key) f,
+          ];
+          expect(asked, isNotEmpty, reason: '${t.key} is never asked ${q.key}: a row that retires nothing');
+          for (final SpecField f in asked) {
+            expect(f.options, containsAll(q.value.chips), reason: '${t.key} / ${q.key}: a retired chip is one of the options');
+          }
+        }
+      }
+    });
+
+    test('no row retires «أخرى» (the reserved chip) or the FIRST option of its question (a form that fills the first answer would fill a retired one)', () {
+      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+        for (final MapEntry<String, _Row> q in t.value.entries) {
+          expect(q.value.chips, isNot(contains(kOtherOption)), reason: t.key);
+          final SpecField declared = _t(t.key).fields.followedBy(kMachineFields).firstWhere((SpecField f) => f.key == q.key);
+          expect(q.value.chips, isNot(contains(declared.options.first)), reason: t.key);
+        }
+      }
+    });
+
+    test('no row for a type whose own declaration already retires the question (the generator set\'s: a row would retire the same two chips twice), and the machine block\'s declaration retires nothing', () {
+      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+        for (final String key in t.value.keys) {
+          for (final SpecField own in _t(t.key).fields.where((SpecField f) => f.key == key)) {
+            expect(own.retired, isEmpty, reason: '${t.key} / $key declares its own retirement, so a row doubles it');
+          }
+        }
+      }
+      expect(kRetiredChipsOfType, isNot(contains('generatorSet')));
+      expect(_t('generatorSet').fields.firstWhere((SpecField f) => f.key == 'powerSource').retired, <String>['كهرباء', 'يدوي'], reason: 'CONTROL: the generator set does retire the two chips itself (C2)');
+    });
+
+    test('every row that retires «كهرباء» says words of its own (the declaration\'s names the electricity), and the seven are the diesel-class ones, the lowbed trailer\'s hint apart; the one-chip rows say the declaration\'s', () {
+      for (final MapEntry<String, Map<String, _Row>> t in kRetiredChipsOfType.entries) {
+        final _Row row = t.value['powerSource']!;
+        if (row.chips.contains('كهرباء')) {
+          expect(row.hint, isNotNull, reason: '${t.key}: a null hint falls back to the declaration\'s, which names «الكهرباء»');
+          expect(row.hint, isNot(contains('كهرباء')), reason: t.key);
+        } else {
+          expect(row.hint, isNull, reason: '${t.key}: a one-chip row keeps the declaration\'s words, which still name every chip it offers');
+        }
+      }
+      expect(<String>{for (final MapEntry<String, Map<String, _Row>> t in _table.entries) if (t.value['powerSource']!.hint == _dieselHint) t.key}, <String>{'bulldozer', 'grader', 'asphaltPaver', 'waterTanker', 'flatbedTruck', 'fuelTanker'});
+      expect(_table['lowbedTrailer']!['powerSource']!.hint, _lowbedHint);
+      expect(<String>{_machineHint, _dieselHint, _lowbedHint, _generatorHint}.length, 4, reason: 'the four sentences are four');
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 2. completeness
+  group('2. COMPLETENESS: every type that asks «مصدر الطاقة» is a row of the table or in the keeps-all list, and a type new to the question fails here', () {
+    test('the types that ask it in any mode are the 31 rows and the 12 of the keeps-all list, and nothing else (43 types); no type is both', () {
+      final Set<String> asking = <String>{for (final _Ask a in _asks()) a.spec.key};
+      expect(asking.length, 43);
+      expect(asking, <String>{..._table.keys, ..._keepsAll}, reason: 'a type that asks the question and is in neither list: decide what it is sold with, then add it to one');
+      // The same, against the table the form reads (the types asking come from `askedFor`, the keeps-all list is the literal above): a type the form asks that has no row, and a row the form reads for a type that does not ask, both fail here.
+      expect(asking, <String>{...kRetiredChipsOfType.keys, ..._keepsAll}, reason: 'a type that asks the question has no row in the table the form reads and is not in the keeps-all list');
+      expect(_keepsAll.length, 12);
+      expect(_table.keys.toSet().intersection(_keepsAll.toSet()), isEmpty);
+      expect(_keepsHand.length, 5);
+      // CONTROL: the types that declare it and are never asked it (a solar system; a hammer asks «طريقة التشغيل» instead) are in neither list.
+      for (final String t in <String>['solarSystem', 'demolitionHammer', 'portableCabin', 'surveyEquipment', 'scaffoldFrame']) {
+        expect(asking, isNot(contains(t)), reason: t);
+        expect(_table, isNot(contains(t)), reason: t);
+      }
+    });
+
+    test('the modes each type is asked it in are the ones written out here: 40 types in a sale and a hire, a water pump in a sale and a wish to buy, a power tool and a generator set in all four (90 type-modes)', () {
+      final List<_Ask> asks = _asks();
+      expect(asks.length, 90);
+      for (final String type in <String>{for (final _Ask a in asks) a.spec.key}) {
+        expect(<ListingOfferType>{for (final _Ask a in asks) if (a.spec.key == type) a.offer}, _modesAsked(type), reason: type);
+      }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 3. per type and mode
+  group('3. PER TYPE AND MODE: the chips offered and the words said, for each of the 90 type-modes, computed from the literal', () {
+    test('the chips offered: five in 50 type-modes, four in 14 (diesel-class), six in 22, the generator set\'s four in 4', () {
+      final List<_Ask> asks = _asks();
+      expect(asks.length, 90);
+      final Map<int, int> bySize = <int, int>{};
+      int generator = 0;
+      for (final _Ask a in asks) {
+        final List<String> offered = _offered(a.field);
+        expect(offered, _expectedOffered(a.spec.key), reason: _where(a));
+        if (a.spec.key == 'generatorSet') {
+          generator++;
+          continue;
+        }
+        bySize[offered.length] = (bySize[offered.length] ?? 0) + 1;
+      }
+      expect(bySize, <int, int>{5: 50, 4: 14, 6: 22});
+      expect(generator, 4);
+    });
+
+    test('the words said under it: the diesel-class hint in the 12 type-modes of the six, the lowbed trailer\'s own in 2, the generator set\'s own in 4, and the machine block\'s everywhere else (72)', () {
+      final Map<String, int> bySentence = <String, int>{};
+      for (final _Ask a in _asks()) {
+        expect(a.field.hint, _expectedHint(a.spec.key), reason: _where(a));
+        bySentence[a.field.hint!] = (bySentence[a.field.hint!] ?? 0) + 1;
+      }
+      expect(bySentence, <String, int>{_machineHint: 72, _dieselHint: 12, _lowbedHint: 2, _generatorHint: 4});
+    });
+
+    test('a hint never names a chip the question no longer offers (the declaration\'s «الكهرباء» is not said under a type that has lost «كهرباء»), and «أخرى» is never retired', () {
+      for (final _Ask a in _asks()) {
+        for (final String chip in a.field.retired) {
+          expect(a.field.hint, isNot(contains(chip)), reason: '${_where(a)}: the hint names «$chip», which is not offered');
+        }
+        expect(a.field.retired, isNot(contains(kOtherOption)), reason: _where(a));
+        expect(_offered(a.field).last, kOtherOption, reason: '${_where(a)}: «أخرى» stays the last chip offered');
+        expect(a.field.required, isFalse, reason: '${_where(a)}: the question is optional, so no seller is made to pick a chip');
+      }
+    });
+
+    test('the retired chips are still OPTIONS of what is asked, in the order the catalogue declares them (so the answer a seller stored is valid, and the seed\'s order is the drawn order)', () {
+      for (final _Ask a in _asks()) {
+        expect(a.field.options, _six, reason: _where(a));
+      }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 4. what keeps
+  group('4. WHAT KEEPS ITS CHIPS: the machines that are sold with a hand drive or a plug', () {
+    test('an excavator keeps «كهرباء» and «هجين»; a tower crane, a forklift, a scissor lift, a power tool, a dump truck, a mixer truck and a vacuum truck keep «كهرباء» (battery and mains models exist)', () {
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent]) {
+        expect(_offered(_asked('excavator', offer)!), containsAll(<String>['كهرباء', 'هجين']), reason: offer.name);
+        for (final String t in <String>['towerCrane', 'forklift', 'scissorLift', 'dumpTruck', 'mixerTruck', 'vacuumTruck']) {
+          expect(_offered(_asked(t, offer)!), contains('كهرباء'), reason: '$t / ${offer.name}');
+        }
+      }
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        expect(_offered(_asked('powerTool', offer)!), contains('كهرباء'), reason: offer.name);
+      }
+    });
+
+    test('the five that are also worked by hand keep «يدوي» and offer all six (a hand winch, a hand bar bender, a hand pump, a hand stacker); the six «أخرى» equipment types offer all six', () {
+      for (final String t in _keepsHand) {
+        for (final ListingOfferType offer in _modesAsked(t)) {
+          expect(_offered(_asked(t, offer)!), _six, reason: '$t / ${offer.name}');
+        }
+      }
+      for (final String t in _keepsAll.where((String t) => t.startsWith('other'))) {
+        for (final ListingOfferType offer in _modesAsked(t)) {
+          expect(_offered(_asked(t, offer)!), _six, reason: '$t / ${offer.name}');
+        }
+      }
+    });
+
+    test('the other machines do not offer «يدوي», and the seven diesel-class ones do not offer «كهرباء» either; the generator set\'s four are the same four in every mode (C2 stays)', () {
+      for (final MapEntry<String, Map<String, _Row>> t in _table.entries) {
+        for (final ListingOfferType offer in _modesAsked(t.key)) {
+          final List<String> offered = _offered(_asked(t.key, offer)!);
+          expect(offered, isNot(contains('يدوي')), reason: '${t.key} / ${offer.name}');
+          expect(offered.contains('كهرباء'), !t.value['powerSource']!.chips.contains('كهرباء'), reason: '${t.key} / ${offer.name}');
+          expect(offered, containsAll(<String>['ديزل', 'بنزين', 'هجين', 'أخرى']), reason: '${t.key} / ${offer.name}: the fuels and the escape hatch stay');
+        }
+      }
+      for (final ListingOfferType offer in <ListingOfferType>[_sale, _rent, _buy, _wantRent]) {
+        expect(_offered(_asked('generatorSet', offer)!), _generatorFour, reason: offer.name);
+      }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 5. the catalogue keeps everything
+  group('5. THE CATALOGUE KEEPS EVERYTHING: the table reaches `askedFor` and nothing else', () {
+    test('the machine block\'s «مصدر الطاقة» has six options, no retirement and the shared hint; `fieldsFor` keeps it, whole, under every type that asks it in every mode it is offered in', () {
+      final SpecField block = kMachineFields.firstWhere((SpecField f) => f.key == 'powerSource');
+      expect(block.options, _six);
+      expect(block.retired, isEmpty);
+      expect(block.hint, _machineHint);
+      for (final String type in <String>{for (final _Ask a in _asks()) a.spec.key}) {
+        for (final ListingOfferType offer in _t(type).offerTypes) {
+          final List<SpecField> declared = <SpecField>[for (final SpecField f in fieldsFor(_t(type), offer)) if (f.key == 'powerSource') f];
+          expect(declared, isNotEmpty, reason: '$type / ${offer.name}: the catalogue keeps the question');
+          for (final SpecField f in declared) {
+            expect(f.options, _six, reason: '$type / ${offer.name}');
+            expect(f.hint, type == 'generatorSet' ? _generatorHint : _machineHint, reason: '$type / ${offer.name}: the declaration, not the table\'s words');
+            expect(f.retired, type == 'generatorSet' ? <String>['كهرباء', 'يدوي'] : isEmpty, reason: '$type / ${offer.name}');
+          }
+        }
+      }
+    });
+
+    test('every declaration of the question in the catalogue (the generator set\'s, a water pump\'s, a power tool\'s, a solar system\'s, a hammer\'s) keeps the same six options in the same order', () {
+      for (final ListingTypeSpec spec in kListingTypes.values) {
+        for (final SpecField f in spec.fields.where((SpecField f) => f.key == 'powerSource')) {
+          expect(f.options, _six, reason: spec.key);
+        }
+      }
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 6. old answers
+  // The answers an old row may hold that the form no longer OFFERS, and what each question then DRAWS: the stored chip in its place among the live ones, and no other retired chip. A keeper (a forklift) holds one and nothing changes.
+  const List<_Held> held = <_Held>[
+    (name: 'an excavator sale holding «يدوي»', type: 'excavator', offer: _sale, chip: 'يدوي', drawn: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']),
+    (name: 'a bulldozer hire holding «كهرباء»', type: 'bulldozer', offer: _rent, chip: 'كهرباء', drawn: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى']),
+    (name: 'a bulldozer sale holding «يدوي»', type: 'bulldozer', offer: _sale, chip: 'يدوي', drawn: <String>['ديزل', 'بنزين', 'هجين', 'يدوي', 'أخرى']),
+    (name: 'a lowbed trailer sale holding «كهرباء»', type: 'lowbedTrailer', offer: _sale, chip: 'كهرباء', drawn: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى']),
+    (name: 'a vacuum truck hire holding «يدوي»', type: 'vacuumTruck', offer: _rent, chip: 'يدوي', drawn: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']),
+    (name: 'a power tool wish to hire holding «يدوي»', type: 'powerTool', offer: _wantRent, chip: 'يدوي', drawn: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']),
+    (name: 'a forklift hire holding «يدوي» (a keeper: nothing is retired)', type: 'forklift', offer: _rent, chip: 'يدوي', drawn: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']),
+  ];
+
+  group('6. OLD ANSWERS, as plain functions: a stored «يدوي» or «كهرباء» checks, opens unchanged, is sent back', () {
+    for (final _Held c in held) {
+      test(c.name, () {
+        final ListingTypeSpec spec = _t(c.type);
+        final SpecField asked = _asked(c.type, c.offer)!;
+        final bool retiredNow = _table.containsKey(c.type) && _table[c.type]!['powerSource']!.chips.contains(c.chip);
+        expect(asked.retired.contains(c.chip), retiredNow, reason: 'CONTROL: the chip is retired in this type and mode exactly where the literal says');
+        expect(asked.options, contains(c.chip), reason: 'and is still an option, so a stored answer is valid');
+        final Map<String, dynamic> specs = <String, dynamic>{...filledSpecs(spec, c.offer), 'powerSource': c.chip};
+        expect(listingAnswerProblem(asked, c.chip), isNull);
+        expect(listingStepTwoProblems(spec: spec, offer: c.offer, specs: specs, today: DateTime.now()), isEmpty, reason: 'step 2 finds no problem with it');
+        final String unit = listingModeOf(c.offer).isTimed ? '' : spec.units.first;
+        final ListingOpening opened = openListingInForm(spec: spec, stored: c.offer, storedPriceUnit: ListingPriceUnit.perUnit, unit: unit, quantity: '10', minOrder: '', price: '100', specs: specs, model: '');
+        expect(opened.specs, specs, reason: 'opened with the whole map unchanged: no fold touches it');
+        expect(specsToSend(spec, c.offer, unit, opened.specs)['powerSource'], c.chip, reason: 'sent back unchanged');
+      });
+    }
+  });
+
+  group('6. OLD ANSWERS, through the form: an edit and a draft draw the stored chip SELECTED in its place, and send it back', () {
+    for (final _Held c in held) {
+      testWidgets('an edit of ${c.name}', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, existing: _old(c.type, c.offer, <String, dynamic>{'powerSource': c.chip}), screen: kTallStep, openOnStep: 1);
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(c.type, c.offer, 'powerSource');
+        expect(scope, findsOneWidget);
+        expect(chipsOf(tester, scope), c.drawn);
+        expect(_picked(tester, scope, c.chip), isTrue, reason: '«${c.chip}» is selected');
+        for (final String other in c.drawn) {
+          if (other != c.chip) expect(_picked(tester, scope, other), isFalse, reason: '«$other»');
+        }
+        await nextStep(tester, 3);
+        await sendForm(tester, edit: true);
+        expect(sentOne(api, edit: true).specs['powerSource'], c.chip, reason: 'sent back unchanged, so the form checked it');
+      });
+
+      testWidgets('a draft of ${c.name}', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, draft: stepTwoDraft(c.type, c.offer, specs: <String, dynamic>{'powerSource': c.chip}), screen: kTallStep, openOnStep: 1);
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(c.type, c.offer, 'powerSource');
+        expect(chipsOf(tester, scope), c.drawn);
+        expect(_picked(tester, scope, c.chip), isTrue, reason: '«${c.chip}» is selected');
+        await nextStep(tester, 3);
+        await sendForm(tester);
+        expect(sentOne(api).specs['powerSource'], c.chip, reason: 'sent unchanged');
+      });
+    }
+
+    testWidgets('a NEW excavator sale draws five chips and no «يدوي» (CONTROL: «كهرباء» and «هجين» are drawn beside it), and a seller who picks «هجين» sends it', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, draft: stepTwoDraft('excavator', _sale), screen: kTallStep, openOnStep: 1);
+      final Finder scope = scopeOf('excavator', _sale, 'powerSource');
+      expect(chipsOf(tester, scope), <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى']);
+      expect(inside(scope, find.widgetWithText(ChoiceChip, 'يدوي')), findsNothing);
+      expect(inside(scope, find.widgetWithText(ChoiceChip, 'هجين')), findsOneWidget);
+      await tester.tap(inside(scope, find.widgetWithText(ChoiceChip, 'هجين')));
+      await tester.pump();
+      expect(_picked(tester, scope, 'هجين'), isTrue);
+      await nextStep(tester, 3);
+      await sendForm(tester);
+      expect(sentOne(api).specs['powerSource'], 'هجين');
+    });
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 7. the form drawn
+  group('7. THE FORM DRAWN: step 2 draws the chips and the words of the table', () {
+    // type, mode, the chips drawn, the sentence under the question.
+    const List<({String type, ListingOfferType offer, List<String> chips, String hint})> drawn = <({String type, ListingOfferType offer, List<String> chips, String hint})>[
+      (type: 'excavator', offer: _rent, chips: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى'], hint: _machineHint),
+      (type: 'bulldozer', offer: _sale, chips: <String>['ديزل', 'بنزين', 'هجين', 'أخرى'], hint: _dieselHint),
+      (type: 'waterTanker', offer: _rent, chips: <String>['ديزل', 'بنزين', 'هجين', 'أخرى'], hint: _dieselHint),
+      (type: 'lowbedTrailer', offer: _sale, chips: <String>['ديزل', 'بنزين', 'هجين', 'أخرى'], hint: _lowbedHint),
+      (type: 'powerTool', offer: _wantRent, chips: <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'أخرى'], hint: _machineHint),
+      (type: 'forklift', offer: _sale, chips: _six, hint: _machineHint),
+      (type: 'waterPump', offer: _sale, chips: _six, hint: _machineHint),
+      (type: 'generatorSet', offer: _rent, chips: _generatorFour, hint: _generatorHint),
+    ];
+    for (final c in drawn) {
+      testWidgets('${c.type} / ${c.offer.name}: ${c.chips.length} chips under «${c.hint}»', (WidgetTester tester) async {
+        await openStepTwo(tester, stepTwoDraft(c.type, c.offer));
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(c.type, c.offer, 'powerSource');
+        expect(scope, findsOneWidget);
+        expect(chipsOf(tester, scope), c.chips);
+        expect(inside(scope, find.text(c.hint)), findsOneWidget);
+        for (final String other in <String>{_machineHint, _dieselHint, _lowbedHint, _generatorHint}.difference(<String>{c.hint})) {
+          expect(inside(scope, find.text(other)), findsNothing, reason: 'one sentence under the question, not two: «$other»');
+        }
+      });
+    }
+  });
+}

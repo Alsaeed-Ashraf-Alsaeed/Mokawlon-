@@ -32,6 +32,18 @@ typedef _Question = ({ListingTypeSpec spec, ListingOfferType offer, SpecField fi
 /// the catalogue's, in every mode.
 const Set<String> _wordedByMode = <String>{'condition|rent', 'sellerKind|wantedBuy', 'sellerKind|wantedRent', 'availability|rent', 'deliveryScope|rent', 'requestScope|wantedRent', 'deliveryToSite|wantedRent'};
 
+/// The (type | question) pairs whose hint a TYPE words for itself, in every mode, and the words (goods catalogue C5a, `kRetiredChipsOfType`): the seven machines that are not offered «كهرباء» do not say the machine block's «الوقود أو الكهرباء…»
+/// (it would name a chip that is not there) but the fuel of the engine, and a lowbed trailer says its own. Written out, never read from the table; the same words are pinned per type in `goods_hints_equipment_pins.dart`.
+const Map<String, String> _wordedByType = <String, String>{
+  'bulldozer|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'grader|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'asphaltPaver|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'waterTanker|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'lowbedTrailer|powerSource': 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها',
+  'flatbedTruck|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'fuelTanker|powerSource': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+};
+
 /// Every question every goods type is asked in every mode it is offered in: no key is exempt, no type is skipped.
 Iterable<_Question> _hintedQuestions() sync* {
   for (final ListingTypeSpec spec in kListingTypes.values) {
@@ -444,6 +456,12 @@ void main() {
         // The questions a mode gives words of its own: «سنة الصنع (من)» of a WISH (the oldest model it accepts, not where a seller reads the year), «الحالة المقبولة» of a wish, «التوفر» and «نطاق الخدمة» of a hire, «المشغّل» and
         // «مطلوب نقلها للموقع» of a wish to hire. Their exact words are pinned in `goods_hints_shared_test.dart` and in the equipment pins; here each is shown to differ from the declaration it was made from. Every other keeps the declaration's.
         final bool wishWords = listingModeOf(q.offer).isWanted && (q.field.key == 'manufactureYear' || q.field.key == 'condition');
+        final String? typeWords = _wordedByType['${q.spec.key}|${q.field.key}'];
+        if (typeWords != null) {
+          expect(q.field.hint, typeWords, reason: '${_where(q)}: the type words it for itself');
+          expect(q.field.hint, isNot(declared.hint), reason: '${_where(q)}: not the declaration\'s');
+          continue;
+        }
         if (wishWords || _wordedByMode.contains('${q.field.key}|${listingModeOf(q.offer).name}')) {
           expect(q.field.hint, isNot(declared.hint), reason: '${_where(q)}: the mode words it for itself');
           continue;

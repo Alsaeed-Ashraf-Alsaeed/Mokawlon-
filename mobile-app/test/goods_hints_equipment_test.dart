@@ -34,6 +34,18 @@ const Map<String, String> _machineWords = <String, String>{
   'ownershipDoc': 'وثيقة باسم المالك، أو البيان الجمركي إن كانت مستوردة',
 };
 
+/// «مصدر الطاقة» under the seven machines that are not offered «كهرباء» (goods catalogue C5a, `kRetiredChipsOfType`): the hint is no longer the machine block's («الوقود أو الكهرباء…» would name a chip that is not there) but the fuel of the engine, and a lowbed trailer's is its own (the tractor's
+/// fuel, and the question may be left empty). In a sale and a hire alike; every other type that asks the question says `_machineWords['powerSource']`. Written out by hand, never read from the table.
+const Map<String, String> _dieselClassPower = <String, String>{
+  'bulldozer': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'grader': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'asphaltPaver': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'waterTanker': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'lowbedTrailer': 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها',
+  'flatbedTruck': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+  'fuelTanker': 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع',
+};
+
 /// The seven equipment types that have no engine of their own (a scaffold is put up, a cabin is lifted, a survey instrument is carried): the machine block does not ask them its four engine questions.
 const List<String> _withoutEngine = <String>['portableCabin', 'surveyEquipment', 'scaffoldFrame', 'steelFormwork', 'propJack', 'timberFormwork', 'trenchShoring'];
 
@@ -75,6 +87,7 @@ void main() {
 
   group('THE MACHINE BLOCK: the eight questions only a machine is asked, worded for every type that asks them', () {
     test('every equipment type is asked the questions of the block it is asked, with the words written out, in every mode', () {
+      int dieselClass = 0;
       for (final String t in kEquipmentTypes) {
         final ListingTypeSpec spec = kListingTypes[t]!;
         final bool engine = !_withoutEngine.contains(t);
@@ -92,11 +105,17 @@ void main() {
           expect(asked.keys.toSet(), expected, reason: '$t / ${offer.name}');
           for (final MapEntry<String, SpecField> e in asked.entries) {
             // The one question a wish is asked of the block says its own words (it is the oldest model it accepts, not a plate to read).
-            final String words = e.key == 'manufactureYear' && (offer == _buy || offer == _wantRent) ? _wishYear : _machineWords[e.key]!;
+            final String words = e.key == 'manufactureYear' && (offer == _buy || offer == _wantRent)
+                ? _wishYear
+                : e.key == 'powerSource'
+                    ? (_dieselClassPower[t] ?? _machineWords[e.key]!)
+                    : _machineWords[e.key]!;
             expect(e.value.hint, words, reason: '$t / ${offer.name} / ${e.key}');
+            if (e.key == 'powerSource' && _dieselClassPower.containsKey(t)) dieselClass++;
           }
         }
       }
+      expect(dieselClass, 14, reason: 'CONTROL: the seven diesel-class machines are walked in a sale and a hire, so the exception is exercised in 14 type-modes');
     });
 
     test('«سنة الصنع» of a wish is «سنة الصنع (من)» and says its OWN words (the oldest model it accepts: a buyer has no plate to read); a sale and a hire say the seller\'s, from the maker\'s plate or the registration', () {

@@ -239,6 +239,58 @@ bool _neverAskedOfType(String type, String key, ListingMode mode) {
   return modes == null || modes.contains(mode);
 }
 
+/// The chips a type is never offered under a question and the sentence the question then says: [chips] are options the catalogue keeps (and `retired` hides), [hint] is the sentence under the question, `null` for the declaration's.
+typedef RetiredChipsRow = ({List<String> chips, String? hint});
+
+const RetiredChipsRow _noHand = (chips: <String>['يدوي'], hint: null);
+const RetiredChipsRow _noHandNoElectricity = (chips: <String>['يدوي', 'كهرباء'], hint: kPowerSourceFuelHint);
+const RetiredChipsRow _noHandNoElectricityTowed = (chips: <String>['يدوي', 'كهرباء'], hint: kPowerSourceTowedHint);
+
+/// The chips of a question a TYPE is never offered, because no machine of the type is sold with them (goods catalogue C5a): type -> question -> [RetiredChipsRow]. «مصدر الطاقة» of the machine block offered every engine type the same six chips, so an excavator was
+/// offered «يدوي» and a bulldozer «كهرباء». A row is read once, in [askedFor], which hides the chips (`retired`) and says the row's hint when it has one. The catalogue keeps every chip (the seed, the server and an old app are untouched; the generator set's own
+/// declaration retires its two the same way, C2, and so has no row), a stored answer stays valid, is drawn selected on an edit and a draft, and is sent back. 24 types retire «يدوي»; 7 diesel-only classes (no battery or electric model of them is known to be sold) retire
+/// «يدوي» and «كهرباء». A type with no row offers all six: a forklift, a hoist winch, a gantry crane, a rebar machine and a water pump are also worked by hand, and an «أخرى» type is an unknown machine. A type new to the question is in neither the table nor that list until
+/// somebody decides what it is sold with: `goods_power_source_test.dart` fails until then. The trade facts are the plan's (PLAN-C5 v2; the goods lead's R37/R38), not verified on the market. Reversible by deleting a row.
+const Map<String, Map<String, RetiredChipsRow>> kRetiredChipsOfType = <String, Map<String, RetiredChipsRow>>{
+  'excavator': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'wheelLoader': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'backhoeLoader': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'skidSteer': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'roller': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'pilingRig': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'crusherScreen': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'batchPlant': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'asphaltPlant': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'mobileCrane': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'towerCrane': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'manLift': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'scissorLift': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'telehandler': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'airCompressor': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'concreteMixer': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'weldingMachine': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'lightingTower': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'dewateringPump': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'dumpTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'mixerTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'concretePumpTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'vacuumTruck': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'powerTool': <String, RetiredChipsRow>{'powerSource': _noHand},
+  'bulldozer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  'grader': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  'asphaltPaver': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  'waterTanker': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  'lowbedTrailer': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricityTowed},
+  'flatbedTruck': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+  'fuelTanker': <String, RetiredChipsRow>{'powerSource': _noHandNoElectricity},
+};
+
+/// [f] as [type] is asked it: the chips [kRetiredChipsOfType] hides added to the ones the declaration already retires, and the row's hint said in place of the declaration's when it has one.
+SpecField _retiredOfType(String type, SpecField f) {
+  final RetiredChipsRow? row = kRetiredChipsOfType[type]?[f.key];
+  return row == null ? f : _worded(f, retired: <String>[...f.retired, ...row.chips], hint: row.hint);
+}
+
 /// What a hire never asks of a type with no engine ([typeHasEngine]): no operator, no shift, no fuel.
 const Set<String> _machineOnlyRentKeys = <String>{'withOperator', 'shiftHours', 'fuelResponsibility'};
 
@@ -248,6 +300,12 @@ const String kInstallDismantleIncluded = 'مشمول';
 /// The sentence under «نطاق الخدمة», the hire's name for «نطاق التوصيل» (§5.2).
 const String kRentServiceScopeLabel = 'نطاق الخدمة';
 const String kRentServiceScopeHint = 'إلى أين تنقل المعدة للمستأجر';
+
+/// The sentence under «مصدر الطاقة» of six of the seven diesel-class machines ([kRetiredChipsOfType]; a lowbed trailer says [kPowerSourceTowedHint]): they are not offered «كهرباء», so the catalogue's «الوقود أو الكهرباء التي يعمل بها» would name a chip that is not there (goods catalogue C5a).
+const String kPowerSourceFuelHint = 'الوقود الذي يشغّل المحرك، كما في بيانات الصانع';
+
+/// The same under a lowbed trailer's: a trailer sold on its own has no engine, so the sentence is the tractor's fuel and says the question may be left empty (nothing of the machine block is required).
+const String kPowerSourceTowedHint = 'وقود محرك الرأس القاطر، واتركه فارغًا للمقطورة وحدها';
 
 /// «الحالة» of a wish (§5.2): what the person would take.
 const String kWantedConditionLabel = 'الحالة المقبولة';
@@ -280,15 +338,18 @@ const String kWantedBringHint = 'نعم إذا كنت لا تريد نقل ال�
 /// warranty, a wish is not asked its serial number, only a machine is asked its operator. Every question of it is one of [fieldsFor]'s, by key, and in its order. What the
 /// form draws, checks and sends goes through here and nowhere else. [held] is the questions of [kNeverAskedOfType] that THIS row is still asked (an old part whose number could not fold into the model, C3): asked as the catalogue
 /// declares them, in every door that takes the argument (the draw, the checks, what is sent), and none otherwise.
+/// The chips a type is never offered under a question, and the words it then says, are [kRetiredChipsOfType]'s: a stored answer to one of them is still valid.
 List<SpecField> askedFor(ListingTypeSpec spec, ListingOfferType offer, {DateTime? now, Set<String> held = const <String>{}}) {
   final ListingMode mode = listingModeOf(offer);
   final bool engine = typeHasEngine(spec);
   final int maxYear = listingMaxManufactureYear(now);
   final List<SpecField> asked = <SpecField>[];
 
-  void add(SpecField? f) {
-    if (f == null) return;
-    if (!held.contains(f.key) && _neverAskedOfType(spec.key, f.key, mode)) return;
+  void add(SpecField? field) {
+    if (field == null) return;
+    if (!held.contains(field.key) && _neverAskedOfType(spec.key, field.key, mode)) return;
+    // The chips the type is never offered under this question, and the words it then says ([kRetiredChipsOfType], goods catalogue C5a): read here, once, so every source of the question (the machine block, a power tool's and a water pump's own) goes through it.
+    final SpecField f = _retiredOfType(spec.key, field);
     // «سنة الصنع» goes up to next year in every mode; a wish says «(من)» and asks it of nobody.
     asked.add(f.key == 'manufactureYear' ? _worded(f, max: maxYear, label: mode.isWanted ? kWantedYearLabel : null, hint: mode.isWanted ? kWantedYearHint : null, required: mode.isWanted ? false : null) : f);
   }
