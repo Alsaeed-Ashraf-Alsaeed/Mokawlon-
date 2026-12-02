@@ -376,7 +376,7 @@ const APP_DEFINERS = [
   { sig: 'public_items(text,text,text,timestampwithtimezone,uuid,integer)',
     call: "public_items('property', '01890a5d-ac96-774b-bcce-b30209a00999', 'property', NULL, NULL, 1)",
     open: 'the ids of a person\'s live ads, goods listings or published projects, through the same doors; never an account id' },
-  // TAKEDOWN-RO: whether the caller's OWN row was hidden by a takedown that still stands (0384: a report's; 0533: for a project, also a moderator's cancel of it) — false for
+  // TAKEDOWN-RO: whether the caller's OWN row was hidden by a takedown that still stands (0384: a report's; 0532: for a project, also a moderator's cancel of it) — false for
   // anybody else's row and for nobody signed in, and never the report itself.
   { sig: 'my_content_taken_down(report_kind,uuid,timestampwithtimezone)',
     call: "my_content_taken_down('property', '01890a5d-ac96-774b-bcce-b30209a00999', now())", open: null },
@@ -458,7 +458,7 @@ const APP_DEFINERS = [
   // 0511: a refused or taken-down project, edited, is replaced by a new one; with no session, 42501 before the project is read.
   { sig: 'request_replace(uuid,text,jsonb,smallint[],jsonb,jsonb)',
     call: "request_replace($1, 'x', '{}'::jsonb, '{}'::smallint[], '[]'::jsonb, '[]'::jsonb)", open: null },
-  // 0533 (MOD-CANCEL): the ONE answer to «may this project be replaced?»: NULL for the caller's own project they may replace, else the refusal's name. Scoped by `customer_id = app_account_id()`: a project that is not the caller's
+  // 0532 (MOD-CANCEL): the ONE answer to «may this project be replaced?»: NULL for the caller's own project they may replace, else the refusal's name. Scoped by `customer_id = app_account_id()`: a project that is not the caller's
   // and one that is not there are the one answer `unknown`, so it cannot be asked whose a project is; with no session, 42501 before the project is read, as `request_replace`'s first line (so this sweep guards it).
   { sig: 'request_replace_refusal(uuid)', call: 'request_replace_refusal($1)', open: null },
   { sig: 'plan_open(uuid)', call: 'plan_open($1)', open: null },
@@ -3124,7 +3124,7 @@ describe('nothing is declared and then forgotten', () => {
       'request_cancel',                                   // item 14: the customer cancels a hired project (0390)
       'request_resubmit',                                 // audit 18 Nov: a refused project edited goes back to the queue (0486)
       'request_replace',                                  // 0511: a refused or taken-down project, edited, is replaced by a new one
-      'request_replace_refusal',                          // 0533: the ONE answer to «may this project be replaced?», asked by request_replace, editRequest and D9/D10
+      'request_replace_refusal',                          // 0532: the ONE answer to «may this project be replaced?», asked by request_replace, editRequest and D9/D10
       'quote_filed_tells_customer',                       // H5-1b-1: a new quote tells its customer, once (0307)
       'quote_refiled_tells_customer',                     // NOTIFY-ALL B1: a re-filed one, once a quarter hour (0376)
       'quote_reoffered_tells_customer',                   // B9: a re-offer after a withdrawal, as a new offer (0489)
@@ -3148,7 +3148,7 @@ describe('nothing is declared and then forgotten', () => {
       'trg_engagement_parties', 'trg_engagement_parties_frozen',
       'trg_application_approval', 'trg_applications_answer_first',   // 0515: «answer first», asked at the move to approved
       'trg_applications_block_closed_stays',              // 0525: an offer a block ended keeps its status (block_closed), outside the loader
-      'trg_applications_moderator_cancelled_stays',       // 0533: an offer a moderator's cancel of the project ended keeps its status (moderator_cancelled), outside the loader
+      'trg_applications_moderator_cancelled_stays',       // 0532: an offer a moderator's cancel of the project ended keeps its status (moderator_cancelled), outside the loader
       'engagement_between',                               // asked directly by the API
       'trg_plan_stage_move', 'trg_plan_totals',           // the matrix, and the money
       'plan_role_of', 'plan_save_structure', 'plan_stage_move', 'plan_open', 'plan_accept', 'plan_close',
@@ -4333,9 +4333,9 @@ describe('a grant cannot be talked into anything', () => {
         // S-C2 (0429): the ids of a person's live items, a page at a time — read from the boards' views on every call, kept nowhere.
         'public_items',
         // TAKEDOWN-RO (0384): the four owner lists ask it per hidden row and hand the boolean to the response; the
-        // files that call it also write rows, but nothing writes its answer — the record is the report, or (0533, a project) a moderator's cancel: the mark.
+        // files that call it also write rows, but nothing writes its answer — the record is the report, or (0532, a project) a moderator's cancel: the mark.
         'my_content_taken_down',
-        // 0533 (MOD-CANCEL): who may replace a project, as ONE answer read from the project and its offers on every call; kept nowhere.
+        // 0532 (MOD-CANCEL): who may replace a project, as ONE answer read from the project and its offers on every call; kept nowhere.
         'request_replace_refusal',
         // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
         // answers what was signed; complete stamps the row and writes the stage, answering a

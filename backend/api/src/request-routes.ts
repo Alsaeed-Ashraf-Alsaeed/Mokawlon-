@@ -190,10 +190,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       completedAt: { type: ['string', 'null'] },
       // «إلغاء المشروع» (0390): when the customer cancelled this hired project; its status is then `closed`.
       cancelledAt: { type: ['string', 'null'] },
-      // 0533 (MOD-CANCEL): a MODERATOR'S takedown cancelled this project (closed, with `cancelledAt`, and hidden): the cards say «ملغي», not «أُخفي بعد مراجعة بلاغ».
+      // 0532 (MOD-CANCEL): a MODERATOR'S takedown cancelled this project (closed, with `cancelledAt`, and hidden): the cards say «ملغي», not «أُخفي بعد مراجعة بلاغ».
       // Named here, once, for D9 and D10 (both spread this), or the response schema strips it.
       cancelledByModerator: { type: 'boolean' },
-      // 0533: «عدّل وأعد الإرسال» is open to this project (`request_replace_refusal` is NULL): asked of a hidden or refused row only, false for every other. The app asks it only for a cancelled row.
+      // 0532: «عدّل وأعد الإرسال» is open to this project (`request_replace_refusal` is NULL): asked of a hidden or refused row only, false for every other. The app asks it only for a cancelled row.
       replaceable: { type: 'boolean' },
     },
     required: ['id', 'slug', 'details', 'status', 'tradeIds', 'sitePhotos',
@@ -230,7 +230,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   // answered id; an old build keeps its old id, re-reads its list, and finds the new row there.
   //   409 {reason: 'edit_locked'}  any other project: open, closed by hand, waiting for its first review. Nothing is written.
   //   409 {reason: 'edit_hired'}   in progress, completed, or cancelled after a hire (E-a, 19 Nov 2026), asked first. A project a MODERATOR's takedown cancelled
-  //                                is replaceable unless its hire was cancelled with it (0533: `request_replace_refusal`, the one answer D9/D10's `replaceable` gives too).
+  //                                is replaceable unless its hire was cancelled with it (0532: `request_replace_refusal`, the one answer D9/D10's `replaceable` gives too).
   //   404                          not yours, not there, or deleted by its owner: one answer.
   //   429 {code: 'replace_limit'}  four replacements an hour, twelve a day.
   app.patch('/api/v1/requests/:id', {
@@ -434,7 +434,7 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       lostToHire: { type: 'boolean' },
       // Ended by the customer's BLOCK (0525): `rejected` too and closed for good, «ملغي», not «مرفوض».
       closedByBlock: { type: 'boolean' },
-      // Ended by a MODERATOR'S CANCEL of the project (0533): `rejected` (a waiting offer) or `approved` (the hire) and closed for good, «ملغي».
+      // Ended by a MODERATOR'S CANCEL of the project (0532): `rejected` (a waiting offer) or `approved` (the hire) and closed for good, «ملغي».
       cancelledByModerator: { type: 'boolean' },
       proposedStages: PROPOSED_STAGES_OUT,
       // 0501: how it is priced, the period, the contractor's own lines, the price as sent, the warranty.

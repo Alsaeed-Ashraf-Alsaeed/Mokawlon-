@@ -1,4 +1,4 @@
-// منصة مقاولون — 0533 (offrw, MOD-CANCEL, MC-S1): the READ side of a moderator's cancel of a project: its two marks, their CHECKs, the stays-closed trigger, `my_content_taken_down` and `request_replace` made to know them, and the one helper `request_replace_refusal`.
+// منصة مقاولون — 0532 (offrw, MOD-CANCEL, MC-S1): the READ side of a moderator's cancel of a project: its two marks, their CHECKs, the stays-closed trigger, `my_content_taken_down` and `request_replace` made to know them, and the one helper `request_replace_refusal`.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
@@ -162,7 +162,7 @@ const STATES = [
   }, null],
 ];
 
-describe('0533 A: the columns', () => {
+describe('0532 A: the columns', () => {
   test('A: both tables carry cancelled_by_moderator_at, timestamptz, nullable, no default, and a comment that says what it is', async () => {
     for (const [table, word] of [['requests', 'CANCELLED this project'], ['applications', 'ended this offer']]) {
       const c = (await db.query(
@@ -174,7 +174,7 @@ describe('0533 A: the columns', () => {
   });
 });
 
-describe('0533 B: the CHECKs', () => {
+describe('0532 B: the CHECKs', () => {
   const plantMarked = (o) => plant('cu', o);
   test('B (project): a mark stands only on a project that is closed, cancelled AND hidden: each missing piece is refused by the CHECK\'s own name', async () => {
     const bad = [
@@ -231,7 +231,7 @@ describe('0533 B: the CHECKs', () => {
   });
 });
 
-describe('0533 C: a marked offer\'s status never moves', () => {
+describe('0532 C: a marked offer\'s status never moves', () => {
   test('C: rejected or approved with the mark, a status change is refused `moderator_cancelled` outside the loader; a no-op status write and another column are not', async () => {
     const p = await plant('cu', { state: 'closed', cancelled: true, marked: true, deleted: true });
     const waiting = await offer(p, 'q1', { status: 'rejected', marked: true });
@@ -258,7 +258,7 @@ describe('0533 C: a marked offer\'s status never moves', () => {
   });
 });
 
-describe('0533 D: the grants (the plan\'s NIT-2)', () => {
+describe('0532 D: the grants (the plan\'s NIT-2)', () => {
   test('D: the app role SELECTs both marks and holds neither UPDATE nor INSERT on either; the analytics role reads both and writes neither', async () => {
     const priv = async (role, table, kind) => (await db.query('SELECT has_column_privilege($1, $2, \'cancelled_by_moderator_at\', $3) AS ok', [role, table, kind])).rows[0].ok;
     for (const table of ['requests', 'applications']) {
@@ -291,7 +291,7 @@ describe('0533 D: the grants (the plan\'s NIT-2)', () => {
   });
 });
 
-describe('0533 E: my_content_taken_down knows a moderator\'s cancel', () => {
+describe('0532 E: my_content_taken_down knows a moderator\'s cancel', () => {
   // TIMES TRAVEL AS TEXT: a JavaScript Date keeps milliseconds and the database keeps microseconds, so a time read into a Date and sent back is not the row's own.
   const ask = (who, kind, request, hiddenAt, shift = '0') => asApp(who, 'SELECT my_content_taken_down($1::report_kind, $2, $3::timestamptz + $4::interval) AS v', [kind, request, hiddenAt, shift]).then((r) => r[0].v);
   const hiddenAt = async (p) => (await db.query('SELECT deleted_at::text AS d FROM requests WHERE id = $1', [p])).rows[0].d;
@@ -328,7 +328,7 @@ describe('0533 E: my_content_taken_down knows a moderator\'s cancel', () => {
   });
 });
 
-describe('0533 F: request_replace_refusal, one fixture per state', () => {
+describe('0532 F: request_replace_refusal, one fixture per state', () => {
   for (const [name, make, want] of STATES) {
     test(`F: ${name}`, async () => {
       const p = await make();
@@ -360,7 +360,7 @@ describe('0533 F: request_replace_refusal, one fixture per state', () => {
   });
 });
 
-describe('0533 R: request_replace goes through the helper', () => {
+describe('0532 R: request_replace goes through the helper', () => {
   const draftOf = (details) => ({
     details, cityId, regionId, districtId: null, lat: null, lng: null, locationUrl: '', projectTypeKey: null, contractScope: null,
     budgetMin: 0, budgetMax: 0, isUrgent: false, specs: {},
@@ -416,7 +416,7 @@ describe('0533 R: request_replace goes through the helper', () => {
   });
 });
 
-describe('0533 P: what the migration made, as the database holds it', () => {
+describe('0532 P: what the migration made, as the database holds it', () => {
   const facts = async (sig) => (await db.query(
     `SELECT pg_get_userbyid(p.proowner) AS owner, p.prosecdef, p.provolatile, p.proconfig, p.proacl::text AS acl, p.prorettype::regtype::text AS ret, l.lanname,
             p.pronargs AS args, (SELECT count(*)::int FROM pg_proc q WHERE q.proname = p.proname AND q.pronamespace = p.pronamespace) AS overloads

@@ -297,7 +297,7 @@ export async function createRequest(
  *
  * NOBODY ELSE EDITS ANYTHING. A project that is open, closed by hand, or waiting for its first review is refused `edit_locked`
  * before any write, and tells nobody; one hired (in progress, completed, or cancelled) is `edit_hired`, asked first so it keeps
- * its own sentence; not yours and not there are one answer, `unknown`. (0533: the three are `request_replace_refusal`'s, the one place the
+ * its own sentence; not yours and not there are one answer, `unknown`. (0532: the three are `request_replace_refusal`'s, the one place the
  * order lives; a project a moderator's takedown cancelled is replaceable unless its hire was cancelled with it.) The refusal is asked here by a read with no lock, so a
  * locked project never reads the catalogue, and asked AGAIN by `request_replace` under the old project's lock, which is the one
  * that counts (a moderator's put-back and this call take the same row, and the first commit wins).
@@ -330,7 +330,7 @@ export async function editRequest(
   if (!now) return { outcome: 'unknown' };
   // Replaced already: the first call's answer again, whatever else is true of the old project now.
   if (now.successor) return { outcome: 'replaced', id: String(now.successor), status: String(now.successor_status) };
-  // 0533: THE REST IS `request_replace_refusal`'S, the one place the order lives (deleted by its owner with no takedown standing is `unknown`; hired, or cancelled after a hire, is
+  // 0532: THE REST IS `request_replace_refusal`'S, the one place the order lives (deleted by its owner with no takedown standing is `unknown`; hired, or cancelled after a hire, is
   // `edit_hired`; a project nobody took down or refused is `edit_locked`). `already_replaced` is the successor above and cannot reach here (one statement, one snapshot).
   if (now.refusal === 'unknown' || now.refusal === 'edit_hired' || now.refusal === 'edit_locked') return { outcome: now.refusal };
 
@@ -426,10 +426,10 @@ export interface MyRequest {
   /** TAKEDOWN-RO (0384): hidden by a report's takedown — kept in its owner's list, read-only («أُخفي بعد مراجعة بلاغ»).
    *  Only the list reads it; the one-row read takes no hidden row, so there it is always false. */
   takenDown: boolean;
-  /** 0533 (MOD-CANCEL; the owner, 30 Nov 2026): a MODERATOR'S takedown CANCELLED this project (`cancelled_by_moderator_at`): it is `closed` with a `cancelledAt` and hidden, so a client draws «ملغي» and not «أُخفي بعد مراجعة بلاغ».
+  /** 0532 (MOD-CANCEL; the owner, 30 Nov 2026): a MODERATOR'S takedown CANCELLED this project (`cancelled_by_moderator_at`): it is `closed` with a `cancelledAt` and hidden, so a client draws «ملغي» and not «أُخفي بعد مراجعة بلاغ».
    *  False for every project the customer cancelled and for every one a takedown only hid. Every row of D9 and D10 carries it. */
   cancelledByModerator: boolean;
-  /** 0533: the customer may REPLACE this project (D4, «عدّل وأعد الإرسال») — `request_replace_refusal(id) IS NULL`, the one answer `request_replace` and `editRequest` give too. Asked only of a row that is hidden or `rejected` (every other row is `edit_locked` or `edit_hired`
+  /** 0532: the customer may REPLACE this project (D4, «عدّل وأعد الإرسال») — `request_replace_refusal(id) IS NULL`, the one answer `request_replace` and `editRequest` give too. Asked only of a row that is hidden or `rejected` (every other row is `edit_locked` or `edit_hired`
    *  by construction, so it is false without the call). The app asks it only for a CANCELLED row (a client before this field reads it as false and keeps today's button on every other). */
   replaceable: boolean;
 }

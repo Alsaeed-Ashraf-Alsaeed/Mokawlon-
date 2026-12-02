@@ -66,7 +66,7 @@ const QUOTE_ROW = {
     lostToHire: { type: 'boolean' },
     // Ended by the customer's BLOCK (0525): `rejected` too and closed for good, «ملغي», not «مرفوض». On D11, D18, D19 and the moderator's reader (this schema); D12's own is in request-routes.
     closedByBlock: { type: 'boolean' },
-    // Ended by a MODERATOR'S CANCEL of the project (0533): `rejected` (a waiting offer) or `approved` (the hire) and closed for good, «ملغي». On D11, D18, D19 and the moderator's reader (this schema); D12's own is in request-routes.
+    // Ended by a MODERATOR'S CANCEL of the project (0532): `rejected` (a waiting offer) or `approved` (the hire) and closed for good, «ملغي». On D11, D18, D19 and the moderator's reader (this schema); D12's own is in request-routes.
     cancelledByModerator: { type: 'boolean' },
     // The staged bid (H5-1a): what the customer compares besides the price, on every reader.
     proposedStages: PROPOSED_STAGES_OUT,

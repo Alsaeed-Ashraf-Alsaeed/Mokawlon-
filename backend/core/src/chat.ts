@@ -156,7 +156,7 @@ export interface SponsoredAbout {
   price: number | null; priceText: string; cityId: number | null;
 }
 /**
- * 0533 (MOD-CANCEL; the owner, 30 Nov 2026, B-1 (b) and B-2 (a)): a project a MODERATOR'S takedown CANCELLED, as its customer and the contractors who talked to her read it in a chat. Row security lets every account read the row of a project hidden by
+ * 0532 (MOD-CANCEL; the owner, 30 Nov 2026, B-1 (b) and B-2 (a)): a project a MODERATOR'S takedown CANCELLED, as its customer and the contractors who talked to her read it in a chat. Row security lets every account read the row of a project hidden by
  * the review door (the board's view has no `deleted_at` arm), so the card is STRIPPED here, to exactly these keys and no other: the title (kept: the owner's B-2 (a)), `mine`, the status `cancelled`, the WIRE FLAG `takenDown: true` (sent for a marked row only;
  * every other card has no such key, and a client before it reads the absent key as false), and `hire` exactly as the card's own SQL computes it on every other card, ONE fact kept on purpose: it is what shows the contractor's rating card (`_hireEnded`), and a
  * holder who was never hired has NO `hire` key. Never the facts: project type, trades, budget, urgency, applications count, city, district, quote, agreed price, milestones, period.
@@ -303,7 +303,7 @@ const thread = (r: Record<string, unknown>): Thread => {
  *
  * `about` per kind, its status in this order: a deleted advert is gone (`goneSql`); a rejected one removed; then closed or sold, under
  * review, live or reserved by the live view itself, paused, and expired (its run or its licence ran out). A request's status is its
- * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected. A project a MODERATOR cancelled (0533, the mark) is
+ * own row's, 'cancelled' for the cancel's 'closed', and removed while it is pending or rejected. A project a MODERATOR cancelled (0532, the mark) is
  * HIDDEN, so it reads gone like every deleted one, with `taken_down` true beside it, and aboutOf strips its card to the title and the flag: if that strip is
  * ever lost, the card falls back to the gone one (`{status: 'removed', title}`, no fact), never to a listed status that would send every fact. The facts go out
  * only for an advert that is not gone (aboutOf). No photograph is read (Q3). The aliases (`p`, `g`, `rq`, `s`, `pp`) are what the plan test finds.
@@ -424,7 +424,7 @@ function aboutOf(kind: ThreadAdvertKind | null, v: unknown): ThreadAbout | null 
   const title = String(r.title ?? ''), mine = r.mine === true;
   const listed = (ABOUT_STATUSES[kind] as readonly string[]).includes(String(r.status));
   const status = listed ? String(r.status) : 'removed';
-  // 0533: a project a moderator's takedown cancelled (the SQL's `taken_down`, the mark; the SQL reads it GONE) is read by every account, so its card is stripped to its title, `mine`, the status and the flag, and `hire` as the SQL computes it. The facts never ride out.
+  // 0532: a project a moderator's takedown cancelled (the SQL's `taken_down`, the mark; the SQL reads it GONE) is read by every account, so its card is stripped to its title, `mine`, the status and the flag, and `hire` as the SQL computes it. The facts never ride out.
   if (kind === 'request' && r.taken_down === true) {
     const hire = r.hire === 'hired' || r.hire === 'done' || r.hire === 'cancelled' ? r.hire : null;
     return { kind, title, mine, status: 'cancelled', takenDown: true, ...(hire === null ? {} : { hire }) };

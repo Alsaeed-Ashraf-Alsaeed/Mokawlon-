@@ -56,7 +56,7 @@ export interface QuoteRow {
   /** Ended by the customer's BLOCK (0525's `closed_by_block_at`): `rejected` too and closed for good, «ملغي», not «مرفوض». Only ever true on a rejected quote no hire turned out (the column's CHECK).
    *  Every reader of a quote carries it: D11, D12, D18, D19 and the moderator's. */
   closedByBlock: boolean;
-  /** Ended by a MODERATOR'S CANCEL of the project (0533's `cancelled_by_moderator_at`; the owner, 30 Nov 2026): a waiting offer is `rejected`, the hire stays `approved`, and either way it is «ملغي», never «مرفوض» or «مغلق». Only ever on a rejected or an approved
+  /** Ended by a MODERATOR'S CANCEL of the project (0532's `cancelled_by_moderator_at`; the owner, 30 Nov 2026): a waiting offer is `rejected`, the hire stays `approved`, and either way it is «ملغي», never «مرفوض» or «مغلق». Only ever on a rejected or an approved
    *  offer no hire turned out and no block ended (the column's CHECK). False on every reader until a moderator's takedown writes the mark (MC-S2). Every reader of a quote carries it: D11, D12, D18, D19 and the moderator's. */
   cancelledByModerator: boolean;
   /** The staged bid, in order (H5-1a) — what the customer compares besides the price. */
@@ -362,9 +362,9 @@ export interface MyOffer extends QuoteRow {
  *  - `notPicked`   «لم يُختر»: the customer hired another contractor, which turns out every waiting rival in the same
  *                  breath (`trg_application_approval`, which marks it so since 0479: `lost_to_hire_at`);
  *  - `notAccepted` «مرفوض»: turned down on its own, by the customer's «رفض» (or, loaded from Firebase, which never said
- *                  why); never one the customer's BLOCK ended (0525: that is «ملغي») nor one a moderator's cancel of the project ended (0533: «ملغي» too);
+ *                  why); never one the customer's BLOCK ended (0525: that is «ملغي») nor one a moderator's cancel of the project ended (0532: «ملغي» too);
  *  - `withdrawn`   «مسحوب»: the contractor took it back, closed for good on its project (0510: never sent again);
- *  - `cancelled`   «ملغي»: ended by the customer's BLOCK (0525, `closed_by_block_at`: a rejected offer too, which no other chip holds), or by a MODERATOR'S CANCEL of the project (0533, `cancelled_by_moderator_at`: a waiting offer is `rejected` and the hire stays
+ *  - `cancelled`   «ملغي»: ended by the customer's BLOCK (0525, `closed_by_block_at`: a rejected offer too, which no other chip holds), or by a MODERATOR'S CANCEL of the project (0532, `cancelled_by_moderator_at`: a waiting offer is `rejected` and the hire stays
  *                  `approved`, on a project that is hidden, so neither is in sight and neither is «مغلق»), or accepted, then the customer cancelled the project. A hired project is `closed` by its
  *                  cancel alone (`request_cancel`, 0390): the customer's own close refuses one in progress
  *                  (`request_set_open`), and a leaving customer's closes only their open ones (0428);
@@ -383,7 +383,7 @@ export const MY_OFFER_FILTERS = ['all', 'active', 'open', 'accepted', 'done', 'n
 export type MyOfferFilter = typeof MY_OFFER_FILTERS[number];
 
 const OPEN_SQL = `(a.status = 'pending' AND r.status = 'open')`;
-/** In sight (`r.id IS NOT NULL`), neither finished nor cancelled. One out of sight is `closed`'s second half. An offer a MODERATOR'S cancel marked (0533) is never here, nor in `done`: its project is hidden (the
+/** In sight (`r.id IS NOT NULL`), neither finished nor cancelled. One out of sight is `closed`'s second half. An offer a MODERATOR'S cancel marked (0532) is never here, nor in `done`: its project is hidden (the
  *  project CHECK keeps a marked project hidden), so `r` is NULL; a marked offer on a project still in sight is a state no cancel leaves, and no predicate here guards it. */
 const ACCEPTED_SQL = `(a.status = 'approved' AND r.id IS NOT NULL AND r.status NOT IN ('completed', 'closed'))`;
 /** Each chip's predicate. SQL from this constant only, never from the query string. */

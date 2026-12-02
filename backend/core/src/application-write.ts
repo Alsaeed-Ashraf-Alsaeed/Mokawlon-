@@ -446,7 +446,7 @@ export interface MyQuote {
   lostToHire: boolean;
   /** 0525: ended by the customer's BLOCK (`closed_by_block_at`): `rejected` too, closed for good; «ملغي», not «مرفوض». Only ever true on a rejected quote no hire turned out (the column's CHECK). */
   closedByBlock: boolean;
-  /** 0533 (MOD-CANCEL): ended by a MODERATOR'S CANCEL of the project (`cancelled_by_moderator_at`): a waiting offer is `rejected`, the hire stays `approved`; «ملغي» either way. Only ever on a rejected or an approved quote no hire turned out and no block ended (the column's CHECK). */
+  /** 0532 (MOD-CANCEL): ended by a MODERATOR'S CANCEL of the project (`cancelled_by_moderator_at`): a waiting offer is `rejected`, the hire stays `approved`; «ملغي» either way. Only ever on a rejected or an approved quote no hire turned out and no block ended (the column's CHECK). */
   cancelledByModerator: boolean;
   proposedStages: ProposedStage[];
   /** 0501: how it is priced, its period ('YYYY-MM-DD' or null, both or neither), its own lines, the price as last

@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0533 (offrw, MOD-CANCEL, MC-S1): the READ side of a moderator's cancel of a project: the two marks, their CHECKs, the stays-closed trigger, `my_content_taken_down` and `request_replace` made to know them, and ONE helper, `request_replace_refusal`, that says who may replace a project. It WRITES NOTHING: no door sets a mark yet (MC-S2).
+-- منصة مقاولون — 0532 (offrw, MOD-CANCEL, MC-S1): the READ side of a moderator's cancel of a project: the two marks, their CHECKs, the stays-closed trigger, `my_content_taken_down` and `request_replace` made to know them, and ONE helper, `request_replace_refusal`, that says who may replace a project. It WRITES NOTHING: no door sets a mark yet (MC-S2).
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -36,14 +36,14 @@ ALTER TABLE requests ADD COLUMN cancelled_by_moderator_at timestamptz;
 ALTER TABLE requests
   ADD CONSTRAINT requests_cancelled_by_moderator CHECK (cancelled_by_moderator_at IS NULL OR (status = 'closed' AND cancelled_at IS NOT NULL AND cancelled_at = cancelled_by_moderator_at AND deleted_at IS NOT NULL AND deleted_at = cancelled_by_moderator_at));
 COMMENT ON COLUMN requests.cancelled_by_moderator_at IS
-  '0533: when a moderator''s takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project whose cancelled_at and deleted_at ARE the mark (one clock: the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.';
+  '0532: when a moderator''s takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project whose cancelled_at and deleted_at ARE the mark (one clock: the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.';
 GRANT SELECT (cancelled_by_moderator_at) ON requests TO mokawlon_ro;
 
 ALTER TABLE applications ADD COLUMN cancelled_by_moderator_at timestamptz;
 ALTER TABLE applications
   ADD CONSTRAINT applications_cancelled_by_moderator CHECK (cancelled_by_moderator_at IS NULL OR (status IN ('rejected', 'approved') AND lost_to_hire_at IS NULL AND closed_by_block_at IS NULL));
 COMMENT ON COLUMN applications.cancelled_by_moderator_at IS
-  '0533: when a moderator''s cancel of the project ended this offer (a waiting offer: rejected; the hire: approved, and it stays approved). Mutually exclusive with lost_to_hire_at and closed_by_block_at (the CHECK); closed for good: its status never moves again outside the loader (applications_moderator_cancelled_stays). NULL for every other offer.';
+  '0532: when a moderator''s cancel of the project ended this offer (a waiting offer: rejected; the hire: approved, and it stays approved). Mutually exclusive with lost_to_hire_at and closed_by_block_at (the CHECK); closed for good: its status never moves again outside the loader (applications_moderator_cancelled_stays). NULL for every other offer.';
 
 CREATE FUNCTION trg_applications_moderator_cancelled_stays() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = public AS $$
@@ -53,7 +53,7 @@ BEGIN
     USING ERRCODE = '23514', CONSTRAINT = 'moderator_cancelled';
 END $$;
 COMMENT ON FUNCTION trg_applications_moderator_cancelled_stays() IS
-  '0533: an offer a moderator''s cancel of the project closed (cancelled_by_moderator_at) keeps its status for good, outside the loader. Fired by applications_moderator_cancelled_stays.';
+  '0532: an offer a moderator''s cancel of the project closed (cancelled_by_moderator_at) keeps its status for good, outside the loader. Fired by applications_moderator_cancelled_stays.';
 REVOKE ALL ON FUNCTION trg_applications_moderator_cancelled_stays() FROM PUBLIC, mokawlon_app, mokawlon_worker, mokawlon_ro;
 CREATE TRIGGER applications_moderator_cancelled_stays BEFORE UPDATE OF status ON applications
   FOR EACH ROW WHEN (OLD.cancelled_by_moderator_at IS NOT NULL AND NEW.status IS DISTINCT FROM OLD.status) EXECUTE FUNCTION trg_applications_moderator_cancelled_stays();
@@ -77,7 +77,7 @@ AS $function$
         WHERE q.id = p_content AND q.customer_id = app_account_id() AND q.cancelled_by_moderator_at = p_hidden_at))
 $function$;
 COMMENT ON FUNCTION my_content_taken_down(report_kind, uuid, timestamptz) IS
-  'TAKEDOWN-RO (0384; owner, 8 Nov: "Show it read-only"; 0533: a moderator''s cancel): whether the caller''s own row was hidden by a takedown that still stands: a report''s (its took_down_at is the row''s deleted_at, report_restore''s test), or, for a project, a moderator''s cancel of it (cancelled_by_moderator_at is the row''s deleted_at). False for anybody else''s row. Never the report itself. The owner lists call it to keep such a row, read-only, and request_replace_refusal asks it.';
+  'TAKEDOWN-RO (0384; owner, 8 Nov: "Show it read-only"; 0532: a moderator''s cancel): whether the caller''s own row was hidden by a takedown that still stands: a report''s (its took_down_at is the row''s deleted_at, report_restore''s test), or, for a project, a moderator''s cancel of it (cancelled_by_moderator_at is the row''s deleted_at). False for anybody else''s row. Never the report itself. The owner lists call it to keep such a row, read-only, and request_replace_refusal asks it.';
 REVOKE ALL ON FUNCTION my_content_taken_down(report_kind, uuid, timestamptz) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION my_content_taken_down(report_kind, uuid, timestamptz) TO mokawlon_app;
 
@@ -110,7 +110,7 @@ BEGIN
   RETURN NULL;
 END $$;
 COMMENT ON FUNCTION request_replace_refusal(uuid) IS
-  '0533: NULL when the caller may replace this project of theirs (request_replace would answer none of unknown, already_replaced, edit_hired, edit_locked), else the refusal''s name, in request_replace''s own order. The ONE place the order lives: request_replace asks it under the project''s lock, core''s editRequest asks it without one, and D9/D10''s replaceable is its NULL for a hidden or refused row. A project a moderator cancelled is replaceable unless an approved offer on it carries the mark. Never anybody else''s project; with no session it raises 42501.';
+  '0532: NULL when the caller may replace this project of theirs (request_replace would answer none of unknown, already_replaced, edit_hired, edit_locked), else the refusal''s name, in request_replace''s own order. The ONE place the order lives: request_replace asks it under the project''s lock, core''s editRequest asks it without one, and D9/D10''s replaceable is its NULL for a hidden or refused row. A project a moderator cancelled is replaceable unless an approved offer on it carries the mark. Never anybody else''s project; with no session it raises 42501.';
 REVOKE ALL ON FUNCTION request_replace_refusal(uuid) FROM PUBLIC, mokawlon_worker, mokawlon_ro;
 GRANT EXECUTE ON FUNCTION request_replace_refusal(uuid) TO mokawlon_app;
 

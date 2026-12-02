@@ -16,7 +16,7 @@
 //    verified and Nafath, rated; a customer, unrated; a contractor whose profile the directory does not show reads as a customer, with
 //    no trades; a person who has left, or is suspended, is null; a chat about a listing has none; and the keys are the six named;
 //  - J3 carries the same card as J1 for the same thread.
-//  - MOD-CANCEL (0533, MC-S1; the owner, 30 Nov 2026, B-1 (b) and B-2 (a)): a project a MODERATOR'S takedown cancelled (the mark) is read by
+//  - MOD-CANCEL (0532, MC-S1; the owner, 30 Nov 2026, B-1 (b) and B-2 (a)): a project a MODERATOR'S takedown cancelled (the mark) is read by
 //    every account (the board's view has no `deleted_at` arm), so its card is STRIPPED to exactly {kind, title, status: 'cancelled', mine,
 //    takenDown: true} plus `hire` exactly as the SQL computes it (a holder never hired has no `hire` key), read through the route so the
 //    response schema's stripping is part of what is pinned. No door sets the mark yet (MC-S2): the rows are PLANTED, in the state the cancel will leave.
@@ -224,7 +224,7 @@ before(async () => {
       T.lTwoC = await thread(C, O, 'listing', AD.lTwo);
       T.rOpenC = await thread(C, V, 'request', AD.rOpen);
       T.rProgressC = await thread(C, V, 'request', AD.rProgress);
-      // MOD-CANCEL (0533, MC-S1): projects a moderator's takedown CANCELLED, planted as MC-S2's cancel will leave them: `closed` with `cancelled_at`, the mark and
+      // MOD-CANCEL (0532, MC-S1): projects a moderator's takedown CANCELLED, planted as MC-S2's cancel will leave them: `closed` with `cancelled_at`, the mark and
       // `deleted_at` all one clock (this transaction's), two trades, and a title that is the project's own words. Five readers' worth: the hired pair (the engagement
       // cancelled with the project's own stamp) by the review door (no report) and by the report door (a report's takedown stands beside the mark); a holder NEVER hired
       // (U, whose waiting offer the cancel closed); a holder UN-HIRED earlier (Q: an engagement cancelled two days before, at another stamp, his offer closed by the cancel).
@@ -605,7 +605,7 @@ describe('`person`: the other person on a people chat, as their own profile show
   });
 });
 
-describe('MOD-CANCEL (0533, MC-S1): the card of a project a moderator cancelled is stripped to the exact shape, through the route', () => {
+describe('MOD-CANCEL (0532, MC-S1): the card of a project a moderator cancelled is stripped to the exact shape, through the route', () => {
   const read = async (k: string, name: string) => {
     const t = (await listed(k)).get(T[name]);
     assert.ok(t, `${k} does not list ${name}`);

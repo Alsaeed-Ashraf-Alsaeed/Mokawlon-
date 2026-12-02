@@ -81,8 +81,8 @@ const ANSWERS_FIRST = 'it writes nothing, and only refuses a hire (a quote\'s st
 // 0525: an offer a block ended stays closed.
 const BLOCK_CLOSED_STAYS = 'it writes nothing, and only refuses a status change of an offer a block ended (`closed_by_block_at`, 0525). It opens with the load\'s '
   + 'bypass, and the loader never writes the mark (only `trg_blocks_tell` does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
-// 0533 (MOD-CANCEL): an offer a moderator's cancel of the project ended stays as it is.
-const MODERATOR_CANCELLED_STAYS = 'it writes nothing, and only refuses a status change of an offer a moderator\'s cancel of the project ended (`cancelled_by_moderator_at`, 0533). It opens with the load\'s '
+// 0532 (MOD-CANCEL): an offer a moderator's cancel of the project ended stays as it is.
+const MODERATOR_CANCELLED_STAYS = 'it writes nothing, and only refuses a status change of an offer a moderator\'s cancel of the project ended (`cancelled_by_moderator_at`, 0532). It opens with the load\'s '
   + 'bypass, and the loader never writes the mark (only `project_cancel_by_moderator` does, and never in ETL mode), so a row inserted at its final state skips nothing it does.';
 // 0479: a quote's hire mark goes with its state.
 const LOST_MARK_FOLLOWS = 'it clears a quote\'s mark of a hire that turned it out (`lost_to_hire_at`, 0479) when its status '

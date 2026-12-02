@@ -213,7 +213,7 @@ describe('TAKEDOWN-RO: a takedown stays in its owner\'s list, read-only', () => 
     });
   }
 
-  // MOD-CANCEL (0533, MC-S1): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
+  // MOD-CANCEL (0532, MC-S1): D9's rows and D10's one carry `cancelledByModerator` (a moderator's takedown CANCELLED the project) and `replaceable`
   // («عدّل وأعد الإرسال» is open to it: request_replace_refusal is NULL) on EVERY row, named in the response schema or the serializer strips them. Nothing
   // marks a project here (no door sets the mark yet), so a report's takedown is the control: replaceable, and not a moderator's cancel.
   test('D9 and D10 carry both keys on every row: a live project is {false, false}; a report\'s takedown is replaceable and not a moderator\'s cancel', async (t) => {

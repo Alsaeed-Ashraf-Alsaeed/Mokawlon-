@@ -475,7 +475,7 @@ export interface AppConfigPublic {
 
 export interface Applications {
   /**
-   * 0533: when a moderator's cancel of the project ended this offer (a waiting offer: rejected; the hire: approved, and it stays approved). Mutually exclusive with lost_to_hire_at and closed_by_block_at (the CHECK); closed for good: its status never moves again outside the loader (applications_moderator_cancelled_stays). NULL for every other offer.
+   * 0532: when a moderator's cancel of the project ended this offer (a waiting offer: rejected; the hire: approved, and it stays approved). Mutually exclusive with lost_to_hire_at and closed_by_block_at (the CHECK); closed for good: its status never moves again outside the loader (applications_moderator_cancelled_stays). NULL for every other offer.
    */
   cancelledByModeratorAt: Timestamp | null;
   /**
@@ -2132,7 +2132,7 @@ export interface Requests {
    */
   cancelledAt: Timestamp | null;
   /**
-   * 0533: when a moderator's takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project whose cancelled_at and deleted_at ARE the mark (one clock: the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.
+   * 0532: when a moderator's takedown CANCELLED this project (the owner, 30 Nov 2026): closed with cancelled_at, and hidden (deleted_at), all from one now(). Only ever on a closed, hidden project whose cancelled_at and deleted_at ARE the mark (one clock: the CHECK); the app role writes none of it. NULL for every project the customer cancelled and for every one a takedown only hid.
    */
   cancelledByModeratorAt: Timestamp | null;
   cityId: number | null;
