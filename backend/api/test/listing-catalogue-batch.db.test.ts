@@ -18,8 +18,14 @@
 //   * the asphalt plant, whose «قابلية النقل» the batch plant now shares, keeps both of its own answers as it always did;
 //   * an EDIT keeps the new answers as well.
 //
+// GOODS CATALOGUE C5b (the last describe): ELEVEN CHIPS THAT CARRIED AN ENGLISH WORD ARE ARABIC IN EIGHT QUESTIONS, AND THE DEPLOYED SEED KEEPS BOTH. The server drops a
+// choice that is not one of the question's options, so a new chip an app sends before the seed is deployed is lost without a word; and an old chip must stay an option, or
+// an old app and an old row would lose theirs. Per question, each through POST and PUT: every NEW chip is kept, every OLD chip is kept, a chip that is no option is
+// dropped, and a control answer beside it is kept (the filter ran). Each type's payload is a whole valid one: a sale carries ITS first unit (read from the catalogue,
+// `asSale`'s third argument), a hire carries its period and neither unit nor quantity. Every chip is written out here by hand, never read from the catalogue under test.
+//
 // Every bound is written out as a number here on purpose (2000, 2001, 500, 501), never read from the catalogue under test.
-import { test, describe, before, after } from 'node:test';
+import { test, describe, before, after, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import { generateKeyPairSync } from 'node:crypto';
 import pg from 'pg';
@@ -122,7 +128,7 @@ async function uploaded(app: Server): Promise<string> {
  * The two shapes of whole payload (R17), the type and the title the only things that change. A SALE says its unit and its quantity (a unit the type sells in) and has no price;
  * a HIRE says the period it is priced by and no unit, no quantity and no lowest order, which a rent refuses (`priceRefusal`, `rent_has_no_quantity`).
  */
-const asSale = (categoryKey: string, title: string) => ({ title, categoryKey, offerType: 'sale', unitKey: 'وحدة', quantity: 1 });
+const asSale = (categoryKey: string, title: string, unitKey = 'وحدة') => ({ title, categoryKey, offerType: 'sale', unitKey, quantity: 1 });
 const asRent = (categoryKey: string, title: string) => ({ title, categoryKey, offerType: 'rent', priceUnit: 'perDay' });
 type Base = ReturnType<typeof asSale> | ReturnType<typeof asRent>;
 
@@ -386,4 +392,127 @@ describe('the asphalt plant, which shares its mobility with the batch plant, kee
       await holds(app, (await created(app, sale, { enginePowerHp: 200, plantOutputM3PerHour: 60 })).id, { enginePowerHp: 200 }, 'the batch plant\'s key on an asphalt plant');
     } finally { await app.close(); }
   });
+});
+
+/**
+ * C5b: one row per renamed question, written out by hand. `unit` is the type's FIRST unit as the catalogue declares it (the sale's payload says it); `hired` is whether the
+ * type is also hired (a tyre, a curtain wall and a lift are only sold); `control` is an answer to another question of the same type that must survive beside the chip.
+ */
+type Renamed = {
+  type: string; key: string; unit: string; hired: boolean; news: string[]; olds: string[]; wrong: string[]; control: Record<string, unknown>;
+};
+const RENAMED: Renamed[] = [
+  { type: 'excavator', key: 'excavatorClass', unit: 'وحدة', hired: true,
+    news: ['ذراع طويل (لونج ريتش)', 'هدم عالي (هاي ريتش)'], olds: ['ذراع طويل (Long Reach)', 'هدم عالي (High Reach)'],
+    wrong: ['ذراع طويل (لوج ريتش)', 'ذراع طويل (Long Reach 2)'], control: { digDepthM: 6.5 } },
+  { type: 'towerCrane', key: 'craneKind', unit: 'وحدة', hired: true,
+    news: ['أفقي الذراع (هامرهيد)', 'مائل الذراع (لافينج)'], olds: ['أفقي الذراع (Hammerhead)', 'مائل الذراع (Luffing)'],
+    wrong: ['أفقي الذراع (هامر هيد)', 'مائل الذراع (Luffing 2)'], control: { jibLengthM: 50 } },
+  { type: 'demolitionHammer', key: 'hammerKind', unit: 'قطعة', hired: true,
+    news: ['مطرقة كبيرة (بريكر)'], olds: ['مطرقة كبيرة (Breaker)'],
+    wrong: ['مطرقة كبيرة (بريكير)'], control: { hammerDrive: 'بطارية (شحن)' } },
+  { type: 'scaffoldFrame', key: 'systemType', unit: 'قطعة', hired: true,
+    news: ['كابلوك'], olds: ['كابلوك (Cuplock)'],
+    wrong: ['كابلوك (كب لوك)', 'Cuplock'], control: { maxHeightM: 12 } },
+  { type: 'tyresWheels', key: 'tyreKind', unit: 'قطعة', hired: false,
+    news: ['مصمت (سوليد)'], olds: ['مصمت (Solid)'],
+    wrong: ['مصمت (سولد)'], control: { treadRemaining: 60 } },
+  { type: 'curtainWall', key: 'facadeSystem', unit: 'متر مربع', hired: false,
+    news: ['ستيك'], olds: ['ستيك (Stick)'],
+    wrong: ['ستيك (ستيك)', 'Stick'], control: { thicknessMm: 24 } },
+  { type: 'elevator', key: 'driveSystem', unit: 'وحدة', hired: false,
+    news: ['جر بالحبال (تراكشن)'], olds: ['جر بتروس (Traction)'],
+    wrong: ['جر بتروس (تراكشن)', 'جر بالحبال (Traction)'], control: { speedMps: 1 } },
+  { type: 'weldingMachine', key: 'weldingMachineKind', unit: 'وحدة', hired: true,
+    news: ['لحام سلك (ميج)', 'لحام أرجون (تيج)'], olds: ['MIG', 'TIG'],
+    wrong: ['ميج', 'MIG ', 'لحام سلك (MIG)'], control: { manufactureYear: 2018 } },
+];
+
+describe('C5b: the eleven Arabic chips are kept by the deployed seed, and so are the old ones (R24, F1)', () => {
+  // This describe writes about a hundred listings, each with its own picture, and the upload meter (100 an hour) would refuse the tail of them: the seller's meters start empty for each test, the way `clean` leaves them. Nothing below is about a meter.
+  beforeEach(async () => {
+    if (owner) await owner.query('DELETE FROM rate_limits WHERE key = $1', [me.id]);
+  });
+
+  test('CONTROL: eight questions of eight types, eleven new chips and eleven old ones, none the same twice', () => {
+    assert.equal(RENAMED.length, 8);
+    assert.equal(new Set(RENAMED.map((c) => c.type)).size, 8);
+    assert.equal(RENAMED.flatMap((c) => c.news).length, 11);
+    assert.equal(RENAMED.flatMap((c) => c.olds).length, 11);
+    assert.equal(new Set(RENAMED.flatMap((c) => [...c.news, ...c.olds])).size, 22);
+    for (const c of RENAMED) {
+      for (const bad of c.wrong) assert.ok(![...c.news, ...c.olds].includes(bad), `«${bad}» is meant to be no chip of ${c.key}`);
+    }
+  });
+
+  for (const c of RENAMED) {
+    const sale = asSale(c.type, `${c.type} للبيع`, c.unit), hire = asRent(c.type, `${c.type} للإيجار`);
+
+    describe(`${c.type} / ${c.key}`, () => {
+      test(`every NEW chip is KEPT through POST${c.hired ? ', in a sale and in a hire' : ''}, read back on the row, the page and «عروضي», with the control answer beside it`, async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          for (const chip of c.news) {
+            const specs = { [c.key]: chip, ...c.control };
+            await holds(app, (await created(app, sale, specs)).id, specs, `${c.type} sale, «${chip}»`);
+            if (c.hired) await holds(app, (await created(app, hire, specs)).id, specs, `${c.type} hire, «${chip}»`);
+          }
+        } finally { await app.close(); }
+      });
+
+      test('every NEW chip is KEPT through PUT: an edit adds it to a good saved without it, and an edit moves a good from its OLD chip to the new one', async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          const bare = await created(app, sale, { ...c.control });
+          await holds(app, bare.id, { ...c.control }, `${c.type}: a good saved with no chip`);
+          for (const chip of c.news) {
+            const specs = { [c.key]: chip, ...c.control };
+            await edited(app, sale, bare, specs);
+            await holds(app, bare.id, specs, `${c.type}: the edit that adds «${chip}»`);
+          }
+          // The fold's save: the app opens an old row holding the old chip and sends the new one.
+          for (let i = 0; i < c.olds.length; i++) {
+            const old = { [c.key]: c.olds[i], ...c.control };
+            const listing = await created(app, sale, old);
+            await holds(app, listing.id, old, `${c.type}: a good saved with the old «${c.olds[i]}»`);
+            const moved = { [c.key]: c.news[i] ?? c.news[0], ...c.control };
+            await edited(app, sale, listing, moved);
+            await holds(app, listing.id, moved, `${c.type}: the edit from «${c.olds[i]}» to the new chip`);
+          }
+        } finally { await app.close(); }
+      });
+
+      test('every OLD chip is KEPT through POST and PUT (an old app, an old row): they are still options of the deployed catalogue', async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          const bare = await created(app, sale, { ...c.control });
+          for (const chip of c.olds) {
+            const specs = { [c.key]: chip, ...c.control };
+            await holds(app, (await created(app, sale, specs)).id, specs, `${c.type} sale, old «${chip}»`);
+            if (c.hired) await holds(app, (await created(app, hire, specs)).id, specs, `${c.type} hire, old «${chip}»`);
+            await edited(app, sale, bare, specs);
+            await holds(app, bare.id, specs, `${c.type}: the edit that sets the old «${chip}»`);
+          }
+        } finally { await app.close(); }
+      });
+
+      test('a chip that is NO option is DROPPED (the control beside it is kept), on a create and on an edit; a written «أخرى: …» is kept', async (t) => {
+        if (needDb(t)) return;
+        const app = buildServer({ probes: [], keys: [], auth, tx: pool!, db: pool!, store });
+        try {
+          for (const bad of [...c.wrong, 'غير موجود']) {
+            await holds(app, (await created(app, sale, { [c.key]: bad, ...c.control })).id, { ...c.control }, `${c.type}: «${bad}» is no chip`);
+          }
+          const listing = await created(app, sale, { [c.key]: c.news[0], ...c.control });
+          await edited(app, sale, listing, { [c.key]: c.wrong[0], ...c.control });
+          await holds(app, listing.id, { ...c.control }, `${c.type}: an edit to «${c.wrong[0]}» drops it`);
+          const written = { [c.key]: 'أخرى: نوع آخر', ...c.control };
+          await holds(app, (await created(app, sale, written)).id, written, `${c.type}: a written «أخرى: …»`);
+        } finally { await app.close(); }
+      });
+    });
+  }
 });
