@@ -143,9 +143,11 @@ async function check(tx: Queryer, draft: RequestDraft): Promise<Checked | { refu
 
   // THE SPECS GO THROUGH THE READ SIDE'S OWN FILTER, the one the project page uses to decide
   // which keys this project type and contract scope may carry.
+  // A WRITE DOOR for the create AND the edit, which both come through here: a fraction in a whole-number question is
+  // refused by name (`SpecNotWhole`, answered 400 `spec_not_whole` by the API's error handler, before anything is written).
   const specs = filterRequestSpecs(
     await loadProjectCatalogue(tx), await loadScopeGroups(tx),
-    draft.projectTypeKey ?? null, draft.contractScope ?? null, draft.specs ?? {});
+    draft.projectTypeKey ?? null, draft.contractScope ?? null, draft.specs ?? {}, { wholeIntegers: true });
   return { cityId, regionId, tradeIds, specs };
 }
 

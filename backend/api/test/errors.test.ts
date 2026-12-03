@@ -9,6 +9,7 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { buildServer } from '../src/server.ts';
 import { type Queryer } from '../../core/src/contractors.ts';
+import { SpecNotWhole } from '../../core/src/spec-filter.ts';
 
 const okDb: Queryer = { query: async () => ({ rows: [] }) };
 const throwingDb = (e: unknown): Queryer => ({ query: async () => { throw e; } });
@@ -137,6 +138,43 @@ describe('every failure arrives in one envelope', () => {
       assert.equal(logged.length, 1, `case ${i}: no reason recorded`);
       assert.ok(logged[0].length > 0, `case ${i}: an empty reason was recorded`);
       await app.close();
+    }
+  });
+
+  test('A WHOLE-NUMBER REFUSAL ARRIVES AS ITS OWN NAMED 400, FROM ANY ROUTE, AND NOTHING ELSE WITH A `field` DOES (goods E6S)', async () => {
+    // The handler's arm answers `SpecNotWhole` (thrown by a write door's filter) and only that: by the CODE and a string `field`.
+    // A mutant that answered any error carrying a `field` (M14c), or dropped the code check, would turn a 500 into a 400 here.
+    // Without a database, and through a route that declares NO response schema, so the body is exactly what the handler sent:
+    // the write routes declare `field` in their 400 (`errorResponses`), which the database tests read back through the real doors,
+    // and a GET board's `ERROR_WITH_ISSUES` does not, which is why this does not borrow one.
+    const named = async (thrown: unknown) => {
+      const logged: string[] = [];
+      const app = buildServer({ probes: [], keys: [], db: okDb, health: { onFailure: (_n, m) => { logged.push(m); } } });
+      app.get('/api/v1/_whole-test', async () => { throw thrown; });
+      try { return { res: await app.inject({ method: 'GET', url: '/api/v1/_whole-test' }), logged }; } finally { await app.close(); }
+    };
+    const refused = await named(new SpecNotWhole('operatingHours'));
+    assert.equal(refused.res.statusCode, 400);
+    assert.deepEqual(refused.res.json(), { error: { code: 'spec_not_whole', field: 'operatingHours' } }, 'the wire body, written out');
+    assert.equal(refused.logged.length, 0, 'a caller\'s refusal is not a failure to report');
+    // The same, from a database call on a route that declares its own 400: the arm answers, whatever the route's schema keeps.
+    const viaDb = buildServer({ probes: [], keys: [], db: throwingDb(new SpecNotWhole('operatingHours')) });
+    try {
+      const res = await viaDb.inject({ method: 'GET', url: '/api/v1/requests' });
+      assert.equal(res.statusCode, 400);
+      assert.equal(res.json().error.code, 'spec_not_whole');
+    } finally { await viaDb.close(); }
+    // Not this refusal: another code that carries a field, a plain Error that carries a field, a field of the wrong type, no field.
+    for (const [i, thrown] of ([
+      { code: 'other', field: 'x' },
+      Object.assign(new Error('x'), { field: 'x' }),
+      { code: 'spec_not_whole', field: 5 },
+      { code: 'spec_not_whole' },
+    ] as unknown[]).entries()) {
+      const out = await named(thrown);
+      assert.equal(out.res.statusCode, 500, `case ${i} was answered ${out.res.statusCode}`);
+      assert.deepEqual(out.res.json(), { error: { code: 'internal' } }, `case ${i}`);
+      assert.equal(out.logged.length, 1, `case ${i}: the failure was not reported`);
     }
   });
 

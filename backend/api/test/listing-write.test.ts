@@ -11,6 +11,8 @@ import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
 import { createListing, editListing, MAX_PENDING, priceRefusal, takesTimedPrice, TIMED_PRICE_UNITS, type ListingDraft } from '../../core/src/listing-write.ts';
 import { PRICE_UNITS } from '../../core/src/listings.ts';
+import { resetListingCatalogue } from '../../core/src/listing-detail.ts';
+import { SpecNotWhole } from '../../core/src/spec-filter.ts';
 
 /** Answers the catalogue lookups from a table, and records everything it is asked. */
 function fakeDb(known: {
@@ -19,15 +21,24 @@ function fakeDb(known: {
   waiting?: number;
   /** The row an edit holds already, as pathwalk's time-unit rule asks for it (offer and price unit); none: the row is not the caller's. */
   held?: { offer_type: string; price_unit: string };
+  /** The spec catalogue the filter reads (`spec_fields`, the types' groups, the groups' families): none, and the filter keeps nothing. */
+  catalogue?: { fields: Record<string, unknown>[]; typeGroups: Record<string, unknown>[]; families: Record<string, unknown>[] };
 } = {}) {
   const offers = known.offers ?? { sale: 'sale', wantedBuy: 'wanted', dailyRent: 'rent' };
   const types = known.types ?? ['cement'];
   const pairs = known.pairs ?? ['cement/sale', 'cement/wantedBuy'];
   const cities = known.cities ?? { 7: 3 };
   const sql: string[] = [];
+  const writes: unknown[][] = [];
   const db = {
     async query(text: string, values: unknown[] = []) {
       sql.push(text.trim().split('\n')[0].trim());
+      if (/^(INSERT INTO listings|UPDATE listings)/.test(text.trim())) writes.push(values);
+      if (known.catalogue !== undefined) {
+        if (/FROM spec_fields/.test(text)) return { rows: known.catalogue.fields };
+        if (/^SELECT key, group_key FROM listing_types/.test(text.trim())) return { rows: known.catalogue.typeGroups };
+        if (/FROM listing_groups/.test(text)) return { rows: known.catalogue.families };
+      }
       if (/FROM listing_offer_types/.test(text)) {
         const g = offers[String(values[0])];
         return { rows: g === undefined ? [] : [{ group_key: g }] };
@@ -56,7 +67,11 @@ function fakeDb(known: {
       return { rows: [] };
     },
   };
-  return { db, sql, wrote: () => sql.some((s) => /^INSERT INTO listings/.test(s)) };
+  return {
+    db, sql, wrote: () => sql.some((s) => /^INSERT INTO listings/.test(s)),
+    /** The `specs` the last INSERT or UPDATE of a listing carried (its last parameter, a JSON text), or null when nothing was written. */
+    specsWritten: (): unknown => (writes.length === 0 ? null : JSON.parse(String(writes[writes.length - 1].at(-1)))),
+  };
 }
 
 const draft = (over: Partial<ListingDraft> = {}): ListingDraft => ({
@@ -290,5 +305,57 @@ describe('what the door holds a rent, a long period and a lowest order to', () =
     // The pair is asked BEFORE the rent rules: a rent of a type that is never rented is that type's refusal, not the rent's.
     const f = fakeDb(known);
     assert.equal((await createListing(f.db, draft({ offerType: 'rent' }))).outcome, 'offer_not_for_category');
+  });
+});
+
+describe('a fraction in a whole-number question is refused BEFORE anything is written (goods E6S, the position of the check)', () => {
+  // `cement` is for sale, in a materials group, so its questions are its own plus COMMON, UNIT and SUPPLY: `packSize` is a UNIT
+  // integer, 1 to 10000 (the catalogue's own row, written out here). The position of the check is not observable through rows or
+  // notices (`withActor` rolls the whole transaction back on a throw), so the statement recorder is the only thing that can say
+  // «refused before the SAVEPOINT and the INSERT»: it is the named killer of a filter moved after the write.
+  const catalogue = {
+    fields: [{ owner_key: 'UNIT', key: 'packSize', kind: 'integer', options: null, min_value: '1', max_value: '10000' }],
+    typeGroups: [{ key: 'cement', group_key: 'binders' }],
+    families: [{ key: 'binders', family_key: 'materials' }],
+  };
+  const known = { catalogue, offers: { sale: 'sale' }, types: ['cement'], pairs: ['cement/sale'] };
+  const ID = '01890a5d-ac96-774b-bcce-b30209a00001';
+  const refusedWhole = (e: unknown) => e instanceof SpecNotWhole && e.field === 'packSize';
+
+  test('createListing: a fraction is thrown by name before the savepoint and the INSERT; the same body with a whole number writes', async () => {
+    resetListingCatalogue();
+    try {
+      for (const fraction of [12.5, '12.5']) {
+        resetListingCatalogue();   // it is read once per process, and this fake must be asked
+        const f = fakeDb(known);
+        await assert.rejects(createListing(f.db, draft({ specs: { packSize: fraction } })), refusedWhole, JSON.stringify(fraction));
+        assert.equal(f.wrote(), false, 'the row was written before the fraction was refused');
+        assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), 'a savepoint was opened for a draft that could not be written');
+        assert.ok(f.sql.some((s) => /^SELECT owner_key, key, kind/.test(s)), 'the catalogue was never read, so this refused nothing');
+      }
+      const g = fakeDb(known);
+      assert.equal((await createListing(g.db, draft({ specs: { packSize: 12 } }))).outcome, 'created');
+      assert.equal(g.wrote(), true, 'a whole number was refused');
+      assert.deepEqual(g.specsWritten(), { packSize: 12 }, 'the answer was not kept: the catalogue did not apply');
+      // A fraction below the minimum is the silent drop, not a refusal (range first): written, and the key is not in it.
+      const h = fakeDb(known);
+      assert.equal((await createListing(h.db, draft({ specs: { packSize: 0.5, other: 1 } }))).outcome, 'created');
+      assert.deepEqual(h.specsWritten(), {}, 'range first: dropped, and not refused');
+    } finally { resetListingCatalogue(); }
+  });
+
+  test('editListing: the same, before the savepoint and the UPDATE', async () => {
+    resetListingCatalogue();
+    try {
+      const f = fakeDb(known);
+      await assert.rejects(editListing(f.db, ID, draft({ specs: { packSize: 12.5 } })), refusedWhole);
+      assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), 'a savepoint was opened for an edit that could not be written');
+      assert.ok(!f.sql.some((s) => /^UPDATE listings/.test(s)), 'the edit wrote before it refused the fraction');
+      assert.ok(f.sql.some((s) => /^SELECT owner_key, key, kind/.test(s)), 'the catalogue was never read, so this refused nothing');
+      const g = fakeDb(known);
+      await editListing(g.db, ID, draft({ specs: { packSize: 12 } }));
+      assert.ok(g.sql.some((s) => /^UPDATE listings/.test(s)), 'a whole number was refused');
+      assert.deepEqual(g.specsWritten(), { packSize: 12 }, 'the answer was not kept: the catalogue did not apply');
+    } finally { resetListingCatalogue(); }
   });
 });

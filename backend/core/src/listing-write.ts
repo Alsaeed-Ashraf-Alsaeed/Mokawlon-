@@ -247,9 +247,11 @@ export async function createListing(
   const { rows: [waiting] } = await tx.query(PENDING_CAP_SQL, [MAX_PENDING]);
   if (Number(waiting.n) >= MAX_PENDING) return { outcome: 'too_many_pending' };
 
+  // A WRITE DOOR: a fraction in a whole-number question is refused by name (`SpecNotWhole`, thrown before the savepoint and
+  // the INSERT, answered 400 `spec_not_whole` by the API's error handler). The readers of this file pass nothing.
   const specs = filterListingSpecs(
     await loadListingCatalogue(tx), await loadFamilies(tx),
-    draft.categoryKey, offerGroup, draft.specs ?? {});
+    draft.categoryKey, offerGroup, draft.specs ?? {}, { wholeIntegers: true });
 
   // EVERYTHING FROM HERE IS ONE UNIT. The row goes in before its pictures — it has to, they
   // reference it — so a refusal after the insert would leave a listing with no photographs.
@@ -394,9 +396,10 @@ export async function editListing(
   if (offerGroup !== 'wanted' && photoList(draft).length === 0) return { outcome: 'needs_a_photo' };
   if (repeatsAPhoto(photoList(draft))) return { outcome: 'duplicate_photo' };
 
+  // A WRITE DOOR, as in `createListing`: refused by name before the savepoint and the UPDATE.
   const specs = filterListingSpecs(
     await loadListingCatalogue(tx), await loadFamilies(tx),
-    draft.categoryKey, offerGroup, draft.specs ?? {});
+    draft.categoryKey, offerGroup, draft.specs ?? {}, { wholeIntegers: true });
 
   await tx.query('SAVEPOINT listing_edit');
   // THE WHERE CARRIES THE OWNER AS WELL AS THE POLICY, and the reason is dated rather than

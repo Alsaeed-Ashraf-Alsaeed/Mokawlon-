@@ -68,6 +68,7 @@ import { contractorGeo, GEO_INDEX_SCHEMA } from '../../core/src/contractor-geo.t
 import { siteStats, SITE_STATS_SCHEMA } from '../../core/src/contractor-stats.ts';
 import { appVersion, APP_VERSION_SCHEMA } from '../../core/src/app-version.ts';
 import { isNafathRequired, nafathGate, NAFATH_GATE_SCHEMA } from '../../core/src/nafath.ts';
+import { isSpecNotWhole, SPEC_NOT_WHOLE } from '../../core/src/spec-filter.ts';
 import {
   adStrip, resolveAd, adById, AD_LIST_SCHEMA, AD_DETAIL_SCHEMA,
   STRIP_MAX as AD_STRIP_MAX,
@@ -454,6 +455,12 @@ export function buildServer(deps: ServerDeps): FastifyInstance {
     // every route, whether core asked first (requireNafath) or a guard of the database raised it, so no route has to
     // remember to catch it. The answer POST /api/v1/properties has always given (property-routes).
     if (isNafathRequired(raw)) return reply.code(403).send({ error: { code: 'forbidden', reason: 'nafath_required' } });
+    // A write that put a fraction in a whole-number question of the catalogue (a good, a project; a property once its door
+    // passes the flag): refused by name from every route, before anything was written, so no route has to catch it. The
+    // body is the code and the question's KEY, a declared catalogue key and never the value sent. 400 and a top-level code
+    // like the schema's `validation_failed` and `bad_cursor`, and no `reason` (the app's cubits read `reason ?? code`).
+    const wholeField = isSpecNotWhole(raw);
+    if (wholeField !== null) return reply.code(400).send({ error: { code: SPEC_NOT_WHOLE, field: wholeField } });
     // A 4xx the framework raised for some other reason keeps its status and
     // loses its prose. Anything else is ours, and the caller learns nothing
     // about it beyond that it happened.

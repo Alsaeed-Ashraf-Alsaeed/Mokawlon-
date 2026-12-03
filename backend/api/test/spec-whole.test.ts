@@ -11,9 +11,14 @@
 //   * the table: what each input does with the flag off (today, unchanged) and on, including `-0`, numeric strings, the range
 //     coming first and `decimal` never being touched;
 //   * the error and its recogniser: `isSpecNotWhole` is by CODE and field TYPE, total, and never an `instanceof`;
-//   * the two wrappers and the two direct callers: a caller that passes nothing keeps a stored fraction.
+//   * the two wrappers and the two direct callers: a caller that passes nothing keeps a stored fraction;
+//   * THE CALLER PIN: who may pass the flag, by exact count and enclosing function, with the scan itself shown to fire on planted
+//     sources (an exception on a function covers its callers: pin who may reach it).
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import {
   filterValues, isSpecNotWhole, SpecNotWhole, SPEC_NOT_WHOLE, type Catalogue, type SpecField,
 } from '../../core/src/spec-filter.ts';
@@ -210,5 +215,138 @@ describe('THE WRAPPERS: a caller that passes nothing keeps a stored fraction, an
     assert.deepEqual(
       publicOffBoardSpecs(projectCat, new Map(), 'bathroom', null, { bathroomCount: 2.5 }), { bathroomCount: 2.5 },
       'a stranger reads an off-board project with a stored fraction: shown, never refused');
+  });
+});
+
+// ------------------------------------------------------------------------------------------------ the caller pin
+
+const HERE = dirname(fileURLToPath(import.meta.url));
+const CORE_SRC = resolve(HERE, '../../core/src');
+const API_SRC = resolve(HERE, '../src');
+
+/** Source with full-line comments removed (the shape of core-partition.test.ts's `code()`): these files argue in prose about the flag. */
+function code(src: string): string {
+  return src.split('\n').filter((line) => {
+    const t = line.trimStart();
+    return !(t.startsWith('//') || t.startsWith('*') || t.startsWith('/*'));
+  }).join('\n');
+}
+const sourcesOf = (dir: string): Record<string, string> => Object.fromEntries(
+  readdirSync(dir).filter((f) => f.endsWith('.ts')).map((f) => [f, readFileSync(join(dir, f), 'utf8')]));
+
+/** The top-level function a position sits in: the last `function name(` declared at column 0 before it. */
+function enclosing(src: string, at: number): string | null {
+  let name: string | null = null;
+  for (const m of src.slice(0, at).matchAll(/^(?:export\s+)?(?:async\s+)?function\s+(\w+)/gm)) name = m[1];
+  return name;
+}
+
+const DECL = /wholeIntegers\?: boolean(?![\w$])/g;
+const FORWARD = /wholeIntegers: opts\.wholeIntegers === true(?![\w$])/g;
+const DOOR = /wholeIntegers: true(?![\w$])/g;
+const BARE = /\bwholeIntegers\b/g;
+const where = (src: string, re: RegExp) => [...src.matchAll(re)].map((m) => enclosing(src, m.index ?? 0));
+
+/**
+ * WHO MAY PASS THE FLAG, as the list of every breach found. `files` maps `core/<name>` and `api/<name>` to source text.
+ *   * a FORWARDING site (`wholeIntegers: opts.wholeIntegers === true`, the boolean and nothing else) belongs to a wrapper, once,
+ *     with its declaration (`wholeIntegers?: boolean`): listing-detail.ts, request-detail.ts, and property-detail.ts once pathwalk
+ *     adds the option (0 now, or exactly the pair);
+ *   * the literal `wholeIntegers: true` belongs to a WRITE DOOR, in the function that is the door: listing-write.ts `createListing`
+ *     and `editListing` (one each; the reader `queueFilter` in the same file passes none), request-write.ts `check` (once, for the
+ *     create and the edit), and property-write.ts `check` (0 now, or once; pathwalk tightens this to exactly 1 in its batch: a
+ *     «0 or 1» stays green if the flag is later dropped, and `queueSpecs`, the property queue's reader in that file, never carries it);
+ *   * every mention of the word that is not one of those forms is a breach (a spread, a shorthand, `wholeIntegers: 1`, an alias);
+ *   * spec-filter.ts, which declares and reads the option, is the one file left out; the behaviour table above holds it.
+ */
+function callerBreaches(files: Record<string, string>): string[] {
+  const out: string[] = [];
+  /** file -> the allowed ALTERNATIVES for the functions holding a door, each the full list (one entry per door). */
+  const doors: Record<string, string[][]> = {
+    'core/listing-write.ts': [['createListing', 'editListing']],   // one each
+    'core/request-write.ts': [['check']],
+    'core/property-write.ts': [[], ['check']],   // 0 or one inside check (see above)
+  };
+  const wrappers: Record<string, string> = {
+    'core/listing-detail.ts': 'filterListingSpecs', 'core/request-detail.ts': 'filterRequestSpecs', 'core/property-detail.ts': 'filterSpecs',
+  };
+  for (const [name, text] of Object.entries(files)) {
+    if (name === 'core/spec-filter.ts') continue;
+    const src = code(text);
+    const bare = [...src.matchAll(BARE)].length;
+    const decl = where(src, DECL), fwd = where(src, FORWARD), door = where(src, DOOR);
+    const accounted = decl.length + 2 * fwd.length + door.length;
+    if (bare !== accounted) out.push(`${name}: ${bare} mention(s) of wholeIntegers, ${accounted} of them in an allowed form`);
+    const wrapper = wrappers[name];
+    if (wrapper !== undefined) {
+      const optional = name === 'core/property-detail.ts';
+      const want = [wrapper];
+      const ok = optional && decl.length === 0 && fwd.length === 0
+        || decl.length === 1 && fwd.length === 1 && decl[0] === want[0] && fwd[0] === want[0];
+      if (!ok) out.push(`${name}: the option must be declared and forwarded once, inside ${wrapper}${optional ? ' (or absent until pathwalk adds it)' : ''}`);
+    } else if (decl.length + fwd.length > 0) out.push(`${name}: declares or forwards the option, which only a wrapper may`);
+    const allowed = doors[name];
+    if (allowed === undefined) {
+      if (door.length > 0) out.push(`${name}: passes wholeIntegers: true, and no door of it is declared`);
+    } else {
+      const sorted = [...door].sort().join(',');
+      const fits = allowed.some((w) => [...w].sort().join(',') === sorted);
+      if (!fits) out.push(`${name}: wholeIntegers: true in [${door.join(', ')}], allowed ${allowed.map((w) => `[${w.join(', ')}]`).join(' or ')}`);
+    }
+  }
+  return out;
+}
+
+const realSources = (): Record<string, string> => {
+  const files: Record<string, string> = {};
+  for (const [f, t] of Object.entries(sourcesOf(CORE_SRC))) files[`core/${f}`] = t;
+  for (const [f, t] of Object.entries(sourcesOf(API_SRC))) files[`api/${f}`] = t;
+  return files;
+};
+/** The real sources with one planted edit; fails the test when the edit did not change anything (a plant that fires nothing proves nothing). */
+function planted(file: string, edit: (s: string) => string): Record<string, string> {
+  const files = realSources();
+  const before = files[file];
+  assert.ok(before !== undefined, `${file} is not in the scan`);
+  files[file] = edit(before);
+  assert.notEqual(files[file], before, `the plant changed nothing in ${file}`);
+  return files;
+}
+
+describe('THE CALLER PIN: only the write doors pass the flag, and only a wrapper forwards it', () => {
+  test('the real tree: no breach, and the scan really found the doors (exact positive counts, so an empty scan cannot pass)', () => {
+    const files = realSources();
+    assert.ok(Object.keys(files).length > 60, `only ${Object.keys(files).length} files were scanned`);
+    assert.deepEqual(callerBreaches(files), []);
+    const at = (name: string, re: RegExp) => where(code(files[name]), re);
+    assert.deepEqual(at('core/listing-write.ts', DOOR).sort(), ['createListing', 'editListing']);
+    assert.deepEqual(at('core/request-write.ts', DOOR), ['check']);
+    assert.deepEqual(at('core/listing-detail.ts', FORWARD), ['filterListingSpecs']);
+    assert.deepEqual(at('core/request-detail.ts', FORWARD), ['filterRequestSpecs']);
+    // Not a door, not a wrapper: nothing in the API's own files, the routes and the server included.
+    for (const name of Object.keys(files).filter((n) => n.startsWith('api/'))) {
+      assert.equal([...code(files[name]).matchAll(BARE)].length, 0, `${name} mentions wholeIntegers`);
+    }
+  });
+
+  test('the scan FIRES on a planted breach: a door added to a reader, a truthy non-true, a forwarding line weakened, a spread', () => {
+    // M4b: the flag passed from the queue's reader, which sits in the same file as the two doors.
+    assert.ok(callerBreaches(planted('core/listing-write.ts', (s) => s
+      + '\nconst sneaky = async (tx: unknown) => filterListingSpecs(a, b, c, d, e, { wholeIntegers: true });\n')).length > 0, 'a door in a reader');
+    assert.ok(callerBreaches(planted('core/listing-write.ts', (s) => s
+      + '\nasync function sneakyReader(tx: unknown) { return filterListingSpecs(a, b, c, d, e, { wholeIntegers: true }); }\n')).length > 0, 'a door in another function');
+    // M13c: a truthy non-true at a door (the flag is silently off).
+    assert.ok(callerBreaches(planted('core/listing-write.ts', (s) => s.replace('{ wholeIntegers: true }', '{ wholeIntegers: 1 }'))).length > 0, 'wholeIntegers: 1');
+    assert.ok(callerBreaches(planted('core/request-write.ts', (s) => s.replace('{ wholeIntegers: true }', "{ wholeIntegers: 'true' }"))).length > 0, "'true'");
+    // M1: a door dropped.
+    assert.ok(callerBreaches(planted('core/request-write.ts', (s) => s.replace(', { wholeIntegers: true }', ''))).length > 0, 'the check\'s door dropped');
+    // M5b: the default flipped inside a wrapper.
+    assert.ok(callerBreaches(planted('core/listing-detail.ts', (s) => s.replace('opts.wholeIntegers === true', 'opts.wholeIntegers !== false'))).length > 0, 'a wrapper defaulting on');
+    assert.ok(callerBreaches(planted('core/request-detail.ts', (s) => s.replace('opts: { wholeIntegers?: boolean } = {}', 'opts: { wholeIntegers?: boolean } = { wholeIntegers: true }'))).length > 0, 'a wrapper default of true');
+    // A reader that forwards a spread, or a shorthand, or an alias.
+    assert.ok(callerBreaches(planted('core/request-detail.ts', (s) => s.replace('wholeIntegers: opts.wholeIntegers === true', '...opts'))).length > 0, 'a spread');
+    // The door in the API's own files, and in a reader of core.
+    assert.ok(callerBreaches(planted('api/server.ts', (s) => s + '\nconst x = { wholeIntegers: true };\n')).length > 0, 'server.ts');
+    assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s.replace('return filterValues(allowed, specs, { allowOther: true });', 'return filterValues(allowed, specs, { allowOther: true, wholeIntegers: true });'))).length > 0, 'a reader that always refuses');
   });
 });

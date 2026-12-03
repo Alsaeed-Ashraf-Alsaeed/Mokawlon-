@@ -20,8 +20,10 @@ two or more reads; and in either case it reaches no world: no Fastify, `pg` or
 "Returns its rows" is the clause that keeps the health check out. It runs
 `SELECT 1` behind a route and discards the answer — the process's report on
 itself, not a read anyone renders — while every read hands rows back. `cursor.ts`
-runs no SQL and `spec-filter.ts` is imported by no route directly; both are in core
-by the second clause, shared by several reads.
+runs no SQL and is shared by several reads, so it is in core by the second clause;
+`spec-filter.ts` is shared by the reads that filter a `specs` blob, and `server.ts`
+imports it directly too, for the one refusal its error handler names
+(`isSpecNotWhole`, `400 spec_not_whole`), which a write door's filter throws.
 
 The rule was written in prose seven times and each verifier who re-derived it
 landed somewhere different: "imports nothing" admitted the health check, counting
