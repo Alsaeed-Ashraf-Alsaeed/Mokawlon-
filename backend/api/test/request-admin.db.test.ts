@@ -224,7 +224,9 @@ describe('the decision on a PUBLISHED project is a cancel (D21, 0534, MC-S2)', (
     if (needDb(t)) return; const app = serve();
     try {
       const id = await opened(app);
-      for (const body of [{ status: 'rejected' }, { status: 'rejected', note: '' }, { status: 'rejected', note: '   ' }, { status: 'rejected', note: null }]) {
+      // the HOUSE trim (every Unicode white space), not btrim's spaces alone (the review, LOW-1): tabs, new lines and no-break spaces say nothing either
+      for (const body of [{ status: 'rejected' }, { status: 'rejected', note: '' }, { status: 'rejected', note: '   ' }, { status: 'rejected', note: null },
+        { status: 'rejected', note: '\t\t\t' }, { status: 'rejected', note: '\n\n\n' }, { status: 'rejected', note: '\u00a0\u00a0\u00a0' }]) {
         assert.deepEqual(refusal(await decide(app, moderator, id, body)), { status: 422, code: 'note_required', field: 'note' }, JSON.stringify(body));
       }
       const still = (await owner!.query('SELECT status::text AS s, deleted_at, cancelled_by_moderator_at AS m FROM requests WHERE id = $1', [id])).rows[0];
