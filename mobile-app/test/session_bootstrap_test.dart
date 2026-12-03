@@ -5,7 +5,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/api/session_bootstrap.dart';
 import 'package:real_state/data/api/tokens.dart';
 
-Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 void main() {
   test('a stored phone with NO tokens is a half-session: forgotten, guest launch', () async {

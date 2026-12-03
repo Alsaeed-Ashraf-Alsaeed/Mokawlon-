@@ -71,7 +71,7 @@ class _Server {
 
   late final ApiClient client = ApiClient(
     baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    tokens: MemoryTokenStore(Tokens(accountId: 'mod', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
     client: MockClient((http.Request req) async {
       final String path = req.url.path.replaceFirst('/api/v1', '');
       if (path == '/places') return http.Response(jsonEncode(_places), 200, headers: _json);

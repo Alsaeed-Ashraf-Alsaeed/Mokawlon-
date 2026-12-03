@@ -49,7 +49,7 @@ final Uint8List _png = Uint8List.fromList(<int>[
 class _Server {
   _Server(this.answer, {Tokens? tokens})
       : store = MemoryTokenStore(tokens ??
-            Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027)));
+            Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027)));
   final http.Response Function(http.Request req) answer;
   final MemoryTokenStore store;
   final List<http.Request> requests = <http.Request>[];
@@ -208,7 +208,7 @@ void main() {
       final _Server s = _Server((_) => _redirect('$_signed&n=${++n}'));
       final SignedReads reads = SignedReads(s.client);
       expect(await reads.resolve(_photo), '$_signed&n=1');
-      await s.store.write(Tokens(accountId: 'b', accessToken: 'acc-b', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref-b',
+      await s.store.write(Tokens(accountId: 'b', accessToken: 'acc-b', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref-b',
           refreshValidUntil: DateTime.utc(2027)));
       expect(await reads.resolve(_photo), '$_signed&n=2', reason: 'another account asks for its own');
       expect(s.requests.last.headers['authorization'], 'Bearer acc-b');
@@ -383,7 +383,7 @@ void main() {
       final SignedReads reads = s.reads();
       await draw(tester, tile(<String>[_photo], reads));
       expect(<int>[s.signings, s.downloads.length], <int>[1, 1]);
-      await s.store.write(Tokens(accountId: 'b', accessToken: 'acc-b', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref-b',
+      await s.store.write(Tokens(accountId: 'b', accessToken: 'acc-b', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref-b',
           refreshValidUntil: DateTime.utc(2027)));
       await tester.pumpWidget(const SizedBox.shrink());
       await draw(tester, tile(<String>[_photo], reads));

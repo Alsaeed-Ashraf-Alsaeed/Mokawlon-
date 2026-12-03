@@ -151,7 +151,7 @@ ApiClient _client(Object Function(String path) answer) => ApiClient(
       build: '34',
       platform: 'android',
       tokens: MemoryTokenStore(Tokens(
-          accountId: 'me', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+          accountId: 'me', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
       client: MockClient((http.Request req) async {
         final String path = req.url.path.replaceFirst('/api/v1', '');
         return http.Response(jsonEncode(path == '/places' ? _places : answer(path)), 200, headers: _json);

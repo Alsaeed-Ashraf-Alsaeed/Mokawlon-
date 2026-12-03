@@ -55,7 +55,7 @@ class _Server {
   ApiPlanStore store() => ApiPlanStore(
       ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-        tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
+        tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31),
             refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
         client: MockClient((http.Request req) async {
           requests.add(req);

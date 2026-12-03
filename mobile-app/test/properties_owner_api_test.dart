@@ -21,7 +21,7 @@ import 'package:real_state/ui/widgets/properties/property_card.dart';
 const Map<String, String> _json = <String, String>{'content-type': 'application/json; charset=utf-8'};
 const String _u1 = '01a0c1d2-0000-7000-8000-000000000001', _u2 = '01a0c1d2-0000-7000-8000-000000000002';
 const String _id = '01a0c1d2-0000-7000-8000-00000000bbbb';
-Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],

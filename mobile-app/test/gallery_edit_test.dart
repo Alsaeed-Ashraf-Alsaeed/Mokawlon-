@@ -136,7 +136,7 @@ void main() {
       final List<http.Request> seen = <http.Request>[];
       final PortfolioApi api = PortfolioApi(ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-        tokens: MemoryTokenStore(Tokens(accountId: _me, accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+        tokens: MemoryTokenStore(Tokens(accountId: _me, accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
         client: MockClient((http.Request req) async {
           seen.add(req);
           return http.Response(jsonEncode(<String, dynamic>{'photos': 2}), 200, headers: <String, String>{'content-type': 'application/json'});

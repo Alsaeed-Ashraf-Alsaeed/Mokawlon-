@@ -15,7 +15,7 @@ import 'package:real_state/data/api/tokens.dart';
 import 'package:real_state/logic/favourites/saved_contractors.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
-Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+Tokens _live() => Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 const String _id = '01890a5d-ac96-774b-bcce-b302099c0001';
 const String _id2 = '01890a5d-ac96-774b-bcce-b302099c0002';

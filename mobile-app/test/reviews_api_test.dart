@@ -30,7 +30,7 @@ class _Server {
   final List<http.Request> requests = <http.Request>[];
   ReviewsApi api({bool guest = false}) => ReviewsApi(ApiClient(
         baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-        tokens: guest ? MemoryTokenStore() : MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027),
+        tokens: guest ? MemoryTokenStore() : MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31),
             refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
         client: MockClient((http.Request req) async {
           requests.add(req);

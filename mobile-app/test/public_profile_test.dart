@@ -84,7 +84,7 @@ class _Wire {
         ? Tokens(
             accountId: 'me',
             accessToken: 'acc',
-            accessExpiresAt: DateTime.utc(2027),
+            accessExpiresAt: DateTime.utc(2030, 12, 31),
             refreshToken: 'ref',
             refreshValidUntil: DateTime.utc(2027),
           )

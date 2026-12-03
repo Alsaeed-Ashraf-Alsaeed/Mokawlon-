@@ -24,7 +24,7 @@ const String _id = '01a0c1d2-0000-7000-8000-00000000aa01';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _customer = '+966552170078';
 Tokens _live() => Tokens(
-    accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+    accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 const Map<String, dynamic> _places = <String, dynamic>{
   'regions': <Map<String, dynamic>>[<String, dynamic>{'id': 1, 'name': 'منطقة الرياض'}],

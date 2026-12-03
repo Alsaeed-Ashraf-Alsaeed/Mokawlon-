@@ -99,7 +99,7 @@ Map<String, dynamic> _me(String role) => <String, dynamic>{
 ApiClient _client(List<String> heard) => ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
       tokens: MemoryTokenStore(Tokens(
-          accountId: 'c-me', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref',
+          accountId: 'c-me', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref',
           refreshValidUntil: DateTime.utc(2027))),
       client: MockClient((http.Request r) async {
         heard.add('${r.method} ${r.url.path}');

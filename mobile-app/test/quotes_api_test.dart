@@ -35,7 +35,7 @@ const String _p1 = '01a0c1d2-0000-7000-8000-00000000ee01';
 // Declared in backend/etl/fixtures/known-numbers.txt.
 const String _me = '+966552160052';
 Tokens _live() => Tokens(
-    accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
+    accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027));
 
 AskedService _project({String apiId = _p1}) =>
     AskedService.fromJson(<String, dynamic>{'apiId': apiId, 'customerPhone': '', 'date': '2026-09-24T10:00:00.000Z', 'serviceDetails': ''});

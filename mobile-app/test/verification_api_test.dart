@@ -84,7 +84,7 @@ class _Rig {
 
   late final ApiClient client = ApiClient(
     baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
-    tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+    tokens: MemoryTokenStore(Tokens(accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
     client: MockClient((http.Request req) async {
       heard.add('${req.method} ${req.url.path.replaceFirst('/api/v1', '')}');
       requests.add(req);

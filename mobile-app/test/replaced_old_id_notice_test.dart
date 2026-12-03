@@ -58,7 +58,7 @@ class _Transport {
     final ApiClient client = ApiClient(
       baseUrl: 'https://mokawlon.test/api/v1', build: '34', platform: 'android',
       tokens: MemoryTokenStore(Tokens(
-          accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2027), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
+          accountId: 'a', accessToken: 'acc', accessExpiresAt: DateTime.utc(2030, 12, 31), refreshToken: 'ref', refreshValidUntil: DateTime.utc(2027))),
       client: MockClient((http.Request req) async {
         final String p = req.url.path;
         asked.add(p.replaceFirst('/api/v1', ''));
