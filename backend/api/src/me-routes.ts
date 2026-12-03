@@ -397,8 +397,8 @@ export function registerMeRoutes(app: FastifyInstance, deps: MeRouteDeps): void 
   }, async (req, reply) => {
     const r = await signedIn(req, reply); if (!r) return reply;
     const { kind } = req.body as { kind: ContactKind };
-    // A fixed code only when a TESTER ACCOUNT asks, and it is the CALLER'S OWN (the opus review of 86cae6383:
-    // MEDIUM-1, then LOW-2 of 6891329d1). Keyed on the number, an account that is not a tester's could type a tester
+    // A fixed code only when a TESTER ACCOUNT asks, and it is the CALLER'S OWN (the opus review of ce27d90cb:
+    // MEDIUM-1, then LOW-2 of 8bf2f6d04). Keyed on the number, an account that is not a tester's could type a tester
     // number and turn every wrong answer at verify into an unmetered guess at that tester's SIGN-IN code (A2 meters a
     // tester's guesses, `otp_demo`; this door does not); and a tester account could do the same to another tester's.
     // With the caller's own code there is nothing to learn: the caller already holds it. Any other caller, or a number
