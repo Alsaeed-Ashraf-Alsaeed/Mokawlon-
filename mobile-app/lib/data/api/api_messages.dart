@@ -45,6 +45,11 @@ const Map<String, String> kApiMessages = <String, String>{
   'rent_period_required': 'اختر مدة الإيجار',
   'rent_has_no_quantity': 'الإيجار لا يحتاج كمية ولا وحدة',
   'min_order_above_quantity': 'أقل كمية للطلب أكبر من الكمية المتوفرة',
+  // Goods E6S (owner R61, 3 Dec 2026): a write that put a fraction in a whole-number question of a good or a project is refused by name
+  // (400, a top-level code with the question's `field` and no `reason`: a CODE, so in this table only, never in kApiConflictMessages).
+  // No app build sends a fresh fraction (the box refuses it first), so this is for a stored one sent again on an edit, and for the site; one fixed
+  // sentence, because `apiMessage` has no catalogue to name the question's label with. The box's own phrase is «رقمًا صحيحًا بلا كسور».
+  'spec_not_whole': 'أحد الحقول الرقمية يقبل رقمًا صحيحًا بلا كسور، راجع الأرقام ثم حاول مرة أخرى',
   'unknown_city': 'المدينة غير معروفة، اختر مدينة من القائمة',
   'unknown_photo': 'إحدى الصور لم تكتمل، أعد رفعها',
   'needs_a_photo': 'أضف صورة واحدة على الأقل',

@@ -73,6 +73,8 @@ const List<String> _wireCodes = <String>[
   // Goods plan B1b (owner GO 25 Nov 2026): the write door's mode rules. Conflict reasons, in BOTH tables
   // (`price_unit_not_for_offer`, above, is pathwalk's and also answers a six-months or yearly price on an offer that is not a hire).
   'rent_period_required', 'rent_has_no_quantity', 'min_order_above_quantity',
+  // Goods E6S (owner R61, 3 Dec 2026): a fraction in a whole-number question, 400 with the question's `field`. A CODE, not a conflict reason.
+  'spec_not_whole',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
@@ -138,6 +140,24 @@ void main() {
     expect(kApiMessages['price_unit_not_for_offer'], pathwalks);
     expect(kApiConflictMessages['price_unit_not_for_offer'], pathwalks);
     expect(writeFailureText('price_unit_not_for_offer', otherwise: 'x'), pathwalks);
+  });
+
+  // Goods E6S (owner R61, 3 Dec 2026), written out — not read from the table under test: the server refuses a fraction in a whole-number
+  // question (`400 spec_not_whole` with the question's key as `field`, from a good's or a project's create and edit). The sentence is a CODE's, said
+  // by `apiMessage` and by `writeFailureText` (the door every write page takes), and it is in the code table ALONE: a conflict reason would be read
+  // from the other one for a 409, and this one is a 400.
+  test('A FRACTION IN A WHOLE-NUMBER QUESTION, refused by the server (400 spec_not_whole), reads as one fixed sentence of the code table', () {
+    const String sentence = 'أحد الحقول الرقمية يقبل رقمًا صحيحًا بلا كسور، راجع الأرقام ثم حاول مرة أخرى';
+    expect(apiMessage(const ApiException(400, 'spec_not_whole', extra: <String, dynamic>{'field': 'operatingHours'})), sentence);
+    expect(apiMessage(const ApiException(400, 'spec_not_whole')), sentence, reason: 'with or without the field');
+    expect(writeFailureText('spec_not_whole', otherwise: 'x'), sentence, reason: 'the door the pages take');
+    expect(kApiMessages['spec_not_whole'], sentence);
+    expect(kApiConflictMessages.containsKey('spec_not_whole'), isFalse, reason: 'a code, not a conflict reason');
+    expect(sentence, isNot(kApiGenericMessage));
+    expect(sentence.endsWith('.'), isFalse, reason: 'the house form has no final stop');
+    expect(RegExp(r'[0-9٠-٩۰-۹]').hasMatch(sentence), isFalse, reason: 'no digit of either script: it names no number');
+    // The box's own phrase, so a visitor meets the same words in the box and in the refusal.
+    expect(sentence.contains('رقمًا صحيحًا بلا كسور'), isTrue);
   });
 
   // 0489 (the owner, 18 Nov 2026: a new price comes with a message, «… and so on till one agrees»), written out — not read

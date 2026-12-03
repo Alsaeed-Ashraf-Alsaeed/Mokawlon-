@@ -323,6 +323,12 @@ void main() {
           RequestProblem(RequestField.budgetMax, kApiMessages['budget_backwards']!));
     });
 
+    test('Goods E6S: a 400 spec_not_whole names a catalogue key no box of this form owns, so it marks none and the page shows its one line', () {
+      // `problemsFromApi` reads a `field` only for a 409 or a 422; a 400's is for the paused site and the logs. The request form's
+      // failure line (`writeFailureText`, the code table) is what says it, so nothing here may turn it into a box's problem.
+      expect(problemsFromApi(const ApiException(400, 'spec_not_whole', extra: <String, dynamic>{'field': 'bathroomCount'})), isEmpty);
+    });
+
     test('a duplicate project is the DESCRIPTION\'s: the server measures it there, and changing it is the way past', () {
       expect(
           problemsFromApi(const ApiException(409, 'duplicate_request', extra: <String, dynamic>{'field': 'details'}))

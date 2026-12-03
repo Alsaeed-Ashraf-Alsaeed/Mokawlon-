@@ -116,6 +116,24 @@ void main() {
     expect(await fieldOf(const ApiException(0, 'photo_not_uploaded')), isNull);
   });
 
+  test('Goods E6S: a 400 spec_not_whole lands as its own token with the question\'s key, for the publish and the edit, and the page reads one sentence', () async {
+    const ApiException refused = ApiException(400, 'spec_not_whole', extra: <String, dynamic>{'field': 'operatingHours'});
+    for (final bool edit in <bool>[false, true]) {
+      final ListingsCubit cubit = ListingsCubit(listingsWrites: _ApiWrites(refuse: refused));
+      cubit.bind(_seller);
+      if (edit) {
+        expect(await cubit.resubmit(_draft(id: 'L1')), isFalse);
+      } else {
+        expect(await cubit.publish(_draft()), isNull);
+      }
+      final ListingsActionFailureState failed = cubit.state as ListingsActionFailureState;
+      expect(failed.error, 'spec_not_whole', reason: edit ? 'edit' : 'publish');
+      expect(failed.field, 'operatingHours', reason: 'the key the server named rides the failure');
+      expect(ListingsCubit.failureText(failed.error, otherwise: 'x'),
+          'أحد الحقول الرقمية يقبل رقمًا صحيحًا بلا كسور، راجع الأرقام ثم حاول مرة أخرى');
+    }
+  });
+
   test('H4h-1: the seller\'s own actions go through the writes — mark sold, pause, delete — and Firestore is not asked; a refusal lands by its code (API)', () async {
     final _ApiWrites api = _ApiWrites();
     final ListingsCubit cubit = ListingsCubit(listingsWrites: api, listingsOwner: _Owner());
