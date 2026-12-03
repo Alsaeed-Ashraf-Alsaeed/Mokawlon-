@@ -10,13 +10,14 @@
 // options and live, the first option of a required one is live, «أخرى» is last. (2) WHAT THE FORM OFFERS per type and mode (26 type-modes): the options less the retired ones, with no Latin letter in any but the elevator's «MRL» acronym, which stays. (3) THE LATIN GUARD: a walk of every type, every mode, step 2, step 3 and the words of
 // steps 4 and 5; the Latin-bearing strings among the OFFERED chips, labels, hints and step words equal a literal, each kept for a reason (a standard's name, an acronym printed on the product, a model or size code), the four «Grade» chips deferred with theirs, and the 11 retired Latin chips
 // equal the old chips of `kRenamedChips` (79 = 68 offered + 11 retired). A new English word in a chip fails here until someone decides. (4) THE FORM DRAWN: a new form draws each of the eight questions with the offered chips and nothing selected, and picking a new chip sends exactly
-// its text. The fold of an old row's answer (an edit and a draft draw ONE chip for one meaning, selected) is group 2 of goods_renamed_chips_test.dart, the C5f file whose tombstones C5b flipped.
+// its text. (5) BOTH DOORS OF THE FORM, each of the 11 old chips, through the real form: an edit and a draft draw the literal's chips, select the new chip alone, draw no old chip, and send the new text on the good and on the wire body (a door that took the raw answers after `openListingInForm` passes every plain-function test of the fold and only these see it). The fold's guards, as plain functions, are in goods_renamed_chips_test.dart, the C5f file whose tombstones C5b flipped.
 // The Arabic words are the word check's (review-c5-words), not verified on the market. Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart';
+import 'package:real_state/data/models/listing_model.dart';
 
 import 'goods_form_harness.dart';
 import 'goods_step_two_harness.dart';
@@ -324,6 +325,27 @@ Map<String, ListingTypeSpec> _withPlanted(String planted, {bool retiredToo = fal
   };
 }
 
+/// A good saved earlier as a sale (or a hire, priced by the day), holding [specs] over the answers its type requires: what «عروضي» hands the form to edit.
+Listing _saved(String type, ListingOfferType offer, Map<String, dynamic> specs) {
+  final ListingTypeSpec spec = _t(type);
+  final bool timed = listingModeOf(offer).isTimed;
+  return savedListing(
+    type: type,
+    offer: offer,
+    priceUnit: timed ? ListingPriceUnit.perDay : ListingPriceUnit.perUnit,
+    unit: timed ? '' : spec.units.first,
+    quantity: timed ? 0 : 10,
+    price: 100,
+    specs: <String, dynamic>{...filledSpecs(spec, offer), ...specs},
+  );
+}
+
+/// The chips of a question that are SELECTED, in the order they are drawn.
+List<String> _selectedOf(WidgetTester tester, Finder scope) => <String>[
+      for (final ChoiceChip c in tester.widgetList<ChoiceChip>(inside(scope, find.byType(ChoiceChip))))
+        if (c.selected) ((c.label as Text).data ?? ''),
+    ];
+
 bool _picked(WidgetTester tester, Finder scope, String word) => tester.widget<ChoiceChip>(inside(scope, find.widgetWithText(ChoiceChip, word))).selected;
 
 void main() {
@@ -543,5 +565,68 @@ void main() {
         expect(sentOne(api).specs[p.key], p.neu, reason: 'what is sent is the Arabic chip');
       });
     }
+  });
+
+  // ------------------------------------------------------------------------------------------------------------------------------ 5. both doors
+  // THE FORM'S TWO DOORS, each of the 11 old chips (C5f review, the two departures). `openListingInForm` is called by the edit door (`_specs.addAll(opened.specs)`) and by the draft door (`_specs.addAll(opening.specs)`) of
+  // listing_form_page.dart; a door that called it and then took the RAW answers instead would pass every plain-function test of the fold, and only a test through the real form can see it. So each old chip is held through the
+  // edit door and through the draft door: the question draws the offered chips of the literal above and nothing else, the NEW chip is the one selected (and the only one), the old chip is not drawn, and the save sends the new text,
+  // on the good the form hands the API and on the wire body it makes of it.
+  group('5. BOTH DOORS OF THE FORM, each of the 11 old chips: the new chip is drawn selected, once, the old chip is not drawn, and the new chip is sent', () {
+    for (final p in _pairs) {
+      final _Q q = _q(p.type);
+      final ListingTypeSpec spec = _t(p.type);
+      testWidgets('EDIT DOOR: a saved ${p.type} holding «${p.old}» draws ${q.offered.length} chips, selects «${p.neu}» alone, draws no «${p.old}», and the save sends «${p.neu}»', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, existing: _saved(p.type, _sale, <String, dynamic>{p.key: p.old}), screen: kTallStep, openOnStep: 1);
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(p.type, _sale, p.key);
+        expect(scope, findsOneWidget);
+        expect(chipsOf(tester, scope), q.offered, reason: 'the chips of the literal, in order, «أخرى» last');
+        expect(_selectedOf(tester, scope), <String>[p.neu], reason: 'one chip is selected and it is the new one');
+        expect(inside(scope, find.widgetWithText(ChoiceChip, p.old)), findsNothing, reason: 'the old chip is not drawn');
+        await nextStep(tester, 3);
+        await sendForm(tester, edit: true);
+        final Listing sent = sentOne(api, edit: true);
+        expect(sent.specs[p.key], p.neu, reason: 'the good the form sent');
+        expect((wireBodyOf(sent, edit: true)['specs'] as Map<String, dynamic>)[p.key], p.neu, reason: 'the body the API is given');
+      });
+
+      testWidgets('DRAFT DOOR: a draft of ${p.type} holding «${p.old}» draws ${q.offered.length} chips, selects «${p.neu}» alone, draws no «${p.old}», and the save sends «${p.neu}»', (WidgetTester tester) async {
+        final Map<String, dynamic> draft = stepTwoDraft(p.type, _sale, specs: <String, dynamic>{p.key: p.old}, extra: <String, dynamic>{'unit': spec.units.first, 'quantity': '5'});
+        final ApiWrites api = await openGoodsForm(tester, draft: draft, screen: kTallStep, openOnStep: 1);
+        expect(stepTwoTitle, findsOneWidget);
+        final Finder scope = scopeOf(p.type, _sale, p.key);
+        expect(scope, findsOneWidget);
+        expect(chipsOf(tester, scope), q.offered, reason: 'the chips of the literal, in order, «أخرى» last');
+        expect(_selectedOf(tester, scope), <String>[p.neu], reason: 'one chip is selected and it is the new one');
+        expect(inside(scope, find.widgetWithText(ChoiceChip, p.old)), findsNothing, reason: 'the old chip is not drawn');
+        await nextStep(tester, 3);
+        await sendForm(tester);
+        final Listing sent = sentOne(api);
+        expect(sent.specs[p.key], p.neu, reason: 'the good the form sent');
+        expect((wireBodyOf(sent)['specs'] as Map<String, dynamic>)[p.key], p.neu, reason: 'the body the API is given');
+      });
+    }
+
+    testWidgets('a HIRE, edit door: a saved excavator hire holding «هدم عالي (High Reach)» draws the literal chips, selects «هدم عالي (هاي ريتش)» alone, and the save sends it', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: _saved('excavator', _rent, <String, dynamic>{'excavatorClass': 'هدم عالي (High Reach)'}), screen: kTallStep, openOnStep: 1);
+      final Finder scope = scopeOf('excavator', _rent, 'excavatorClass');
+      expect(chipsOf(tester, scope), _q('excavator').offered);
+      expect(_selectedOf(tester, scope), <String>['هدم عالي (هاي ريتش)']);
+      await nextStep(tester, 3);
+      await sendForm(tester, edit: true);
+      expect(sentOne(api, edit: true).specs['excavatorClass'], 'هدم عالي (هاي ريتش)');
+    });
+
+    testWidgets('a HIRE, draft door: a draft of an excavator hire holding «ذراع طويل (Long Reach)» draws the literal chips, selects «ذراع طويل (لونج ريتش)» alone, and the save sends it', (WidgetTester tester) async {
+      final Map<String, dynamic> draft = stepTwoDraft('excavator', _rent, specs: <String, dynamic>{'excavatorClass': 'ذراع طويل (Long Reach)'}, extra: <String, dynamic>{'price': '500'});
+      final ApiWrites api = await openGoodsForm(tester, draft: draft, screen: kTallStep, openOnStep: 1);
+      final Finder scope = scopeOf('excavator', _rent, 'excavatorClass');
+      expect(chipsOf(tester, scope), _q('excavator').offered);
+      expect(_selectedOf(tester, scope), <String>['ذراع طويل (لونج ريتش)']);
+      await nextStep(tester, 3);
+      await sendForm(tester);
+      expect(sentOne(api).specs['excavatorClass'], 'ذراع طويل (لونج ريتش)');
+    });
   });
 }
