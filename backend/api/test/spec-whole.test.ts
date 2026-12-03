@@ -347,6 +347,9 @@ describe('THE CALLER PIN: only the write doors pass the flag, and only a wrapper
     assert.ok(callerBreaches(planted('core/request-detail.ts', (s) => s.replace('wholeIntegers: opts.wholeIntegers === true', '...opts'))).length > 0, 'a spread');
     // The door in the API's own files, and in a reader of core.
     assert.ok(callerBreaches(planted('api/server.ts', (s) => s + '\nconst x = { wholeIntegers: true };\n')).length > 0, 'server.ts');
-    assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s.replace('return filterValues(allowed, specs, { allowOther: true });', 'return filterValues(allowed, specs, { allowOther: true, wholeIntegers: true });'))).length > 0, 'a reader that always refuses');
+    // A property reader that always refuses. APPENDED, not a replaced line: pathwalk's wiring edits the wrapper's own return line, and a plant that
+    // matched that line would stop firing (and fail «the plant changed nothing») the day the wiring lands.
+    assert.ok(callerBreaches(planted('core/property-detail.ts', (s) => s
+      + '\nconst sneakyProperty = (allowed: Map<string, SpecField>, specs: unknown) => filterValues(allowed, specs, { allowOther: true, wholeIntegers: true });\n')).length > 0, 'a reader that always refuses');
   });
 });
