@@ -4,7 +4,7 @@
 -- المؤلف: السيد بدير
 --
 -- THE OWNER, 30 Nov 2026, first-hand: «a customer has a visit booked for tomorrow with contractor أحمد on her project. A moderator then takes her project down … tell both with a notification that the project is cancelled by a moderator … and the project
--- is cancelled with cancel status on the cards and the offer cancelled too». The plan: .git/mokawlon-2a/offrw-plan/modcancel/PLAN.md v2.4 (§2, §3, §5, §6, §17.1: this is its migration B, batch MC-S2). Migration A (MC-S1, 0533) made the columns and every reader; THIS NEEDS IT
+-- is cancelled with cancel status on the cards and the offer cancelled too». The plan: .git/mokawlon-2a/offrw-plan/modcancel/PLAN.md v2.4 (§2, §3, §5, §6, §17.1: this is its migration B, batch MC-S2). Migration A (MC-S1, now 0532) made the columns and every reader; THIS NEEDS IT
 -- and deploys after it. The owner answered B-1 (the rating stays for both sides: nothing here touches can_review, review_write or trg_reviews_gate) and B-2 (the contractors keep the project's text: nothing here touches a `conversations` row).
 -- The words (W1, W2, W3 and the hide-only sentence) are the owner's, approved word for word (§A, §15.3); they are copied, never reworded.
 --
