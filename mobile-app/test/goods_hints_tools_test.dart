@@ -189,7 +189,7 @@ void main() {
       }
       // The hammer's own kinds still LIST the two that named a drive (the seed and an old row keep them), and they are retired: never offered again, still valid when stored.
       expect(_declared('demolitionHammer', 'hammerKind').options, containsAll(<String>['هوائية', 'هيدروليكية']));
-      expect(_declared('demolitionHammer', 'hammerKind').retired, <String>['هوائية', 'هيدروليكية']);
+      expect(_declared('demolitionHammer', 'hammerKind').retired, <String>['هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)']);
       expect(_declared('demolitionHammer', 'powerSource').options, <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']);
       // The shared one is still the machine block's, under the power tool (a cordless tool is «كهرباء») and under the types it was worded for.
       for (final String t in <String>['powerTool', 'waterPump']) {

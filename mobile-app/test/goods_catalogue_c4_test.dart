@@ -52,7 +52,7 @@ const String _wishYearHint = 'أقدم سنة صنع تقبلها، مثل 2018'
 const String _generatorHoursHint = 'من عداد ساعات المولد، مثل 4500 ساعة';
 const String _machineHoursHint = 'من عداد الساعات في المعدة لا الكيلومترات، مثل 4500 ساعة';
 
-const List<String> _hammerKindOptions = <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'هوائية', 'هيدروليكية', 'أخرى'];
+const List<String> _hammerKindOptions = <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)', 'أخرى'];
 const List<String> _hammerDriveOptions = <String>['كهرباء (سلك)', 'بطارية (شحن)', 'بنزين', 'هوائي (كمبروسر)', 'هيدروليك', 'أخرى'];
 const String _hammerDriveHint = 'ما تعمل به الأداة، كما في لوحتها أو كتالوجها';
 const String _hammerKindHint = 'بحسب حجم الأداة وقوة ضربتها';
@@ -135,9 +135,9 @@ void main() {
       expect(kMachineFields.firstWhere((SpecField f) => f.key == 'operatingHours').hint, _machineHoursHint);
     });
 
-    test('DEMOLITION HAMMER: the kind (six chips, two of them retired, and the new line), «مصدر الطاقة» (declared, kept), and «طريقة التشغيل» THIRD (seed ordinal 3), optional, six chips in this order', () {
+    test('DEMOLITION HAMMER: the kind (seven chips, three of them retired: the two that named a drive and, since C5b, the old English «مطرقة كبيرة (Breaker)»), «مصدر الطاقة» (declared, kept), and «طريقة التشغيل» THIRD (seed ordinal 3), optional, six chips in this order', () {
       expect(<String>[for (final SpecField f in _t('demolitionHammer').fields) f.key], <String>['hammerKind', 'powerSource', 'hammerDrive']);
-      expect(_shape(_declared('demolitionHammer', 'hammerKind')), <Object?>['hammerKind', 'النوع', SpecKind.choice, _hammerKindOptions, null, null, null, true, _hammerKindHint, null, <String>['هوائية', 'هيدروليكية']]);
+      expect(_shape(_declared('demolitionHammer', 'hammerKind')), <Object?>['hammerKind', 'النوع', SpecKind.choice, _hammerKindOptions, null, null, null, true, _hammerKindHint, null, <String>['هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)']]);
       expect(_shape(_declared('demolitionHammer', 'hammerDrive')), <Object?>['hammerDrive', 'طريقة التشغيل', SpecKind.choice, _hammerDriveOptions, null, null, null, false, _hammerDriveHint, null, <String>[]]);
       // «مصدر الطاقة» is still DECLARED, word for word: an old row's answer shows on its page and an old app still sends it (D2).
       expect(_declared('demolitionHammer', 'powerSource').options, <String>['ديزل', 'بنزين', 'كهرباء', 'هجين', 'يدوي', 'أخرى']);
@@ -234,14 +234,14 @@ void main() {
       expect(asking, withEngine);
     });
 
-    test('DEMOLITION HAMMER: «النوع» (required in a sale and a hire, optional in a wish) offers four chips and not the two retired; «طريقة التشغيل» (optional) offers six; «مصدر الطاقة» is not asked in any mode', () {
+    test('DEMOLITION HAMMER: «النوع» (required in a sale and a hire, optional in a wish) offers four chips and not the three retired; «طريقة التشغيل» (optional) offers six; «مصدر الطاقة» is not asked in any mode', () {
       for (final ListingOfferType offer in _fourModes) {
         final bool wish = listingModeOf(offer).isWanted;
         expect(_askedKeys('demolitionHammer', offer).take(3).toList(), <String>['hammerKind', 'hammerDrive', 'condition'], reason: offer.name);
         expect(_asked('demolitionHammer', offer, 'powerSource'), isNull, reason: offer.name);
         final SpecField kind = _asked('demolitionHammer', offer, 'hammerKind')!, drive = _asked('demolitionHammer', offer, 'hammerDrive')!;
         expect(kind.required, !wish, reason: offer.name);
-        expect(_offered(kind), <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'أخرى'], reason: offer.name);
+        expect(_offered(kind), <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'أخرى'], reason: offer.name);
         expect(<Object?>[drive.required, _offered(drive), drive.hint, drive.label], <Object?>[false, _hammerDriveOptions, _hammerDriveHint, 'طريقة التشغيل'], reason: offer.name);
         final Map<String, dynamic> sent = specsToSend(_t('demolitionHammer'), offer, _unitOf(_t('demolitionHammer'), offer), <String, dynamic>{'hammerKind': 'دريل دقاق', 'hammerDrive': 'بطارية (شحن)', 'powerSource': 'كهرباء'});
         expect(<Object?>[sent['hammerKind'], sent['hammerDrive'], sent.containsKey('powerSource')], <Object?>['دريل دقاق', 'بطارية (شحن)', false], reason: offer.name);
@@ -369,9 +369,11 @@ void main() {
     });
 
     test('«بنزين» FOLDS ONLY BESIDE A KIND THAT NAMES NO DRIVE: alone, beside a size kind, beside «أخرى: …»; never beside «هوائية» or «هيدروليكية»', () {
-      for (final String kind in <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'أخرى', 'أخرى: هلتي']) {
+      for (final String kind in <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'أخرى', 'أخرى: هلتي']) {
         expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': kind, 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': kind, 'powerSource': 'بنزين', 'hammerDrive': 'بنزين'}, reason: kind);
       }
+      // C5b: the old English chip is one more kind that names no drive, and it opens as its Arabic chip beside the folded «بنزين» drive (both folds in one opened map; the table of C5f's group 3 holds the rest).
+      expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (Breaker)', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'مطرقة كبيرة (بريكر)', 'powerSource': 'بنزين', 'hammerDrive': 'بنزين'}, reason: 'the old chip');
       expect(_open('demolitionHammer', _sale, <String, dynamic>{'powerSource': 'بنزين'}).specs, <String, dynamic>{'powerSource': 'بنزين', 'hammerDrive': 'بنزين'}, reason: 'alone');
       expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هوائية', 'powerSource': 'بنزين'}, reason: 'beside a pneumatic kind');
       expect(_open('demolitionHammer', _sale, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}).specs, <String, dynamic>{'hammerKind': 'هيدروليكية', 'powerSource': 'بنزين'}, reason: 'beside a hydraulic kind');

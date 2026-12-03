@@ -1175,8 +1175,8 @@ void _foldHammerOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
 /// the old chip as an option and retires it (so a stored answer is valid and an old app is never refused) and puts the new chip in its place. 8 types, 8 questions, 11 chips; every question is the type's OWN, and each key is declared by one type only. The table is read only by
 /// [_foldRenamedChipsOnOpen], which opens a row (or a draft) holding an old chip with the new one picked, so a question never draws two chips for one meaning. A rename has no second key to copy from, so the fold has no «empty target»: it replaces the answer it was given.
 ///
-/// INERT until the catalogue declares the new chips: the fold writes a chip only where the type's declaration lists it, and no declaration does yet (goods catalogue C5b renames the catalogue and the seed; the seed is deployed before the app that holds the new chips, because the server
-/// drops a choice that is not among its options). Reversible by deleting a row. The Arabic words are the word check's (review-c5-words), not verified on the market.
+/// LIVE since goods catalogue C5b renamed the catalogue and the seed (it shipped inert in C5f, while no declaration listed a new chip): the fold writes a chip only where the type's declaration lists it, and every declaration of these eight questions does now. The seed is deployed before the app
+/// that holds the new chips, because the server drops a choice that is not among its options. Reversible by deleting a row. The Arabic words are the word check's (review-c5-words), not verified on the market.
 const Map<String, Map<String, Map<String, String>>> kRenamedChips = <String, Map<String, Map<String, String>>>{
   'excavator': <String, Map<String, String>>{
     'excavatorClass': <String, String>{'ذراع طويل (Long Reach)': 'ذراع طويل (لونج ريتش)', 'هدم عالي (High Reach)': 'هدم عالي (هاي ريتش)'},
@@ -1205,7 +1205,7 @@ const Map<String, Map<String, Map<String, String>>> kRenamedChips = <String, Map
 };
 
 /// A renamed chip opens as its new chip (goods catalogue C5f). For each question [kRenamedChips] names for the TYPE, an answer that is a text EXACTLY equal to an old chip (no trim, no prefix: «أخرى: …» never folds, and neither does the same words under another type or another question)
-/// is replaced by the new chip, and only when the type's own declaration of the question lists the new chip among its options (the guard that keeps the fold INERT until the catalogue is renamed). An absent, blank or non-text answer is left as it is: nothing is invented. The answer
+/// is replaced by the new chip, and only when the type's own declaration of the question lists the new chip among its options (the guard that kept the fold inert until C5b renamed the catalogue, and that still stops it writing a chip a declaration does not list). An absent, blank or non-text answer is left as it is: nothing is invented. The answer
 /// is replaced, not copied, because it is the one answer under the one key.
 void _foldRenamedChipsOnOpen(ListingTypeSpec spec, Map<String, dynamic> specs) {
   final Map<String, Map<String, String>>? questions = kRenamedChips[spec.key];
@@ -1275,7 +1275,7 @@ ListingOpening openListingInForm({
   if (offered && spec != null) _foldBlockSizeOnOpen(spec, folded);
   // Before the hired-mode return below: a hire of a hammer folds as a sale does.
   if (offered && spec != null) _foldHammerOnOpen(spec, folded);
-  // A chip the catalogue renamed (an English word made Arabic) opens as the new chip, in every mode, so a hire and a wish fold as a sale does. INERT until a declaration lists the new chip (goods catalogue C5f).
+  // A chip the catalogue renamed (an English word made Arabic) opens as the new chip, in every mode, so a hire and a wish fold as a sale does. Live since goods catalogue C5b (C5f shipped it inert, until a declaration listed the new chip).
   if (offered && spec != null) _foldRenamedChipsOnOpen(spec, folded);
   // The model is the one thing a fold moves OUT of the answers (an old part's number), so it goes in and comes out of the opening, and BOTH doors of the form (an edit and a draft) take it from here: a model read after the opening would overwrite it.
   ({String model, Set<String> held}) part = (model: model, held: const <String>{});

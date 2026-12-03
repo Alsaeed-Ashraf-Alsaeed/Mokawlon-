@@ -289,11 +289,28 @@ void main() {
         'blockSize': <String>{'مقاس خاص'},
         'minRentalPeriod': <String>{'نصف يوم', '3 أشهر'},
         'requestScope': <String>{'تأجير'},
-        'hammerKind': <String>{'هوائية', 'هيدروليكية'},
+        'hammerKind': <String>{'هوائية', 'هيدروليكية', 'مطرقة كبيرة (Breaker)'},
+        // Goods catalogue C5b: eight questions whose chip carried an English word keep it as an option and retire it, the Arabic chip taking its place. One type declares each.
+        'excavatorClass': <String>{'ذراع طويل (Long Reach)', 'هدم عالي (High Reach)'},
+        'craneKind': <String>{'أفقي الذراع (Hammerhead)', 'مائل الذراع (Luffing)'},
+        'systemType': <String>{'كابلوك (Cuplock)'},
+        'tyreKind': <String>{'مصمت (Solid)'},
+        'facadeSystem': <String>{'ستيك (Stick)'},
+        'driveSystem': <String>{'جر بتروس (Traction)'},
+        'weldingMachineKind': <String>{'MIG', 'TIG'},
       });
       expect(typesOf['powerSource'], <String>{'generatorSet'}, reason: 'only the generator set DECLARES a retirement of fuel chips; the machine block, a water pump and a power tool declare all six, and the form retires «يدوي» (and «كهرباء» of seven) per type in askedFor, `kRetiredChipsOfType` (C5a)');
       expect(typesOf['partGrade'], _partTypes.toSet(), reason: 'the spare-part block is one declaration spread under the eight types');
       expect(typesOf['hammerKind'], <String>{'demolitionHammer'}, reason: 'C4: the hammer alone');
+      expect(<String, Set<String>>{for (final String k in <String>['excavatorClass', 'craneKind', 'systemType', 'tyreKind', 'facadeSystem', 'driveSystem', 'weldingMachineKind']) k: typesOf[k]!}, <String, Set<String>>{
+        'excavatorClass': <String>{'excavator'},
+        'craneKind': <String>{'towerCrane'},
+        'systemType': <String>{'scaffoldFrame'},
+        'tyreKind': <String>{'tyresWheels'},
+        'facadeSystem': <String>{'curtainWall'},
+        'driveSystem': <String>{'elevator'},
+        'weldingMachineKind': <String>{'weldingMachine'},
+      }, reason: 'C5b: each renamed question is declared by one type alone');
     });
 
     test('the two retirements a MODE makes: «تحتاج صيانة» in a sale and a hire, «كمية محدودة» in a sale (a hire retires it and «دفعة قادمة» already) are not in the catalogue\'s declarations', () {
@@ -473,11 +490,11 @@ void main() {
       ),
       (
         name: 'demolition hammer sale holding «هوائية»', type: 'demolitionHammer', offer: _sale, held: <String, String>{'hammerKind': 'هوائية'},
-        drawn: <String, List<String>>{'hammerKind': <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'هوائية', 'أخرى']},
+        drawn: <String, List<String>>{'hammerKind': <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'هوائية', 'أخرى']},
       ),
       (
         name: 'demolition hammer hire holding «هيدروليكية»', type: 'demolitionHammer', offer: _rent, held: <String, String>{'hammerKind': 'هيدروليكية'},
-        drawn: <String, List<String>>{'hammerKind': <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (Breaker)', 'هيدروليكية', 'أخرى']},
+        drawn: <String, List<String>>{'hammerKind': <String>['دريل دقاق', 'مطرقة هدم (شيبينج)', 'مطرقة كبيرة (بريكر)', 'هيدروليكية', 'أخرى']},
       ),
       (
         name: 'concrete block sale holding «مصمت»', type: 'concreteBlock', offer: _sale, held: <String, String>{'blockKind': 'مصمت'},

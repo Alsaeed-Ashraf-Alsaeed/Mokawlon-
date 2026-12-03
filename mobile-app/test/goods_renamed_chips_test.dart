@@ -2,14 +2,14 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
-// GOODS CATALOGUE C5f, «AN OLD ENGLISH CHIP OPENS AS ITS NEW ARABIC CHIP»: `kRenamedChips` (type -> question -> old chip -> new chip) is read once, in `openListingInForm`, by `_foldRenamedChipsOnOpen`. An answer EXACTLY equal to an old chip («ذراع طويل (Long Reach)»)
-// opens as the new chip («ذراع طويل (لونج ريتش)»), in the edit and in the draft, in every mode, only under the named type and question, and only when the type's declaration lists the new chip. It ships INERT: no declaration lists a new chip until the catalogue is renamed
-// (goods catalogue C5b), so on today's catalogue no row folds. App only; the seed, the server and every other chip are untouched.
+// GOODS CATALOGUE C5f AND C5b, «AN OLD ENGLISH CHIP OPENS AS ITS NEW ARABIC CHIP»: `kRenamedChips` (type -> question -> old chip -> new chip) is read once, in `openListingInForm`, by `_foldRenamedChipsOnOpen`. An answer EXACTLY equal to an old chip («ذراع طويل (Long Reach)»)
+// opens as the new chip («ذراع طويل (لونج ريتش)»), in the edit and in the draft, in every mode, only under the named type and question, and only when the type's declaration lists the new chip. C5f shipped it INERT (no declaration listed a new chip); C5b renamed the catalogue and the seed,
+// so the fold is LIVE on the real catalogue: groups 1b and 2 below are the two tombstones C5f left, flipped by C5b (the literal of 1b is now EQUAL to the real catalogue; group 2 is the fold working on it). App only here; the seed's half is in goods_arabic_chips_test.dart and the db test.
 //
 // WHAT IS PINNED HERE, every expectation written out below and never read from the code under test. (1) THE TABLE, a literal of the 11 pairs, asserted equal to the one the form reads, and each pair sound against the real catalogue (the type declares the question, the old chip is one of
-// its options, nothing chains). (2) INERT ON TODAY'S CATALOGUE: no new chip is declared, no opening of any old chip in any mode changes (a probe prints the count), and the form (an edit and a draft) still draws the OLD chip selected and sends it. The tombstone that C5b flips.
-// (3) THE FOLD, LIVE, on a spec the test builds: the real type with its one question declared as C5b will declare it (`_c5b`, a literal of the eight questions with their options in order and their retired chips). A widget cannot inject a spec, so the live fold is pinned as a plain
-// function over the WHOLE opened map; the form drawn waits for C5b. (4) THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal C5b will declare and in the whole real catalogue.
+// its options, nothing chains). (1b) THE LITERAL `_c5b`, the eight questions with their options in order and their retired chips, equal to what the catalogue declares. (2) THE FOLD IS LIVE ON THE REAL CATALOGUE: every old chip, in every mode its type is offered in, opens as its new chip
+// (a probe prints the count), and the form (an edit and a draft) draws ONE chip for the meaning, the new one, selected, and sends it. (3) THE FOLD on a spec the test builds: the real type with its one question declared as `_c5b` declares it, so the guards (the exact match, the type, the
+// question, «the new chip is a declared option») are each tested alone; a plain function over the WHOLE opened map. (4) THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal and in the whole real catalogue.
 // The Arabic words are the word check's (review-c5-words), not verified on the market. Fixtures: none phone-shaped (backend/etl/fixtures/known-numbers.txt).
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -60,10 +60,10 @@ const Map<String, Map<String, Map<String, String>>> _pairs = <String, Map<String
   },
 };
 
-/// One question as C5b will declare it: its options in order (the new chip in the old chip's place, the old chips just before «أخرى»), its retired chips and whether it is required.
+/// One question as C5b declares it: its options in order (the new chip in the old chip's place, the old chips just before «أخرى»), its retired chips and whether it is required.
 typedef _Decl = ({String type, String key, List<String> options, List<String> retired, bool required});
 
-/// THE EIGHT QUESTIONS AS C5b DECLARES THEM (PLAN-C5 v2 §B15 b.1), written out. The live fold is tested over a spec built from these; today's catalogue declares none of the new chips.
+/// THE EIGHT QUESTIONS AS C5b DECLARES THEM (PLAN-C5 v2 §B15 b.1), written out. Group 1b holds them equal to the real catalogue; the fold's guards (group 3) are tested over a spec built from them, so each guard is taken away alone.
 const List<_Decl> _c5b = <_Decl>[
   (
     type: 'excavator',
@@ -139,7 +139,7 @@ _Decl _declOf(String type) => _c5b.firstWhere((_Decl d) => d.type == type);
 
 SpecField _field(ListingTypeSpec spec, String key) => spec.fields.firstWhere((SpecField f) => f.key == key, orElse: () => throw StateError('${spec.key} does not declare $key'));
 
-/// [spec] with the question [d] declared as C5b will declare it: appended when the type has no such question, replaced where it has. [options] narrows what it lists.
+/// [spec] with the question [d] declared as C5b declares it: appended when the type has no such question, replaced where it has. [options] narrows what it lists.
 ListingTypeSpec _withQuestion(ListingTypeSpec spec, _Decl d, {List<String>? options}) {
   final bool has = spec.fields.any((SpecField f) => f.key == d.key);
   final SpecField base = has ? _field(spec, d.key) : _field(_t(d.type), d.key);
@@ -261,7 +261,7 @@ void main() {
         expect(kListingTypes.containsKey(p.type), isTrue, reason: p.type);
         final SpecField q = _field(_t(p.type), p.key);
         expect(q.kind, SpecKind.choice, reason: '${p.type} / ${p.key}');
-        expect(q.options, contains(p.old), reason: '${p.type} / ${p.key}: «${p.old}» is an option today');
+        expect(q.options, contains(p.old), reason: '${p.type} / ${p.key}: «${p.old}» is an option (kept, and retired)');
       }
     });
 
@@ -302,84 +302,89 @@ void main() {
     });
   });
 
-  // ------------------------------------------------------------------------------------------------------------------------------ 1b. the literal of C5b against today's catalogue
-  group('1b. THE LITERAL C5b WILL DECLARE is today\'s catalogue plus the 11 new chips (the tombstone C5b flips to equality with the real catalogue)', () {
-    test('per question: the same options less the new chips; each new chip sits where its old chip is today; the required flag and the other retired chips are today\'s', () {
+  // ------------------------------------------------------------------------------------------------------------------------------ 1b. the literal of C5b against the real catalogue
+  group('1b. THE LITERAL C5b DECLARES is the real catalogue, question by question (C5f\'s tombstone, flipped: it was «today\'s catalogue plus the 11 new chips»)', () {
+    test('per question: the kind, the options in order, the retired chips and the required flag of the literal are the real catalogue\'s; each new chip sits where its old chip was and the old chips are retired', () {
       expect(_c5b.length, 8);
       for (final _Decl d in _c5b) {
         final SpecField real = _field(_t(d.type), d.key);
-        final Map<String, String> pairs = _pairs[d.type]![d.key]!;
-        final Set<String> news = pairs.values.toSet();
-        expect(d.options.toSet().difference(real.options.toSet()), news, reason: '${d.key}: the literal adds the new chips and nothing else');
-        expect(real.options.toSet().difference(d.options.toSet()), isEmpty, reason: '${d.key}: the literal drops no option of today');
-        expect(d.options.length, real.options.length + news.length, reason: d.key);
-        for (final MapEntry<String, String> p in pairs.entries) {
-          expect(d.options.indexOf(p.value), real.options.indexOf(p.key), reason: '${d.key}: «${p.value}» takes the place of «${p.key}»');
+        expect(<Object?>[real.kind, real.options, real.retired, real.required], <Object?>[SpecKind.choice, d.options, d.retired, d.required], reason: '${d.type} / ${d.key}: the literal is what the catalogue declares');
+        for (final MapEntry<String, String> p in _pairs[d.type]![d.key]!.entries) {
+          expect(real.options, contains(p.value), reason: '${d.key}: the new chip «${p.value}» is an option');
+          expect(real.retired, isNot(contains(p.value)), reason: '${d.key}: the new chip «${p.value}» is live');
+          expect(real.retired, contains(p.key), reason: '${d.key}: the old chip «${p.key}» is retired');
+          expect(real.options, contains(p.key), reason: '${d.key}: the old chip «${p.key}» is still an option (a stored answer and an old app stay valid)');
         }
-        expect(d.required, real.required, reason: d.key);
-        expect(<String>[...real.retired, ...pairs.keys], d.retired, reason: '${d.key}: today\'s retired chips, then the old ones');
       }
     });
   });
 
-  // ------------------------------------------------------------------------------------------------------------------------------ 2. inert
-  group('2. INERT ON TODAY\'S CATALOGUE (the tombstone C5b flips): no new chip is declared, so an old chip opens as it was', () {
-    test('no question of the real catalogue lists a new chip yet: the guard of the fold is what makes it inert', () {
+  // ------------------------------------------------------------------------------------------------------------------------------ 2. the fold is live
+  group('2. THE FOLD IS LIVE ON THE REAL CATALOGUE (C5f\'s inert tombstone, flipped): the real declarations list the new chips, so an old chip opens as its new chip', () {
+    test('every question of the real catalogue lists its new chips, live, and still lists the old ones, retired: the guard of the fold is met by the declarations themselves', () {
       for (final p in _allPairs()) {
-        expect(_field(_t(p.type), p.key).options, isNot(contains(p.neu)), reason: '${p.type} / ${p.key}: «${p.neu}»');
+        final SpecField q = _field(_t(p.type), p.key);
+        expect(q.options, contains(p.neu), reason: '${p.type} / ${p.key}: «${p.neu}»');
+        expect(q.retired, isNot(contains(p.neu)), reason: '${p.type} / ${p.key}: «${p.neu}» is not retired');
+        expect(q.options, contains(p.old), reason: '${p.type} / ${p.key}: «${p.old}» is still an option');
+        expect(q.retired, contains(p.old), reason: '${p.type} / ${p.key}: «${p.old}» is retired');
       }
     });
 
-    test('THE PROBE: every old chip of the 11, in every mode its type is offered in, opens with the WHOLE map unchanged: 38 openings, 0 fold', () {
+    test('THE PROBE: every old chip of the 11, in every mode its type is offered in, opens as its new chip with the rest of the WHOLE map unchanged: 38 openings, 38 fold', () {
       int openings = 0, folded = 0;
       for (final p in _allPairs()) {
         for (final ListingOfferType mode in _modesOf(p.type)) {
           final Map<String, dynamic> specs = <String, dynamic>{p.key: p.old, 'condition': 'جديد', 'brand': 'x'};
           final Map<String, dynamic> opened = _openWith(_t(p.type), mode, specs).specs;
           openings++;
-          if (opened[p.key] != p.old) folded++;
-          expect(opened, <String, dynamic>{p.key: p.old, 'condition': 'جديد', 'brand': 'x'}, reason: '${p.type} / ${mode.name} / ${p.old}');
+          if (opened[p.key] == p.neu) folded++;
+          expect(opened, <String, dynamic>{p.key: p.neu, 'condition': 'جديد', 'brand': 'x'}, reason: '${p.type} / ${mode.name} / ${p.old}');
+          expect(specs[p.key], p.old, reason: 'the stored map is read, never written');
         }
       }
       // ignore: avoid_print
-      print('C5f probe: $openings openings of an old chip on the real catalogue, $folded fold');
-      expect(<int>[openings, folded], <int>[38, 0]);
+      print('C5b probe: $openings openings of an old chip on the real catalogue, $folded fold');
+      expect(<int>[openings, folded], <int>[38, 38]);
     });
 
-    // The form (an edit and a draft): the old chip is drawn, selected, and the new chip is not drawn; the save sends the OLD text, which the server keeps.
+    // The form (an edit and a draft): the old chip folds into the new one, which is drawn SELECTED, once; the old chip is not drawn; the save sends the NEW text, which the server keeps once the seed is deployed.
     for (final p in _allPairs()) {
-      final ListingTypeSpec spec = _t(p.type);
-      testWidgets('an edit of ${p.type} holding «${p.old}» draws it selected, draws no new chip, and sends it back unchanged', (WidgetTester tester) async {
+      final _Decl d = _declOf(p.type);
+      // What the question draws: the literal's options less its retired ones (the new chip in the old chip's place, «أخرى» last), written out in `_c5b`, never read from the declaration under test.
+      final List<String> drawn = <String>[for (final String o in d.options) if (!d.retired.contains(o)) o];
+      testWidgets('an edit of ${p.type} holding «${p.old}» draws ONE chip for it, «${p.neu}», selected; the old chip is not drawn; the save sends the new text', (WidgetTester tester) async {
         final ApiWrites api = await openGoodsForm(tester, existing: _old(p.type, _sale, <String, dynamic>{p.key: p.old}), screen: kTallStep, openOnStep: 1);
         expect(stepTwoTitle, findsOneWidget);
         final Finder scope = scopeOf(p.type, _sale, p.key);
         expect(scope, findsOneWidget);
-        final SpecField declared = _field(spec, p.key);
-        expect(chipsOf(tester, scope), <String>[for (final String o in declared.options) if (!declared.retired.contains(o) || o == p.old) o], reason: 'the question is drawn as the real catalogue declares it: its options less the retired ones, and the stored answer drawn in its place');
-        expect(_picked(tester, scope, p.old), isTrue, reason: '«${p.old}» is selected');
-        expect(inside(scope, find.widgetWithText(ChoiceChip, p.neu)), findsNothing, reason: 'the new chip is not drawn yet');
+        expect(chipsOf(tester, scope), drawn, reason: 'the question is drawn as its literal offers it: the new chips, the live ones, «أخرى» last');
+        expect(_picked(tester, scope, p.neu), isTrue, reason: '«${p.neu}» is selected');
+        expect(inside(scope, find.widgetWithText(ChoiceChip, p.old)), findsNothing, reason: 'the old chip is not drawn: one chip for one meaning');
         await nextStep(tester, 3);
         await sendForm(tester, edit: true);
-        expect(sentOne(api, edit: true).specs[p.key], p.old, reason: 'sent back unchanged: the server keeps the old chip');
+        expect(sentOne(api, edit: true).specs[p.key], p.neu, reason: 'the save sends the new text');
       });
 
-      testWidgets('a draft of ${p.type} holding «${p.old}» draws it selected, draws no new chip, and sends it unchanged', (WidgetTester tester) async {
+      testWidgets('a draft of ${p.type} holding «${p.old}» draws ONE chip for it, «${p.neu}», selected; the old chip is not drawn; the save sends the new text', (WidgetTester tester) async {
+        final ListingTypeSpec spec = _t(p.type);
         final Map<String, dynamic> draft = stepTwoDraft(p.type, _sale, specs: <String, dynamic>{p.key: p.old}, extra: <String, dynamic>{'unit': spec.units.first, 'quantity': '5'});
         final ApiWrites api = await openGoodsForm(tester, draft: draft, screen: kTallStep, openOnStep: 1);
         expect(stepTwoTitle, findsOneWidget);
         final Finder scope = scopeOf(p.type, _sale, p.key);
         expect(scope, findsOneWidget);
-        expect(_picked(tester, scope, p.old), isTrue, reason: '«${p.old}» is selected');
-        expect(inside(scope, find.widgetWithText(ChoiceChip, p.neu)), findsNothing, reason: 'the new chip is not drawn yet');
+        expect(chipsOf(tester, scope), drawn, reason: 'the question is drawn as its literal offers it');
+        expect(_picked(tester, scope, p.neu), isTrue, reason: '«${p.neu}» is selected');
+        expect(inside(scope, find.widgetWithText(ChoiceChip, p.old)), findsNothing, reason: 'the old chip is not drawn');
         await nextStep(tester, 3);
         await sendForm(tester);
-        expect(sentOne(api).specs[p.key], p.old, reason: 'sent unchanged');
+        expect(sentOne(api).specs[p.key], p.neu, reason: 'sent as the new chip');
       });
     }
   });
 
   // ------------------------------------------------------------------------------------------------------------------------------ 3. live
-  group('3. THE FOLD, LIVE, on the real type with its question declared as C5b will declare it: the WHOLE opened map', () {
+  group('3. THE FOLD\'S GUARDS, on the real type with its question declared as `_c5b` declares it: the WHOLE opened map', () {
     test('each of the 11 old chips opens as its new chip, in every mode its type is offered in, a hire and a wish to hire included; nothing else of the map changes and the map it was given is not touched', () {
       int opened = 0;
       for (final p in _allPairs()) {
@@ -533,11 +538,15 @@ void main() {
 
     test('the rest of the opening is not touched: the offer, the unit, the quantity, the price, the model and what is held are what they were with no fold', () {
       for (final p in _allPairs()) {
-        final ListingTypeSpec live = _asC5b(_declOf(p.type));
-        final ListingTypeSpec today = _t(p.type);
+        final _Decl d = _declOf(p.type);
+        final ListingTypeSpec live = _asC5b(d);
+        // The same type with its new chips NOT declared: the fold cannot fire, so this is the opening "with no fold".
+        final Set<String> news = _pairs[p.type]![p.key]!.values.toSet();
+        final ListingTypeSpec noFold = _asC5b(d, options: <String>[for (final String o in d.options) if (!news.contains(o)) o]);
         for (final ListingOfferType mode in _modesOf(p.type)) {
           final ListingOpening a = _openWith(live, mode, <String, dynamic>{p.key: p.old}, model: 'P550777');
-          final ListingOpening b = _openWith(today, mode, <String, dynamic>{p.key: p.old}, model: 'P550777');
+          final ListingOpening b = _openWith(noFold, mode, <String, dynamic>{p.key: p.old}, model: 'P550777');
+          expect(<Object?>[a.specs[p.key], b.specs[p.key]], <Object?>[p.neu, p.old], reason: '${p.type} / ${mode.name}: CONTROL, the fold fired in one and not in the other');
           expect(<Object?>[a.offer, a.period, a.unit, a.quantity, a.minOrder, a.price, a.emptiedTotal, a.model, a.held], <Object?>[b.offer, b.period, b.unit, b.quantity, b.minOrder, b.price, b.emptiedTotal, b.model, b.held], reason: '${p.type} / ${mode.name}');
         }
       }
@@ -558,7 +567,7 @@ void main() {
   });
 
   // ------------------------------------------------------------------------------------------------------------------------------ 4. the order guard
-  group('4. THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal C5b will declare and in the whole real catalogue', () {
+  group('4. THE ORDER GUARD (R43): the first option of a required choice is never retired, in the literal C5b declares and in the whole real catalogue', () {
     test('THE PREDICATE: a required choice or multi-choice whose first option is retired is flagged; an optional one, a required one whose first is live, a required text and an empty list are not', () {
       const List<String> two = <String>['أ', 'ب', 'أخرى'];
       expect(_firstIsRetired(const SpecField(key: 'k', label: 'ل', kind: SpecKind.choice, options: two, required: true, retired: <String>['أ'])), isTrue);
@@ -584,7 +593,7 @@ void main() {
           expect(d.retired, isNot(contains(p.value)), reason: '${d.key}: the new chip «${p.value}» is live');
         }
         final List<String> beforeOther = d.options.sublist(d.options.length - 1 - d.retired.length, d.options.length - 1);
-        expect(beforeOther.toSet(), d.retired.toSet(), reason: '${d.key}: the retired chips sit just before «أخرى», after every live chip, so the drawn order of the live ones is today\'s');
+        expect(beforeOther.toSet(), d.retired.toSet(), reason: '${d.key}: the retired chips sit just before «أخرى», after every live chip, so the drawn order of the live ones is the one before the rename\'');
         expect(_firstIsRetired(SpecField(key: d.key, label: 'ل', kind: SpecKind.choice, options: d.options, required: true, retired: d.retired)), isFalse, reason: '${d.key}: the first option is live');
         expect(d.retired.contains(d.options.first), isFalse, reason: '${d.key}: the first option is live (written out)');
       }
@@ -594,7 +603,7 @@ void main() {
       final List<({String where, SpecField f})> all = _everyQuestion();
       final List<String> offenders = <String>[for (final q in all) if (_firstIsRetired(q.f)) q.where];
       expect(offenders, isEmpty);
-      // CONTROL: the walk reached what it claims to (a walk of nothing is green too): the six required choices C5b renames the first of, asked in a sale, and a lower bound on the required choices met.
+      // CONTROL: the walk reached what it claims to (a walk of nothing is green too): the six required choices whose first chip C5b renamed, asked in a sale, and a lower bound on the required choices met.
       for (final String key in <String>['excavatorClass', 'craneKind', 'systemType', 'hammerKind', 'tyreKind', 'facadeSystem']) {
         final Iterable<({String where, SpecField f})> met = all.where((q) => q.where.startsWith('askedFor') && q.where.endsWith('/ sale / $key'));
         expect(met.length, 1, reason: key);
