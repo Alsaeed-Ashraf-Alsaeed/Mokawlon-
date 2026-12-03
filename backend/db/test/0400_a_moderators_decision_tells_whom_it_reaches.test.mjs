@@ -126,7 +126,7 @@ const property = async (owner) => {
   try {
     const { rows: [r] } = await db.query(
       `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, ad_license_number, ad_license_expiry, location)
-       VALUES ($1, $2, 'فيلا للبيع', 'villa', 'sale', 'sale', '7200079', '2027-01-01', point(46.7, 24.7)) RETURNING id`, [owner, `c400-p-${process.pid}-${++n}`]);
+       VALUES ($1, $2, 'فيلا للبيع', 'villa', 'sale', 'sale', '7200079', '2030-12-31', point(46.7, 24.7)) RETURNING id`, [owner, `c400-p-${process.pid}-${++n}`]);
     await db.query(`INSERT INTO property_images (property_id, ordinal, url) VALUES ($1,1,'https://x/1.webp'), ($1,2,'https://x/2.webp'), ($1,3,'https://x/3.webp')`, [r.id]);
     await db.query('COMMIT'); return r.id;
   } catch (e) { await db.query('ROLLBACK'); throw e; }
