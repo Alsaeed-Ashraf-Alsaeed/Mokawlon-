@@ -50,7 +50,8 @@ String cutTextToCodePoints(String text, int max) {
 /// was cut (so an offset up to `start + inserted` was inside it) and [kept] how many of them stayed.
 typedef FittedEdit = ({String text, int start, int inserted, int kept});
 
-/// A UTF-16 offset that is not between the two halves of an emoji's surrogate pair.
+/// A UTF-16 offset that is not between the two halves of an emoji's surrogate pair. The old selection's start and the new caret are checked; the old
+/// selection's END needs no check of its own: the text after it is the text after the new caret, so one is inside a pair exactly when the other is.
 bool _isBoundary(String text, int offset) {
   if (offset <= 0 || offset >= text.length) return true;
   final int before = text.codeUnitAt(offset - 1), at = text.codeUnitAt(offset);
@@ -85,7 +86,6 @@ FittedEdit? fitEditToCodePoints({
       newCaret >= oldSelectionStart &&
       newCaret <= newText.length &&
       _isBoundary(oldText, oldSelectionStart) &&
-      _isBoundary(oldText, oldSelectionEnd) &&
       _isBoundary(newText, newCaret) &&
       newText.startsWith(oldText.substring(0, oldSelectionStart)) &&
       newText.substring(newCaret) == oldText.substring(oldSelectionEnd);

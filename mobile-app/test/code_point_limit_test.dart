@@ -57,7 +57,7 @@ void main() {
       final TextEditingValue fortieth = _typed(_v('ب' * 39, 39), 'ب');
       expect(identical(_fmt(40, _v('ب' * 39, 39), fortieth), fortieth), isTrue, reason: 'the 40th letter');
       final TextEditingValue paste = _typed(_v('ابجد', 4), 'هو');
-      expect(codePointCount(paste.text), 6);
+      expect(paste.text.runes.length, 6);
       final TextEditingValue pasteFits = _typed(_v('ابج', 3), 'هو');
       expect(identical(_fmt(5, _v('ابج', 3), pasteFits), pasteFits), isTrue, reason: 'a paste that fills the box exactly');
     });
@@ -112,7 +112,7 @@ void main() {
         final TextEditingValue out = _fmt(40, full, _typed(full, mark));
         expect(identical(out, full), isTrue, reason: 'U+${mark.runes.first.toRadixString(16)}');
         expect(out.text, 'ب' * 40);
-        expect(codePointCount(out.text), 40);
+        expect(out.text.runes.length, 40);
         final TextEditingValue inside = _v('ب' * 40, 10);
         expect(identical(_fmt(40, inside, _typed(inside, mark)), inside), isTrue, reason: 'a mark typed on the 10th letter of a full box');
       }
@@ -123,7 +123,7 @@ void main() {
       final TextEditingValue withMark = _typed(old, shadda);
       final TextEditingValue out = _fmt(40, old, withMark);
       expect(identical(out, withMark), isTrue);
-      expect(codePointCount(out.text), 40);
+      expect(out.text.runes.length, 40);
       expect(out.text, '${'ب' * 39}$shadda');
     });
 
@@ -136,7 +136,7 @@ void main() {
 
     test('U9 nothing of the paste fits (a seven-code-point family, room 3, or a selection with room 5): refused, a selection stays selected', () {
       const String family = '👨‍👩‍👧‍👦';
-      expect(codePointCount(family), 7);
+      expect(family.runes.length, 7);
       final TextEditingValue caret = _v('abcdefg', 3);
       expect(identical(_fmt(10, caret, _typed(caret, family)), caret), isTrue, reason: 'room 3');
       final TextEditingValue selected = _sel('abcdefg', 1, 3);
@@ -377,6 +377,21 @@ void main() {
           oldText: 'a😀', oldSelectionStart: 2, oldSelectionEnd: 2, newText: 'a😀😀😀', newCaret: 6, max: 3)!;
       expect(fit.text, 'a😀😀');
       expect(_whole(fit.text), isTrue);
+    });
+
+    test('U19b a selection that starts between the two halves of an emoji is not an anchor: the replaced part is the whole emoji', () {
+      // «a😀» with only the second half of the emoji selected (2..3: no keyboard sets that), and «a😁😁» arriving. Read as the selection says, the part replaced is
+      // a lone half; read from the texts it is the emoji, and the insertion starts after the «a».
+      final FittedEdit fit = fitEditToCodePoints(oldText: 'a😀', oldSelectionStart: 2, oldSelectionEnd: 3, newText: 'a😁😁', newCaret: 5, max: 2)!;
+      expect(fit.text, 'a😁');
+      expect(fit.start, 1);
+      expect(_whole(fit.text), isTrue);
+    });
+
+    test('U19c a new caret between the two halves of an emoji, with the old selection on a boundary, is not an anchor either (and then nothing fits)', () {
+      // «😀a» with the selection 0..1 (the first half; no keyboard sets that), «b😀a» with the caret at 2: read as the selection says the insertion is «b» plus a lone half
+      // and the text after it begins with a lone half; read from the texts «b» goes in front of the whole «😀a» and, in a box of two, nothing fits.
+      expect(fitEditToCodePoints(oldText: '😀a', oldSelectionStart: 0, oldSelectionEnd: 1, newText: 'b😀a', newCaret: 2, max: 2), isNull);
     });
 
     test('nothing that fits is null, and the old selection can be longer than the box\'s room (the room is what it gives back)', () {
