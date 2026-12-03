@@ -187,6 +187,53 @@ export interface FilterOptions {
    * listing-detail.ts). Absent for every other caller.
    */
   otherNotFor?: ReadonlySet<string>;
+  /**
+   * Whether an `integer` question that is handed a number with a fraction (`4500.5`, `'4500.5'`, `2018.7`) is REFUSED —
+   * [filterValues] throws [SpecNotWhole] naming the key — instead of storing the fraction as it does today. FALSE BY
+   * DEFAULT, and passed `true` only by the doors that WRITE `specs` (a good's create and edit, a project's `check()`),
+   * never by a reader: a fraction already stored must still be shown as stored, and a reader that refused it would turn
+   * the page into a 500. RANGE FIRST: the refusal is for a value that would otherwise have been KEPT, so an out-of-range
+   * fraction stays the silent drop it has always been. A `decimal` question is never touched, and a value that is whole
+   * once parsed (`4500.0`, `'4500.0'`, `-0`) is kept: a server cannot see how a number was typed.
+   */
+  wholeIntegers?: boolean;
+}
+
+/** The code of the refusal [SpecNotWhole] carries and the API's one error handler answers with: spelled HERE, once. */
+export const SPEC_NOT_WHOLE = 'spec_not_whole' as const;
+
+/**
+ * An `integer` question was handed a number with a fraction and the caller asked for that to be refused
+ * ([FilterOptions.wholeIntegers]). The API answers it from every route as `400 {error: {code: 'spec_not_whole', field}}`
+ * ([isSpecNotWhole]), so no route has to remember to catch it, and a refused write has already rolled back: no row, no notice.
+ *
+ * `field` is a catalogue key the question DECLARES, never caller text, and the message carries the key and never the value
+ * (the handler's own rule: an error body is not a reflection surface). Declared fields, no parameter property: Node runs
+ * this file in strip-only mode (see `BadCursorError`, cursor.ts).
+ */
+export class SpecNotWhole extends Error {
+  readonly code: string;
+  readonly field: string;
+  constructor(field: string) {
+    super(`spec refused: ${field} is not a whole number`);
+    this.name = 'SpecNotWhole';
+    this.code = SPEC_NOT_WHOLE;
+    this.field = field;
+  }
+}
+
+/**
+ * The key a [SpecNotWhole] names, or null when `err` is not one. By its CODE and the TYPE of its field, never `instanceof`
+ * (a second copy of the class would answer 500: see `BadCursorError`), and total: it cannot throw, whatever it is given
+ * (the shape of `isNafathRequired`, nafath.ts).
+ */
+export function isSpecNotWhole(err: unknown): string | null {
+  try {
+    const e = err as { code?: unknown; field?: unknown } | null;
+    return e?.code === SPEC_NOT_WHOLE && typeof e.field === 'string' ? e.field : null;
+  } catch {
+    return null;
+  }
 }
 
 /**
@@ -205,6 +252,7 @@ export function filterValues(
   allowed: Map<string, SpecField>, specs: unknown, opts: FilterOptions = {},
 ): Record<string, unknown> {
   const allowOther = opts.allowOther === true;
+  const wholeIntegers = opts.wholeIntegers === true;
   if (specs === null || typeof specs !== 'object' || Array.isArray(specs)) return {};
   const out: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(specs as Record<string, unknown>)) {
@@ -232,6 +280,9 @@ export function filterValues(
         if (n === null) break;
         if (field.min !== null && n < field.min) break;
         if (field.max !== null && n > field.max) break;
+        // A FRACTION IN A WHOLE-NUMBER QUESTION, for a caller that asked for it refused (range came first, above: an
+        // out-of-range value is still a silent drop). `decimal` shares this arm and is never touched. `-0` is whole.
+        if (wholeIntegers && field.kind === 'integer' && !Number.isInteger(n)) throw new SpecNotWhole(k);
         out[k] = n;
         break;
       }

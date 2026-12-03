@@ -156,6 +156,7 @@ export const LISTING_FOLDED_KEYS: ReadonlySet<string> = new Set(['condition', 'd
 export function filterListingSpecs(
   cat: Catalogue, families: Map<string, string>,
   categoryKey: string | null, offerGroup: string | null, specs: unknown,
+  opts: { wholeIntegers?: boolean } = {},
 ): Record<string, unknown> {
   if (categoryKey === null) return {};
   const group = cat.groupOf.get(categoryKey);
@@ -173,7 +174,12 @@ export function filterListingSpecs(
   // select"; goods plan §7.4, GO 25 Nov 2026), exactly as on a property (`filterSpecs`, property-detail.ts): this
   // function is both doors' filter AND the public page's, so one flag covers the create, the edit and the page. See
   // `otherAnswer` in spec-filter.ts for the shape and what it refuses.
-  return filterValues(allowed, specs, { allowOther: true, otherNotFor: LISTING_FOLDED_KEYS });
+  // `wholeIntegers` is forwarded as the BOOLEAN and nothing else (`=== true`): a truthy non-true is off, and the default is
+  // off, so the page and the queue, which pass nothing, show a fraction already stored. Only the two write doors
+  // (listing-write.ts) pass `true`; a narrow option, not a spread, so no caller can override `allowOther`.
+  return filterValues(allowed, specs, {
+    allowOther: true, otherNotFor: LISTING_FOLDED_KEYS, wholeIntegers: opts.wholeIntegers === true,
+  });
 }
 
 /**

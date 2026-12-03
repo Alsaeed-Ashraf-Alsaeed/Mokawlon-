@@ -158,11 +158,14 @@ export const resetScopeGroups = () => { scopeGroups = null; };
 export function filterRequestSpecs(
   cat: Catalogue, groups: Map<string, string>,
   projectType: string | null, contractScope: string | null, specs: unknown,
+  opts: { wholeIntegers?: boolean } = {},
 ): Record<string, unknown> {
   const allowed = requestFields(cat, groups, projectType, contractScope);
   // «أخرى: …» is a good answer on a project that is on the open board or whose party is reading (owner, 10 Nov
   // 2026); see `otherAnswer` in spec-filter.ts. NOT in `publicOffBoardSpecs` below, which stays strict.
-  return allowed === null ? {} : filterValues(allowed, specs, { allowOther: true });
+  // `wholeIntegers` is forwarded as the BOOLEAN and nothing else (`=== true`), default off: only the write door
+  // (`check()`, request-write.ts) passes `true`; the project page and the owner's copy pass nothing and show a stored fraction.
+  return allowed === null ? {} : filterValues(allowed, specs, { allowOther: true, wholeIntegers: opts.wholeIntegers === true });
 }
 
 /** The fields a project of this type and scope may carry: `filterRequestSpecs`'s set. */
