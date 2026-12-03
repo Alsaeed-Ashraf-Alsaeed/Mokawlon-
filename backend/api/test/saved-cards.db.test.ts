@@ -84,7 +84,7 @@ describe('over rows that exist: the order of the ids, and only what the view adm
                                  offer_group, city_id, price, specs, ad_license_number,
                                  ad_license_expiry, contact_phone, expires_at)
          VALUES ($1,$2,'فيلا للبيع بحي الملقا','villa','sale','sale',3, 2500000,
-                 '{}'::jsonb, '7200012345', '2027-01-01', '+966500000000',
+                 '{}'::jsonb, '7200012345', '2030-12-31', '+966500000000',
                  now() + interval '60 days') RETURNING id`,
         [own.id, `w2w-fixture-${n}`]);
       await client!.query(

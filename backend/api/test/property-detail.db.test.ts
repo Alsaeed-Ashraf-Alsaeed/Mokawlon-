@@ -258,7 +258,7 @@ describe('a legacy address is checked against the view, not just the redirect ta
                                  offer_group, price, specs, ad_license_number,
                                  ad_license_expiry, contact_phone, expires_at, legacy_key, location)
          VALUES ($1,$2,'فيلا للبيع بحي الملقا','villa','sale','sale', 2500000,
-                 $3::jsonb, '7200012345', '2027-01-01', '+966500000000',
+                 $3::jsonb, '7200012345', '2030-12-31', '+966500000000',
                  now() + interval '60 days', $4, $5::point) RETURNING id`,
         // legacy_key at INSERT: an UPDATE of it is a content edit, which sends the
         // advert back for review and takes it off the board for every test below.
@@ -369,7 +369,7 @@ describe('a legacy address is checked against the view, not just the redirect ta
     if (needDb(t)) return;
     // node-postgres parses a DATE into a JS Date at LOCAL midnight, so a date read
     // that way and published through toISOString() is the PREVIOUS day anywhere east
-    // of UTC. The fixture stores 2027-01-01 and the page said 2026-12-31 in Riyadh.
+    // of UTC. The fixture stores 2030-12-31 and the page said 2030-12-30 in Riyadh.
     // The unit fixture could not show it — it supplied UTC midnight, which the driver
     // never produces — so this reads through the real driver with the zone set.
     // (`mokawlon-2f`, who measured it under both zones.)
@@ -378,12 +378,12 @@ describe('a legacy address is checked against the view, not just the redirect ta
     try {
       // CONTROL: in this zone the driver really does move a DATE, so the literal
       // below is a claim about the code, not about a zone where nothing moves.
-      const { rows } = await client!.query("SELECT '2027-01-01'::date AS d");
-      assert.equal((rows[0].d as Date).toISOString().slice(0, 10), '2026-12-31',
+      const { rows } = await client!.query("SELECT '2030-12-31'::date AS d");
+      assert.equal((rows[0].d as Date).toISOString().slice(0, 10), '2030-12-30',
         'the zone did not take effect, so the assertion below would prove nothing');
       resetSpecCatalogue();
       const body = (await propertyById(via(client!), liveId))!;
-      assert.equal(body.adLicenseExpiry, '2027-01-01');
+      assert.equal(body.adLicenseExpiry, '2030-12-31');
     } finally {
       if (was === undefined) delete process.env.TZ; else process.env.TZ = was;
     }

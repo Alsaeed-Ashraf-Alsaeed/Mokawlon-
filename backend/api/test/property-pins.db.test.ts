@@ -122,7 +122,7 @@ describe('G3 over real coordinates', () => {
                                  offer_group, city_id, price, specs, ad_license_number,
                                  ad_license_expiry, contact_phone, expires_at, location, district_raw)
          VALUES ($1,$2,'فيلا للبيع بحي الملقا','villa',$3,$4,1, 2500000,
-                 '{}'::jsonb,'7200012345','2027-01-01','+966500000000',
+                 '{}'::jsonb,'7200012345','2030-12-31','+966500000000',
                  now() + interval '60 days',
                  CASE WHEN $5::float8 IS NULL THEN NULL ELSE point($5::float8,$6::float8) END, $7)
          RETURNING id`,
@@ -235,7 +235,7 @@ describe("G3 takes the board's filters, over real rows", () => {
         `INSERT INTO properties (owner_id, slug, title, property_type, offer_type, offer_group, city_id, region_id,
                                  district_id, price, area, specs, ad_license_number, ad_license_expiry,
                                  contact_phone, expires_at, location, posted_at)
-         VALUES ($1,$2,'عقار على الخريطة',$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,'7200012345','2027-01-01',
+         VALUES ($1,$2,'عقار على الخريطة',$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb,'7200012345','2030-12-31',
                  '+966500000000', now() + interval '60 days', point($12::float8,$13::float8),
                  now() - make_interval(days => $14::int))
          RETURNING id`,
