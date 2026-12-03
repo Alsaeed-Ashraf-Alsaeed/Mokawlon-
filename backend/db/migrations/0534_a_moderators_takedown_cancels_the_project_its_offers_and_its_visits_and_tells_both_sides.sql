@@ -153,9 +153,10 @@ BEGIN
   note_ := CASE WHEN p_status = 'rejected' THEN left(btrim(coalesce(p_note, '')), 500) ELSE '' END;
   -- MOD-CANCEL (MC-S2): A TAKEDOWN IS DECIDED BY `published_at`, NOT BY STATUS (LOW-8). A project that was ever published (open, or one sent back to pending, 0486) and is refused is CANCELLED: closed, cancelled_at, the mark and
   -- deleted_at, its offers and its visits ended, and everyone told, all by project_cancel_by_moderator below. A project never published is refused for the first time, as before (no contractor, no offer). The customer reads the reason,
-  -- so a cancel without one is refused BEFORE anything is written (the lead, 1 Dec: the existing `note_required`; both clients already ask for three characters, only the raw API sent none).
+  -- so a cancel without one is refused BEFORE anything is written (the lead, 1 Dec: the existing `note_required`; both clients already ask for three characters, only the raw API sent none). «Without one» is read with the HOUSE trim
+  -- (app_trim: every Unicode white space: a note of tabs, new lines or no-break spaces says nothing either); `note_` itself keeps btrim, so a first refusal's stored note is as it was (the review, LOW-1).
   takedown_ := p_status = 'rejected' AND r.published_at IS NOT NULL AND r.status IN ('open', 'pending') AND r.cancelled_at IS NULL;
-  IF takedown_ AND note_ = '' THEN
+  IF takedown_ AND app_trim(note_) = '' THEN
     RAISE EXCEPTION 'cancelling a published project needs the reason the customer reads'
       USING ERRCODE = '22023', CONSTRAINT = 'note_required';
   END IF;
@@ -191,13 +192,14 @@ BEGIN
   -- changed is news.
   IF takedown_ THEN
     -- W1 (the owner approved the words, 30 Nov): written AFTER the cancel so it can say the visit; by the system, no moderator named; opens «طلباتي»; the moderator's own project too (no actor to name). The reason is always there (above);
-    -- the last sentence only when she may edit and resend, which is when no contractor was hired. No application_id: nothing opens an offer from it.
+    -- the last sentence only when she may edit and resend, which is when no contractor was hired. No application_id: nothing opens an offer from it. The COMPOSED note drops its trailing full stops (the notice never shows «..»,
+    -- the review, NIT-2); the stored `review_note` and every owner word are as they were, and a note of full stops alone leaves no «: » at all.
     IF v_cancelled THEN
       INSERT INTO notifications (account_id, type, title, body, opens, by_system)
       VALUES (r.customer_id, 'moderation', 'تم إلغاء مشروعك بقرار من المشرف',
               'تم إلغاء ' || CASE WHEN nullif(notice_cut(app_trim(r.details), 40), '') IS NULL THEN 'أحد مشاريعك' ELSE 'مشروع "' || notice_cut(app_trim(r.details), 40) || '"' END || ' بقرار من المشرف'
                 || CASE WHEN v_visits > 0 THEN '، وأُلغيت المعاينات' ELSE '' END
-                || ': ' || notice_cut(note_, 80)
+                || coalesce(': ' || nullif(regexp_replace(notice_cut(note_, 80), '[.]+$', ''), ''), '')
                 || CASE WHEN v_hire THEN '' ELSE '. يمكنك تعديله وإعادة إرساله' END,
               'myRequests', true);
     END IF;
@@ -411,6 +413,8 @@ BEGIN
   -- customer's visibility `request_shown` asks for): one already out of their view was not taken from them here, and is not given back
   -- here. Not a contractor whose account is deleted. Never the moderator: Decision W has refused, at both doors, a moderator with a
   -- quote on any of the customer's projects (accounts_related).
+  -- MOD-CANCEL (MC-S2, fix round 1, the lead's decision (c), 3 Dec): the set told below is today's (the project on the board: the statuses and the customer's visibility) PLUS every contractor whose live visit this takedown just ENDED,
+  -- whatever the board says (a suspended customer, a legacy refused project): a visit does not end in silence, and the sentence is the owner's, approved first-hand on 30 Nov: «لم يعد الطلب الذي قدّمت عليه متاحًا وأُلغيت المعاينة.»
   IF r.kind = 'askedService' AND NOT v_cancelled THEN
     INSERT INTO notifications (account_id, type, title, body, target_type, target_id, opens, by_system)
     SELECT o.contractor_id, 'moderation'::notification_type,
@@ -426,7 +430,8 @@ BEGIN
       FROM requests q
       JOIN applications o ON o.request_id = q.id AND o.status IN ('pending', 'approved')
       JOIN accounts c ON c.id = o.contractor_id AND c.deleted_at IS NULL
-     WHERE q.id = r.content_id AND q.status IN ('open', 'closed', 'inProgress', 'completed') AND q.owner_visible
+     WHERE q.id = r.content_id
+       AND ((q.status IN ('open', 'closed', 'inProgress', 'completed') AND q.owner_visible) OR o.id = ANY (ended_))
        AND (NOT p_restored OR q.cancelled_by_moderator_at IS NULL);
   END IF;
 END $function$;

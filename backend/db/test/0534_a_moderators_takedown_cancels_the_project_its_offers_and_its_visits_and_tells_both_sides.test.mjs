@@ -175,6 +175,8 @@ const row = async (req) => (await db.query(
 const offers = async (req) => Object.fromEntries((await db.query(
   `SELECT contractor_id, status::text AS status, cancelled_by_moderator_at AS mark, decided_at, visit_status::text AS visit, visit_at FROM applications WHERE request_id = $1`, [req])).rows.map((r) => [r.contractor_id, r]));
 const engagement = async (req) => (await db.query('SELECT cancelled_at, cancelled_by, cancel_reason FROM engagements WHERE request_id = $1', [req])).rows[0];
+/** The project's stamps as text (microseconds). */
+const stampsText = async (req) => (await db.query(`SELECT deleted_at::text AS deleted, cancelled_at::text AS cancelled, cancelled_by_moderator_at::text AS mark FROM requests WHERE id = $1`, [req])).rows[0];
 const total = async (ids) => Number((await db.query('SELECT count(*) AS c FROM notifications WHERE account_id = ANY ($1)', [ids])).rows[0].c);
 
 let modA, modB, reporter, cityId, regionId, tradeId;
@@ -266,7 +268,8 @@ describe('RV (cont.): the empty note, the refusals that are NOT a cancel, the le
   test('RV-9 (§17.1) a cancel with an empty, missing or blank note is REFUSED with `note_required` and NOTHING is written: the project, its offers, its visits and every inbox are as they were; the same call with a note cancels (the control)', async () => {
     const s = await openScene();
     const was = await row(s.req), wasOffers = await offers(s.req), wasTotal = await total(s.everyone);
-    for (const note of ['', '   ', null]) {
+    // the HOUSE trim (app_trim: every Unicode white space), not btrim's spaces alone (the review, LOW-1): a tab, a new line and a no-break space say nothing either
+    for (const note of ['', '   ', null, '\t\t\t', '\n\n\n', '\u00a0\u00a0\u00a0', ' \t\n\u00a0 \u2003 ']) {
       const r = await refusal(() => refuse(modA, s.req, note));
       assert.deepEqual([JSON.stringify(note), r], [JSON.stringify(note), { code: '22023', constraint: 'note_required' }]);
     }
@@ -467,13 +470,28 @@ describe('RP (cont.): the two projects that are only HIDDEN (cases 5, 6, 7), and
     assert.deepEqual(shape(await inbox(h)), [NOTICE(GONE_VISIT.title, GONE_VISIT.body, 'myOffers')]);
   });
 
-  test('RP-29 (a decision the plan left) a hide-only takedown of a completed project whose customer is SUSPENDED still ends the live visit (the end is not gated by owner_visible), and tells nobody (today\'s set is: the project must be on the board)', async () => {
-    const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true });
-    const req = await project(cu, { status: 'completed' }); await offer(req, h, { status: 'approved', visit: 'confirmed' });
+  test('RP-29 (the lead\'s decision (c), 3 Dec, review LOW-4) a hide-only takedown that ENDS a contractor\'s live visit TELLS him, even when the project is not on the board (a suspended customer; a legacy refused published project), with the owner\'s sentence of 30 Nov, word for word; a contractor whose visit did not end is told only when the project IS on the board (today\'s set)', async () => {
+    // a completed project of a SUSPENDED customer: the hired contractor holds a confirmed visit, a second one a waiting offer with none
+    const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true }), w = await mk('مقاول ب', { contractor: true });
+    const req = await project(cu, { status: 'completed' }); await offer(req, h, { status: 'approved', visit: 'confirmed' }); await offer(req, w);
     await inEtl('UPDATE requests SET owner_visible = false WHERE id = $1', [req]);
     await takeDown(modA, await report(reporter, cu, req));
     assert.deepEqual([(await offers(req))[h].visit, (await offers(req))[h].mark], ['none', null]);
-    assert.equal(await total([h]), 0, 'a contractor was told of a project that was not on the board');
+    assert.deepEqual(shape(await inbox(h)), [NOTICE(GONE_VISIT.title, GONE_VISIT.body, 'myOffers')], 'the contractor whose visit ended was not told, or not in the owner\'s sentence');
+    assert.equal(await total([w]), 0, 'a contractor whose visit did not end was told of a project that was not on the board');
+    // a LEGACY refused project that was published (rejected, published_at set): not on the board either; the same
+    const cu2 = await mk('عميل'), h2 = await mk('مقاول', { contractor: true }), w2 = await mk('مقاول ب', { contractor: true });
+    const old = await project(cu2, { status: 'rejected', published: true }); await offer(old, h2, { visit: 'proposed' }); await offer(old, w2);
+    await takeDown(modA, await report(reporter, cu2, old));
+    assert.deepEqual((await offers(old))[h2].visit, 'none');
+    assert.deepEqual(shape(await inbox(h2)), [NOTICE(GONE_VISIT.title, GONE_VISIT.body, 'myOffers')]);
+    assert.equal(await total([w2]), 0);
+    // CONTROL: the same completed project with its customer VISIBLE tells both, each in his own sentence (the visit sentence only for the one whose visit ended)
+    const cu3 = await mk('عميل'), h3 = await mk('مقاول', { contractor: true }), w3 = await mk('مقاول ب', { contractor: true });
+    const on = await project(cu3, { status: 'completed' }); await offer(on, h3, { status: 'approved', visit: 'confirmed' }); await offer(on, w3);
+    await takeDown(modA, await report(reporter, cu3, on));
+    assert.deepEqual(shape(await inbox(h3)), [NOTICE(GONE_VISIT.title, GONE_VISIT.body, 'myOffers')]);
+    assert.deepEqual(shape(await inbox(w3)), [NOTICE(GONE.title, GONE.body, 'myOffers')]);
   });
 
   test('RP-10 (case 7) a SECOND report on a project already hidden hides nothing and tells nobody: the project\'s stamps and every inbox are as the first takedown left them', async () => {
@@ -889,6 +907,69 @@ describe('RP (cont.): the cancel definer itself: ETL (21), the states it does no
 });
 
 // ======================================================================================================================================================
+// FIX ROUND 1 (3 Dec 2026; the opus review's LOW-2, LOW-3, NIT-2): the legacy restore, W1's composed parts by value, and the note's trailing full stops.
+describe('FIX1: a LEGACY takedown is restored as it always was (LOW-2)', () => {
+  test('RP-35 (review LOW-2) a takedown made BEFORE this migration of an OPEN project (unmarked, `deleted_at` = the report\'s `took_down_at`) is restored: open again, its offers and visits untouched, the contractors told «عاد الطلب متاحًا» (opens the project), the customer «أُعيد محتواك بعد المراجعة», and NO W1, W2 or W3 (WD-7: a restore that called the cancel would CANCEL the project and tell everybody)', async () => {
+    const s = await openScene();
+    await inEtl(`UPDATE requests SET deleted_at = now() - interval '3 days' WHERE id = $1`, [s.req]);
+    const rid = randomUUID();
+    await inEtl(`INSERT INTO reports (id, reporter_id, reported_id, kind, reason, content_id, content_summary, status, resolved_at, took_down, took_down_at)
+                 SELECT $1, $2, $3, 'askedService', 'scam', r.id, 'قديم', 'resolved', now(), true, r.deleted_at FROM requests r WHERE r.id = $4`, [rid, reporter, s.cu, s.req]);
+    const was = await offers(s.req);
+    assert.deepEqual([(await stampsText(s.req)).mark, (await stampsText(s.req)).cancelled], [null, null], 'the fixture: a takedown recorded before the cancel existed');
+    await asMod(modB, 'SELECT report_restore($1)', [rid]);
+    const r = await row(s.req);
+    assert.deepEqual([r.status, r.mark, r.cancelled_at, r.deleted_at], ['open', null, null, null], 'the project did not come back as it was');
+    const now = await offers(s.req);
+    for (const q of [s.q1, s.q2, s.q3]) assert.deepEqual([now[q].status, now[q].mark, now[q].visit, now[q].decided_at], [was[q].status, null, was[q].visit, was[q].decided_at], `offer ${q} was touched`);
+    const BACK = (title, body, target) => ({ type: 'moderation', title, body, target_type: 'request', target_id: target, opens: null, actor_id: null, by_system: true, application_id: null });
+    for (const q of [s.q1, s.q2, s.q3]) assert.deepEqual(shape(await inbox(q)), [BACK('عاد الطلب متاحًا', 'عاد الطلب الذي قدّمت عليه متاحًا.', s.req)], 'the waiting contractor');
+    assert.deepEqual(shape(await inbox(s.cu)), [BACK('أُعيد محتواك بعد المراجعة', 'أُعيد طلبك بعد المراجعة.', s.req)], 'the customer, as today');
+    for (const who of s.everyone) {
+      const titles = (await inbox(who)).map((x) => x.title);
+      assert.ok(!titles.includes(W1_TITLE) && !titles.includes(W23_TITLE), `a cancel notice reached ${who} at a restore`);
+    }
+  });
+});
+
+describe('FIX1: W1\'s composed parts, by value, at both doors (LOW-3), and the note\'s trailing full stops (NIT-2)', () => {
+  /** The customer's W1 body after the review door refused (or the report door took down) a project of this text; one waiting offer so the cancel has somebody to tell. */
+  const body = async (door, details, note = NOTE) => {
+    const cu = await mk('عميل'), q = await mk('مقاول', { contractor: true });
+    const req = await project(cu, { details }); await offer(req, q);
+    if (door === 'review') await refuse(modA, req, note); else await takeDown(modA, await report(reporter, cu, req));
+    const got = (await inbox(cu)).filter((x) => x.title === W1_TITLE);
+    assert.equal(got.length, 1, 'one W1');
+    return { text: got[0].body, req };
+  };
+  const OF = (label, note) => `تم إلغاء ${label} بقرار من المشرف${note ? `: ${note}` : ''}${RESEND}`;
+
+  test('RV-15 (LOW-3) the review door: a note longer than 80 is cut at 80 with «…»; a project text longer than 40 is cut at 40 with «…»; a blank text says «أحد مشاريعك»; a text that starts with new lines is trimmed', async () => {
+    assert.equal((await body('review', LABEL, 'ا'.repeat(100))).text, OF(`مشروع "${LABEL}"`, `${'ا'.repeat(80)}…`), 'the note, cut at 80');
+    assert.equal((await body('review', 'ا'.repeat(80))).text, OF(`مشروع "${'ا'.repeat(40)}…"`, NOTE), 'the text, cut at 40');
+    assert.equal((await body('review', '   ')).text, OF('أحد مشاريعك', NOTE), 'a blank text');
+    assert.equal((await body('review', '\n\n\n' + LABEL)).text, OF(`مشروع "${LABEL}"`, NOTE), 'a text starting with new lines');
+    assert.equal((await body('review', LABEL, 'ا'.repeat(80))).text, OF(`مشروع "${LABEL}"`, 'ا'.repeat(80)), 'CONTROL: a note of exactly 80 is not cut');
+  });
+
+  test('RP-36 (LOW-3) the report door: a project text longer than 40, a blank text and a text that starts with new lines, by value (it carries no note)', async () => {
+    assert.equal((await body('report', 'ا'.repeat(80))).text, OF(`مشروع "${'ا'.repeat(40)}…"`, null));
+    assert.equal((await body('report', '   ')).text, OF('أحد مشاريعك', null));
+    assert.equal((await body('report', '\n\n\n' + LABEL)).text, OF(`مشروع "${LABEL}"`, null));
+  });
+
+  test('RV-16 (NIT-2) the COMPOSED note drops its trailing full stops (the notice never shows «..»), and ONLY there: the stored review note is as the moderator wrote it; a note of full stops alone leaves no «: »; inner full stops stay', async () => {
+    const stored = async (req) => (await db.query('SELECT review_note FROM requests WHERE id = $1', [req])).rows[0].review_note;
+    for (const [note, shown] of [['الصور غير واضحة.', 'الصور غير واضحة'], ['الصور غير واضحة...', 'الصور غير واضحة'], ['ب.ج.', 'ب.ج'], ['...', null]]) {
+      const b = await body('review', LABEL, note);
+      assert.equal(b.text, OF(`مشروع "${LABEL}"`, shown), JSON.stringify(note));
+      assert.ok(!b.text.includes('..'), `«..» in ${b.text}`);
+      assert.equal(await stored(b.req), note, 'the stored review note changed');
+    }
+  });
+});
+
+// ======================================================================================================================================================
 // M: the three restated bodies are the LAST MIGRATION'S text with ONLY the planned lines changed (0437 M's method: the previous file against the installed body), and the facts.
 /** The lines of `a` that are not in `b` (LCS over lines), and the lines `b` adds. */
 const lineDiff = (a, b) => {
@@ -945,7 +1026,7 @@ describe('M: only the planned lines changed, and the facts', () => {
     ],
     report_restore: [],
   };
-  const GAINS = { request_review: 38, report_tells_owner: 31, report_restore: 5 };
+  const GAINS = { request_review: 40, report_tells_owner: 34, report_restore: 5 };
 
   for (const fn of Object.keys(PREVIOUS)) {
     test(`M-1 ${fn}: the installed body is the previous migration's text with exactly the lines the plan names lost and ${GAINS[fn]} gained; one overload`, async () => {
