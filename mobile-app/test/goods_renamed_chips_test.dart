@@ -593,7 +593,7 @@ void main() {
           expect(d.retired, isNot(contains(p.value)), reason: '${d.key}: the new chip «${p.value}» is live');
         }
         final List<String> beforeOther = d.options.sublist(d.options.length - 1 - d.retired.length, d.options.length - 1);
-        expect(beforeOther.toSet(), d.retired.toSet(), reason: '${d.key}: the retired chips sit just before «أخرى», after every live chip, so the drawn order of the live ones is the one before the rename\'');
+        expect(beforeOther.toSet(), d.retired.toSet(), reason: '${d.key}: the retired chips sit just before «أخرى», after every live chip, so the drawn order of the live ones is the one before the rename');
         expect(_firstIsRetired(SpecField(key: d.key, label: 'ل', kind: SpecKind.choice, options: d.options, required: true, retired: d.retired)), isFalse, reason: '${d.key}: the first option is live');
         expect(d.retired.contains(d.options.first), isFalse, reason: '${d.key}: the first option is live (written out)');
       }
