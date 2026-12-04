@@ -193,13 +193,13 @@ BEGIN
   IF takedown_ THEN
     -- W1 (the owner approved the words, 30 Nov): written AFTER the cancel so it can say the visit; by the system, no moderator named; opens «طلباتي»; the moderator's own project too (no actor to name). The reason is always there (above);
     -- the last sentence only when she may edit and resend, which is when no contractor was hired. No application_id: nothing opens an offer from it. The COMPOSED note drops its trailing full stops (the notice never shows «..»,
-    -- the review, NIT-2); the stored `review_note` and every owner word are as they were, and a note of full stops alone leaves no «: » at all.
+    -- the review, NIT-2); the stored `review_note` and every owner word are as they were, and a note of full stops alone leaves no «: » at all. The note is trimmed with `app_trim` before the cut, as the refusal's test is (the review, NIT-5).
     IF v_cancelled THEN
       INSERT INTO notifications (account_id, type, title, body, opens, by_system)
       VALUES (r.customer_id, 'moderation', 'تم إلغاء مشروعك بقرار من المشرف',
               'تم إلغاء ' || CASE WHEN nullif(notice_cut(app_trim(r.details), 40), '') IS NULL THEN 'أحد مشاريعك' ELSE 'مشروع "' || notice_cut(app_trim(r.details), 40) || '"' END || ' بقرار من المشرف'
                 || CASE WHEN v_visits > 0 THEN '، وأُلغيت المعاينات' ELSE '' END
-                || coalesce(': ' || nullif(regexp_replace(notice_cut(note_, 80), '[.]+$', ''), ''), '')
+                || coalesce(': ' || nullif(regexp_replace(notice_cut(app_trim(note_), 80), '[.]+$', ''), ''), '')
                 || CASE WHEN v_hire THEN '' ELSE '. يمكنك تعديله وإعادة إرساله' END,
               'myRequests', true);
     END IF;

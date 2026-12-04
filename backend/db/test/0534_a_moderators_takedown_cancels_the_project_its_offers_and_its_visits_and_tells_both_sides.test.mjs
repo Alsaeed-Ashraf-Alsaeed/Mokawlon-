@@ -470,6 +470,28 @@ describe('RP (cont.): the two projects that are only HIDDEN (cases 5, 6, 7), and
     assert.deepEqual(shape(await inbox(h)), [NOTICE(GONE_VISIT.title, GONE_VISIT.body, 'myOffers')]);
   });
 
+  test('RP-37 (review LOW-5, FX-8) a project the CUSTOMER cancelled, then HIDDEN by a report, is PUT BACK by another moderator: the restore SUCCEEDS (`restore_cancelled` reads the moderator\'s MARK, never her own `cancelled_at`): `deleted_at` cleared, her `cancelled_at` and her engagement untouched, no mark, the hired offer as it was, and her notice «أُعيد محتواك بعد المراجعة» is in HER inbox after COMMIT', async () => {
+    const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true });
+    const req = await project(cu, { status: 'closed', cancelled: true }); const ah = await offer(req, h, { status: 'approved', visit: 'confirmed' });
+    await inEtl(`INSERT INTO engagements (request_id, application_id, customer_id, contractor_id, hired_at, cancelled_at, cancelled_by, agreed_price) VALUES ($1, $2, $3, $4, now() - interval '5 days', now() - interval '1 day', $3, 1)`, [req, ah, cu, h]);
+    const rid = await report(reporter, cu, req);
+    await takeDown(modA, rid);
+    const hidden = await stampsText(req);
+    assert.deepEqual([hidden.mark, hidden.cancelled !== null, hidden.deleted !== null], [null, true, true], 'the fixture: hidden, her own cancel, no mark (RP-9)');
+    const eng = await engagement(req), wasInbox = { cu: (await inbox(cu)).length };
+    const r = await refusal(() => asMod(modB, 'SELECT report_restore($1)', [rid]));
+    assert.equal(r, null, `the put-back of her own cancelled project was refused: ${JSON.stringify(r)} (the refusal reads the moderator's mark, not cancelled_at)`);
+    const now = await stampsText(req), o = await offers(req), after = await row(req);
+    assert.deepEqual([after.status, now.deleted, now.mark], ['closed', null, null], 'the project did not come back as her own cancelled one');
+    assert.equal(now.cancelled, hidden.cancelled, 'her own `cancelled_at` was touched');
+    assert.deepEqual([o[h].status, o[h].mark], ['approved', null], 'the hired offer was touched');
+    assert.deepEqual(await engagement(req), eng, 'her engagement was touched');
+    assert.equal((await db.query('SELECT status::text AS status FROM reports WHERE id = $1', [rid])).rows[0].status, 'dismissed', 'the report was not dismissed by the restore');
+    const mine = shape(await inbox(cu));
+    assert.equal(mine.length, wasInbox.cu + 1, 'exactly one notice to the customer at the restore');
+    assert.deepEqual(mine[mine.length - 1], { type: 'moderation', title: 'أُعيد محتواك بعد المراجعة', body: 'أُعيد طلبك بعد المراجعة.', target_type: 'request', target_id: req, opens: null, actor_id: null, by_system: true, application_id: null }, 'her put-back notice, read in her own inbox');
+  });
+
   test('RP-29 (the lead\'s decision (c), 3 Dec, review LOW-4) a hide-only takedown that ENDS a contractor\'s live visit TELLS him, even when the project is not on the board (a suspended customer; a legacy refused published project), with the owner\'s sentence of 30 Nov, word for word; a contractor whose visit did not end is told only when the project IS on the board (today\'s set)', async () => {
     // a completed project of a SUSPENDED customer: the hired contractor holds a confirmed visit, a second one a waiting offer with none
     const cu = await mk('عميل'), h = await mk('مقاول', { contractor: true }), w = await mk('مقاول ب', { contractor: true });
@@ -964,6 +986,17 @@ describe('FIX1: W1\'s composed parts, by value, at both doors (LOW-3), and the n
       const b = await body('review', LABEL, note);
       assert.equal(b.text, OF(`مشروع "${LABEL}"`, shown), JSON.stringify(note));
       assert.ok(!b.text.includes('..'), `«..» in ${b.text}`);
+      assert.equal(await stored(b.req), note, 'the stored review note changed');
+    }
+  });
+
+  test('RV-17 (NIT-5) a RAW-API note (the app and the site trim every white space first) is trimmed in the COMPOSED note with `app_trim`, before the cut and before the full stops go: a note ending in «.» and a new line, in «.» and a no-break space, one that starts with new lines, one wrapped in no-break, new-line and em spaces, and a long one behind new lines (cut at 80 AFTER the trim); the STORED review note is exactly what was sent', async () => {
+    const stored = async (req) => (await db.query('SELECT review_note FROM requests WHERE id = $1', [req])).rows[0].review_note;
+    for (const [note, shown] of [
+      ['الصور غير واضحة.\n', NOTE], ['الصور غير واضحة. ', NOTE], ['\n\nالصور غير واضحة', NOTE], [' \n الصور غير واضحة.  ', NOTE],
+      ['\n\n' + 'ا'.repeat(100), `${'ا'.repeat(80)}…`]]) {
+      const b = await body('review', LABEL, note);
+      assert.equal(b.text, OF(`مشروع "${LABEL}"`, shown), JSON.stringify(note));
       assert.equal(await stored(b.req), note, 'the stored review note changed');
     }
   });
