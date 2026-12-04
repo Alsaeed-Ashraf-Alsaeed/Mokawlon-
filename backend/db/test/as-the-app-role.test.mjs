@@ -763,6 +763,8 @@ describe('every definer door the app can reach is knocked on', () => {
     const doors = [
       [`SELECT verification_decide($1, 1,'verified')`, [fixture.contractor], 'moderator_elevated'],   // 0284 named it
       [`SELECT verification_remove($1, 1)`, [fixture.contractor], 'moderator_elevated'],   // 0531 named it
+      // pwR5-Q3a: the helper the seven decision doors' core functions ask first; named as request_review is, because core maps the name inside each door's own savepoint.
+      [`SELECT moderation_state_holds('ad', gen_random_uuid()::text, 'pending')`, [], 'moderator_elevated'],
       // 0264 named this one: the NAME is matched, not the words (the matcher gate).
       [`SELECT request_review($1,'open')`, [fixture.theirs], 'moderator_elevated'],
       // 0279 named this one too.

@@ -40,7 +40,7 @@ BEGIN
   END IF;
   -- A NULL kind or key, or a kind that is none of the seven, is a mistake in the caller and never «no row»: NULL here would read as «go on to the door» and switch the guard off for that queue.
   IF p_kind IS NULL OR p_key IS NULL OR p_kind NOT IN ('listing', 'property', 'ad', 'request', 'report', 'verification', 'complaint') THEN
-    RAISE EXCEPTION 'a queue item is a listing, property, ad, request, report, verification or complaint, and has a key'
+    RAISE EXCEPTION 'the kind of a queue item is one of seven names, and the key is given'
       USING ERRCODE = '22023', CONSTRAINT = 'moderation_kind';
   END IF;
   -- Not asked (an older build, the paused site): the door runs as it did. No lock is taken for a press that did not say what it saw.
@@ -67,7 +67,7 @@ BEGIN
         FROM complaints c WHERE c.case_number = upper(btrim(p_key)) FOR UPDATE;
       IF FOUND THEN s := cs::text; END IF;
     ELSE
-      RAISE EXCEPTION 'a queue item is a listing, property, ad, request, report, verification or complaint, and has a key'
+      RAISE EXCEPTION 'the kind of a queue item is one of seven names, and the key is given'
         USING ERRCODE = '22023', CONSTRAINT = 'moderation_kind';
   END CASE;
   IF NOT FOUND THEN RETURN NULL; END IF;

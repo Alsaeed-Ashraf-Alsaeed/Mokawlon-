@@ -504,6 +504,8 @@ const APP_DEFINERS = [
   { sig: 'property_review(uuid,moderation_status,text,integer)', call: "property_review($1,'approved'::moderation_status)", open: null },
   { sig: 'listing_review(uuid,moderation_status,text,integer)', call: "listing_review($1,'approved'::moderation_status)", open: null },
   { sig: 'verification_decide(uuid,integer,verification_status,text)', call: "verification_decide($1, 1, 'verified'::verification_status)", open: null },
+  // pwR5-Q3a: a press on a queue item says what the moderator SAW; this says whether the item still holds it. A caller with no session is refused by name (the elevation gate), before anything is read.
+  { sig: 'moderation_state_holds(text,text,text,text,text,text)', call: "moderation_state_holds('ad', $1, 'pending')", open: null },
   // 0531: the removal of a badge already given, its own door. A caller with no session is refused by name (the elevation gate), before anything is read.
   { sig: 'verification_remove(uuid,integer,text)', call: 'verification_remove($1, 1)', open: null },
   // 0524: the moderator's own card asks whether ANOTHER live moderator exists. No argument; false with no session and for anybody who is not an elevated moderator.
@@ -3114,6 +3116,7 @@ describe('nothing is declared and then forgotten', () => {
       'account_record_consent',
       'trg_accounts_email_unverified',
       'request_review', 'request_complete', 'job_key',
+      'moderation_state_holds',                           // pwR5-Q3a: asked first by each of the seven decision doors' core functions: does the item still hold what the moderator saw?
       'request_set_open',                                 // 36: the customer's open/close (0264)
       'request_edit_tells_applicants',                    // H4g-1c: an edit tells the applicants, a quarter hour at a time (0299)
       'request_withdraw_tells_applicants',                // H4h-2: a withdrawal tells the applicants (0300)
@@ -4336,6 +4339,8 @@ describe('a grant cannot be talked into anything', () => {
         // 0533 (MOD-CANCEL): the moderator's cancel writes the project, its offers, the hire, the visits and the notices in the door's transaction, and answers (cancelled, visits_ended, hire_ended), which the door reads
         // once for its notice to the customer and nothing keeps. Its stamps are ONE now(), which the project CHECK holds equal, so a new body must not recompute one from another.
         'project_cancel_by_moderator',
+        // pwR5-Q3a: whether a queue item still holds the state a moderator saw — read FROM the item's own row (and locked FOR UPDATE, the lock its door takes next) on every call; it writes nothing and keeps nothing.
+        'moderation_state_holds',
         // 44: a file's two moments (0277). Attach mints the row and answers its key; completing
         // answers what was signed; complete stamps the row and writes the stage, answering a
         // word; the sweep's two answer rows and a count, and delete only what never completed.
