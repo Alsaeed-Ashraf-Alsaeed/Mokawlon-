@@ -50,8 +50,6 @@ const Map<String, String?> FRACTION_CONVERTERS = <String, String?>{
 ///
 /// Measured against origin 1b655e64b on 4 December 2026 (the inventory is `.git/mokawlon-2a/testnums-digits/INVENTORY.md`).
 const Map<String, String> PENDING = <String, String>{
-  // goods lane («AR-BUDGET»): the two budget boxes, `digitsOnly` with nothing before it.
-  'ui/pages/request_form_page.dart': 'goods lane (AR-BUDGET): the budget from / to boxes',
   // offers polish lane (offrw): the schedule length box has a number keyboard and no formatter at all.
   'ui/widgets/quotes/schedule_sheets.dart': 'offers polish lane (offrw): the schedule length (days) box',
   // test lane (pathwalk): area and price are `digitsOnly` with nothing before it; the ad licence and FAL licence boxes are plain text boxes that carry digits.

@@ -27,6 +27,7 @@ import '../../styles/app_theme.dart';
 import '../../styles/my_style.dart';
 import '../widgets/properties/location_picker.dart';
 import '../widgets/place_picker.dart';
+import '../widgets/auth/auth_widgets.dart' show LatinDigitsFormatter;
 import '../widgets/custom_textformfield.dart';
 import '../widgets/home/profile_section.dart';
 import '../widgets/marked_field.dart';
@@ -1654,6 +1655,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               enabled: !_busy,
               keyType: TextInputType.number,
               inputFormatters: <TextInputFormatter>[
+                const LatinDigitsFormatter(),
                 FilteringTextInputFormatter.digitsOnly,
               ],
               hint: 'من',
@@ -1671,6 +1673,7 @@ class _RequestFormPageState extends State<RequestFormPage> {
               enabled: !_busy,
               keyType: TextInputType.number,
               inputFormatters: <TextInputFormatter>[
+                const LatinDigitsFormatter(),
                 FilteringTextInputFormatter.digitsOnly,
               ],
               hint: 'إلى',
