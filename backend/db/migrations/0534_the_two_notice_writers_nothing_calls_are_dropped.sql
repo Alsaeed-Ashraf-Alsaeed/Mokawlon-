@@ -1,5 +1,5 @@
 -- Up Migration
--- منصة مقاولون — 0535 (offrw, MOD-CANCEL, MC-D): the two notice writers of a re-filed and a re-offered quote, which nothing calls, are DROPPED: `quote_refiled_tells_customer(uuid, numeric)` and `quote_reoffered_tells_customer(uuid)`.
+-- منصة مقاولون — 0534 (offrw, MOD-CANCEL, MC-D): the two notice writers of a re-filed and a re-offered quote, which nothing calls, are DROPPED: `quote_refiled_tells_customer(uuid, numeric)` and `quote_reoffered_tells_customer(uuid)`.
 -- © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 -- المؤلف: السيد بدير
 --
@@ -13,10 +13,10 @@
 --     header («a five-argument caller still resolves»): it is about `application_round`'s old arity, not about a spare overload of either function here.
 --   * no function body (`prosrc`), view, materialised view, trigger, policy, column default, constraint, index expression, rule or comment on any other object names either, and `pg_depend` holds no row that depends on either (so the plain DROPs below, with no CASCADE, cannot take anything with them);
 --     `app_write_surface` is per table and names no function.
---   * in code, over the tree at origin 0b1290516: `git grep` of both names finds them only in migrations 0376, 0489, 0501, 0510, 0512, 0530 and in db tests (edited in this batch); none in `backend/core`, `backend/api`, `backend/etl`, `backend/functions`, `backend/tools`, `backend/staging`,
+--   * in code, over the tree at origin 0b1290516 and again at 1b655e64b (4 Dec): `git grep` of both names finds them only in migrations 0376, 0489, 0501, 0510, 0512, 0530 and in db tests (edited in this batch); none in `backend/core`, `backend/api`, `backend/etl`, `backend/functions`, `backend/tools`, `backend/staging`,
 --     `mobile-app/lib`, `webapp/src`, the scripts or the docs, and no SQL in core builds a function name from a string (the only `*_tells_customer` it calls is `quote_filed_tells_customer`, `application-write.ts`).
 --   * an OLDER API build against this schema: a migration is applied BEFORE the API container is replaced (`backend/staging/deploy-staging.sh`, step 4), so the API that meets this schema for a minute is the previous deploy's. The last call of either function left core in 43df52f67 (25 Nov), and every image since carries
---     that commit; the live box was at 0532 on image 0b129051 (2 Dec), which does not call them.
+--     that commit; the live box was at 0532 on image 0b129051 (2 Dec), and at 0533 on images 42be46fa and 95029ed6 (4 Dec), none of which calls them.
 --
 -- EXACT SIGNATURES, no `CASCADE`, no `IF EXISTS`: a dependent object, or a function that is not there, is a surprise worth a failed migration rather than a silent one. The ACL goes with each function; no other function's grant is touched (no GRANT or REVOKE here).
 -- THE SURVIVING WRITERS stand as they were: `quote_filed_tells_customer(uuid)` (the first filing's «عرض جديد على طلبك», the one door core calls, `application-write.ts`), `application_withdraw`, `application_visit` and the rest keep their bodies and their grants byte for byte.

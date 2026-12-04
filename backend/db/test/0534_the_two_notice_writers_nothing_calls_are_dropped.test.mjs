@@ -1,4 +1,4 @@
-// منصة مقاولون — 0535 (offrw, MOD-CANCEL, MC-D): the two notice writers nothing calls, `quote_refiled_tells_customer(uuid, numeric)` and `quote_reoffered_tells_customer(uuid)`, are DROPPED.
+// منصة مقاولون — 0534 (offrw, MOD-CANCEL, MC-D): the two notice writers nothing calls, `quote_refiled_tells_customer(uuid, numeric)` and `quote_reoffered_tells_customer(uuid)`, are DROPPED.
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 //
@@ -59,7 +59,7 @@ before(async () => {
 });
 after(async () => { try { if (db) await cleanup(); } finally { await db?.end(); await app?.end(); } });
 
-describe('0535 A — both are gone', () => {
+describe('0534 A — both are gone', () => {
   test('no function of either name in any schema, and no signature either ever had resolves', async () => {
     const { rows } = await db.query('SELECT p.oid::regprocedure::text AS sig FROM pg_proc p WHERE p.proname = ANY($1) ORDER BY 1', [GONE]);
     assert.deepEqual(rows, [], 'a function of one of the two names is still there');
@@ -75,7 +75,7 @@ describe('0535 A — both are gone', () => {
   });
 });
 
-describe('0535 B — a call fails because the function is not there', () => {
+describe('0534 B — a call fails because the function is not there', () => {
   test('either, as the app role signed in: 42883, with every argument list a build could still send', async () => {
     const q = '01890a5d-ac96-774b-bcce-b30209a00999';
     for (const sql of ['SELECT quote_reoffered_tells_customer($1)', 'SELECT quote_refiled_tells_customer($1)', 'SELECT quote_refiled_tells_customer($1, NULL)', 'SELECT quote_refiled_tells_customer($1, 150000)']) {
@@ -90,7 +90,7 @@ describe('0535 B — a call fails because the function is not there', () => {
   });
 });
 
-describe('0535 C — nothing in the catalogue names either', () => {
+describe('0534 C — nothing in the catalogue names either', () => {
   // One entry per kind of object that can name a function. `all` counts what the kind has (the control: an empty answer is
   // only an answer if the search had rows to read); `hits` is the text that names either function.
   const KINDS = {
@@ -121,7 +121,7 @@ describe('0535 C — nothing in the catalogue names either', () => {
   });
 });
 
-describe('0535 D — the surviving writers stand as they were', () => {
+describe('0534 D — the surviving writers stand as they were', () => {
   // Each: the app role alone may execute it (the same shape the dropped two had), by the signature the audit lists.
   const SURVIVORS = ['quote_filed_tells_customer(uuid)', 'application_withdraw(uuid)', 'request_withdraw_tells_applicants(uuid)', 'request_complete_tells_contractor(uuid)',
     'quote_price_lines_set(uuid,jsonb)', 'quote_stages_set(uuid,jsonb)', 'quote_terms_check(uuid,boolean,boolean,boolean)', 'plan_close(uuid)'];
@@ -146,7 +146,7 @@ describe('0535 D — the surviving writers stand as they were', () => {
   });
 });
 
-describe('0535 M — the migration drops exactly the two and nothing else', () => {
+describe('0534 M — the migration drops exactly the two and nothing else', () => {
   test('two DROP FUNCTION statements, exact signatures, no CASCADE, no IF EXISTS, no other statement', () => {
     const dir = new URL('../migrations/', import.meta.url);
     const files = readdirSync(dir).filter((f) => f.endsWith('_the_two_notice_writers_nothing_calls_are_dropped.sql'));
