@@ -7,6 +7,9 @@
 // the decimal one (58 questions), Arabic-Indic digits were dropped, Persian digits emptied every number box. Now each box reads the digits and the point the way they are meant (the digits as 0-9, «٫» as
 // the point), keeps the point, and an integer question that holds a fraction says so under itself: «{السؤال}: أدخل رقمًا صحيحًا بلا كسور».
 //
+// GOODS IN-4 (R66): with `sendsFraction: true` (the goods form) the box now KEEPS a mark or a second point and names it; with `sendsFraction: false` (property, project, request) it is byte for byte what it was.
+// So the rows below hold the `false` arm to W1's old words and the `true` arm to `keeps`, the rows whose box, sentence or answer changed.
+//
 // Every expectation below is written out by hand, never read from the code: the box text, the sentence and the answer of each row. TYPED is one edit per character at the caret (what a keyboard commits);
 // PASTED is one edit with the whole text. Driven in the phone's face (411 x 914 at 2.625), as the box is drawn on a phone.
 import 'package:flutter/material.dart';
@@ -23,6 +26,7 @@ const String _whole = 'ساعات التشغيل: أدخل رقمًا صحيحً
 const Color _red = Color(0xFFB3261E);
 
 Finder get _sentence => find.byKey(const ValueKey<String>('spec-whole-operatingHours'));
+Finder get _marks => find.byKey(const ValueKey<String>('spec-marks-operatingHours'));
 Finder get _field => find.byType(TextField);
 
 /// One `SpecFieldInput` in the phone's face. [sendsFraction] and [alreadyMarked] are the two things a form tells the box.
@@ -110,6 +114,17 @@ void main() {
     (name: 'the Arabic comma U+060C is not dropped (R47)', input: '4،500', typedBox: '4500', pastedBox: '', sentence: false, fraction: 4500, plain: 4500),
   ];
 
+  // The rows whose box, sentence or answer CHANGE when the form sends fractions (goods IN-4): by row name. `words` is the sentence under the box, written out; null is none.
+  const String pointWords = 'ساعات التشغيل: اكتب رقمًا صحيحًا بلا نقاط مثل 4500';
+  final Map<String, ({String typed, String pasted, String? words, Object? answer})> keeps = <String, ({String typed, String pasted, String? words, Object? answer})>{
+    'a comma groups thousands': (typed: '4,500', pasted: '4,500', words: null, answer: 4500),
+    'the Arabic thousands mark U+066C': (typed: '4٬500', pasted: '4٬500', words: null, answer: 4500),
+    'a space inside': (typed: '4 500', pasted: '4 500', words: null, answer: 4500),
+    'the Arabic comma U+060C is not dropped (R47)': (typed: '4،500', pasted: '4،500', words: null, answer: 4500),
+    'millions written with dots (R54): «2.000.000» typed keeps «2.000», pasted is refused whole': (typed: '2.000.000', pasted: '2.000.000', words: pointWords, answer: '2.000.000'),
+    'a second point is refused': (typed: '1.2.3', pasted: '1.2.3', words: pointWords, answer: '1.2.3'),
+  };
+
   group('W1: THE INTEGER BOX keeps the point, reads Arabic and Persian digits, and says «بلا كسور» under a fraction', () {
     for (final row in rows) {
       testWidgets('TYPED ${row.name}: «${row.input}»', (WidgetTester tester) async {
@@ -117,12 +132,20 @@ void main() {
           final List<dynamic> out = await _pump(tester, _hours, sendsFraction: sends);
           await _type(tester, row.input);
           final String why = 'typed «${row.input}», sendsFraction $sends';
-          expect(_text(tester), row.typedBox, reason: '$why: the box');
-          expect(_sentence, row.sentence ? findsOneWidget : findsNothing, reason: '$why: the sentence');
-          if (row.sentence) expect(tester.widget<Text>(_sentence).data, _whole, reason: why);
+          final keep = sends ? keeps[row.name] : null;
+          expect(_text(tester), keep?.typed ?? row.typedBox, reason: '$why: the box');
+          if (keep != null) {
+            expect(_sentence, findsNothing, reason: '$why: a kept text has no fraction sentence');
+            expect(_marks, keep.words == null ? findsNothing : findsOneWidget, reason: '$why: the sentence');
+            if (keep.words != null) expect(tester.widget<Text>(_marks).data, keep.words, reason: why);
+          } else {
+            expect(_sentence, row.sentence ? findsOneWidget : findsNothing, reason: '$why: the sentence');
+            if (row.sentence) expect(tester.widget<Text>(_sentence).data, _whole, reason: why);
+          }
           final Object? answer = _last(out);
-          expect(answer, sends ? row.fraction : row.plain, reason: '$why: the answer');
-          expect(answer.runtimeType == (sends ? row.fraction : row.plain).runtimeType, isTrue, reason: '$why: the answer\'s type (a whole number without a digit after its point is an int, a fraction is a double, never the int 4 for «4.000»)');
+          final Object? want = keep != null ? keep.answer : (sends ? row.fraction : row.plain);
+          expect(answer, want, reason: '$why: the answer');
+          expect(answer.runtimeType == want.runtimeType, isTrue, reason: '$why: the answer\'s type (a whole number without a digit after its point is an int, a fraction is a double, never the int 4 for «4.000»; a kept text is the raw String)');
         }
       });
 
@@ -131,16 +154,24 @@ void main() {
           final List<dynamic> out = await _pump(tester, _hours, sendsFraction: sends);
           await _paste(tester, row.input);
           final String why = 'pasted «${row.input}», sendsFraction $sends';
-          expect(_text(tester), row.pastedBox, reason: '$why: the box');
-          final bool sentence = row.pastedBox.isNotEmpty && row.sentence;
-          expect(_sentence, sentence ? findsOneWidget : findsNothing, reason: '$why: the sentence');
-          if (row.pastedBox.isEmpty) {
+          final keep = sends ? keeps[row.name] : null;
+          final String box = keep?.pasted ?? row.pastedBox;
+          expect(_text(tester), box, reason: '$why: the box');
+          if (keep != null) {
+            expect(_marks, keep.words == null ? findsNothing : findsOneWidget, reason: '$why: the sentence');
+            if (keep.words != null) expect(tester.widget<Text>(_marks).data, keep.words, reason: why);
+          } else {
+            final bool sentence = row.pastedBox.isNotEmpty && row.sentence;
+            expect(_sentence, sentence ? findsOneWidget : findsNothing, reason: '$why: the sentence');
+          }
+          if (box.isEmpty) {
             // The whole text was refused: the box keeps what it had (nothing), and nothing was answered.
             expect(out, isEmpty, reason: '$why: a refused paste gives no answer');
           } else {
             final Object? answer = _last(out);
-            expect(answer, sends ? row.fraction : row.plain, reason: '$why: the answer');
-            expect(answer.runtimeType == (sends ? row.fraction : row.plain).runtimeType, isTrue, reason: '$why: the answer\'s type');
+            final Object? want = keep != null ? keep.answer : (sends ? row.fraction : row.plain);
+            expect(answer, want, reason: '$why: the answer');
+            expect(answer.runtimeType == want.runtimeType, isTrue, reason: '$why: the answer\'s type');
           }
         }
       });

@@ -22,6 +22,7 @@ import 'goods_step_two_harness.dart';
 const ListingOfferType _sale = ListingOfferType.sale;
 
 const String _hoursWhole = 'ساعات التشغيل: أدخل رقمًا صحيحًا بلا كسور';
+const String _hoursPoints = 'ساعات التشغيل: اكتب رقمًا صحيحًا بلا نقاط مثل 4500';
 const String _bagsWhole = 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3';
 
 SpecField _field(List<SpecField> of, String key) => of.firstWhere((SpecField f) => f.key == key);
@@ -43,6 +44,8 @@ Future<void> _typeInto(WidgetTester tester, Finder box, String keys) async {
 /// TYPED into the step-3 box keyed [key] ('goods-quantity', 'goods-min-order', 'goods-price').
 Future<void> _typeKey(WidgetTester tester, String key, String keys) => _typeInto(tester, find.descendant(of: find.byKey(ValueKey<String>(key)), matching: find.byType(TextField)), keys);
 
+Finder _marksUnder(String id) => find.byKey(ValueKey<String>('goods-marks-$id'), skipOffstage: false);
+Finder _hoursMarks() => find.byKey(const ValueKey<String>('spec-marks-operatingHours'), skipOffstage: false);
 Finder _wholeUnder(String id) => find.byKey(ValueKey<String>('goods-whole-$id'), skipOffstage: false);
 
 /// A cement sale by [unit], opened on its step 3 (the quantity and the price), with [quantity] already written.
@@ -197,7 +200,7 @@ void main() {
       expect(jsonEncode(wireBodyOf(sentOne(api))['specs']), isNot(contains('4500.')), reason: 'on the wire a whole number is written 4500');
     });
 
-    testWidgets('R54: THOUSANDS WRITTEN WITH A DOT are never published as the small number: «10.000» typed is named and refused (it was answered 10), «2.000.000» typed keeps «2.000» and is refused', (WidgetTester tester) async {
+    testWidgets('R54: THOUSANDS WRITTEN WITH A DOT are never published as the small number: «10.000» typed is named and refused (it was answered 10), «2.000.000» typed is KEPT whole (it was cut to «2.000») and named by its second point', (WidgetTester tester) async {
       await openStepTwo(tester, stepTwoDraft('excavator', _sale));
       await _typeInto(tester, _hoursBox(), '10.000');
       expect(tester.widget<TextField>(_hoursBox()).controller!.text, '10.000');
@@ -208,10 +211,11 @@ void main() {
       await tester.enterText(_hoursBox(), '');
       await tester.pump();
       await _typeInto(tester, _hoursBox(), '2.000.000');
-      expect(tester.widget<TextField>(_hoursBox()).controller!.text, '2.000', reason: 'the second point is refused, and the digits after it');
-      expect(_hoursSentence(), findsOneWidget);
+      expect(tester.widget<TextField>(_hoursBox()).controller!.text, '2.000.000', reason: 'the second point is KEPT, and said: the box refused it before and the digits after it landed after the gap');
+      expect(_hoursSentence(), findsNothing, reason: 'it is not a fraction sentence: it has a second point');
+      expect(tester.widget<Text>(_hoursMarks()).data, _hoursPoints);
       await nextStep(tester);
-      expectMarked(tester, 'spec:operatingHours', _hoursWhole);
+      expectMarked(tester, 'spec:operatingHours', _hoursPoints);
       expect(stepTwoTitle, findsOneWidget);
     });
 
@@ -329,13 +333,17 @@ void main() {
       expect(ton.keyboardType, const TextInputType.numberWithOptions(decimal: true), reason: 'the keypad of a ton has the point');
     });
 
-    testWidgets('THE PRICE BOX is untouched by the sentence: «2.5» is a price, nothing is said', (WidgetTester tester) async {
+    testWidgets('THE PRICE BOX says nothing of «2.5» (a price), and names «2.555» (a third decimal): it kept the third decimal where it refused it before («10.000» was «10.00»: ten riyals)', (WidgetTester tester) async {
       await _stepThree(tester);
       await _typeKey(tester, 'goods-price', '2.5');
       expect(textOf(tester, 'goods-price'), '2.5');
       expect(_wholeUnder('price'), findsNothing);
+      expect(_marksUnder('price'), findsNothing);
       await _typeKey(tester, 'goods-price', '55');
-      expect(textOf(tester, 'goods-price'), '2.55', reason: 'the third decimal of a price is refused, as it has always been');
+      expect(textOf(tester, 'goods-price'), '2.555', reason: 'the third decimal of a price is KEPT, and named');
+      expect(tester.widget<Text>(_marksUnder('price')).data, 'خانتان على الأكثر بعد النقطة، اكتب 4.5 للكسر أو 4500 للآلاف');
+      await _typeKey(tester, 'goods-price', '5');
+      expect(textOf(tester, 'goods-price'), '2.555', reason: 'a 4th decimal after an all-digit tail is refused');
     });
   });
 

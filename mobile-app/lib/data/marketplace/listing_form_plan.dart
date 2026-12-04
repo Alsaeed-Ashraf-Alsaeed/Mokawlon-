@@ -2,6 +2,7 @@
 // © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
 // المؤلف: السيد بدير
 import '../catalogue/spec_field.dart' show isOtherAnswer, kOtherOption, kOtherTextMax, otherAnswer, withoutOtherForbidden;
+import '../form_number_text.dart';
 import '../models/listing_model.dart' show ListingPriceUnit, ListingPriceUnitTimed;
 import 'listing_schema.dart';
 import 'listing_words.dart';
@@ -851,11 +852,21 @@ List<ListingProblem> listingStepTwoProblems({
 
 // ---------------------------------------------------------------- numbers
 
-/// A number as the seller typed it: ASCII digits and one point, or null for nothing / anything else.
-num? parseFormNumber(String text) {
-  final String t = text.trim();
-  if (t.isEmpty || !RegExp(r'^\d*\.?\d*$').hasMatch(t) || t == '.') return null;
-  return num.tryParse(t);
+/// A number as the seller typed it, read the way [readFormNumber] reads a number box of [kind]: a plain number, a clean grouping the app writes itself («10,000» is 10000), or null for nothing, for anything that
+/// is not a number and for a text with a mark or a second point the box KEEPS and names («4,5», «1.2.3»: never 45 or 1.23). A text the box names for its kind («10.000» in a price, «2.500» in a measured
+/// quantity) still has its number here, so the gate's own checks (`decimalPlacesOf`) stay a second layer; whoever SENDS the number asks [listingNumberTextSentence] first. [kind] is required: the same text is
+/// ten riyals in a price and thousands in a whole box, and a caller that forgot to say would read one as the other.
+num? parseFormNumber(String text, {required NumberBoxKind kind}) => readFormNumber(text, kind).value;
+
+/// What a quantity or a lowest order is, for [unit]: a counted unit's is a whole number, a measured unit's a measure of up to three decimals (`listingUnitDecimals`).
+NumberBoxKind listingQuantityKind(String unit) => listingUnitDecimals(unit) == 0 ? NumberBoxKind.whole : NumberBoxKind.measure;
+
+/// The sentence a goods step-3 number box (the quantity, the lowest order, the price) says for what it holds, or null: the words of [numberBoxSentence], bare (the question's frame carries its label), for a
+/// text the box KEEPS and cannot read or must not send («4,5», «1.2.3», a price of «10.000», a measured «2.500»). Null for a digit after the point in a whole-number box, which keeps IN-3's own sentence
+/// (`listingErrorWholeNumber`), and for what the box does not keep (letters, which the box refuses). The gate asks it first, so a named text says so and is never read as a different number.
+String? listingNumberTextSentence(String text, NumberBoxKind kind) {
+  final NumberTextProblem? problem = readFormNumber(text, kind).problem;
+  return problem == null ? null : numberBoxSentence(problem, kind);
 }
 
 /// How many digits after the point [text] carries.
@@ -888,15 +899,15 @@ ListingSentShape listingSentShape({
   required String minOrderText,
   required String priceText,
 }) {
-  final num price = parseFormNumber(priceText) ?? 0;
+  final num price = parseFormNumber(priceText, kind: NumberBoxKind.money) ?? 0;
   if (mode.isTimed) {
     return ListingSentShape(unit: '', quantity: 0, minOrder: 0, price: price, priceUnit: period ?? ListingPriceUnit.unstated);
   }
   return ListingSentShape(
     unit: unit,
-    quantity: parseFormNumber(quantityText) ?? 0,
+    quantity: parseFormNumber(quantityText, kind: listingQuantityKind(unit)) ?? 0,
     // A wish has no lowest order.
-    minOrder: mode == ListingMode.sale ? (parseFormNumber(minOrderText) ?? 0) : 0,
+    minOrder: mode == ListingMode.sale ? (parseFormNumber(minOrderText, kind: listingQuantityKind(unit)) ?? 0) : 0,
     price: price,
     priceUnit: price > 0 ? ListingPriceUnit.perUnit : ListingPriceUnit.unstated,
   );
@@ -957,16 +968,24 @@ List<ListingProblem> listingStepThreeProblems({
     problems.add((field: ListingFieldIds.unit, message: listingErrorUnit(mode)));
   } else {
     unitBoundFieldsFor(spec, offer, unit).forEach(ask);
-    final num? quantity = parseFormNumber(quantityText);
+    final NumberBoxKind quantityKind = listingQuantityKind(unit);
+    final num? quantity = parseFormNumber(quantityText, kind: quantityKind);
     final int places = listingUnitDecimals(unit);
-    if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity) {
+    // A text the box keeps and names («4,5», «1.2.3», a measured «2.500») is said by name first, before «no quantity»: it is not a quantity at all, or not the one the seller wrote.
+    final String? quantityNamed = listingNumberTextSentence(quantityText, quantityKind);
+    if (quantityNamed != null) {
+      problems.add((field: ListingFieldIds.quantity, message: quantityNamed));
+    } else if (quantity == null || quantity <= 0 || quantity > kMaxListingQuantity) {
       problems.add((field: ListingFieldIds.quantity, message: listingErrorQuantity(mode, unit)));
     } else if (decimalPlacesOf(quantityText.trim()) > places) {
       problems.add((field: ListingFieldIds.quantity, message: places == 0 ? listingErrorWholeNumber(unit) : listingErrorQuantity(mode, unit)));
     } else if (mode == ListingMode.sale && minOrderText.trim().isNotEmpty) {
       // Compared with the quantity, so said only once the quantity can be read.
-      final num? least = parseFormNumber(minOrderText);
-      if (least == null || least < 0) {
+      final num? least = parseFormNumber(minOrderText, kind: quantityKind);
+      final String? leastNamed = listingNumberTextSentence(minOrderText, quantityKind);
+      if (leastNamed != null) {
+        problems.add((field: ListingFieldIds.minOrder, message: leastNamed));
+      } else if (least == null || least < 0) {
         problems.add((field: ListingFieldIds.minOrder, message: listingErrorMinOrder(least ?? 0, quantity, unit)));
       } else if (decimalPlacesOf(minOrderText.trim()) > places) {
         // A fraction on a counted unit is its own mistake, said before the two are compared: «2.5 طن» typed, then the unit changed to «كيس», is not «أكبر من الكمية».
@@ -977,8 +996,12 @@ List<ListingProblem> listingStepThreeProblems({
     }
   }
   if (priceText.trim().isNotEmpty) {
-    final num? price = parseFormNumber(priceText);
-    if (price == null || price <= 0 || price > kMaxListingPrice || decimalPlacesOf(priceText.trim()) > 2) {
+    final num? price = parseFormNumber(priceText, kind: NumberBoxKind.money);
+    // A price the box keeps and names («10.000»: ten, or ten thousand; «4,5») says so by name, and nothing is sent in its place.
+    final String? priceNamed = listingNumberTextSentence(priceText, NumberBoxKind.money);
+    if (priceNamed != null) {
+      problems.add((field: ListingFieldIds.price, message: priceNamed));
+    } else if (price == null || price <= 0 || price > kMaxListingPrice || decimalPlacesOf(priceText.trim()) > 2) {
       problems.add((field: ListingFieldIds.price, message: kFormErrorPrice));
     }
   }
@@ -1281,7 +1304,7 @@ ListingOpening openListingInForm({
   ({String model, Set<String> held}) part = (model: model, held: const <String>{});
   if (offered && spec != null) part = _foldPartNumberOnOpen(spec, mode, folded, model);
 
-  final num? typedPrice = parseFormNumber(price);
+  final num? typedPrice = parseFormNumber(price, kind: NumberBoxKind.money);
   if (mode.isTimed) {
     final ListingPriceUnit? period = foldPeriodForForm(stored, storedPriceUnit);
     // An old wish to rent budgeted as a whole (the old default for a wish) or with no period: a number that is nobody's «per», which would read as a
@@ -1312,7 +1335,7 @@ ListingOpening openListingInForm({
   if (offered && spec != null && keptUnit == _palletUnit && _countsPallets(spec)) _foldPiecesIntoPalletCount(spec, folded);
   // An old total, or a time unit on a sale (nobody's «per»): the price of the whole lot, which a unit price is not. Asked again, unless the lot is exactly one of
   // the thing, when the two are the same number (§2.3). No quantity (an old wish, a lot sold by its price) is not one: the number is the whole of what was asked.
-  final num? howMany = parseFormNumber(quantity);
+  final num? howMany = parseFormNumber(quantity, kind: listingQuantityKind(keptUnit));
   final bool notPerUnit = storedPriceUnit == ListingPriceUnit.total || (storedPriceUnit != null && storedPriceUnit.isTimed);
   num? emptied;
   String keptPrice = price;

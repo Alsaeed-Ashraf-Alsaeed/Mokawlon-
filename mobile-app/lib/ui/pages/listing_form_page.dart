@@ -14,6 +14,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../../data.dart';
 import '../../data/places.dart' show Districts;
 import '../../data/api/photo_uploads.dart';
+import '../../data/form_number_text.dart';
 import '../../data/marketplace/listing_form_plan.dart';
 import '../../data/marketplace/listing_schema.dart';
 import '../../data/marketplace/listing_words.dart';
@@ -1703,6 +1704,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
 
   // ------------------------------------------------------------------ step 3
 
+  /// The sentence a goods step-3 number box says for [text] as a box of [kind]: IN-3's own for a digit after the point of a whole-number box (a counted unit's quantity and lowest order), else the reader's
+  /// ([listingNumberTextSentence]); null when there is nothing to say. The gate says the same words.
+  String? _numberBoxSentence(String text, NumberBoxKind kind) =>
+      readFormNumber(text, kind).problem == NumberTextProblem.fraction ? listingErrorWholeNumber(_unit) : listingNumberTextSentence(text, kind);
+
   /// One number field of step 3: its unit or what it is per drawn INSIDE it as a pill, there even while it is empty, and greyed with the sentence that says
   /// what to pick first until there is something to count in or be per (§3.3). The shared [CustomField] is the same as ever; the pill is its own option.
   Widget _numberField({
@@ -1713,27 +1719,30 @@ class _ListingFormPageState extends State<ListingFormPage> {
     required String example,
     required String pickFirst,
     required int places,
+    required NumberBoxKind kind,
     required String markId,
     required FocusNode focusNode,
     required ValueChanged<String> onChanged,
   }) {
-    // A counted unit (places 0) KEEPS a point that is typed or pasted and names it under the box, with the gate's own sentence: the box refused the point before, silently, and the next digit landed
-    // after it («2.5» became 25). The keypad still follows [places], and the formatter is given the most a quantity carries so that the point is not refused. Not while the form marks this field
-    // already (one sentence under a question, not two): the mark carries the same sentence.
-    final bool says = places == 0 && enabled && decimalPlacesOf(controller.text.trim()) > 0 && _markOf(markId) == null;
+    // The box KEEPS what it cannot read and names it under itself (goods IN-4): a comma, a thousands mark, a space or a second point is written through as typed, because a mark dropped at the key is silent
+    // and the next digit lands after the gap («4,5» was 45). A counted unit's whole-number box also keeps a point (IN-3: «2.5» was 25) and says IN-3's own sentence for it. One sentence, the reader's
+    // ([readFormNumber]), the same words the gate says; not while the form marks this field already (one sentence under a question, not two): the mark carries the same sentence.
+    final String? says = !enabled || _markOf(markId) != null ? null : _numberBoxSentence(controller.text, kind);
+    final bool fraction = says != null && readFormNumber(controller.text, kind).problem == NumberTextProblem.fraction;
     final Widget field = Opacity(
       opacity: enabled ? 1 : 0.5,
       child: CustomField(
         key: fieldKey,
         width: double.infinity,
         height: 52.h,
-        maxLength: 15,
         controller: controller,
         focusNode: focusNode,
         enabled: !_busy && enabled,
         pill: pill.isEmpty ? null : pill,
         keyType: TextInputType.numberWithOptions(decimal: places > 0),
-        inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: places == 0 ? 3 : places, maxLength: 15)],
+        // The formatter is the only limiter (a `maxLength` of the field would count the marks): 15 digits and a point, the marks and spaces free, three decimals kept so that a third decimal of a price is NAMED
+        // («10.000» was «10.00»: ten riyals) and a measure's is read.
+        inputFormatters: <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 15, keepsMarks: true)],
         textDirection: TextDirection.ltr,
         textAlign: TextAlign.left,
         hint: enabled ? example : pickFirst,
@@ -1746,11 +1755,11 @@ class _ListingFormPageState extends State<ListingFormPage> {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         field,
-        if (says) ...<Widget>[
+        if (says != null) ...<Widget>[
           SizedBox(height: 4.h),
           Text(
-            listingErrorWholeNumber(_unit),
-            key: ValueKey<String>('goods-whole-$markId'),
+            says,
+            key: ValueKey<String>('${fraction ? 'goods-whole-' : 'goods-marks-'}$markId'),
             style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFFB3261E)),
           ),
         ],
@@ -1779,8 +1788,12 @@ class _ListingFormPageState extends State<ListingFormPage> {
     final bool ready = timed ? _period != null : _unit.isNotEmpty;
     final String pill = listingPricePill(mode, unit: _unit, period: _period);
     final int quantityPlaces = listingUnitDecimals(_unit);
-    final num? quantity = parseFormNumber(_quantity.text);
-    final num? price = parseFormNumber(_price.text);
+    final NumberBoxKind quantityKind = listingQuantityKind(_unit);
+    final num? quantity = parseFormNumber(_quantity.text, kind: quantityKind);
+    final num? price = parseFormNumber(_price.text, kind: NumberBoxKind.money);
+    // A text a box keeps and names is not read as a number anywhere on the page: the preview and the total below wait until it is mended (the gate refuses it by name at «التالي»).
+    final bool priceNamed = listingNumberTextSentence(_price.text, NumberBoxKind.money) != null;
+    final bool quantityNamed = listingNumberTextSentence(_quantity.text, quantityKind) != null;
 
     final List<Widget> children = <Widget>[];
 
@@ -1884,6 +1897,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
               example: 'مثال: 200',
               pickFirst: listingPickFirst(mode),
               places: quantityPlaces,
+              kind: quantityKind,
               markId: ListingFieldIds.quantity,
               focusNode: _focus[ListingFieldIds.quantity]!,
               onChanged: (_) => setState(() {
@@ -1908,6 +1922,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 example: 'مثال: 10',
                 pickFirst: listingPickFirst(mode),
                 places: quantityPlaces,
+                kind: quantityKind,
                 markId: ListingFieldIds.minOrder,
                 focusNode: _focus[ListingFieldIds.minOrder]!,
                 onChanged: (_) => setState(() => _unmark(ListingFieldIds.minOrder)),
@@ -1942,6 +1957,7 @@ class _ListingFormPageState extends State<ListingFormPage> {
                 example: 'مثال: 900',
                 pickFirst: listingPickFirst(mode),
                 places: 2,
+                kind: NumberBoxKind.money,
                 markId: ListingFieldIds.price,
                 focusNode: _focus[ListingFieldIds.price]!,
                 onChanged: (_) => setState(() {
@@ -1954,15 +1970,18 @@ class _ListingFormPageState extends State<ListingFormPage> {
         ),
       ));
     if (ready) {
-      children
-        ..add(SizedBox(height: 2.h))
-        // What the card will say, which is what the card's own reader says of this draft: «900 ريال / طن», «إيجار يومي · السعر عند الطلب».
-        ..add(_aligned(Text(
-          listingPricePreview(_previewPriceLabel()),
-          key: const ValueKey<String>('price-preview'),
-          style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
-        )));
-      if (mode == ListingMode.sale && quantity != null && quantity > 0 && price != null && price > 0) {
+      // While the price is a text the box names («4,5» reads as no price, «10.000» as ten) the preview would say «السعر عند الطلب» or ten riyals, which is not what the seller wrote: it waits for the mend.
+      if (!priceNamed) {
+        children
+          ..add(SizedBox(height: 2.h))
+          // What the card will say, which is what the card's own reader says of this draft: «900 ريال / طن», «إيجار يومي · السعر عند الطلب».
+          ..add(_aligned(Text(
+            listingPricePreview(_previewPriceLabel()),
+            key: const ValueKey<String>('price-preview'),
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: AppTheme.textSecondary),
+          )));
+      }
+      if (mode == ListingMode.sale && !priceNamed && !quantityNamed && quantity != null && quantity > 0 && price != null && price > 0) {
         children
           ..add(SizedBox(height: 4.h))
           ..add(_aligned(Text(

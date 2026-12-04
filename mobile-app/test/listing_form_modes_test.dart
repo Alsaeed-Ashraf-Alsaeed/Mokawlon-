@@ -356,8 +356,15 @@ void main() {
       await typeInto(tester, 'goods-price', '3.75');
       expect(textOf(tester, 'goods-price'), '3.75');
       expect(find.text('سيظهر في إعلانك: 3.75 ريال / كيلوجرام'), findsOneWidget);
+      // IN-4: a third decimal of a price is KEPT and named («10.000» was «10.00»: ten riyals), and the preview waits for the mend; a 4th decimal after an all-digit tail is still refused.
       await typeInto(tester, 'goods-price', '3.756');
-      expect(textOf(tester, 'goods-price'), '3.75', reason: 'halalas: two decimals');
+      expect(textOf(tester, 'goods-price'), '3.756', reason: 'halalas: two decimals; a third is named, never cut');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('goods-marks-price'))).data, 'خانتان على الأكثر بعد النقطة، اكتب 4.5 للكسر أو 4500 للآلاف');
+      expect(find.byKey(const ValueKey<String>('price-preview')), findsNothing, reason: 'the preview waits while the price is named');
+      await typeInto(tester, 'goods-price', '3.7565');
+      expect(textOf(tester, 'goods-price'), '3.756', reason: 'a 4th decimal after an all-digit tail is refused: the field keeps what it had');
+      await typeInto(tester, 'goods-price', '3.75');
+      expect(find.text('سيظهر في إعلانك: 3.75 ريال / كيلوجرام'), findsOneWidget, reason: 'mended, the preview is back');
       // A counted unit: whole numbers only. IN-3 (R32): a point typed or pasted into its box is KEPT and NAMED under it, no longer refused (the box refused it without a word and the next digit
       // landed after it: «2.5» was 25); the gate refuses the fraction with the same sentence (goods_number_boxes_test.dart).
       await tapKey(tester, 'unit-قطعة');
@@ -402,25 +409,29 @@ void main() {
     testWidgets('L3: «٫» AND «.» ARE THE POINT, «,» AND «٬» GROUP THOUSANDS: «1,500» is 1500 and never 1.5, typed or pasted', (WidgetTester tester) async {
       await _toStepThree(tester, 'rebar', 'للبيع');
       await tapKey(tester, 'unit-طن');
-      // A whole text arriving at once is a paste.
+      // A whole text arriving at once is a paste. IN-4: a clean grouping is KEPT as written and READ (the box showed «1500» and now shows what was typed: a mark dropped at the key is silent).
       await typeInto(tester, 'goods-quantity', '1,500');
-      expect(textOf(tester, 'goods-quantity'), '1500');
+      expect(textOf(tester, 'goods-quantity'), '1,500');
+      expect(find.byKey(const ValueKey<String>('goods-marks-quantity')), findsNothing, reason: 'a clean grouping is a number: nothing is said');
       await typeInto(tester, 'goods-quantity', '1٬500٫25');
-      expect(textOf(tester, 'goods-quantity'), '1500.25');
+      expect(textOf(tester, 'goods-quantity'), '1٬500.25', reason: 'the digits and «٫» are written as 0-9 and «.», the mark is kept');
+      expect(find.byKey(const ValueKey<String>('goods-marks-quantity')), findsNothing);
       await typeInto(tester, 'goods-quantity', '٢٫٥');
       expect(textOf(tester, 'goods-quantity'), '2.5');
       await typeInto(tester, 'goods-quantity', '2.5');
       expect(textOf(tester, 'goods-quantity'), '2.5');
       await typeInto(tester, 'goods-price', '12,345.75');
-      expect(textOf(tester, 'goods-price'), '12345.75');
+      expect(textOf(tester, 'goods-price'), '12,345.75');
       expect(find.text('سيظهر في إعلانك: 12,345.75 ريال / طن'), findsOneWidget);
-      // A comma typed alone is not a point and not a digit: nothing arrives.
+      // A comma with nothing after it is no number («9,» was «9» and a ×10 for the next digit): kept and named.
       await typeInto(tester, 'goods-price', '9,');
-      expect(textOf(tester, 'goods-price'), '9');
+      expect(textOf(tester, 'goods-price'), '9,');
+      expect(tester.widget<Text>(find.byKey(const ValueKey<String>('goods-marks-price'))).data, 'اكتب 4.5 للكسر أو 4500 للآلاف بلا فاصلة أو مسافة');
       // A counted unit takes the thousands mark the same way. A point on it is KEPT and named (IN-3, R32): «1٫5» is «1.5» with the whole-number sentence under it, and was «15» before.
       await tapKey(tester, 'unit-قطعة');
       await typeInto(tester, 'goods-quantity', '1,500');
-      expect(textOf(tester, 'goods-quantity'), '1500');
+      expect(textOf(tester, 'goods-quantity'), '1,500');
+      expect(find.byKey(const ValueKey<String>('goods-marks-quantity')), findsNothing);
       await typeInto(tester, 'goods-quantity', '1٫5');
       expect(textOf(tester, 'goods-quantity'), '1.5', reason: 'a point on a counted unit is kept, never read away: «15» was the bug');
       expect(find.byKey(const ValueKey<String>('goods-whole-quantity')), findsOneWidget);

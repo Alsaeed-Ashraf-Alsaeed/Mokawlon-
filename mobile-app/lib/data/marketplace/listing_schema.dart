@@ -38,6 +38,7 @@
 library;
 
 import '../catalogue/spec_field.dart';
+import '../form_number_text.dart';
 
 // `SpecField` and `SpecKind` are shared with the property catalogue: the two
 // ask entirely different questions, but a question has one shape, and
@@ -3057,6 +3058,14 @@ bool holdsOtherAnswer(Object? value) => isOtherAnswer(value) || (value is List<d
 /// edited. [unwrittenOther] is the seller's own pick in this form: the box under it is on screen, and a bare «أخرى» there is a half-made answer, said as the shared check says it
 /// («اكتب ما تقصده في «أخرى»»), whether the question lists the word or not.
 String? listingAnswerProblem(SpecField field, Object? value, {bool unwrittenOther = false}) {
+  // A number the box KEPT and named (goods IN-4): a String holding a mark or a second point («4,5», «1.2.3»), and the numbers the shared check reads as something else: «10.000» in a «ريال» question (it
+  // parses as 10.0 and the shared check passes it), «2.500» in a measure question (2.5), a stored 10.125 in a «ريال» question. Said by name, with the label, before the shared check, which has no
+  // sentence for them («{السؤال}: أدخل رقمًا صحيحًا» for «4,5» and none at all for the other two). A String that is no number at all («abc») keeps the shared sentence.
+  final NumberBoxKind? numberKind = specNumberKind(field);
+  if (numberKind != null && (value is String || (value is num && numberKind == NumberBoxKind.money))) {
+    final NumberTextProblem? named = readFormNumber('$value', numberKind).problem;
+    if (named != null && named != NumberTextProblem.fraction) return numberBoxSentence(named, numberKind, label: field.label);
+  }
   final bool other = listingAcceptsOther(field);
   final String? problem = validateSpecField(field, value, allowOther: other);
   if (problem != null) return problem;

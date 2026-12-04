@@ -5,6 +5,7 @@
 // WHAT THE PUBLISH FORM DECIDES, asked of the plain functions that decide it (goods plan B4; PLAN.md §2, §3.1, §3.3, §5.1, §5.3, §10). Every expectation is written out by hand from the plan, not read from the code
 // under test: the modes each type has, the questions that moved to step 3 and when each is asked, what is sent in each mode, the sentence each mistake gets, and how an old listing or an old draft opens.
 import 'package:flutter_test/flutter_test.dart';
+import 'package:real_state/data/form_number_text.dart' show NumberBoxKind;
 import 'package:real_state/data/marketplace/listing_form_plan.dart';
 import 'package:real_state/data/marketplace/listing_schema.dart';
 import 'package:real_state/data/marketplace/listing_words.dart';
@@ -323,14 +324,19 @@ void main() {
   });
 
   group('the numbers a seller may type (§4.1)', () {
-    test('PARSED AS TYPED: digits and one point; nothing else is a number', () {
-      expect(parseFormNumber('2.5'), 2.5);
-      expect(parseFormNumber('.5'), 0.5);
-      expect(parseFormNumber('200'), 200);
-      expect(parseFormNumber(' 3.75 '), 3.75);
-      for (final String bad in <String>['', ' ', '.', 'abc', '1.2.3', '-4', '1e3', '٣']) {
-        expect(parseFormNumber(bad), isNull, reason: bad);
+    test('PARSED AS TYPED: digits and one point, a clean grouping the app writes; nothing else is a number', () {
+      // The kind is required (goods IN-4): the same text is a different number in different boxes, and a caller must say which.
+      expect(parseFormNumber('2.5', kind: NumberBoxKind.money), 2.5);
+      expect(parseFormNumber('.5', kind: NumberBoxKind.money), 0.5);
+      expect(parseFormNumber('200', kind: NumberBoxKind.whole), 200);
+      expect(parseFormNumber(' 3.75 ', kind: NumberBoxKind.money), 3.75);
+      expect(parseFormNumber('10,000', kind: NumberBoxKind.money), 10000, reason: 'a clean grouping is read');
+      for (final NumberBoxKind kind in NumberBoxKind.values) {
+        for (final String bad in <String>['', ' ', '.', 'abc', '1.2.3', '-4', '1e3', '4,5', '10,00', '1.234,5']) {
+          expect(parseFormNumber(bad, kind: kind), isNull, reason: '«$bad» in a $kind box');
+        }
       }
+      expect(parseFormNumber('٣', kind: NumberBoxKind.whole), 3, reason: 'the reader reads the digits of every script (the box already writes them 0-9)');
       expect(decimalPlacesOf('2.5'), 1);
       expect(decimalPlacesOf('2'), 0);
       expect(decimalPlacesOf('0.125'), 3);
@@ -365,10 +371,45 @@ void main() {
       expect(_problem3(type: 'excavator', offer: _wantRent, unit: '', quantity: '', period: null), 'اختر مدة الاستئجار');
       const String price = 'اكتب السعر بالأرقام بالريال، أو اتركه فارغًا ليظهر «السعر عند الطلب»';
       expect(_problem3(price: '0'), price);
-      expect(_problem3(price: '3.756'), price);
+      expect(_problem3(price: '3.756'), 'خانتان على الأكثر بعد النقطة، اكتب 4.5 للكسر أو 4500 للآلاف', reason: 'IN-4: a third decimal of a price is named, never read as 3.76 or cut');
       expect(_problem3(price: '100000000001'), price);
       expect(_problem3(price: '3.75'), isNull);
       expect(_problem3(price: ''), isNull, reason: '«السعر عند الطلب»');
+    });
+
+    test('IN-4: A TEXT THE BOX KEEPS AND CANNOT READ IS NAMED BY THE GATE, in the box\'s own words, before «no quantity» / «no price»; a clean grouping is read', () {
+      const String s1 = 'اكتب 4.5 للكسر أو 4500 للآلاف بلا فاصلة أو مسافة';
+      const String s2 = 'اكتب رقمًا صحيحًا بلا فاصلة أو مسافة مثل 4500';
+      const String s3 = 'نقطة واحدة فقط، اكتب 4.5 للكسر أو 4500 للآلاف';
+      const String s4 = 'اكتب رقمًا صحيحًا بلا نقاط مثل 4500';
+      const String s5 = 'خانتان على الأكثر بعد النقطة، اكتب 4.5 للكسر أو 4500 للآلاف';
+      const String s6 = 'اكتب 4.5 للكسر بلا صفر أخير أو 4500 للآلاف';
+      // The quantity of a measured unit (طن) and of a counted one (كيس).
+      expect(_problem3(quantity: '4,5'), s1);
+      expect(_problem3(unit: 'كيس', quantity: '4,5'), s2);
+      expect(_problem3(quantity: '1.2.3'), s3);
+      expect(_problem3(unit: 'كيس', quantity: '1.2.3'), s4);
+      expect(_problem3(quantity: '2.500'), s6);
+      expect(_problem3(quantity: '2،500'), s1);
+      expect(_problem3(quantity: '1.125'), isNull, reason: 'a third decimal of a measure is a decimal');
+      expect(_problem3(quantity: '1,000'), isNull, reason: 'a clean grouping is read');
+      expect(_problem3(unit: 'كيس', quantity: '1,000'), isNull);
+      expect(_problem3(unit: 'كيس', quantity: '4،500'), isNull, reason: '«،» is read in a whole-number box');
+      expect(_problem3(unit: 'كيس', quantity: '2.5'), 'تُحسب الأكياس بالعدد الصحيح، فاكتب رقمًا بلا كسور، مثل 3', reason: 'IN-3\'s sentence is unchanged');
+      // The lowest order, said once the quantity can be read.
+      expect(_problem3(quantity: '100', minOrder: '4,5'), s1);
+      expect(_problem3(unit: 'كيس', quantity: '100', minOrder: '1.2.3'), s4);
+      expect(_problem3(quantity: '100', minOrder: '2.500'), s6);
+      expect(_problem3(quantity: '5000', minOrder: '1,000'), isNull);
+      expect(_problem3(quantity: '4,5', minOrder: '2.500'), s1, reason: 'the quantity first: the lowest order waits until the quantity can be read');
+      // The price.
+      expect(_problem3(price: '4,5'), s1);
+      expect(_problem3(price: '10.000'), s5);
+      expect(_problem3(price: '1.2.3'), s3);
+      expect(_problem3(price: '10,000'), isNull);
+      expect(_problem3(price: '10،000'), isNull);
+      expect(_problem3(price: '12,345.75'), isNull);
+      expect(_problem3(price: '2.500'), s5, reason: 'money: «2.500» is a third decimal, never 2.5');
     });
 
     test('L2: A FRACTION ON A COUNTED UNIT says «تُحسب الأكياس بالعدد الصحيح…» (its own plural), said BEFORE the lowest order is compared with the quantity (P5: 2.5 طن, then the unit became a bag)', () {

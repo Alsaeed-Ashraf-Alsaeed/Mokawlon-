@@ -5,6 +5,10 @@
 // THE SAME NUMBER BOX IN THE PROPERTY AND THE PROJECT FORMS (goods IN-3; PLAN-IN §2c, W8, W10). `SpecFieldInput` is shared by three forms; the goods lane changes its integer and decimal boxes, so the other two
 // are driven here as a seller drives them, to hold what the plan says of them: the box keeps the point it is given («4.5», «٤٫٥»), says «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under itself, and the form
 // is handed NO answer for a fraction (their lanes' call; null until they move the check into the shared one). The goods form is in goods_number_boxes_test.dart.
+//
+// GOODS IN-4 (R66): the goods form's number boxes now KEEP a comma, a space or a second point and name it (`sendsFraction: true`); these two forms stay byte for byte what they were. The last two tests drive
+// the REAL pages to the specs step and hold their boxes to today's behaviour, typed and pasted: «4,5» is 45, «1.2.3» is 1.23 (pasted: refused whole), a «ريال» question's «10.000» and a decimal's «2.500» are
+// kept as written and read as 10 and 2.5, and none of the new sentences is drawn. A mutant that gives the shared box the new rule everywhere is killed by them.
 // Fixtures: backend/etl/fixtures/known-numbers.txt (+966500000001).
 import 'dart:convert';
 
@@ -186,5 +190,134 @@ void main() {
     final SpecFieldInput q = _asked(tester);
     expect(q.sendsFraction, isFalse, reason: 'the project form keeps null for a fraction until its lane moves the check');
     await _holdsTheSentence(tester, q);
+  });
+
+  /// What the property and request pages' boxes do TODAY with a mark or a second point (goods IN-4, R66: the new rule is the goods form's alone): for the first question of each kind the page draws.
+  /// [asked] are the questions to hold, by key; each is typed and pasted with each row. Nothing is said under a box but the integer question's fraction sentence.
+  Future<void> holdsTodaysBoxes(WidgetTester tester, List<String> asked) async {
+    for (final String key in asked) {
+      final Finder question = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == key, description: 'the question $key');
+      expect(question, findsOneWidget, reason: 'the page asks «$key»');
+      final SpecFieldInput q = tester.widget<SpecFieldInput>(question);
+      expect(q.sendsFraction, isFalse, reason: '$key: the form keeps the box as it was');
+      final Finder box = _boxOf(q);
+      final bool integer = q.field.kind == SpecKind.integer;
+      final bool riyal = q.field.unit == 'ريال';
+      // (input, typed, pasted)
+      final List<(String, String, String)> rows = <(String, String, String)>[
+        ('4,5', '45', '45'),
+        ('4 500', '4500', '4500'),
+        ('4،500', '4500', ''),
+        ('1.2.3', '1.23', ''),
+        if (!integer) ('2.500', '2.500', '2.500'),
+        if (riyal) ('10.000', '10.000', '10.000'),
+      ];
+      for (final (String, String, String) row in rows) {
+        await tester.ensureVisible(box);
+        await tester.pump();
+        await tester.enterText(box, '');
+        await tester.pump();
+        await _type(tester, box, row.$1);
+        expect(tester.widget<TextField>(box).controller!.text, row.$2, reason: '$key typed «${row.$1}»');
+        expect(find.byKey(ValueKey<String>('spec-marks-$key')), findsNothing, reason: '$key typed «${row.$1}»: no new sentence');
+        await tester.enterText(box, '');
+        await tester.pump();
+        await tester.enterText(box, row.$1);
+        await tester.pump();
+        expect(tester.widget<TextField>(box).controller!.text, row.$3, reason: '$key pasted «${row.$1}»');
+        expect(find.byKey(ValueKey<String>('spec-marks-$key')), findsNothing, reason: '$key pasted «${row.$1}»: no new sentence');
+      }
+    }
+  }
+
+  Future<void> openProperty(WidgetTester tester, {required String typeKey, required String offer}) async {
+    final String? wasPhone = userPhone;
+    final bool wasGuest = isGuestUser;
+    addTearDown(() {
+      userPhone = wasPhone;
+      isGuestUser = wasGuest;
+      RegaChecks.debugOverride = null;
+      NafathMfa.debugOverride = null;
+    });
+    RegaChecks.debugOverride = _Rega();
+    NafathMfa.debugOverride = _Nafath();
+    userPhone = '+966500000001';
+    isGuestUser = false;
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'propertyDraft|+966500000001': jsonEncode(<String, Object?>{
+        'savedAt': DateTime.now().toString(), 'typeKey': typeKey, 'offer': offer, 'city': 'الرياض', 'district': 'النرجس', 'lat': 24.83, 'lng': 46.65, 'specs': <String, dynamic>{},
+      }),
+    });
+    final PropertiesCubit properties = PropertiesCubit(propertiesWrites: _Writes())..bind('+966500000001');
+    properties.mine = <Property>[];
+    final UsersCubit users = UsersCubit();
+    addTearDown(properties.close);
+    addTearDown(users.close);
+    tester.view.physicalSize = const Size(1080, 4800);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(
+        locale: const Locale('ar'),
+        home: Directionality(
+          textDirection: TextDirection.rtl,
+          child: MultiBlocProvider(
+            providers: <BlocProvider<dynamic>>[BlocProvider<PropertiesCubit>.value(value: properties), BlocProvider<UsersCubit>.value(value: users)],
+            child: PropertyFormPage(user: UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'السعيد', 'location': 'الرياض'}), cubit: users),
+          ),
+        ),
+      ),
+    ));
+    for (int i = 0; i < 6; i++) {
+      await tester.pump(const Duration(milliseconds: 100));
+    }
+    for (int step = 0; step < 2; step++) {
+      await tester.tap(find.text('التالي'));
+      for (int i = 0; i < 6; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+  }
+
+  testWidgets('IN-4 PROPERTY (R66): a monthly rent of an apartment keeps its boxes as they were: «4,5» is 45, «1.2.3» is 1.23, «10.000» in «التأمين» stays «10.000» and no new sentence is drawn', (WidgetTester tester) async {
+    await openProperty(tester, typeKey: 'apartment', offer: 'monthlyRent');
+    expect(find.text('مواصفات شقة'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
+    await holdsTodaysBoxes(tester, <String>[tester.widget<SpecFieldInput>(_firstInteger.first).field.key]);
+    // The rent block is drawn below the apartment's own questions, and the list builds only what is near the screen: scroll to the deposit before holding it.
+    final Finder deposit = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == 'deposit', description: 'the deposit question');
+    await tester.scrollUntilVisible(deposit, 400, scrollable: find.byWidgetPredicate((Widget w) => w is Scrollable && w.axisDirection == AxisDirection.down).first);
+    expect(deposit, findsOneWidget, reason: 'a monthly rent asks the deposit, a «ريال» question');
+    await holdsTodaysBoxes(tester, <String>['deposit']);
+  });
+
+  testWidgets('IN-4 PROJECT (R66): a solar request keeps its boxes as they were: «4,5» is 45, «1.2.3» is 1.23, «10.000» in the monthly bill stays «10.000» and no new sentence is drawn', (WidgetTester tester) async {
+    final String? wasPhone = userPhone;
+    addTearDown(() => userPhone = wasPhone);
+    userPhone = '+966500000001';
+    tester.view.physicalSize = const Size(1080, 4800);
+    tester.view.devicePixelRatio = 2.625;
+    addTearDown(tester.view.reset);
+    final UsersCubit users = UsersCubit();
+    addTearDown(users.close);
+    final UserModel user = UserModel.fromJson(<String, dynamic>{'phone': '+966500000001', 'name': 'سلطان', 'location': 'الرياض'});
+    SharedPreferences.setMockInitialValues(<String, Object>{
+      'requestFormDraft|+966500000001': jsonEncode(<String, dynamic>{
+        'savedAt': DateTime.now().toString(), 'typeKey': 'solar', 'scope': 'supplyAndInstall', 'specs': <String, dynamic>{},
+        'city': 'الرياض', 'locationUrl': '', 'budgetMin': '200000', 'budgetMax': '400000',
+        'services': <dynamic>[], 'isUrgent': false, 'details': 'تركيب ألواح شمسية لفيلا في الرياض وربطها بالشبكة', 'images': <dynamic>[], 'inspiration': <dynamic>[],
+      }),
+    });
+    await tester.pumpWidget(ScreenUtilInit(
+      designSize: const Size(400, 800),
+      builder: (BuildContext context, Widget? _) => MaterialApp(home: RequestFormPage(cubit: users, user: user)),
+    ));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('التالي'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('الخطوة 2 من 6'), findsOneWidget, reason: 'the specs step, or nothing below proves anything');
+    final Finder bill = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == 'solarMonthlyBill');
+    expect(bill, findsOneWidget, reason: 'a solar request asks the monthly bill, a «ريال» question');
+    await holdsTodaysBoxes(tester, <String>['solarMonthlyBill']);
   });
 }

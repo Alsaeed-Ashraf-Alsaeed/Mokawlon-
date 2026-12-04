@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 
 import '../../../data/catalogue/spec_field.dart' show kOtherOption, kOtherTextMax, otherAnswer, otherText, isOtherAnswer, withoutOtherForbidden;
+import '../../../data/form_number_text.dart';
 import '../../../data/text_cut.dart' show cutText;
 import '../../../data/properties/property_schema.dart';
 import '../../../styles/app_theme.dart';
@@ -130,10 +131,16 @@ class SpecFieldInput extends StatefulWidget {
   /// marketplace form does not, and its questions are unchanged.
   final bool allowOther;
 
-  /// What an INTEGER question's box answers for a fraction, which is a digit after the point («4500.5», and «4500.0», «4.000» too: R54). The box keeps the point it is given and says «{السؤال}: أدخل
-  /// رقمًا صحيحًا بلا كسور» under itself while it holds one, in every form. The goods form passes true: its gate refuses the number (a double) with the same sentence, so it has to be told the number.
-  /// Property and project keep false (the answer is null, as it always was) until their lanes move the whole-number check into the shared [validateSpecField]. A value with no digit after its point
-  /// («4500», «4500.») is answered as the int 4500 either way.
+  /// Whether the form REFUSES what the box names, so the box keeps what it cannot read and says so under itself (goods IN-4 R66, which owns the word «refuses»: the goods form passes true).
+  ///
+  /// False is the box as it always was, byte for byte, in the property, project and request forms: a comma, a thousands mark or a space between digits is dropped at the key («4,5» is 45), a second
+  /// point is refused («1.2.3» is 1.23), a third decimal of a «ريال» question is read as the number («10.000» is 10), and an INTEGER question's fraction («4500.5», and «4500.0», «4.000» too: R54) is
+  /// kept with the sentence «{السؤال}: أدخل رقمًا صحيحًا بلا كسور» under the box and answered `null`.
+  ///
+  /// True: the box answers the number when it can read the text (a clean grouping is read: «10,000» is 10000), a DOUBLE for a fraction in an integer question, and the RAW trimmed text when it names what
+  /// it cannot read («4,5», «1.2.3», «10.000» in a «ريال» question, «2.500» in a measure question: [readFormNumber]), so the form's gate can refuse it by name and nothing is ever sent as a different
+  /// number. It also says its own sentence ([numberBoxSentence]) under every kind of number box, not only the integer one. Property and project move to true when their lanes move the whole-number
+  /// check into the shared [validateSpecField] and add the third-decimal one (PROP-NUM). A value with no digit after its point («4500», «4500.») is answered as the int 4500 either way.
   final bool sendsFraction;
 
   /// The form already says something under this question (a mark of its gate): the box does not say its own sentence beside it, so there is one sentence under a question, never two.
@@ -492,6 +499,44 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
     );
   }
 
+  /// The sentence under a number box that KEEPS what it cannot read ([SpecFieldInput.sendsFraction]), or nothing: the reader's one problem for what the box holds ([readFormNumber]), in the order
+  /// the reader says it (a mark, a second point, then what the kind adds). IN-3's fraction sentence keeps its key, `spec-whole-{key}`; the new ones are `spec-marks-{key}`. Like
+  /// [_wholeNumberSentence] it reads the controller itself, so it is there from the first frame for a stored text and goes the moment the text is mended, whoever rebuilds the page.
+  Widget _numberSentence(NumberBoxKind kind) {
+    final TextEditingController controller = _controller!;
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (BuildContext context, Widget? _) {
+        final NumberTextProblem? problem = readFormNumber(controller.text, kind).problem;
+        if (problem == null) return const SizedBox.shrink();
+        final bool fraction = problem == NumberTextProblem.fraction;
+        final String? words = fraction ? '${widget.field.label}: أدخل رقمًا صحيحًا بلا كسور' : numberBoxSentence(problem, kind, label: widget.field.label);
+        if (words == null) return const SizedBox.shrink();
+        return Padding(
+          padding: EdgeInsets.only(top: 4.h),
+          child: Text(
+            words,
+            key: ValueKey<String>('${fraction ? 'spec-whole-' : 'spec-marks-'}${widget.field.key}'),
+            textAlign: TextAlign.start,
+            style: TextStyle(fontSize: 11.5.r, height: 1.5, color: const Color(0xFFB3261E)),
+          ),
+        );
+      },
+    );
+  }
+
+  /// What a number box that keeps what it cannot read ([SpecFieldInput.sendsFraction]) answers for [text], already trimmed and not empty: the number when [readFormNumber] reads it (the int for a whole
+  /// value in an integer question), the double for an integer question's fraction, and the raw text for anything the reader names, so the form's gate refuses it by name and it is never sent as a number.
+  dynamic _keptAnswer(String text, NumberBoxKind kind) {
+    final FormNumberReading r = readFormNumber(text, kind);
+    final num? value = r.value;
+    if (r.problem == null) {
+      if (value == null || !value.isFinite) return null;
+      return widget.field.kind == SpecKind.integer ? value.truncate() : value;
+    }
+    return r.problem == NumberTextProblem.fraction ? value : text;
+  }
+
   Widget _textInput() {
     final bool numeric = widget.field.kind != SpecKind.text;
     return Column(
@@ -511,12 +556,15 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
               : TextInputType.text,
           // A number is READ the way it is meant, never filtered: the digits of every script as 0-9 and «٫» as the point, so «4500٫5» is 4500.5 and not 45005. The filter that was here dropped «٫» and
           // every Arabic-Indic and Persian digit WITHOUT A WORD and the next digit landed after the gap. Spaces go first (a pasted «4 500»); a second point, a 4th decimal and a 13th character are refused.
-          inputFormatters: numeric
-              ? <TextInputFormatter>[
-                  FilteringTextInputFormatter.deny(RegExp(r'\s')),
-                  FormNumberFormatter(places: 3, maxLength: 12),
-                ]
-              : null,
+          // A form that refuses what the box names (goods) gets the box that KEEPS what it cannot read (marks, spaces, a second point) and names it; every other form gets the box as it was.
+          inputFormatters: !numeric
+              ? null
+              : widget.sendsFraction
+                  ? <TextInputFormatter>[FormNumberFormatter(places: 3, maxLength: 12, keepsMarks: true)]
+                  : <TextInputFormatter>[
+                      FilteringTextInputFormatter.deny(RegExp(r'\s')),
+                      FormNumberFormatter(places: 3, maxLength: 12),
+                    ],
           textDirection: numeric ? TextDirection.ltr : TextDirection.rtl,
           textAlign: numeric ? TextAlign.left : TextAlign.right,
           style: TextStyle(fontSize: 14.r),
@@ -544,13 +592,16 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             final String text = raw.trim();
             if (text.isEmpty) {
               widget.onChanged(null);
+            } else if (numeric && widget.sendsFraction) {
+              widget.onChanged(_keptAnswer(text, specNumberKind(widget.field)!));
             } else if (widget.field.kind == SpecKind.integer) {
               final num? n = num.tryParse(text);
               if (n == null || !n.isFinite) {
                 widget.onChanged(null);
               } else if (_holdsAFraction(text)) {
-                // A digit after the point (R54: «4500.0», «4.000», «10.000» too): the DOUBLE where the form sends fractions, so its gate can refuse it, and null where it does not. Never the int 4 or 10.
-                widget.onChanged(widget.sendsFraction ? n : null);
+                // A digit after the point (R54: «4500.0», «4.000», «10.000» too) in a form that does not refuse what the box names: null, as it always was. Never the int 4 or 10. (A form that does, `sendsFraction`,
+                // is answered above by [_keptAnswer]: the DOUBLE, so its gate can refuse it.)
+                widget.onChanged(null);
               } else {
                 // A whole number, «4500.» (a bare point) too, is the int 4500, so it is written 4500 and never 4500.0.
                 widget.onChanged(n.truncate());
@@ -562,7 +613,11 @@ class _SpecFieldInputState extends State<SpecFieldInput> {
             }
           },
         ),
-        if (widget.field.kind == SpecKind.integer && !widget.alreadyMarked) _wholeNumberSentence(),
+        // The sentence is always a later child of the same column, so the box keeps its place in the tree (and its editing state and keyboard) when the sentence comes and goes.
+        if (numeric && widget.sendsFraction && !widget.alreadyMarked)
+          _numberSentence(specNumberKind(widget.field)!)
+        else if (widget.field.kind == SpecKind.integer && !widget.sendsFraction && !widget.alreadyMarked)
+          _wholeNumberSentence(),
       ],
     );
   }
