@@ -20,6 +20,8 @@ const ERROR_ONLY = {
   required: ['error'],
 } as const;
 const MODERATOR_STATUSES: ModeratorStatus[] = ['received', 'inReview', 'awaitingComplainant', 'resolved', 'rejected'];
+/** All seven `complaint_status` values: the state a moderator SAW may be any of them, `appealed` (open, and decidable) included — `MODERATOR_STATUSES` is what he may SET (pwR5-Q3a). */
+const SEEN_STATUSES = ['received', 'inReview', 'awaitingComplainant', 'appealed', 'resolved', 'rejected', 'withdrawn'] as const;
 const ACTIONS = ['underStudy', 'clarificationRequested', 'adCorrected', 'adRemoved', 'advertiserWarned', 'advertiserSuspended', 'listingLicenceChecked',
   'refunded', 'platformFixed', 'referredToAuthority', 'noViolationFound', 'outOfScope', 'duplicate', 'none'] as const;
 
@@ -108,17 +110,20 @@ export function registerComplaintAdminRoutes(app: FastifyInstance, deps: AuthRou
     schema: {
       params: { type: 'object', required: ['caseNumber'], properties: { caseNumber: CASE } },
       body: { type: 'object', additionalProperties: false, required: ['status', 'action'],
-        properties: { status: { type: 'string', enum: MODERATOR_STATUSES }, action: { type: 'string', enum: [...ACTIONS] }, note: { type: ['string', 'null'], maxLength: 1000 } } },
+        properties: { status: { type: 'string', enum: MODERATOR_STATUSES }, action: { type: 'string', enum: [...ACTIONS] }, note: { type: ['string', 'null'], maxLength: 1000 },
+          seenStatus: { type: 'string', enum: [...SEEN_STATUSES] } } },
       response: { 200: { type: 'object', properties: { complaint: CASE_VIEW }, required: ['complaint'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
     const { caseNumber } = req.params as { caseNumber: string };
-    const { status, action, note } = req.body as { status: ModeratorStatus; action: string; note?: string | null };
-    const out = await withActor(r.tx, r.actor, (tx) => decideComplaint(tx, caseNumber, status, action, note));
+    const { status, action, note, seenStatus } = req.body as { status: ModeratorStatus; action: string; note?: string | null; seenStatus?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => decideComplaint(tx, caseNumber, status, action, note, seenStatus));
     switch (out.outcome) {
       case 'decided': return reply.code(200).send({ complaint: out.complaint });
       case 'unknown': return fail(reply, 404, 'not_found');
+      // pwR5-Q3a: an open case that moved since the moderator read it (a colleague, the complainant's reply). A closed one keeps `closed` below.
+      case 'state_changed': return fail(reply, 409, 'conflict', { reason: 'state_changed' });
       case 'refused':
         if (out.code === 'complaint_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });
         // Closed since the page was read: a moderator never reopens one, nor answers it twice (0352).

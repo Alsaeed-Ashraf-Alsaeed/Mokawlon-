@@ -27,6 +27,7 @@ import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './listings.ts';
 import { filterListingSpecs, loadFamilies, loadListingCatalogue } from './listing-detail.ts';
 import { slugFor } from './auth.ts';
+import { moderationState } from './moderation-state.ts';
 import { requireNafath } from './nafath.ts';
 import { BadCursorError, afterNewest, cursorFor } from './cursor.ts';
 import {
@@ -894,8 +895,14 @@ export async function listingHistory(
  */
 export async function decideListing(
   tx: Queryer, id: string, status: 'approved' | 'rejected' | 'pending',
-  note?: string | null, runDays = 90,
-): Promise<'decided' | 'unknown'> {
+  note?: string | null, runDays = 90, seen?: string,
+): Promise<'decided' | 'unknown' | 'state_changed'> {
+  // pwR5-Q3a: the press says what the moderator SAW; an item that moved since is refused before the door writes (a caller that says nothing is not asked).
+  if (seen !== undefined) {
+    const held = await moderationState(tx, 'listing', id, seen, { status });
+    if (held === 'changed') return 'state_changed';
+    if (held === 'same') return 'decided';
+  }
   const { rows: [r] } = await tx.query(
     'SELECT listing_review($1, $2::moderation_status, $3, $4) AS outcome',
     [id, status, note ?? null, runDays]);

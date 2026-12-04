@@ -82,17 +82,20 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
     schema: {
       params: { type: 'object', required: ['accountId'], properties: { accountId: UUID } },
       body: { type: 'object', additionalProperties: false, required: ['status', 'submissions'],
-        properties: { status: { type: 'string', enum: ['verified', 'rejected'] }, submissions: { type: 'integer', minimum: 1 }, note: { type: ['string', 'null'], maxLength: 500 } } },
+        properties: { status: { type: 'string', enum: ['verified', 'rejected'] }, submissions: { type: 'integer', minimum: 1 }, note: { type: ['string', 'null'], maxLength: 500 },
+          // pwR5-Q3a: the state the moderator SAW; a request that moved since is refused 409 `state_changed`. Absent, the door runs as it always did.
+          seenStatus: { type: 'string', enum: ['pending', 'verified', 'rejected'] } } },
       response: { 200: ROW, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
     const { accountId } = req.params as { accountId: string };
-    const { status, submissions, note } = req.body as { status: 'verified' | 'rejected'; submissions: number; note?: string | null };
-    const out = await withActor(r.tx, r.actor, (tx) => decideVerification(tx, accountId, submissions, status, note));
+    const { status, submissions, note, seenStatus } = req.body as { status: 'verified' | 'rejected'; submissions: number; note?: string | null; seenStatus?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => decideVerification(tx, accountId, submissions, status, note, seenStatus));
     switch (out.outcome) {
       case 'decided': return reply.code(200).send(out.verification);
       case 'unknown': return fail(reply, 404, 'not_found');
+      case 'state_changed': return fail(reply, 409, 'conflict', { reason: 'state_changed' });
       case 'refused':
         // A moderator's OWN request (0524): he is a party to it, so another moderator decides. There is no tie any more that routes a request away.
         if (out.code === 'verification_party') return fail(reply, 409, 'conflict', { reason: 'party' });

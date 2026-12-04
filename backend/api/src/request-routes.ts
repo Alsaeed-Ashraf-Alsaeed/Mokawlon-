@@ -1018,6 +1018,9 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
           status: { type: 'string', enum: ['open', 'rejected'] },
           // The customer reads this. 500 is the column's own cap (0040).
           note: { type: ['string', 'null'], maxLength: 500 },
+          // pwR5-Q3a: the state the moderator SAW when he pressed. An item that moved since (a colleague decided it) is refused 409 `state_changed` and nothing is written or told;
+          // absent, the door runs as it always did (the paused site, an older build).
+          seenStatus: { type: 'string', enum: ['pending', 'open', 'rejected'] },
         },
       },
       response: {
@@ -1028,9 +1031,10 @@ export function registerRequestRoutes(app: FastifyInstance, deps: AuthRouteDeps)
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const body = req.body as { status: RequestDecision; note?: string | null };
-    const out = await withActor(r.tx, r.actor, (tx) => decideRequest(tx, id, body.status, body.note));
+    const body = req.body as { status: RequestDecision; note?: string | null; seenStatus?: string };
+    const out = await withActor(r.tx, r.actor, (tx) => decideRequest(tx, id, body.status, body.note, body.seenStatus));
     if (out.outcome === 'unknown') return fail(reply, 404, 'not_found');
+    if (out.outcome === 'state_changed') return fail(reply, 409, 'conflict', { reason: 'state_changed' });
     // 0533: a published project's refusal is a CANCEL and the customer reads the reason: the same code the price talk's missing note answers.
     if (out.outcome === 'note_required') return fail(reply, 422, 'note_required', { field: 'note' });
     return reply.code(200).send({ status: body.status, announced: out.announced });

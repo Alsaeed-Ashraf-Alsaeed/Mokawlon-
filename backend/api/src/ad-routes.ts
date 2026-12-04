@@ -376,6 +376,9 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
           note: { type: ['string', 'null'], maxLength: 300 },
           // THIRTY by default (0100), where the marketplace is 90 and the property board 60.
           runDays: { type: 'integer', minimum: 1, maximum: 365 },
+          // pwR5-Q3a: the state the moderator SAW when he pressed. An item that moved since (a colleague decided it) is refused 409 `state_changed` and nothing is written or told;
+          // absent, the door runs as it always did (the paused site, an older build).
+          seenStatus: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
         },
       },
       response: {
@@ -386,10 +389,11 @@ export function registerAdRoutes(app: FastifyInstance, deps: AuthRouteDeps): voi
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number };
+    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number; seenStatus?: string };
     const out = await withActor(r.tx, r.actor, (tx) =>
-      decideAd(tx, id, body.status, body.note, body.runDays ?? 30));
+      decideAd(tx, id, body.status, body.note, body.runDays ?? 30, body.seenStatus));
     if (out === 'unknown') return fail(reply, 404, 'not_found');
+    if (out === 'state_changed') return fail(reply, 409, 'conflict', { reason: 'state_changed' });
     return reply.code(200).send({ status: body.status });
   });
 }

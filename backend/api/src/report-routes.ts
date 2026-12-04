@@ -124,6 +124,7 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     switch (out.outcome) {
       case 'resolved': return reply.code(200).send({ report: out.report });
       case 'unknown': return fail(reply, 404, 'not_found');
+      case 'state_changed': return fail(reply, 409, 'conflict', { reason: 'state_changed' });
       case 'refused':
         if (out.code === 'report_routed') return fail(reply, 409, 'conflict', { reason: 'routed' });
         // 0519: the caller is a party of the report himself: a party never decides, and nobody else's deciding is promised.
@@ -136,14 +137,16 @@ export function registerReportRoutes(app: FastifyInstance, deps: AuthRouteDeps):
     schema: {
       params: { type: 'object', required: ['id'], properties: { id: UUID } },
       body: { type: 'object', additionalProperties: false, required: ['status'],
-        properties: { status: { type: 'string', enum: ['resolved', 'dismissed', 'pending'] }, note: { type: ['string', 'null'], maxLength: 300 }, takedown: { type: 'boolean' } } },
+        properties: { status: { type: 'string', enum: ['resolved', 'dismissed', 'pending'] }, note: { type: ['string', 'null'], maxLength: 300 }, takedown: { type: 'boolean' },
+          // pwR5-Q3a: the state the moderator SAW; an item that moved since is refused 409 `state_changed`. Absent, the door runs as it always did.
+          seenStatus: { type: 'string', enum: ['pending', 'resolved', 'dismissed'] } } },
       response: { 200: { type: 'object', properties: { report: ROW }, required: ['report'] }, ...REFUSALS },
     },
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const { status, note, takedown } = req.body as { status: 'resolved' | 'dismissed' | 'pending'; note?: string | null; takedown?: boolean };
-    return answer(reply, await withActor(r.tx, r.actor, (tx) => resolveReport(tx, id, status, note, takedown === true)));
+    const { status, note, takedown, seenStatus } = req.body as { status: 'resolved' | 'dismissed' | 'pending'; note?: string | null; takedown?: boolean; seenStatus?: string };
+    return answer(reply, await withActor(r.tx, r.actor, (tx) => resolveReport(tx, id, status, note, takedown === true, seenStatus)));
   });
   app.post('/api/v1/admin/reports/:id/restore', {
     schema: {

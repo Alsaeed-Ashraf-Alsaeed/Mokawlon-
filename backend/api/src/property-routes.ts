@@ -546,6 +546,9 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
           // How long an approved advertisement runs. SIXTY days by default here and ninety on
           // the marketplace, because a property advertisement's run is bounded by its licence.
           runDays: { type: 'integer', minimum: 1, maximum: 365 },
+          // pwR5-Q3a: the state the moderator SAW when he pressed. An item that moved since (a colleague decided it) is refused 409 `state_changed` and nothing is written or told;
+          // absent, the door runs as it always did (the paused site, an older build).
+          seenStatus: { type: 'string', enum: ['pending', 'approved', 'rejected'] },
         },
       },
       response: {
@@ -556,12 +559,13 @@ export function registerPropertyRoutes(app: FastifyInstance, deps: AuthRouteDeps
   }, async (req, reply) => {
     const r = await elevated(req, reply); if (!r) return reply;
     const { id } = req.params as { id: string };
-    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number };
+    const body = req.body as { status: 'approved' | 'rejected'; note?: string | null; runDays?: number; seenStatus?: string };
     const out = await withActor(r.tx, r.actor, (tx) =>
-      decideProperty(tx, id, body.status, body.note, body.runDays ?? 60));
+      decideProperty(tx, id, body.status, body.note, body.runDays ?? 60, body.seenStatus));
     // A withdrawn advertisement answers the same as one that never existed, which is what it
     // is from the queue's point of view (0249).
     if (out === 'unknown') return fail(reply, 404, 'not_found');
+    if (out === 'state_changed') return fail(reply, 409, 'conflict', { reason: 'state_changed' });
     return reply.code(200).send({ status: body.status });
   });
 }

@@ -7,6 +7,7 @@
 // worker writes one (below). A document is reached through the
 // door that records the look and answers the key — never by the key itself.
 import type { Queryer } from './properties.ts';
+import { moderationState } from './moderation-state.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
@@ -122,13 +123,18 @@ export async function openVerificationDocument(tx: Queryer, accountId: string, o
 export type VerdictOutcome =
   | { outcome: 'decided'; verification: QueuedVerification }
   | { outcome: 'unknown' }
+  | { outcome: 'state_changed' }
   | { outcome: 'refused'; code: 'verification_party' | 'verification_replaced' | 'verdict_status' | 'verdict_submission' | 'moderator_elevated' };
 
 /** P5. The verdict, on the submission the moderator read (`submissions`): the door refuses one that was replaced. */
-export async function decideVerification(tx: Queryer, accountId: string, submissions: number, status: 'verified' | 'rejected', note?: string | null): Promise<VerdictOutcome> {
+export async function decideVerification(tx: Queryer, accountId: string, submissions: number, status: 'verified' | 'rejected', note?: string | null, seen?: string): Promise<VerdictOutcome> {
   await tx.query('SAVEPOINT verification_verdict');
   try {
-    await tx.query('SELECT verification_decide($1, $2, $3::verification_status, $4)', [accountId, submissions, status, note ?? null]);
+    // pwR5-Q3a: the press says what the moderator SAW (`seen`), asked first and inside the savepoint; the door's own `submissions` test still runs after it (a request sent again returns to
+    // `pending`, so `seen` still holds and `verification_replaced` stops it). `same`: his own verdict landed, so the door is not run again.
+    const held = seen === undefined ? 'holds' : await moderationState(tx, 'verification', accountId, seen, { status });
+    if (held === 'changed') { await tx.query('RELEASE SAVEPOINT verification_verdict'); return { outcome: 'state_changed' }; }
+    if (held !== 'same') await tx.query('SELECT verification_decide($1, $2, $3::verification_status, $4)', [accountId, submissions, status, note ?? null]);
     await tx.query('RELEASE SAVEPOINT verification_verdict');
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT verification_verdict');

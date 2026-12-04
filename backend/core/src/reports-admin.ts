@@ -8,6 +8,7 @@
 // moderator is free, when `report_resolve` lets them decide and records it (0519): each card says which, BEFORE the press (`routed`, `inConflict`). A moderator who
 // is himself a party (the reported or the reporter) never decides it, deadlock or not (0519, `party`).
 import type { Queryer } from './properties.ts';
+import { moderationState } from './moderation-state.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
@@ -173,12 +174,16 @@ export async function reportOf(tx: Queryer, id: string): Promise<QueuedReport | 
 export type ResolveOutcome =
   | { outcome: 'resolved'; report: QueuedReport }
   | { outcome: 'unknown' }
+  | { outcome: 'state_changed' }
   | { outcome: 'refused'; code: 'report_routed' | 'report_party' | 'takedown_unavailable' | 'takedown_target_required' | 'takedown_not_theirs' | 'restore_nothing' | 'restore_replaced' | 'restore_cancelled' | 'moderator_elevated' };
 
-async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]): Promise<ResolveOutcome> {
+async function verdict(tx: Queryer, id: string, sql: string, params: unknown[], seen?: { value: string; status: string }): Promise<ResolveOutcome> {
   await tx.query('SAVEPOINT report_verdict');
   try {
-    await tx.query(sql, params);
+    // pwR5-Q3a: asked first, inside the savepoint, so `moderator_elevated` maps as the door's own does. `same`: his own press landed, so the door is not run again.
+    const held = seen === undefined ? 'holds' : await moderationState(tx, 'report', id, seen.value, { status: seen.status });
+    if (held === 'changed') { await tx.query('RELEASE SAVEPOINT report_verdict'); return { outcome: 'state_changed' }; }
+    if (held !== 'same') await tx.query(sql, params);
     await tx.query('RELEASE SAVEPOINT report_verdict');
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT report_verdict');
@@ -192,8 +197,8 @@ async function verdict(tx: Queryer, id: string, sql: string, params: unknown[]):
 }
 
 /** O3. Close (or reopen with `pending`), taking the content down in the same statement when asked. */
-export const resolveReport = (tx: Queryer, id: string, status: 'resolved' | 'dismissed' | 'pending', note?: string | null, takedown = false) =>
-  verdict(tx, id, 'SELECT report_resolve($1, $2::report_status, $3, $4)', [id, status, note ?? null, takedown]);
+export const resolveReport = (tx: Queryer, id: string, status: 'resolved' | 'dismissed' | 'pending', note?: string | null, takedown = false, seen?: string) =>
+  verdict(tx, id, 'SELECT report_resolve($1, $2::report_status, $3, $4)', [id, status, note ?? null, takedown], seen === undefined ? undefined : { value: seen, status });
 /** O3's undo: what a report took down comes back, and the report is dismissed. */
 export const restoreReport = (tx: Queryer, id: string, note?: string | null) =>
   verdict(tx, id, 'SELECT report_restore($1, $2)', [id, note ?? null]);

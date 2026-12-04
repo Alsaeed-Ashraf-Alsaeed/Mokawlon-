@@ -12,6 +12,7 @@
 // the intake address, the source digest, and the evidence's object path — a file is reached
 // through the route that signs a GET for it, never by its key.
 import type { Queryer } from './properties.ts';
+import { moderationState } from './moderation-state.ts';
 // The cursor is `cursor.ts`'s — the module whose header records the defect this batch earned a
 // THIRD time before finding it: minting from the display value of a timestamp (milliseconds)
 // where the key has microseconds. `sort_key` is selected `::text` and minted from, never from a Date.
@@ -148,16 +149,21 @@ export type ModeratorStatus = 'received' | 'inReview' | 'awaitingComplainant' | 
 export type DecideComplaintOutcome =
   | { outcome: 'decided'; complaint: ModeratorCase }
   | { outcome: 'unknown' }
+  | { outcome: 'state_changed' }
   | { outcome: 'refused'; code: 'complaint_routed' | 'status_complainants' | 'decision_required' | 'moderator_elevated' | 'case_closed' };
 
 /**
  * Q9. The decision: the door's, with its clock, its stage and — in conflict — its internal admission. A case closed
  * since the page was read (resolved, rejected, or withdrawn by its complainant) takes none: `case_closed` (0352).
  */
-export async function decideComplaint(tx: Queryer, caseNumber: string, status: string, action: string, note?: string | null): Promise<DecideComplaintOutcome> {
+export async function decideComplaint(tx: Queryer, caseNumber: string, status: string, action: string, note?: string | null, seen?: string): Promise<DecideComplaintOutcome> {
   await tx.query('SAVEPOINT complaint_decision');
   try {
-    await tx.query('SELECT complaint_decide($1, $2::complaint_status, $3::complaint_action, $4)', [caseNumber, status, action, note ?? null]);
+    // pwR5-Q3a: asked FIRST, before the door's `complaint_routed` (an open case that moved is `state_changed`, and the register read again shows the tie); a CLOSED case
+    // passes through, so the door's own `case_closed` and its quiet no-op keep their order. `same`: his own move landed (the door's «same decision twice» test, and he made it).
+    const held = seen === undefined ? 'holds' : await moderationState(tx, 'complaint', caseNumber, seen, { status, action, note });
+    if (held === 'changed') { await tx.query('RELEASE SAVEPOINT complaint_decision'); return { outcome: 'state_changed' }; }
+    if (held !== 'same') await tx.query('SELECT complaint_decide($1, $2::complaint_status, $3::complaint_action, $4)', [caseNumber, status, action, note ?? null]);
     await tx.query('RELEASE SAVEPOINT complaint_decision');
   } catch (err) {
     await tx.query('ROLLBACK TO SAVEPOINT complaint_decision');

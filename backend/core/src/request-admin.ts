@@ -8,6 +8,7 @@
 // policy and is refused by the door, in that order.
 import { historyPage, inOrder, type HistoryTab } from './queue-history.ts';
 import type { Queryer } from './properties.ts';
+import { moderationState } from './moderation-state.ts';
 
 export interface QueuedRequest {
   id: string;
@@ -136,10 +137,19 @@ export type DecideRequestOutcome = { outcome: 'decided'; announced: number } | {
  * told), so the customer must be given the reason; an empty or missing note is refused before anything is written. The route answers 422, the existing code.
  */
 export async function decideRequest(
-  tx: Queryer, id: string, status: RequestDecision, note?: string | null,
-): Promise<DecideRequestOutcome> {
+  tx: Queryer, id: string, status: RequestDecision, note?: string | null, seen?: string,
+): Promise<DecideRequestOutcome | { outcome: 'state_changed' }> {
   await tx.query('SAVEPOINT request_decision');
   try {
+    // pwR5-Q3a: the press says what the moderator SAW. A project that moved since (a colleague decided it, it left review, the customer withdrew it) is
+    // refused before the door writes; his own earlier press that landed is answered as done. Inside the savepoint, as the door's own refusals are.
+    if (seen !== undefined) {
+      const held = await moderationState(tx, 'request', id, seen, { status });
+      if (held === 'changed' || held === 'same') {
+        await tx.query('RELEASE SAVEPOINT request_decision');
+        return held === 'changed' ? { outcome: 'state_changed' } : { outcome: 'decided', announced: 0 };
+      }
+    }
     const { rows: [r] } = await tx.query(
       'SELECT request_review($1, $2::request_status, $3) AS announced', [id, status, note ?? null]);
     await tx.query('RELEASE SAVEPOINT request_decision');
