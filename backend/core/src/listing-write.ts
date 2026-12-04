@@ -70,7 +70,8 @@ export interface ListingDraft {
 export type CreateOutcome =
   | { outcome: 'created'; id: string; slug: string }
   | { outcome: 'unknown_category' | 'unknown_offer' | 'offer_not_for_category' | 'unknown_unit' | 'unknown_city'
-      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | 'price_unit_not_for_offer' | KeepRefusal }
+      | 'unknown_photo' | 'too_many_photos' | 'needs_a_photo' | 'too_many_pending' | 'price_unit_not_for_offer'
+      | 'price_text_disagrees' | KeepRefusal }
   | PriceRefusal;
 
 /**
@@ -136,6 +137,32 @@ export function priceRefusal(draft: ListingDraft): PriceRefusal | null {
   }
   if (quantity > 0 && minOrder > quantity) return { outcome: 'min_order_above_quantity' };
   return null;
+}
+
+/**
+ * THE NUMBER AND THE SELLER'S WORDS CANNOT DISAGREE, asked first (goods E1). `listings_check5` (0090) refuses a row whose `price_text`
+ * parses to a number that `price` does not equal to two places, and a client that sent such a pair earned a 23514 that the create loop and
+ * the edit's UPDATE do not catch: a 500 and a failure report for a draft the seller can fix. The app's own form can send one (an old listing
+ * whose price box the opener emptied, still carrying its old words), so the door asks and answers by name, as it does for the lowest order
+ * above the quantity.
+ *
+ * IT ASKS THE DATABASE'S OWN FUNCTION, never a copy of the parser: `parse_loose_price` folds Arabic-Indic and Persian digits, reads «٫٬» and
+ * decides what a comma is, and two copies of it already exist outside the database (the app's `parseLoosePrice` and the migration script's `parsePrice`).
+ * The mirror is the CHECK's own sentence, with its two arms: the words must parse (`IS NOT NULL`: words that parse to nothing, «عند
+ * الطلب», «0», «1.2.3», disagree with nothing) and the price, rounded to two places as the column rounds it, must be that number, rounded
+ * the same. `price` null beside words that parse is a disagreement (`IS DISTINCT FROM`, not `<>`: a null price is the case this exists for).
+ * The answer is never NULL, so a NULL cannot pass for «agrees». `price_text` is compared RAW, as the column stores it. Held to the CHECK by a
+ * differential grid (listing-price-text.db.test.ts): every pair the table refuses is a pair this answers true for, and the reverse.
+ *
+ * Empty words (the common path, every new form: it never types them) ask nothing at all, no round trip.
+ */
+export async function priceTextDisagrees(tx: Queryer, draft: Pick<ListingDraft, 'price' | 'priceText'>): Promise<boolean> {
+  if ((draft.priceText ?? '') === '') return false;
+  const { rows: [r] } = await tx.query(
+    `SELECT parse_loose_price($1::text) IS NOT NULL
+        AND round($2::numeric, 2) IS DISTINCT FROM round(parse_loose_price($1::text), 2) AS disagrees`,
+    [draft.priceText, draft.price ?? null]);
+  return r?.disagrees === true;
 }
 
 const SLUG_ATTEMPTS = 3;
@@ -206,6 +233,8 @@ export async function createListing(
   // WHAT THE OFFER MAY SAY ABOUT ITS PRICE AND QUANTITY, before the unit is looked up: a unit on a rent is refused as a rent's, not as an unknown one.
   const priced = priceRefusal(draft);
   if (priced) return priced;
+  // THE WORDS AND THE NUMBER (E1): `listings_check5`, asked first. A draft with no words asks nothing.
+  if (await priceTextDisagrees(tx, draft)) return { outcome: 'price_text_disagrees' };
 
   // The unit is one the category sells in (`listing_type_units`, a composite key with the
   // category) — asked by name like the offer above it; NULL is exempt from the key, an empty
@@ -316,7 +345,7 @@ export async function createListing(
 export type EditOutcome =
   | { outcome: 'saved'; status: string }
   | { outcome: 'unknown' | 'unknown_category' | 'unknown_offer' | 'offer_not_for_category'
-      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | KeepRefusal }
+      | 'unknown_unit' | 'unknown_city' | 'unknown_photo' | 'needs_a_photo' | 'price_unit_not_for_offer' | 'price_text_disagrees' | KeepRefusal }
   | PriceRefusal;
 
 /**
@@ -369,6 +398,8 @@ export async function editListing(
   // WHAT THE OFFER MAY SAY ABOUT ITS PRICE AND QUANTITY, before the unit is looked up: a unit on a rent is refused as a rent's, not as an unknown one.
   const priced = priceRefusal(draft);
   if (priced) return priced;
+  // THE WORDS AND THE NUMBER (E1): `listings_check5`, asked first. A draft with no words asks nothing.
+  if (await priceTextDisagrees(tx, draft)) return { outcome: 'price_text_disagrees' };
 
   // The unit is one the category sells in (`listing_type_units`, a composite key with the
   // category) — asked by name like the offer above it; NULL is exempt from the key, an empty

@@ -276,8 +276,11 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       unitKey: { type: ['string', 'null'], maxLength: 24 },
       unitRaw: { type: ['string', 'null'], maxLength: 24 },
       minOrder: { type: 'number', minimum: 0, maximum: 99999999999 },
-      // NULL is unpriced and 0 is not a price (0216), so the floor is exclusive.
-      price: { type: ['number', 'null'], exclusiveMinimum: 0, maximum: 100000000000 },
+      // NULL is unpriced and 0 is not a price (0216). The column keeps two places and rounds, so the floor is the smallest price it can keep, a
+      // halala: 0.004 passed an exclusive zero, was rounded to 0.00 and failed `listings_price_check` as a 500 (S7). `minimum`, not `multipleOf`:
+      // `multipleOf: 0.01` refuses real prices over doubles (0.07, 19.99, measured with this ajv) and would also refuse the third decimal the
+      // column rounds today (4500.456), which is no 500.
+      price: { type: ['number', 'null'], minimum: 0.01, maximum: 100000000000 },
       priceUnit: { type: ['string', 'null'], enum: [...PRICE_UNITS, null] },
       priceNegotiable: { type: 'boolean' },
       priceText: { type: 'string', maxLength: 40 },
@@ -323,6 +326,8 @@ export function registerListingRoutes(app: FastifyInstance, deps: AuthRouteDeps)
       case 'rent_period_required': return fail(reply, 409, 'conflict', { reason: 'rent_period_required', field: 'priceUnit' });
       case 'rent_has_no_quantity': return fail(reply, 409, 'conflict', { reason: 'rent_has_no_quantity', field: field ?? 'quantity' });
       case 'min_order_above_quantity': return fail(reply, 409, 'conflict', { reason: 'min_order_above_quantity', field: 'minOrder' });
+      // The seller's old words describe another price than the one sent (`listings_check5`). The box they can edit is the price's.
+      case 'price_text_disagrees': return fail(reply, 409, 'conflict', { reason: 'price_text_disagrees', field: 'price' });
       case 'unknown_city': return fail(reply, 409, 'conflict', { reason: 'unknown_city', field: 'cityId' });
       case 'needs_a_photo': return fail(reply, 422, 'needs_a_photo', { field: gallery });
       // Only a `photos` list can earn these two, and the customer's answer to both is the same:

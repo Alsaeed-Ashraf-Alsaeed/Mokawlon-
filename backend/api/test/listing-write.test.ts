@@ -9,7 +9,7 @@
 // the statements issued rather than about the rows left behind.
 import { test, describe } from 'node:test';
 import assert from 'node:assert/strict';
-import { createListing, editListing, MAX_PENDING, priceRefusal, takesTimedPrice, TIMED_PRICE_UNITS, type ListingDraft } from '../../core/src/listing-write.ts';
+import { createListing, editListing, MAX_PENDING, priceRefusal, priceTextDisagrees, takesTimedPrice, TIMED_PRICE_UNITS, type ListingDraft } from '../../core/src/listing-write.ts';
 import { PRICE_UNITS } from '../../core/src/listings.ts';
 import { resetListingCatalogue } from '../../core/src/listing-detail.ts';
 import { SpecNotWhole } from '../../core/src/spec-filter.ts';
@@ -23,6 +23,8 @@ function fakeDb(known: {
   held?: { offer_type: string; price_unit: string };
   /** The spec catalogue the filter reads (`spec_fields`, the types' groups, the groups' families): none, and the filter keeps nothing. */
   catalogue?: { fields: Record<string, unknown>[]; typeGroups: Record<string, unknown>[]; families: Record<string, unknown>[] };
+  /** What the database answers to the question «do the seller's words and the number disagree?» (E1), as the row `disagrees` of that one query; omitted: false. */
+  disagrees?: boolean | null;
 } = {}) {
   const offers = known.offers ?? { sale: 'sale', wantedBuy: 'wanted', dailyRent: 'rent' };
   const types = known.types ?? ['cement'];
@@ -30,9 +32,12 @@ function fakeDb(known: {
   const cities = known.cities ?? { 7: 3 };
   const sql: string[] = [];
   const writes: unknown[][] = [];
+  /** The parameters of every question about the seller's words (E1): the raw words, then the price as sent. */
+  const asked: unknown[][] = [];
   const db = {
     async query(text: string, values: unknown[] = []) {
       sql.push(text.trim().split('\n')[0].trim());
+      if (/parse_loose_price/.test(text)) { asked.push(values); return { rows: [{ disagrees: known.disagrees ?? false }] }; }
       if (/^(INSERT INTO listings|UPDATE listings)/.test(text.trim())) writes.push(values);
       if (known.catalogue !== undefined) {
         if (/FROM spec_fields/.test(text)) return { rows: known.catalogue.fields };
@@ -68,7 +73,7 @@ function fakeDb(known: {
     },
   };
   return {
-    db, sql, wrote: () => sql.some((s) => /^INSERT INTO listings/.test(s)),
+    db, sql, asked, wrote: () => sql.some((s) => /^INSERT INTO listings/.test(s)),
     /** The `specs` the last INSERT or UPDATE of a listing carried (its last parameter, a JSON text), or null when nothing was written. */
     specsWritten: (): unknown => (writes.length === 0 ? null : JSON.parse(String(writes[writes.length - 1].at(-1)))),
   };
@@ -357,5 +362,72 @@ describe('a fraction in a whole-number question is refused BEFORE anything is wr
       assert.ok(g.sql.some((s) => /^UPDATE listings/.test(s)), 'a whole number was refused');
       assert.deepEqual(g.specsWritten(), { packSize: 12 }, 'the answer was not kept: the catalogue did not apply');
     } finally { resetListingCatalogue(); }
+  });
+});
+
+describe('the seller\'s words and the number are asked BEFORE anything is written (goods E1, the position of the check)', () => {
+  const ID = '01890a5d-ac96-774b-bcce-b30209a00001';
+  const asksWords = (sql: string[]) => sql.filter((q) => /parse_loose_price/.test(q)).length;
+
+  test('empty words ask nothing at all: no round trip on the common path, however the price is', async () => {
+    for (const over of [{}, { priceText: '' }, { price: 500 }, { priceText: '', price: null }]) {
+      const f = fakeDb();
+      assert.equal((await createListing(f.db, draft(over))).outcome, 'created', JSON.stringify(over));
+      assert.equal(asksWords(f.sql), 0, `${JSON.stringify(over)}: the database was asked about words that are not there`);
+      const g = fakeDb();
+      await editListing(g.db, ID, draft(over));
+      assert.equal(asksWords(g.sql), 0, `edit ${JSON.stringify(over)}`);
+    }
+    // And the function itself, with nothing to ask.
+    const h = fakeDb({ disagrees: true });
+    assert.equal(await priceTextDisagrees(h.db, {}), false);
+    assert.equal(await priceTextDisagrees(h.db, { priceText: '', price: 1 }), false);
+    assert.equal(h.asked.length, 0);
+  });
+
+  test('createListing: words the database says disagree are refused by name before the savepoint and the INSERT; agreeing words write', async () => {
+    const f = fakeDb({ disagrees: true });
+    assert.deepEqual(await createListing(f.db, draft({ priceText: '5000', price: 4000 })), { outcome: 'price_text_disagrees' });
+    assert.equal(f.wrote(), false, 'the row was written before the words were refused');
+    assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), 'a savepoint was opened for a draft that could not be written');
+    assert.equal(asksWords(f.sql), 1, 'the words were never asked about, so this refused nothing');
+    const g = fakeDb({ disagrees: false });
+    assert.equal((await createListing(g.db, draft({ priceText: '5000', price: 5000 }))).outcome, 'created');
+    assert.equal(g.wrote(), true, 'agreeing words were refused');
+  });
+
+  test('editListing: the same, before the savepoint and the UPDATE', async () => {
+    const f = fakeDb({ disagrees: true });
+    assert.deepEqual(await editListing(f.db, ID, draft({ priceText: '5000', price: null })), { outcome: 'price_text_disagrees' });
+    assert.ok(!f.sql.some((s) => /^SAVEPOINT/.test(s)), 'a savepoint was opened for an edit that could not be written');
+    assert.ok(!f.sql.some((s) => /^UPDATE listings/.test(s)), 'the edit wrote before it refused the words');
+    assert.equal(asksWords(f.sql), 1);
+    const g = fakeDb({ disagrees: false });
+    await editListing(g.db, ID, draft({ priceText: '5000', price: 5000 }));
+    assert.ok(g.sql.some((s) => /^UPDATE listings/.test(s)), 'agreeing words were refused');
+  });
+
+  test('the database is asked with the RAW words and the price as sent (null when there is none), and its answer is only ever `true` for a refusal', async () => {
+    const f = fakeDb();
+    await createListing(f.db, draft({ priceText: ' ٥٠٠٠ ', price: 4000 }));
+    await createListing(f.db, draft({ priceText: '5000' }));
+    await editListing(f.db, ID, draft({ priceText: 'من 500 إلى 1000', price: null }));
+    assert.deepEqual(f.asked, [[' ٥٠٠٠ ', 4000], ['5000', null], ['من 500 إلى 1000', null]]);
+    // A NULL answer, or no row, is never «disagrees»: nothing here may fail closed on a fake that answers nothing, and nothing may refuse on a NULL.
+    for (const disagrees of [null, undefined, false] as const) {
+      assert.equal(await priceTextDisagrees(fakeDb({ disagrees }).db, { priceText: '5000', price: 1 }), false, String(disagrees));
+    }
+    assert.equal(await priceTextDisagrees({ query: async () => ({ rows: [] }) }, { priceText: '5000', price: 1 }), false, 'no row');
+    assert.equal(await priceTextDisagrees(fakeDb({ disagrees: true }).db, { priceText: '5000', price: 1 }), true);
+  });
+
+  test('the pure refusals come first: a lowest order above the quantity is that refusal, and the words are not asked about', async () => {
+    const d = draft({ priceText: '5000', price: 4000, quantity: 1, minOrder: 2 });
+    const f = fakeDb({ disagrees: true });
+    assert.equal((await createListing(f.db, d)).outcome, 'min_order_above_quantity');
+    assert.equal(asksWords(f.sql), 0);
+    const g = fakeDb({ disagrees: true });
+    assert.equal((await editListing(g.db, ID, d)).outcome, 'min_order_above_quantity');
+    assert.equal(asksWords(g.sql), 0);
   });
 });
