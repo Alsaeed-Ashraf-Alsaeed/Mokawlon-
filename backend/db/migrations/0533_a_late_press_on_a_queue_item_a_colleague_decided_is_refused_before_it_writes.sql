@@ -62,9 +62,10 @@ BEGIN
     WHEN 'verification' THEN
       SELECT status::text, decided_by INTO s, by_ FROM verification_requests WHERE account_id = p_key::uuid FOR UPDATE;
     WHEN 'complaint' THEN
-      -- The case number as the door reads it (0352, 0527): upper(btrim(..)), the unique index.
+      -- The case number as the door reads it (0352, 0527), the unique index. Trimmed by `app_trim` (the set the clients trim), not by the door's `btrim`: 0339 lists the functions that still trim by
+      -- the space alone, and that list only shrinks. The route's pattern admits no blank at all, so the two read the same case.
       SELECT c.id, c.status, c.last_action::text, c.resolution_note INTO cid, cs, act, note_
-        FROM complaints c WHERE c.case_number = upper(btrim(p_key)) FOR UPDATE;
+        FROM complaints c WHERE c.case_number = upper(app_trim(p_key)) FOR UPDATE;
       IF FOUND THEN s := cs::text; END IF;
     ELSE
       RAISE EXCEPTION 'the kind of a queue item is one of seven names, and the key is given'
