@@ -58,6 +58,34 @@ Future<List<dynamic>> _pump(WidgetTester tester, SpecField field, {dynamic value
   return emitted;
 }
 
+/// The box inside a host that rebuilds on every answer and feeds it back, as every form does (`setState(() => _specs[key] = value)`). A column re-keyed by what the box says is recreated in such a host and not in
+/// [_pump]'s, which never rebuilds: the keep-its-place test needs this one.
+Future<void> _pumpHosted(WidgetTester tester, SpecField field) async {
+  tester.view.physicalSize = const Size(411 * 2.625, 914 * 2.625);
+  tester.view.devicePixelRatio = 2.625;
+  addTearDown(tester.view.reset);
+  dynamic answer;
+  await tester.pumpWidget(ScreenUtilInit(
+    designSize: const Size(400, 800),
+    builder: (BuildContext context, Widget? _) => MaterialApp(
+      home: Scaffold(
+        body: SingleChildScrollView(
+          child: StatefulBuilder(
+            builder: (BuildContext context, StateSetter setState) => SpecFieldInput(
+              key: const ValueKey<String>('hosted'),
+              field: field,
+              value: answer,
+              onChanged: (dynamic v) => setState(() => answer = v),
+              sendsFraction: true,
+            ),
+          ),
+        ),
+      ),
+    ),
+  ));
+  await tester.pump();
+}
+
 String _text(WidgetTester tester) => tester.widget<TextField>(_field).controller!.text;
 
 Future<void> _type(WidgetTester tester, String keys) async {
@@ -256,6 +284,19 @@ void main() {
         await tester.showKeyboard(_field);
         final EditableTextState before = tester.state<EditableTextState>(find.byType(EditableText));
         await _paste(tester, b.input);
+        expect(_sentenceOf(b.f, b.key), findsOneWidget);
+        expect(tester.state<EditableTextState>(find.byType(EditableText)), same(before), reason: 'the sentence came: the same editor');
+        await _paste(tester, '5');
+        expect(_sentenceOf(b.f, b.key), findsNothing);
+        expect(tester.state<EditableTextState>(find.byType(EditableText)), same(before), reason: 'the sentence went: the same editor');
+      });
+
+      testWidgets('${b.f.key}: the same editor while the FORM rebuilds on every key, typed key by key (the sentence comes mid-typing and the box and its keyboard stay)', (WidgetTester tester) async {
+        await _pumpHosted(tester, b.f);
+        await tester.showKeyboard(_field);
+        final EditableTextState before = tester.state<EditableTextState>(find.byType(EditableText));
+        await _type(tester, b.input);
+        expect(_text(tester), b.input, reason: 'every key was kept: a box recreated mid-typing loses the keys typed before the sentence came');
         expect(_sentenceOf(b.f, b.key), findsOneWidget);
         expect(tester.state<EditableTextState>(find.byType(EditableText)), same(before), reason: 'the sentence came: the same editor');
         await _paste(tester, '5');

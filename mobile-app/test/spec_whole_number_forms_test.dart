@@ -193,7 +193,8 @@ void main() {
   });
 
   /// What the property and request pages' boxes do TODAY with a mark or a second point (goods IN-4, R66: the new rule is the goods form's alone): for the first question of each kind the page draws.
-  /// [asked] are the questions to hold, by key; each is typed and pasted with each row. Nothing is said under a box but the integer question's fraction sentence.
+  /// [asked] are the questions to hold, by key; each is typed and pasted with each row. Nothing is said under a box but the integer question's fraction sentence, and the answer the PAGE holds for the
+  /// question (what it feeds back to the box as `value`, and sends) is the number the dropped text makes: «4,5» is 45, an integer question's «1.23» is no answer, a «ريال» question's «10.000» is 10.
   Future<void> holdsTodaysBoxes(WidgetTester tester, List<String> asked) async {
     for (final String key in asked) {
       final Finder question = find.byWidgetPredicate((Widget w) => w is SpecFieldInput && w.field.key == key, description: 'the question $key');
@@ -203,16 +204,17 @@ void main() {
       final Finder box = _boxOf(q);
       final bool integer = q.field.kind == SpecKind.integer;
       final bool riyal = q.field.unit == 'ريال';
-      // (input, typed, pasted)
-      final List<(String, String, String)> rows = <(String, String, String)>[
-        ('4,5', '45', '45'),
-        ('4 500', '4500', '4500'),
-        ('4،500', '4500', ''),
-        ('1.2.3', '1.23', ''),
-        if (!integer) ('2.500', '2.500', '2.500'),
-        if (riyal) ('10.000', '10.000', '10.000'),
+      // (input, the box typed, the answer typed, the box pasted, the answer pasted): a paste with a text the box refuses whole leaves the box empty and the question unanswered.
+      final List<(String, String, Object?, String, Object?)> rows = <(String, String, Object?, String, Object?)>[
+        ('4,5', '45', 45, '45', 45),
+        ('4 500', '4500', 4500, '4500', 4500),
+        ('4،500', '4500', 4500, '', null),
+        ('1.2.3', '1.23', integer ? null : 1.23, '', null),
+        if (!integer) ('2.500', '2.500', 2.5, '2.500', 2.5),
+        if (riyal) ('10.000', '10.000', 10, '10.000', 10),
       ];
-      for (final (String, String, String) row in rows) {
+      Object? held() => tester.widget<SpecFieldInput>(question).value;
+      for (final (String, String, Object?, String, Object?) row in rows) {
         await tester.ensureVisible(box);
         await tester.pump();
         await tester.enterText(box, '');
@@ -220,12 +222,14 @@ void main() {
         await _type(tester, box, row.$1);
         expect(tester.widget<TextField>(box).controller!.text, row.$2, reason: '$key typed «${row.$1}»');
         expect(find.byKey(ValueKey<String>('spec-marks-$key')), findsNothing, reason: '$key typed «${row.$1}»: no new sentence');
+        expect(held(), row.$3, reason: '$key typed «${row.$1}»: the answer the page holds');
         await tester.enterText(box, '');
         await tester.pump();
         await tester.enterText(box, row.$1);
         await tester.pump();
-        expect(tester.widget<TextField>(box).controller!.text, row.$3, reason: '$key pasted «${row.$1}»');
+        expect(tester.widget<TextField>(box).controller!.text, row.$4, reason: '$key pasted «${row.$1}»');
         expect(find.byKey(ValueKey<String>('spec-marks-$key')), findsNothing, reason: '$key pasted «${row.$1}»: no new sentence');
+        expect(held(), row.$5, reason: '$key pasted «${row.$1}»: the answer the page holds');
       }
     }
   }

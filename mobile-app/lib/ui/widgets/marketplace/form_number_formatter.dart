@@ -44,9 +44,10 @@ class FormNumberFormatter extends TextInputFormatter {
     // The unit of the limit is the reading's own (digits and the point), so «1,234,567,890,123» (13 digits, 17 characters) fits a box of 15 and a 16th digit does not; the whole text may be at most twice that,
     // so a paste of marks and spaces cannot be as long as it likes.
     if (text.replaceAll(_notDigitOrPoint, '').length > maxLength || text.length > 2 * maxLength) return oldValue;
-    // A 4th decimal is refused only where the tail is all digits: a tail that holds a mark («1.234,5», «1.000,000») or a second point is kept, and the reader names it.
+    // A 4th decimal is refused only where the tail is all digits: a tail that holds a mark («1.234,5», «1.000,000») or a second point is kept, and the reader names it. (An all-digit tail has no second point,
+    // so the digit test is the whole condition.)
     final int dot = text.indexOf('.');
-    if (dot >= 0 && text.indexOf('.', dot + 1) < 0) {
+    if (dot >= 0) {
       final String tail = text.substring(dot + 1);
       if (RegExp(r'^[0-9]*$').hasMatch(tail) && tail.length > places) return oldValue;
     }

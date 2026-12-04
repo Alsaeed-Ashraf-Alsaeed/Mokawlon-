@@ -231,6 +231,16 @@ void main() {
       expect(_total, findsNothing, reason: '«2.500» is named: no total from a number the seller did not write');
       await _put(tester, _boxOf('goods-quantity'), '1,500', typed: false);
       expect(_total, findsOneWidget, reason: '«1,500» is read');
+      expect(tester.widget<Text>(_total).data, contains('15,000'), reason: '1,500 tons at 10 riyals: the total says the number the seller wrote');
+    });
+
+    testWidgets('the total line reads a counted quantity written with «،» as the number it is: «4،500» sacks at 10 riyals is 45,000 (read as a measure it would be a mark and no quantity)', (WidgetTester tester) async {
+      await _stepThree(tester, unit: 'كيس', quantity: '');
+      await _put(tester, _boxOf('goods-quantity'), '4،500', typed: false);
+      await _put(tester, _boxOf('goods-price'), '10', typed: false);
+      expect(_marks('quantity'), findsNothing, reason: '«4،500» is read in a whole-number box');
+      expect(_total, findsOneWidget, reason: 'the total shows');
+      expect(tester.widget<Text>(_total).data, contains('45,000'), reason: '4500 sacks at 10 riyals');
     });
 
     testWidgets('a named quantity is refused at «التالي» with the box\'s words and a named lowest order after it; nothing is read as 45 or 25', (WidgetTester tester) async {
