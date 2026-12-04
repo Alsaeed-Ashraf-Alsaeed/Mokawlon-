@@ -75,6 +75,8 @@ const List<String> _wireCodes = <String>[
   'rent_period_required', 'rent_has_no_quantity', 'min_order_above_quantity',
   // Goods E6S (owner R61, 3 Dec 2026): a fraction in a whole-number question, 400 with the question's `field`. A CODE, not a conflict reason.
   'spec_not_whole',
+  // Goods E1 (owner R72, 4 Dec 2026): the old words of a price that disagree with the price sent, 409 with the reason and `field: 'price'`. A conflict reason: in BOTH tables.
+  'price_text_disagrees',
   // NOT HERE, by design: `not_a_contractor`, `nothing_uploaded`, `not_what_was_signed` and BG's `no_number` are CONFLICT
   // reasons, and their sentences live in kApiConflictMessages, which apiMessage() reads for a 409.
 ];
@@ -140,6 +142,25 @@ void main() {
     expect(kApiMessages['price_unit_not_for_offer'], pathwalks);
     expect(kApiConflictMessages['price_unit_not_for_offer'], pathwalks);
     expect(writeFailureText('price_unit_not_for_offer', otherwise: 'x'), pathwalks);
+  });
+
+  // Goods E1 (owner R72, 4 Dec 2026), written out — not read from the table under test: the server refuses a write whose old price words
+  // (`priceText`, parsed by the database) describe a number other than the price sent: `409 conflict`, reason `price_text_disagrees`, `field: 'price'`
+  // (it was a 500). A conflict REASON, so the sentence is in BOTH tables, said by `apiMessage` for the 409 and by `writeFailureText` for the token the
+  // cubit hands the page.
+  test('OLD PRICE WORDS THAT DISAGREE WITH THE PRICE (409 price_text_disagrees) read as one sentence, in both tables', () {
+    const String sentence = 'نص السعر القديم لا يطابق السعر المكتوب، أعد كتابة السعر ثم حاول مرة أخرى';
+    expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'price_text_disagrees', 'field': 'price'})), sentence);
+    expect(apiMessage(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'price_text_disagrees'})), sentence, reason: 'with or without the field');
+    expect(writeFailureText('price_text_disagrees', otherwise: 'x'), sentence, reason: 'the door the pages take');
+    expect(kApiMessages['price_text_disagrees'], sentence);
+    expect(kApiConflictMessages['price_text_disagrees'], sentence);
+    expect(sentence, isNot(kApiGenericMessage));
+    expect(sentence.endsWith('.'), isFalse, reason: 'the house form has no final stop');
+    expect(RegExp(r'[0-9٠-٩۰-۹]').hasMatch(sentence), isFalse, reason: 'no digit of either script: it names no number');
+    // Its neighbours are not overwritten: the price's other refusals keep their own words.
+    expect(kApiMessages['min_order_above_quantity'], 'أقل كمية للطلب أكبر من الكمية المتوفرة');
+    expect(kApiConflictMessages['min_order_above_quantity'], 'أقل كمية للطلب أكبر من الكمية المتوفرة');
   });
 
   // Goods E6S (owner R61, 3 Dec 2026), written out — not read from the table under test: the server refuses a fraction in a whole-number

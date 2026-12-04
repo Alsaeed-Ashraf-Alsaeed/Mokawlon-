@@ -454,6 +454,60 @@ void main() {
     });
   });
 
+  // Goods E1 (owner R72, 4 Dec 2026). The opener EMPTIES the price box of an old total, of a time unit on a sale and of a wish budgeted as a whole (§2.3), and a form
+  // left that way sent the number as none beside the words the listing already held. The server refuses such a pair (`409 price_text_disagrees`, it was a 500), so the
+  // words are sent only when they still describe the price sent. Each row is a body written out by hand, never read from the form's own rule.
+  group('E1: the old words go with the price the opener emptied', () {
+    Listing old({required ListingPriceUnit unit, num price = 5000, String words = '٥٠٠٠', num quantity = 3}) => savedListing(
+          type: 'cement', offer: ListingOfferType.sale, priceUnit: unit, unit: 'طن', quantity: quantity, price: price, priceText: words);
+
+    for (final ListingPriceUnit unit in <ListingPriceUnit>[ListingPriceUnit.total, ListingPriceUnit.perDay]) {
+      testWidgets('AN OLD ${unit.name.toUpperCase()} SALE EMPTIED ON OPENING, LEFT EMPTY: no price and NO old words go to the server', (WidgetTester tester) async {
+        final ApiWrites api = await openGoodsForm(tester, existing: old(unit: unit));
+        await nextStep(tester, 2);
+        expect(textOf(tester, 'goods-price'), '', reason: 'the opener emptied it (§2.3): without this the test judges nothing');
+        await nextStep(tester, 2);
+        await sendForm(tester, edit: true);
+        final Listing sent = sentOne(api, edit: true);
+        expect(<Object>[sent.priceText, sent.price], <Object>['', 0]);
+        final Map<String, dynamic> wire = wireBodyOf(sent, edit: true);
+        expect(<Object?>[wire['price'], wire['priceText']], <Object?>[null, ''], reason: 'the pair on the wire: no price, no words');
+      });
+    }
+
+    testWidgets('CONTROL: THE SAME LISTING WITH A PRICE TYPED sends that price and no old words, as it always did', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: old(unit: ListingPriceUnit.total));
+      await nextStep(tester, 2);
+      await typeInto(tester, 'goods-price', '4000');
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Map<String, dynamic> wire = wireBodyOf(sentOne(api, edit: true), edit: true);
+      expect(<Object?>[wire['price'], wire['priceText']], <Object?>[4000, '']);
+    });
+
+    testWidgets('CONTROL: A PRICE THE OPENER KEPT, untouched, is sent with the words it had (they agree: the number is the one they say)', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester, existing: old(unit: ListingPriceUnit.perUnit, price: 500, words: 'من ٥٠٠ إلى ١٠٠٠'));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '500', reason: 'the opener kept a price per the unit');
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Map<String, dynamic> wire = wireBodyOf(sentOne(api, edit: true), edit: true);
+      expect(<Object?>[wire['price'], wire['priceText']], <Object?>[500, 'من ٥٠٠ إلى ١٠٠٠']);
+    });
+
+    testWidgets('A WISH TO RENT BUDGETED AS A WHOLE, emptied on opening, with its period picked and no budget typed: no old words either', (WidgetTester tester) async {
+      final ApiWrites api = await openGoodsForm(tester,
+          existing: savedListing(type: 'excavator', offer: ListingOfferType.wantedRent, priceUnit: ListingPriceUnit.total, price: 30000, priceText: '٣٠٠٠٠', images: const <String>[]));
+      await nextStep(tester, 2);
+      expect(textOf(tester, 'goods-price'), '', reason: 'the opener emptied the whole budget (L1)');
+      await tapChip(tester, 'بالشهر');
+      await nextStep(tester, 2);
+      await sendForm(tester, edit: true);
+      final Map<String, dynamic> wire = wireBodyOf(sentOne(api, edit: true), edit: true);
+      expect(<Object?>[wire['price'], wire['priceText'], wire['priceUnit']], <Object?>[null, '', 'perMonth']);
+    });
+  });
+
   group('«السعر قابل للتفاوض» is an offer\'s, not a wish\'s (§3.3)', () {
     testWidgets('AN OLD WISH THAT WAS SAVED «قابل للتفاوض» (the old form showed the switch to it) IS SENT WITHOUT, and its step 3 has no switch', (WidgetTester tester) async {
       final ApiWrites api = await openGoodsForm(tester,

@@ -93,6 +93,7 @@ void main() {
     }
     expect(await refusedWith(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'too_many_pending'})), 'too-many-pending');
     expect(await refusedWith(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_unit'})), 'unknown_unit');
+    expect(await refusedWith(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'price_text_disagrees', 'field': 'price'})), 'price_text_disagrees');
     expect(await refusedWith(const ApiException(400, 'validation_failed')), 'validation_failed');
     expect(await refusedWith(const ApiException(0, 'photo_not_uploaded')), 'photo_not_uploaded');
   });
@@ -111,6 +112,8 @@ void main() {
     expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_unit', 'field': 'unitKey'})), 'unitKey');
     expect(await fieldOf(const ApiException(422, 'needs_a_photo', extra: <String, dynamic>{'field': 'uploadIds'})), 'uploadIds');
     expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'offer_not_for_category', 'field': 'offerType'}), edit: true), 'offerType');
+    expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'price_text_disagrees', 'field': 'price'})), 'price');
+    expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'price_text_disagrees', 'field': 'price'}), edit: true), 'price');
     expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'too_many_pending'})), isNull);
     expect(await fieldOf(const ApiException(409, 'conflict', extra: <String, dynamic>{'reason': 'unknown_unit', 'field': ''})), isNull, reason: 'an empty name is no name');
     expect(await fieldOf(const ApiException(0, 'photo_not_uploaded')), isNull);

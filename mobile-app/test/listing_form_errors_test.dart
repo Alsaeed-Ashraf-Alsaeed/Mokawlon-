@@ -463,6 +463,20 @@ void main() {
       expect(bannerText(tester), isNull);
     });
 
+    testWidgets('GOODS E1: «price_text_disagrees» names «price»: back to step 3, the price framed, «الخطوة 3: …» with the server\'s sentence, and the mark goes when the price changes', (WidgetTester tester) async {
+      const String sentence = 'نص السعر القديم لا يطابق السعر المكتوب، أعد كتابة السعر ثم حاول مرة أخرى';
+      final ApiWrites api = await _toTheSend(tester, refuse: refusal('price_text_disagrees', 'price'));
+      await sendForm(tester);
+      await frames(tester, 20);
+      expect(api.published, isEmpty);
+      expect(find.text('الخطوة 3 من 5 — الكمية والسعر'), findsOneWidget);
+      expectMarked(tester, 'price', sentence, banner: false);
+      expect(bannerText(tester), 'الخطوة 3: $sentence');
+      await typeInto(tester, 'goods-price', '900');
+      expect(markUnder(tester, 'price'), isNull);
+      expect(bannerText(tester), isNull);
+    });
+
     testWidgets('«needs_a_photo» names the gallery: the photographs are framed where the seller is, with no step prefix', (WidgetTester tester) async {
       await _toTheSend(tester, refuse: const ApiException(422, 'needs_a_photo', extra: <String, dynamic>{'field': 'uploadIds'}));
       await sendForm(tester);
