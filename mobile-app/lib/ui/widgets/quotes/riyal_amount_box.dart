@@ -1,0 +1,107 @@
+// منصة مقاولون
+// © 2026 مؤسسة فوز المدنية. جميع الحقوق محفوظة.
+// المؤلف: السيد بدير
+//
+// The formatter of a box of WHOLE riyals (offrw MONEY B1a, 4 Dec 2026; the owner, first-hand, 4 Dec: «1-a»): the offer's total, a part, a milestone's
+// price and «حدد السعر». The old one (`GroupedDigitsFormatter`, pathwalk's, shared with the property and goods filters, left as it is) kept every digit
+// and dropped everything else, so «4,5» was 45, «10.5» was 105 and a pasted «4500.50» was 450,050, in the box and in the offer, and nothing said so.
+//
+// This one never decides what a text MEANS: `readAmountBox` (lib/data/amount_box_text.dart, on goods' reader) does, and the sheet that owns the box
+// says what it found. What this does is write what a person typed so they can see it: a text it can read cleanly is grouped the way the app writes a
+// thousand («38,000»), and a text it cannot read cleanly is KEPT AS TYPED, point and all, so it can be named under the box instead of being
+// turned into a different number first (no regroup ever rewrites a text that holds a point, a letter, a unit word or an invisible mark).
+//
+// No key is ever refused (the owner's rule for every number box: never `oldValue`, no length limit, no digit cap): a text too long to be a price is
+// kept and named «اكتب مبلغًا من … إلى 100,000,000 ريال» under the box. The digits of every script (٠-٩, ۰-۹) and the Arabic decimal mark «٫» are
+// folded to 0-9 and «.» one to one here, so the box reads what a keypad in any language sends, and the caret and an open composition stay where they were.
+import 'package:flutter/services.dart';
+
+import '../../../data/amount_box_text.dart';
+import '../../../data/form_number_text.dart' show FormNumberReading, NumberBoxKind, asciiNumber, readFormNumber;
+
+/// The marks a clean grouping is written with: a comma, the Arabic thousands mark U+066C, the Arabic comma U+060C, and any whitespace.
+final RegExp _markRune = RegExp(r'[,٬،\s]');
+
+/// Whether [text] is made of digits and marks alone (0-9 after the fold), with no whitespace at either end: the only texts that are ever regrouped.
+/// A point, a letter, a unit word or an invisible mark anywhere keeps the text as typed, and so does a space at an end: a space typed after a digit
+/// is the start of «4 500», and eating it would make «4 5» typed key by key read 45.
+bool _regroupableText(String text) {
+  if (text.isEmpty || text.trim().length != text.length) return false;
+  for (final int rune in text.runes) {
+    final bool digit = rune >= 0x30 && rune <= 0x39;
+    if (!digit && !_markRune.hasMatch(String.fromCharCode(rune))) return false;
+  }
+  return true;
+}
+
+/// How many digits [text] has before [end] (UTF-16 offsets; a text made of digits and marks has one unit per character).
+int _digitsBefore(String text, int end) {
+  int n = 0;
+  final int stop = end < text.length ? end : text.length;
+  for (int i = 0; i < stop; i++) {
+    if (isAmountDigit(text.codeUnitAt(i))) n++;
+  }
+  return n;
+}
+
+/// The offset in [grouped] (digits and commas) right after its [digits]-th digit; 0 for none, the end for more than it has.
+int _offsetAfterDigits(String grouped, int digits) {
+  if (digits <= 0) return 0;
+  int seen = 0;
+  for (int i = 0; i < grouped.length; i++) {
+    if (grouped.codeUnitAt(i) != 0x2C) {
+      seen++;
+      if (seen == digits) return i + 1;
+    }
+  }
+  return grouped.length;
+}
+
+/// Writes a whole-riyal box, key by key and paste by paste; see the file's top for what it does and never does.
+///
+/// In this order, on the new text:
+/// * R1: empty: kept.
+/// * R2: the digits of every script and «٫» are folded to 0-9 and «.» one to one. A text that then holds anything but digits and marks (a point, a
+///   letter, a unit word, an invisible mark), or a space at either end, is returned with ONLY that fold: its selection and composition kept.
+/// * R3: the text the box held was canonical (blank, or exactly its digits grouped) and the edit changed digits only: the digits are grouped again
+///   («3,800» + «0» is «38,000»; a pasted «38000» into a blank box is «38,000»).
+/// * R4: any other text of digits and marks is grouped only when goods' reader reads it as a clean grouping («4500» is «4,500»; a backspace over
+///   a comma brings it back); a text it names («4,5», «3,8000», «,000») is kept as typed.
+///
+/// A digit string that starts with 0 is never grouped (except «0» itself): grouping it would drop zeros the person did not delete («1,000» with its «1»
+/// deleted is «,000», and the next «2» must make «2,000», never «20»). The grouping is done on the digit string, so a text of any length is written the
+/// same way and none is ever turned into a number here. The caret is placed by counting the digits left of it.
+class RiyalAmountFormatter extends TextInputFormatter {
+  const RiyalAmountFormatter();
+
+  @override
+  TextEditingValue formatEditUpdate(TextEditingValue oldValue, TextEditingValue newValue) {
+    final String typed = newValue.text;
+    if (typed.isEmpty) return newValue;
+    final String folded = asciiNumber(typed);
+    final TextEditingValue kept = folded == typed ? newValue : newValue.copyWith(text: folded);
+    if (!_regroupableText(folded)) return kept;
+    final String digits = amountDigits(folded);
+    if (!regroupableAmountDigits(digits)) return kept;
+    final bool digitEdit = isCanonicalAmountText(oldValue.text) && amountNonDigits(oldValue.text) == amountNonDigits(folded);
+    if (!digitEdit) {
+      final FormNumberReading reading = readFormNumber(folded, NumberBoxKind.whole);
+      if (reading.value == null || reading.problem != null) return kept;
+    }
+    final String grouped = groupAmountDigits(digits);
+    if (grouped == folded) return kept;
+    final TextSelection at = newValue.selection;
+    if (!at.isValid) {
+      return TextEditingValue(text: grouped, selection: TextSelection.collapsed(offset: grouped.length));
+    }
+    return TextEditingValue(
+      text: grouped,
+      selection: TextSelection(
+        baseOffset: _offsetAfterDigits(grouped, _digitsBefore(folded, at.baseOffset)),
+        extentOffset: _offsetAfterDigits(grouped, _digitsBefore(folded, at.extentOffset)),
+        affinity: at.affinity,
+        isDirectional: at.isDirectional,
+      ),
+    );
+  }
+}
