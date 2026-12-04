@@ -251,6 +251,11 @@ void main() {
       await _paste(tester, b, '');
       await _paste(tester, b, '۱۲۳۴۵۶۷۸۹۰');
       expect(_shown(tester, b), '123456789', reason: 'ten Persian digits pasted were not cut to nine');
+      // The limit counts the digits the filter leaves, not the characters pasted (head review A1): a limit run before the
+      // filter would cut «12,500,000» (10 characters) to «12,500,00» and leave 1250000, a tenth of the budget, without a word.
+      await _paste(tester, b, '');
+      await _paste(tester, b, '12,500,000');
+      expect(_shown(tester, b), '12500000', reason: 'the nine-digit limit counted the pasted commas');
       expect(tester.takeException(), isNull);
     });
 
