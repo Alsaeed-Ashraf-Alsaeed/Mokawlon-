@@ -88,6 +88,70 @@ const List<String> kFirstLineNames = <String>['المصنعية', 'المواد'
 // What the sheet holds, and what «إرسال العرض» checks
 // ---------------------------------------------------------------------------------------------------------------------------
 
+/// The TEXT of every box of riyals that holds what it cannot read, kept in the draft beside the numbers (offrw MONEY B1a, D9; the owner, 4 Dec
+/// 2026, «1-a»: a box keeps what it cannot read, names it, and does not send). The number a box gives the sheet is 0 then, and a draft that
+/// kept only that 0 would bring the box back EMPTY, and an empty total is a valid, priceless offer: the text typed as «10.5» would come back as a
+/// price the person never meant to leave out. The state is never stored (the restore reads each text again); only the text is.
+///
+/// Every box is kept, on screen or not: a named total that «سعر بالبنود» hides comes back when the person switches back. The rows are keyed by their
+/// place on the list (a part) and by their id (a milestone); these are NOT part of the wire shapes ([QuotePriceLine.toJson], [ProposedStage.toJson]).
+class QuoteNamedTexts {
+  const QuoteNamedTexts({this.total, this.lines = const <int, String>{}, this.stages = const <String, String>{}});
+
+  /// The total's text, or null when its box reads (or is blank).
+  final String? total;
+
+  /// A part's text by its index in `lines`.
+  final Map<int, String> lines;
+
+  /// A milestone's text by its id.
+  final Map<String, String> stages;
+
+  bool get isEmpty => total == null && lines.isEmpty && stages.isEmpty;
+
+  Map<String, dynamic> toJson() => <String, dynamic>{
+        if (total != null) 'total': total,
+        if (lines.isNotEmpty) 'lines': <String, String>{for (final MapEntry<int, String> e in lines.entries) '${e.key}': e.value},
+        if (stages.isNotEmpty) 'stages': <String, String>{...stages},
+      };
+
+  /// [toJson] read back; null for anything malformed (not a map, a value that is not text, a part key that is not an index of a part the draft has,
+  /// a milestone key that is not the id of one the draft has): the caller then reads no draft at all, never one half read. A key unknown to this
+  /// build at the top is ignored.
+  static QuoteNamedTexts? fromJson(Object? json, {required int lineCount, required Set<String> stageIds}) {
+    if (json is! Map) return null;
+    String? total;
+    if (json.containsKey('total')) {
+      final Object? t = json['total'];
+      if (t is! String) return null;
+      total = t;
+    }
+    final Map<int, String> lines = <int, String>{};
+    if (json.containsKey('lines')) {
+      final Object? raw = json['lines'];
+      if (raw is! Map) return null;
+      for (final MapEntry<dynamic, dynamic> e in raw.entries) {
+        final Object? key = e.key, text = e.value;
+        if (key is! String || text is! String || !RegExp(r'^(0|[1-9][0-9]{0,5})$').hasMatch(key)) return null;
+        final int index = int.parse(key);
+        if (index >= lineCount) return null;
+        lines[index] = text;
+      }
+    }
+    final Map<String, String> stages = <String, String>{};
+    if (json.containsKey('stages')) {
+      final Object? raw = json['stages'];
+      if (raw is! Map) return null;
+      for (final MapEntry<dynamic, dynamic> e in raw.entries) {
+        final Object? key = e.key, text = e.value;
+        if (key is! String || text is! String || !stageIds.contains(key)) return null;
+        stages[key] = text;
+      }
+    }
+    return QuoteNamedTexts(total: total, lines: lines, stages: stages);
+  }
+}
+
 /// The sheet's values as one snapshot: what it opens on, and what it sends.
 class QuoteSheetValues {
   const QuoteSheetValues({
@@ -99,6 +163,7 @@ class QuoteSheetValues {
     this.endsOn = '',
     this.stages = const <ProposedStage>[],
     this.warranty = '',
+    this.named = const QuoteNamedTexts(),
   });
 
   final String message;
@@ -115,6 +180,10 @@ class QuoteSheetValues {
   /// In end-date order, an undated one (an older offer's) last.
   final List<ProposedStage> stages;
   final String warranty;
+
+  /// The text of every box of riyals that holds what it cannot read (its number above is 0): the draft keeps it, so the box comes back named and
+  /// not empty. Empty when every box reads or is blank, and then it is not in [toJson] at all (a sheet that holds none is as it was).
+  final QuoteNamedTexts named;
 
   /// The lines that go: the rows with an amount, their names trimmed. A pre-named row left empty is not a line.
   List<QuotePriceLine> get pricedLines => <QuotePriceLine>[
@@ -140,6 +209,7 @@ class QuoteSheetValues {
         'endsOn': endsOn,
         'stages': <Map<String, dynamic>>[for (final ProposedStage s in stages) s.toJson()],
         'warranty': warranty,
+        if (!named.isEmpty) 'named': named.toJson(),
       };
 
   /// [toJson] read back; null for anything else (a draft another build wrote in another shape, or a broken one), never a
@@ -181,6 +251,13 @@ class QuoteSheetValues {
       if (end.isNotEmpty && quoteDay(end).isEmpty) return null;
       stages.add(ProposedStage(id: id, title: title, amount: a, durationDays: days, note: note, endsOn: end));
     }
+    // A draft from before this key has none: read as before. One that has it and cannot be read is no draft.
+    QuoteNamedTexts named = const QuoteNamedTexts();
+    if (json.containsKey('named')) {
+      final QuoteNamedTexts? read = QuoteNamedTexts.fromJson(json['named'], lineCount: lines.length, stageIds: <String>{for (final ProposedStage s in stages) s.id});
+      if (read == null) return null;
+      named = read;
+    }
     return QuoteSheetValues(
       message: message,
       total: total,
@@ -190,6 +267,7 @@ class QuoteSheetValues {
       endsOn: endsOn,
       stages: stages,
       warranty: warranty,
+      named: named,
     );
   }
 }
@@ -476,6 +554,16 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
     for (final ProposedStage s in stagesByEnd(v.stages)) {
       _stages.add(_StageRow(s));
     }
+    // A box that held what it cannot read comes back holding it, named (its saved number is 0): the text goes in as it was, past the formatter.
+    final String? total = v.named.total;
+    if (total != null) _total.text = total;
+    for (final MapEntry<int, String> e in v.named.lines.entries) {
+      if (e.key < _lines.length) _lines[e.key].amount.text = e.value;
+    }
+    for (final _StageRow r in _stages) {
+      final String? text = v.named.stages[r.stage.id];
+      if (text != null) r.amount.text = text;
+    }
   }
 
   /// A change to the sheet: drawn again, the last sentence cleared, and the draft kept a moment later.
@@ -646,6 +734,20 @@ class _QuoteFormSheetState extends State<QuoteFormSheet> with WidgetsBindingObse
             ),
         ],
         warranty: _warranty.text.trim(),
+        named: _namedTexts,
+      );
+
+  /// The text of every box that holds what it cannot read, on screen or not (see [QuoteNamedTexts]).
+  QuoteNamedTexts get _namedTexts => QuoteNamedTexts(
+        total: _holds(_total) ? _total.text : null,
+        lines: <int, String>{
+          for (int i = 0; i < _lines.length; i++)
+            if (_holds(_lines[i].amount)) i: _lines[i].amount.text,
+        },
+        stages: <String, String>{
+          for (final _StageRow r in _stages)
+            if (_holds(r.amount)) r.stage.id: r.amount.text,
+        },
       );
 
   void _changed() => _edit(() {});
