@@ -286,6 +286,12 @@ because it is worked through rather than browsed — and `POST
 Since 0327 the four advert and project queues take `status=pending` alone: an order worked
 through oldest first, fifty rows at most, is no history, so each history view comes with its own
 shape and index when a screen reads it.
+**A late press is refused (pwR5-Q3a, 28 Nov 2026, option (a)).** Each of the seven moderation decision routes
+(goods, property, ad, project, report, verification, complaint) takes an optional `seenStatus`, the status the moderator saw
+when he pressed. An item that has moved since (a colleague decided it first) answers `409 conflict`, reason `state_changed`;
+nothing is written and nobody is told. The check (`moderation_state_holds`, `backend/core/src/moderation-state.ts`) locks the same
+row the door locks, so the late press waits for the colleague's commit and then reads his status. His OWN press repeated
+(an answer lost on the wire) is the door's normal 200 with no write. A press that sends no `seenStatus` meets the door as before.
 `guards().elevated` is what stands in front: signed in, in `moderators`, AND holding a live
 elevation on THIS session (A7) — except while the owner has switched the code off (11 Nov 2026,
 `app_config` `moderator_second_factor` = `{"required": false}`, migration 0403, docs/SECURITY.md),
