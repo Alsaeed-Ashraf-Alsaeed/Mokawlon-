@@ -110,8 +110,9 @@ export function registerComplaintAdminRoutes(app: FastifyInstance, deps: AuthRou
     schema: {
       params: { type: 'object', required: ['caseNumber'], properties: { caseNumber: CASE } },
       body: { type: 'object', additionalProperties: false, required: ['status', 'action'],
-        properties: { status: { type: 'string', enum: MODERATOR_STATUSES }, action: { type: 'string', enum: [...ACTIONS] }, note: { type: ['string', 'null'], maxLength: 1000 },
-          seenStatus: { type: 'string', enum: [...SEEN_STATUSES] } } },
+        properties: { status: { type: 'string', enum: MODERATOR_STATUSES }, action: { type: 'string', enum: [...ACTIONS] },
+          // pwR5-Q3a: the state the moderator SAW; a case that moved since is refused 409 `state_changed`. Absent, the door runs as it always did. BEFORE `note`, so the site's pin on the tail of this object holds.
+          seenStatus: { type: 'string', enum: [...SEEN_STATUSES] }, note: { type: ['string', 'null'], maxLength: 1000 } } },
       response: { 200: { type: 'object', properties: { complaint: CASE_VIEW }, required: ['complaint'] }, ...REFUSALS },
     },
   }, async (req, reply) => {

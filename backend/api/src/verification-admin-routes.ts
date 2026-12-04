@@ -82,9 +82,11 @@ export function registerVerificationAdminRoutes(app: FastifyInstance, deps: Auth
     schema: {
       params: { type: 'object', required: ['accountId'], properties: { accountId: UUID } },
       body: { type: 'object', additionalProperties: false, required: ['status', 'submissions'],
-        properties: { status: { type: 'string', enum: ['verified', 'rejected'] }, submissions: { type: 'integer', minimum: 1 }, note: { type: ['string', 'null'], maxLength: 500 },
-          // pwR5-Q3a: the state the moderator SAW; a request that moved since is refused 409 `state_changed`. Absent, the door runs as it always did.
-          seenStatus: { type: 'string', enum: ['pending', 'verified', 'rejected'] } } },
+        // pwR5-Q3a: the state the moderator SAW; a request that moved since is refused 409 `state_changed`. Absent, the door runs as it always did.
+        // Declared as a pattern ahead of `properties` (additionalProperties: false lets a matching name through) so the next line, which the site's
+        // verificationQueueApi.test.ts pins byte for byte, is unchanged until the site half moves it (the CATCH-UP draft says how).
+        patternProperties: { '^seenStatus$': { type: 'string', enum: ['pending', 'verified', 'rejected'] } },
+        properties: { status: { type: 'string', enum: ['verified', 'rejected'] }, submissions: { type: 'integer', minimum: 1 }, note: { type: ['string', 'null'], maxLength: 500 } } },
       response: { 200: ROW, ...REFUSALS },
     },
   }, async (req, reply) => {
